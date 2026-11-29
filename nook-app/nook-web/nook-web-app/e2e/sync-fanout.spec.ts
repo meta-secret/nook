@@ -28,9 +28,9 @@ test.describe('sync fan-out on save', () => {
     await openIdentitiesPage(page)
     const guide = page.getByTestId('setup-guide')
     await expect(guide.locator('[aria-current="step"]')).toContainText(
-      'Second device',
+      'My other device',
     )
-    await expect(guide.getByTestId('setup-add-device')).toBeEnabled()
+    await expect(guide.getByTestId('setup-prepare-invite')).toBeEnabled()
   })
 
   test('triggers fan-out sync indicator after saving a secret', async ({

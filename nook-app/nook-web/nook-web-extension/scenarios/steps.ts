@@ -12,6 +12,7 @@ import {
   openIdentityPanel,
   openVaultAfterIdentityJoin,
   startFirstRun,
+  showIssuedEnrollmentLink,
 } from '../../nook-web-app/e2e/helpers'
 import {
   flushNookLogPersistQueue,
@@ -270,17 +271,14 @@ const SCENARIO_INVITE_PASSPHRASE = 'scenario invite passphrase'
 export async function issueInvite(page: Page): Promise<string> {
   // As a person does it: the app keeps syncing on its own timers, which the
   // e2e invite helpers pause.
-  await page.getByTestId('setup-add-device').click()
+  await page.getByTestId('setup-prepare-invite').click()
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible()
   await page
     .getByTestId('onboard-passphrase-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)
   await page.getByTestId('onboard-device-submit').click()
-  await expect(page.getByTestId('onboarding-link-url')).toBeVisible()
-  const link = await page.getByTestId('onboard-link').textContent()
-  if (typeof link !== 'string' || !link.includes('#enroll=')) {
-    throw new Error('The invite page showed no invite link.')
-  }
+  const link = await (await showIssuedEnrollmentLink(page)).inputValue()
+  expect(link.includes('#enroll=')).toBe(true)
   return link.trim()
 }
 

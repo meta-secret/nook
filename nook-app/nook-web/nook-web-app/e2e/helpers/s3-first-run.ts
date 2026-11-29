@@ -52,7 +52,9 @@ export async function connectS3InFirstRun(
   page: Page,
   location: E2eS3Location,
 ): Promise<void> {
-  await page.getByTestId('setup-connect-cloud').click()
+  await expect(
+    page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
+  ).toBeVisible()
   await connectS3OnRecoveryScreen(page, location)
 }
 /** On the recovery screen's provider picker, pick S3 and connect the local
@@ -112,7 +114,7 @@ export async function keepSecretOnS3(
     keyPrefix: kept.keyPrefix,
     identity: LocalS3Identity.DeviceA,
   })
-  await expect(page.getByTestId('setup-add-device')).toBeVisible({
+  await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await disableVaultIdleLock(page)

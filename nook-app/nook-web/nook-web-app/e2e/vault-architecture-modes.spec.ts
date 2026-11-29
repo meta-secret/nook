@@ -21,6 +21,7 @@ import {
   assertAppLogsDoNotLeak,
   openLoginProviderSetup,
   openOnboardDevicePanel,
+  showIssuedEnrollmentLink,
   openStorageSettings,
   revealSecretValue,
   seedGithubSyncProvidersWhileUnlocked,
@@ -477,27 +478,25 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     const start = page.getByTestId('first-vault-start')
-    // Without the e2e auto-passkey, a fresh browser has no identity yet.
     await clearBrowserVault(page)
     await page.evaluate(() => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.reload()
     await continueToPathChooser(page)
-    // The first screen stands alone: no hub hero, no identity card yet.
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'One vault across your devices',
+      'Keys, not accounts',
     )
     const diagram = start.getByRole('figure')
     await expect(
-      diagram.getByText('Offline copy', { exact: true }),
+      diagram.getByRole('img', { name: 'Encrypted vault copy' }),
     ).toHaveCount(2)
-    await expect(diagram).toContainText('Your cloud')
+    await expect(diagram).toContainText('My cloud')
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress.getByRole('listitem')).toHaveCount(3)
     await expect(progress.locator('[aria-current="step"]')).toContainText(
-      'Local access',
+      'Set up my device',
     )
     await expect(start).not.toContainText(/keyring/i)
     const returning = start.getByRole('region', {
@@ -512,27 +511,29 @@ test.describe('vault architecture modes', () => {
     await expect(
       start.getByRole('button', { name: 'Check a passkey' }),
     ).toBeEnabled()
-    await expect(start.getByText('How Nook works')).toBeVisible()
+    await expect(
+      start.getByRole('button', { name: 'How Nook works' }),
+    ).toBeVisible()
 
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Один сейф на всех устройствах',
+      'Ключи вместо аккаунтов',
     )
     await expect(
       start.getByRole('region', {
         name: 'Откройте свой сейф на этом устройстве',
       }),
     ).toBeVisible()
-    await expect(diagram).toContainText('Ваше облако')
+    await expect(diagram).toContainText('Моё облако')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toBeVisible()
     await expect(start).not.toContainText(/связк/i)
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toContainText('Настроить это устройство')
+    ).toContainText('Настроить моё устройство')
   })
 
   test('creates a simple personal vault and keeps secret values out of app logs', async ({
@@ -607,7 +608,7 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.
-    await page.getByRole('button', { name: 'Set up this device' }).click()
+    await page.getByRole('button', { name: 'Set up my device' }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
@@ -627,9 +628,9 @@ test.describe('vault architecture modes', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       },
     )
-    await expect(guide.getByTestId('setup-add-device')).toHaveCount(0)
-    await guide.getByTestId('setup-connect-cloud').click()
-    await expect(page.getByTestId('provider-picker-list')).toBeVisible()
+    await expect(guide.getByTestId('setup-prepare-invite')).toHaveCount(0)
+    await guide.getByTestId('provider-option-oauth-file').click()
+    await expect(page.getByTestId('google-oauth-setup')).toBeVisible()
   })
 
   test('opens participant response only from an owner invitation URL', async ({
@@ -781,7 +782,7 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('onboard-error')).toContainText(
       /choose the account/i,
     )
-    await expect(page.getByTestId('onboarding-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
 
     // The invite only picks: the joiner's account is authorized on the Sync
     // page, and the invite then picks it.
@@ -820,13 +821,13 @@ test.describe('vault architecture modes', () => {
     // Issuing seals the invite under the passphrase and publishes the identity
     // log to every mount: enrollment work, waited on as every other invite
     // issue is (submitOnboardEnrollmentCode), and failing on its error.
-    const linkInput = page.getByTestId('onboarding-link-url')
+    const issued = page.getByTestId('onboard-enrollment-result')
     const onboardError = page.getByTestId('onboard-error')
-    await expect(linkInput.or(onboardError)).toBeVisible({
+    await expect(issued.or(onboardError)).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(onboardError).toHaveCount(0)
-    await expect(linkInput).toBeVisible()
+    const linkInput = await showIssuedEnrollmentLink(page)
     // Issuing the invite grants nothing on Drive.
     expect(driveStub.getSharedFolders()).toEqual([sharedFolder])
     await expect
@@ -976,7 +977,7 @@ test.describe('vault architecture modes', () => {
     const [sharedFolder] = driveStub.getSharedFolders()
     if (!sharedFolder) throw new Error('shared Drive folder was not available.')
     expect(sharedFolder.writers).toEqual([E2E_GOOGLE_ACCOUNT_EMAIL])
-    await expect(page.getByTestId('onboarding-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   })
 
   test.describe('mobile', () => {

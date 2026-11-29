@@ -36,13 +36,9 @@ export async function issueIdentityEnrollmentCode(
   passphrase = E2E_IDENTITY_PASSPHRASE,
 ): Promise<IssuedIdentityCode> {
   await openOnboardDevicePanel(page)
-  await submitOnboardEnrollmentCode(page, passphrase)
-  const linkText = await page.getByTestId('onboard-link').textContent()
-  if (typeof linkText !== 'string') {
-    throw new Error('onboarding link text was not available.')
-  }
-  const link = linkText.trim()
-  expect(link).toContain('#enroll=')
+  const field = await submitOnboardEnrollmentCode(page, passphrase)
+  const link = (await field.inputValue()).trim()
+  expect(link.includes('#enroll=')).toBe(true)
   return { link, passphrase }
 }
 

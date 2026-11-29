@@ -78,10 +78,9 @@ export async function submitOnboardEnrollmentCode(
   await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await page.getByTestId('onboard-device-submit').click()
 
-  const linkInput = page.getByTestId('onboarding-link-url')
-  const generating = page.getByTestId('onboard-generating')
+  const result = page.getByTestId('onboard-enrollment-result')
   const error = page.getByTestId('onboard-error')
-  await expect(linkInput.or(error).or(generating)).toBeVisible({
+  await expect(result.or(error)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   if (await error.isVisible()) {
@@ -89,10 +88,19 @@ export async function submitOnboardEnrollmentCode(
       `Onboard enrollment failed: ${((...[v = 'unknown error']) => v)((await error.textContent())?.trim())}`,
     )
   }
-  await expect(linkInput).toBeVisible({
+  return showIssuedEnrollmentLink(page)
+}
+
+/** Reveal the manual URL of an invitation the app has actually issued. */
+export async function showIssuedEnrollmentLink(page: Page): Promise<Locator> {
+  await expect(page.getByTestId('onboard-enrollment-result')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  return linkInput
+  const link = page.getByTestId('onboarding-link-url')
+  if (!(await link.isVisible()))
+    await page.getByTestId('onboard-show-link').click()
+  await expect(link).toBeVisible()
+  return link
 }
 
 /** Raw enrollment payload from a full onboarding URL or hash link. */
