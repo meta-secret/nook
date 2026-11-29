@@ -106,23 +106,25 @@ export async function openVaultPage(page: Page): Promise<void> {
     .toBe(true)
 }
 
-/** Open the identities hub from the header while a vault session is open;
- * a page already showing it, as after a recovery with no vault open yet,
- * stays. */
+/** The setup guide tucks vault administration under Manage vaults. */
+export async function showIdentityCards(page: Page): Promise<void> {
+  const hub = page.getByTestId('identities-hub')
+  const manage = page.getByTestId('setup-manage-vaults')
+  await expect(hub.or(manage).filter({ visible: true }).first()).toBeVisible({
+    timeout: UI_TIMEOUT_MS,
+  })
+  if (!(await hub.isVisible())) await manage.click()
+  await expect(hub).toBeVisible({ timeout: UI_TIMEOUT_MS })
+}
+
+/** Open the identities page and disclose its cards for management. */
 export async function openIdentitiesPage(page: Page): Promise<void> {
   const hub = page.getByTestId('identities-hub')
   if (await hub.isVisible()) return
-  const manage = page.getByTestId('setup-manage-vaults')
-  if (!(await manage.isVisible())) {
+  if (!(await page.getByTestId('setup-manage-vaults').isVisible())) {
     await page.getByTestId('header-identities-btn').click()
-    await expect(hub.or(manage).filter({ visible: true }).first()).toBeVisible({
-      timeout: UI_TIMEOUT_MS,
-    })
   }
-  if (!(await hub.isVisible())) await manage.click()
-  await expect(hub).toBeVisible({
-    timeout: UI_TIMEOUT_MS,
-  })
+  await showIdentityCards(page)
 }
 
 /** Open the open vault's panel beside its card on the identities page: its

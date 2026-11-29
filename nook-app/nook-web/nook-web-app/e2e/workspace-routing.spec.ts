@@ -7,6 +7,7 @@ import {
   openVaultPage,
   openKeysPage,
   openOpenVaultPanel,
+  openIdentitiesPage,
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
@@ -30,6 +31,7 @@ test.describe('persistent workspace routing', () => {
     // detail opens a page with its own address, and Back returns to it.
     await page.getByTestId('header-identities-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await openIdentitiesPage(page)
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
     await expect(page.getByTestId('identity-overview')).toBeVisible()
@@ -56,7 +58,7 @@ test.describe('persistent workspace routing', () => {
 
     await page.getByTestId('header-identities-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
     await page.getByTestId('help-open-btn').click()
     await expect(page).toHaveURL(/\/help$/)
@@ -93,7 +95,7 @@ test.describe('persistent workspace routing', () => {
         }),
     )
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
     expect(new URL(page.url()).search).toBe('')
   })
 
@@ -195,7 +197,7 @@ test.describe('persistent workspace routing', () => {
     await page.getByTestId('help-header-close').click()
 
     await headerIdentities.click()
-    await expect(page.getByTestId('identities-hub')).toBeVisible({
+    await expect(page.getByTestId('identities-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
   })
@@ -288,9 +290,9 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/vault\/import$/)
     await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
-    await page.getByTestId('header-identities-btn').click()
+    await openIdentitiesPage(page)
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
     await expect(page.getByTestId('identity-overview')).toBeVisible({
@@ -298,7 +300,7 @@ test.describe('persistent workspace routing', () => {
     })
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
   })
 
   test('leaves an active secret draft cleanly before opening header access', async ({
