@@ -1,7 +1,13 @@
 <script module lang="ts">
+  export enum PictogramKind {
+    Laptop = 'laptop',
+    Cloud = 'cloud',
+    Phone = 'phone',
+  }
+
   // Each character is one dot pitch. The screen interiors leave room for the lock.
   const shapes = {
-    laptop: [
+    [PictogramKind.Laptop]: [
       '..#################..',
       '..#...............#..',
       '..#...............#..',
@@ -17,7 +23,7 @@
       '#####################',
       '.###################.',
     ],
-    cloud: [
+    [PictogramKind.Cloud]: [
       '........###......',
       '.......#...#.....',
       '......#.....#....',
@@ -30,7 +36,7 @@
       '.#.............#.',
       '..#############..',
     ],
-    phone: [
+    [PictogramKind.Phone]: [
       '.#########.',
       '#.........#',
       '#...###...#',
@@ -53,9 +59,8 @@
 </script>
 
 <script lang="ts">
-  let { kind, label = '' }: { kind: keyof typeof shapes; label?: string } =
-    $props()
-  const isDevice = $derived(kind === 'laptop' || kind === 'phone')
+  let { kind, label = '' }: { kind: PictogramKind; label?: string } = $props()
+  const isDevice = $derived(kind !== PictogramKind.Cloud)
   const rows = $derived(shapes[kind])
   const columns = $derived(rows[0].length)
 </script>
@@ -72,7 +77,9 @@
     {/each}
   {/each}
   {#if isDevice}
-    <g transform={`translate(${columns / 2} ${kind === 'laptop' ? 5.5 : 8.5})`}>
+    <g
+      transform={`translate(${columns / 2} ${kind === PictogramKind.Laptop ? 5.5 : 8.5})`}
+    >
       <path
         d="M-1.5 0v-1.25a1.5 1.5 0 0 1 3 0V0"
         fill="none"
