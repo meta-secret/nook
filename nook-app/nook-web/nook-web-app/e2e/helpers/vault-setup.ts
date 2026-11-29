@@ -132,18 +132,31 @@ export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
     localStorage.setItem('nook_e2e_manual_passkey', 'true'),
   )
   await page.reload()
-  await expect(page.getByTestId('setup-manage-vaults')).toBeVisible({
+  return unlockVaultlessIdentity(page)
+}
+
+/** Unlock the existing identity from its card, leaving its first vault uncreated. */
+export async function unlockVaultlessIdentity(page: Page): Promise<Locator> {
+  await expect(page.getByTestId('setup-unlock-device')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await showIdentityCards(page)
   const card = page.getByTestId('identity-card')
-  await expect(card).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  if (await card.getByTestId('identity-unlock').isVisible())
-    await card.getByTestId('identity-unlock').click()
+  await expect(card).toHaveAttribute('data-status', 'locked')
+  await card.getByTestId('identity-unlock').click()
+  await showVaultlessIdentityCards(page)
   await expect(card).toHaveAttribute('data-status', 'unlocked', {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   return card
+}
+
+/** The signed empty vault roster determines the final management disclosure. */
+export async function showVaultlessIdentityCards(page: Page): Promise<void> {
+  await expect(page.getByTestId('setup-resume-vault')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await showIdentityCards(page)
 }
 
 /** Complete first run when needed and wait for the created vault before navigation. */

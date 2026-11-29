@@ -20,13 +20,13 @@ import {
   clearBrowserVault,
   installGoogleOAuthMock,
 } from './vault-runtime'
-import { createLocalVaultOnLogin } from './vault-setup'
+import { createLocalVaultOnLogin, openLoginProviderSetup } from './vault-setup'
 
 export async function expectEmptyLocalFolderRejected(
   page: Page,
   afterSetup: () => Promise<void> = async () => {},
 ): Promise<void> {
-  await page.getByTestId('login-connect-storage-btn').click()
+  await openLoginProviderSetup(page)
   await expect(page.getByTestId('login-provider-setup')).toBeVisible()
   await afterSetup()
   await page.getByTestId('provider-option-local-folder').click()
