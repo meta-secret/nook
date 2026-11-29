@@ -1,0 +1,294 @@
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
+  import { provider_setup_name_key } from '$app-wasm'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import type { ReceivedEnrollment } from '$lib/vault/state/session.svelte'
+  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
+  import { ReceiverStage } from './receiver-stage'
+
+  let { vault, received }: { vault: VaultState; received: ReceivedEnrollment } =
+    $props()
+  let picked = $state('')
+  let editedName = $state<string>()
+  let working = $state(false)
+  let error = $state('')
+  let savedId = $state('')
+  const initiallyHeld = untrack(
+    () => new SvelteSet(vault.localVaults.map((entry) => entry.storeId)),
+  )
+  const signed = $derived(vault.identityControl.snapshot)
+  const authorized = $derived(
+    signed &&
+      signed.identityId === received.identityId &&
+      signed.standing === 'member'
+      ? signed
+      : false,
+  )
+  const member = $derived(
+    authorized
+      ? authorized.members.find((app) => app.isCurrentInstallation)
+      : false,
+  )
+  const grants = $derived(
+    authorized
+      ? authorized.vaults.filter((entry) => entry.grantedToCurrentInstallation)
+      : [],
+  )
+  const target = $derived(
+    grants.find((entry) => entry.storeId === picked) ?? grants[0],
+  )
+  const saved = $derived(
+    Boolean(
+      target &&
+      (savedId === target.storeId || initiallyHeld.has(target.storeId)) &&
+      vault.localVaults.some((entry) => entry.storeId === target?.storeId),
+    ),
+  )
+  const deviceName = $derived(editedName ?? ((member && member.label) || ''))
+  const cloud = $derived.by(() => {
+    const request: Parameters<typeof provider_setup_name_key>[0] = {
+      kind: received.cloud,
+      thisBrowserKey: I18N_KEYS.FirstRunGuideCloudSync,
+    }
+    return vault.t(provider_setup_name_key(request))
+  })
+  const caption = $derived.by(() => {
+    if (saved) return vault.t(I18N_KEYS.ReceiverAvailableOffline)
+    const text: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.ReceiverFoundIn,
+      replacements: { cloud },
+    }
+    return vault.t(text)
+  })
+  const countLabel = $derived.by(() => {
+    if (!authorized || authorized.deviceCount === 0) return ''
+    if (authorized.deviceCount === 1)
+      return vault.t(I18N_KEYS.FirstRunGuideDeviceLinked)
+    const text: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.FirstRunGuideDevicesLinked,
+      replacements: { count: String(authorized.deviceCount) },
+    }
+    return vault.t(text)
+  })
+
+  $effect(() => {
+    if (!authorized) return
+    const held = new SvelteSet(vault.localVaults.map((entry) => entry.storeId))
+    void untrack(() => vault.identityControl.readAwayVaultNames(held))
+  })
+
+  function label(storeId: string): string {
+    const local = vault.localVaults.find((entry) => entry.storeId === storeId)
+    if (local)
+      return local.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
+    const remote = vault.identityControl.awayVaultNames.get(storeId)
+    return remote?.state === 'named' ? remote.name : storeId
+  }
+
+  function back(): void {
+    vault.receivedEnrollment = false
+    vault.errorMsg = ''
+    vault.openSection(WorkspaceSection.Identities)
+  }
+
+  async function save(): Promise<void> {
+    if (
+      !target ||
+      !member ||
+      working ||
+      vault.identityControl.busy ||
+      !vault.deviceProtectionReady
+    )
+      return
+    const storeId = target.storeId
+    const receipt = received
+    working = true
+    error = ''
+    try {
+      if (editedName?.trim() && editedName.trim() !== member.label) {
+        const name: Parameters<typeof vault.identityControl.rename>[0] = {
+          appId: member.appId,
+          label: editedName.trim(),
+        }
+        const renamed = await vault.identityControl.rename(name)
+        if (renamed.isErr()) {
+          error = vault.t(renamed.error.translationKey)
+          return
+        }
+      }
+      if (vault.receivedEnrollment !== receipt || !vault.deviceProtectionReady)
+        return
+      const result = await vault.identityControl.openVault(storeId)
+      if (vault.receivedEnrollment !== receipt || !vault.deviceProtectionReady)
+        return
+      if (result.isErr()) {
+        error = vault.t(result.error.translationKey)
+        return
+      }
+      if (!vault.localVaults.some((entry) => entry.storeId === storeId)) {
+        error = vault.t(I18N_KEYS.ReceiverSaveFailed)
+        return
+      }
+      savedId = storeId
+    } finally {
+      working = false
+    }
+  }
+
+  async function retry(): Promise<void> {
+    working = true
+    error = ''
+    try {
+      const refreshed = await vault.identityControl.syncWithMounts(
+        received.identityId,
+      )
+      if (refreshed.isErr()) error = vault.t(refreshed.error.translationKey)
+    } finally {
+      working = false
+    }
+  }
+
+  async function open(): Promise<void> {
+    if (!target || !saved || working) return
+    const storeId = target.storeId
+    working = true
+    try {
+      if (
+        !vault.isAuthenticated ||
+        vault.activeVault.kind !== ActiveVaultKind.Open ||
+        vault.activeVault.storeId !== storeId
+      ) {
+        const selected = await vault.chooseLoginVault(storeId)
+        if (
+          !selected ||
+          vault.receivedEnrollment !== received ||
+          !vault.deviceProtectionReady
+        )
+          return
+        vault.useThisBrowser()
+        await vault.loadDb()
+      }
+      if (
+        vault.receivedEnrollment !== received ||
+        !vault.isAuthenticated ||
+        vault.errorMsg ||
+        vault.activeVault.kind !== ActiveVaultKind.Open ||
+        vault.activeVault.storeId !== storeId
+      )
+        return
+      vault.receivedEnrollment = false
+      vault.openSection(WorkspaceSection.Vault)
+    } finally {
+      working = false
+    }
+  }
+</script>
+
+<section data-testid="receiver-offline-copy">
+  <ReceiverSetupGuide
+    {vault}
+    stage={saved ? ReceiverStage.Saved : ReceiverStage.SaveOffline}
+  >
+    {#if grants.length > 1}
+      <label class="grid w-full gap-1"
+        >{vault.t(I18N_KEYS.ReceiverChooseVault)}
+        <select
+          class="border bg-card p-2"
+          disabled={working}
+          value={target?.storeId}
+          onchange={(event) => {
+            picked = event.currentTarget.value
+            error = ''
+          }}
+          data-testid="receiver-vault-choice"
+        >
+          {#each grants as grant (grant.storeId)}<option value={grant.storeId}
+              >{label(grant.storeId)}</option
+            >{/each}
+        </select>
+      </label>
+    {/if}
+    {#if target && member}
+      <DeviceSetupVaultCopy
+        {vault}
+        vaultName={label(target.storeId)}
+        {caption}
+      />
+      {#if saved}
+        <button
+          type="button"
+          class="device-setup-primary"
+          onclick={open}
+          disabled={working}
+          data-testid="receiver-open-vault"
+          >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</button
+        >
+      {:else}
+        <form
+          class="grid min-w-0 grow basis-44 gap-2 sm:max-w-60"
+          onsubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
+          <label class="grid gap-1 text-sm"
+            >{vault.t(I18N_KEYS.ReceiverDeviceName)}
+            <input
+              class="min-h-11 min-w-0 border bg-card px-2 py-1"
+              value={deviceName}
+              placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
+              oninput={(event) => (editedName = event.currentTarget.value)}
+              disabled={working}
+              data-testid="receiver-device-name"
+            />
+          </label>
+          <button
+            type="submit"
+            class="device-setup-primary"
+            disabled={working || vault.identityControl.busy}
+            data-testid="receiver-save-offline"
+            >{vault.t(I18N_KEYS.ReceiverSaveOffline)}</button
+          >
+        </form>
+      {/if}
+    {:else if vault.isInviteBusy || working}
+      <p role="status">{vault.t(I18N_KEYS.JoinSubmitting)}</p>
+    {:else}
+      <p role="status">
+        {vault.t(
+          authorized
+            ? I18N_KEYS.ReceiverNoVaults
+            : I18N_KEYS.ReceiverUnavailableHint,
+        )}
+      </p>
+      <button
+        class="device-setup-primary"
+        type="button"
+        onclick={retry}
+        data-testid="receiver-retry">{vault.t(I18N_KEYS.ReceiverRetry)}</button
+      >
+    {/if}
+    {#if error || vault.errorMsg}<p role="alert" data-testid="vault-error">
+        {error || vault.errorMsg}
+      </p>{/if}
+    {#snippet footer()}
+      {#if saved && member && member.label}<span>{member.label} · {cloud}</span
+        >{/if}
+      {#if saved && countLabel}<span data-testid="receiver-device-count"
+          >{countLabel}</span
+        >{/if}
+      <button
+        type="button"
+        disabled={working || vault.isInviteBusy}
+        onclick={back}
+        data-testid="receiver-back-vaults"
+        >{vault.t(I18N_KEYS.ReceiverBackVaults)}</button
+      >
+    {/snippet}
+  </ReceiverSetupGuide>
+</section>

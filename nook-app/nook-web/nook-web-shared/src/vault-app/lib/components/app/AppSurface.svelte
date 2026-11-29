@@ -19,6 +19,7 @@
   import InvalidExtensionConnectWorkspace from '$lib/components/app/InvalidExtensionConnectWorkspace.svelte'
   import AppHeader from '$lib/components/app/AppHeader.svelte'
   import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
+  import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
   import VaultAccessGate from '$lib/components/app/VaultAccessGate.svelte'
   import NewIdentityFlow from '$lib/components/identities/NewIdentityFlow.svelte'
   import { NewIdentityStage } from '$lib/vault/state/ui.svelte'
@@ -131,7 +132,7 @@
       legalPageOpen={legalPageState.kind === LegalRouteKind.Legal}
       {logsPage}
       {extensionConnectRoute}
-      workspaceAvailable={!preserveAccessGate}
+      workspaceAvailable={!preserveAccessGate && !vault.receivedEnrollment}
       {onNavigateHome}
       {onToggleColorMode}
     />
@@ -159,6 +160,8 @@
         <InvalidExtensionConnectWorkspace {vault} onClose={onNavigateHome} />
       {:else if vault.newIdentity !== NewIdentityStage.Off}
         <NewIdentityFlow {vault} />
+      {:else if vault.receivedEnrollment && vault.deviceProtectionReady}
+        <ReceiverOfflineCopy {vault} received={vault.receivedEnrollment} />
       {:else if !vault.isAuthenticated || preserveAccessGate}
         <VaultAccessGate
           {...accessGateProps}

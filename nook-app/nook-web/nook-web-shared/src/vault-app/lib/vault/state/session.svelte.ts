@@ -3,6 +3,7 @@ import {
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
+import type { ProviderKind } from "$lib/auth/providers";
 import type { JoinRequest, VaultMember } from "$lib/nook";
 import {
   DeviceProtectionStatus,
@@ -29,6 +30,12 @@ export type IssuedEnrollment = {
   readonly passphrase: string;
   readonly providerIds: readonly string[];
   readonly accounts: readonly IssuedEnrollmentAccount[];
+};
+
+/** Non-secret continuation after this installation joined the signed identity. */
+export type ReceivedEnrollment = {
+  readonly identityId: string;
+  readonly cloud: ProviderKind;
 };
 
 export class VaultSessionState {
@@ -85,6 +92,7 @@ export class VaultSessionState {
   get enrollmentCode(): string {
     return this.issuedEnrollment ? this.issuedEnrollment.code : "";
   }
+  receivedEnrollment = $state.raw<ReceivedEnrollment | false>(false);
   prefillEnrollmentCode = $state("");
   enrollmentFromUrlPending = $state(false);
   loginEnrollmentCode = $state("");

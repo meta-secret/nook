@@ -4,6 +4,7 @@ import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
   NativeVaultStorageFailure,
   VaultStorageFailure,
+  VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import {
   generate_password,
@@ -257,6 +258,7 @@ export class IdentityControlModel {
   /** Another keyring is now in use: the prior one's log, with its vaults
    * and mounts, no longer describes this browser's keyring. */
   forgetIdentity(): void {
+    this.vault.receivedEnrollment = false;
     this.view = { kind: IdentityControlViewKind.Loading };
     this.mounts = [];
     this.awayVaultNames.clear();
@@ -731,7 +733,8 @@ export class IdentityControlModel {
     };
     const loaded = await this.vault.loadProviders(providerLoad);
     if (loaded.isErr()) return err(loaded.error);
-    return this.syncWithMounts();
+    const receipt = this.vault.receivedEnrollment;
+    return this.syncWithMounts(receipt ? receipt.identityId : false);
   }
 
   /** Open a vault the identity granted this app, from an identity mount.
@@ -764,24 +767,58 @@ export class IdentityControlModel {
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     const providers = this.providersSnapshot();
-    const row = await this.withManager(async (manager) =>
-      manager.identity_vault_provider(providers, storeId),
-    );
+    const receipt = this.vault.receivedEnrollment;
+    const epoch = this.vault.sessionEpoch;
+    const current = (): boolean =>
+      !receipt ||
+      (this.vault.receivedEnrollment === receipt &&
+        this.vault.deviceProtectionReady &&
+        this.vault.sessionEpoch === epoch);
+    const expectedIdentityId = receipt ? receipt.identityId : false;
+    const rowRead: ScopedIdentityOperation<StorageProvider> = {
+      expectedIdentityId,
+      operation: async (manager) =>
+        manager.identity_vault_provider(providers, storeId),
+    };
+    const row = await this.withManager(rowRead);
     if (row.isErr()) return err(row.error);
     const pageSize = this.vault.secretPageSize;
     // Rust reads the vault through the row: a local folder's records come
     // from the folder, any other row opens its connection.
-    const page = await this.withManager((manager) =>
-      manager.connect_identity_vault_by_row(row.value, storeId, pageSize),
-    );
+    const connect: ScopedIdentityOperation<NookSecretPage> = {
+      expectedIdentityId,
+      operation: async (manager) => {
+        if (!current()) throw new Error("The unlocked device changed");
+        return manager.connect_identity_vault_by_row(
+          row.value,
+          storeId,
+          pageSize,
+        );
+      },
+    };
+    const page = await this.withManager(connect);
     if (page.isErr()) return err(page.error);
-    return this.completeVaultConnect(page.value);
+    if (!current()) {
+      page.value.free();
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
+    }
+    const request: Parameters<typeof this.completeVaultConnect>[0] = {
+      page: page.value,
+      current,
+    };
+    return this.completeVaultConnect(request);
   }
 
   /** Finish a vault opened through the identity like any connected vault. */
-  private async completeVaultConnect(
-    page: NookSecretPage,
-  ): Promise<
+  private async completeVaultConnect({
+    page,
+    current,
+  }: {
+    page: NookSecretPage;
+    current: () => boolean;
+  }): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     const vault = this.vault;
@@ -798,6 +835,10 @@ export class IdentityControlModel {
     for (const step of steps) {
       const done = await step();
       if (done.isErr()) return err(done.error);
+      if (!current())
+        return err(
+          new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+        );
     }
     const unlocked = vault.markVaultUnlocked();
     if (unlocked.isErr()) return err(unlocked.error);
