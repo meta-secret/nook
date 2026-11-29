@@ -2327,6 +2327,7 @@
       "back_to_cloud": "К облачной синхронизации",
       "syncs_through": "Синхронизация через {cloud}",
       "choose_cloud": "Выберите облачное хранилище",
+      "s3_brand": "S3",
       "keep_cloud": "Оставить {cloud}",
       "choose_other_cloud": "Использовать {cloud}"
     }
