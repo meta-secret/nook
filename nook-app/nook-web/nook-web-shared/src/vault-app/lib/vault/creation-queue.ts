@@ -1,4 +1,3 @@
-import type { EnrollmentCodeUseRequest } from "$lib/app/app-interaction-types";
 import type { StartSentinelGenesisArgs } from "$app-wasm";
 
 export enum PendingVaultCreationKind {
@@ -29,20 +28,6 @@ export type VaultCreationQueue =
   | {
       kind: VaultCreationQueueKind.WaitingForDevice;
       request: PendingVaultCreation;
-    };
-
-export type PendingEnrollmentSubmit = EnrollmentCodeUseRequest;
-
-export enum EnrollmentSubmitQueueKind {
-  Idle = "idle",
-  WaitingForDevice = "waiting-for-device",
-}
-
-export type EnrollmentSubmitQueue =
-  | { kind: EnrollmentSubmitQueueKind.Idle }
-  | {
-      kind: EnrollmentSubmitQueueKind.WaitingForDevice;
-      request: PendingEnrollmentSubmit;
     };
 
 export class PendingVaultCreationView {

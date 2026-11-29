@@ -25,6 +25,11 @@ import {
 } from "$app-wasm";
 import { unselectedVaultScope } from "$lib/auth/providers";
 
+type GrantedVaultConnection = {
+  readonly page: NookSecretPage;
+  readonly current: () => boolean;
+};
+
 /** A removed vault's files are gone from one mount. */
 enum MountDeletion {
   Deleted = "deleted",
@@ -815,10 +820,7 @@ export class IdentityControlModel {
   private async completeVaultConnect({
     page,
     current,
-  }: {
-    page: NookSecretPage;
-    current: () => boolean;
-  }): Promise<
+  }: GrantedVaultConnection): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     const vault = this.vault;

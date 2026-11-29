@@ -102,6 +102,17 @@ test('saves only the explicitly chosen granted vault and requires the local cata
   expect(document.activeElement).toBe(view.getByTestId('receiver-open-vault'))
   expect(view.getByTestId('receiver-device-count').textContent).toContain('2')
   expect(view.getByText(/Phone ·/)).toBeTruthy()
+  await fireEvent.click(view.getByRole('radio', { name: 'first' }))
+  open.mockImplementationOnce(async (id) => {
+    vault.localVaults = [...vault.localVaults, entry(id)]
+    return ok(IdentityActionOutcome.Completed)
+  })
+  await fireEvent.click(view.getByTestId('receiver-save-offline'))
+  await fireEvent.click(
+    view.getByRole('radio', { name: 'Work', checked: false }),
+  )
+  expect(view.getByTestId('receiver-open-vault')).toBeTruthy()
+  expect(view.queryByTestId('receiver-save-offline')).toBeFalsy()
 })
 
 test('an unsuccessful save keeps the explicit retry action, and an already-held copy needs no second save', async () => {
