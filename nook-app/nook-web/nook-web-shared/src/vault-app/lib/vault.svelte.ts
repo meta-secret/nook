@@ -3,6 +3,10 @@ import { Effect } from "effect";
 import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ExtensionSyncPublication } from "$lib/vault/sync-extension-bridge";
+import {
+  ProviderRowUpdate,
+  type ProviderSnapshotUpdate,
+} from "$lib/vault/provider-row-update";
 import { KeyringProvidersHandOver } from "$lib/extension/keyring-providers";
 import type { NookVaultSyncResult } from "$lib/nook";
 import {
@@ -292,12 +296,22 @@ export class VaultState extends VaultRuntimeState {
       this,
     ).persistProviders(persistence);
     if (persisted.isErr()) return persisted;
+    await this.publishKeyringProviders();
+    return persisted;
+  }
+
+  async updateStoredProviders<E>(update: ProviderSnapshotUpdate<E>) {
+    const saved = await new ProviderRowUpdate(this).apply(update);
+    if (saved.isOk()) await this.publishKeyringProviders();
+    return saved;
+  }
+
+  private async publishKeyringProviders(): Promise<void> {
     // The extension syncs through the keyring's providers too. The save
     // stands when the hand-over fails; the failure is shown.
     const handedOver = await new KeyringProvidersHandOver(this).deliver();
     if (handedOver.isErr())
       this.errorMsg = this.t(handedOver.error.translationKey);
-    return persisted;
   }
 
   beginProviderSetup(kind: ProviderKind) {

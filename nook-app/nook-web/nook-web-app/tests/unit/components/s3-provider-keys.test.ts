@@ -1,12 +1,16 @@
+import { browserDataLifecycle } from '$lib/runtime/browser-data'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
-import { ok } from 'neverthrow'
+import {
+  NookVaultManager,
+  NookProviderSyncRevision,
+  type AuthProvidersSnapshot,
+} from '$app-wasm'
 import type { ComponentProps } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { S3Connection } from '$app-wasm'
 import type { StorageProvider } from '$lib/auth/providers'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import S3ProviderKeys from '../../../../nook-web-shared/src/vault-app/lib/components/S3ProviderKeys.svelte'
-import { ProviderPersistenceOutcome } from '../../../../nook-web-shared/src/vault-app/lib/vault/providers.svelte'
 import {
   S3KeyFormRequests,
   type S3KeyFormRequest,
@@ -25,16 +29,31 @@ const SPARE_SECRET = 'TEST-ONLY-device-b-secret-not-real'
 class KeysFixture {
   readonly vault = VaultStateTestFixture.create()
   readonly saved: StorageProvider[] = []
+  readonly manager = new NookVaultManager()
+  stored: AuthProvidersSnapshot
 
   constructor(readonly row: StorageProvider) {
     vi.spyOn(this.vault, 't').mockImplementation((request) =>
       typeof request === 'string' ? request : request.key,
     )
     this.vault.providers = [row]
-    vi.spyOn(this.vault, 'persistProviders').mockImplementation(
-      async (options) => {
-        this.saved.push(...options.providers)
-        return ok(ProviderPersistenceOutcome.Persisted)
+    this.stored = {
+      providers: [row],
+      activeVaultStoreId: { state: 'unselected' },
+    }
+    const manager = this.manager
+    this.vault.openManager(manager)
+    vi.spyOn(
+      browserDataLifecycle,
+      'runWithLocalDataStorageLock',
+    ).mockImplementation(async (request) => request.operation())
+    vi.spyOn(manager, 'load_auth_providers_snapshot').mockImplementation(
+      async () => this.stored,
+    )
+    vi.spyOn(manager, 'save_auth_providers_snapshot').mockImplementation(
+      async (snapshot) => {
+        this.stored = snapshot
+        this.saved.push(...snapshot.providers)
       },
     )
   }
@@ -82,7 +101,9 @@ describe('S3 provider keys', () => {
     // A blank key names each wrong field and saves nothing.
     await fireEvent.click(view.getByTestId('s3-add-key-save'))
     expect(
-      view.getByTestId('s3-add-key-access-key-id-error').textContent?.trim(),
+      (
+        await view.findByTestId('s3-add-key-access-key-id-error')
+      ).textContent?.trim(),
     ).toBe(I18N_KEYS.ErrorsValidationS3AccessKeyIdRequired)
     expect(fixture.saved).toHaveLength(0)
 
@@ -119,7 +140,9 @@ describe('S3 provider keys', () => {
     )
     await fireEvent.click(view.getByTestId('s3-add-key-save'))
     expect(
-      view.getByTestId('s3-add-key-access-key-id-error').textContent?.trim(),
+      (
+        await view.findByTestId('s3-add-key-access-key-id-error')
+      ).textContent?.trim(),
     ).toBe(I18N_KEYS.ErrorsValidationS3AccessKeyIdDuplicate)
     expect(fixture.saved).toHaveLength(0)
   })
@@ -161,4 +184,57 @@ describe('S3 provider keys', () => {
     expect(view.getAllByTestId('s3-add-key-form')).toHaveLength(1)
     expect(fixture.vault.s3KeyFormRequest).toEqual(S3KeyFormRequests.CLOSED)
   })
+})
+
+test('a metadata update and a simultaneous spare-key edit each start from the last committed provider snapshot', async () => {
+  const fixture = KeysFixture.s3()
+  const view = fixture.render()
+  const vault = fixture.vault
+  const elsewhere = ProviderRowFixture.github(
+    ProviderRowFixture.unscoped('elsewhere'),
+  )
+  fixture.stored = { ...fixture.stored, providers: [fixture.row, elsewhere] }
+  await fireEvent.click(view.getByTestId('s3-add-key-btn'))
+  await fireEvent.input(view.getByTestId('s3-add-key-access-key-id-input'), {
+    target: { value: 'device-b' },
+  })
+  await fireEvent.input(
+    view.getByTestId('s3-add-key-secret-access-key-input'),
+    { target: { value: SPARE_SECRET } },
+  )
+  const sync = vault.updateProviderSyncMetadata({
+    providerId: fixture.row.id,
+    yaml: 'version: 1',
+    revision: NookProviderSyncRevision.tracked('revision-one'),
+  })
+  await fireEvent.click(view.getByTestId('s3-add-key-save'))
+  expect((await sync).isOk()).toBe(true)
+  await waitFor(() => expect(view.queryByTestId('s3-add-key-form')).toBeFalsy())
+  const [first] = fixture.stored.providers
+  if (!first) throw Error('Missing stored provider')
+  expect(first.syncCheckpoint.state).toBe('synced')
+  expect(
+    fixture.connection(first).spareKeys.map((key) => key.accessKeyId),
+  ).toEqual(['device-b'])
+  expect(fixture.stored.providers.map((row) => row.id)).toEqual([
+    fixture.row.id,
+    elsewhere.id,
+  ])
+  vault.providers = [fixture.row]
+  const next = await vault.updateProviderSyncMetadata({
+    providerId: fixture.row.id,
+    yaml: 'version: 2',
+    revision: NookProviderSyncRevision.tracked('revision-two'),
+  })
+  expect(next.isOk()).toBe(true)
+  const [latest] = vault.providers
+  if (!latest) throw Error('Missing provider after sync')
+  expect(
+    fixture.connection(latest).spareKeys.map((key) => key.accessKeyId),
+  ).toEqual(['device-b'])
+  expect(vault.providers).toEqual(fixture.stored.providers)
+  expect(fixture.stored.providers.map((row) => row.id)).toEqual([
+    fixture.row.id,
+    elsewhere.id,
+  ])
 })

@@ -1,3 +1,4 @@
+import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
 import type {
   ProviderSyncMetadataUpdateOutcome,
   VaultSynchronizationResult,
@@ -320,8 +321,6 @@ type SyncStateFields = Pick<
   scheduleSync(request: SyncScheduleRequest): void;
 };
 
-type SyncProviderPersistenceOptions = ProviderPersistenceOptions;
-
 type StorageTimeoutRace<T, E> = {
   readonly promise: Promise<Result<T, E>>;
   readonly releaseLateValue: (value: T) => void;
@@ -367,9 +366,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
     Result<DeviceIdentityInitializationSnapshot, VaultStorageFailure>
   >;
   loadDb(): Promise<void>;
-  persistProviders(
-    options: SyncProviderPersistenceOptions,
-  ): Promise<Result<ProviderPersistenceOutcome, VaultStorageFailure>>;
+  updateStoredProviders<E>(
+    update: ProviderSnapshotUpdate<E>,
+  ): Promise<Result<ProviderPersistenceOutcome, VaultStorageFailure | E>>;
   providerWasmArgs(provider: StorageProvider): NookStorageConnection;
   raceStorageTimeout<T, E = VaultStorageFailure>(
     request: StorageTimeoutRace<T, E>,
