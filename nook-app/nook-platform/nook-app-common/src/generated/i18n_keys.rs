@@ -51,6 +51,7 @@ pub const ADD_DEVICE_COPY: &str = "add_device.copy";
 pub const ADD_DEVICE_DONE: &str = "add_device.done";
 pub const ADD_DEVICE_EYEBROW: &str = "add_device.eyebrow";
 pub const ADD_DEVICE_HANDOFF_ACCOUNT: &str = "add_device.handoff_account";
+pub const ADD_DEVICE_HANDOFF_NAMED_ACCOUNT: &str = "add_device.handoff_named_account";
 pub const ADD_DEVICE_INVITE_TITLE: &str = "add_device.invite_title";
 pub const ADD_DEVICE_JOIN_MANUAL: &str = "add_device.join_manual";
 pub const ADD_DEVICE_MANUAL_COPY: &str = "add_device.manual_copy";

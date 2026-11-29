@@ -7,7 +7,13 @@ out the new device joins by itself: nothing here waits for it.
 Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
-  import { Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
+  import {
+    ArrowLeft,
+    Cloud,
+    CloudOff,
+    KeyRound,
+    ShieldCheck,
+  } from '@lucide/svelte'
   import { onMount, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
@@ -34,6 +40,10 @@ Every place that offers "Add a device" opens this.
     vaultName,
     onBack,
     onOpenSync,
+    onBackToCloud,
+    selectedCloud = '',
+    deviceCount = 0,
+    preferredMountId,
     onManageAccounts,
   }: {
     vault: VaultState
@@ -44,6 +54,10 @@ Every place that offers "Add a device" opens this.
     onBack: () => void
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
+    onBackToCloud?: () => void
+    selectedCloud?: string
+    deviceCount?: number
+    preferredMountId?: string
     /** Authorize another account on a sync provider. */
     onManageAccounts: () => void
   } = $props()
@@ -52,7 +66,9 @@ Every place that offers "Add a device" opens this.
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
   const standing = $derived(new IdentityStandingPresentation(snapshot))
-  const isBusy = $derived(control.busy || vault.isSaving || vault.isVerifying)
+  const isBusy = $derived(
+    control.busy || vault.isSaving || vault.isVerifying || vault.isInviteBusy,
+  )
   const joinMounts = $derived.by(() => {
     const mountRequest: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
       mounts: control.mounts,
@@ -60,10 +76,15 @@ Every place that offers "Add a device" opens this.
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
+  const invitationMounts = $derived(
+    preferredMountId
+      ? joinMounts.filter((mount) => mount.id === preferredMountId)
+      : joinMounts,
+  )
   const progress = $derived.by(() => {
     const facts: ConstructorParameters<typeof PairingProgress>[0] = {
       member: standing.isMember(),
-      cloudReady: joinMounts.length > 0,
+      cloudReady: invitationMounts.length > 0,
       inviteReady: vault.enrollmentCode !== '',
     }
     return new PairingProgress(facts)
@@ -239,8 +260,8 @@ Every place that offers "Add a device" opens this.
       {:else}
         <OnboardDevice
           {vault}
-          mounts={control.mounts}
-          enrollmentCode={vault.enrollmentCode}
+          mounts={invitationMounts}
+          singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
           {done}
@@ -274,15 +295,44 @@ Every place that offers "Add a device" opens this.
   {:else if typeof vaultName === 'string'}
     <DeviceSetupGuide
       {vault}
-      {vaultName}
+      {selectedCloud}
+      {deviceCount}
+      inviteReady={stage === PairingStage.Issued}
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
-      <div class="grid w-full gap-4">
-        <BackButton
-          label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
-          testId="add-device-back"
-          {onBack}
-        />
+      <div class="grid w-full min-w-0 gap-4">
+        {#if onBackToCloud}
+          <header
+            class="flex flex-wrap items-center justify-between gap-x-3 border-b border-border pb-2"
+          >
+            <button
+              class="inline-flex min-h-11 items-center gap-2 text-sm underline-offset-4 hover:underline"
+              type="button"
+              aria-label={vault.t(I18N_KEYS.AddDeviceBackToCloudLabel)}
+              data-testid="setup-back-to-cloud"
+              disabled={isBusy}
+              onclick={onBackToCloud}
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span
+                class="font-mono text-xs text-muted-foreground"
+                aria-hidden="true">02</span
+              >
+              {vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+            </button>
+            <span
+              class="inline-flex min-w-0 items-center gap-2 break-all text-sm text-muted-foreground"
+            >
+              <KeyRound size={16} aria-hidden="true" />{vaultName}
+            </span>
+          </header>
+        {:else}
+          <BackButton
+            label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+            testId="add-device-back"
+            {onBack}
+          />
+        {/if}
         {@render actions()}
       </div>
     </DeviceSetupGuide>

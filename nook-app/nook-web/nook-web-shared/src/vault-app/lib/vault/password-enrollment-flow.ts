@@ -144,7 +144,7 @@ export class PasswordEnrollmentActions {
 
   clearEnrollmentCode() {
     const state = this.state;
-    state.enrollmentCode = "";
+    state.issuedEnrollment = false;
   }
 
   /** How one provider of the invite serves this device. */

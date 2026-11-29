@@ -8,6 +8,7 @@ import {
   DeviceProtectionStatus,
   JoinEnrollmentState,
   type NookVaultManager,
+  type OAuthFilePreset,
 } from "$app-wasm";
 export enum ManagerSessionKind {
   Unavailable = "unavailable",
@@ -17,6 +18,19 @@ export enum ManagerSessionKind {
 export type ManagerSession =
   | { kind: ManagerSessionKind.Unavailable }
   | { kind: ManagerSessionKind.Available; manager: NookVaultManager };
+export type IssuedEnrollmentAccount = {
+  readonly service: OAuthFilePreset;
+  readonly email: string;
+};
+
+/** Plaintext invitation details live only in this unlocked session. */
+export type IssuedEnrollment = {
+  readonly code: string;
+  readonly passphrase: string;
+  readonly providerIds: readonly string[];
+  readonly accounts: readonly IssuedEnrollmentAccount[];
+};
+
 export class VaultSessionState {
   private managerState = $state<ManagerSession>({
     kind: ManagerSessionKind.Unavailable,
@@ -65,7 +79,10 @@ export class VaultSessionState {
 
   /** A one-time invite code is being issued or joined; sync waits. */
   isInviteBusy = $state(false);
-  enrollmentCode = $state("");
+  issuedEnrollment = $state.raw<IssuedEnrollment | false>(false);
+  get enrollmentCode(): string {
+    return this.issuedEnrollment ? this.issuedEnrollment.code : "";
+  }
   prefillEnrollmentCode = $state("");
   enrollmentFromUrlPending = $state(false);
   loginEnrollmentCode = $state("");

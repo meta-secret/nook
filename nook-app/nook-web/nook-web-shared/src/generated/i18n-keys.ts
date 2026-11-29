@@ -52,6 +52,7 @@ export const I18N_KEYS = {
   AddDeviceDone: 'add_device.done',
   AddDeviceEyebrow: 'add_device.eyebrow',
   AddDeviceHandoffAccount: 'add_device.handoff_account',
+  AddDeviceHandoffNamedAccount: 'add_device.handoff_named_account',
   AddDeviceInviteTitle: 'add_device.invite_title',
   AddDeviceJoinManual: 'add_device.join_manual',
   AddDeviceManualCopy: 'add_device.manual_copy',
