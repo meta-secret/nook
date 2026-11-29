@@ -112,7 +112,7 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
   test('device B redeems an identity code and waits for approval', async () => {
     issued = await issueIdentityEnrollmentCode(deviceA)
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
-    await expect(deviceB.getByTestId('login-gate')).toBeVisible({
+    await expect(deviceB.getByTestId('join-this-device')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)

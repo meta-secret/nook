@@ -10,7 +10,7 @@ import {
   showIdentityCards,
   openManagePage,
   openStoreId,
-  openVaultAfterIdentityJoin,
+  openRecoveredVaultFromCard,
   openVaultPage,
   uniqueS3KeyPrefix,
   type E2eS3Location,
@@ -157,7 +157,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
           ),
         ).toBeVisible()
         await expect(joiner.getByTestId('vault-panel')).toHaveCount(0)
-        await openVaultAfterIdentityJoin(joiner)
+        await openRecoveredVaultFromCard(joiner)
         await expect(
           joiner
             .getByTestId('vault-group-login')

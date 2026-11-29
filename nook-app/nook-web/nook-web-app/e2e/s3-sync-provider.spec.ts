@@ -2,6 +2,8 @@ import { expect, test, type Page } from './fixtures'
 import {
   addS3FromProtection,
   answerPasskeyPromptBeforeJoin,
+  connectInvitedCloud,
+  unlockInviteForCloud,
   clearBrowserVault,
   submitFirstRunS3Connection,
   connectS3OnRecoveryScreen,
@@ -23,6 +25,7 @@ import {
   openManagePage,
   openOnboardDevicePanel,
   openVaultAfterIdentityJoin,
+  openRecoveredVaultFromCard,
   redeemIdentityEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
@@ -145,13 +148,9 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const joiner = await keylessContext.newPage()
       await openInviteOnFreshApp(joiner, keylessLink)
-      await joiner
-        .getByTestId('enrollment-password-input')
-        .fill(E2E_IDENTITY_PASSPHRASE)
-      await joiner.getByTestId('submit-enrollment-code-btn').click()
+      await unlockInviteForCloud(joiner, E2E_IDENTITY_PASSPHRASE)
       const keys = joiner.getByTestId('join-provider-keys')
-      await answerPasskeyPromptBeforeJoin(joiner, keys)
-      await expect(keys).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+      await connectInvitedCloud(joiner, keys)
       // The location is named; no key from the invite is on screen.
       await expect(keys.getByTestId('join-provider-key-label')).toContainText(
         'nook-dev',
@@ -163,7 +162,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await keys
         .getByTestId('join-s3-secret-access-key-input')
         .fill(deviceB.secretAccessKey)
-      await redeemIdentityEnrollmentCode(joiner, E2E_IDENTITY_PASSPHRASE)
+      await joiner.getByTestId('submit-enrollment-code-btn').click()
       await openVaultAfterIdentityJoin(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
@@ -266,7 +265,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       })
       const finish = listed.locator('[data-decision="finishJoining"]')
       await finish.click()
-      await openVaultAfterIdentityJoin(joiner)
+      await openRecoveredVaultFromCard(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
     } finally {

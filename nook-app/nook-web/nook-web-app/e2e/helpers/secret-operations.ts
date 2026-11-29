@@ -19,16 +19,12 @@ import {
   waitForVaultOperationsIdle,
 } from './vault-runtime'
 
-export async function addSecret(
+/** Save an API key using the visible form and leave the app's sync timers running. */
+export async function saveApiKeyInVault(
   page: Page,
   key: string,
   value: string,
-  github?: GithubE2eTarget,
-) {
-  const beforeCount = github ? await syncSecretCount(github) : 0
-  await keepVaultIdleLockDisabled(page)
-  await assertVaultReady(page)
-  await waitForVaultOperationsIdle(page)
+): Promise<void> {
   const addButton = page.getByTestId('add-secret-btn')
   await expect(addButton).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -54,6 +50,19 @@ export async function addSecret(
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await saveButton.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+}
+
+export async function addSecret(
+  page: Page,
+  key: string,
+  value: string,
+  github?: GithubE2eTarget,
+) {
+  const beforeCount = github ? await syncSecretCount(github) : 0
+  await keepVaultIdleLockDisabled(page)
+  await assertVaultReady(page)
+  await waitForVaultOperationsIdle(page)
+  await saveApiKeyInVault(page, key, value)
   await waitForVaultOperationsIdle(page)
   await assertNoVaultError(page)
   const row = page.getByTestId('secret-row').filter({ hasText: key })
