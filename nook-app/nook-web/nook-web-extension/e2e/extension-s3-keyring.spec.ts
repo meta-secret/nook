@@ -37,7 +37,7 @@ import {
   storeIdOfVaultYaml,
 } from '../../nook-web-app/e2e/helpers'
 
-const KEYRING_NAME = 'S3 keyring'
+const VAULT_NAME = 'S3 vault'
 
 function itemCount(count: number): string {
   return enLocale.extension.companion.item_count.replace(
@@ -75,7 +75,7 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
     const vaultPage = await context.newPage()
     await vaultPage.goto(simpleVaultBaseUrl)
     await createFirstRunKey(vaultPage)
-    await nameFirstVault(vaultPage, KEYRING_NAME)
+    await nameFirstVault(vaultPage, VAULT_NAME)
     await connectS3InFirstRun(vaultPage, {
       keyPrefix: uniqueS3KeyPrefix('extension'),
       identity: LocalS3Identity.DeviceA,
@@ -134,7 +134,7 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
       `${PAIRING_GRANT_PREFIX}${storeId}`
     ]
     expect(grant).toMatchObject({
-      vaultName: enLocale.workspace.first_identity.vault_label,
+      vaultName: VAULT_NAME,
       syncProviderCount: 1,
     })
     if (
