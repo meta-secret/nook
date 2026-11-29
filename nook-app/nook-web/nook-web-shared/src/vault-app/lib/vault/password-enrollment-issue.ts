@@ -100,6 +100,14 @@ export class IdentityEnrollmentIssue {
     // any already in-flight `&mut self` storage future before pushing the
     // identity log, or wasm-bindgen's borrow detector trips.
     const epoch = state.sessionEpoch;
+    const revision = ++state.enrollmentIssueRevision;
+    const current = () =>
+      state.sessionEpoch === epoch &&
+      state.enrollmentIssueRevision === revision;
+    const expired = () =>
+      new StorageOperationFailure(
+        StorageOperationFailureKind.GenerationChanged,
+      );
     state.isInviteBusy = true;
     log.info("enrollment code issue started");
     try {
@@ -156,6 +164,7 @@ export class IdentityEnrollmentIssue {
         sources.push(source);
       }
       // The joiner reads the identity log from these mounts, so publish it first.
+      if (!current()) return storageErr(expired());
       const published = await state.identityControl.syncWithMounts();
       if (published.isErr()) return storageErr(published.error);
       log.info("enrollment providers selected");
@@ -169,6 +178,10 @@ export class IdentityEnrollmentIssue {
         providers.push(built.value);
       }
       log.info("enrollment provider payload prepared");
+      if (!current()) {
+        for (const provider of providers) provider.free();
+        return storageErr(expired());
+      }
       let payload: NookEnrollmentIssueInput;
       try {
         payload = NookEnrollmentIssueInput.for_identity(
@@ -192,13 +205,7 @@ export class IdentityEnrollmentIssue {
         .finally(() => payload.free());
       if (issued.isErr()) return storageErr(issued.error);
       const code = issued.value;
-      if (state.sessionEpoch !== epoch) {
-        return storageErr(
-          new StorageOperationFailure(
-            StorageOperationFailureKind.GenerationChanged,
-          ),
-        );
-      }
+      if (!current()) return storageErr(expired());
       const accounts: IssuedEnrollmentAccount[] = [];
       for (const { choice, provider } of sources) {
         if (

@@ -14,7 +14,7 @@ Every place that offers "Add a device" opens this.
     KeyRound,
     ShieldCheck,
   } from '@lucide/svelte'
-  import { onMount, type ComponentProps } from 'svelte'
+  import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
   import IdentityStandingNotices from '$lib/components/identity-control/IdentityStandingNotices.svelte'
@@ -27,6 +27,7 @@ Every place that offers "Add a device" opens this.
   import { enrollmentBrowser } from '$lib/enrollment/code'
   import type { VaultState } from '$lib/vault.svelte'
   import { DeviceJoinMounts } from './device-join-mounts'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import PairingDiagram from './PairingDiagram.svelte'
   import { PairingProgress, PairingStage } from './pairing-stage'
@@ -62,6 +63,8 @@ Every place that offers "Add a device" opens this.
     onManageAccounts: () => void
   } = $props()
 
+  let preparing = $state(false)
+  let surface: HTMLElement
   const guided = $derived(typeof vaultName === 'string')
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
@@ -125,11 +128,22 @@ Every place that offers "Add a device" opens this.
     return vault.t(manualRequest)
   })
 
-  /** The key the new device needs is not saved yet: add it on the Sync
-   * page, whose Add key form for that provider opens. */
+  async function prepare(): Promise<void> {
+    preparing = true
+    await tick()
+    surface
+      .querySelector<HTMLElement>('[data-testid="onboard-settings-heading"]')
+      ?.focus()
+  }
+
+  function leave(destination: () => void): void {
+    vault.clearEnrollmentCode()
+    destination()
+  }
+
   function addS3Key(providerId: string): void {
     vault.s3KeyFormRequest = S3KeyFormRequests.open(providerId)
-    onManageAccounts()
+    leave(onManageAccounts)
   }
 
   function reportFailure(translationKey: Parameters<typeof vault.t>[0]) {
@@ -140,6 +154,10 @@ Every place that offers "Add a device" opens this.
     void control.followOpenVault().then((refreshed) => {
       if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
     })
+    return () => {
+      // The embedded hub owns teardown across its in-place cloud editor.
+      if (!onBackToCloud) vault.clearEnrollmentCode()
+    }
   })
 </script>
 
@@ -148,7 +166,7 @@ Every place that offers "Add a device" opens this.
     type="button"
     class="nk-go h-11 justify-self-start px-5"
     data-testid="add-device-done"
-    onclick={onBack}
+    onclick={() => leave(onBack)}
   >
     {vault.t(I18N_KEYS.AddDeviceDone)}
   </Button>
@@ -257,6 +275,23 @@ Every place that offers "Add a device" opens this.
             </div>
           </div>
         </div>
+      {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <DeviceSetupVaultCopy
+            {vault}
+            {vaultName}
+            caption={vault.t(I18N_KEYS.FirstRunGuideDeviceCaption)}
+          />
+          <Button
+            type="button"
+            class="nk-steel min-h-11"
+            disabled={isBusy}
+            data-testid="setup-prepare-invite"
+            onclick={prepare}
+          >
+            {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
+          </Button>
+        </div>
       {:else}
         <OnboardDevice
           {vault}
@@ -269,7 +304,7 @@ Every place that offers "Add a device" opens this.
             issueRequest: Parameters<OnboardDeviceProps['onIssueCode']>[0],
           ) => vault.issueEnrollmentCode(issueRequest)}
           onClearCode={() => vault.clearEnrollmentCode()}
-          {onManageAccounts}
+          onManageAccounts={() => leave(onManageAccounts)}
           onAddS3Key={addS3Key}
         />
       {/if}
@@ -278,7 +313,10 @@ Every place that offers "Add a device" opens this.
 {/snippet}
 
 <section
-  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
+  bind:this={surface}
+  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {onBackToCloud
+    ? ''
+    : 'py-4 sm:py-8'}"
   data-testid="add-device-page"
 >
   {#if guided && snapshot === false}
@@ -303,7 +341,9 @@ Every place that offers "Add a device" opens this.
       <div class="grid w-full min-w-0 gap-4">
         {#if onBackToCloud}
           <header
-            class="flex flex-wrap items-center justify-between gap-x-3 border-b border-border pb-2"
+            class="flex flex-wrap items-center justify-between gap-x-3"
+            class:border-b={preparing || stage === PairingStage.Issued}
+            class:border-border={preparing || stage === PairingStage.Issued}
           >
             <button
               class="inline-flex min-h-11 items-center gap-2 text-sm underline-offset-4 hover:underline"
@@ -320,11 +360,13 @@ Every place that offers "Add a device" opens this.
               >
               {vault.t(I18N_KEYS.AddDeviceBackToCloud)}
             </button>
-            <span
-              class="inline-flex min-w-0 items-center gap-2 break-all text-sm text-muted-foreground"
-            >
-              <KeyRound size={16} aria-hidden="true" />{vaultName}
-            </span>
+            {#if preparing || stage === PairingStage.Issued}
+              <span
+                class="inline-flex min-w-0 items-center gap-2 break-all text-sm text-muted-foreground"
+              >
+                <KeyRound size={16} aria-hidden="true" />{vaultName}
+              </span>
+            {/if}
           </header>
         {:else}
           <BackButton

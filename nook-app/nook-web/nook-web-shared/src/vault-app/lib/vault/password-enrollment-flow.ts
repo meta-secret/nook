@@ -144,6 +144,7 @@ export class PasswordEnrollmentActions {
 
   clearEnrollmentCode() {
     const state = this.state;
+    state.enrollmentIssueRevision += 1;
     state.issuedEnrollment = false;
   }
 
