@@ -285,6 +285,12 @@ pub enum NookError {
     #[error("{}", i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT)]
     VaultFolderHoldsAnotherVault,
 
+    #[error("{}", i18n_keys::JOIN_INVITE_EXPIRED)]
+    InviteExpired,
+
+    #[error("{}", i18n_keys::JOIN_INVITE_ALREADY_USED)]
+    InviteAlreadyUsed,
+
     #[error("Drive error: {0}")]
     Drive(String),
 

@@ -463,6 +463,16 @@ impl IdentityControlLog {
         self.issued_invite(&self.applicable_heads(), invite_id)
     }
 
+    /// The installation that redeemed the invite in the applicable signed history.
+    #[must_use]
+    pub fn invite_claimant(&self, invite_id: &IdentityInviteId) -> Option<&AppId> {
+        self.causal
+            .applicable_ids()
+            .into_iter()
+            .filter_map(|id| self.events.get(id)?.invite_join())
+            .find_map(|(joined, member, _)| (joined == invite_id).then_some(&member.app_id))
+    }
+
     /// An invite join stands when its invite was issued before it and the
     /// invite key proves the joiner's keys.
     fn invite_join_holds(&self, event: &IdentityEvent) -> bool {
@@ -817,6 +827,7 @@ mod tests {
         let epoch = fixture.register_vault(&keys, &store_id)?;
         let (invite_id, invite_key) = fixture.issue_invite()?;
         assert!(fixture.log.issued_invite_now(&invite_id).is_some());
+        assert_eq!(fixture.log.invite_claimant(&invite_id), None);
 
         let joiner = Installation::new()?;
         let vaults = [OpenedVaultDek {
@@ -837,6 +848,10 @@ mod tests {
         fixture.log = inserted.log;
 
         let state = fixture.state()?;
+        assert_eq!(
+            fixture.log.invite_claimant(&invite_id),
+            Some(joiner.app.app_id())
+        );
         assert!(state.member(joiner.app.app_id()).is_some());
         assert!(state.pending_joins.is_empty());
         let Some(vault) = state.vault(&store_id) else {
