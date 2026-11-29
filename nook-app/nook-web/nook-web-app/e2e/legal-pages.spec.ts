@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { expectLoginGateAfterLoad } from './helpers'
 
 // The combined production preview mounts the independently built nokey.sh
 // artifact at /site. The default local Vite server serves the same public
@@ -41,8 +42,8 @@ test.describe('legal pages', () => {
 
   test('shows public links in the vault app footer', async ({ page }) => {
     await page.goto('/app/')
-    // Empty-device create uses the landing handoff (no ProductIntro panel).
-    await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible()
+    await expectLoginGateAfterLoad(page)
+    await expect(page.getByTestId('first-run-create-identity-btn')).toBeVisible()
     await expect(page.getByTestId('footer-about-link')).toHaveAttribute(
       'href',
       '/',
