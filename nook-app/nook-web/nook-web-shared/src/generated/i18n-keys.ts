@@ -1388,6 +1388,8 @@ export const I18N_KEYS = {
   JoinGoogleCancelled: 'join.google_cancelled',
   JoinGooglePopupBlocked: 'join.google_popup_blocked',
   JoinInstruction: 'join.instruction',
+  JoinInviteAlreadyUsed: 'join.invite_already_used',
+  JoinInviteExpired: 'join.invite_expired',
   JoinKeysOptional: 'join.keys_optional',
   JoinKeysRequired: 'join.keys_required',
   JoinKeysTitle: 'join.keys_title',
