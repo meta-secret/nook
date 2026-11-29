@@ -14,10 +14,10 @@ import {
   ManagePage,
   openManagePage,
   openVaultButton,
+  openVaultPage,
   pressIfReady,
 } from './workspace-navigation'
 import {
-  disableVaultIdleLock,
   installGoogleOAuthMock,
   waitForGoogleOAuthSignedIn,
   waitForVaultOperationsIdle,
@@ -198,30 +198,18 @@ export async function expandSettingsSection(
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
-/** Reconnect after reload — unlock via login gate when auto-unlock is off. */
-export async function reconnectSyncVault(page: Page) {
-  await page.goto('/app/')
-
-  const vaultReady = async () =>
-    (await page.getByTestId('vault-panel').isVisible()) ||
-    (await page.getByTestId('secret-row').count()) > 0
-
+/** After reload, authorize the stored vault and enter its secret list. An
+ * unlocked workspace can resume on the guide beside the open vault's card. */
+export async function reconnectSyncVault(page: Page): Promise<void> {
+  await keepVaultIdleLockDisabled(page)
+  const gate = page.getByTestId('login-gate')
   await expect(
-    page.getByTestId('login-gate').or(page.getByTestId('vault-panel')),
-  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-
-  if (await vaultReady()) {
-    await disableVaultIdleLock(page)
-    return
-  }
-
+    gate.or(openedWorkspace(page)).filter({ visible: true }).first(),
+  ).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await unlockVaultOnLogin(page)
-  await expect
-    .poll(async () => vaultReady(), {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    .toBe(true)
-  await disableVaultIdleLock(page)
+  await openVaultPage(page)
 }
 
 /** Add and connect a local sync provider from vault settings (vault must be unlocked). */
