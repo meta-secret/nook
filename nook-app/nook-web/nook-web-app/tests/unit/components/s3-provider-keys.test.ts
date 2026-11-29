@@ -238,3 +238,49 @@ test('a metadata update and a simultaneous spare-key edit each start from the la
     elsewhere.id,
   ])
 })
+
+test('a stale S3 form cannot restore a removed provider', async () => {
+  const fixture = KeysFixture.s3()
+  const view = fixture.render()
+  fixture.stored = { ...fixture.stored, providers: [] }
+  await fireEvent.click(view.getByTestId('s3-add-key-btn'))
+  await fireEvent.input(view.getByTestId('s3-add-key-access-key-id-input'), {
+    target: { value: 'device-b' },
+  })
+  await fireEvent.input(
+    view.getByTestId('s3-add-key-secret-access-key-input'),
+    { target: { value: SPARE_SECRET } },
+  )
+  await fireEvent.click(view.getByTestId('s3-add-key-save'))
+  await waitFor(() =>
+    expect(view.getByRole('alert').textContent).toContain(
+      I18N_KEYS.ErrorsVaultSelectionFailed,
+    ),
+  )
+  expect(fixture.saved).toHaveLength(0)
+  expect(fixture.stored.providers).toHaveLength(0)
+})
+
+test('a vault switch during the snapshot read discards pending sync metadata', async () => {
+  const fixture = KeysFixture.s3()
+  let release: (snapshot: AuthProvidersSnapshot) => void = () => {}
+  const pending = new Promise<AuthProvidersSnapshot>((resolve) => {
+    release = resolve
+  })
+  vi.spyOn(fixture.manager, 'load_auth_providers_snapshot').mockReturnValueOnce(
+    pending,
+  )
+  const update = fixture.vault.updateProviderSyncMetadata({
+    providerId: fixture.row.id,
+    yaml: 'version: 1',
+    revision: NookProviderSyncRevision.untracked(),
+  })
+  await vi.waitFor(() =>
+    expect(fixture.manager.load_auth_providers_snapshot).toHaveBeenCalledOnce(),
+  )
+  fixture.vault.openActiveVault('different-store')
+  release(fixture.stored)
+  expect((await update).isErr()).toBe(true)
+  expect(fixture.saved).toHaveLength(0)
+  expect(fixture.vault.providers[0]?.syncCheckpoint.state).toBe('neverSynced')
+})
