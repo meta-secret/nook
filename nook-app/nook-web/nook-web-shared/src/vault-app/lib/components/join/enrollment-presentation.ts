@@ -39,7 +39,7 @@ type CloudProjection = {
 type EnrollmentOpen = {
   readonly code: string;
   readonly password: string;
-  readonly providers?: StorageProvider[];
+  readonly providers: StorageProvider[];
 };
 
 /** Public handoff instructions derived from the envelope only after decryption. */
@@ -70,7 +70,7 @@ export class EnrollmentPresentation {
             providers.map((provider) => {
               const projection: CloudProjection = {
                 provider,
-                saved: saved ?? [],
+                saved,
               };
               return EnrollmentPresentation.cloud(projection);
             }),

@@ -133,7 +133,7 @@ export class ProviderPersistenceActions {
           : new_provider_save_setup()
         : providerSaveSetup(state.loginSetup),
       duplicates: target.duplicates,
-      draft: target.invite?.draft ?? state.providerDraft,
+      draft: target.invite ? target.invite.draft : state.providerDraft,
       newProviderId: generate_id(),
       createdAt: isoTimestamp(),
     };
