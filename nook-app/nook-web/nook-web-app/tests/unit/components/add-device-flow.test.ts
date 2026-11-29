@@ -1,13 +1,16 @@
-import { render, screen, within } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import initNookWasm, {
   DeviceProtectionStatus,
+  NookVaultManager,
   type IdentityControlSnapshot,
 } from '$app-wasm'
 import { type StorageProvider } from '$lib/auth/providers'
 import { ProviderRowFixture } from '../provider-fixtures'
+import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
+import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   IdentityActionOutcome,
@@ -52,7 +55,10 @@ function snapshot(
   }
 }
 
-function renderFlow(standing: IdentityControlSnapshot['standing']) {
+function renderFlow(
+  standing: IdentityControlSnapshot['standing'],
+  guided = false,
+) {
   const vault = VaultStateTestFixture.create()
   const ready: IdentityControlView = {
     kind: IdentityControlViewKind.Ready,
@@ -69,17 +75,20 @@ function renderFlow(standing: IdentityControlSnapshot['standing']) {
     vault,
     identityName: IDENTITY,
     vaultName: 'Work vault',
+    ...(guided
+      ? { onBackToCloud: vi.fn(), preferredMountId: cloudMount().id }
+      : {}),
     onBack: vi.fn(),
     onOpenSync: vi.fn(),
     onManageAccounts: vi.fn(),
   } satisfies ComponentProps<typeof AddDeviceFlow>
-  render(AddDeviceFlow, props)
-  return vault
+  const view = render(AddDeviceFlow, props)
+  return { vault, view }
 }
 
 describe('add a device', () => {
   test('says this browser has not joined instead of showing nothing', () => {
-    const vault = renderFlow('pendingJoin')
+    const { vault } = renderFlow('pendingJoin')
 
     const guide = within(screen.getByTestId('setup-guide'))
     expect(guide.getByRole('figure')).toBeTruthy()
@@ -95,6 +104,59 @@ describe('add a device', () => {
       }),
     )
     expect(screen.queryAllByTestId('onboard-device-submit')).toHaveLength(0)
+  })
+
+  test('guided setup asks for credential confirmation before issuing', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(document.activeElement).toBe(
+      view.getByTestId('onboard-settings-heading'),
+    )
+    expect(view.getByTestId('onboard-passphrase-input')).toBeTruthy()
+    expect(view.getByTestId('onboard-device-submit')).toBeTruthy()
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('leaving the issuer cannot restore a late invitation receipt', async () => {
+    const { vault, view } = renderFlow('member')
+    vault.openManager(new NookVaultManager())
+    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
+      ok(IdentityActionOutcome.Completed),
+    )
+    const issue = vi
+      .spyOn(vault.identityControl, 'issueInvite')
+      .mockImplementation(async () => {
+        view.unmount()
+        return ok('late-code')
+      })
+    const request: Parameters<typeof vault.issueEnrollmentCode>[0] = {
+      passphrase: 'separate phrase',
+      providers: [
+        {
+          kind: InviteProviderChoiceKind.Personal,
+          providerId: cloudMount().id,
+          credential: InviteProviderChoices.INVITER,
+        },
+      ],
+    }
+    const result = await vault.issueEnrollmentCode(request)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(result.isErr()).toBe(true)
+    expect(vault.issuedEnrollment).toBe(false)
+  })
+
+  test('Done discards the entire receipt before returning to the vault', async () => {
+    const { vault, view } = renderFlow('member')
+    vault.issuedEnrollment = {
+      code: 'x'.repeat(3000),
+      passphrase: 'one-time phrase',
+      providerIds: [cloudMount().id],
+      accounts: [],
+    }
+    await fireEvent.click(await view.findByTestId('add-device-done'))
+    expect(vault.issuedEnrollment).toBe(false)
   })
 
   test('shows a failure on the page', () => {

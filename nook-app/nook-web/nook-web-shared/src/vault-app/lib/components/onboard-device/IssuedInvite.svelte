@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte'
+  import { onMount, tick, type Snippet } from 'svelte'
   import { Check, Copy, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
@@ -38,6 +38,8 @@
   let revealLink = $state(false)
   let copied = $state(false)
   let phraseCopied = $state(false)
+  let heading: HTMLHeadingElement
+  onMount(() => heading.focus())
   let field: HTMLInputElement
   let phrase: HTMLSpanElement
 
@@ -95,7 +97,11 @@
       </div>
     {/if}
     <div class="grid min-w-0 gap-3">
-      <h2 class="text-xl font-semibold tracking-tight">
+      <h2
+        bind:this={heading}
+        tabindex="-1"
+        class="text-xl font-semibold tracking-tight"
+      >
         {vault.t(I18N_KEYS.AddDeviceOpenTitle)}
       </h2>
       <p

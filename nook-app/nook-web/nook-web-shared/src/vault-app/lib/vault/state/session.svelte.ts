@@ -79,6 +79,8 @@ export class VaultSessionState {
 
   /** A one-time invite code is being issued or joined; sync waits. */
   isInviteBusy = $state(false);
+  /** Invalidates pending issuer work when the handoff ends. */
+  enrollmentIssueRevision = 0;
   issuedEnrollment = $state.raw<IssuedEnrollment | false>(false);
   get enrollmentCode(): string {
     return this.issuedEnrollment ? this.issuedEnrollment.code : "";

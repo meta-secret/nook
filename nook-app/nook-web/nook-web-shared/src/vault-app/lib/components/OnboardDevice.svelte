@@ -263,7 +263,11 @@
 >
   {#if !issued}
     <header class="grid gap-1.5">
-      <h2 class="text-xl font-semibold tracking-tight text-foreground">
+      <h2
+        tabindex="-1"
+        data-testid="onboard-settings-heading"
+        class="text-xl font-semibold tracking-tight text-foreground"
+      >
         {vault.t(I18N_KEYS.AddDeviceInviteTitle)}
       </h2>
     </header>
@@ -402,7 +406,11 @@
             {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
           {:else}
             <QrCode class="size-4" />
-            {vault.t(I18N_KEYS.IdentityControlOnboardGenerate)}
+            {vault.t(
+              singleMount
+                ? I18N_KEYS.FirstRunGuideAddDevice
+                : I18N_KEYS.IdentityControlOnboardGenerate,
+            )}
           {/if}
         </Button>
       </div>
