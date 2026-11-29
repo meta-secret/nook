@@ -320,7 +320,7 @@
     if (!vault.deviceProtectionReady) return
     pinPrompt = { kind: PinPromptKind.Closed }
     await loadUnlockedIdentityProviders()
-    if (prompt.kind === PinPromptKind.FirstVault)
+    if (prompt.kind === PinPromptKind.FirstVault && confirmedFirstVault)
       vault.firstRun = FirstRunStage.Vault
     if (prompt.kind === PinPromptKind.Vault) {
       await openSelectedVault(prompt.destination)
@@ -418,7 +418,7 @@
       }
       await unlockIdentity()
     }
-    if (vault.deviceProtectionReady) vault.firstRun = FirstRunStage.Vault
+    if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
   }
 
   function newIdentity(): void {
@@ -463,7 +463,7 @@
   const hasKnownLocalVault = $derived(
     vault.localVaultPresent || vault.localVaults.length > 0,
   )
-  const resumeFirstVault = $derived.by(() => {
+  const singleLocalIdentity = $derived.by(() => {
     const directory = vault.identityDirectory
     if (
       appKind === VaultApplication.Sentinel ||
@@ -477,14 +477,32 @@
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested ||
       directory.kind !== IdentityDirectoryLoadKind.Ready
     )
-      return false
+      return ''
     const [identity] = directory.view.identities
-    return (
-      directory.view.identities.length === 1 &&
+    return directory.view.identities.length === 1 &&
       identity?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
       identity.vaults.length === 0
+      ? identity.identityId
+      : ''
+  })
+  // The directory records local vault access. A newly enrolled browser also
+  // owns the remote vaults in its signed log, before it downloads any of them.
+  const confirmedFirstVault = $derived.by(() => {
+    const snapshot = vault.identityControl.snapshot
+    return (
+      vault.deviceProtectionReady &&
+      Boolean(singleLocalIdentity) &&
+      snapshot !== false &&
+      snapshot.identityId === singleLocalIdentity &&
+      snapshot.standing === 'member' &&
+      snapshot.vaults.length === 0
     )
   })
+  const awaitingUnlock = $derived(
+    Boolean(singleLocalIdentity) &&
+      (pinProtected ||
+        vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey),
+  )
   let managementOpen = $state(false)
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
@@ -933,11 +951,9 @@
     </IdentitiesHub>
   {/snippet}
 
-  {#if resumeFirstVault}
-    <DeviceSetupGuide {vault} step={1}>
-      {#if pinPrompt.kind === PinPromptKind.FirstVault}
-        {@render cardPinUnlock()}
-      {:else}
+  {#if confirmedFirstVault || awaitingUnlock}
+    {#if confirmedFirstVault}
+      <DeviceSetupGuide {vault} step={1}>
         <DeviceSetupVaultCopy
           {vault}
           caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
@@ -949,8 +965,24 @@
         >
           {vault.t(I18N_KEYS.FirstRunVaultCreate)}
         </Button>
-      {/if}
-    </DeviceSetupGuide>
+      </DeviceSetupGuide>
+    {:else}
+      <div
+        class="mx-auto grid w-full max-w-[44rem] justify-items-start gap-2 py-4"
+      >
+        {#if pinPrompt.kind === PinPromptKind.FirstVault}
+          {@render cardPinUnlock()}
+        {:else}
+          <Button
+            disabled={isVerifying || isInitializing}
+            data-testid="setup-unlock-device"
+            onclick={resumeLocalSetup}
+          >
+            {vault.t(I18N_KEYS.LoginUnlockBtn)}
+          </Button>
+        {/if}
+      </div>
+    {/if}
     <details class="mx-auto w-full max-w-[44rem]" bind:open={managementOpen}>
       <summary
         class="cursor-pointer py-2 text-sm text-muted-foreground"
