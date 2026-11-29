@@ -227,6 +227,7 @@
         {@const setupView = SetupDraftViews.of(vault.providerDraft)}
         {#if setupView.kind === SetupDraftForm.OAuth}
           <OAuthProviderSetupWizard
+            {cloudSetup}
             {vault}
             draft={setupView.draft}
             {isVerifying}

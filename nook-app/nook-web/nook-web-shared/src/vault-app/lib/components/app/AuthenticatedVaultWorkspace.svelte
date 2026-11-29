@@ -62,6 +62,7 @@ band, the scrolling page and the status line.
   } from '$lib/components/identities/identity-card-model'
   import { IdentitySwitch } from '$lib/components/identities/identity-switch'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+  import BackButton from '$lib/components/workspace/BackButton.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
   import {
     ManageNavEntryKind,
@@ -185,6 +186,7 @@ band, the scrolling page and the status line.
     return new DeviceJoinReadiness(request).availability
   })
   let guidedCloud = $state(false)
+  let managementOpen = $state(false)
   const needsCloud = $derived(
     joinReadiness === DeviceJoinAvailability.NeedsCloud,
   )
@@ -550,6 +552,23 @@ band, the scrolling page and the status line.
 {/snippet}
 
 <!-- One of the identity's pages, opened from its card or its overview. -->
+{#snippet quietStatus()}
+  <VaultStatusBar
+    {vault}
+    lastSync={vault.lastSync}
+    isSyncing={vault.isSyncActivityVisible}
+    successMsg={vault.successMsg}
+    errorMsg={vault.errorMsg}
+    {appVersion}
+    label="Nook"
+    showSyncStatus={false}
+    showStorageIcon={false}
+    variant={VaultStatusBarVariant.Quiet}
+    onDismissSuccess={() => vault.dismissSuccess()}
+    onDismissError={() => vault.dismissError()}
+  />
+{/snippet}
+
 {#snippet identityPanel()}
   {#if section === WorkspaceSection.Devices}
     <IdentityDevicesPanel {vault} />
@@ -638,7 +657,7 @@ band, the scrolling page and the status line.
             {vault.t(I18N_KEYS.WorkspaceLock)}
           </Button>
         </div>
-        <details>
+        <details bind:open={managementOpen}>
           <summary
             class="cursor-pointer py-2 text-sm text-muted-foreground"
             data-testid="setup-manage-vaults"
@@ -650,40 +669,35 @@ band, the scrolling page and the status line.
     {:else}
       {@render hub()}
     {/if}
-    <VaultStatusBar
-      {vault}
-      lastSync={vault.lastSync}
-      isSyncing={vault.isSyncActivityVisible}
-      successMsg={vault.successMsg}
-      errorMsg={vault.errorMsg}
-      {appVersion}
-      label="Nook"
-      showSyncStatus={false}
-      showStorageIcon={false}
-      variant={VaultStatusBarVariant.Quiet}
-      onDismissSuccess={() => vault.dismissSuccess()}
-      onDismissError={() => vault.dismissError()}
-    />
+    {@render quietStatus()}
+  </div>
+{:else if addingProvider && guidedCloud}
+  <div
+    class="mx-auto grid w-full max-w-[44rem] gap-4"
+    data-testid="identity-page"
+    data-page={section}
+  >
+    <DeviceSetupGuide {vault} vaultName={vaultLabel} step={2}>
+      <div class="grid w-full gap-4">
+        <BackButton
+          label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+          testId="identity-page-back"
+          onBack={goBack}
+        />
+        {@render identityPanel()}
+      </div>
+    </DeviceSetupGuide>
+    {@render quietStatus()}
   </div>
 {:else if scope === ManageSectionScope.Identity}
   <IdentityPageFrame
-    identityName={section === WorkspaceSection.Settings || guidedCloud
-      ? ''
-      : identityName}
-    title={guidedCloud && addingProvider
-      ? vault.t(I18N_KEYS.FirstRunGuideConnectCloud)
-      : barTitle}
+    identityName={section === WorkspaceSection.Settings ? '' : identityName}
+    title={barTitle}
     testId={section}
     {backLabel}
     onBack={goBack}
   >
-    {#if addingProvider && guidedCloud}
-      <DeviceSetupGuide {vault} vaultName={vaultLabel} step={2}>
-        <div class="w-full">{@render identityPanel()}</div>
-      </DeviceSetupGuide>
-    {:else}
-      {@render identityPanel()}
-    {/if}
+    {@render identityPanel()}
     {#snippet footer()}
       <VaultStatusBar
         {vault}

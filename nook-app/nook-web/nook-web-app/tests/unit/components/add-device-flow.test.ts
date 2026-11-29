@@ -106,11 +106,14 @@ describe('add a device', () => {
     render(AddDeviceFlow, {
       vault,
       identityName: IDENTITY,
+      vaultName: 'Work vault',
       onBack: vi.fn(),
       onOpenSync: vi.fn(),
       onManageAccounts: vi.fn(),
     })
 
+    expect(screen.queryAllByTestId('setup-guide')).toHaveLength(0)
+    expect(screen.getByTestId('add-device-back')).toBeTruthy()
     expect(screen.getByTestId('add-device-error').textContent).toContain(
       'Could not load the identity.',
     )

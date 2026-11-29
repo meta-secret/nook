@@ -47,6 +47,7 @@
     onCancelSetup,
     onConnect,
     driveRecovery = false,
+    cloudSetup = false,
     onCreateEmptyDrive = false,
   }: {
     vault: VaultState;
@@ -57,6 +58,7 @@
     onCancelSetup: () => void;
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
+    cloudSetup?: boolean;
     onCreateEmptyDrive?: ((token: string) => Promise<void>) | false;
   } = $props();
 
@@ -307,7 +309,9 @@
     >
       <!-- One centred column: the picture, then its button. -->
       <div class="grid justify-items-center gap-4 text-center">
-        <FirstRunDiagram diagram={providerDiagram} />
+        {#if !cloudSetup}
+          <FirstRunDiagram diagram={providerDiagram} />
+        {/if}
 
         {#if isICloud}
           <div
@@ -425,7 +429,7 @@
         >
           {vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}
         </p>
-      {:else if driveSignIn.kind === DraftDriveSignInKind.SignedIn}
+      {:else if driveSignIn.kind === DraftDriveSignInKind.SignedIn && !cloudSetup}
         <!-- The listing offers recovery on each card, or setup for the
              keyring adding this Drive account. -->
         {#if recoveringDrive}
@@ -462,7 +466,7 @@
       {/if}
       {#if isICloud && !sharedTargetReady}
         {@render connectButton(directConnect)}
-      {:else if !recoveringDrive && driveSignIn.kind === DraftDriveSignInKind.NotSignedIn}
+      {:else if cloudSetup || (!recoveringDrive && driveSignIn.kind === DraftDriveSignInKind.NotSignedIn)}
         {@render connectButton(directConnect)}
       {/if}
     </SetupWizardStep>
