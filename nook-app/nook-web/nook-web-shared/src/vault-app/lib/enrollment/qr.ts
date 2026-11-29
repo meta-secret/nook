@@ -8,6 +8,7 @@ const nookQrBadgeImage = "/nook-qr-badge.png";
 /** Bytes the largest QR version holds at each error-correction level. */
 const QUARTILE_BYTE_CAPACITY = 1663;
 const MEDIUM_BYTE_CAPACITY = 2331;
+const LOW_BYTE_CAPACITY = 2953;
 
 enum QrErrorCorrection {
   Low = "L",
@@ -22,6 +23,10 @@ type EnrollmentQrCreationOptions = {
 
 export class EnrollmentQrPresentation {
   constructor(private readonly request: EnrollmentQrCreationOptions) {}
+
+  static fits(link: string): boolean {
+    return new TextEncoder().encode(link).length <= LOW_BYTE_CAPACITY;
+  }
 
   /** The badge needs quartile correction; a link too long for it keeps
    * the most correction that still fits, without the badge. */
@@ -59,15 +64,15 @@ export class EnrollmentQrPresentation {
       },
       dotsOptions: {
         color: ink,
-        type: "dots",
+        type: this.request.dense ? "square" : "dots",
       },
       cornersSquareOptions: {
         color: ink,
-        type: "extra-rounded",
+        type: this.request.dense ? "square" : "extra-rounded",
       },
       cornersDotOptions: {
         color: ink,
-        type: "dot",
+        type: this.request.dense ? "square" : "dot",
       },
       backgroundOptions: {
         color: "#ffffff",

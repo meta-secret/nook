@@ -13,10 +13,12 @@
   let {
     enrollmentLink,
     loadingLabel,
+    label,
     dense = false,
   }: {
     enrollmentLink: string
     loadingLabel: string
+    label?: string
     dense?: boolean
   } = $props()
 
@@ -64,13 +66,14 @@
 </script>
 
 <div
-  class="enrollment-qr-surface relative flex aspect-square w-full max-w-[360px] items-center justify-center rounded-xl border border-border/70 bg-white p-2 shadow-sm shadow-black/10"
+  class="enrollment-qr-surface relative flex aspect-square w-full max-w-[360px] items-center justify-center bg-white p-[6%]"
   data-testid="enrollment-qr"
-  aria-label="Onboarding QR"
+  role="img"
+  aria-label={label || loadingLabel}
 >
   <div
     use:captureContainer
-    class="h-full w-full overflow-hidden rounded-lg bg-white [&_svg]:block [&_svg]:h-full [&_svg]:w-full [&_svg]:origin-center [&_svg]:scale-[1.1]"
+    class="h-full w-full bg-white [&_svg]:block [&_svg]:h-full [&_svg]:w-full"
     aria-hidden="true"
   ></div>
 

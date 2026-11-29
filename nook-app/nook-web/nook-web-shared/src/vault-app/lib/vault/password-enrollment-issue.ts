@@ -21,6 +21,7 @@ import {
   enrollment_shared_provider_for_architecture,
   generate_id,
 } from "$app-wasm";
+import type { IssuedEnrollmentAccount } from "$lib/vault/state/session.svelte";
 import type { StorageProvider } from "$lib/auth/providers";
 import { provider_onboarding_type } from "$lib/vault/architecture-model";
 import {
@@ -98,6 +99,7 @@ export class IdentityEnrollmentIssue {
     // `isInviteBusy` makes the periodic sync tick skip, but we still wait for
     // any already in-flight `&mut self` storage future before pushing the
     // identity log, or wasm-bindgen's borrow detector trips.
+    const epoch = state.sessionEpoch;
     state.isInviteBusy = true;
     log.info("enrollment code issue started");
     try {
@@ -190,7 +192,32 @@ export class IdentityEnrollmentIssue {
         .finally(() => payload.free());
       if (issued.isErr()) return storageErr(issued.error);
       const code = issued.value;
-      state.enrollmentCode = code;
+      if (state.sessionEpoch !== epoch) {
+        return storageErr(
+          new StorageOperationFailure(
+            StorageOperationFailureKind.GenerationChanged,
+          ),
+        );
+      }
+      const accounts: IssuedEnrollmentAccount[] = [];
+      for (const { choice, provider } of sources) {
+        if (
+          provider.provider.type === "oauth-file" &&
+          choice.kind === InviteProviderChoiceKind.Shared &&
+          choice.joiner.kind === SharedJoinerSelectionKind.Selected
+        ) {
+          accounts.push({
+            service: provider.provider.preset,
+            email: choice.joiner.email,
+          });
+        }
+      }
+      state.issuedEnrollment = {
+        code,
+        passphrase: invite.passphrase,
+        accounts,
+        providerIds: choices.map((choice) => choice.providerId),
+      };
       log.info("enrollment code issued");
       return storageOk(code);
     } finally {
