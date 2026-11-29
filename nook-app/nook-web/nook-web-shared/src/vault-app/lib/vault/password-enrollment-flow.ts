@@ -743,11 +743,11 @@ export class PasswordEnrollmentActions {
             current,
           };
           const savedProvider = await persistence.ensureProviderSaved(save);
+          if (!current()) return;
           if (savedProvider.isErr()) {
             state.errorMsg = state.t(savedProvider.error.translationKey);
             return;
           }
-          if (!current()) return;
           const savedOthers = await this.saveOtherInviteProviders(accessRequest);
           if (!current()) return;
           if (savedOthers.isErr()) {
