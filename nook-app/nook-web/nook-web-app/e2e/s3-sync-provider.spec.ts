@@ -321,6 +321,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.reload()
+    await expect(page.getByTestId('setup-unlock-device')).toBeVisible()
+    await showIdentityCards(page)
     await expect(card).toHaveAttribute('data-status', 'locked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })

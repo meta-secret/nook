@@ -218,7 +218,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await expect(create).toContainText(
       enLocale.provider_identities.new_identity_detail.replace(
         '{identity}',
-        'Mine',
+        enLocale.first_run.name_placeholder,
       ),
     )
   })

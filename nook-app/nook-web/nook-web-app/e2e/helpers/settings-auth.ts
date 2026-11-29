@@ -635,7 +635,11 @@ export enum VaultPanelUnlockProgress {
  * key. The plain vault list unlocks on the row itself. */
 export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
   const unlock = page.getByTestId('vault-panel-unlock')
-  const open = page.getByTestId('vault-panel-open')
+  const open = page
+    .getByTestId('vault-panel-open')
+    .or(page.getByTestId('setup-open-vault'))
+    .filter({ visible: true })
+    .first()
   const shell = page.getByTestId('authenticated-shell')
   const row = vaultChoiceOption(page, storeId)
   const overlay = page.getByTestId('passkey-auth-overlay')
@@ -690,7 +694,11 @@ export async function openUnlockedVault(page: Page) {
     .or(page.getByTestId('add-device-page'))
     .or(page.getByTestId('approve-extension-device-btn'))
     .first()
-  const open = page.getByTestId('vault-panel-open')
+  const open = page
+    .getByTestId('vault-panel-open')
+    .or(page.getByTestId('setup-open-vault'))
+    .filter({ visible: true })
+    .first()
   const unlock = page.getByTestId('vault-panel-unlock')
   await expect
     .poll(

@@ -127,7 +127,14 @@ export async function nameFirstVault(
 export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
+  // Reopen as a locked device so the fixture exercises explicit authorization.
+  await page.evaluate(() =>
+    localStorage.setItem('nook_e2e_manual_passkey', 'true'),
+  )
   await page.reload()
+  await expect(page.getByTestId('setup-manage-vaults')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await showIdentityCards(page)
   const card = page.getByTestId('identity-card')
   await expect(card).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })

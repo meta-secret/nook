@@ -32,7 +32,7 @@ import {
   uniqueSecretKey,
   parseJson,
   requireRecord,
-  createFirstRunKey,
+  answerPasskeyPromptBeforeJoin,
   answerPasskeyPrompt,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
@@ -879,8 +879,18 @@ test.describe('vault architecture modes', () => {
       ).toBeVisible({
         timeout: UI_TIMEOUT_MS,
       })
-      // The joiner's own key seals that provider's credentials.
-      await createFirstRunKey(joiner)
+      // Joining protects this device without creating a separate local identity.
+      // A mistyped passphrase must leave the same invitation available to retry.
+      const localLink = localizeAppLinkForE2e(joiner, link)
+      await joiner.goto(localLink)
+      await joiner
+        .getByTestId('enrollment-password-input')
+        .fill('incorrect-passphrase')
+      await joiner.getByTestId('submit-enrollment-code-btn').click()
+      const rejected = joiner.getByTestId('vault-error')
+      await answerPasskeyPromptBeforeJoin(joiner, rejected)
+      await expect(rejected).toBeVisible()
+      await expect(joiner.getByTestId('join-this-device')).toBeVisible()
       // The joiner already holds a provider for the same folder, signed in
       // as the invited account; the join reuses it.
       await seedUnscopedOauthFileProvidersForEnrollment(joiner, [
@@ -892,7 +902,6 @@ test.describe('vault architecture modes', () => {
           account: e2eAccount(SHARED_JOINER_IDENTITY),
         },
       ])
-      const localLink = localizeAppLinkForE2e(joiner, link)
       await joiner.goto('about:blank')
       await joiner.goto(localLink)
       await expect(joiner.getByTestId('join-this-device')).toBeVisible({
