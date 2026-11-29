@@ -32,7 +32,7 @@ import {
   uniqueSecretKey,
   parseJson,
   requireRecord,
-  answerPasskeyPromptBeforeJoin,
+  unlockInviteForCloud,
   answerPasskeyPrompt,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
@@ -873,12 +873,8 @@ test.describe('vault architecture modes', () => {
       // A mistyped passphrase must leave the same invitation available to retry.
       const localLink = localizeAppLinkForE2e(joiner, link)
       await joiner.goto(localLink)
-      await joiner
-        .getByTestId('enrollment-password-input')
-        .fill('incorrect-passphrase')
-      await joiner.getByTestId('submit-enrollment-code-btn').click()
+      await unlockInviteForCloud(joiner, 'incorrect-passphrase')
       const rejected = joiner.getByTestId('vault-error')
-      await answerPasskeyPromptBeforeJoin(joiner, rejected)
       await expect(rejected).toBeVisible()
       await expect(joiner.getByTestId('join-this-device')).toBeVisible()
       // The joiner already holds a provider for the same folder, signed in

@@ -1,22 +1,31 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-import type { Locator } from '@playwright/test'
+import type { Locator, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
+import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
+  saveApiKeyInVault,
+  connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectIdentityMembers,
+  keepVaultIdleLockDisabled,
   listLocalVaultEntries,
   localizeAppLinkForE2e,
   nameFirstVault,
   openIdentitiesPage,
-  openVaultAfterIdentityJoin,
+  openVaultPage,
+  readLocalVaultYamlFromIdb,
+  reconnectSyncVault,
+  revealSecretValue,
   pickOnboardInviteAccount,
-  redeemIdentityEnrollmentCode,
+  waitForSyncRemoteVaultState,
+  unlockInviteForCloud,
+  waitForSecretOnDevice,
 } from './helpers'
 
 // Scan the QR as a phone would see it on a high-density display.
@@ -87,6 +96,17 @@ test('hands the same invitation to a second device and counts it only after join
   await guide.getByTestId('connect-provider-btn').click()
   const prepare = guide.getByTestId('setup-prepare-invite')
   await expect(prepare).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const secret = {
+    label: 'Receiver offline check',
+    value: 'e2e-offline-secret',
+  }
+  await openVaultPage(sender)
+  await saveApiKeyInVault(sender, secret.label, secret.value)
+  await waitForSyncRemoteVaultState(
+    shared,
+    (snapshot) => snapshot.secretIds.length > 0,
+  )
+  await openIdentitiesPage(sender)
   await expect(guide.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   await prepare.click()
   const generate = guide.getByTestId('onboard-device-submit')
@@ -155,13 +175,91 @@ test('hands the same invitation to a second device and counts it only after join
 
   const recipient = await createIsolatedContext(browser)
   try {
+    expect(
+      (await recipient.storageState({ indexedDB: true })).origins.length,
+    ).toBe(0)
     const receiver = await recipient.newPage()
+    await receiver.setViewportSize({ width: 390, height: 844 })
+    // This only installs Google's API and sign-in boundary. Nook receives no
+    // preconfigured mount, stored account, vault or device identity.
     await shared.install(receiver, drive)
-    await receiver.goto(localizeAppLinkForE2e(sender, invitation))
+    await receiver.goto(new URL('/app/', sender.url()).href)
+    await receiver.getByTestId('login-join-identity-btn').click()
+    const receivingProgress = receiver.getByTestId('receiver-steps')
+    await expect(
+      receivingProgress.locator('[aria-current="step"]'),
+    ).toContainText('Open join link')
+    await receiver.getByTestId('enrollment-code-input').fill(invitation)
+    await receiver.getByRole('button', { name: 'Open join link' }).click()
     await expect(receiver.getByTestId('join-link-received')).toBeVisible()
+    await expect(receiver.getByTestId('receiver-connect-cloud')).toHaveCount(0)
+    await receiver.goto('about:blank')
+    await receiver.goto(localizeAppLinkForE2e(sender, invitation))
+    const receiverGuide = receiver.getByTestId('receiver-setup-guide')
+    const receivingSteps = receiverGuide.getByTestId('receiver-steps')
+    const save = receiver.getByTestId('receiver-save-offline')
+    const enter = receiver.getByTestId('receiver-open-vault')
+    await expect(receivingSteps).toHaveAttribute('start', '4')
+    await expect(receivingSteps.getByRole('listitem')).toHaveCount(2)
+    await expect(receiver.getByTestId('join-link-received')).toBeVisible()
+    expect(
+      await receiverGuide.evaluate(
+        (node) => node.getBoundingClientRect().right <= window.innerWidth,
+      ),
+    ).toBe(true)
     await expect(count).toHaveText('1 device linked')
-    await redeemIdentityEnrollmentCode(receiver, passphrase)
-    await openVaultAfterIdentityJoin(receiver)
+    await keepVaultIdleLockDisabled(receiver)
+    await expect(receiver.getByTestId('passkey-auth-overlay')).toBeHidden()
+    const protect = receiver.getByTestId('receiver-protect-device')
+    await protect.click()
+    await receiver.getByTestId('passkey-auth-overlay-dismiss').click()
+    await expect(protect).toBeVisible()
+    await expect(receiver.getByTestId('enrollment-password-input')).toBeHidden()
+    await expect(receiver.getByTestId('receiver-connect-cloud')).toBeHidden()
+    await unlockInviteForCloud(receiver, passphrase)
+    await expect(receiver.getByTestId('receiver-connect-cloud')).toContainText(
+      /Google Drive/i,
+    )
+    await expect(receiver.getByTestId('receiver-connect-cloud')).toContainText(
+      E2E_GOOGLE_ACCOUNT_EMAIL,
+    )
+    await expect(receiver.getByTestId('join-google-sign-in')).toBeVisible()
+    const instructions = await receiver
+      .getByTestId('receiver-connect-cloud')
+      .innerText()
+    expect(
+      instructions.includes(passphrase) ||
+        instructions.includes(drive.accessToken),
+    ).toBe(false)
+    await expect(save).toHaveCount(0)
+    await connectInvitedCloud(receiver, save)
+    await expect(save).toBeEnabled()
+    await expect(enter).toHaveCount(0)
+    expect((await listLocalVaultEntries(receiver)).length).toBe(0)
+    await sender.bringToFront()
+    await expect(count).toHaveText('2 devices linked', {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await receiver.bringToFront()
+    // An interrupted download cannot complete the offline step; retry it
+    // with the same signed grant after the cloud is reachable again.
+    const driveRequests = 'https://www.googleapis.com/**'
+    const disconnectDrive = (route: Route) =>
+      route.abort('internetdisconnected')
+    await receiver.route(driveRequests, disconnectDrive)
+    await save.click()
+    await expect(
+      receiver.getByTestId('vault-error').filter({ visible: true }).first(),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(enter).toHaveCount(0)
+    expect((await listLocalVaultEntries(receiver)).length).toBe(0)
+    await receiver.unroute(driveRequests, disconnectDrive)
+    await receiver.getByTestId('receiver-device-name').fill('Travel phone')
+    await save.click()
+    await expect(enter).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(receivingSteps.getByRole('listitem').last()).toContainText(
+      'Offline copy saved',
+    )
     const [original] = await listLocalVaultEntries(sender)
     expect(original?.label).toBe(vaultName)
     expect(original?.store_id).toBeTruthy()
@@ -173,6 +271,27 @@ test('hands the same invitation to a second device and counts it only after join
           )?.label,
       )
       .toBe(vaultName)
+    await enter.click()
+    await waitForSecretOnDevice(receiver, secret.label)
+    const encrypted = await readLocalVaultYamlFromIdb(receiver)
+    expect(encrypted.length).toBeGreaterThan(0)
+    expect(encrypted.includes(secret.value)).toBe(false)
+    // Reload the served application while the original vault's cloud and
+    // identity services are completely unavailable.
+    const appOrigin = new URL(receiver.url()).origin
+    await receiver.route('**/*', (route) =>
+      new URL(route.request().url()).origin === appOrigin
+        ? route.fallback()
+        : route.abort('internetdisconnected'),
+    )
+    await receiver.reload()
+    await reconnectSyncVault(receiver)
+    await expect(
+      receiver.getByTestId('secret-row').filter({ hasText: secret.label }),
+    ).toBeVisible()
+    expect(
+      (await revealSecretValue(receiver, secret.label)) === secret.value,
+    ).toBe(true)
     await sender.bringToFront()
     await expect(count).toHaveText('2 devices linked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -183,7 +302,57 @@ test('hands the same invitation to a second device and counts it only after join
     await expectIdentityMembers(sender, 2)
     await openIdentitiesPage(sender)
     await expect(count).toHaveText('2 devices linked')
+
+    const replayContext = await createIsolatedContext(browser)
+    try {
+      const replay = await replayContext.newPage()
+      await shared.install(replay, drive)
+      await replay.goto(localizeAppLinkForE2e(sender, invitation))
+      await unlockInviteForCloud(replay, passphrase)
+      const unavailable = replay.getByRole('heading', {
+        name: 'Join link unavailable',
+      })
+      await connectInvitedCloud(replay, unavailable)
+      await expect(
+        replay.getByTestId('receiver-steps').locator('[aria-current="step"]'),
+      ).toContainText('Open join link')
+      await expect(replay.getByTestId('receiver-save-offline')).toHaveCount(0)
+      expect((await listLocalVaultEntries(replay)).length).toBe(0)
+      await expect(count).toHaveText('2 devices linked')
+    } finally {
+      await replayContext.close()
+    }
   } finally {
     await recipient.close()
   }
+})
+
+test('an invalid invite stays on step 04 in either language on a narrow screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/app/#enroll=invalid-invitation')
+  const receiving = page.getByTestId('receiver-setup-guide')
+  const steps = receiving.getByTestId('receiver-steps')
+  await expect(steps.locator('[aria-current="step"]')).toContainText(
+    'Open join link',
+  )
+  await expect(
+    receiving.getByRole('heading', { name: 'Join link unavailable' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('receiver-connect-cloud')).toHaveCount(0)
+  await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
+  await page.getByTestId('header-language-select').click()
+  await page.getByTestId('header-language-option-ru').click()
+  await expect(steps.locator('[aria-current="step"]')).toContainText(
+    'Открыть ссылку',
+  )
+  await expect(
+    receiving.getByRole('heading', {
+      name: 'Ссылка для подключения недоступна',
+    }),
+  ).toBeVisible()
+  expect(
+    await receiving.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true)
 })

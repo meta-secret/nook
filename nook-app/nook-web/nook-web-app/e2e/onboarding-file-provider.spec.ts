@@ -30,7 +30,8 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   UI_TIMEOUT_MS,
   openVaultPage,
-  answerPasskeyPromptBeforeJoin,
+  connectInvitedCloud,
+  unlockInviteForCloud,
 } from './helpers'
 import {
   E2eSyncProviderId,
@@ -310,23 +311,17 @@ test.describe('Google Drive authorized accounts', () => {
       await expect(stranger.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await stranger
-        .getByTestId('enrollment-password-input')
-        .fill(E2E_IDENTITY_PASSPHRASE)
-      await stranger.getByTestId('submit-enrollment-code-btn').click()
-      await answerPasskeyPromptBeforeJoin(
+      await unlockInviteForCloud(stranger, E2E_IDENTITY_PASSPHRASE)
+      await connectInvitedCloud(
         stranger,
-        stranger.getByTestId('vault-error'),
+        stranger.getByTestId('join-cloud-error'),
       )
-      await expect(stranger.getByTestId('vault-error')).toContainText(
+      await expect(stranger.getByTestId('join-cloud-error')).toContainText(
         enLocale.errors.validation.joiner_account_mismatch,
         { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
       )
-      await expect(
-        stranger.locator(
-          '[data-testid="identity-vault-row"][data-state="unavailable"]',
-        ),
-      ).toHaveCount(0)
+      await expect(stranger.getByTestId('receiver-save-offline')).toHaveCount(0)
+      expect((await listLocalVaultEntries(stranger)).length).toBe(0)
     } finally {
       await stranger.close()
       await strangerContext.close()

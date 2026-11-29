@@ -288,15 +288,19 @@ export async function issueInvite(page: Page): Promise<string> {
 export async function joinWithInvite(page: Page, link: string): Promise<void> {
   await page.goto(link)
   await expect(page.getByTestId('join-this-device')).toBeVisible()
+  await page.getByTestId('receiver-protect-device').click()
+  await protectWithPin(page)
   await page
     .getByTestId('enrollment-password-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)
   await page.getByTestId('submit-enrollment-code-btn').click()
-  const joined = page
-    .locator('[data-testid="identity-vault-row"][data-state="unavailable"]')
-    .first()
+  const cloud = page.getByTestId('receiver-connect-cloud')
   const prompt = page.getByTestId('device-protection-gate')
-  await expect(joined.or(prompt).first()).toBeVisible()
+  await expect(cloud.or(prompt).filter({ visible: true }).first()).toBeVisible()
+  if (await prompt.isVisible()) await protectWithPin(page)
+  await cloud.getByTestId('submit-enrollment-code-btn').click()
+  const save = page.getByTestId('receiver-save-offline')
+  await expect(save.or(prompt).filter({ visible: true }).first()).toBeVisible()
   if (await prompt.isVisible()) await protectWithPin(page)
   await openVaultAfterIdentityJoin(page)
   await expect(

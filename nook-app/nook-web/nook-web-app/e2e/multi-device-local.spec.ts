@@ -88,7 +88,7 @@ test.describe('multi-device identity with a local sync provider', () => {
   test('joining app requests to join through the identity mount', async () => {
     const identityEventsBefore = stub.getIdentityEventFileCount()
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
-    await expect(deviceB.getByTestId('login-gate')).toBeVisible({
+    await expect(deviceB.getByTestId('join-this-device')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)
