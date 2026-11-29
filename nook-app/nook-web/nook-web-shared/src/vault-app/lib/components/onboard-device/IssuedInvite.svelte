@@ -187,7 +187,7 @@
         )}
       </button>
     </div>
-    {#each issued.accounts as account}
+    {#each issued.accounts as account, index (index)}
       <p class="break-words text-sm">{accountInstruction(account)}</p>
     {/each}
     <p class="text-sm text-muted-foreground">
