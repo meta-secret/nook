@@ -48,6 +48,7 @@ Every place that offers "Add a device" opens this.
     onManageAccounts: () => void
   } = $props()
 
+  const guided = $derived(typeof vaultName === 'string')
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
   const standing = $derived(new IdentityStandingPresentation(snapshot))
@@ -186,9 +187,7 @@ Every place that offers "Add a device" opens this.
 
   {#if snapshot !== false && !standing.isRevoked()}
     <div
-      class={vaultName === undefined
-        ? 'nk-frame-sheet p-5 sm:p-8'
-        : 'grid gap-4'}
+      class={guided ? 'grid gap-4' : 'nk-frame-sheet p-5 sm:p-8'}
       data-testid="add-device-stage"
       data-stage={stage}
     >
@@ -261,7 +260,7 @@ Every place that offers "Add a device" opens this.
   class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
   data-testid="add-device-page"
 >
-  {#if vaultName !== undefined && snapshot === false}
+  {#if guided && snapshot === false}
     <BackButton
       label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
       testId="add-device-back"
@@ -272,7 +271,7 @@ Every place that offers "Add a device" opens this.
     {:else}
       <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
     {/if}
-  {:else if vaultName !== undefined}
+  {:else if typeof vaultName === 'string'}
     <DeviceSetupGuide
       {vault}
       {vaultName}

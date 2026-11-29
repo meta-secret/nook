@@ -69,7 +69,9 @@
   <ol class="steps" aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}>
     {#each labels as label, index (label)}
       {@const done = complete || index + 1 < step}
-      <li aria-current={!complete && index + 1 === step ? 'step' : undefined}>
+      <li
+        {...!complete && index + 1 === step ? { 'aria-current': 'step' } : {}}
+      >
         <span class="marker" aria-hidden="true">
           {#if done}<Check size={18} />{:else}0{index + 1}{/if}
         </span>
