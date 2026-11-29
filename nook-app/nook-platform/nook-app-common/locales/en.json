@@ -2296,7 +2296,8 @@
       "add_device": "Add another device",
       "device_caption": "Create a link to open this vault on another device",
       "name_vault": "Name your vault",
-      "back_to_vaults": "Back to vaults"
+      "back_to_vaults": "Back to vaults",
+      "manage_vaults": "Manage vaults"
     }
   },
   "identity_health": {

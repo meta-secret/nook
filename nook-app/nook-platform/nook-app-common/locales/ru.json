@@ -2296,7 +2296,8 @@
       "add_device": "Добавить устройство",
       "device_caption": "Создайте ссылку, чтобы открыть этот сейф на другом устройстве",
       "name_vault": "Назовите сейф",
-      "back_to_vaults": "К сейфам"
+      "back_to_vaults": "К сейфам",
+      "manage_vaults": "Управление сейфами"
     }
   },
   "identity_health": {
