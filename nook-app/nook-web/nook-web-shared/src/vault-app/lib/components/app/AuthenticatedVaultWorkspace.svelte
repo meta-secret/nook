@@ -192,6 +192,7 @@ band, the scrolling page and the status line.
   )
   const setupPending = $derived(
     simpleVault &&
+      vault.localVaults.length === 1 &&
       joinReadiness !== DeviceJoinAvailability.Unknown &&
       (needsCloud ||
         identityHealth.stage !== NookIdentityHealthStage.MultiDevice),
@@ -639,7 +640,7 @@ band, the scrolling page and the status line.
         {/if}
       </DeviceSetupGuide>
     {/if}
-    {#if hubGuide && vault.firstRunVaultName && vault.localVaults.length === 1}
+    {#if hubGuide && vault.firstRunVaultName}
       <div class="mx-auto grid w-full max-w-[44rem] gap-2">
         <div class="flex flex-wrap gap-2">
           <Button
