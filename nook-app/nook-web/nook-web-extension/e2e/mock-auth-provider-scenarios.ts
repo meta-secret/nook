@@ -852,7 +852,8 @@ export class MockAuthProviderScenarios {
         const widget = page.locator('#nook-auth-widget')
         await expect(widget.getByText('Ready to sign in')).toBeVisible()
         await widget.getByRole('button', { name: 'Sign in' }).click()
-        await expect(identity).toHaveValue('alice@nook.test')
+        // The form records its submitted identity before navigating and unmounting.
+        await expect(page).toHaveURL(new URL('/plain/success', airbnbUrl).href)
         await expect(page.getByTestId('mock-auth-success')).toHaveText(
           'Authentication complete',
           { timeout: 20_000 },
