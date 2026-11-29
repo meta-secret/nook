@@ -1,6 +1,7 @@
 import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
-import type { NookStorageConnection } from "$app-wasm";
+import { EnrollmentGrantAccounts } from "$lib/vault/enrollment-grant-access";
+import type { GoogleDriveAccess, NookStorageConnection } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import { VaultState } from "$lib/vault.svelte";
 import { OAuthFailure, OAuthFailureKind } from "$lib/auth/oauth-failure";
@@ -26,22 +27,14 @@ import {
   provider_row_draft,
   s3_draft_with_key,
   s3_provider_draft,
-  verify_joiner_account,
   type NookEnrollmentProvider,
   type ProviderDraft,
 } from "$app-wasm";
-import type { StorageProvider } from "$lib/auth/providers";
-import {
-  GoogleAccountIdentities,
-  GoogleAccountIdentityKind,
-  GoogleOAuthPrompt,
-  googleOAuthSession,
-} from "$lib/auth/google/oauth";
 import { iCloudOAuthSession } from "$lib/auth/icloud/oauth";
 import { JoinICloudSignIn } from "$lib/vault/state/ui.svelte";
 import { ProviderSetupKinds } from "$lib/vault/provider-setup-kinds";
 import {
-  DraftICloudSignInKind,
+  DraftDriveSignInKind,
   ProviderDraftReads,
   type OAuthProviderDraft,
 } from "$lib/vault/provider-draft-reads";
@@ -120,17 +113,18 @@ type InvitePlanRequest = {
 type InviteDraftCompletion = Result<ProviderDraft, InviteJoinFailure>;
 
 type OAuthGrantJoin = Omit<SharedGrantJoin, "saved">;
-type ICloudJoinBase = Omit<SharedGrantJoin, "enrollmentProvider">;
 
 type SharedGrantJoin = {
   readonly enrollmentProvider: NookEnrollmentProvider;
   readonly grant: OAuthProviderDraft;
   readonly saved: SharedGrantProviderOutcome;
+  readonly drive?: GoogleDriveAccess;
 };
 
 export type EnrollmentCodeConnection = {
   readonly code: string;
   readonly password: string;
+  readonly drive?: GoogleDriveAccess;
   /** Keys typed on the join screen for providers whose key this device
    * adds; none before the screen asks. */
   readonly keys: readonly InviteKeyEntry[];
@@ -312,11 +306,12 @@ export class PasswordEnrollmentActions {
    * else a shared target the joiner signs in to. */
   private async inviteStorageArgs(
     plan: InviteProviderPlan,
+    drive?: GoogleDriveAccess,
   ): Promise<InviteStorageArgs> {
     const [draft] = plan.complete;
     if (draft) return this.connectPersonalInvite(draft);
     const [grant] = plan.grants;
-    if (grant) return this.joinSharedGrant(grant);
+    if (grant) return this.joinSharedGrant(grant, drive);
     return storageErr(new InviteJoinFailure(I18N_KEYS.JoinKeysRequired));
   }
 
@@ -360,6 +355,7 @@ export class PasswordEnrollmentActions {
    * or through a saved row of that target. */
   private async joinSharedGrant(
     enrollmentProvider: NookEnrollmentProvider,
+    drive?: GoogleDriveAccess,
   ): Promise<InviteStorageArgs> {
     let grant: ProviderDraft;
     try {
@@ -373,7 +369,11 @@ export class PasswordEnrollmentActions {
     }
     switch (grant.type) {
       case "oauth-file": {
-        const join: OAuthGrantJoin = { enrollmentProvider, grant };
+        const join: OAuthGrantJoin = {
+          enrollmentProvider,
+          grant,
+          ...(drive ? { drive } : {}),
+        };
         return this.joinOAuthGrant(join);
       }
       case "local":
@@ -387,6 +387,7 @@ export class PasswordEnrollmentActions {
   }
 
   private async joinOAuthGrant({
+    drive,
     enrollmentProvider,
     grant,
   }: OAuthGrantJoin): Promise<InviteStorageArgs> {
@@ -412,6 +413,7 @@ export class PasswordEnrollmentActions {
       enrollmentProvider,
       grant,
       saved: findSharedGrantProvider(findSharedGrantProviderArgs),
+      ...(drive ? { drive } : {}),
     };
     switch (grant.preset) {
       case "google-drive":
@@ -421,76 +423,34 @@ export class PasswordEnrollmentActions {
     }
   }
 
-  private async joinDriveGrant(
-    join: SharedGrantJoin,
-  ): Promise<InviteStorageArgs> {
-    const saved = join.saved;
-    switch (saved.kind) {
-      case "existing":
-        return storageOk(this.useSavedGrantRow(saved.provider));
-      case "authorizationRequired":
-        return this.signInToDriveGrant(join);
-    }
-  }
-
-  /** A saved row of the target serves the join, with no setup. */
-  private useSavedGrantRow(row: StorageProvider): NookStorageConnection {
-    const state = this.state;
-    state.stageProviderDraft(provider_row_draft(row));
-    state.clearLoginSetup();
-    return state.providerWasmArgs(row);
-  }
-
-  private async signInToDriveGrant({
+  private async joinDriveGrant({
     enrollmentProvider,
     grant,
+    saved,
+    drive,
   }: SharedGrantJoin): Promise<InviteStorageArgs> {
-    const state = this.state;
-    if (!googleOAuthSession.isGoogleOAuthConfigured())
+    const base =
+      saved.kind === "existing" ? provider_row_draft(saved.provider) : grant;
+    const signIn = ProviderDraftReads.driveSignIn(base);
+    const access =
+      drive || (signIn.kind === DraftDriveSignInKind.SignedIn && signIn.access);
+    if (!access)
       return storageErr(
-        new InviteJoinFailure(I18N_KEYS.ProviderSetupGoogleOauthUnconfigured),
+        new InviteJoinFailure(I18N_KEYS.ProviderSetupSignInWithGoogle),
       );
-    // Google preselects the authorized account the link names; the
-    // folder's Drive permissions decide whether it can read the vault.
-    const invitedAccount = enrollmentProvider.sharedJoinerIdentity;
-    const requestGoogleDriveSharedAccessArgs: Parameters<
-      typeof googleOAuthSession.requestGoogleDriveSharedAccess
-    >[0] = {
-      prompt: GoogleOAuthPrompt.Consent,
-      accountHint: invitedAccount,
+    const verification: Parameters<typeof EnrollmentGrantAccounts.drive>[0] = {
+      invited: enrollmentProvider.sharedJoinerIdentity,
+      authorization: access.authorization,
     };
-    const tokens = await googleOAuthSession.requestGoogleDriveSharedAccess(
-      requestGoogleDriveSharedAccessArgs,
-    );
-    if (tokens.isErr())
-      return storageErr(new InviteJoinFailure(tokens.error.translationKey));
-    const signedIn = await googleOAuthSession.fetchGoogleAccountEmail(
-      tokens.value.accessToken,
-    );
-    if (signedIn.isErr())
-      return storageErr(new InviteJoinFailure(signedIn.error.translationKey));
-    const signedInAccount =
-      signedIn.value.kind === GoogleAccountIdentityKind.Available
-        ? signedIn.value.label
-        : "";
-    try {
-      verify_joiner_account(invitedAccount, signedInAccount);
-    } catch {
-      return storageErr(
-        new InviteJoinFailure(I18N_KEYS.ErrorsValidationJoinerAccountMismatch),
-      );
-    }
+    const checked = await EnrollmentGrantAccounts.drive(verification);
+    if (checked.isErr())
+      return storageErr(new InviteJoinFailure(checked.error.translationKey));
+    const signInRequest: Parameters<typeof apply_google_drive_sign_in>[0] = {
+      draft: base,
+      access: checked.value,
+    };
     let draft: ProviderDraft;
     try {
-      const accessGrant: Parameters<typeof googleOAuthSession.driveAccess>[0] =
-        {
-          tokens: tokens.value,
-          account: GoogleAccountIdentities.of(signedIn.value),
-        };
-      const signInRequest: Parameters<typeof apply_google_drive_sign_in>[0] = {
-        draft: grant,
-        access: googleOAuthSession.driveAccess(accessGrant),
-      };
       draft = apply_google_drive_sign_in(signInRequest);
     } catch {
       return storageErr(
@@ -500,8 +460,9 @@ export class PasswordEnrollmentActions {
         ),
       );
     }
-    state.activateLoginSetup(ProviderSetupKinds.GOOGLE_DRIVE);
-    state.stageProviderDraft(draft);
+    this.state.stageProviderDraft(draft);
+    if (saved.kind === "existing") this.state.clearLoginSetup();
+    else this.state.activateLoginSetup(ProviderSetupKinds.GOOGLE_DRIVE);
     return this.draftArgs(draft);
   }
 
@@ -513,22 +474,24 @@ export class PasswordEnrollmentActions {
     saved,
   }: SharedGrantJoin): Promise<InviteStorageArgs> {
     const state = this.state;
-    const baseRequest: ICloudJoinBase = { grant, saved };
-    const base = this.iCloudJoinBase(baseRequest);
-    const signIn = ProviderDraftReads.icloudSignIn(base);
-    switch (signIn.kind) {
-      case DraftICloudSignInKind.NotICloud:
-        return storageErr(
-          new InviteJoinFailure(I18N_KEYS.ErrorsVaultSelectionFailed),
-        );
-      case DraftICloudSignInKind.ICloud:
-        break;
-    }
-    const access = await iCloudOAuthSession.ensureICloudAccess(signIn.signIn);
+    const base =
+      saved.kind === "existing" ? provider_row_draft(saved.provider) : grant;
+    const access = await iCloudOAuthSession.currentEnrollmentAccess();
     if (access.isErr()) {
-      // The join screen shows the iCloud sign-in only now.
       state.joinICloudSignIn = JoinICloudSignIn.Needed;
       return storageErr(new InviteJoinFailure(access.error.translationKey));
+    }
+    const check: Parameters<typeof EnrollmentGrantAccounts.verify>[0] = {
+      invited: enrollmentProvider.sharedJoinerIdentity,
+      email:
+        access.value.account.state === "email"
+          ? access.value.account.email
+          : "",
+    };
+    const verified = EnrollmentGrantAccounts.verify(check);
+    if (verified.isErr()) {
+      state.joinICloudSignIn = JoinICloudSignIn.Needed;
+      return storageErr(new InviteJoinFailure(verified.error.translationKey));
     }
     state.joinICloudSignIn = JoinICloudSignIn.NotNeeded;
     const accepted = await iCloudOAuthSession.acceptICloudSharedVault(
@@ -560,15 +523,6 @@ export class PasswordEnrollmentActions {
     return this.draftArgs(draft);
   }
 
-  private iCloudJoinBase({ grant, saved }: ICloudJoinBase): ProviderDraft {
-    switch (saved.kind) {
-      case "existing":
-        return provider_row_draft(saved.provider);
-      case "authorizationRequired":
-        return grant;
-    }
-  }
-
   /** A saved row needs no setup; a new iCloud provider is saved by one. */
   private settleICloudSetup(saved: SharedGrantProviderOutcome): void {
     const state = this.state;
@@ -586,6 +540,7 @@ export class PasswordEnrollmentActions {
     code,
     password,
     keys,
+    drive,
   }: EnrollmentCodeConnection): Promise<void> {
     const state = this.state;
     if (!state.hasManager) {
@@ -648,7 +603,7 @@ export class PasswordEnrollmentActions {
             };
             return;
           }
-          const storageArgs = await this.inviteStorageArgs(plan);
+          const storageArgs = await this.inviteStorageArgs(plan, drive);
           if (storageArgs.isErr()) {
             state.errorMsg = state.t(storageArgs.error.translationKey);
             return;

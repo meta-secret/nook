@@ -862,6 +862,32 @@ class ICloudOAuthSession {
     }
   }
 
+  /** Only the email Apple supplies for its currently authenticated user can
+   * identify a named invite recipient; saved labels can be display names. */
+  async currentEnrollmentAccess(): Promise<Result<ICloudAccess, OAuthFailure>> {
+    const initialized = await this.initICloudAuth();
+    if (initialized.isErr()) return err(initialized.error);
+    const container = cloudKitRuntime.getDefaultCloudKitContainer();
+    if (container.isErr()) return err(container.error);
+    const session = await this.fetchCurrentCloudKitIdentity(container.value);
+    if (session.isErr()) return err(session.error);
+    if (session.value.kind !== CloudKitIdentityKind.SignedIn) {
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
+    }
+    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
+    if (token.isErr()) return err(token.error);
+    if (token.value.kind === WebAuthTokenLookupKind.Unavailable) {
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
+    }
+    const email = session.value.identity.lookupInfo?.emailAddress?.trim();
+    const access: ICloudAccess = {
+      webAuthToken: token.value.token,
+      account: email ? { state: "email", email } : { state: "unknown" },
+    };
+    this.cloudKitIdentity = session.value;
+    return ok(access);
+  }
+
   /** The draft's iCloud access, or a web-auth token requested now. */
   async ensureICloudAccess(
     signIn: ICloudSignIn,
