@@ -633,9 +633,10 @@ export class VaultOAuthActions {
     Result<OAuthOperationOutcome, OAuthFailure>
   > {
     const state = this.state;
-    const email = await googleOAuthSession.fetchGoogleAccountEmail(
-      tokens.accessToken,
-    );
+    const lookup: Parameters<
+      typeof googleOAuthSession.fetchGoogleAccountEmail
+    >[0] = { accessToken: tokens.accessToken, requireEmail: false };
+    const email = await googleOAuthSession.fetchGoogleAccountEmail(lookup);
     if (email.isErr()) return err(email.error);
     const accessGrant: Parameters<typeof googleOAuthSession.driveAccess>[0] = {
       tokens,

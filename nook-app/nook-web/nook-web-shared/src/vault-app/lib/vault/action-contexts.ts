@@ -175,6 +175,7 @@ interface SharedStorageActionsContext {
 }
 
 type ProviderPersistenceOptions = {
+  readonly current?: () => boolean;
   readonly replace: boolean;
   readonly providers: readonly StorageProvider[];
 };
