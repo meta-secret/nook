@@ -62,9 +62,9 @@ test.each([
       authorization: drive.authorization,
     })
     expect(result.isOk()).toBe(accepted)
-    expect(fetch.mock.calls[0]?.[1]?.headers.Authorization).toBe(
-      'Bearer test-token',
-    )
+    expect(fetch).toHaveBeenCalledWith(expect.any(String), {
+      headers: { Authorization: 'Bearer test-token' },
+    })
   },
 )
 

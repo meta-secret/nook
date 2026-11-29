@@ -693,9 +693,16 @@ class CloudKitRuntime {
           resolve(ok(cloudKit));
           return;
         }
-        const loaded = () => resolve(this.loadedCloudKitApi());
-        const failed = () =>
+        const failed = () => {
+          document
+            .querySelector(`script[src="${CLOUDKIT_SCRIPT_URL}"]`)
+            ?.remove();
           resolve(err(new OAuthFailure(OAuthFailureKind.CloudKitScript)));
+        };
+        const loaded = () => {
+          if (!window.CloudKit) return failed();
+          resolve(this.loadedCloudKitApi());
+        };
         const existing = document.querySelector(
           `script[src="${CLOUDKIT_SCRIPT_URL}"]`,
         );

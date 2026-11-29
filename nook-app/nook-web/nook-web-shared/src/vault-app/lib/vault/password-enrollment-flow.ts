@@ -371,13 +371,14 @@ export class PasswordEnrollmentActions {
   private draftArgs({ draft, existing }: InviteDraft): InviteStorageArgs {
     const connection = draft_storage_args(draft);
     switch (connection.state) {
-      case "ready":
+      case "ready": {
         const result: InviteConnection = {
           connection: connection.connection,
           draft,
           existing,
         };
         return storageOk(result);
+      }
       case "incomplete":
         return storageErr(
           new InviteJoinFailure(
@@ -748,7 +749,8 @@ export class PasswordEnrollmentActions {
             state.errorMsg = state.t(savedProvider.error.translationKey);
             return;
           }
-          const savedOthers = await this.saveOtherInviteProviders(accessRequest);
+          const savedOthers =
+            await this.saveOtherInviteProviders(accessRequest);
           if (!current()) return;
           if (savedOthers.isErr()) {
             state.errorMsg = state.t(savedOthers.error.translationKey);
