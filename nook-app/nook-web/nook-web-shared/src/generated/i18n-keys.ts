@@ -1112,6 +1112,7 @@ export const I18N_KEYS = {
   FirstRunGuideCreateOffline: 'first_run.guide.create_offline',
   FirstRunGuideDeviceCaption: 'first_run.guide.device_caption',
   FirstRunGuideLocalAccess: 'first_run.guide.local_access',
+  FirstRunGuideManageVaults: 'first_run.guide.manage_vaults',
   FirstRunGuideNameVault: 'first_run.guide.name_vault',
   FirstRunGuideOfflineCopy: 'first_run.guide.offline_copy',
   FirstRunGuidePersonalVault: 'first_run.guide.personal_vault',

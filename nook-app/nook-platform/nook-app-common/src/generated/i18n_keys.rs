@@ -1332,6 +1332,7 @@ pub const FIRST_RUN_GUIDE_CONNECT_CLOUD: &str = "first_run.guide.connect_cloud";
 pub const FIRST_RUN_GUIDE_CREATE_OFFLINE: &str = "first_run.guide.create_offline";
 pub const FIRST_RUN_GUIDE_DEVICE_CAPTION: &str = "first_run.guide.device_caption";
 pub const FIRST_RUN_GUIDE_LOCAL_ACCESS: &str = "first_run.guide.local_access";
+pub const FIRST_RUN_GUIDE_MANAGE_VAULTS: &str = "first_run.guide.manage_vaults";
 pub const FIRST_RUN_GUIDE_NAME_VAULT: &str = "first_run.guide.name_vault";
 pub const FIRST_RUN_GUIDE_OFFLINE_COPY: &str = "first_run.guide.offline_copy";
 pub const FIRST_RUN_GUIDE_PERSONAL_VAULT: &str = "first_run.guide.personal_vault";
