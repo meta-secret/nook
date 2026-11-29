@@ -1286,7 +1286,7 @@
     }
   },
   "provider_picker": {
-    "choose_provider": "Выберите провайдер хранилища",
+    "choose_provider": "Выберите место хранения",
     "this_device": "Это устройство",
     "this_device_desc": "Хранится в этом браузере",
     "local_folder": "Локальная резервная копия",

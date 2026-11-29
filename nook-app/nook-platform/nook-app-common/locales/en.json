@@ -1351,7 +1351,7 @@
     "add_provider_desc": "Pick another place that keeps this keyring and its vaults. Each saved provider replicates the same keyring."
   },
   "provider_picker": {
-    "choose_provider": "Choose a storage provider",
+    "choose_provider": "Choose a storage location",
     "this_device": "This device",
     "this_device_desc": "Kept in this browser",
     "local_folder": "Local backup",
