@@ -1,10 +1,9 @@
-import { fireEvent, render, within } from '@testing-library/svelte'
-import { createRawSnippet, tick } from 'svelte'
+import { fireEvent, render } from '@testing-library/svelte'
+import { createRawSnippet } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import initNookWasm from '$app-wasm'
 import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-import { IdentityJoinKind } from '$lib/vault/identity-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 
@@ -101,43 +100,22 @@ describe('issued invitation', () => {
     expect(vault.issuedEnrollment).toBe(false)
   })
 
-  test('opening a link still requires its passphrase and admission before offline access', async () => {
+  test('a malformed direct link cannot start device admission or save a vault', () => {
     const vault = VaultStateTestFixture.create()
     vault.translations = JSON.stringify(enLocale)
     const onUseEnrollmentCode = vi.fn()
     const view = render(JoinThisDevice, {
       vault,
-      code: 'invite',
+      code: 'malformed',
+      fromLink: true,
       isVerifying: false,
       onUseEnrollmentCode,
     })
-    expect(view.getByTestId('join-link-received').textContent).toBe(
-      enLocale.add_device.receiver_opened,
-    )
-    expect(view.queryByTestId('join-admitted')).toBeFalsy()
-    const form = within(view.getByTestId('join-form'))
-    const submit = form.getByTestId<HTMLButtonElement>(
-      'submit-enrollment-code-btn',
-    )
-    expect(submit.disabled).toBe(true)
-    await fireEvent.input(form.getByTestId('enrollment-password-input'), {
-      target: { value: 'separate phrase' },
-    })
-    await fireEvent.click(submit)
-    expect(onUseEnrollmentCode).toHaveBeenCalledWith({
-      code: 'invite',
-      password: 'separate phrase',
-      keys: [],
-    })
-    expect(view.queryByTestId('join-admitted')).toBeFalsy()
-    vault.identityControl.join = {
-      kind: IdentityJoinKind.Joined,
-      identityLabel: 'Personal',
-    }
-    await tick()
-    expect(view.getByTestId('join-admitted').textContent).toBe(
-      enLocale.add_device.receiver_open_vault,
-    )
-    expect(view.queryByTestId('join-form')).toBeFalsy()
+    expect(
+      view.getByRole('heading', { name: enLocale.receiver.unavailable }),
+    ).toBeTruthy()
+    expect(view.queryByTestId('enrollment-password-input')).toBeFalsy()
+    expect(view.queryByTestId('receiver-save-offline')).toBeFalsy()
+    expect(onUseEnrollmentCode).not.toHaveBeenCalled()
   })
 })

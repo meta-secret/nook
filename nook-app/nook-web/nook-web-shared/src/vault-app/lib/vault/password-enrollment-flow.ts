@@ -1,4 +1,8 @@
-import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
+import {
+  NativeVaultStorageFailure,
+  VaultStorageFailure,
+  VaultStorageFailureKind,
+} from "$lib/runtime/storage-failure";
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
 import type { NookStorageConnection } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
@@ -594,6 +598,8 @@ export class PasswordEnrollmentActions {
     }
     state.errorMsg = "";
     state.dismissSuccess();
+    if (state.isInviteBusy || !state.deviceProtectionReady) return;
+    const sessionEpoch = state.sessionEpoch;
     state.isVerifying = true;
     state.isInviteBusy = true;
     try {
@@ -666,6 +672,16 @@ export class PasswordEnrollmentActions {
           const identityId = payload.identityId;
           const identityLabel = payload.identityLabel;
           const joined = await state.enqueueStorage(async () => {
+            if (
+              state.sessionEpoch !== sessionEpoch ||
+              !state.deviceProtectionReady
+            ) {
+              return storageErr(
+                new VaultStorageFailure(
+                  VaultStorageFailureKind.GenerationChanged,
+                ),
+              );
+            }
             const admittedManager = state.admitManager();
             if (admittedManager.isErr())
               return storageErr(admittedManager.error);
@@ -688,17 +704,34 @@ export class PasswordEnrollmentActions {
             state.errorMsg = state.t(joined.error.translationKey);
             return;
           }
+          if (
+            state.sessionEpoch !== sessionEpoch ||
+            !state.deviceProtectionReady
+          )
+            return;
+          const cloud = provider_draft_kind(state.providerDraft);
           // The mount the join went through becomes this app's identity mount.
           const savedProvider = await state.ensureProviderSaved();
           if (savedProvider.isErr()) {
             state.errorMsg = state.t(savedProvider.error.translationKey);
             return;
           }
+          if (
+            state.sessionEpoch !== sessionEpoch ||
+            !state.deviceProtectionReady
+          )
+            return;
           const savedOthers = await this.saveOtherInviteProviders(plan);
           if (savedOthers.isErr()) {
             state.errorMsg = state.t(savedOthers.error.translationKey);
             return;
           }
+          if (
+            state.sessionEpoch !== sessionEpoch ||
+            !state.deviceProtectionReady
+          )
+            return;
+          state.receivedEnrollment = { identityId, cloud };
           state.inviteKeyRequest = InviteKeyRequests.NONE;
           state.joinEnrollmentPrompt = JoinEnrollmentState.None;
           state.loginEnrollmentCode = "";

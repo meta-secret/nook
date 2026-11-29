@@ -22,6 +22,7 @@
     VaultCreationQueueKind,
   } from '$lib/vault/creation-queue'
   import AppSurface from '$lib/components/app/AppSurface.svelte'
+  import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
   import type { EnrollmentCodeUseRequest } from '$lib/app/app-interaction-types'
   import {
     ExtensionSetupOfferModel,
@@ -295,15 +296,11 @@
       !vault.deviceProtectionReady,
   )
 
-  async function handleUseEnrollmentCode({
-    code,
-    password,
-    keys,
-  }: EnrollmentCodeUseRequest) {
+  async function handleUseEnrollmentCode(request: EnrollmentCodeUseRequest) {
     if (!vault.deviceProtectionReady) {
       pendingEnrollmentSubmitState = {
         kind: EnrollmentSubmitQueueKind.WaitingForDevice,
-        request: { code, password, keys },
+        request,
       }
       pendingEnrollmentDeviceUnlock = true
       return
@@ -311,14 +308,7 @@
     pendingEnrollmentSubmitState = {
       kind: EnrollmentSubmitQueueKind.Idle,
     }
-    const enrollmentConnectionRequest: Parameters<
-      typeof vault.connectWithEnrollmentCode
-    >[0] = {
-      code,
-      password,
-      keys,
-    }
-    await vault.connectWithEnrollmentCode(enrollmentConnectionRequest)
+    await vault.connectWithEnrollmentCode(request)
   }
 
   async function handleCreateDeviceVault(label: string) {
@@ -481,6 +471,7 @@
   $effect(() => {
     if (
       !urlEnrollmentPending ||
+      !EnrollmentPresentation.valid(vault.prefillEnrollmentCode) ||
       vault.deviceProtectionReady ||
       vault.isInitializing
     ) {
@@ -518,9 +509,10 @@
   extensionConnectRoute={routeCoordinator.extensionConnectRoute}
   {appVersion}
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
-  preserveAccessGate={vault.firstRun === FirstRunStage.Vault ||
+  preserveAccessGate={urlEnrollmentPending ||
+    vault.firstRun === FirstRunStage.Vault ||
     pendingVaultCreationState.kind ===
-    VaultCreationQueueKind.WaitingForDevice ||
+      VaultCreationQueueKind.WaitingForDevice ||
     Boolean(routeCoordinator.sentinelInvitationRequest.trim())}
   accessGateProps={{
     vault,

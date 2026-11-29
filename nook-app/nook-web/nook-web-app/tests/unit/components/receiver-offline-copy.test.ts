@@ -1,0 +1,127 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { ok, err } from 'neverthrow'
+import { expect, test, vi } from 'vitest'
+import { DeviceProtectionStatus, NookLocalVaultUnlockState } from '$app-wasm'
+import type { NookLocalVaultEntry } from '$app-wasm'
+import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import {
+  IdentityControlViewKind,
+  IdentityActionOutcome,
+} from '$lib/vault/identity-control.svelte'
+import {
+  VaultStorageFailure,
+  VaultStorageFailureKind,
+} from '$lib/runtime/storage-failure'
+import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+
+function entry(storeId: string): NookLocalVaultEntry {
+  return {
+    storeId,
+    label: 'Work',
+    lastUnlockedAt: '',
+    unlockState: NookLocalVaultUnlockState.Unlocked,
+    display_label: () => 'Work',
+    free: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  }
+}
+
+function admitted(
+  stores: string[] = ['work'],
+  held: NookLocalVaultEntry[] = [],
+) {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.localVaults = held
+  const received = { identityId: 'personal', cloud: ProviderSetupKinds.S3 }
+  vault.receivedEnrollment = received
+  vault.identityControl.view = {
+    kind: IdentityControlViewKind.Ready,
+    snapshot: {
+      identityId: received.identityId,
+      identityLabel: 'Personal',
+      standing: 'member',
+      members: [
+        {
+          appId: 'receiver',
+          label: 'Phone',
+          isCurrentInstallation: true,
+          onCurrentDevice: true,
+          approvedBy: { kind: 'invite' },
+        },
+      ],
+      devices: [],
+      deviceCount: 2,
+      extensionOnThisDevice: 'notJoined',
+      joinRequests: [],
+      mounts: [],
+      recoveryPassphrases: [],
+      vaults: [
+        ...stores.map((storeId) => ({
+          storeId,
+          grantedToCurrentInstallation: true,
+          membersMissingDek: [],
+        })),
+        {
+          storeId: 'withheld',
+          grantedToCurrentInstallation: false,
+          membersMissingDek: [],
+        },
+      ],
+    },
+  }
+  vi.spyOn(vault.identityControl, 'readAwayVaultNames').mockResolvedValue()
+  const open = vi
+    .spyOn(vault.identityControl, 'openVault')
+    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+  const view = render(ReceiverOfflineCopy, { vault, received })
+  return { view, vault, open }
+}
+
+test('saves only the explicitly chosen granted vault and requires the local catalog before completing', async () => {
+  const { view, vault, open } = admitted(['first', 'second'])
+  expect(open).not.toHaveBeenCalled()
+  expect(view.queryByRole('option', { name: 'withheld' })).toBeFalsy()
+  await fireEvent.change(view.getByTestId('receiver-vault-choice'), {
+    target: { value: 'second' },
+  })
+  const save = view.getByTestId('receiver-save-offline')
+  await fireEvent.click(save)
+  expect(open).toHaveBeenCalledWith('second')
+  expect(view.getByRole('alert').textContent).toContain(en.receiver.save_failed)
+  expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
+  open.mockImplementationOnce(async (id) => {
+    vault.localVaults = [entry(id)]
+    return ok(IdentityActionOutcome.Completed)
+  })
+  await fireEvent.click(save)
+  await waitFor(() =>
+    expect(view.getByTestId('receiver-open-vault')).toBeTruthy(),
+  )
+  expect(view.getByTestId('receiver-device-count').textContent).toContain('2')
+  expect(view.getByText(/Phone ·/)).toBeTruthy()
+})
+
+test('an unsuccessful save keeps the explicit retry action, and an already-held copy needs no second save', async () => {
+  const { view, open } = admitted()
+  open.mockResolvedValueOnce(
+    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+  )
+  await fireEvent.click(view.getByTestId('receiver-save-offline'))
+  expect(view.getByRole('alert')).toBeTruthy()
+  expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
+  view.unmount()
+  const held = admitted(['work'], [entry('work')])
+  expect(held.view.getByTestId('receiver-open-vault')).toBeTruthy()
+  expect(held.open).not.toHaveBeenCalled()
+})
+
+test('zero grants never offer a local save', () => {
+  const { view, open } = admitted([])
+  expect(view.getByRole('status').textContent).toContain(en.receiver.no_vaults)
+  expect(view.queryByTestId('receiver-save-offline')).toBeFalsy()
+  expect(open).not.toHaveBeenCalled()
+})

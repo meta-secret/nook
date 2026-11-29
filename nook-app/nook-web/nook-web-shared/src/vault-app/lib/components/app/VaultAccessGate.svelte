@@ -7,6 +7,7 @@
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
   import { onDestroy, untrack } from 'svelte'
+  import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
     ExtensionConnectIntentKind,
@@ -136,7 +137,17 @@
 
 <div class="space-y-6">
   {#if showAccessGate || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
-    {#if firstRunProtect}
+    {#if vault.enrollmentFromUrlPending}
+      {#key vault.prefillEnrollmentCode}
+        <JoinThisDevice
+          {vault}
+          fromLink
+          code={vault.prefillEnrollmentCode}
+          isVerifying={vault.isVerifying}
+          {onUseEnrollmentCode}
+        />
+      {/key}
+    {:else if firstRunProtect}
       <FirstRunProtectStep {vault} onBack={leaveFirstRunProtect} />
     {:else if firstRunSetup}
       {#if vault.firstRun === FirstRunStage.Storage}
