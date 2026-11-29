@@ -31,8 +31,23 @@ test.each([enLocale, ruLocale])(
       name: labels.diagram_description,
     })
     const guide = locale.first_run.guide
-    expect(within(dataPath).getAllByText(guide.personal_vault)).toHaveLength(2)
-    expect(within(dataPath).getAllByText(guide.offline_copy)).toHaveLength(2)
+    const diagram = within(dataPath)
+    expect(
+      diagram.getAllByRole('img', { name: guide.encrypted_copy }),
+    ).toHaveLength(2)
+    expect(diagram.getByText(guide.my_device)).toBeTruthy()
+    expect(diagram.getByText(guide.another_device)).toBeTruthy()
+    const help = diagram.getByRole('button', {
+      name: locale.first_run.how_it_works,
+    })
+    expect(help.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(help)
+    expect(help.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      diagram.getByText(guide.faq_encryption).closest('[hidden]'),
+    ).toBeFalsy()
+    await fireEvent.click(help)
+    expect(help.getAttribute('aria-expanded')).toBe('false')
     const steps = within(
       view.getByRole('list', { name: guide.progress }),
     ).getAllByRole('listitem')
@@ -44,7 +59,7 @@ test.each([enLocale, ruLocale])(
       expect.stringContaining(guide.cloud_sync),
       expect.stringContaining(guide.second_device),
     ])
-    expect(within(dataPath).getByText(labels.storage)).toBeTruthy()
+    expect(within(dataPath).getByText(guide.my_cloud)).toBeTruthy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])
     expect(onCreate).not.toHaveBeenCalled()

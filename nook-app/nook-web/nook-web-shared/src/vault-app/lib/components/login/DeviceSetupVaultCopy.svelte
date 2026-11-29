@@ -15,7 +15,9 @@
 </script>
 
 <div class="vault-copy">
-  <span class="stamp"><KeyRound size={26} aria-hidden="true" /></span>
+  <span class="stamp"
+    ><KeyRound size={32} strokeWidth={1.7} aria-hidden="true" /></span
+  >
   <div class="copy-label">
     <strong
       >{vaultName?.trim() ||
@@ -38,18 +40,17 @@
     place-items: center;
     width: 2.75rem;
     aspect-ratio: 1;
-    color: var(--primary-foreground);
-    background: var(--primary);
+    color: var(--setup-ink, var(--foreground));
   }
   .copy-label {
     display: grid;
     gap: 0.2rem;
     font-size: 0.875rem;
-    color: var(--muted-foreground);
+    color: var(--setup-quiet, var(--muted-foreground));
     overflow-wrap: anywhere;
   }
   strong {
-    color: var(--foreground);
+    color: var(--setup-ink, var(--foreground));
     font-size: 1rem;
     line-height: 1.25;
   }

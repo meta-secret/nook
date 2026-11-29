@@ -1,0 +1,29 @@
+/* Shared axes keep each device centered above its progress marker. */
+.device-setup-layout {
+  --dot-pitch: clamp(3px, 0.55vw, 3.5px);
+  --laptop-width: calc(21 * var(--dot-pitch));
+  --phone-width: calc(11 * var(--dot-pitch));
+  --end-track: min(32%, clamp(92px, 20vw, 132px));
+  --setup-columns: var(--end-track) minmax(0, 1fr) var(--end-track);
+  --laptop-inset: calc((var(--end-track) - var(--laptop-width)) / 2);
+  --phone-inset: calc((var(--end-track) - var(--phone-width)) / 2);
+  --setup-canvas: var(--background);
+  --setup-ink: var(--foreground);
+  --setup-quiet: var(--muted-foreground);
+  --setup-dim: var(--muted-foreground);
+  --setup-rule: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --setup-signal: var(--primary);
+  --setup-shadow: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --setup-action: var(--secondary);
+  color: var(--setup-ink);
+}
+.dark .device-setup-layout {
+  --setup-canvas: #292a2b;
+  --setup-ink: #f2f2ee;
+  --setup-quiet: #c1c3bf;
+  --setup-dim: #979a96;
+  --setup-rule: #5d605e;
+  --setup-signal: #e5e7e1;
+  --setup-shadow: #232526;
+  --setup-action: #343638;
+}
