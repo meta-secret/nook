@@ -52,11 +52,23 @@ export async function connectS3InFirstRun(
   page: Page,
   location: E2eS3Location,
 ): Promise<void> {
+  await submitFirstRunS3Connection(page, location)
+  await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Submit the cloud form without assuming that its credentials will be accepted. */
+export async function submitFirstRunS3Connection(
+  page: Page,
+  location: E2eS3Location,
+): Promise<void> {
   await expect(
     page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
   ).toBeVisible()
   await connectS3OnRecoveryScreen(page, location)
 }
+
 /** On the recovery screen's provider picker, pick S3 and connect the local
  * server with the location's prefix and fixture key. */
 export async function connectS3OnRecoveryScreen(
@@ -113,9 +125,6 @@ export async function keepSecretOnS3(
   await connectS3InFirstRun(page, {
     keyPrefix: kept.keyPrefix,
     identity: LocalS3Identity.DeviceA,
-  })
-  await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await disableVaultIdleLock(page)
   await openVaultPage(page)
