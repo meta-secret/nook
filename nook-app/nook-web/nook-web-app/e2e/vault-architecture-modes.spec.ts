@@ -498,9 +498,18 @@ test.describe('vault architecture modes', () => {
     // The first screen stands alone: no hub hero, no identity card yet.
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Your password manager',
+      'One vault across your devices',
     )
-    await expect(start).toContainText('Encrypted on this device')
+    const diagram = start.getByRole('figure')
+    await expect(
+      diagram.getByText('Offline copy', { exact: true }),
+    ).toHaveCount(2)
+    await expect(diagram).toContainText('Your cloud')
+    const progress = start.getByRole('list', { name: 'Setup progress' })
+    await expect(progress.getByRole('listitem')).toHaveCount(3)
+    await expect(progress.locator('[aria-current="step"]')).toContainText(
+      'Local access',
+    )
     await expect(start).not.toContainText(/keyring/i)
     const returning = start.getByRole('region', {
       name: 'Open your vault on this device',
@@ -520,18 +529,21 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('header-language-option-ru').click()
 
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Ваш менеджер паролей',
+      'Один сейф на всех устройствах',
     )
     await expect(
       start.getByRole('region', {
         name: 'Откройте свой сейф на этом устройстве',
       }),
     ).toBeVisible()
-    await expect(start).toContainText('Данные зашифрованы на этом устройстве')
+    await expect(diagram).toContainText('Ваше облако')
+    await expect(
+      start.getByRole('list', { name: 'Ход настройки' }),
+    ).toBeVisible()
     await expect(start).not.toContainText(/связк/i)
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toContainText('Настроить Nook')
+    ).toContainText('Настроить это устройство')
   })
 
   test('creates a simple personal vault and keeps secret values out of app logs', async ({
@@ -606,37 +618,29 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.
-    await page.getByRole('button', { name: 'Set up Nook' }).click()
+    await page.getByRole('button', { name: 'Set up this device' }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
     await answerPasskeyPrompt(page)
-    const storage = page.getByTestId('first-run-storage-step')
-    await expect(storage).toContainText('Passkey ready')
-    await expect(storage).not.toContainText(/keyring/i)
-    await expect(page.getByTestId('first-run-google-sign-in')).toHaveCount(0)
-    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
-
-    // Kept on this browser, the identity is named (an empty name takes the
-    // suggested one); its first vault is then the person's choice.
-    await storage.getByRole('button', { name: 'On this device' }).click()
-    await expect(page.getByTestId('first-run-name-step')).toContainText(
-      'Your passwords go in vaults. Your keyring holds the keys that open them.',
-    )
-    await page.getByTestId('first-run-identity-create-btn').click()
     const vaultStep = page.getByTestId('first-run-vault-step')
     await expect(vaultStep).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await expect(vaultStep).not.toContainText(/keyring/i)
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    await expect(
-      page
-        .getByTestId('identity-vault-row')
-        .or(page.getByTestId('vault-panel'))
-        .first(),
-    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    const guide = page.getByTestId('setup-guide')
+    await expect(guide.locator('[aria-current="step"]')).toContainText(
+      'Cloud sync',
+      {
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      },
+    )
+    await expect(guide.getByTestId('setup-add-device')).toHaveCount(0)
+    await guide.getByTestId('setup-connect-cloud').click()
+    await expect(page.getByTestId('provider-picker-list')).toBeVisible()
   })
 
   test('opens participant response only from an owner invitation URL', async ({

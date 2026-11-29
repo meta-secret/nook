@@ -3,8 +3,9 @@ import { expect, test, type Page } from './fixtures'
 import {
   addRecoveryPassphrase,
   addSecret,
-  connectS3InFirstRun,
-  createFirstRunKey,
+  connectS3OnRecoveryScreen,
+  openLoginProviderSetup,
+  answerPasskeyPromptBeforeJoin,
   createIsolatedContext,
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -75,14 +76,12 @@ async function listKeyringOnNewDevice(
   keyPrefix: string,
 ): Promise<Locator> {
   await device.goto('/app/')
-  await createFirstRunKey(device)
-  await connectS3InFirstRun(device, {
+  await openLoginProviderSetup(device)
+  await connectS3OnRecoveryScreen(device, {
     keyPrefix,
     identity: LocalS3Identity.DeviceB,
   })
-  const listed = device.locator(
-    '[data-testid="setup-identity"][data-setup="requestToJoin"]',
-  )
+  const listed = device.getByTestId('provider-identity')
   await expect(listed).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   return listed
 }
@@ -107,8 +106,9 @@ test.describe('keyring recovery passphrase', () => {
     try {
       const device = await newContext.newPage()
       const listed = await listKeyringOnNewDevice(device, keyPrefix)
-      await listed.getByTestId('setup-identity-recover').click()
-      const step = device.getByTestId('first-run-recover-step')
+      await listed.locator('[data-decision="recoverWithPassphrase"]').click()
+      const step = device.getByTestId('keyring-recovery-words')
+      await answerPasskeyPromptBeforeJoin(device, step)
       await expect(step).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
       await expect(
         device.getByTestId('first-run-recover-passphrase-label'),
@@ -167,8 +167,10 @@ test.describe('keyring recovery passphrase', () => {
     try {
       const device = await newContext.newPage()
       const listed = await listKeyringOnNewDevice(device, keyPrefix)
-      await expect(listed.getByTestId('setup-identity-join')).toBeVisible()
-      await expect(listed.getByTestId('setup-identity-recover')).toHaveCount(0)
+      await expect(listed.locator('[data-decision="askToJoin"]')).toBeVisible()
+      await expect(
+        listed.locator('[data-decision="recoverWithPassphrase"]'),
+      ).toHaveCount(0)
     } finally {
       await newContext.close()
     }

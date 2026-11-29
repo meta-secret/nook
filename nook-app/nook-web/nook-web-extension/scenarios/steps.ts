@@ -8,7 +8,6 @@ import {
   reuseNookTabForConnect,
 } from '../e2e/helpers/extension-smoke-runtime'
 import {
-  openAddDevice,
   openIdentitiesPage,
   openIdentityPanel,
   openVaultAfterIdentityJoin,
@@ -193,14 +192,14 @@ export async function protectExtensionWithPin(
 }
 
 /** Open the web vault in the first tab and start first run with a PIN key,
- * up to its sync provider step. */
+ * up to its vault name form. */
 export async function startVaultWithPin(browser: DevBrowser): Promise<Page> {
   const vault = await firstPage(browser)
   await vault.goto('/app/')
   await startFirstRun(vault)
   await expect(vault.getByTestId('first-run-protect-step')).toBeVisible()
   await protectWithPin(vault)
-  await expect(vault.getByTestId('first-run-storage-step')).toBeVisible()
+  await expect(vault.getByTestId('first-run-vault-step')).toBeVisible()
   return vault
 }
 
@@ -271,7 +270,7 @@ const SCENARIO_INVITE_PASSPHRASE = 'scenario invite passphrase'
 export async function issueInvite(page: Page): Promise<string> {
   // As a person does it: the app keeps syncing on its own timers, which the
   // e2e invite helpers pause.
-  await openAddDevice(page)
+  await page.getByTestId('setup-add-device').click()
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible()
   await page
     .getByTestId('onboard-passphrase-input')

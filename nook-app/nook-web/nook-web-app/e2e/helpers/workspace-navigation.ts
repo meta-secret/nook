@@ -74,7 +74,11 @@ export async function openVaultPage(page: Page): Promise<void> {
   const collapsedOpenRow = openRow.and(
     page.locator(':not([aria-expanded="true"])'),
   )
-  const enter = page.getByTestId('vault-panel-open')
+  const enter = page
+    .getByTestId('vault-panel-open')
+    .or(page.getByTestId('setup-open-vault'))
+    .filter({ visible: true })
+    .first()
   const pageBack = page.getByTestId('page-bar-back')
   const vaultPageBar = page.getByTestId('vault-page-bar')
   const flowBack = page
@@ -108,7 +112,14 @@ export async function openVaultPage(page: Page): Promise<void> {
 export async function openIdentitiesPage(page: Page): Promise<void> {
   const hub = page.getByTestId('identities-hub')
   if (await hub.isVisible()) return
-  await page.getByTestId('header-identities-btn').click()
+  const manage = page.getByTestId('setup-manage-vaults')
+  if (!(await manage.isVisible())) {
+    await page.getByTestId('header-identities-btn').click()
+    await expect(hub.or(manage).filter({ visible: true }).first()).toBeVisible({
+      timeout: UI_TIMEOUT_MS,
+    })
+  }
+  if (!(await hub.isVisible())) await manage.click()
   await expect(hub).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })

@@ -68,18 +68,11 @@ test.describe('vault connect flow', () => {
       ),
     ).toBeFalsy()
     await expect(page.getByTestId('login-gate')).not.toBeVisible()
-    // The open vault's panel offers the browser extension; the identity's
-    // card offers its protection checklist, whose open step opens Sync.
+    // The extension is available on the vault panel. Cloud setup stays on the hub.
     await openOpenVaultPanel(page)
     await expect(page.getByTestId('vault-extension-install')).toBeVisible()
-    const protection = page.getByTestId('identity-protection-toggle')
-    await expect(protection).toContainText('0 of 3 done')
-    await protection.click()
-    await expect(page.getByTestId('identity-protection-risk')).toContainText(
-      'Only this browser has your vaults',
-    )
-    await page.getByTestId('identity-protection-action').click()
-    await expect(page.getByTestId('storage-providers-section')).toBeVisible()
+    await page.getByTestId('setup-connect-cloud').click()
+    await expect(page.getByTestId('provider-picker-list')).toBeVisible()
   })
 
   test('github setup keeps sync step locked until token is entered', async ({

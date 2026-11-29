@@ -24,18 +24,13 @@ test.describe('sync fan-out on save', () => {
     await expect(page.getByTestId('vault-sync-out-status')).toContainText(
       '1 sync provider',
     )
-    // With a copy kept, the checklist ticks the copy off and asks for a
-    // second device.
+    // The cloud copy survived a reload. The guide now offers the device link.
     await openIdentitiesPage(page)
-    const protection = page.getByTestId('identity-protection-toggle')
-    await expect(protection).toContainText('1 of 3 done')
-    await protection.click()
-    const steps = page.getByTestId('identity-protection-step')
-    await expect(steps.nth(0)).toHaveAttribute('data-state', 'done')
-    await expect(steps.nth(1)).toHaveAttribute('data-state', 'open')
-    await expect(page.getByTestId('identity-protection-action')).toContainText(
-      'Add a device',
+    const guide = page.getByTestId('setup-guide')
+    await expect(guide.locator('[aria-current="step"]')).toContainText(
+      'Second device',
     )
+    await expect(guide.getByTestId('setup-add-device')).toBeEnabled()
   })
 
   test('triggers fan-out sync indicator after saving a secret', async ({
