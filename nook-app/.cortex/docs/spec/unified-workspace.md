@@ -122,9 +122,9 @@ action area use the same layout as the sender's guide.
   required cloud access. A Drive grant names the authorized account. An
   iCloud grant identifies the share to accept. An S3 invitation can carry
   its key or prompt for one. The cloud must accept the designated credentials.
-  - Successful admission records membership in the signed identity log.
-    An existing active member can use the same vault grants without
-    increasing the device count.
+  - Admission records a new member in the signed identity log. A device
+    that is already an active member keeps its existing vault grants.
+    Opening the invite there leaves the linked-device count unchanged.
   - The guide offers **Save offline copy** for a granted vault. If the
     identity grants several vaults, the user chooses which one to save.
     Saving retrieves that vault's encrypted records into local storage.
