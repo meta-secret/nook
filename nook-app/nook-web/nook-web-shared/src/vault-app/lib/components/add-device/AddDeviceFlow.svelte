@@ -97,6 +97,14 @@ Every place that offers "Add a device" opens this.
     vault.t(I18N_KEYS.AddDeviceProgressCloud),
     vault.t(I18N_KEYS.AddDeviceProgressInvite),
   ])
+  const cloudCaption = $derived.by(() => {
+    if (!selectedCloud) return vault.t(I18N_KEYS.FirstRunGuideDeviceCaption)
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.FirstRunGuideSyncsThrough,
+      replacements: { cloud: selectedCloud },
+    }
+    return vault.t(request)
+  })
   const providerLabel = $derived.by(() => {
     const [mount] = joinMounts
     if (!mount) return ''
@@ -277,14 +285,10 @@ Every place that offers "Add a device" opens this.
         </div>
       {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
         <div class="flex flex-wrap items-center justify-between gap-4">
-          <DeviceSetupVaultCopy
-            {vault}
-            {vaultName}
-            caption={vault.t(I18N_KEYS.FirstRunGuideDeviceCaption)}
-          />
+          <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
           <Button
             type="button"
-            class="nk-steel min-h-11"
+            class="nk-steel device-setup-primary min-h-11"
             disabled={isBusy}
             data-testid="setup-prepare-invite"
             onclick={prepare}
