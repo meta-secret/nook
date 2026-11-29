@@ -166,6 +166,12 @@ enum CloudKitSignInResidency {
   Released = "released",
 }
 /** Owns CloudKit initialization, identity and each sign-in interaction. */
+type AuthenticatedShareAcceptance = {
+  readonly shareReference: string;
+  readonly token: string;
+  readonly current: () => boolean;
+};
+
 class ICloudOAuthSession {
   private cloudKitInitialization: CloudKitInitialization = {
     kind: CloudKitInitializationKind.NotStarted,
@@ -499,9 +505,16 @@ class ICloudOAuthSession {
     }
   }
   async acceptICloudSharedVault(
-    shareReference: string,
+    request: string | AuthenticatedShareAcceptance,
   ): Promise<Result<ICloudSharedStorageTarget, OAuthFailure>> {
+    const shareReference =
+      typeof request === "string" ? request : request.shareReference;
+    const current = () =>
+      typeof request === "string" ||
+      (request.current() && this.enrollmentTokenCurrent(request.token));
     const admitted = await this.sharedContainer();
+    if (!current())
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
     if (admitted.isErr()) return err(admitted.error);
     const container = admitted.value;
     let encodedTarget: EncodedICloudSharedTarget = {
@@ -521,9 +534,12 @@ class ICloudOAuthSession {
     if (guid.isErr()) return err(guid.error);
     const shortGuid = guid.value;
     const identity =
+      typeof request === "string" &&
       this.cloudKitIdentity.kind === CloudKitIdentityKind.SignedIn
         ? ok(this.cloudKitIdentity)
         : await this.fetchCurrentCloudKitIdentity(container);
+    if (!current())
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
     if (identity.isErr()) return err(identity.error);
     if (
       encodedTarget.kind === EncodedICloudSharedTargetKind.EncodedTarget &&
@@ -556,6 +572,8 @@ class ICloudOAuthSession {
       shortGuid,
     };
     const preview = await this.previewCloudKitRecord(previewRequest);
+    if (!current())
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
     if (preview.isErr()) return err(preview.error);
     let response: CloudKitRecordInfosResponse;
     if (
@@ -862,6 +880,15 @@ class ICloudOAuthSession {
     }
   }
 
+  enrollmentTokenCurrent(expected: string): boolean {
+    const token = cloudKitSignInBrowser.readStoredWebAuthToken();
+    return (
+      token.isOk() &&
+      token.value.kind === WebAuthTokenLookupKind.Available &&
+      token.value.token === expected
+    );
+  }
+
   /** Only the email Apple supplies for its currently authenticated user can
    * identify a named invite recipient; saved labels can be display names. */
   async currentEnrollmentAccess(): Promise<Result<ICloudAccess, OAuthFailure>> {
@@ -869,22 +896,23 @@ class ICloudOAuthSession {
     if (initialized.isErr()) return err(initialized.error);
     const container = cloudKitRuntime.getDefaultCloudKitContainer();
     if (container.isErr()) return err(container.error);
-    const session = await this.fetchCurrentCloudKitIdentity(container.value);
-    if (session.isErr()) return err(session.error);
-    if (session.value.kind !== CloudKitIdentityKind.SignedIn) {
-      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
-    }
     const token = cloudKitSignInBrowser.readStoredWebAuthToken();
     if (token.isErr()) return err(token.error);
     if (token.value.kind === WebAuthTokenLookupKind.Unavailable) {
       return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
     }
+    const session = await this.fetchCurrentCloudKitIdentity(container.value);
+    if (session.isErr()) return err(session.error);
+    if (session.value.kind !== CloudKitIdentityKind.SignedIn) {
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
+    }
+    if (!this.enrollmentTokenCurrent(token.value.token))
+      return err(new OAuthFailure(OAuthFailureKind.SharedSignInRequired));
     const email = session.value.identity.lookupInfo?.emailAddress?.trim();
     const access: ICloudAccess = {
       webAuthToken: token.value.token,
       account: email ? { state: "email", email } : { state: "unknown" },
     };
-    this.cloudKitIdentity = session.value;
     return ok(access);
   }
 

@@ -8,18 +8,33 @@ import {
   type ProviderKind,
   type StorageProvider,
 } from "$app-wasm";
-import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
+import { I18N_KEYS } from "../../../../generated/i18n-keys";
 
 import {
   findSharedGrantProvider,
   SharedStorageTargetKind,
 } from "$lib/vault/password-enrollment";
 
+export enum EnrollmentCloudAccess {
+  Included = "included",
+  Key = "key",
+  Shared = "shared",
+}
+
 export type EnrollmentCloud = {
   readonly kind: ProviderKind;
-  readonly access: "included" | "key" | "shared";
+  readonly access: EnrollmentCloudAccess;
   readonly account?: string;
   readonly saved?: boolean;
+};
+
+class EnrollmentUnlockFailure {
+  readonly translationKey = I18N_KEYS.ReceiverUnlockFailed;
+}
+
+type CloudProjection = {
+  readonly provider: NookEnrollmentProvider;
+  readonly saved: StorageProvider[];
 };
 
 type EnrollmentOpen = {
@@ -42,10 +57,10 @@ export class EnrollmentPresentation {
   static open({
     code,
     password,
-    providers: saved = [],
+    providers: saved,
   }: EnrollmentOpen): Result<
     readonly EnrollmentCloud[],
-    NativeVaultStorageFailure
+    EnrollmentUnlockFailure
   > {
     try {
       const payload = decrypt_enrollment_payload(code, password);
@@ -53,9 +68,13 @@ export class EnrollmentPresentation {
         const providers = payload.providers;
         try {
           return ok(
-            providers.map((provider) =>
-              EnrollmentPresentation.cloud(provider, saved),
-            ),
+            providers.map((provider) => {
+              const projection: CloudProjection = {
+                provider,
+                saved: saved ?? [],
+              };
+              return EnrollmentPresentation.cloud(projection);
+            }),
           );
         } finally {
           for (const provider of providers) provider.free();
@@ -63,15 +82,12 @@ export class EnrollmentPresentation {
       } finally {
         payload.free();
       }
-    } catch (failure) {
-      return err(new NativeVaultStorageFailure(failure));
+    } catch {
+      return err(new EnrollmentUnlockFailure());
     }
   }
 
-  private static cloud(
-    provider: NookEnrollmentProvider,
-    saved: StorageProvider[],
-  ): EnrollmentCloud {
+  private static cloud({ provider, saved }: CloudProjection): EnrollmentCloud {
     const kind = provider.type;
     if (provider.onboardingType === OnboardingType.SharedProviderGrant) {
       const account = provider.sharedJoinerIdentity;
@@ -86,16 +102,22 @@ export class EnrollmentPresentation {
         };
         return {
           kind,
-          access: "shared",
+          access: EnrollmentCloudAccess.Shared,
           account,
           saved: findSharedGrantProvider(search).kind === "existing",
         };
       }
-      return { kind, access: "shared", account };
+      return { kind, access: EnrollmentCloudAccess.Shared, account };
     }
     const credentials = provider_draft_credential_readiness(
       provider.provider_draft(),
     );
-    return { kind, access: credentials.state === "ready" ? "included" : "key" };
+    return {
+      kind,
+      access:
+        credentials.state === "ready"
+          ? EnrollmentCloudAccess.Included
+          : EnrollmentCloudAccess.Key,
+    };
   }
 }

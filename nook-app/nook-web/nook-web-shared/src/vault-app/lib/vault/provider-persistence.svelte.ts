@@ -61,7 +61,14 @@ export enum ProviderSaveOutcome {
 }
 
 /** The rows a provider being set up joins, and where it is kept. */
+type InvitedSave = {
+  readonly draft: ProviderDraft;
+  readonly current: () => boolean;
+};
+type InvitedJoinSave = InvitedSave & { readonly existing: boolean };
+
 type ProviderSaveTarget = {
+  readonly invite?: InvitedJoinSave;
   readonly snapshot: AuthProvidersSnapshot;
   readonly providerStoreId: ProviderVaultScope;
   readonly duplicates: DuplicateProviderHandling;
@@ -120,9 +127,13 @@ export class ProviderPersistenceActions {
     return {
       snapshot: target.snapshot,
       providerStoreId: target.providerStoreId,
-      setup: providerSaveSetup(state.loginSetup),
+      setup: target.invite
+        ? target.invite.existing
+          ? existing_provider_save_setup()
+          : new_provider_save_setup()
+        : providerSaveSetup(state.loginSetup),
       duplicates: target.duplicates,
-      draft: state.providerDraft,
+      draft: target.invite?.draft ?? state.providerDraft,
       newProviderId: generate_id(),
       createdAt: isoTimestamp(),
     };
@@ -184,11 +195,20 @@ export class ProviderPersistenceActions {
   /** Save a provider an invite gave beside the one the join went through:
    * a new row, or the saved one it duplicates. The setup in progress and the
    * provider in use stay as they are. */
-  async saveInvitedProvider(
-    draft: ProviderDraft,
-  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
+  async saveInvitedProvider({
+    draft,
+    current,
+  }: InvitedSave): Promise<
+    Result<ProviderSaveOutcome, StorageOperationFailure>
+  > {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
+    if (!current())
+      return storageErr(
+        new StorageOperationFailure(
+          StorageOperationFailureKind.GenerationChanged,
+        ),
+      );
     if (scope.isErr()) return storageErr(scope.error);
     const request: ProviderSaveRequest = {
       snapshot: {
@@ -211,6 +231,7 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const persistenceOptions: ProviderPersistenceOptions = {
         replace: false,
+        current,
         providers: outcome.snapshot.providers,
       };
       const persistence = await state.persistProviders(persistenceOptions);
@@ -222,13 +243,20 @@ export class ProviderPersistenceActions {
     }
   }
 
-  async ensureProviderSaved(): Promise<
-    Result<ProviderSaveOutcome, StorageOperationFailure>
-  > {
+  async ensureProviderSaved(
+    invite?: InvitedJoinSave,
+  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
+    if (invite && !invite.current())
+      return storageErr(
+        new StorageOperationFailure(
+          StorageOperationFailureKind.GenerationChanged,
+        ),
+      );
     if (scope.isErr()) return storageErr(scope.error);
     const target: ProviderSaveTarget = {
+      ...(invite ? { invite } : {}),
       snapshot: {
         providers: $state.snapshot(state.providers),
         activeVaultStoreId:
@@ -240,7 +268,9 @@ export class ProviderPersistenceActions {
       duplicates: DuplicateHandling.of(
         state.addProviderOpen ||
           (state.isAuthenticated &&
-            state.loginSetup.kind === LoginSetupKind.Active),
+            (invite
+              ? !invite.existing
+              : state.loginSetup.kind === LoginSetupKind.Active)),
       ),
     };
     const outcome = apply_provider_save_policy(this.saveRequest(target));
@@ -249,12 +279,19 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const persistenceOptions: ProviderPersistenceOptions = {
         replace: false,
+        ...(invite ? { current: invite.current } : {}),
         providers: outcome.snapshot.providers,
       };
       const persistence = await state.persistProviders(persistenceOptions);
       if (persistence.isErr()) {
         return storageErr(persistence.error);
       }
+      if (invite && !invite.current())
+        return storageErr(
+          new StorageOperationFailure(
+            StorageOperationFailureKind.GenerationChanged,
+          ),
+        );
       state.stageProviderDraft(outcome.draft);
       state.clearLoginSetup();
       state.keyringRecoveryActive = false;

@@ -45,10 +45,10 @@ export class EnrollmentGrantAccounts {
     invited,
     authorization,
   }: VerifyDrive): Promise<DriveGrantResult> {
-    const current = await googleOAuthSession.fetchGoogleAccountEmail(
-      authorization.accessToken,
-      true,
-    );
+    const lookup: Parameters<
+      typeof googleOAuthSession.fetchGoogleAccountEmail
+    >[0] = { accessToken: authorization.accessToken, requireEmail: true };
+    const current = await googleOAuthSession.fetchGoogleAccountEmail(lookup);
     if (current.isErr()) return err(current.error);
     const check: VerifyAccount = {
       invited,

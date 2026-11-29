@@ -8,7 +8,10 @@
   import ICloudEnrollmentAuth from '$lib/components/login/ICloudEnrollmentAuth.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { EnrollmentGrantAccounts } from '$lib/vault/enrollment-grant-access'
-  import type { EnrollmentCloud } from './enrollment-presentation'
+  import {
+    EnrollmentCloudAccess,
+    type EnrollmentCloud,
+  } from './enrollment-presentation'
 
   let {
     vault,
@@ -25,8 +28,10 @@
   } = $props()
   const grant = $derived(
     !hasKey &&
-      !clouds.some((cloud) => cloud.access === 'included') &&
-      clouds.find((cloud) => cloud.access === 'shared'),
+      !clouds.some(
+        (cloud) => cloud.access === EnrollmentCloudAccess.Included,
+      ) &&
+      clouds.find((cloud) => cloud.access === EnrollmentCloudAccess.Shared),
   )
   const drive = $derived(
     grant &&
@@ -38,7 +43,9 @@
     grant && grant.kind.type === 'oauth-file' && grant.kind.preset === 'icloud',
   )
   const cloud = $derived(
-    grant || clouds.find((cloud) => cloud.access === 'included') || clouds[0],
+    grant ||
+      clouds.find((cloud) => cloud.access === EnrollmentCloudAccess.Included) ||
+      clouds[0],
   )
   const service = $derived.by(() => {
     if (!cloud) return ''
@@ -53,7 +60,8 @@
         return vault.t(I18N_KEYS.ProviderPickerGithub)
       case 's3':
         return vault.t(I18N_KEYS.FirstRunGuideS3Brand)
-      default:
+      case 'local':
+      case 'local-folder':
         return ''
     }
   })

@@ -118,6 +118,11 @@ export type GoogleDriveAccessGrant = {
   readonly account: OAuthAccountIdentity;
 };
 
+type GoogleAccountLookup = {
+  readonly accessToken: string;
+  readonly requireEmail: boolean;
+};
+
 type GoogleTokenCompletion = Result<GoogleOAuthTokens, OAuthFailure>;
 
 declare global {
@@ -447,10 +452,12 @@ class GoogleOAuthSession {
       return this.driveAccess(grant);
     });
   }
-  async fetchGoogleAccountEmail(
-    accessToken: string,
-    requireEmail = false,
-  ): Promise<Result<GoogleAccountIdentity, OAuthFailure>> {
+  async fetchGoogleAccountEmail({
+    accessToken,
+    requireEmail,
+  }: GoogleAccountLookup): Promise<
+    Result<GoogleAccountIdentity, OAuthFailure>
+  > {
     let payload: unknown;
     try {
       const headers: HeadersInit = { Authorization: `Bearer ${accessToken}` };
