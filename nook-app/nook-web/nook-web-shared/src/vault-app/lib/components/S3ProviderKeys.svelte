@@ -13,6 +13,7 @@ is saved sealed like every provider row.
     add_s3_spare_key,
     remove_s3_spare_key,
     s3_endpoint_service,
+    type AuthProvidersSnapshot,
     type S3Connection,
     type S3DraftField,
     type S3DraftFieldError,
@@ -134,12 +135,13 @@ is saved sealed like every provider row.
           )
         const updated = change(row)
         if (updated.isErr()) return err(updated.error)
-        return ok({
+        const changed: AuthProvidersSnapshot = {
           ...snapshot,
           providers: snapshot.providers.map((saved) =>
             saved.id === providerId ? updated.value : saved,
           ),
-        })
+        }
+        return ok(changed)
       }
       const saved = await vault.updateStoredProviders(update)
       if (saved.isErr()) {
