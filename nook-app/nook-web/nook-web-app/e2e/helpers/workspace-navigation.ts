@@ -65,6 +65,16 @@ export async function openVaultSection(
   })
 }
 
+/** Open the current vault from its card or the single-vault setup guide. */
+export function openVaultButton(page: Page): Locator {
+  return page
+    .getByTestId('vault-panel-open')
+    .or(page.getByTestId('setup-open-vault'))
+    .and(page.locator(':enabled'))
+    .filter({ visible: true })
+    .first()
+}
+
 /** Return to the open vault's secret list from any workspace page. */
 export async function openVaultPage(page: Page): Promise<void> {
   const vaultPanel = page.getByTestId('vault-panel')
@@ -74,11 +84,7 @@ export async function openVaultPage(page: Page): Promise<void> {
   const collapsedOpenRow = openRow.and(
     page.locator(':not([aria-expanded="true"])'),
   )
-  const enter = page
-    .getByTestId('vault-panel-open')
-    .or(page.getByTestId('setup-open-vault'))
-    .filter({ visible: true })
-    .first()
+  const enter = openVaultButton(page)
   const pageBack = page.getByTestId('page-bar-back')
   const vaultPageBar = page.getByTestId('vault-page-bar')
   const flowBack = page

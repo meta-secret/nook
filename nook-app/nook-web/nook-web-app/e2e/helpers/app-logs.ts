@@ -232,6 +232,20 @@ export async function flushNookLogPersistQueue(page: Page): Promise<void> {
   })
 }
 
+/** Assert persisted logs exclude secrets, credentials, and vault encryption keys. */
+export async function assertAppLogsDoNotLeak(
+  page: Page,
+  sensitiveValues: string[],
+) {
+  await flushNookLogPersistQueue(page)
+  const entries = await readPersistedAppLogs(page, 1000)
+  const serialized = JSON.stringify(entries)
+  for (const value of sensitiveValues) {
+    expect(serialized).not.toContain(value)
+  }
+  expect(serialized).not.toMatch(/(?:secrets_key|members_key)\s*[:=]/i)
+}
+
 export async function waitForPersistedAppLog(
   page: Page,
   filter: {

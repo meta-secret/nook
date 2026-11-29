@@ -18,11 +18,10 @@ import {
   enrollmentCodeFromLink,
   localizeAppLinkForE2e,
   expandSettingsSection,
-  flushNookLogPersistQueue,
+  assertAppLogsDoNotLeak,
   openLoginProviderSetup,
   openOnboardDevicePanel,
   openStorageSettings,
-  readPersistedAppLogs,
   revealSecretValue,
   seedGithubSyncProvidersWhileUnlocked,
   seedUnscopedOauthFileProvidersForEnrollment,
@@ -56,16 +55,6 @@ const SHARED_PROVIDER = {
   fileName: 'architecture-shared.yaml',
   accessToken: 'ya29.architecture-shared-provider-token',
   account: E2E_GOOGLE_ACCOUNT,
-}
-
-async function assertAppLogsDoNotLeak(page: Page, sensitiveValues: string[]) {
-  await flushNookLogPersistQueue(page)
-  const entries = await readPersistedAppLogs(page, 1000)
-  const serialized = JSON.stringify(entries)
-  for (const value of sensitiveValues) {
-    expect(serialized).not.toContain(value)
-  }
-  expect(serialized).not.toMatch(/(?:secrets_key|members_key)\s*[:=]/i)
 }
 
 async function lastMockPrfOutput(page: Page) {
