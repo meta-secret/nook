@@ -93,11 +93,7 @@ fn vault_apps_keep_rust_owned_runtime_boundaries() {
     }
     let browser_operations =
         root.read("nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/creation-queue.ts");
-    for browser_lifecycle_enum in [
-        "PendingVaultCreationKind",
-        "VaultCreationQueueKind",
-        "EnrollmentSubmitQueueKind",
-    ] {
+    for browser_lifecycle_enum in ["PendingVaultCreationKind", "VaultCreationQueueKind"] {
         assert!(browser_operations.contains(browser_lifecycle_enum));
     }
     assert!(!browser_operations.contains("DeviceProtectedOperationState"));
@@ -177,4 +173,36 @@ fn vault_apps_keep_rust_owned_runtime_boundaries() {
     ] {
         assert!(dockerignore.lines().any(|line| line == ignored));
     }
+}
+
+#[test]
+fn locked_enrollment_hands_only_the_encrypted_code_to_device_setup() -> anyhow::Result<()> {
+    let root = RepositoryFixture::repository_root();
+    let state = root
+        .read("nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/runtime-state.svelte.ts");
+    let readiness = section(&state, "get deviceProtectionReady(): boolean {", "\n  }");
+    assert!(readiness.contains("this.deviceProtectionStatus === DeviceProtectionStatus.Unlocked"));
+
+    let app = root.read("nook-app/nook-web/nook-web-shared/src/vault-app/App.svelte");
+    let admission = section(
+        &app,
+        "async function handleUseEnrollmentCode(request: EnrollmentCodeUseRequest) {",
+        "\n  }",
+    );
+    let (locked, unlocked) = admission
+        .split_once("return")
+        .context("locked enrollment must return before submitting the invitation")?;
+    assert!(locked.contains("if (!vault.deviceProtectionReady)"));
+    let retained: Vec<_> = locked
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("request"))
+        .collect();
+    assert_eq!(
+        retained,
+        ["vault.prefillEnrollmentCode = request.code"],
+        "passwords, provider keys, and grants must stay out of the unlock handoff"
+    );
+    assert!(unlocked.contains("await vault.connectWithEnrollmentCode(request)"));
+    Ok(())
 }
