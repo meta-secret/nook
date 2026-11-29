@@ -17,7 +17,7 @@
   let openButton = $state<HTMLButtonElement>()
   onMount(() => heading.focus())
   let picked = $state('')
-  let editedName = $state('')
+  let editedName = $state<string | false>(false)
   let working = $state(false)
   let error = $state('')
   const savedIds = new SvelteSet<string>()
@@ -52,7 +52,9 @@
       vault.localVaults.some((entry) => entry.storeId === target?.storeId),
     ),
   )
-  const deviceName = $derived(editedName || (member && member.label) || '')
+  const deviceName = $derived(
+    editedName === false ? (member && member.label) || '' : editedName,
+  )
   const cloud = $derived.by(() => {
     const request: Parameters<typeof provider_setup_name_key>[0] = {
       kind: received.cloud,
@@ -113,7 +115,11 @@
     working = true
     error = ''
     try {
-      if (editedName?.trim() && editedName.trim() !== member.label) {
+      if (
+        editedName &&
+        editedName.trim() &&
+        editedName.trim() !== member.label
+      ) {
         const name: Parameters<typeof vault.identityControl.rename>[0] = {
           appId: member.appId,
           label: editedName.trim(),

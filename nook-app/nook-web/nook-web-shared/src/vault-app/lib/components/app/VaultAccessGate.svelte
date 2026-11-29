@@ -139,7 +139,7 @@
   {#if showAccessGate || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
     {#if vault.enrollmentFromUrlPending}
       {#key vault.prefillEnrollmentCode}
-        {#key vault.deviceProtectionReady}
+        {#key vault.deviceProtectionReady ? vault.sessionEpoch : 'locked'}
           <JoinThisDevice
             {vault}
             fromLink
