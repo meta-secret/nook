@@ -219,7 +219,13 @@ class ICloudOAuthSession {
       CloudKitInitializationKind.Initializing
     )
       return this.cloudKitInitialization.completion;
-    const completion = this.initialize();
+    const completion = this.initialize().then((result) => {
+      if (result.isErr())
+        this.cloudKitInitialization = {
+          kind: CloudKitInitializationKind.NotStarted,
+        };
+      return result;
+    });
     this.cloudKitInitialization = {
       kind: CloudKitInitializationKind.Initializing,
       completion,

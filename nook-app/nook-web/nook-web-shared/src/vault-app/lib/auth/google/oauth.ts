@@ -234,10 +234,13 @@ class GoogleOAuthSession {
         const existing = document.querySelector(
           `script[src="${GIS_SCRIPT_URL}"]`,
         );
-        const loaded = () => resolve(ok(GoogleIdentityServicesReadiness.Ready));
         const failed = () => {
           document.querySelector(`script[src="${GIS_SCRIPT_URL}"]`)?.remove();
           resolve(err(new OAuthFailure(OAuthFailureKind.GoogleScript)));
+        };
+        const loaded = () => {
+          if (!window.google?.accounts?.oauth2) return failed();
+          resolve(ok(GoogleIdentityServicesReadiness.Ready));
         };
         if (existing) {
           const oneTimeListenerOptions: AddEventListenerOptions = {

@@ -1,6 +1,9 @@
 import { ok, err } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
-import { cloudKitAuthTokenStore } from '$lib/auth/icloud/cloudkit-runtime'
+import {
+  cloudKitRuntime,
+  cloudKitAuthTokenStore,
+} from '$lib/auth/icloud/cloudkit-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ICloudAccountNameKind,
@@ -109,6 +112,19 @@ describe('icloud-oauth', () => {
       expect(result.isErr()).toBe(true)
       expect(fetchRecordInfos).toHaveBeenCalledOnce()
       expect(acceptShares).not.toHaveBeenCalled()
+    })
+
+    it('retries SDK initialization after a failed network load', async () => {
+      const sdk = ICloudOAuthTestFixture.cloudKit()
+      const load = vi
+        .spyOn(cloudKitRuntime, 'loadCloudKitScript')
+        .mockResolvedValueOnce(
+          err(new OAuthFailure(OAuthFailureKind.CloudKitScript)),
+        )
+        .mockResolvedValueOnce(ok(sdk))
+      expect((await iCloudOAuthSession.initICloudAuth()).isErr()).toBe(true)
+      expect(await iCloudOAuthSession.initICloudAuth()).toEqual(ok(sdk))
+      expect(load).toHaveBeenCalledTimes(2)
     })
 
     it('creates a private custom zone and a private account share for the owner', async () => {
