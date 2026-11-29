@@ -95,7 +95,7 @@
       {#if serviceView.supports(vault.vaultArchitecture.replication_type)}
         {#each sameService as mount (mount.id)}
           {@const current = selectedId === mount.id}
-          {@const actionLabel = {
+          {@const actionLabel: Parameters<typeof vault.t>[0] = {
             key: current
               ? I18N_KEYS.FirstRunGuideKeepCloud
               : I18N_KEYS.FirstRunGuideChooseOtherCloud,
