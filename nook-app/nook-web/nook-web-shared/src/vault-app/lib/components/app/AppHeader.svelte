@@ -106,8 +106,8 @@
           type="button"
           class="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-identities-btn"
-          aria-label={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
-          title={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+          aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
+          title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           onclick={() => vault.openSection(WorkspaceSection.Identities)}
         >
           <NookLogo
@@ -141,13 +141,13 @@
           size="sm"
           class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
           data-testid="header-lock-vault-btn"
-          title={vault.t(I18N_KEYS.WorkspaceLockIdentityTitle)}
+          title={vault.t(I18N_KEYS.WorkspaceLock)}
           disabled={vault.isVerifying || vault.isInitializing}
           onclick={() => vault.lockIdentity()}
         >
           <Lock class="size-4" />
           <span class="hidden sm:inline"
-            >{vault.t(I18N_KEYS.WorkspaceLockIdentity)}</span
+            >{vault.t(I18N_KEYS.WorkspaceLock)}</span
           >
         </Button>
         <div
@@ -226,7 +226,7 @@
                 }}
               >
                 <Lock class="size-4 shrink-0" />
-                <span>{vault.t(I18N_KEYS.WorkspaceLockIdentity)}</span>
+                <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
               </button>
             </div>
           {/if}
