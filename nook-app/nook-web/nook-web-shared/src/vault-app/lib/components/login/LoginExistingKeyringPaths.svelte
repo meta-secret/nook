@@ -7,7 +7,7 @@ sync provider that keeps it is the path when no other app is at hand.
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ArrowRight, Cloud, QrCode } from '@lucide/svelte'
-  import LoginEnrollmentPanel from '$lib/components/login/LoginEnrollmentPanel.svelte'
+  import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -43,9 +43,9 @@ sync provider that keeps it is the path when no other app is at hand.
   </div>
   <div class="grid gap-2">
     {#if onUseEnrollmentCode && joinOpen}
-      <LoginEnrollmentPanel
+      <JoinThisDevice
         {vault}
-        bind:open={joinOpen}
+        onBack={() => (joinOpen = false)}
         {isVerifying}
         {onUseEnrollmentCode}
       />
