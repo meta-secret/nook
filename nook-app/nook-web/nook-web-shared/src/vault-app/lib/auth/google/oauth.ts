@@ -230,8 +230,10 @@ class GoogleOAuthSession {
           `script[src="${GIS_SCRIPT_URL}"]`,
         );
         const loaded = () => resolve(ok(GoogleIdentityServicesReadiness.Ready));
-        const failed = () =>
+        const failed = () => {
+          document.querySelector(`script[src="${GIS_SCRIPT_URL}"]`)?.remove();
           resolve(err(new OAuthFailure(OAuthFailureKind.GoogleScript)));
+        };
         if (existing) {
           const oneTimeListenerOptions: AddEventListenerOptions = {
             once: true,
@@ -258,7 +260,13 @@ class GoogleOAuthSession {
   > {
     if (this.googleIdentityServices.kind === GoogleIdentityServicesKind.Loading)
       return this.googleIdentityServices.completion;
-    const completion = this.loadGisScript();
+    const completion = this.loadGisScript().then((result) => {
+      if (result.isErr())
+        this.googleIdentityServices = {
+          kind: GoogleIdentityServicesKind.NotLoaded,
+        };
+      return result;
+    });
     this.googleIdentityServices = {
       kind: GoogleIdentityServicesKind.Loading,
       completion,
@@ -354,7 +362,10 @@ class GoogleOAuthSession {
   async requestGoogleAccessToken(
     request: GoogleAccessTokenRequest,
   ): Promise<Result<GoogleOAuthTokens, OAuthFailure>> {
-    const admitted = await this.tokenClientForScope(request.scope);
+    const prepared = this.tokenClients.get(this.scopeString(request.scope));
+    const admitted = prepared
+      ? ok(prepared)
+      : await this.tokenClientForScope(request.scope);
     if (admitted.isErr()) return err(admitted.error);
     const slot = admitted.value;
     if (slot.request.kind === TokenRequestKind.AwaitingResponse)
@@ -438,6 +449,7 @@ class GoogleOAuthSession {
   }
   async fetchGoogleAccountEmail(
     accessToken: string,
+    requireEmail = false,
   ): Promise<Result<GoogleAccountIdentity, OAuthFailure>> {
     let payload: unknown;
     try {
@@ -470,6 +482,7 @@ class GoogleOAuthSession {
       return ok(identity);
     }
     if (
+      !requireEmail &&
       "displayName" in user &&
       typeof user.displayName === "string" &&
       user.displayName.trim()
