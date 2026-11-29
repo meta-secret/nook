@@ -125,12 +125,11 @@ describe('google-oauth', () => {
       prompt: GoogleOAuthPrompt.Consent,
       accountHint: ' member@example.com ',
     }
+    await googleOAuthSession.initGoogleSharedDriveAuth()
     const token =
       googleOAuthSession.requestGoogleDriveSharedAccess(sharedRequest)
-
-    await vi.waitFor(() => {
-      expect(requests.get(sharedScope)).toHaveBeenCalledOnce()
-    })
+    // The browser must see requestAccessToken in the original click stack.
+    expect(requests.get(sharedScope)).toHaveBeenCalledOnce()
     // Only the cross-account read asks for drive.readonly.
     expect([...requests.keys()]).toEqual([sharedScope])
     const promptRequest: GoogleTokenPromptRequest = {

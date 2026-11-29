@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { enrollmentBrowser } from '$lib/enrollment/code'
+import { enrollmentBrowser, EnrollmentLocationKind } from '$lib/enrollment/code'
 import {
   default as initNookWasm,
   decrypt_enrollment_payload,
@@ -16,6 +16,30 @@ await initNookWasm()
 const RAW_CODE = 'eyJlbnRyeV9pZCI6ImVudHJ5LTEifQ'
 
 describe('enrollment-code links', () => {
+  test.each([
+    '#enroll=%E0%A4',
+    '#enroll=',
+    '?enroll=',
+    '?enroll=discarded#enroll=%',
+  ])(
+    'consumes invalid invitations and scrubs them from browser history (%s)',
+    (location) => {
+      window.history.replaceState({}, '', '/app/' + location)
+      expect(enrollmentBrowser.consumeEnrollmentFromLocation()).toEqual({
+        kind: EnrollmentLocationKind.Consumed,
+        payload: '',
+      })
+      expect(
+        window.location.pathname +
+          window.location.search +
+          window.location.hash,
+      ).toBe('/app/')
+      expect(enrollmentBrowser.consumeEnrollmentFromLocation().kind).toBe(
+        EnrollmentLocationKind.Absent,
+      )
+    },
+  )
+
   test('isolated applications generate links at their own root', () => {
     expect(
       enrollmentBrowser.enrollmentAppRootUrl({
