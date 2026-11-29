@@ -75,43 +75,50 @@ manager imports keep "identities" for their person and address items.
 
 ### First run
 
-Simple and unified introduce Nook with a diagram of one vault across two
-devices. Each device keeps an offline copy. The user's cloud carries encrypted
-changes between them. Below the diagram, three numbered steps show progress.
-An action panel under the current step lets the user continue.
+Simple and unified open with **Keys, not accounts**. Beside the heading,
+**How Nook works** expands in place. It explains that each device opens its
+encrypted vault offline. Only authorized devices can open it. Online,
+devices exchange encrypted changes through storage the user chooses.
 
-1. **Local access.** **Set up this device** starts device protection. The user
-   names the vault and creates its offline copy in this browser. Nook handles
-   the underlying identity as part of setup.
-2. **Cloud sync.** With the local vault ready, the guide offers to connect
-   the user's cloud. The user chooses storage and completes its connection.
-   The guide offers the next step once the connected storage supports device
-   invitations.
-3. **Second device.** The user creates an invite link and copies it to the
-   other device. Opening it starts the [join flow](#join-add-this-device).
-   Only a device that joins counts as a second device.
+A dot-grid illustration labels the laptop **My device**, the cloud **My
+cloud** and the phone **My other device**. A lock inside each device
+represents its offline copy. Below the illustration, a pointer identifies
+the current step. The action for that step sits beside the vault's name.
 
-The identities hub shows the next action for the user's existing vault.
-Returning users can also open an invite or [recover from a backup](#recovery)
-directly from the welcome screen. Recovery uses the
-[identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md)
-for that storage location. **How Nook works** and **Check a passkey** remain
-available on the welcome screen.
+1. **Set up my device.** The user protects the device and confirms the
+   suggested vault name or enters their own. Creating the first offline
+   copy gives the user one linked device.
+2. **Cloud sync.** The action area shows the services that can carry an
+   invitation for this vault. These can include Google Drive, iCloud,
+   GitHub and S3-compatible storage. Selecting a service opens its
+   connection flow. When the user returns to cloud sync, the current
+   service is marked. Keeping it retains the existing connection.
+3. **Generate join link.** Once Nook issues the URL, step three reads
+   **Link ready**. The user can scan its QR code on the other device or
+   copy the URL. A URL too long for a QR code still supports copying. If
+   clipboard access fails, the user can select the URL manually. The
+   one-time passphrase appears separately. The linked-device count advances
+   when the other device joins.
+
+The identities hub shows the next action for an existing vault.
+Returning users can open an invite, check a passkey or
+[recover from a backup](#recovery) directly from the welcome screen.
+Recovery uses the [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md)
+for the chosen storage location.
 
 ### Join (add this device)
 
-A new browser joins an existing identity here. The other device creates the
-invite during setup or from **Devices → Add an app**. The join screen shows
-how the two devices connect through the user's cloud. In the same column,
-the user enters the invite link and its one-time passphrase, then selects
-**Join**. An invite link opened
-on this device lands here with the link filled in. The waiting-for-approval
-state shows on the hub after submitting. Signing in to the invite's provider
-is part of joining: an invite kept in iCloud shows the Apple sign-in only
-once Join reaches it, never as an option up front.
+On the receiving browser, **My device** means the device opening the invite.
+Scanning the QR code or opening its URL brings the invite into the join
+form. Someone who opens the form from the welcome screen can paste the
+link. The one-time passphrase comes from the inviting device.
 
-An invite kept in S3 carries the inviter's connection and key inside the
-passphrase-protected code, so joining shows no sign-in.
+The passphrase unlocks the invitation. Its storage grant determines which
+account or access key the receiving device needs. For example, a Drive
+grant prompts for an account with access to the shared location. An S3
+invite can carry its key or ask the user to supply one. Once enrollment
+succeeds, the device is a member. Opening the shared vault on that device
+brings its offline copy here.
 
 ### Recovery
 
