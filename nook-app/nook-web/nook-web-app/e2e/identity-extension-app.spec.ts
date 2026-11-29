@@ -10,6 +10,7 @@ import {
   keepIdentityWithoutVault,
   UI_TIMEOUT_MS,
   openKeysPage,
+  showIdentityCards,
 } from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 import type { ExtensionPairingApprovedMessage } from '../../nook-web-shared/src/extension/runtime-messages'
@@ -161,6 +162,7 @@ class VaultAppsInventoryScenario {
         return Effect.promise(() => authorizeDeviceProtection(page))
       case KeyringSetup.WithoutVault:
         return Effect.promise(async () => {
+          await showIdentityCards(page)
           const current = page.getByTestId('identity-card').first()
           await current.getByTestId('identity-unlock').click()
           await answerPasskeyPromptBeforeJoin(

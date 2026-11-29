@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
   connectLocalVault,
+  createFirstRunKey,
+  nameFirstVault,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   installGoogleOAuthMock,
   installPasskeyMock,
@@ -217,6 +219,24 @@ test.describe('an identity without a vault', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await installPasskeyMock(page)
+  })
+
+  test('resumes a protected device at vault naming after a reload', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createFirstRunKey(page)
+    await page.reload()
+    const resume = page.getByTestId('setup-resume-vault')
+    await expect(resume).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(
+      page.getByTestId('setup-guide').locator('[aria-current="step"]'),
+    ).toContainText('Local access')
+    await resume.click()
+    await nameFirstVault(page, 'Reopened vault')
+    await expect(page.getByTestId('setup-connect-cloud')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
   })
 
   test('a protected device can reopen before its first vault is created', async ({

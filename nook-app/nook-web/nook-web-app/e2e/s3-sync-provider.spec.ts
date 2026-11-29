@@ -6,6 +6,7 @@ import {
   connectS3InFirstRun,
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
+  showIdentityCards,
   nameFirstVault,
   createFirstRunKey,
   createIsolatedContext,
@@ -251,6 +252,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
 
       // Reopen recovery to read the approval, then open the granted vault.
       await joiner.goto('/app/')
+      await showIdentityCards(joiner)
       const unlock = joiner.getByTestId('identity-unlock')
       await expect(
         unlock.or(joiner.getByTestId('identity-recover')).first(),

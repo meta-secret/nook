@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import { unlockVaultOnLogin } from './settings-auth'
 import { disableVaultIdleLock, waitForStorageChainIdle } from './vault-runtime'
-import { openVaultPage } from './workspace-navigation'
+import { openVaultPage, showIdentityCards } from './workspace-navigation'
 
 export async function openLoginProviderSetup(page: Page) {
   if (await page.getByTestId('provider-picker-list').isVisible()) {
@@ -128,6 +128,7 @@ export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
   await page.reload()
+  await showIdentityCards(page)
   const card = page.getByTestId('identity-card')
   await expect(card).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if (await card.getByTestId('identity-unlock').isVisible())

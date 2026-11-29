@@ -7,6 +7,7 @@ import {
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openIdentitiesPage,
+  showIdentityCards,
   openManagePage,
   openStoreId,
   openVaultAfterIdentityJoin,
@@ -134,6 +135,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
         await joiner.goto('/app/')
         // The device's own fresh key is unlocked with its PIN, then the
         // keyring is recovered from the same provider again.
+        await showIdentityCards(joiner)
         const pin = joiner.getByTestId('card-pin-input')
         const unlock = joiner.getByTestId('identity-unlock').first()
         await expect(pin.or(unlock).first()).toBeVisible()
