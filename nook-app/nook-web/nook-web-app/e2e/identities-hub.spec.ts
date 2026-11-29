@@ -227,12 +227,10 @@ test.describe('an identity without a vault', () => {
     await page.goto('/app/')
     await createFirstRunKey(page)
     await page.reload()
-    const resume = page.getByTestId('setup-resume-vault')
-    await expect(resume).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    await expect(
-      page.getByTestId('setup-guide').locator('[aria-current="step"]'),
-    ).toContainText('Local access')
-    await resume.click()
+    const unlock = page.getByTestId('setup-unlock-device')
+    await expect(unlock).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
+    await unlock.click()
     await nameFirstVault(page, 'Reopened vault')
     await expect(page.getByTestId('setup-connect-cloud')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
