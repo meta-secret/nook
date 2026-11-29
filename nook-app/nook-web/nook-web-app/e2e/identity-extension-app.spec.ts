@@ -8,9 +8,11 @@ import {
   authorizeDeviceProtection,
   connectLocalVault,
   keepIdentityWithoutVault,
+  unlockVaultlessIdentity,
   UI_TIMEOUT_MS,
   openKeysPage,
   showIdentityCards,
+  showVaultlessIdentityCards,
 } from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 import type { ExtensionPairingApprovedMessage } from '../../nook-web-shared/src/extension/runtime-messages'
@@ -151,16 +153,7 @@ class VaultAppsInventoryScenario {
         return Effect.promise(() => authorizeDeviceProtection(page))
       case KeyringSetup.WithoutVault:
         return Effect.promise(async () => {
-          await showIdentityCards(page)
-          const current = page.getByTestId('identity-card').first()
-          await current.getByTestId('identity-unlock').click()
-          await answerPasskeyPromptBeforeJoin(
-            page,
-            current.and(page.locator('[data-status="unlocked"]')),
-          )
-          await expect(current).toHaveAttribute('data-status', 'unlocked', {
-            timeout: UI_TIMEOUT_MS,
-          })
+          await unlockVaultlessIdentity(page)
         })
     }
   }
@@ -196,11 +189,12 @@ class VaultAppsInventoryScenario {
     yield* Effect.promise(() =>
       expect(page).toHaveURL(/\/identities\/?$/, { timeout: UI_TIMEOUT_MS }),
     )
-    yield* Effect.promise(() => showIdentityCards(page))
     switch (keyring) {
       case KeyringSetup.WithVault:
+        yield* Effect.promise(() => showIdentityCards(page))
         break
       case KeyringSetup.WithoutVault:
+        yield* Effect.promise(() => showVaultlessIdentityCards(page))
         // The keyring was approved with no vault open, and none to hand over.
         yield* Effect.promise(() =>
           expect(page.getByTestId('authenticated-shell')).toHaveCount(0),

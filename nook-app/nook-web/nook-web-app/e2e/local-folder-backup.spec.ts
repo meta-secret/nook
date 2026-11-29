@@ -14,6 +14,7 @@ import {
   uniqueSecretKey,
   waitForVaultOperationsIdle,
   openVaultPage,
+  openLoginProviderSetup,
 } from './helpers'
 import type { KeptVault } from './helpers'
 import {
@@ -103,7 +104,7 @@ test.describe('local folder backup provider', () => {
 
     await clearBrowserVault(page)
     await page.reload()
-    await page.getByTestId('login-connect-storage-btn').click()
+    await openLoginProviderSetup(page)
     await page.getByTestId('provider-option-local-folder').click()
     await page.getByTestId('login-choose-local-folder-btn').click()
     await expect.poll(() => localFolderPickerInvocationCount(page)).toBe(1)
@@ -261,7 +262,7 @@ test.describe('local folder backup provider', () => {
 
     await clearBrowserVault(page)
     await page.reload()
-    await page.getByTestId('login-connect-storage-btn').click()
+    await openLoginProviderSetup(page)
     await page.getByTestId('provider-option-local-folder').click()
     await page.getByTestId('login-choose-local-folder-btn').click()
     await page.getByTestId('login-connect-local-folder-btn').click()

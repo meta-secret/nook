@@ -9,7 +9,7 @@ import {
   installPasskeyMock,
   keepIdentityWithoutVault,
   openIdentitiesPage,
-  showIdentityCards,
+  showVaultlessIdentityCards,
   openVaultRow,
   UI_TIMEOUT_MS,
   waitForGoogleOAuthSignedIn,
@@ -307,8 +307,7 @@ test.describe('an identity without a vault', () => {
       // Said once the keyring's log is synced to Drive.
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(page.getByTestId('authenticated-shell')).toHaveCount(0)
-    await expect(page.getByTestId('setup-resume-vault')).toBeVisible()
-    await showIdentityCards(page)
+    await showVaultlessIdentityCards(page)
     await solo.getByTestId('identity-overview-toggle').click()
     await expect(
       overview.getByTestId('identity-panel-provider-oauth-file'),

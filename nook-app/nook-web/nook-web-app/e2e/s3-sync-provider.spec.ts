@@ -16,6 +16,7 @@ import {
   joinIdentityThroughCode,
   keepSecretOnS3,
   keepIdentityWithoutVault,
+  unlockVaultlessIdentity,
   localizeAppLinkForE2e,
   ManagePage,
   openIdentityPanel,
@@ -321,15 +322,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.reload()
-    await expect(page.getByTestId('setup-unlock-device')).toBeVisible()
-    await showIdentityCards(page)
-    await expect(card).toHaveAttribute('data-status', 'locked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await card.getByTestId('identity-unlock').click()
-    await expect(card).toHaveAttribute('data-status', 'unlocked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await unlockVaultlessIdentity(page)
     await expect(protection).toContainText('1 of 3 done')
     await openIdentityPanel(page)
     await expect(s3Row).toBeVisible()
