@@ -54,3 +54,9 @@ describe('EnrollmentQrPresentation', () => {
     expect(level(link(2400))).toEqual(['L', false])
   })
 })
+
+test('uses the full UTF-8 byte length when deciding if the complete link fits a QR', () => {
+  expect(EnrollmentQrPresentation.fits('a'.repeat(2953))).toBe(true)
+  expect(EnrollmentQrPresentation.fits('a'.repeat(2954))).toBe(false)
+  expect(EnrollmentQrPresentation.fits('é'.repeat(1477))).toBe(false)
+})

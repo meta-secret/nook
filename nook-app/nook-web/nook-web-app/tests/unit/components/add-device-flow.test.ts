@@ -82,7 +82,7 @@ describe('add a device', () => {
     const vault = renderFlow('pendingJoin')
 
     const guide = within(screen.getByTestId('setup-guide'))
-    expect(guide.getAllByText('Work vault')).toHaveLength(2)
+    expect(guide.getByRole('figure')).toBeTruthy()
     const steps = guide.getAllByRole('listitem')
     expect(steps.at(2)?.getAttribute('aria-current')).toBe('step')
     expect(screen.getByTestId('add-device-stage').dataset.stage).toBe(
