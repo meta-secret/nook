@@ -352,6 +352,9 @@ describe('module expert audit', () => {
     expect(discoveredConsumerPaths).toEqual(
       INTERNAL_API_EXPERT_CONSUMER_SCOPE_PATHS,
     );
+    expect(
+      discoveredConsumerPaths.filter((path) => path.endsWith('.json')),
+    ).toEqual([...INTERNAL_API_EXPERT_JSON_CONSUMER_SCOPE_PATHS]);
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/auth/providers.ts',
     );
@@ -455,6 +458,7 @@ describe('module expert audit', () => {
       ).toEqual(['invalid-internal-api-consumer-scope']);
     }
     const discoveredDrifts: readonly (readonly string[])[] = [
+      [...discoveredConsumerPaths, 'nook-app/nook-web/package.json'],
       [
         ...discoveredConsumerPaths,
         'nook-app/nook-web/nook-web-shared/src/new-direct-consumer.ts',

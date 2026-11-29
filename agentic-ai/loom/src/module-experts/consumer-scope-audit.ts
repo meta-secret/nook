@@ -139,10 +139,21 @@ export class InternalApiConsumerScope {
     sourcePath: string,
   ): BindingSourceInspection {
     const source = readFileSync(sourcePath, 'utf8');
-    if (sourcePath.endsWith('.json')) {
+    const json = sourcePath.endsWith('.json');
+    const bindingReferences = json
+      ? InternalApiConsumerScope.JSON_GENERATED_BINDING_REFERENCES
+      : InternalApiConsumerScope.GENERATED_BINDING_REFERENCES;
+    // An unescaped literal contains its text verbatim. Escapes can spell
+    // any part of a binding, so let the parser inspect those files too.
+    if (
+      !source.includes('\\') &&
+      !bindingReferences.some((binding) => source.includes(binding))
+    ) {
+      return { bindingReferences, sources: [] };
+    }
+    if (json) {
       return {
-        bindingReferences:
-          InternalApiConsumerScope.JSON_GENERATED_BINDING_REFERENCES,
+        bindingReferences,
         sources: [
           {
             fileName: 'module-expert-consumer.json',
@@ -156,7 +167,7 @@ export class InternalApiConsumerScope {
       ? InternalApiConsumerScope.extractSvelteTypeScriptSources(source)
       : [source];
     return {
-      bindingReferences: InternalApiConsumerScope.GENERATED_BINDING_REFERENCES,
+      bindingReferences,
       sources: typeScriptSources.map((text) => ({
         fileName: 'module-expert-consumer.ts',
         kind: TypeScriptSourceKind.TypeScript,
@@ -168,21 +179,13 @@ export class InternalApiConsumerScope {
   private static sourceFileReferencesGeneratedBinding(
     inspection: GeneratedBindingSourceInspection,
   ): boolean {
-    let found = false;
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isStringLiteralLikeNode(node) &&
+    const visit = (node: ts.Node): boolean =>
+      (ts.isStringLiteralLikeNode(node) &&
         inspection.bindingReferences.some((binding) =>
           node.text.includes(binding),
-        )
-      ) {
-        found = true;
-        return;
-      }
-      node.forEachChild(visit);
-    };
-    visit(inspection.sourceFile);
-    return found;
+        )) ||
+      Boolean(node.forEachChild(visit));
+    return visit(inspection.sourceFile);
   }
 
   private static extractSvelteTypeScriptSources(
