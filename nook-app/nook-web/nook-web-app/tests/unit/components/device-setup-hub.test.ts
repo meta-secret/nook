@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { ok } from 'neverthrow'
+import { tick } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { StorageProvider } from '$app-wasm'
 import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
@@ -105,6 +106,42 @@ test('multiple connected services require an explicit choice and keep every conn
   ).toBe('true')
   expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id, s3.id])
 })
+
+test.each(['leave', 'joined'])(
+  'keeps the issued handoff while revisiting its service and clears it on %s',
+  async (exit) => {
+    const { vault, view } = show([drive])
+    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
+      ok(IdentityActionOutcome.Completed),
+    )
+    const issued = {
+      code: 'e'.repeat(3000),
+      passphrase: 'one-time test invitation',
+      providerIds: [drive.id],
+      accounts: [],
+    }
+    vault.issuedEnrollment = issued
+    await tick()
+    await fireEvent.click(view.getByTestId('setup-back-to-cloud'))
+    await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+    expect(view.getByTestId('onboard-passphrase-display').textContent).toBe(
+      issued.passphrase,
+    )
+    expect(vault.enrollmentCode).toBe(issued.code)
+    if (exit === 'leave') {
+      view.unmount()
+    } else {
+      const signed = vault.identityControl.snapshot
+      if (!signed) throw new Error('Missing signed membership')
+      vault.identityControl.view = {
+        kind: IdentityControlViewKind.Ready,
+        snapshot: { ...signed, deviceCount: 2 },
+      }
+      await tick()
+    }
+    expect(vault.issuedEnrollment).toBe(false)
+  },
+)
 
 test('signed physical device membership completes the setup', () => {
   const { view } = show([drive], 2)

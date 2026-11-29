@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { type ProviderKind, type StorageProvider } from '$lib/auth/providers'
@@ -77,6 +77,16 @@
       : '',
   )
 
+  $effect(() => {
+    if (complete) untrack(() => vault.clearEnrollmentCode())
+  })
+  onDestroy(() => vault.clearEnrollmentCode())
+
+  function leaveForAccounts(): void {
+    vault.clearEnrollmentCode()
+    onManageAccounts()
+  }
+
   function editCloud(): void {
     focusPicker = true
     revisiting = true
@@ -89,6 +99,7 @@
   }
 
   function cancelSetup(): void {
+    if (vault.isVerifying) return
     vault.cancelProviderSetup()
     vault.cancelAddProvider()
     configuring = false
@@ -188,6 +199,7 @@
           <BackButton
             label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
             onBack={cancelSetup}
+            disabled={vault.isVerifying}
             testId="identity-page-back"
           />
           <AuthStorage
@@ -233,7 +245,7 @@
       onBackToCloud={editCloud}
       onBack={onOpenVault}
       onOpenSync={editCloud}
-      {onManageAccounts}
+      onManageAccounts={leaveForAccounts}
     />
   {/if}
 </section>

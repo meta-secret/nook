@@ -1366,6 +1366,7 @@ pub const FIRST_RUN_GUIDE_NAMED_DEVICE_JOINED: &str = "first_run.guide.named_dev
 pub const FIRST_RUN_GUIDE_OFFLINE_COPY: &str = "first_run.guide.offline_copy";
 pub const FIRST_RUN_GUIDE_PERSONAL_VAULT: &str = "first_run.guide.personal_vault";
 pub const FIRST_RUN_GUIDE_PROGRESS: &str = "first_run.guide.progress";
+pub const FIRST_RUN_GUIDE_S3_BRAND: &str = "first_run.guide.s3_brand";
 pub const FIRST_RUN_GUIDE_SECOND_DEVICE: &str = "first_run.guide.second_device";
 pub const FIRST_RUN_GUIDE_SETUP_COMPLETE: &str = "first_run.guide.setup_complete";
 pub const FIRST_RUN_GUIDE_SYNCS_THROUGH: &str = "first_run.guide.syncs_through";

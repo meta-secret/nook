@@ -83,6 +83,11 @@
   <legend class="sr-only">{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</legend>
   <div class="services">
     {#each SETUP_CLOUD_SERVICES as service (service.brand)}
+      {@const brandLabel = vault.t(
+        service.brand === SetupCloudBrand.S3
+          ? I18N_KEYS.FirstRunGuideS3Brand
+          : service.label,
+      )}
       {@const serviceView = new SetupCloudService(service.kind)}
       {@const sameService = mounts.filter((mount) =>
         serviceView.matches(mount),
@@ -113,7 +118,7 @@
                   ><Check size={12} aria-hidden="true" /></span
                 >{/if}</span
             >
-            <span>{vault.t(service.label)}</span>
+            <span>{brandLabel}</span>
             {#if sameService.length > 1}
               <small>{details(mount)}</small>
             {/if}
@@ -122,10 +127,11 @@
           <button
             type="button"
             data-testid={service.testId}
+            aria-label={vault.t(service.label)}
             onclick={() => onConnect(service.kind)}
           >
             <span class="mark">{@render mark(service.brand)}</span>
-            <span>{vault.t(service.label)}</span>
+            <span>{brandLabel}</span>
           </button>
         {/each}
       {/if}
