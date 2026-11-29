@@ -12,7 +12,7 @@
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { RefreshCw, ShieldCheck } from '@lucide/svelte'
+  import { ChevronRight, RefreshCw, ShieldCheck } from '@lucide/svelte'
   import {
     SetupDraftForm,
     SetupDraftViews,
@@ -503,6 +503,9 @@
       (pinProtected ||
         vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey),
   )
+  const showManagementDisclosure = $derived(
+    confirmedFirstVault || awaitingUnlock,
+  )
   let managementOpen = $state(false)
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
@@ -951,7 +954,7 @@
     </IdentitiesHub>
   {/snippet}
 
-  {#if confirmedFirstVault || awaitingUnlock}
+  {#if showManagementDisclosure}
     {#if confirmedFirstVault}
       <DeviceSetupGuide {vault} step={1}>
         <DeviceSetupVaultCopy
@@ -983,15 +986,29 @@
         {/if}
       </div>
     {/if}
-    <details class="mx-auto w-full max-w-[44rem]" bind:open={managementOpen}>
-      <summary
-        class="cursor-pointer py-2 text-sm text-muted-foreground"
+    <div class="mx-auto w-full max-w-[44rem]">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1 py-2 text-sm text-muted-foreground"
         data-testid="setup-manage-vaults"
-        >{vault.t(I18N_KEYS.FirstRunGuideManageVaults)}</summary
+        aria-expanded={managementOpen}
+        aria-controls="login-vault-management"
+        onclick={() => (managementOpen = !managementOpen)}
       >
-      {@render hub()}
-    </details>
-  {:else}
-    {@render hub()}
+        <ChevronRight
+          class="size-4 {managementOpen ? 'rotate-90' : ''}"
+          aria-hidden="true"
+        />
+        {vault.t(I18N_KEYS.FirstRunGuideManageVaults)}
+      </button>
+    </div>
   {/if}
+  <div
+    id="login-vault-management"
+    hidden={showManagementDisclosure && !managementOpen}
+    class={showManagementDisclosure ? 'mx-auto w-full max-w-[44rem]' : ''}
+    onfocusin={() => (managementOpen = true)}
+  >
+    {@render hub()}
+  </div>
 </div>

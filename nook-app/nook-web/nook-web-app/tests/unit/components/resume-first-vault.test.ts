@@ -1,7 +1,11 @@
 import { fireEvent, render } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { test, expect, vi } from 'vitest'
 import {
+  assess_identity_health,
   DeviceProtectionStatus,
+  NookBrowserExtensionInstallation,
+  NookBrowserExtensionMembership,
   NookIdentityLocalAccessKind,
   VaultApplication,
 } from '$app-wasm'
@@ -57,6 +61,14 @@ function renderReturningDevice(vaults: IdentityVaultView[]) {
     vault,
     appKind: VaultApplication.Simple,
     loginSetup: vault.loginSetup,
+    identityHealth: assess_identity_health(
+      0,
+      0,
+      1,
+      0,
+      NookBrowserExtensionInstallation.NotOffered,
+      NookBrowserExtensionMembership.NotJoined,
+    ),
     isVerifying: false,
     isInitializing: false,
     onUnlock: vi.fn(),
@@ -80,6 +92,30 @@ test('a receiver sees its granted vault before the first local download', () => 
   ])
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
   expect(view.getByTestId('identity-vault-row')).toBeTruthy()
+})
+
+test('an open management checklist survives unlock and the signed vault list arriving', async () => {
+  const { view, vault } = renderReturningDevice([])
+  const signed = vault.identityControl.view
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+  vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
+  await tick()
+  await fireEvent.click(view.getByTestId('setup-manage-vaults'))
+  const card = view.getByTestId('identity-card')
+
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  await tick()
+  await fireEvent.click(view.getByTestId('identity-protection-toggle'))
+  const action = view.getByTestId('identity-protection-action')
+  vault.identityControl.view = signed
+  await tick()
+
+  expect(view.getByTestId('identity-card')).toBe(card)
+  expect(view.getByTestId('identity-protection-action')).toBe(action)
+  expect(
+    view.getByTestId('setup-manage-vaults').getAttribute('aria-expanded'),
+  ).toBe('true')
+  expect(action.closest('[hidden]')).toBeFalsy()
 })
 
 test('a returning device can finish the vault it stopped short of creating', async () => {
