@@ -111,6 +111,7 @@ enum WasmLoggingSuspensionOutcome {
 
 export type LocalDataStorageOperation<T, E = never> = {
   readonly generation: string;
+  readonly lockMode?: LockMode;
   readonly operation: () => Result<T, E> | Promise<Result<T, E>>;
 };
 
@@ -156,7 +157,9 @@ class BrowserDataLifecycle {
     try {
       return await this.browser.navigator.locks.request(
         LOCAL_DATA_STORAGE_LOCK,
-        this.sharedLockOptions,
+        input.lockMode === "exclusive"
+          ? this.exclusiveLockOptions
+          : this.sharedLockOptions,
         run,
       );
     } catch {

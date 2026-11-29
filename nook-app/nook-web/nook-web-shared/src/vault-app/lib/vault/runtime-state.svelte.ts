@@ -171,6 +171,30 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
   enqueueStorage<T, E = VaultStorageFailure>(
     operation: () => Result<T, E> | Promise<Result<T, E>>,
   ): Promise<Result<T, E | VaultStorageFailure>> {
+    const request: QueuedStorageOperation<T, E> = {
+      operation,
+      lockMode: "shared",
+    };
+    return this.enqueueStorageOperation(request);
+  }
+
+  /** Provider row mutations serialize with other tabs without changing the storage generation. */
+  enqueueProviderWrite<T, E>(
+    operation: () => Result<T, E> | Promise<Result<T, E>>,
+  ): Promise<Result<T, E | VaultStorageFailure>> {
+    const request: QueuedStorageOperation<T, E> = {
+      operation,
+      lockMode: "exclusive",
+    };
+    return this.enqueueStorageOperation(request);
+  }
+
+  private enqueueStorageOperation<T, E>({
+    operation,
+    lockMode,
+  }: QueuedStorageOperation<T, E>): Promise<
+    Result<T, E | VaultStorageFailure>
+  > {
     if (this.localDataDeletionStarted)
       return Promise.resolve(
         err(new VaultStorageFailure(VaultStorageFailureKind.DeletionActive)),
@@ -180,6 +204,7 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
     const storageOperation: LocalDataStorageOperation<T, E> = {
       generation: generation.value,
       operation,
+      lockMode,
     };
     return this.storageQueue.enqueue(() =>
       browserDataLifecycle.runWithLocalDataStorageLock(storageOperation),
@@ -363,3 +388,8 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
     );
   };
 }
+
+type QueuedStorageOperation<T, E> = {
+  readonly operation: () => Result<T, E> | Promise<Result<T, E>>;
+  readonly lockMode: LockMode;
+};

@@ -25,7 +25,15 @@ is saved sealed like every provider row.
   import { Button } from '$lib/components/ui/button'
   import type { StorageProvider } from '$lib/auth/providers'
   import type { VaultState } from '$lib/vault.svelte'
-  import { ProviderRowUpdate } from '$lib/vault/provider-row-update'
+  import { err, ok, type Result } from 'neverthrow'
+  import {
+    VaultStorageFailure,
+    VaultStorageFailureKind,
+  } from '$lib/runtime/storage-failure'
+  import type { ProviderSnapshotUpdate } from '$lib/vault/provider-row-update'
+  type KeyChanges = (
+    row: StorageProvider,
+  ) => Result<StorageProvider, readonly S3DraftFieldError[]>
   import {
     S3KeyFormRequests,
     type S3KeyFormMatch,
@@ -110,12 +118,34 @@ is saved sealed like every provider row.
     error = ''
   }
 
-  async function saveRow(row: StorageProvider): Promise<boolean> {
+  async function saveRow(change: KeyChanges): Promise<boolean> {
+    const providerId = provider.id
     saving = true
     try {
-      const saved = await new ProviderRowUpdate(vault).save(row)
+      const update: ProviderSnapshotUpdate<
+        VaultStorageFailure | readonly S3DraftFieldError[]
+      > = ({ snapshot }) => {
+        const row = snapshot.providers.find((saved) => saved.id === providerId)
+        if (!row || row.provider.type !== 's3')
+          return err(
+            new VaultStorageFailure(
+              VaultStorageFailureKind.VaultSelectionFailed,
+            ),
+          )
+        const updated = change(row)
+        if (updated.isErr()) return err(updated.error)
+        return ok({
+          ...snapshot,
+          providers: snapshot.providers.map((saved) =>
+            saved.id === providerId ? updated.value : saved,
+          ),
+        })
+      }
+      const saved = await vault.updateStoredProviders(update)
       if (saved.isErr()) {
-        error = vault.t(saved.error.translationKey)
+        if (saved.error instanceof VaultStorageFailure)
+          error = vault.t(saved.error.translationKey)
+        else fieldErrors = saved.error
         return false
       }
       return true
@@ -127,35 +157,24 @@ is saved sealed like every provider row.
   async function addKey(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     error = ''
-    const request: S3SpareKeyRequest = {
-      provider: $state.snapshot(provider),
-      key: $state.snapshot(draft),
-    }
-    let addition: ReturnType<typeof add_s3_spare_key>
-    try {
-      addition = add_s3_spare_key(request)
-    } catch {
-      error = vault.t(I18N_KEYS.ErrorsValidationS3StorageTargetInvalid)
-      return
-    }
-    switch (addition.state) {
-      case 'invalid':
-        fieldErrors = addition.fields
-        return
-      case 'added':
-        fieldErrors = []
-        if (await saveRow(addition.provider)) closeForm()
-        return
-    }
+    fieldErrors = []
+    const key = $state.snapshot(draft)
+    const saved = await saveRow((row) => {
+      const request: S3SpareKeyRequest = { provider: row, key }
+      const addition = add_s3_spare_key(request)
+      return addition.state === 'added'
+        ? ok(addition.provider)
+        : err(addition.fields)
+    })
+    if (saved) closeForm()
   }
 
   async function removeKey(accessKeyId: string): Promise<void> {
     error = ''
-    const removal: S3SpareKeyRemoval = {
-      provider: $state.snapshot(provider),
-      accessKeyId,
-    }
-    await saveRow(remove_s3_spare_key(removal))
+    await saveRow((row) => {
+      const removal: S3SpareKeyRemoval = { provider: row, accessKeyId }
+      return ok(remove_s3_spare_key(removal))
+    })
   }
 </script>
 
