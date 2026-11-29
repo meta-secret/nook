@@ -13,6 +13,10 @@ members = [
 ]
 resolver = "3"
 
+[workspace.dependencies]
+# Upstream has moved age to the patched Curve25519 stack ahead of its next release.
+age = { git = "https://github.com/str4d/rage", rev = "11c93ccd835302b94cacda33c480dc0327ac40b6", features = ["armor"] }
+
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
