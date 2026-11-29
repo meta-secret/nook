@@ -2327,6 +2327,7 @@
       "back_to_cloud": "Back to cloud sync",
       "syncs_through": "Syncs through {cloud}",
       "choose_cloud": "Choose cloud storage",
+      "s3_brand": "S3",
       "keep_cloud": "Keep {cloud}",
       "choose_other_cloud": "Use {cloud}"
     }
