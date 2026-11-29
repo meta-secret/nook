@@ -54,8 +54,8 @@ async function issueS3Invite(page: Page, keyChoice: string): Promise<string> {
   const chip = page.getByTestId(`onboard-key-option-${keyChoice}`)
   await chip.click({ timeout: UI_TIMEOUT_MS })
   await expect(chip).toHaveAttribute('aria-checked', 'true')
-  await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
-  const link = (await page.getByTestId('onboard-link').textContent()) || ''
+  const field = await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
+  const link = await field.inputValue()
   expect(link).toContain('#enroll=')
   return localizeAppLinkForE2e(page, link.trim())
 }
@@ -292,7 +292,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     })
     // Nothing is staged: the form stays, and no location lists.
     await expect(page.getByTestId('s3-setup')).toBeVisible()
-    await expect(page.getByTestId('setup-add-device')).toHaveCount(0)
+    await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
   })
 
   test('S3 added later from the protection checklist stays listed after a reload and unlock', async ({

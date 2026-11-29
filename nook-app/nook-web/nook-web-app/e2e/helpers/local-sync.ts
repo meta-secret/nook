@@ -30,6 +30,7 @@ import {
   waitForVaultSyncIdle,
 } from './vault-runtime'
 import { requireRecord } from './guards'
+import { openVaultPage } from './workspace-navigation'
 
 export type E2eOauthFileStub =
   | ReturnType<typeof createLocalE2eGoogleDriveVaultStub>
@@ -489,11 +490,7 @@ export async function reloadUnlockLocalVaultWithSync(
   try {
     await expectLoginGateAfterLoad(page)
     await unlockVaultOnLogin(page)
-    await expect(
-      page.getByTestId('vault-panel').or(page.getByTestId('vault-admin-panel')),
-    ).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await openVaultAfterSyncUnlock(page)
     await expect
       .poll(
         () => page.evaluate(() => window.__nookVault?.isVerifying === false),
@@ -569,6 +566,18 @@ export async function seedOauthFileSyncProvidersWhileUnlocked(
   await forceVaultQuiescentForE2e(page)
 }
 
+/** A reload can resume the one-vault setup guide with the vault unlocked. */
+async function openVaultAfterSyncUnlock(page: Page): Promise<void> {
+  const panel = page
+    .getByTestId('vault-panel')
+    .or(page.getByTestId('vault-admin-panel'))
+  const guide = page.getByTestId('setup-guide')
+  await expect(panel.or(guide).filter({ visible: true }).first()).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  if (!(await panel.isVisible())) await openVaultPage(page)
+}
+
 /** Seed a local sync provider, reload, unlock, and wait for status bar sync count. */
 export async function reloadUnlockWithSyncProvider(
   page: Page,
@@ -619,11 +628,7 @@ export async function reloadUnlockWithSyncProvider(
   await expectLoginGateAfterLoad(page)
   await ensureLoginLocalUnlockReady(page)
   await unlockVaultOnLogin(page)
-  await expect(
-    page.getByTestId('vault-panel').or(page.getByTestId('vault-admin-panel')),
-  ).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
+  await openVaultAfterSyncUnlock(page)
   await forceVaultQuiescentForE2e(page)
   await waitForVaultOperationsIdle(page)
   await waitForLoadedSyncProviders(page)

@@ -33,7 +33,7 @@ test('the third setup step opens the same vault on another device', async () => 
     // Issuing a link leaves the third step current until another device joins.
     await expect(
       vault.getByTestId('setup-guide').locator('[aria-current="step"]'),
-    ).toContainText('Second device')
+    ).toContainText('Link ready')
     const second = await devices.open('second-device')
     const joiner = await firstPage(second)
     await joinWithInvite(joiner, link)

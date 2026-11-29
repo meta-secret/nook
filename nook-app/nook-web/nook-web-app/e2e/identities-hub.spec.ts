@@ -233,7 +233,7 @@ test.describe('an identity without a vault', () => {
     await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
     await unlock.click()
     await nameFirstVault(page, 'Reopened vault')
-    await expect(page.getByTestId('setup-connect-cloud')).toBeVisible({
+    await expect(page.getByTestId('provider-option-oauth-file')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
   })

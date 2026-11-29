@@ -70,7 +70,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       'first device: setup offers the device link',
       async () => {
         await openIdentitiesPage(vault)
-        await expect(vault.getByTestId('setup-add-device')).toBeEnabled()
+        await expect(vault.getByTestId('setup-prepare-invite')).toBeEnabled()
       },
     )
     let invite = ''

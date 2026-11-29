@@ -71,8 +71,11 @@ test.describe('vault connect flow', () => {
     // The extension is available on the vault panel. Cloud setup stays on the hub.
     await openOpenVaultPanel(page)
     await expect(page.getByTestId('vault-extension-install')).toBeVisible()
-    await page.getByTestId('setup-connect-cloud').click()
-    await expect(page.getByTestId('provider-picker-list')).toBeVisible()
+    await page
+      .getByTestId('setup-guide')
+      .getByTestId('provider-option-oauth-file')
+      .click()
+    await expect(page.getByTestId('google-oauth-setup')).toBeVisible()
   })
 
   test('github setup keeps sync step locked until token is entered', async ({
