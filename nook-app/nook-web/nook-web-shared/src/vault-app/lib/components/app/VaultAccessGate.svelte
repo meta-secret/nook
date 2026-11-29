@@ -108,15 +108,15 @@
     onDismissPasskey()
   }
 
-  /** Setup past the passkey and before its identity is settled: no vault is
-   * open, so its steps show here. */
+  /** The first vault stays here until its name and local catalog are saved,
+   * including the interval after its manager has unlocked. */
   const firstRunSetup = $derived(
-    !vault.isAuthenticated &&
-      (vault.firstRun === FirstRunStage.Storage ||
-        vault.firstRun === FirstRunStage.Sync ||
-        vault.firstRun === FirstRunStage.Name ||
-        vault.firstRun === FirstRunStage.Vault ||
-        vault.firstRun === FirstRunStage.Joining),
+    vault.firstRun === FirstRunStage.Vault ||
+      (!vault.isAuthenticated &&
+        (vault.firstRun === FirstRunStage.Storage ||
+          vault.firstRun === FirstRunStage.Sync ||
+          vault.firstRun === FirstRunStage.Name ||
+          vault.firstRun === FirstRunStage.Joining)),
   )
 
   /** An identity unlocked without a vault opened one of its pages. */
