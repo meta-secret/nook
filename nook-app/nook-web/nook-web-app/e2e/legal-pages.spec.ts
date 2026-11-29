@@ -43,7 +43,9 @@ test.describe('legal pages', () => {
   test('shows public links in the vault app footer', async ({ page }) => {
     await page.goto('/app/')
     await expectLoginGateAfterLoad(page)
-    await expect(page.getByTestId('first-run-create-identity-btn')).toBeVisible()
+    await expect(
+      page.getByTestId('first-run-create-identity-btn'),
+    ).toBeVisible()
     await expect(page.getByTestId('footer-about-link')).toHaveAttribute(
       'href',
       '/',
