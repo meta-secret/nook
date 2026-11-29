@@ -108,17 +108,34 @@ for the chosen storage location.
 
 ### Join (add this device)
 
-On the receiving browser, **My device** means the device opening the invite.
-Scanning the QR code or opening its URL brings the invite into the join
-form. Someone who opens the form from the welcome screen can paste the
-link. The one-time passphrase comes from the inviting device.
+The sender's stepper ends at **03**. Opening the QR destination or its
+copied URL starts **04** and **05** on the receiving browser. The diagram
+shows **My device** beside **My cloud**. The vault, progress markers and
+action area use the same layout as the sender's guide.
 
-The passphrase unlocks the invitation. Its storage grant determines which
-account or access key the receiving device needs. For example, a Drive
-grant prompts for an account with access to the shared location. An S3
-invite can carry its key or ask the user to supply one. Once enrollment
-succeeds, the device is a member. Opening the shared vault on that device
-brings its offline copy here.
+- **04 · Open join link.** Rust checks the invitation envelope before this
+  marker reads **Join link opened**. Users entering from the welcome screen
+  can paste the link. A malformed link shows **Join link unavailable** and
+  directs the user to the current link on the sending device.
+- **05 · Sign in to my cloud.** The receiving device unlocks its device key.
+  The one-time passphrase opens the invitation. Its grant determines the
+  required cloud access. A Drive grant names the authorized account. An
+  iCloud grant identifies the share to accept. An S3 invitation can carry
+  its key or prompt for one. The cloud must accept the designated credentials.
+  - Admission records a new member in the signed identity log. A device
+    that is already an active member keeps its existing vault grants.
+    Opening the invite there leaves the linked-device count unchanged.
+  - The guide offers **Save offline copy** for a granted vault. If the
+    identity grants several vaults, the user chooses which one to save.
+    Saving retrieves that vault's encrypted records into local storage.
+    **Offline copy saved** requires the selected vault in the device's
+    local catalog. The result identifies the receiving device by its
+    recorded name. The user can then open the vault offline after unlocking.
+  - A wrong passphrase or cloud authorization failure keeps the receiving
+    flow open for correction. Rust checks expiry and prior use during
+    admission. An unusable invite needs a current link. After successful
+    admission, a failed save can retry the same vault. If the browser
+    reloads first, the user can unlock the hub to open a granted vault.
 
 ### Recovery
 
