@@ -1,9 +1,17 @@
+.nk-stage:has(.device-setup-layout) {
+  --setup-stage-canvas: var(--background);
+  background: var(--setup-stage-canvas);
+}
+.dark .nk-stage:has(.device-setup-layout),
+.nk-stage.dark:has(.device-setup-layout) {
+  --setup-stage-canvas: #292a2b;
+}
 /* Shared axes keep each device centered above its progress marker. */
 .device-setup-layout {
   --dot-pitch: clamp(3px, 0.55vw, 3.5px);
   --laptop-width: calc(21 * var(--dot-pitch));
   --phone-width: calc(11 * var(--dot-pitch));
-  --end-track: min(32%, clamp(92px, 20vw, 132px));
+  --end-track: clamp(92px, 20vw, 132px);
   --setup-columns: var(--end-track) minmax(0, 1fr) var(--end-track);
   --laptop-inset: calc((var(--end-track) - var(--laptop-width)) / 2);
   --phone-inset: calc((var(--end-track) - var(--phone-width)) / 2);
@@ -18,7 +26,7 @@
   color: var(--setup-ink);
 }
 .dark .device-setup-layout {
-  --setup-canvas: #292a2b;
+  --setup-canvas: var(--setup-stage-canvas, #292a2b);
   --setup-ink: #f2f2ee;
   --setup-quiet: #c1c3bf;
   --setup-dim: #979a96;

@@ -110,16 +110,6 @@
     margin-inline: auto;
     background: var(--setup-canvas);
   }
-  .guide::before {
-    content: '';
-    position: absolute;
-    z-index: -2;
-    inset: 0;
-    background: var(--setup-canvas);
-    box-shadow: 0 0 0 100vmax var(--setup-canvas);
-    clip-path: inset(0 -100vmax);
-    pointer-events: none;
-  }
   .setup-panel {
     --marker: 44px;
     --diagram-gap: clamp(28px, 5vh, 44px);
