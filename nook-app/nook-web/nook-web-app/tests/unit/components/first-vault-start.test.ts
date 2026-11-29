@@ -30,10 +30,20 @@ test.each([enLocale, ruLocale])(
     const dataPath = view.getByRole('figure', {
       name: labels.diagram_description,
     })
-    const device = within(dataPath).getByTestId('local-vault-browser')
-    expect(within(device).getByText(labels.vault)).toBeTruthy()
-    expect(within(device).queryAllByText(labels.storage)).toHaveLength(0)
-    expect(within(dataPath).getByText(labels.optional_sync)).toBeTruthy()
+    const guide = locale.first_run.guide
+    expect(within(dataPath).getAllByText(guide.personal_vault)).toHaveLength(2)
+    expect(within(dataPath).getAllByText(guide.offline_copy)).toHaveLength(2)
+    const steps = within(
+      view.getByRole('list', { name: guide.progress }),
+    ).getAllByRole('listitem')
+    expect(
+      steps.map((step) => step.getAttribute('aria-current') === 'step'),
+    ).toEqual([true, false, false])
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining(guide.local_access),
+      expect.stringContaining(guide.cloud_sync),
+      expect.stringContaining(guide.second_device),
+    ])
     expect(within(dataPath).getByText(labels.storage)).toBeTruthy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])

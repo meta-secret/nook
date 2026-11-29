@@ -19,10 +19,7 @@
   import GoogleAuthenticatorImportPanel from '$lib/components/GoogleAuthenticatorImportPanel.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import type { NookImportResult } from '$lib/nook'
-  import type {
-    ProviderKind,
-    StorageProvider,
-  } from '$lib/auth/providers'
+  import type { ProviderKind, StorageProvider } from '$lib/auth/providers'
   import {
     LoginSetupKind,
     type LoginSetup,
@@ -43,6 +40,7 @@
     isAuthenticated,
     isSaving,
     addProviderOpen = false,
+    cloudSetup = false,
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -72,6 +70,7 @@
     isAuthenticated: boolean
     isSaving: boolean
     addProviderOpen?: boolean
+    cloudSetup?: boolean
     loginSetup: LoginSetup
     onReconnect: () => void | Promise<void>
     onSyncProvider?: (id: string) => void | Promise<void>
@@ -172,6 +171,7 @@
         {vault}
         embedded
         hostBack
+        {cloudSetup}
         {syncProviders}
         {manualProviderSync}
         {isVerifying}
@@ -183,7 +183,7 @@
         {onBeginSetup}
         {onCancelSetup}
       />
-      {#if isAuthenticated}
+      {#if isAuthenticated && !cloudSetup}
         <IdentityMountsPanel {vault} />
       {/if}
     </ManageSection>

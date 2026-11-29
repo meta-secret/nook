@@ -176,12 +176,15 @@ function ask(): FirstRunIdentityRun {
 }
 
 describe('first-run setup settles the identity before any vault', () => {
-  test('during setup the passkey only makes the key, and the storage choice comes next', async () => {
+  test('a protected device names its identity internally and asks only for the vault name', async () => {
     const setup = new Setup().at(FirstRunStage.Protect)
 
+    setup.vault.translations = JSON.stringify(enLocale)
+    const names = setup.names()
     await new FirstRunActions(setup.vault).createWithDeviceKeys('Personal')
 
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Storage)
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
     expect(setup.created).toEqual([])
   })
 
@@ -266,11 +269,12 @@ describe('first-run setup settles the identity before any vault', () => {
     const setup = new Setup().at(FirstRunStage.Protect)
     const actions = new FirstRunActions(setup.vault)
 
+    setup.names()
     // An extension's key arrives through its approval and its queued request.
     await actions.createWithDeviceKeys('Personal')
     await actions.createWithDeviceKeys('Personal')
 
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Storage)
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
     expect(setup.created).toEqual([])
   })
 
@@ -424,13 +428,11 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
   })
 
-  test('Not now ends setup with the identity and no vault', () => {
+  test('a failed vault creation leaves local setup available', async () => {
     const setup = new Setup().at(FirstRunStage.Vault)
+    await new FirstRunActions(setup.vault).createFirstVault('Travel')
 
-    new FirstRunActions(setup.vault).skipFirstVault()
-
-    expect(setup.created).toEqual([])
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
   })
 })
 

@@ -29,10 +29,19 @@ band, the scrolling page and the status line.
   import { type ExtensionSetupOffer } from '$lib/app/extension-setup'
   import {
     configured_vault_application_supports_extension,
+    NookIdentityHealthStage,
+    VaultType,
     type NookIdentityHealth,
     ProviderSyncFailureHandling,
     ProviderSyncVisibility,
   } from '$app-wasm'
+  import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import {
+    DeviceJoinAvailability,
+    DeviceJoinReadiness,
+  } from '$lib/components/add-device/device-join-mounts'
+  import { Button } from '$lib/components/ui/button'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
   import VaultAdmin from '$lib/components/VaultAdmin.svelte'
@@ -164,6 +173,31 @@ band, the scrolling page and the status line.
     return vault.t(I18N_KEYS.WorkspaceVaultFallback)
   })
 
+  const simpleVault = $derived(
+    vault.vaultArchitecture.vault_type === VaultType.Simple,
+  )
+  const joinReadiness = $derived.by(() => {
+    const request: ConstructorParameters<typeof DeviceJoinReadiness>[0] = {
+      providers: vault.syncProviders,
+      providersLoaded: vault.providersLoaded,
+      replication: vault.vaultArchitecture.replication_type,
+    }
+    return new DeviceJoinReadiness(request).availability
+  })
+  let guidedCloud = $state(false)
+  const needsCloud = $derived(
+    joinReadiness === DeviceJoinAvailability.NeedsCloud,
+  )
+  const setupPending = $derived(
+    simpleVault &&
+      joinReadiness !== DeviceJoinAvailability.Unknown &&
+      (needsCloud ||
+        identityHealth.stage !== NookIdentityHealthStage.MultiDevice),
+  )
+  const hubGuide = $derived(
+    setupPending && !consentPending && section === WorkspaceSection.Identities,
+  )
+
   const identityName = $derived(
     identityLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
   )
@@ -250,6 +284,7 @@ band, the scrolling page and the status line.
   }
 
   function leaveManagement(): void {
+    guidedCloud = false
     const destination = backDestination
     manageOriginRecorded = false
     openSection(destination)
@@ -338,7 +373,13 @@ band, the scrolling page and the status line.
 
   /** Open the provider picker on the Sync page. Opening the section resets
    * provider setup, so the picker opens after it. */
+  function connectCloud(): void {
+    addSyncProvider()
+    guidedCloud = true
+  }
+
   function addSyncProvider(): void {
+    guidedCloud = false
     openSection(WorkspaceSection.Sync)
     vault.providerAddReturn = ProviderAddReturns.back(vault.providers.length)
     vault.beginAddProvider()
@@ -396,6 +437,7 @@ band, the scrolling page and the status line.
     {section}
     onCreateVault={(label: string) =>
       vault.createLocalVaultWithDeviceKeys(label)}
+    cloudSetup={guidedCloud && addingProvider}
     syncProviders={vault.syncProviders}
     manualProviderSync={vault.manualProviderSync}
     isAuthenticated={vault.isAuthenticated}
@@ -466,6 +508,37 @@ band, the scrolling page and the status line.
 
 <!-- The current identity's panel, opened beside its card on the hub:
      actions first, details after. -->
+{#snippet hub()}
+  <IdentitiesHub
+    {vault}
+    canAddVault
+    busy={vault.isVerifying ||
+      vault.isInitializing ||
+      vault.identityControl.busy}
+    onOpenVault={(storeId: string) => void openVaultFromCard(storeId)}
+    onUnlockVault={(storeId: string) => void vault.switchToVault(storeId)}
+    {...SUPPORTS_EXTENSION ? { vaultExtension } : {}}
+    onNewVault={() => (newVaultOpen = true)}
+    onClosePanels={() => (newVaultOpen = false)}
+    {...newVaultOpen ? { vaultSetup: newVaultPanel } : {}}
+    vaultSetupOpen={newVaultOpen}
+    onNewIdentity={newIdentity}
+    onRecoverIdentity={recoverKeyringFromProvider}
+    onUseIdentity={useIdentity}
+    {...hubGuide ? {} : { currentHealth: identityHealth }}
+    overview={identityOverview}
+    overviewOpen={!consentPending && section === WorkspaceSection.Overview}
+    {...consentPending ? { requestPanel: extensionConsent } : {}}
+    onManageVault={(target: IdentitySectionTarget) => void manageVault(target)}
+    onManageSection={(target: IdentitySectionTarget) => {
+      // "Add a sync provider" opens Sync with its form already open.
+      if (target.section === WorkspaceSection.Sync) addSyncProvider()
+      else openSection(target.section)
+    }}
+    onLock={lockIdentity}
+  />
+{/snippet}
+
 {#snippet identityOverview()}
   <IdentityOverviewPanel
     {vault}
@@ -518,33 +591,65 @@ band, the scrolling page and the status line.
     class="grid min-w-0 grid-cols-1 gap-4"
     data-testid="identities-workspace"
   >
-    <IdentitiesHub
-      {vault}
-      canAddVault
-      busy={vault.isVerifying || vault.isInitializing || vault.identityControl.busy}
-      onOpenVault={(storeId: string) => void openVaultFromCard(storeId)}
-      onUnlockVault={(storeId: string) => void vault.switchToVault(storeId)}
-      {...SUPPORTS_EXTENSION ? { vaultExtension } : {}}
-      onNewVault={() => (newVaultOpen = true)}
-      onClosePanels={() => (newVaultOpen = false)}
-      {...newVaultOpen ? { vaultSetup: newVaultPanel } : {}}
-      vaultSetupOpen={newVaultOpen}
-      onNewIdentity={newIdentity}
-      onRecoverIdentity={recoverKeyringFromProvider}
-      onUseIdentity={useIdentity}
-      currentHealth={identityHealth}
-      overview={identityOverview}
-      overviewOpen={!consentPending && section === WorkspaceSection.Overview}
-      {...consentPending ? { requestPanel: extensionConsent } : {}}
-      onManageVault={(target: IdentitySectionTarget) =>
-        void manageVault(target)}
-      onManageSection={(target: IdentitySectionTarget) => {
-        // "Add a sync provider" opens Sync with its form already open.
-        if (target.section === WorkspaceSection.Sync) addSyncProvider()
-        else openSection(target.section)
-      }}
-      onLock={lockIdentity}
-    />
+    {#if hubGuide}
+      <DeviceSetupGuide
+        {vault}
+        vaultName={vaultLabel}
+        step={needsCloud ? 2 : 3}
+      >
+        <DeviceSetupVaultCopy
+          {vault}
+          vaultName={vaultLabel}
+          caption={vault.t(
+            needsCloud
+              ? I18N_KEYS.FirstRunGuideCloudCaption
+              : I18N_KEYS.FirstRunGuideDeviceCaption,
+          )}
+        />
+        {#if needsCloud}
+          <Button data-testid="setup-connect-cloud" onclick={connectCloud}>
+            {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
+          </Button>
+        {:else}
+          <Button
+            data-testid="setup-add-device"
+            onclick={() => openSection(WorkspaceSection.AddDevice)}
+          >
+            {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
+          </Button>
+        {/if}
+      </DeviceSetupGuide>
+    {/if}
+    {#if hubGuide && vault.firstRunVaultName && vault.localVaults.length === 1}
+      <div class="mx-auto grid w-full max-w-[44rem] gap-2">
+        <div class="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            data-testid="setup-open-vault"
+            onclick={() => openSection(WorkspaceSection.Vault)}
+          >
+            {vault.t(I18N_KEYS.WorkspaceVaultOpen)} · {vaultLabel}
+          </Button>
+          <Button
+            variant="ghost"
+            data-testid="setup-lock-vault"
+            onclick={lockIdentity}
+          >
+            {vault.t(I18N_KEYS.WorkspaceLock)}
+          </Button>
+        </div>
+        <details>
+          <summary
+            class="cursor-pointer py-2 text-sm text-muted-foreground"
+            data-testid="setup-manage-vaults"
+            >{vault.t(I18N_KEYS.FirstRunGuideManageVaults)}</summary
+          >
+          {@render hub()}
+        </details>
+      </div>
+    {:else}
+      {@render hub()}
+    {/if}
     <VaultStatusBar
       {vault}
       lastSync={vault.lastSync}
@@ -562,13 +667,23 @@ band, the scrolling page and the status line.
   </div>
 {:else if scope === ManageSectionScope.Identity}
   <IdentityPageFrame
-    identityName={section === WorkspaceSection.Settings ? '' : identityName}
-    title={barTitle}
+    identityName={section === WorkspaceSection.Settings || guidedCloud
+      ? ''
+      : identityName}
+    title={guidedCloud && addingProvider
+      ? vault.t(I18N_KEYS.FirstRunGuideConnectCloud)
+      : barTitle}
     testId={section}
     {backLabel}
     onBack={goBack}
   >
-    {@render identityPanel()}
+    {#if addingProvider && guidedCloud}
+      <DeviceSetupGuide {vault} vaultName={vaultLabel} step={2}>
+        <div class="w-full">{@render identityPanel()}</div>
+      </DeviceSetupGuide>
+    {:else}
+      {@render identityPanel()}
+    {/if}
     {#snippet footer()}
       <VaultStatusBar
         {vault}
@@ -587,6 +702,7 @@ band, the scrolling page and the status line.
   <AddDeviceFlow
     {vault}
     {identityName}
+    {...simpleVault ? { vaultName: vaultLabel } : {}}
     onBack={() => openSection(WorkspaceSection.Identities)}
     onOpenSync={addSyncProvider}
     onManageAccounts={() => openSection(WorkspaceSection.Sync)}
