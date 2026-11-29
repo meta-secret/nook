@@ -213,10 +213,11 @@ export class IdentityEnrollmentIssue {
           choice.kind === InviteProviderChoiceKind.Shared &&
           choice.joiner.kind === SharedJoinerSelectionKind.Selected
         ) {
-          accounts.push({
+          const account: IssuedEnrollmentAccount = {
             service: provider.provider.preset,
             email: choice.joiner.email,
-          });
+          };
+          accounts.push(account);
         }
       }
       state.issuedEnrollment = {
