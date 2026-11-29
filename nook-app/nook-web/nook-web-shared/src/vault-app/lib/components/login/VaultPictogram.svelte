@@ -1,9 +1,5 @@
 <script module lang="ts">
-  export enum PictogramKind {
-    Laptop = 'laptop',
-    Cloud = 'cloud',
-    Phone = 'phone',
-  }
+  import { PictogramKind } from './pictogram-kind'
 
   // Each character is one dot pitch. The screen interiors leave room for the lock.
   const shapes = {

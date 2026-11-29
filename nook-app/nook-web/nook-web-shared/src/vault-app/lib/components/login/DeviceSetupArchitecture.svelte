@@ -8,7 +8,8 @@
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import VaultPictogram, { PictogramKind } from './VaultPictogram.svelte'
+  import VaultPictogram from './VaultPictogram.svelte'
+  import { PictogramKind } from './pictogram-kind'
   import './device-setup-layout.css'
 
   let { vault }: { vault: VaultState } = $props()
