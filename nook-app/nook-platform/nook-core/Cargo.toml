@@ -17,7 +17,7 @@ nook-auth2 = { path = "../nook-auth2" }
 nook-authenticator-domain = { path = "../nook-authenticator-domain" }
 nook-event-log = { path = "../nook-event-log" }
 serde = { version = "1.0.229", features = ["derive"] }
-age = { version = "0.12.1", features = ["armor"] }
+age.workspace = true
 serde_json = "1.0.154"
 serde_yaml = "0.9.34"
 csv = "1.4.0"

@@ -14,7 +14,7 @@ tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-app-common = { path = "../nook-app-common" }
 nook-authenticator-domain = { path = "../nook-authenticator-domain" }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
-age = { version = "0.12.1", features = ["armor"] }
+age.workspace = true
 base64 = "0.23.1"
 bech32 = "0.12.0"
 getrandom = "0.4.3"
