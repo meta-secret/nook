@@ -122,6 +122,7 @@ const sessionKeys = [
   "enrollmentCode",
   "issuedEnrollment",
   "receivedEnrollment",
+  "enrollmentJoinRevision",
   "enrollmentIssueRevision",
   "prefillEnrollmentCode",
   "enrollmentFromUrlPending",
@@ -267,6 +268,7 @@ class VaultStateSlicesImplementation {
   declare awaitingJoinApproval: VaultSessionState["awaitingJoinApproval"];
   declare isInviteBusy: VaultSessionState["isInviteBusy"];
   declare enrollmentIssueRevision: VaultSessionState["enrollmentIssueRevision"];
+  declare enrollmentJoinRevision: VaultSessionState["enrollmentJoinRevision"];
   declare receivedEnrollment: VaultSessionState["receivedEnrollment"];
   declare issuedEnrollment: VaultSessionState["issuedEnrollment"];
   declare readonly enrollmentCode: VaultSessionState["enrollmentCode"];

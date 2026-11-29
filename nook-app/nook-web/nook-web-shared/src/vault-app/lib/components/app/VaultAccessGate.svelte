@@ -139,13 +139,15 @@
   {#if showAccessGate || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
     {#if vault.enrollmentFromUrlPending}
       {#key vault.prefillEnrollmentCode}
-        <JoinThisDevice
-          {vault}
-          fromLink
-          code={vault.prefillEnrollmentCode}
-          isVerifying={vault.isVerifying}
-          {onUseEnrollmentCode}
-        />
+        {#key vault.deviceProtectionReady}
+          <JoinThisDevice
+            {vault}
+            fromLink
+            code={vault.prefillEnrollmentCode}
+            isVerifying={vault.isVerifying}
+            {onUseEnrollmentCode}
+          />
+        {/key}
       {/key}
     {:else if firstRunProtect}
       <FirstRunProtectStep {vault} onBack={leaveFirstRunProtect} />

@@ -92,6 +92,8 @@ export class VaultSessionState {
   get enrollmentCode(): string {
     return this.issuedEnrollment ? this.issuedEnrollment.code : "";
   }
+  /** Cancels in-flight receiver work when the invitation surface is left. */
+  enrollmentJoinRevision = 0;
   receivedEnrollment = $state.raw<ReceivedEnrollment | false>(false);
   prefillEnrollmentCode = $state("");
   enrollmentFromUrlPending = $state(false);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { normalize_enrollment_code, type GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
@@ -8,6 +8,7 @@
     InviteKeyRequests,
     type InviteKeyEntry,
   } from '$lib/vault/invite-join-keys'
+  import PasskeyAuthOverlay from '$lib/components/PasskeyAuthOverlay.svelte'
   import FirstRunBackLink from '$lib/components/login/FirstRunBackLink.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import EnrollmentGrantAccess from './EnrollmentGrantAccess.svelte'
@@ -37,6 +38,9 @@
   let linkInput = $state('')
   let passphrase = $state('')
   let cloudRegion = $state<HTMLElement>()
+  let offerProtection = $state(false)
+  let protectButton = $state<HTMLButtonElement>()
+  let localError = $state('')
   let attempted = $state(false)
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
   let keyEntries = $state<InviteKeyEntry[]>([])
@@ -48,7 +52,7 @@
     Boolean(joinCode) && EnrollmentPresentation.valid(joinCode),
   )
   const stage = $derived(
-    valid
+    direct && valid
       ? ReceiverStage.ConnectCloud
       : direct || attempted
         ? ReceiverStage.Unavailable
@@ -64,10 +68,29 @@
     })
   })
 
+  onDestroy(() => {
+    if (!vault.receivedEnrollment) {
+      vault.enrollmentJoinRevision += 1
+      vault.inviteKeyRequest = InviteKeyRequests.NONE
+    }
+  })
+
+  async function dismissProtection(): Promise<void> {
+    offerProtection = false
+    await tick()
+    protectButton?.focus()
+  }
+
   async function unlock(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     attempted = true
-    if (!valid || !passphrase.trim()) return
+    if (!valid) return
+    if (!direct) {
+      vault.prefillEnrollmentCode = joinCode
+      vault.enrollmentFromUrlPending = true
+      return
+    }
+    if (!vault.deviceProtectionReady || !passphrase.trim()) return
     const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
       code: joinCode,
       password: passphrase,
@@ -75,17 +98,19 @@
     }
     const details = EnrollmentPresentation.open(request)
     if (details.isErr()) {
-      vault.errorMsg = vault.t(details.error.translationKey)
+      localError = vault.t(details.error.translationKey)
       return
     }
     vault.errorMsg = ''
+    localError = ''
     clouds = details.value
     await tick()
     cloudRegion?.focus()
   }
 
   async function connect(drive?: GoogleDriveAccess): Promise<void> {
-    if (!valid || !clouds.length || isVerifying) return
+    if (!valid || !vault.deviceProtectionReady || !clouds.length || isVerifying)
+      return
     const request: EnrollmentCodeUnlock = {
       code: joinCode,
       password: passphrase,
@@ -111,7 +136,19 @@
         {vault.t(I18N_KEYS.JoinTitle)}
       </h2>
     {/if}
-    {#if clouds.length}
+    {#if direct && valid && !vault.deviceProtectionReady}
+      <button
+        type="button"
+        class="device-setup-primary"
+        bind:this={protectButton}
+        onclick={() => (offerProtection = true)}
+        data-testid="receiver-protect-device"
+        >{vault.t(I18N_KEYS.FirstRunProtectTitle)}</button
+      >
+      {#if direct && offerProtection && !vault.isInitializing}
+        <PasskeyAuthOverlay {vault} onDismiss={dismissProtection} />
+      {/if}
+    {:else if clouds.length}
       <div
         class="grid w-full min-w-0 gap-3"
         bind:this={cloudRegion}
@@ -150,7 +187,7 @@
             data-testid="enrollment-code-input"
           />
         {/if}
-        {#if valid}
+        {#if direct && valid}
           <label for="join-passphrase-input"
             >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
           >
@@ -166,21 +203,38 @@
         <button
           class="device-setup-primary justify-self-start"
           type="submit"
-          disabled={isVerifying || !joinCode || (valid && !passphrase.trim())}
+          disabled={isVerifying ||
+            !joinCode ||
+            (direct && valid && !passphrase.trim())}
           data-testid="submit-enrollment-code-btn"
           >{vault.t(
-            valid ? I18N_KEYS.ReceiverUnlockInvite : I18N_KEYS.ReceiverOpenLink,
+            direct && valid
+              ? I18N_KEYS.ReceiverUnlockInvite
+              : I18N_KEYS.ReceiverOpenLink,
           )}</button
         >
       </form>
     {/if}
+    {#if localError}<p role="alert" data-testid="vault-error">
+        {localError}
+      </p>{/if}
     {#snippet footer()}
-      <FirstRunBackLink
-        {vault}
-        testId="join-back"
-        disabled={isVerifying}
-        onBack={leave}
-      />
+      {#if direct}
+        <button
+          type="button"
+          disabled={isVerifying}
+          onclick={leave}
+          data-testid="join-back"
+          >{vault.t(I18N_KEYS.ReceiverBackVaults)}</button
+        >
+      {:else}
+        <FirstRunBackLink
+          {vault}
+          testId="join-back"
+          disabled={isVerifying}
+          onBack={leave}
+        />
+      {/if}
     {/snippet}
   </ReceiverSetupGuide>
 </section>

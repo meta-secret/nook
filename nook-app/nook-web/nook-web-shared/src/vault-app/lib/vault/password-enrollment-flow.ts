@@ -19,6 +19,7 @@ import {
 import {
   JoinEnrollmentState,
   OnboardingType,
+  ProviderFailureCode,
   apply_google_drive_sign_in,
   apply_icloud_sign_in,
   bind_icloud_share,
@@ -555,6 +556,11 @@ export class PasswordEnrollmentActions {
     state.dismissSuccess();
     if (state.isInviteBusy || !state.deviceProtectionReady) return;
     const sessionEpoch = state.sessionEpoch;
+    const revision = state.enrollmentJoinRevision;
+    const current = (): boolean =>
+      state.sessionEpoch === sessionEpoch &&
+      state.enrollmentJoinRevision === revision &&
+      state.deviceProtectionReady;
     state.isVerifying = true;
     state.isInviteBusy = true;
     try {
@@ -610,6 +616,7 @@ export class PasswordEnrollmentActions {
             return;
           }
           const storageArgs = await this.inviteStorageArgs(plan, drive);
+          if (!current()) return;
           if (storageArgs.isErr()) {
             state.errorMsg = state.t(storageArgs.error.translationKey);
             return;
@@ -617,6 +624,7 @@ export class PasswordEnrollmentActions {
           const enrollmentStorageArgs = storageArgs.value;
 
           const identityInitialization = await state.initDeviceIdentity();
+          if (!current()) return;
           if (identityInitialization.isErr()) {
             state.errorMsg = state.t(
               identityInitialization.error.translationKey,
@@ -627,10 +635,7 @@ export class PasswordEnrollmentActions {
           const identityId = payload.identityId;
           const identityLabel = payload.identityLabel;
           const joined = await state.enqueueStorage(async () => {
-            if (
-              state.sessionEpoch !== sessionEpoch ||
-              !state.deviceProtectionReady
-            ) {
+            if (!current()) {
               return storageErr(
                 new VaultStorageFailure(
                   VaultStorageFailureKind.GenerationChanged,
@@ -645,6 +650,12 @@ export class PasswordEnrollmentActions {
                 identityId,
                 identityLabel,
               );
+              if (!current())
+                return storageErr(
+                  new VaultStorageFailure(
+                    VaultStorageFailureKind.GenerationChanged,
+                  ),
+                );
               await admittedManager.value.join_identity_with_invite(
                 code,
                 password,
@@ -655,15 +666,22 @@ export class PasswordEnrollmentActions {
               return storageErr(new NativeVaultStorageFailure(nativeFailure));
             }
           });
+          if (!current()) return;
           if (joined.isErr()) {
+            if (
+              joined.error instanceof NativeVaultStorageFailure &&
+              (joined.error.code === ProviderFailureCode.InviteExpired ||
+                joined.error.code === ProviderFailureCode.InviteAlreadyUsed)
+            ) {
+              // The signed invitation is terminal. Drop its phrase and grant controls.
+              state.inviteKeyRequest = InviteKeyRequests.NONE;
+              state.prefillEnrollmentCode = "";
+              state.loginEnrollmentCode = "";
+              state.enrollmentFromUrlPending = true;
+            }
             state.errorMsg = state.t(joined.error.translationKey);
             return;
           }
-          if (
-            state.sessionEpoch !== sessionEpoch ||
-            !state.deviceProtectionReady
-          )
-            return;
           const cloud = provider_draft_kind(state.providerDraft);
           // The mount the join went through becomes this app's identity mount.
           const savedProvider = await state.ensureProviderSaved();
@@ -671,21 +689,13 @@ export class PasswordEnrollmentActions {
             state.errorMsg = state.t(savedProvider.error.translationKey);
             return;
           }
-          if (
-            state.sessionEpoch !== sessionEpoch ||
-            !state.deviceProtectionReady
-          )
-            return;
+          if (!current()) return;
           const savedOthers = await this.saveOtherInviteProviders(plan);
+          if (!current()) return;
           if (savedOthers.isErr()) {
             state.errorMsg = state.t(savedOthers.error.translationKey);
             return;
           }
-          if (
-            state.sessionEpoch !== sessionEpoch ||
-            !state.deviceProtectionReady
-          )
-            return;
           state.receivedEnrollment = { identityId, cloud };
           state.inviteKeyRequest = InviteKeyRequests.NONE;
           state.joinEnrollmentPrompt = JoinEnrollmentState.None;
@@ -694,7 +704,7 @@ export class PasswordEnrollmentActions {
           state.enrollmentFromUrlPending = false;
           const followed =
             await state.identityControl.followInviteJoin(identityLabel);
-          if (followed.isErr()) {
+          if (current() && followed.isErr()) {
             state.errorMsg = state.t(followed.error.translationKey);
           }
         } finally {

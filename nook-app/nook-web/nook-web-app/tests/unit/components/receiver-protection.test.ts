@@ -1,0 +1,78 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { tick } from 'svelte'
+import { ok, err } from 'neverthrow'
+import { afterEach, expect, test, vi } from 'vitest'
+import { DeviceProtectionStatus } from '$app-wasm'
+import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
+import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
+import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+
+afterEach(() => vi.restoreAllMocks())
+
+function receiving() {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.isInitializing = false
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  vi.spyOn(EnrollmentPresentation, 'valid').mockReturnValue(true)
+  const decrypt = vi
+    .spyOn(EnrollmentPresentation, 'open')
+    .mockReturnValue(ok([{ kind: ProviderSetupKinds.S3, access: 'included' }]))
+  const use = vi.fn()
+  const view = render(JoinThisDevice, {
+    vault,
+    fromLink: true,
+    code: 'opaque',
+    isVerifying: false,
+    onUseEnrollmentCode: use,
+  })
+  return { vault, view, decrypt, use }
+}
+
+test('cancelled protection holds no invitation phrase or authorization to replay on a subsequent unlock', async () => {
+  const { vault, view, decrypt, use } = receiving()
+  expect(view.queryByRole('dialog')).toBeFalsy()
+  expect(view.queryByTestId('enrollment-password-input')).toBeFalsy()
+  const protect = view.getByTestId('receiver-protect-device')
+  await fireEvent.click(protect)
+  await fireEvent.click(view.getByTestId('passkey-auth-overlay-dismiss'))
+  expect(document.activeElement).toBe(protect)
+  const revision = vault.enrollmentJoinRevision
+  view.unmount()
+  expect(vault.enrollmentJoinRevision).toBeGreaterThan(revision)
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  await tick()
+  expect(decrypt).not.toHaveBeenCalled()
+  expect(use).not.toHaveBeenCalled()
+})
+
+test('protected receiver decrypts only after entering the phrase and submits only from the cloud action', async () => {
+  const { vault, view, decrypt, use } = receiving()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  await tick()
+  const field = view.getByTestId('enrollment-password-input')
+  await fireEvent.input(field, { target: { value: 'incorrect' } })
+  decrypt.mockReturnValueOnce(
+    err(new NativeVaultStorageFailure('invalid invitation passphrase')),
+  )
+  await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+  expect(view.getByTestId('vault-error')).toBeTruthy()
+  expect(use).not.toHaveBeenCalled()
+  await fireEvent.input(field, { target: { value: 'separate phrase' } })
+  await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('receiver-connect-cloud'),
+    ),
+  )
+  expect(use).not.toHaveBeenCalled()
+  await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+  expect(use).toHaveBeenCalledExactlyOnceWith({
+    code: 'opaque',
+    password: 'separate phrase',
+    keys: [],
+  })
+})

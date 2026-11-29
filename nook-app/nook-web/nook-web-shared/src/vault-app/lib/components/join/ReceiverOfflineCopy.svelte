@@ -17,10 +17,10 @@
   let openButton = $state<HTMLButtonElement>()
   onMount(() => heading.focus())
   let picked = $state('')
-  let editedName = $state<string>()
+  let editedName = $state('')
   let working = $state(false)
   let error = $state('')
-  let savedId = $state('')
+  const savedIds = new SvelteSet<string>()
   const initiallyHeld = untrack(
     () => new SvelteSet(vault.localVaults.map((entry) => entry.storeId)),
   )
@@ -43,16 +43,16 @@
       : [],
   )
   const target = $derived(
-    grants.find((entry) => entry.storeId === picked) ?? grants[0],
+    grants.find((entry) => entry.storeId === picked) || grants[0],
   )
   const saved = $derived(
     Boolean(
       target &&
-      (savedId === target.storeId || initiallyHeld.has(target.storeId)) &&
+      (savedIds.has(target.storeId) || initiallyHeld.has(target.storeId)) &&
       vault.localVaults.some((entry) => entry.storeId === target?.storeId),
     ),
   )
-  const deviceName = $derived(editedName ?? ((member && member.label) || ''))
+  const deviceName = $derived(editedName || (member && member.label) || '')
   const cloud = $derived.by(() => {
     const request: Parameters<typeof provider_setup_name_key>[0] = {
       kind: received.cloud,
@@ -137,7 +137,7 @@
         error = vault.t(I18N_KEYS.ReceiverSaveFailed)
         return
       }
-      savedId = storeId
+      savedIds.add(storeId)
     } finally {
       working = false
     }
