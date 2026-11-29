@@ -9,8 +9,8 @@ identity management never shows a vault's items. There is no separate
 Devices & access page, no header vault switcher, and no
 Vault/Admin/Onboard/Settings bottom navigation.
 
-The UI names an identity a **keyring** (Russian: «связка ключей»): it holds
-the keys that open its vaults. Code, routes, and these specifications keep
+In identity management, a **keyring** (Russian «связка ключей») holds the
+keys that open its vaults. Code, routes, and these specifications keep
 "identity". This browser's own key stays the **device key**, and password
 manager imports keep "identities" for their person and address items.
 
@@ -75,70 +75,36 @@ manager imports keep "identities" for their person and address items.
 
 ### First run
 
-In Simple and unified, a browser without an identity shows setup in place of
-the identities hub. Vault creation here uses the Simple architecture. Each
-screen presents the next decision and checks off only a completed action.
-Choosing to use multiple devices and creating a vault are separate milestones.
-The connection to cloud storage can still be pending or need a retry.
+Simple and unified introduce Nook with a diagram of one vault across two
+devices. Each device keeps an offline copy. The user's cloud carries encrypted
+changes between them. Below the diagram, three numbered steps show progress.
+An action panel under the current step lets the user continue.
 
-- **Start.** “Your password manager” and “Encrypted on this device” introduce
-  **Set up Nook**. The diagram places the encrypted vault inside the browser
-  and shows optional sync through the user's own cloud.
-  **Open your vault on this device** shows the available paths to **This
-  device**. When joining is available, **I have an invite link** opens the
-  invite flow for a link from another Nook device. **I have a backup** opens
-  recovery from an encrypted backup. Its cue reads “Unlock or request access”.
-  On the recovery screen, the keyring and provider determine the available
-  methods. The user may use a passkey, enter saved recovery words, or request approval
-  from a device that already has access. Each branch opens its flow directly.
-  **How Nook works** and **Check a passkey** sit below.
-- **Protect this device.** Set up or unlock device protection. Back returns to
-  Start. After the device key is ready, **Passkey ready** acknowledges passkey
-  protection and **Device protection ready** covers other protection modes.
-- **Choose where to use Nook.** “Where will you use Nook?” leads with **Across
-  my devices**. The phone and computer exchange encrypted changes through
-  **Your cloud**. The user chooses that storage and authorizes each additional
-  device separately. The action opens the cloud picker. **On this device**
-  goes straight to naming. Back from the picker clears the provider draft and
-  returns to the device choice.
-- **Choose a cloud.** “Which cloud will connect your devices?”
-  offers Google Drive and S3-compatible storage. Drive signs in to list the
-  identities in its Nook folder. S3 takes an endpoint, region, bucket, optional
-  key prefix, access key ID, and secret access key. **Connect** lists identities
-  at that location. When the user first chooses or names a keyring, explain
-  that vaults contain passwords and a keyring holds the keys that open them.
-- **Choose a keyring.** Rust selects each existing identity's
-  [setup action](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md#setup-action).
-  Members can continue to their vault. Other devices can request to join or
-  check an earlier request. **Create a new keyring** leads to naming and is
-  the primary action for an empty S3 location. If recovery finds an empty
-  Drive and the user starts a keyring there, setup keeps that sign-in and
-  proceeds from device protection to naming.
-- **Name a keyring.** An empty field takes the suggested name. Anyone with
-  access to the cloud folder can see the current and previous names. For a
-  device-only keyring, explain that this applies if the user connects cloud
-  storage later. Back returns to the device choice on the local path or to the same
-  provider on the cloud path. Creating a keyring on Drive or S3 creates its
-  first vault with the same name and connects the selected destination using
-  the staged sign-in or S3 connection.
-- **First local vault.** **Keyring created** acknowledges the completed local
-  setup. **Create your first vault?** offers vault creation or **Not now**.
-  Skipping opens the hub with the keyring's card, where the user can create
-  a vault later or lock the keyring.
-- **Join and recover.** The [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md)
-  govern the recovery cards. Each offers a decision and an Apply button.
-  A separate check can identify which passkey opens a keyring before recovery.
-  After a join request, **Request sent** accompanies the device identifier shown
-  to the approving member. **Check again** reads the result on demand. Back
-  returns to the provider's identity list.
+1. **Local access.** **Set up this device** starts device protection. The user
+   names the vault and creates its offline copy in this browser. Nook handles
+   the underlying identity as part of setup.
+2. **Cloud sync.** With the local vault ready, the guide offers to connect
+   the user's cloud. The user chooses storage and completes its connection.
+   The guide offers the next step once the connected storage supports device
+   invitations.
+3. **Second device.** The user creates an invite link and copies it to the
+   other device. Opening it starts the [join flow](#join-add-this-device).
+   Only a device that joins counts as a second device.
+
+The identities hub shows the next action for the user's existing vault.
+Returning users can also open an invite or [recover from a backup](#recovery)
+directly from the welcome screen. Recovery uses the
+[identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md)
+for that storage location. **How Nook works** and **Check a passkey** remain
+available on the welcome screen.
 
 ### Join (add this device)
 
-The only place a new browser joins an existing identity. One column: what
-happens in a sentence, a small diagram (your other device → sync provider →
-this device, the reader's own device filled in), where to get the invite
-(Devices → Add an app on the other device), the invite link and one-time
-passphrase, and Join. It needs a cloud sync provider. An invite link opened
+A new browser joins an existing identity here. The other device creates the
+invite during setup or from **Devices → Add an app**. The join screen shows
+how the two devices connect through the user's cloud. In the same column,
+the user enters the invite link and its one-time passphrase, then selects
+**Join**. An invite link opened
 on this device lands here with the link filled in. The waiting-for-approval
 state shows on the hub after submitting. Signing in to the invite's provider
 is part of joining: an invite kept in iCloud shows the Apple sign-in only
@@ -159,10 +125,9 @@ states.
 
 ### New identity
 
-Shaped like the first run and shown above the workspace and the locked
-screen, since adopting the identity ends the current session midway:
-**Name** the identity, **Key** (its own passkey), then "*identity* is ready"
-with its first vault's name, or Later. Key is one centred column like the
+The new-identity flow opens above the workspace or locked screen because
+adopting the identity ends the current session midway. After **Name** and
+**Key**, “*identity* is ready” offers to name a first vault or choose Later. Key is one centred column like the
 Passkey step: a short title, one line that each identity has its own
 passkey, the diagram Your passkey → *identity* → Your vaults, and Create
 new passkey.
@@ -261,8 +226,8 @@ the defaults suit nearly everyone.
   Filters and method choices are monospace chips; the vault's type filter is
   one outlined track.
 - Status uses monospace tags with a dot or icon, never coloured pills.
-- Guided flows (first run, new identity) share one step bar and a labelled
-  Back link above it.
+- The first-run guide keeps its three steps below the device diagram. The
+  new-identity flow keeps its step bar and labelled Back link.
 - Live ciphertext is decorative, `aria-hidden`, and stops for reduced motion
   and hidden tabs.
 
