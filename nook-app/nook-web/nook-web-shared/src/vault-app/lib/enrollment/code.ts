@@ -142,14 +142,20 @@ class EnrollmentBrowser {
 
   private enrollmentCodeFromUrl(url: URL): EnrollmentUrlCode {
     if (url.hash.startsWith(ENROLLMENT_HASH_PREFIX)) {
-      const code = decodeURIComponent(
-        url.hash.slice(ENROLLMENT_HASH_PREFIX.length),
-      );
+      const fragment = url.hash.slice(ENROLLMENT_HASH_PREFIX.length);
       url.hash = "";
-      return { kind: EnrollmentUrlCodeKind.Present, code };
+      url.searchParams.delete("enroll");
+      try {
+        return {
+          kind: EnrollmentUrlCodeKind.Present,
+          code: decodeURIComponent(fragment),
+        };
+      } catch {
+        return { kind: EnrollmentUrlCodeKind.Present, code: "" };
+      }
     }
-    const code = url.searchParams.get("enroll")?.valueOf();
-    if (code) {
+    if (url.searchParams.has("enroll")) {
+      const code = url.searchParams.get("enroll") || "";
       url.searchParams.delete("enroll");
       return { kind: EnrollmentUrlCodeKind.Present, code };
     }

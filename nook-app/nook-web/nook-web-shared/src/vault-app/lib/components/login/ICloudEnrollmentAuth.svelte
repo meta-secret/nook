@@ -8,7 +8,10 @@ the person signs in with it, then joins again.
   import { iCloudOAuthSession } from '$lib/auth/icloud/oauth'
   import type { VaultState } from '$lib/vault.svelte'
 
-  let { vault }: { vault: VaultState } = $props()
+  let {
+    vault,
+    allowSwitch = false,
+  }: { vault: VaultState; allowSwitch?: boolean } = $props()
 
   let attempt = $state(0)
   let prepareError = $state('')
@@ -23,11 +26,8 @@ the person signs in with it, then joins again.
           prepareError = vault.t(prepared.error.translationKey)
         }
       })
-      .catch((error) => {
-        prepareError =
-          error instanceof Error
-            ? vault.t(error.message)
-            : vault.t(I18N_KEYS.ProviderSetupIcloudSharedSignInFirst)
+      .catch(() => {
+        prepareError = vault.t(I18N_KEYS.ProviderSetupIcloudSharedSignInFirst)
       })
   })
 </script>
@@ -40,7 +40,7 @@ the person signs in with it, then joins again.
     {vault.t(I18N_KEYS.LoginIcloudSharedEnrollmentHint)}
   </p>
   <div id="apple-sign-in-button"></div>
-  <div id="apple-sign-out-button" class="hidden"></div>
+  <div id="apple-sign-out-button" class:hidden={!allowSwitch}></div>
   {#if prepareError}
     <p class="text-xs text-destructive">{prepareError}</p>
     <button
