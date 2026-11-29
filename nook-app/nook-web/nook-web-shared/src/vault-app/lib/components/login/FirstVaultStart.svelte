@@ -3,7 +3,7 @@
   import { tick } from 'svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, ScanFace, RefreshCw } from '@lucide/svelte'
+  import { ScanFace, RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
@@ -92,14 +92,6 @@
     <div class="welcome-utilities">
       <button
         type="button"
-        data-testid="first-vault-how-it-works"
-        onclick={() => vault.openHelp()}
-      >
-        <BookOpen class="size-4" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunHowItWorks)}
-      </button>
-      <button
-        type="button"
         data-testid="login-access-check-link"
         onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
       >
@@ -114,7 +106,7 @@
   .welcome {
     width: min(100%, 44rem);
     margin-inline: auto;
-    padding-block: clamp(1rem, 5vh, 3.5rem);
+    padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
   }
   .welcome-utilities {
     display: flex;
