@@ -2345,6 +2345,26 @@
     "device_title": "Open this keyring on another device",
     "device_cta": "Add a device"
   },
+  "receiver": {
+    "diagram": "This device keeps an encrypted copy of your vault in sync with your cloud.",
+    "open_link": "Open join link",
+    "sign_in_cloud": "Sign in to my cloud",
+    "saved": "Offline copy saved",
+    "unavailable": "Join link unavailable",
+    "unavailable_hint": "Scan the current QR code from step 03 on your other device, or open its join link here.",
+    "save_offline": "Save offline copy",
+    "device_name": "Device name",
+    "choose_vault": "Choose a vault",
+    "found_in": "Found in {cloud}",
+    "available_offline": "Available offline on my device",
+    "no_vaults": "No vault is available for this device yet.",
+    "use_account": "Use {account} for {cloud}.",
+    "continue_cloud": "Continue with {cloud}",
+    "unlock_invite": "Unlock link",
+    "back_vaults": "Back to vaults",
+    "retry": "Retry",
+    "save_failed": "The offline copy could not be confirmed on this device."
+  },
   "join": {
     "title": "Use your invite link",
     "subtitle": "Use an invite from your other device to access your existing vaults here.",

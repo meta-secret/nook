@@ -12,14 +12,20 @@
   import { PictogramKind } from './pictogram-kind'
   import './device-setup-layout.css'
 
-  let { vault }: { vault: VaultState } = $props()
+  let { vault, receiving = false }: { vault: VaultState; receiving?: boolean } =
+    $props()
   const explanationId = $props.id()
   let expanded = $state(false)
 </script>
 
 <figure
   class="device-setup-layout"
-  aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
+  class:receiving
+  aria-label={vault.t(
+    receiving
+      ? I18N_KEYS.ReceiverDiagram
+      : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
+  )}
 >
   <figcaption>
     <div class="caption-header">
@@ -79,22 +85,27 @@
     {/snippet}
     {@render device(
       vault.t(I18N_KEYS.FirstRunGuideMyDevice),
-      PictogramKind.Laptop,
+      receiving ? PictogramKind.Phone : PictogramKind.Laptop,
     )}
-    <div class="location">
+    {#if receiving}
+      <span class="receiver-sync" aria-hidden="true"
+        ><ArrowRightLeft size={24} strokeWidth={2} /></span
+      >
+    {/if}
+    <div class="location" class:receiver-cloud={receiving}>
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
       <div class="symbol">
-        {@render connector()}
+        {#if !receiving}{@render connector()}{/if}
         <VaultPictogram kind={PictogramKind.Cloud} />
-        {@render connector()}
+        {#if !receiving}{@render connector()}{/if}
       </div>
     </div>
-    {@render device(
-      vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
-      PictogramKind.Phone,
-    )}
+    {#if !receiving}{@render device(
+        vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
+        PictogramKind.Phone,
+      )}{/if}
   </div>
 </figure>
 
@@ -219,6 +230,19 @@
     left: calc(50% + var(--cloud-size) / 2 + 4px);
     right: calc(3px - var(--phone-inset));
   }
+  .receiver-cloud {
+    grid-area: 1 / 3 / span 2;
+  }
+  .receiver-sync {
+    grid-area: 2 / 2;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--setup-quiet);
+    margin-inline: calc(4px - var(--first-inset)) calc(4px - var(--last-inset));
+  }
+  .receiver-sync::before,
+  .receiver-sync::after,
   .connector::before,
   .connector::after {
     content: '';
