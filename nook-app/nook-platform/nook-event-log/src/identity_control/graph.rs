@@ -986,11 +986,14 @@ mod tests {
         let backward = base.insert(other)?.log.insert(one)?.log;
         let forward_state = IdentityControlState::project(&forward)?;
         assert_eq!(forward_state, IdentityControlState::project(&backward)?);
-        let admitted = [&first, &second]
-            .iter()
-            .filter(|joiner| forward_state.member(joiner.app.app_id()).is_some())
-            .count();
-        assert_eq!(admitted, 1);
+        let admitted = [first.app.app_id(), second.app.app_id()]
+            .into_iter()
+            .filter(|app_id| forward_state.member(app_id).is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(admitted.len(), 1);
+        for log in [&forward, &backward] {
+            assert_eq!(log.invite_claimant(&invite_id).as_slice(), admitted);
+        }
         Ok(())
     }
 }

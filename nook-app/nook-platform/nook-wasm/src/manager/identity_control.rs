@@ -339,6 +339,35 @@ mod browser_tests {
             })
         }
 
+        /// Start a distinct protected installation with the same signed history
+        /// it would receive from the identity's cloud.
+        async fn fresh_manager_at(identity_id: &IdentityId) -> anyhow::Result<NookVaultManager> {
+            let events = NookDatabase::load_identity_log(identity_id)
+                .await?
+                .storage_bytes()?;
+            let mut manager = NookVaultManager::new();
+            Founder::js(manager.delete_local_browser_data().await)?;
+            Founder::js(
+                manager
+                    .finish_pin_device_protection("joiner pin".to_owned())
+                    .await,
+            )?;
+            Founder::js(
+                manager
+                    .bind_local_identity_to_invitation(
+                        identity_id.as_str().to_owned(),
+                        "Work".to_owned(),
+                    )
+                    .await,
+            )?;
+            NookDatabase::save_identity_events(IdentityLogWrite {
+                identity_id,
+                events: &events,
+            })
+            .await?;
+            Ok(manager)
+        }
+
         /// Sign this installation into the founder's local log with an
         /// invite, as a union with a mount would deliver it.
         async fn join_with_invite(
@@ -412,20 +441,47 @@ mod browser_tests {
             .encode()?)
         }
 
-        async fn issue_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
-            let input = NookEnrollmentIssueInput::for_identity(
+        fn issue_input(identity_id: &IdentityId) -> anyhow::Result<NookEnrollmentIssueInput> {
+            Founder::js(NookEnrollmentIssueInput::for_identity(
                 vec![NookEnrollmentProvider::local()],
                 identity_id.as_str().to_owned(),
                 "Work".to_owned(),
                 "entry-1".to_owned(),
                 "2026-10-13T00:00:00Z".to_owned(),
-            )
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            ))
+        }
+
+        async fn issue_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
+            let input = Self::issue_input(identity_id)?;
             Founder::js(
                 self.manager
                     .issue_identity_invite_code(&input, INVITE_PASSPHRASE.to_owned())
                     .await,
             )
+        }
+
+        async fn expired_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
+            let invite = EnrollmentInvite {
+                invite_id: nook_core::IdentityInviteId::generate()?,
+                signing_seed: nook_core::InviteSigningSeed::generate()?,
+                vaults: Vec::new(),
+            };
+            let expired = nook_core::IdentityInviteIssue {
+                invite_id: &invite.invite_id,
+                invite_key: &invite.signing_seed.signing_key()?,
+                expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
+            }
+            .operation();
+            self.manager
+                .append_identity_operations(vec![expired])
+                .await?;
+            Ok(nook_core::EnrollmentIssuance {
+                input: &Self::issue_input(identity_id)?.to_core(invite)?,
+                password: INVITE_PASSPHRASE,
+                entry_label: "",
+            }
+            .check()?
+            .issue()?)
         }
 
         /// Issue an invite code and open it as its holder would.
@@ -668,6 +724,55 @@ mod browser_tests {
                 .await,
         )?;
         Founder::js(founder.manager.delete_local_browser_data().await)?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn invite_redemption_reports_expiry_and_only_allows_replay_on_the_joined_device()
+    -> anyhow::Result<()> {
+        let mut founder = Founder::new("founder pin").await?;
+        Founder::js(founder.manager.ensure_identity_control_log().await)?;
+        let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
+        let code = founder.issue_code(&identity_id).await?;
+        let expired = founder.expired_code(&identity_id).await?;
+        let local = StorageConnection::Local.encode()?;
+        let mut first = Joiner::fresh_manager_at(&identity_id).await?;
+        let Err(expiry) = first
+            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local)
+            .await
+        else {
+            anyhow::bail!("an expired link cannot enroll a device");
+        };
+        assert_eq!(
+            js_sys::Error::from(wasm_bindgen::JsValue::from(expiry)).message(),
+            i18n_keys::JOIN_INVITE_EXPIRED
+        );
+        for _ in 0..2 {
+            Founder::js(
+                first
+                    .join_identity_with_invite(code.clone(), INVITE_PASSPHRASE.to_owned(), &local)
+                    .await,
+            )?;
+        }
+        let mut second = Joiner::fresh_manager_at(&identity_id).await?;
+        let Err(consumed) = second
+            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local)
+            .await
+        else {
+            anyhow::bail!("another installation needs a fresh link");
+        };
+        assert_eq!(
+            js_sys::Error::from(wasm_bindgen::JsValue::from(consumed)).message(),
+            i18n_keys::JOIN_INVITE_ALREADY_USED
+        );
+        Founder::js(second.delete_local_browser_data().await)?;
         Ok(())
     }
 
