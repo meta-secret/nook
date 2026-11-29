@@ -4,6 +4,7 @@
   import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
+    VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
@@ -13,7 +14,8 @@
   import { Button } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
-  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
 
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
@@ -54,6 +56,38 @@
       !logsPage &&
       !extensionConnectRoute,
   )
+  const setupVaultName = $derived.by(() => {
+    if (
+      IS_SENTINEL_APP ||
+      logsPage ||
+      legalPageOpen ||
+      extensionConnectRoute ||
+      vault.accessCheckOpen ||
+      vault.helpOpen ||
+      vault.enrollmentFromUrlPending ||
+      vault.keyringRecoveryOpen ||
+      vault.vaultArchitecture.vault_type !== VaultType.Simple
+    )
+      return ''
+    if (!vault.isAuthenticated) {
+      const settingUp =
+        vault.firstRun === FirstRunStage.Protect ||
+        vault.firstRun === FirstRunStage.Vault ||
+        (vault.firstRun === FirstRunStage.Off &&
+          !vault.localVaultPresent &&
+          deviceKeySetupNeeded(vault.deviceProtectionStatus))
+      return settingUp ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault) : ''
+    }
+    const [entry] = vault.localVaults
+    if (
+      vault.localVaults.length !== 1 ||
+      !entry ||
+      (vault.workspaceSection !== WorkspaceSection.Identities &&
+        vault.workspaceSection !== WorkspaceSection.AddDevice)
+    )
+      return ''
+    return entry.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
+  })
   let mobileToolsOpen = $state(false)
   let mobileToolsRoot = $state<HTMLDivElement>()
   let mobileToolsTrigger = $state<HTMLButtonElement>()
@@ -129,6 +163,12 @@
         <span
           class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
           >Nook</span
+        >
+      {/if}
+      {#if setupVaultName}
+        <span
+          class="min-w-0 truncate border-l border-border pl-3 text-sm font-semibold"
+          data-testid="setup-header-vault">{setupVaultName}</span
         >
       {/if}
     </div>

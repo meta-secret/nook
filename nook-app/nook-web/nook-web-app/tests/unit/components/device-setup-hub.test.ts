@@ -1,0 +1,116 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { ok } from 'neverthrow'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { StorageProvider } from '$app-wasm'
+import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
+import {
+  IdentityActionOutcome,
+  IdentityControlViewKind,
+} from '$lib/vault/identity-control.svelte'
+import { ProviderRowFixture } from '../provider-fixtures'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
+
+afterEach(() => vi.restoreAllMocks())
+
+const drive = ProviderRowFixture.googleDrive(
+  ProviderRowFixture.unscoped('drive'),
+)
+const s3 = ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket'))
+
+function show(mounts: StorageProvider[], deviceCount = 1) {
+  const vault = VaultStateTestFixture.create()
+  vault.isAuthenticated = true
+  vault.providersLoaded = true
+  vault.providers = mounts
+  vi.spyOn(vault, 'syncProviders', 'get').mockImplementation(
+    () => vault.providers,
+  )
+  vault.identityControl.mounts = mounts
+  vault.identityControl.view = {
+    kind: IdentityControlViewKind.Ready,
+    snapshot: {
+      identityId: 'idn_test',
+      identityLabel: 'Personal',
+      standing: 'member',
+      members: [],
+      devices: [],
+      deviceCount,
+      extensionOnThisDevice: 'joined',
+      joinRequests: [],
+      vaults: [],
+      mounts: [],
+      recoveryPassphrases: [],
+    },
+  }
+  vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
+    ok(IdentityActionOutcome.Completed),
+  )
+  const view = render(DeviceSetupHub, {
+    vault,
+    vaultName: 'Work',
+    identityName: 'Personal',
+    onOpenVault: vi.fn(),
+    onManageAccounts: vi.fn(),
+  })
+  return { vault, view }
+}
+
+test('a local vault shows the cloud choices and opens the chosen service directly', async () => {
+  const { view } = show([])
+  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+  expect(view.getByTestId('setup-device-count').textContent).toContain(
+    '1 device',
+  )
+  expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('provider-option-s3'))
+  expect(view.getByTestId('s3-setup')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('identity-page-back'))
+  expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
+  expect(view.getByTestId('provider-option-s3')).toBeTruthy()
+})
+
+test('the current service is focused on return and survives cancelling another service', async () => {
+  const { vault, view } = show([drive])
+  const save = vi.spyOn(vault, 'connectAndSyncStagedProvider')
+  const clear = vi.spyOn(vault, 'clearEnrollmentCode')
+  await fireEvent.click(view.getByTestId('setup-back-to-cloud'))
+  const current = view.getByTestId('provider-option-oauth-file')
+  expect(current.getAttribute('aria-current')).toBe('true')
+  expect(document.activeElement).toBe(current)
+  await fireEvent.click(view.getByTestId('provider-option-s3'))
+  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  const back = view.getByTestId('setup-back-to-cloud')
+  await fireEvent.click(back)
+  await fireEvent.keyDown(document.activeElement || window, { key: 'Escape' })
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('setup-back-to-cloud'),
+    ),
+  )
+  expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id])
+  expect(save).not.toHaveBeenCalled()
+  expect(clear).not.toHaveBeenCalled()
+})
+
+test('multiple connected services require an explicit choice and keep every connection', async () => {
+  const { vault, view } = show([drive, s3])
+  await fireEvent.click(view.getByTestId('provider-option-s3'))
+  await waitFor(() =>
+    expect(view.getByTestId('setup-back-to-cloud')).toBeTruthy(),
+  )
+  await fireEvent.click(view.getByTestId('setup-back-to-cloud'))
+  expect(
+    view.getByTestId('provider-option-s3').getAttribute('aria-current'),
+  ).toBe('true')
+  expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id, s3.id])
+})
+
+test('signed physical device membership completes the setup', () => {
+  const { view } = show([drive], 2)
+  expect(view.getByRole('heading', { name: 'Setup complete' })).toBeTruthy()
+  expect(view.getByTestId('setup-device-count').textContent).toContain(
+    '2 devices',
+  )
+  expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+})
