@@ -8,7 +8,7 @@
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import VaultPictogram from './VaultPictogram.svelte'
+  import VaultPictogram, { PictogramKind } from './VaultPictogram.svelte'
   import './device-setup-layout.css'
 
   let { vault }: { vault: VaultState } = $props()
@@ -62,7 +62,10 @@
         ><ArrowRightLeft size={24} strokeWidth={2} /></span
       >
     {/snippet}
-    {#snippet device(label: string, kind: 'laptop' | 'phone')}
+    {#snippet device(
+      label: string,
+      kind: PictogramKind.Laptop | PictogramKind.Phone,
+    )}
       <div class="location">
         <span class="location-label">{label}</span>
         <div class="symbol">
@@ -73,18 +76,24 @@
         </div>
       </div>
     {/snippet}
-    {@render device(vault.t(I18N_KEYS.FirstRunGuideMyDevice), 'laptop')}
+    {@render device(
+      vault.t(I18N_KEYS.FirstRunGuideMyDevice),
+      PictogramKind.Laptop,
+    )}
     <div class="location">
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
       <div class="symbol">
         {@render connector()}
-        <VaultPictogram kind="cloud" />
+        <VaultPictogram kind={PictogramKind.Cloud} />
         {@render connector()}
       </div>
     </div>
-    {@render device(vault.t(I18N_KEYS.FirstRunGuideAnotherDevice), 'phone')}
+    {@render device(
+      vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
+      PictogramKind.Phone,
+    )}
   </div>
 </figure>
 
