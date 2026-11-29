@@ -74,6 +74,7 @@
     addProviderOpen = false,
     embedded = false,
     hostBack = false,
+    cloudSetup = false,
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -89,6 +90,7 @@
     isVerifying: boolean
     isInitializing: boolean
     addProviderOpen?: boolean
+    cloudSetup?: boolean
     embedded?: boolean
     /** The host page has its own Back and title while adding (the Sync
      * page): no second Back or heading here. */
@@ -258,7 +260,7 @@
         <ProviderPicker
           {vault}
           onSelect={onBeginSetup}
-          localFolder={PickerRow.Offered}
+          localFolder={cloudSetup ? PickerRow.Hidden : PickerRow.Offered}
         />
       {:else}
         <fieldset class="space-y-3">

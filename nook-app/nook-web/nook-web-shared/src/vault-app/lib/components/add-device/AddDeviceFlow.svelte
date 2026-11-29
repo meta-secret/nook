@@ -21,6 +21,7 @@ Every place that offers "Add a device" opens this.
   import { enrollmentBrowser } from '$lib/enrollment/code'
   import type { VaultState } from '$lib/vault.svelte'
   import { DeviceJoinMounts } from './device-join-mounts'
+  import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import PairingDiagram from './PairingDiagram.svelte'
   import { PairingProgress, PairingStage } from './pairing-stage'
   import { S3KeyFormRequests } from '$lib/vault/s3-key-form-request'
@@ -30,12 +31,15 @@ Every place that offers "Add a device" opens this.
   let {
     vault,
     identityName,
+    vaultName,
     onBack,
     onOpenSync,
     onManageAccounts,
   }: {
     vault: VaultState
     identityName: string
+    /** Open vault shown in the guided setup. Identity-only and Sentinel flows use their own frame. */
+    vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
     /** Add a sync provider so the identity has a cloud copy. */
@@ -128,10 +132,7 @@ Every place that offers "Add a device" opens this.
   </Button>
 {/snippet}
 
-<section
-  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
-  data-testid="add-device-page"
->
+{#snippet legacyHeader()}
   <header class="nk-frame-tab nk-hero relative">
     <CipherField class="nk-hero-cipher" />
     <div
@@ -168,7 +169,9 @@ Every place that offers "Add a device" opens this.
   </header>
 
   <StepProgress {steps} current={progress.step} testId="add-device-progress" />
+{/snippet}
 
+{#snippet actions()}
   <IdentityStandingNotices {vault} />
 
   {#if vault.errorMsg}
@@ -249,5 +252,30 @@ Every place that offers "Add a device" opens this.
         />
       {/if}
     </div>
+  {/if}
+{/snippet}
+
+<section
+  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
+  data-testid="add-device-page"
+>
+  {#if vaultName !== undefined}
+    <DeviceSetupGuide
+      {vault}
+      {vaultName}
+      step={stage === PairingStage.Cloud && snapshot !== false ? 2 : 3}
+    >
+      <div class="grid w-full gap-4">
+        <BackButton
+          label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+          testId="add-device-back"
+          {onBack}
+        />
+        {@render actions()}
+      </div>
+    </DeviceSetupGuide>
+  {:else}
+    {@render legacyHeader()}
+    {@render actions()}
   {/if}
 </section>

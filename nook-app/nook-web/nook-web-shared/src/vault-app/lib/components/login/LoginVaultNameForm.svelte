@@ -2,7 +2,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { VaultNameHint } from './login-vault-name-form'
 
@@ -13,6 +13,7 @@
     isVerifying,
     isInitializing,
     submitLabel,
+    initialName = '',
     testId = 'login-create-device-vault-btn',
     hint = VaultNameHint.Shown,
     onCreate,
@@ -22,6 +23,7 @@
     isVerifying: boolean
     isInitializing: boolean
     submitLabel: string
+    initialName?: string
     testId?: string
     hint?: VaultNameHint
     onCreate: (label: string) => void | Promise<void>
@@ -30,7 +32,7 @@
     beside?: Snippet
   } = $props()
 
-  let vaultName = $state('')
+  let vaultName = $state(untrack(() => initialName))
 
   const isBusy = $derived(isVerifying || isInitializing)
   const trimmedName = $derived(vaultName.trim())

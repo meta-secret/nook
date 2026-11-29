@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte'
+import { render, screen, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
@@ -68,6 +68,7 @@ function renderFlow(standing: IdentityControlSnapshot['standing']) {
   const props = {
     vault,
     identityName: IDENTITY,
+    vaultName: 'Work vault',
     onBack: vi.fn(),
     onOpenSync: vi.fn(),
     onManageAccounts: vi.fn(),
@@ -80,6 +81,10 @@ describe('add a device', () => {
   test('says this browser has not joined instead of showing nothing', () => {
     const vault = renderFlow('pendingJoin')
 
+    const guide = within(screen.getByTestId('setup-guide'))
+    expect(guide.getAllByText('Work vault')).toHaveLength(2)
+    const steps = guide.getAllByRole('listitem')
+    expect(steps.at(2)?.getAttribute('aria-current')).toBe('step')
     expect(screen.getByTestId('add-device-stage').dataset.stage).toBe(
       'not-member',
     )

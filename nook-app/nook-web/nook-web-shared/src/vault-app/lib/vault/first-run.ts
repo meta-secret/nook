@@ -232,7 +232,7 @@ export class FirstRunActions {
   }
 
   /** The device key is ready. During first run it only makes the identity's
-   * key, and setup moves on to the storage choice; outside setup it creates
+   * key, and setup moves on to a local vault; outside setup it creates
    * the vault as before. A key that becomes ready again while setup is past
    * it changes nothing: the vault waits for the identity. */
   async createWithDeviceKeys(label: string): Promise<void> {
@@ -278,7 +278,18 @@ export class FirstRunActions {
       this.nameNew(FirstRunPlace.SyncProvider);
       return;
     }
-    vault.firstRun = FirstRunStage.Storage;
+    // A vault's name stays separate from the public label on its identity.
+    // Never publish the user's vault name as part of connecting their cloud.
+    const named = await this.nameIdentity(
+      vault.t(I18N_KEYS.FirstRunNamePlaceholder),
+    );
+    if (vault.firstRun !== FirstRunStage.Protect) return;
+    if (named.isErr()) {
+      this.leaveProtection();
+      vault.errorMsg = vault.t(named.error.translationKey);
+      return;
+    }
+    vault.firstRun = FirstRunStage.Vault;
   }
 
   /** Stage Google Drive, ready for its sign-in. */
@@ -517,13 +528,10 @@ export class FirstRunActions {
     if (!label) return;
     vault.firstRunVaultName = label;
     await vault.createLocalVaultWithDeviceKeys(label);
-    if (vault.isAuthenticated) vault.firstRun = FirstRunStage.Off;
-  }
-
-  /** The identity stays on this browser without a vault; its card offers
-   * New vault whenever one is wanted. */
-  skipFirstVault(): void {
-    this.vault.firstRun = FirstRunStage.Off;
+    if (vault.isAuthenticated) {
+      vault.firstRun = FirstRunStage.Off;
+      vault.openSection(WorkspaceSection.Identities);
+    }
   }
 
   /** Run the action picked for one listed identity. */
