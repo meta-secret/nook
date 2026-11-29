@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { normalize_enrollment_code, type GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
@@ -36,6 +36,7 @@
 
   let linkInput = $state('')
   let passphrase = $state('')
+  let cloudRegion = $state<HTMLElement>()
   let attempted = $state(false)
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
   let keyEntries = $state<InviteKeyEntry[]>([])
@@ -63,7 +64,7 @@
     })
   })
 
-  function unlock(event: SubmitEvent): void {
+  async function unlock(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     attempted = true
     if (!valid || !passphrase.trim()) return
@@ -79,6 +80,8 @@
     }
     vault.errorMsg = ''
     clouds = details.value
+    await tick()
+    cloudRegion?.focus()
   }
 
   async function connect(drive?: GoogleDriveAccess): Promise<void> {
@@ -111,6 +114,10 @@
     {#if clouds.length}
       <div
         class="grid w-full min-w-0 gap-3"
+        bind:this={cloudRegion}
+        role="group"
+        tabindex="-1"
+        aria-label={vault.t(I18N_KEYS.ReceiverSignInCloud)}
         data-testid="receiver-connect-cloud"
       >
         <InviteProviderKeys
