@@ -84,10 +84,8 @@ function admitted(
 test('saves only the explicitly chosen granted vault and requires the local catalog before completing', async () => {
   const { view, vault, open } = admitted(['first', 'second'])
   expect(open).not.toHaveBeenCalled()
-  expect(view.queryByRole('option', { name: 'withheld' })).toBeFalsy()
-  await fireEvent.change(view.getByTestId('receiver-vault-choice'), {
-    target: { value: 'second' },
-  })
+  expect(view.queryByRole('radio', { name: 'withheld' })).toBeFalsy()
+  await fireEvent.click(view.getByRole('radio', { name: 'second' }))
   const save = view.getByTestId('receiver-save-offline')
   await fireEvent.click(save)
   expect(open).toHaveBeenCalledWith('second')
@@ -101,6 +99,7 @@ test('saves only the explicitly chosen granted vault and requires the local cata
   await waitFor(() =>
     expect(view.getByTestId('receiver-open-vault')).toBeTruthy(),
   )
+  expect(document.activeElement).toBe(view.getByTestId('receiver-open-vault'))
   expect(view.getByTestId('receiver-device-count').textContent).toContain('2')
   expect(view.getByText(/Phone ·/)).toBeTruthy()
 })

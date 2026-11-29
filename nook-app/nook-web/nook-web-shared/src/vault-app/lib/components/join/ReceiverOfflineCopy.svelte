@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { provider_setup_name_key } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -13,6 +13,9 @@
 
   let { vault, received }: { vault: VaultState; received: ReceivedEnrollment } =
     $props()
+  let heading: HTMLElement
+  let openButton = $state<HTMLButtonElement>()
+  onMount(() => heading.focus())
   let picked = $state('')
   let editedName = $state<string>()
   let working = $state(false)
@@ -138,6 +141,8 @@
     } finally {
       working = false
     }
+    await tick()
+    openButton?.focus()
   }
 
   async function retry(): Promise<void> {
@@ -194,24 +199,32 @@
     {vault}
     stage={saved ? ReceiverStage.Saved : ReceiverStage.SaveOffline}
   >
+    <h2 class="sr-only" tabindex="-1" bind:this={heading}>
+      {vault.t(saved ? I18N_KEYS.ReceiverSaved : I18N_KEYS.ReceiverSaveOffline)}
+    </h2>
     {#if grants.length > 1}
-      <label class="grid w-full gap-1"
-        >{vault.t(I18N_KEYS.ReceiverChooseVault)}
-        <select
-          class="border bg-card p-2"
-          disabled={working}
-          value={target?.storeId}
-          onchange={(event) => {
-            picked = event.currentTarget.value
-            error = ''
-          }}
-          data-testid="receiver-vault-choice"
-        >
-          {#each grants as grant (grant.storeId)}<option value={grant.storeId}
-              >{label(grant.storeId)}</option
-            >{/each}
-        </select>
-      </label>
+      <fieldset
+        class="grid w-full gap-2"
+        disabled={working}
+        data-testid="receiver-vault-choice"
+      >
+        <legend>{vault.t(I18N_KEYS.ReceiverChooseVault)}</legend>
+        {#each grants as grant (grant.storeId)}
+          <label class="flex gap-2 items-center">
+            <input
+              type="radio"
+              name="received-vault"
+              value={grant.storeId}
+              checked={grant.storeId === target?.storeId}
+              onchange={() => {
+                picked = grant.storeId
+                error = ''
+              }}
+            />
+            <span>{label(grant.storeId)}</span>
+          </label>
+        {/each}
+      </fieldset>
     {/if}
     {#if target && member}
       <DeviceSetupVaultCopy
@@ -224,6 +237,7 @@
           type="button"
           class="device-setup-primary"
           onclick={open}
+          bind:this={openButton}
           disabled={working}
           data-testid="receiver-open-vault"
           >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</button
@@ -279,8 +293,9 @@
     {#snippet footer()}
       {#if saved && member && member.label}<span>{member.label} · {cloud}</span
         >{/if}
-      {#if saved && countLabel}<span data-testid="receiver-device-count"
-          >{countLabel}</span
+      {#if saved && countLabel}<span
+          role="status"
+          data-testid="receiver-device-count">{countLabel}</span
         >{/if}
       <button
         type="button"
