@@ -35,3 +35,24 @@
   --setup-shadow: #232526;
   --setup-action: #343638;
 }
+
+.device-setup-layout button.device-setup-primary {
+  min-height: 44px;
+  padding: 10px 20px;
+  clip-path: none;
+  background: var(--setup-signal);
+  color: var(--setup-canvas);
+  box-shadow: none;
+  font-weight: 600;
+}
+.device-setup-layout button.device-setup-primary:hover,
+.device-setup-layout button.device-setup-primary:focus-visible {
+  outline: 2px solid var(--setup-signal);
+  outline-offset: 2px;
+}
+
+@media (max-width: 540px) {
+  .device-setup-layout button.device-setup-primary {
+    width: 100%;
+  }
+}

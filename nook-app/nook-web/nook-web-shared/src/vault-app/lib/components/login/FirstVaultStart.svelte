@@ -71,6 +71,7 @@
       <Button
         type="button"
         disabled={isBusy}
+        class="device-setup-primary"
         data-testid="first-run-create-identity-btn"
         onclick={() => void create()}
       >

@@ -272,20 +272,6 @@
     height: 2px;
     background: var(--setup-signal);
   }
-  .actions > :global(button.nk-steel) {
-    min-height: 44px;
-    padding: 10px 20px;
-    clip-path: none;
-    background: var(--setup-signal);
-    color: var(--setup-canvas);
-    box-shadow: none;
-    font-weight: 600;
-  }
-  .actions > :global(button.nk-steel:hover),
-  .actions > :global(button.nk-steel:focus-visible) {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
-  }
   @media (max-width: 540px) {
     .actions {
       flex-direction: column;
