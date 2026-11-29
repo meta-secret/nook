@@ -2199,6 +2199,7 @@
     "show_link": "Show join link",
     "qr_too_long": "This join link is too long for a QR code. Copy it to your other device.",
     "handoff_account": "If asked to sign in, use the account chosen for this invitation.",
+    "handoff_named_account": "Sign in to {service} with {account} on your other device.",
     "receiver_access": "Unlock this invitation",
     "receiver_opened": "Join link opened",
     "receiver_joined": "Device joined",
