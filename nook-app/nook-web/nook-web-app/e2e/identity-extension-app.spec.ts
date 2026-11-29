@@ -23,29 +23,18 @@ interface ExtensionInventoryDevice {
 
 /** Playwright's serialized browser callback reads the actual WASM public tuple. */
 class BrowserInventoryDevice {
-  static read(): Promise<ExtensionInventoryDevice> {
-    switch (typeof window.__nookVault) {
-      case 'object':
-        return window.__nookVault.admitManager().match(
-          async (manager) => ({
-            deviceId: manager.device_id,
-            devicePublicKey: manager.device_public_key,
-            deviceSigningPublicKey:
-              await manager.device_signing_public_key_js(),
-          }),
-          (failure) => {
-            throw new Error(failure.translationKey)
-          },
-        )
-      case 'string':
-      case 'number':
-      case 'bigint':
-      case 'boolean':
-      case 'symbol':
-      case 'undefined':
-      case 'function':
-        throw new Error('Vault debug hooks are unavailable')
-    }
+  static async read(): Promise<ExtensionInventoryDevice> {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Vault debug hooks are unavailable')
+    const keys = await vault.enqueueStorage(async () =>
+      vault.admitManager().asyncMap(async (manager) => ({
+        deviceId: manager.device_id,
+        devicePublicKey: manager.device_public_key,
+        deviceSigningPublicKey: await manager.device_signing_public_key_js(),
+      })),
+    )
+    if (keys.isErr()) throw new Error(keys.error.translationKey)
+    return keys.value
   }
 }
 
@@ -207,9 +196,7 @@ class VaultAppsInventoryScenario {
     yield* Effect.promise(() =>
       expect(page).toHaveURL(/\/identities\/?$/, { timeout: UI_TIMEOUT_MS }),
     )
-    yield* Effect.promise(() =>
-      expect(page.getByTestId('identities-hub')).toBeVisible(),
-    )
+    yield* Effect.promise(() => showIdentityCards(page))
     switch (keyring) {
       case KeyringSetup.WithVault:
         break
