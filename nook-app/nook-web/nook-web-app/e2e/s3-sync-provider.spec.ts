@@ -3,7 +3,7 @@ import {
   addS3FromProtection,
   answerPasskeyPromptBeforeJoin,
   clearBrowserVault,
-  connectS3InFirstRun,
+  submitFirstRunS3Connection,
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
   showIdentityCards,
@@ -281,7 +281,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     await createFirstRunKey(page)
     await nameFirstVault(page, 'Offline vault')
 
-    await connectS3InFirstRun(page, {
+    await submitFirstRunS3Connection(page, {
       keyPrefix: uniqueS3KeyPrefix('refused'),
       identity: LocalS3Identity.NoAccess,
     })
