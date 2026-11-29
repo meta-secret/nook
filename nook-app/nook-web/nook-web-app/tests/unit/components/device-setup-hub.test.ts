@@ -137,7 +137,12 @@ test.each(['leave', 'joined'])(
         kind: IdentityControlViewKind.Ready,
         snapshot: { ...signed, deviceCount: 2 },
       }
-      await tick()
+      await view.findByRole('heading', { name: 'Setup complete' })
+      expect(view.getByTestId('setup-device-count').textContent).toContain(
+        '2 devices',
+      )
+      expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
+      expect(view.queryByTestId('onboard-passphrase-display')).toBeFalsy()
     }
     expect(vault.issuedEnrollment).toBe(false)
   },

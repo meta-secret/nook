@@ -261,7 +261,18 @@
   class="grid grid-cols-[minmax(0,1fr)] gap-6 animate-in fade-in duration-200"
   data-testid="onboard-device-panel"
 >
-  {#if !issued}
+  {#each issued ? [issued] : [] as receipt (receipt)}
+    <IssuedInvite
+      {vault}
+      issued={receipt}
+      {manualJoin}
+      {done}
+      onNewInvite={() => {
+        onClearCode()
+        passphrase = vault.identityControl.newPassphrase()
+      }}
+    />
+  {:else}
     <header class="grid gap-1.5">
       <h2
         tabindex="-1"
@@ -429,18 +440,7 @@
         </p>
       </div>
     {/if}
-  {:else}
-    <IssuedInvite
-      {vault}
-      {issued}
-      {manualJoin}
-      {done}
-      onNewInvite={() => {
-        onClearCode()
-        passphrase = vault.identityControl.newPassphrase()
-      }}
-    />
-  {/if}
+  {/each}
 
   {#if isSentinelVault}
     <SentinelOnboardingGuidance
