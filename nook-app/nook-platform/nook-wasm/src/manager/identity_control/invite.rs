@@ -104,6 +104,12 @@ impl NookVaultManager {
             }
             ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {}
         }
+        if log
+            .invite_claimant(&invite.invite_id)
+            .is_some_and(|claimant| claimant != app_key.app_id())
+        {
+            return Err(NookError::InviteAlreadyUsed);
+        }
         let issued = log.issued_invite_now(&invite.invite_id).ok_or_else(|| {
             NookError::Database(
                 "This invite has not reached the sync provider. Try again, or ask for a new code."
@@ -113,9 +119,7 @@ impl NookVaultManager {
         // An unreadable expiry counts as expired.
         let expires_at = Date::parse(issued.expires_at.as_str());
         if expires_at.is_nan() || Date::now() > expires_at {
-            return Err(NookError::Database(
-                "This invite expired. Ask for a new code.".to_owned(),
-            ));
+            return Err(NookError::InviteExpired);
         }
         let member = self.own_identity_member_keys(&app_key).await?;
         let signing = self.ensure_signing_identity().await?;
@@ -138,7 +142,7 @@ impl NookVaultManager {
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
             return Err(NookError::Database(
-                "This invite was already used. Ask for a new code.".to_owned(),
+                "The identity log did not accept this invite.".to_owned(),
             ));
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
@@ -146,9 +150,16 @@ impl NookVaultManager {
             events: &[(event_id, bytes)],
         })
         .await?;
-        self.union_identity_log_with_current_provider(&identity_id)
+        let (merged, _) = self
+            .union_identity_log_with_current_provider(&identity_id)
             .await?;
-        Ok(())
+        match merged.invite_claimant(&invite.invite_id) {
+            Some(claimant) if claimant == app_key.app_id() => Ok(()),
+            Some(_) => Err(NookError::InviteAlreadyUsed),
+            None => Err(NookError::Database(
+                "The synced identity log did not accept this invite.".to_owned(),
+            )),
+        }
     }
 }
 
