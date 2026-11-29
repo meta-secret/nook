@@ -84,7 +84,9 @@
       {membership}
     </p>
   {/if}
-  {#if footer}<div class="membership">{@render footer()}</div>{/if}
+  {#if footer}<div class="membership receiver-footer">
+      {@render footer()}
+    </div>{/if}
 </div>
 
 <style>
@@ -224,6 +226,16 @@
     font: 0.72rem var(--font-mono);
   }
 
+  .receiver-footer {
+    display: grid;
+    justify-items: center;
+    gap: 0.2rem;
+  }
+  .receiver-footer :global(button) {
+    min-height: 44px;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
   .actions {
     --step-gap: calc(50% - (var(--first-width) + var(--last-width)) / 4);
     --anchor: calc(
@@ -268,6 +280,9 @@
     background: var(--setup-signal);
   }
   @media (max-width: 540px) {
+    .receiving .actions > :global(form) {
+      flex-basis: auto;
+    }
     .actions {
       flex-direction: column;
       align-items: stretch;
