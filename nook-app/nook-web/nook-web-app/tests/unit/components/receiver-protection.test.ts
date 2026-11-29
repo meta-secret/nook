@@ -3,9 +3,12 @@ import { tick } from 'svelte'
 import { ok, err } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
-import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
+import {
+  EnrollmentCloudAccess,
+  EnrollmentPresentation,
+} from '$lib/components/join/enrollment-presentation'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
-import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
@@ -20,7 +23,11 @@ function receiving() {
   vi.spyOn(EnrollmentPresentation, 'valid').mockReturnValue(true)
   const decrypt = vi
     .spyOn(EnrollmentPresentation, 'open')
-    .mockReturnValue(ok([{ kind: ProviderSetupKinds.S3, access: 'included' }]))
+    .mockReturnValue(
+      ok([
+        { kind: ProviderSetupKinds.S3, access: EnrollmentCloudAccess.Included },
+      ]),
+    )
   const use = vi.fn()
   const view = render(JoinThisDevice, {
     vault,
@@ -56,7 +63,7 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   const field = view.getByTestId('enrollment-password-input')
   await fireEvent.input(field, { target: { value: 'incorrect' } })
   decrypt.mockReturnValueOnce(
-    err(new NativeVaultStorageFailure('invalid invitation passphrase')),
+    err({ translationKey: I18N_KEYS.ReceiverUnlockFailed }),
   )
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
   expect(view.getByTestId('vault-error')).toBeTruthy()

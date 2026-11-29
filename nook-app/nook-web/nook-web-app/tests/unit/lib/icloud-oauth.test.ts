@@ -57,6 +57,60 @@ describe('icloud-oauth', () => {
       sessionStorage.clear()
     })
 
+    it('reads the authenticated recipient email and refuses an unverified display name', async () => {
+      cloudKitAuthTokenStore.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
+      const fetchCurrentUserIdentity = vi
+        .fn()
+        .mockResolvedValueOnce({
+          userRecordName: 'current',
+          lookupInfo: { emailAddress: 'member@example.com' },
+        })
+        .mockResolvedValueOnce({
+          userRecordName: 'current',
+          nameComponents: { givenName: 'member@example.com' },
+        })
+      ICloudOAuthTestFixture.useContainer({
+        setUpAuth: vi.fn(),
+        whenUserSignsIn: vi.fn(),
+        fetchCurrentUserIdentity,
+      })
+      expect(
+        (await iCloudOAuthSession.currentEnrollmentAccess())._unsafeUnwrap()
+          .account,
+      ).toEqual({ state: 'email', email: 'member@example.com' })
+      expect(
+        (await iCloudOAuthSession.currentEnrollmentAccess())._unsafeUnwrap()
+          .account,
+      ).toEqual({ state: 'unknown' })
+    })
+
+    it('does not accept a shared zone after the receiving flow was cancelled during preview', async () => {
+      cloudKitAuthTokenStore.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
+      let active = true
+      const acceptShares = vi.fn()
+      const fetchRecordInfos = vi.fn().mockImplementation(async () => {
+        active = false
+        return { results: [] }
+      })
+      ICloudOAuthTestFixture.useContainer({
+        setUpAuth: vi.fn(),
+        whenUserSignsIn: vi.fn(),
+        fetchCurrentUserIdentity: vi
+          .fn()
+          .mockResolvedValue({ userRecordName: 'recipient' }),
+        acceptShares,
+        fetchRecordInfos,
+      })
+      const result = await iCloudOAuthSession.acceptICloudSharedVault({
+        shareReference: 'share-guid',
+        token: 'receiver-access',
+        current: () => active,
+      })
+      expect(result.isErr()).toBe(true)
+      expect(fetchRecordInfos).toHaveBeenCalledOnce()
+      expect(acceptShares).not.toHaveBeenCalled()
+    })
+
     it('creates a private custom zone and a private account share for the owner', async () => {
       vi.spyOn(crypto, 'randomUUID').mockReturnValue(
         '11111111-1111-4111-8111-111111111111',

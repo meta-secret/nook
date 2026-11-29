@@ -3,7 +3,8 @@ import type { ComponentProps } from 'svelte'
 import { err } from 'neverthrow'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
-import { JoinICloudSignIn } from '$lib/vault/state/ui.svelte'
+import { EnrollmentCloudAccess } from '$lib/components/join/enrollment-presentation'
+import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 const prepareICloudSignInControl = vi.hoisted(() => vi.fn())
@@ -13,7 +14,7 @@ vi.mock('$lib/auth/icloud/oauth', () => ({
 }))
 
 import ICloudEnrollmentAuth from '$lib/components/login/ICloudEnrollmentAuth.svelte'
-import JoinThisDevice from '../../../../nook-web-shared/src/vault-app/lib/components/join/JoinThisDevice.svelte'
+import EnrollmentGrantAccess from '$lib/components/join/EnrollmentGrantAccess.svelte'
 
 afterEach(() => {
   cleanup()
@@ -46,17 +47,28 @@ describe('iCloud sign-in for an invite kept in iCloud', () => {
     const failure = new OAuthFailure(OAuthFailureKind.CloudKitAuthentication)
     prepareICloudSignInControl.mockResolvedValue(err(failure))
     const vault = VaultStateTestFixture.create()
-    const props: ComponentProps<typeof JoinThisDevice> = {
+    const props: ComponentProps<typeof EnrollmentGrantAccess> = {
       vault,
-      isVerifying: false,
-      onUseEnrollmentCode: vi.fn(),
+      clouds: [
+        { kind: ProviderSetupKinds.S3, access: EnrollmentCloudAccess.Included },
+      ],
+      onContinue: vi.fn(),
     }
-    const view = render(JoinThisDevice, props)
+    const view = render(EnrollmentGrantAccess, props)
 
     expect(view.queryAllByTestId('enrollment-icloud-auth')).toHaveLength(0)
     expect(prepareICloudSignInControl).not.toHaveBeenCalled()
 
-    vault.joinICloudSignIn = JoinICloudSignIn.Needed
+    await view.rerender({
+      ...props,
+      clouds: [
+        {
+          kind: ProviderSetupKinds.ICLOUD,
+          access: EnrollmentCloudAccess.Shared,
+          account: 'joiner@example.com',
+        },
+      ],
+    })
     await waitFor(() => {
       expect(view.getAllByTestId('enrollment-icloud-auth')).toHaveLength(1)
     })

@@ -3,7 +3,6 @@ import {
   decrypt_enrollment_payload,
   OnboardingType,
   peek_enrollment_issued_at,
-  provider_draft_credential_readiness,
   type NookEnrollmentProvider,
   type ProviderKind,
   type StorageProvider,
@@ -109,9 +108,7 @@ export class EnrollmentPresentation {
       }
       return { kind, access: EnrollmentCloudAccess.Shared, account };
     }
-    const credentials = provider_draft_credential_readiness(
-      provider.provider_draft(),
-    );
+    const credentials = provider.credentialReadiness;
     return {
       kind,
       access:
