@@ -412,7 +412,15 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRun).toBe(FirstRunStage.Sync)
   })
 
-  test('the vault step creates the vault it names and ends setup', async () => {
+  test.each([
+    ['/vault', '/identities'],
+    [
+      '/extension-connect?connect_id=pending',
+      '/extension-connect?connect_id=pending',
+    ],
+    ['/identity/keys', '/identity/keys'],
+  ])('first vault setup at %s continues at %s', async (entry, next) => {
+    window.history.replaceState({}, '', entry)
     const setup = new Setup().at(FirstRunStage.Vault)
     vi.spyOn(setup.vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
       (label) => {
@@ -426,6 +434,7 @@ describe('first-run setup settles the identity before any vault', () => {
 
     expect(setup.created).toEqual(['Work'])
     expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
+    expect(window.location.pathname + window.location.search).toBe(next)
   })
 
   test('a failed vault creation leaves local setup available', async () => {

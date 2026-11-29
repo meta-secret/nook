@@ -10,6 +10,11 @@ import {
   type ProviderDraft,
   type ProviderIdentityChoice,
 } from "$app-wasm";
+import {
+  WorkspacePath,
+  WorkspaceRoute,
+  WorkspaceRouteLookupKind,
+} from "$lib/app/workspace-route";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { googleOAuthSession } from "$lib/auth/google/oauth";
 import {
@@ -528,8 +533,15 @@ export class FirstRunActions {
     if (!label) return;
     vault.firstRunVaultName = label;
     await vault.createLocalVaultWithDeviceKeys(label);
-    if (vault.isAuthenticated) {
-      vault.firstRun = FirstRunStage.Off;
+    if (!vault.isAuthenticated) return;
+    vault.firstRun = FirstRunStage.Off;
+    // A plain launch continues to cloud setup. Other URLs own the next
+    // screen, including the extension's pending consent request.
+    const current = new WorkspacePath(window.location.pathname).route;
+    if (
+      current.kind === WorkspaceRouteLookupKind.Workspace &&
+      current.route === WorkspaceRoute.Vault
+    ) {
       vault.openSection(WorkspaceSection.Identities);
     }
   }

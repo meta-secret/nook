@@ -48,6 +48,7 @@
   } from '$lib/vault/device-key-unlock'
   import { ExistingVaultUnlockWait } from '$lib/vault/existing-vault-unlock.svelte'
   import * as sentinelGenesisActions from '$lib/vault/sentinel-genesis'
+  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
   import {
     THEME_STORAGE_KEY,
@@ -517,7 +518,8 @@
   extensionConnectRoute={routeCoordinator.extensionConnectRoute}
   {appVersion}
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
-  preserveAccessGate={pendingVaultCreationState.kind ===
+  preserveAccessGate={vault.firstRun === FirstRunStage.Vault ||
+    pendingVaultCreationState.kind ===
     VaultCreationQueueKind.WaitingForDevice ||
     Boolean(routeCoordinator.sentinelInvitationRequest.trim())}
   accessGateProps={{
