@@ -247,9 +247,8 @@ async function createAndApproveVault(context, popupPage) {
 
   await simplePage.getByTestId('approve-extension-device-btn').click()
   // A delivered approval closes the consent; an undelivered one keeps it
-  // open with its approved notice and Done action. A first run then offers
-  // a sync provider: declining it keeps the identity here and names it.
-  const firstRunStorage = simplePage.getByTestId('first-run-storage-step')
+  // open with its approved notice and Done action. A first run then names its vault.
+  const vaultStep = simplePage.getByTestId('first-run-vault-step')
   await consent
     .locator(':scope:not(:has([data-testid="extension-connect-approved"]))')
     .waitFor({ state: 'hidden', timeout: TIMEOUT_MS })
@@ -257,31 +256,19 @@ async function createAndApproveVault(context, popupPage) {
     await simplePage.getByRole('button', { name: 'Done' }).click()
   }
   await authenticated
-    .or(firstRunStorage)
-    .or(simplePage.getByTestId('identities-hub'))
+    .or(vaultStep)
+    .or(simplePage.getByTestId('identities-workspace'))
+    .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
-  if (await firstRunStorage.isVisible().catch(() => false)) {
-    await simplePage.getByTestId('first-run-keep-local').click()
-    await simplePage
-      .getByTestId('first-run-identity-name-input')
-      .fill(vaultName)
-    await simplePage.getByTestId('first-run-identity-create-btn').click()
-    // An identity that already exists here asks about its first vault.
-    const vaultStep = simplePage.getByTestId('first-run-vault-step')
-    await authenticated
-      .or(vaultStep)
-      .or(simplePage.getByTestId('identities-hub'))
-      .first()
-      .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
-    if (await vaultStep.isVisible().catch(() => false)) {
-      await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
-      await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    }
+  if (await vaultStep.isVisible()) {
+    await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
+    await vaultStep.getByTestId('login-create-device-vault-btn').click()
   }
   // The first run ends on the identities hub, which has no vault shell.
   await authenticated
-    .or(simplePage.getByTestId('identities-hub'))
+    .or(simplePage.getByTestId('identities-workspace'))
+    .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
   return simplePage

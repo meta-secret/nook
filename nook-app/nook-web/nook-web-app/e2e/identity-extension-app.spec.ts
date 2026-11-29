@@ -127,7 +127,7 @@ class VaultAppsInventoryScenario {
         return Effect.promise(() => connectLocalVault(page))
       case KeyringSetup.WithoutVault:
         return Effect.promise(async () => {
-          await keepIdentityWithoutVault(page, 'Solo')
+          await keepIdentityWithoutVault(page)
         })
     }
   }

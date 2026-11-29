@@ -4,9 +4,11 @@ import {
   answerPasskeyPromptBeforeJoin,
   clearBrowserVault,
   connectS3InFirstRun,
+  connectS3OnRecoveryScreen,
+  openLoginProviderSetup,
+  nameFirstVault,
   createFirstRunKey,
   createIsolatedContext,
-  disableVaultIdleLock,
   E2E_IDENTITY_PASSPHRASE,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectIdentityMembers,
@@ -19,7 +21,6 @@ import {
   openManagePage,
   openOnboardDevicePanel,
   openVaultAfterIdentityJoin,
-  openVaultPage,
   redeemIdentityEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
@@ -202,23 +203,21 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const joiner = await joinerContext.newPage()
       await joiner.goto('/app/')
-      await createFirstRunKey(joiner)
+      await openLoginProviderSetup(joiner)
 
       // Its own key on the same location lists a keyring it is not a
       // member of; asking to join writes the request there.
-      await connectS3InFirstRun(joiner, {
+      await connectS3OnRecoveryScreen(joiner, {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const listed = joiner.locator(
-        '[data-testid="setup-identity"][data-setup="requestToJoin"]',
+      const listed = joiner.getByTestId('provider-identity')
+      await listed.locator('[data-decision="askToJoin"]').click()
+      const pending = listed.and(
+        joiner.locator('[data-standing="joinRequested"]'),
       )
-      await expect(listed).toBeVisible({
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-      })
-      await listed.getByTestId('setup-identity-join').click()
-      const joinStep = joiner.getByTestId('first-run-join-step')
-      await expect(joinStep).toBeVisible({
+      await answerPasskeyPromptBeforeJoin(joiner, pending)
+      await expect(pending).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
@@ -250,14 +249,21 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
-      // Check again reads the approval; setup then saves S3 and opens the
-      // vault the approval granted.
-      await joiner.getByTestId('first-run-join-check').click()
-      await expect(joinStep).toHaveCount(0, {
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      // Reopen recovery to read the approval, then open the granted vault.
+      await joiner.goto('/app/')
+      const unlock = joiner.getByTestId('identity-unlock')
+      await expect(
+        unlock.or(joiner.getByTestId('identity-recover')).first(),
+      ).toBeVisible()
+      if (await unlock.isVisible()) await unlock.click()
+      await joiner.getByTestId('identity-recover').click()
+      await connectS3OnRecoveryScreen(joiner, {
+        keyPrefix,
+        identity: LocalS3Identity.DeviceB,
       })
-      await disableVaultIdleLock(joiner)
-      await openVaultPage(joiner)
+      const finish = listed.locator('[data-decision="finishJoining"]')
+      await finish.click()
+      await openVaultAfterIdentityJoin(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
     } finally {
@@ -270,6 +276,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     await page.goto('/app/')
     await createFirstRunKey(page)
+    await nameFirstVault(page, 'Offline vault')
 
     await connectS3InFirstRun(page, {
       keyPrefix: uniqueS3KeyPrefix('refused'),
@@ -281,8 +288,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     // Nothing is staged: the form stays, and no location lists.
-    await expect(page.getByTestId('first-run-s3-setup')).toBeVisible()
-    await expect(page.getByTestId('first-run-s3-location')).toHaveCount(0)
+    await expect(page.getByTestId('s3-setup')).toBeVisible()
+    await expect(page.getByTestId('setup-add-device')).toHaveCount(0)
   })
 
   test('S3 added later from the protection checklist stays listed after a reload and unlock', async ({
@@ -290,7 +297,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     // A keyring kept on this browser only, with no vault, then S3 from its
     // card's "Set up this keyring" checklist.
-    const card = await keepIdentityWithoutVault(page, KEYRING_NAME)
+    const card = await keepIdentityWithoutVault(page)
     await addS3FromProtection(page, {
       keyPrefix: uniqueS3KeyPrefix('protect'),
       identity: LocalS3Identity.DeviceA,

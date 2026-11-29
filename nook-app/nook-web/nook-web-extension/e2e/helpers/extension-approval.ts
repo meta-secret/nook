@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { nameFirstVault } from '../../../nook-web-app/e2e/helpers/vault-setup'
 
 /**
  * A connect page on a browser without a keyring runs the website's own first
@@ -25,19 +26,9 @@ export async function createWebsiteIdentityForConnect(
     if (await createChoice.isVisible()) await createChoice.click()
     await vaultPage.getByTestId('device-protection-setup-btn').click()
   }
-  const storageStep = vaultPage.getByTestId('first-run-storage-step')
-  await expect(storageStep.or(consent).first()).toBeVisible({ timeout: 30_000 })
-  if (await storageStep.isVisible()) {
-    await vaultPage.getByTestId('first-run-keep-local').click()
-    const nameInput = vaultPage.getByTestId('first-run-identity-name-input')
-    await expect(nameInput).toBeEnabled({ timeout: 30_000 })
-    await nameInput.fill(vaultName)
-    await vaultPage.getByTestId('first-run-identity-create-btn').click()
-    const vaultStep = vaultPage.getByTestId('first-run-vault-step')
-    await expect(vaultStep).toBeVisible({ timeout: 30_000 })
-    await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
-    await vaultStep.getByTestId('login-create-device-vault-btn').click()
-  }
+  const vaultStep = vaultPage.getByTestId('first-run-vault-step')
+  await expect(vaultStep.or(consent).first()).toBeVisible({ timeout: 30_000 })
+  if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
   await expect(consent).toBeVisible({ timeout: 30_000 })
 }
 
@@ -83,36 +74,6 @@ export async function waitForExtensionPairingReady(
     )
     .toBe('approved')
 
-  await nameFirstIdentityHere(vaultPage, vaultName)
-  await expect.poll(readSetupState).toMatchObject({
-    status: 'ready',
-    selectedVaultName: vaultName,
-    eventCount: expect.any(Number),
-  })
-}
-
-/**
- * Pairing while the browser has no identity runs first-run setup: once the
- * consent closes, setup offers a sync provider. Keep the identity on this
- * browser the way a person declining a provider would, and name it; its
- * first vault takes the name the extension then selects. A browser that
- * already had an identity goes straight on.
- */
-async function nameFirstIdentityHere(
-  vaultPage: Page,
-  vaultName: string,
-): Promise<void> {
-  const storageStep = vaultPage.getByTestId('first-run-storage-step')
-  const settled = storageStep
-    .or(vaultPage.getByTestId('authenticated-shell'))
-    .or(vaultPage.getByTestId('identities-workspace'))
-  await expect(settled.first()).toBeVisible({ timeout: 30_000 })
-  if (!(await storageStep.isVisible())) return
-  await vaultPage.getByTestId('first-run-keep-local').click()
-  await vaultPage.getByTestId('first-run-identity-name-input').fill(vaultName)
-  await vaultPage.getByTestId('first-run-identity-create-btn').click()
-  // A new identity asks about its first vault; one that already has a vault
-  // goes straight on.
   const vaultStep = vaultPage.getByTestId('first-run-vault-step')
   await expect(
     vaultStep
@@ -120,9 +81,12 @@ async function nameFirstIdentityHere(
       .or(vaultPage.getByTestId('identities-workspace'))
       .first(),
   ).toBeVisible({ timeout: 30_000 })
-  if (!(await vaultStep.isVisible())) return
-  await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
-  await vaultStep.getByTestId('login-create-device-vault-btn').click()
+  if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
+  await expect.poll(readSetupState).toMatchObject({
+    status: 'ready',
+    selectedVaultName: vaultName,
+    eventCount: expect.any(Number),
+  })
 }
 
 /**
@@ -135,7 +99,13 @@ export async function leaveFirstRunReady(vaultPage: Page): Promise<void> {
   const openRow = vaultPage.locator(
     '[data-testid="identity-vault-row"][data-state="open"]',
   )
-  await expect(shell.or(openRow).first()).toBeVisible({ timeout: 30_000 })
+  await expect(
+    shell
+      .or(openRow)
+      .or(vaultPage.getByTestId('setup-open-vault'))
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 })
 }
 
 /** The consent enables Approve only once its vault is ready, which takes a

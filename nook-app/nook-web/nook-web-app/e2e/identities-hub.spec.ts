@@ -219,11 +219,11 @@ test.describe('an identity without a vault', () => {
     await installPasskeyMock(page)
   })
 
-  test('first run can leave the identity without a vault until one is wanted', async ({
+  test('a protected device can reopen before its first vault is created', async ({
     page,
   }) => {
     // It stands on its own card with no vault, not on the first screen.
-    const solo = await keepIdentityWithoutVault(page, 'Solo')
+    const solo = await keepIdentityWithoutVault(page)
     await expect(page.getByTestId('first-vault-start')).toHaveCount(0)
     await expect(solo.getByTestId('identity-vault-row')).toHaveCount(0)
     // Its overview and pages open with no vault: they act on the identity.
@@ -266,7 +266,7 @@ test.describe('an identity without a vault', () => {
     )
     await installSyncRemote(page, target)
     await installGoogleOAuthMock(page, target.pat)
-    const solo = await keepIdentityWithoutVault(page, 'Solo')
+    const solo = await keepIdentityWithoutVault(page)
 
     await solo.getByTestId('identity-overview-toggle').click()
     const overview = page.getByTestId('identity-overview')
@@ -283,7 +283,10 @@ test.describe('an identity without a vault', () => {
     })
     await expect(
       page.getByText(
-        enLocale.provider_identities.set_up_here.replace('{identity}', 'Solo'),
+        enLocale.provider_identities.set_up_here.replace(
+          '{identity}',
+          enLocale.first_run.name_placeholder,
+        ),
       ),
       // Said once the keyring's log is synced to Drive.
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  nameFirstIdentityHere,
+  nameFirstVault,
   openIdentitiesPage,
   openStoreId,
   openVaultPage,
@@ -58,7 +58,7 @@ test('two keyrings on one browser each open their own vault', async () => {
     let tripStoreId = ''
     await devices.step('first keyring with a vault', async () => {
       await startVaultWithPin(browser)
-      await nameFirstIdentityHere(page, 'First')
+      await nameFirstVault(page, 'First')
       await openVaultPage(page)
       await saveLogin(page)
       firstStoreId = await openStoreId(page)
@@ -78,8 +78,8 @@ test('two keyrings on one browser each open their own vault', async () => {
     await devices.step(
       'back on the first keyring, its vault opens',
       async () => {
-        await useKeyring(page, 'First')
-        await openVaultFromCard(page, 'First', firstStoreId)
+        await useKeyring(page, 'Personal')
+        await openVaultFromCard(page, 'Personal', firstStoreId)
       },
     )
     await devices.step(
