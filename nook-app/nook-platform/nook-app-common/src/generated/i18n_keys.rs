@@ -2291,6 +2291,7 @@ pub const RECEIVER_SAVED: &str = "receiver.saved";
 pub const RECEIVER_SIGN_IN_CLOUD: &str = "receiver.sign_in_cloud";
 pub const RECEIVER_UNAVAILABLE: &str = "receiver.unavailable";
 pub const RECEIVER_UNAVAILABLE_HINT: &str = "receiver.unavailable_hint";
+pub const RECEIVER_UNLOCK_FAILED: &str = "receiver.unlock_failed";
 pub const RECEIVER_UNLOCK_INVITE: &str = "receiver.unlock_invite";
 pub const RECEIVER_USE_ACCOUNT: &str = "receiver.use_account";
 pub const RECOVERY_PASSPHRASE_ADD: &str = "recovery_passphrase.add";

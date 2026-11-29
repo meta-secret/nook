@@ -1944,6 +1944,7 @@ export const I18N_KEYS = {
   ReceiverSignInCloud: 'receiver.sign_in_cloud',
   ReceiverUnavailable: 'receiver.unavailable',
   ReceiverUnavailableHint: 'receiver.unavailable_hint',
+  ReceiverUnlockFailed: 'receiver.unlock_failed',
   ReceiverUnlockInvite: 'receiver.unlock_invite',
   ReceiverUseAccount: 'receiver.use_account',
   RecoveryPassphraseAdd: 'recovery_passphrase.add',
