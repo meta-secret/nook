@@ -20,6 +20,9 @@
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import { onMount, tick, untrack, type ComponentProps } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
+  import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
   import ExtensionRequestPanel from '$lib/components/identities/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -31,6 +34,7 @@
   } from '$lib/app/route-state'
   import {
     DeviceProtectionStatus,
+    NookIdentityLocalAccessKind,
     type NookIdentityHealth,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
@@ -56,7 +60,11 @@
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import LoginProviderManagement from '$lib/components/login/LoginProviderManagement.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-  import { FirstRunStage, NewIdentityStage } from '$lib/vault/state/ui.svelte'
+  import {
+    FirstRunStage,
+    NewIdentityStage,
+    WorkspaceSection,
+  } from '$lib/vault/state/ui.svelte'
   import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import {
     PinPromptKind,
@@ -312,6 +320,8 @@
     if (!vault.deviceProtectionReady) return
     pinPrompt = { kind: PinPromptKind.Closed }
     await loadUnlockedIdentityProviders()
+    if (prompt.kind === PinPromptKind.FirstVault)
+      vault.firstRun = FirstRunStage.Vault
     if (prompt.kind === PinPromptKind.Vault) {
       await openSelectedVault(prompt.destination)
     }
@@ -399,6 +409,18 @@
     await onUnlockOnCard()
   }
 
+  async function resumeLocalSetup(): Promise<void> {
+    if (isVerifying) return
+    if (!vault.deviceProtectionReady) {
+      if (pinProtected) {
+        pinPrompt = { kind: PinPromptKind.FirstVault }
+        return
+      }
+      await unlockIdentity()
+    }
+    if (vault.deviceProtectionReady) vault.firstRun = FirstRunStage.Vault
+  }
+
   function newIdentity(): void {
     vault.newIdentity = NewIdentityStage.Name
   }
@@ -441,6 +463,29 @@
   const hasKnownLocalVault = $derived(
     vault.localVaultPresent || vault.localVaults.length > 0,
   )
+  const resumeFirstVault = $derived.by(() => {
+    const directory = vault.identityDirectory
+    if (
+      appKind === VaultApplication.Sentinel ||
+      hasKnownLocalVault ||
+      showQrOnboarding ||
+      showSetup ||
+      addProviderOpen ||
+      vault.keyringRecoveryOpen ||
+      newVaultOpen ||
+      vault.identityPage !== WorkspaceSection.Identities ||
+      extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested ||
+      directory.kind !== IdentityDirectoryLoadKind.Ready
+    )
+      return false
+    const [identity] = directory.view.identities
+    return (
+      directory.view.identities.length === 1 &&
+      identity?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
+      identity.vaults.length === 0
+    )
+  })
+  let managementOpen = $state(false)
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
       vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
@@ -693,7 +738,11 @@
       {:else if showSetup}
         {#if vault.remoteVaultChoices.identities.length > 0}
           {#key vault.remoteVaultChoices}
-            <RemoteVaultChoice {vault} busy={isVerifying} onApplied={onUnlock} />
+            <RemoteVaultChoice
+              {vault}
+              busy={isVerifying}
+              onApplied={onUnlock}
+            />
           {/key}
         {:else if setupView.kind === SetupDraftForm.OAuth}
           <OAuthProviderSetupWizard
@@ -810,73 +859,107 @@
   data-testid="login-gate"
   data-local-vault={vault.localVaultPresent ? 'true' : 'false'}
 >
-  <IdentitiesHub
-    {vault}
-    selectedStoreId={selectedCardStoreId}
-    showCards={!showQrOnboarding}
-    busy={isVerifying || isInitializing || vault.identityControl.busy}
-    canAddVault={!showCreateVault && !showQrOnboarding}
-    onOpenVault={unlockVault}
-    onNewVault={openNewVault}
-    onSelectVault={(storeId: string) => void selectVault(storeId)}
-    onUnlockVault={unlockVaultInPlace}
-    onManageVault={manageSection}
-    onManageSection={manageSection}
-    {...identityHealth ? { currentHealth: identityHealth } : {}}
-    onUnlock={() => unlockIdentity()}
-    onLock={lockIdentity}
-    onNewIdentity={newIdentity}
-    onRecoverIdentity={recoverKeyring}
-    onUseIdentity={(target: IdentityVaultTarget) =>
-      void identitySwitch.use(target.identityId)}
-    onCardsShown={(shown: boolean) => (identityCardsShown = shown)}
-    onClosePanels={closeSidePanels}
-    {...accessBesideCard ? { accessPanel: accessSheetBeside } : {}}
-    {...extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested &&
-    !newVaultOpen
-      ? { requestPanel: extensionRequest }
-      : {}}
-    {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
-      ? { unlockPanel: sentinelCeremony }
-      : {}}
-    {...pinPrompt.kind !== PinPromptKind.Closed && !vault.deviceProtectionReady
-      ? { identityPrompt: cardPinUnlock }
-      : {}}
-    {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
-    {...(showCreateVault || sentinelInvitationRequest.trim()) &&
-    !showQrOnboarding
-      ? { vaultSetup: vaultSetupPanel }
-      : newVaultOpen &&
-          (showLocalUnlock || showVaultPicker || identityCardsShown)
-        ? { vaultSetup: newVaultPanel }
+  {#snippet hub()}
+    <IdentitiesHub
+      {vault}
+      selectedStoreId={selectedCardStoreId}
+      showCards={!showQrOnboarding}
+      busy={isVerifying || isInitializing || vault.identityControl.busy}
+      canAddVault={!showCreateVault && !showQrOnboarding}
+      onOpenVault={unlockVault}
+      onNewVault={openNewVault}
+      onSelectVault={(storeId: string) => void selectVault(storeId)}
+      onUnlockVault={unlockVaultInPlace}
+      onManageVault={manageSection}
+      onManageSection={manageSection}
+      {...identityHealth ? { currentHealth: identityHealth } : {}}
+      onUnlock={() => unlockIdentity()}
+      onLock={lockIdentity}
+      onNewIdentity={newIdentity}
+      onRecoverIdentity={recoverKeyring}
+      onUseIdentity={(target: IdentityVaultTarget) =>
+        void identitySwitch.use(target.identityId)}
+      onCardsShown={(shown: boolean) => (identityCardsShown = shown)}
+      onClosePanels={closeSidePanels}
+      {...accessBesideCard ? { accessPanel: accessSheetBeside } : {}}
+      {...extensionConnectRequest.kind ===
+        ExtensionConnectIntentKind.Requested && !newVaultOpen
+        ? { requestPanel: extensionRequest }
         : {}}
-    vaultSetupOpen={newVaultOpen ||
-      Boolean(sentinelInvitationRequest.trim()) ||
-      vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares}
-  >
-    <div class="grid min-w-0 grid-cols-1 gap-3 [&:not(:has(*))]:hidden">
-      {#if vault.sessionExpiredByIdle}
-        <p
-          class="nk-banner nk-banner-warning px-4 py-3 text-sm text-foreground"
-          data-testid="login-session-expired"
-          role="status"
-        >
-          {vault.t(I18N_KEYS.SessionExpiredIdle)}
-        </p>
-      {/if}
-
-      {#if showQrOnboarding && onUseEnrollmentCode}
-        <JoinThisDevice
-          {vault}
-          {isVerifying}
-          code={prefillEnrollmentCode}
-          {onUseEnrollmentCode}
-        />
-      {:else if !showCreateVault && !sentinelInvitationRequest.trim()}
-        {#if showAccessSheet && !accessBesideCard}
-          {@render accessSheet(true)}
+      {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
+        ? { unlockPanel: sentinelCeremony }
+        : {}}
+      {...pinPrompt.kind !== PinPromptKind.Closed &&
+      pinPrompt.kind !== PinPromptKind.FirstVault &&
+      !vault.deviceProtectionReady
+        ? { identityPrompt: cardPinUnlock }
+        : {}}
+      {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
+      {...(showCreateVault || sentinelInvitationRequest.trim()) &&
+      !showQrOnboarding
+        ? { vaultSetup: vaultSetupPanel }
+        : newVaultOpen &&
+            (showLocalUnlock || showVaultPicker || identityCardsShown)
+          ? { vaultSetup: newVaultPanel }
+          : {}}
+      vaultSetupOpen={newVaultOpen ||
+        Boolean(sentinelInvitationRequest.trim()) ||
+        vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares}
+    >
+      <div class="grid min-w-0 grid-cols-1 gap-3 [&:not(:has(*))]:hidden">
+        {#if vault.sessionExpiredByIdle}
+          <p
+            class="nk-banner nk-banner-warning px-4 py-3 text-sm text-foreground"
+            data-testid="login-session-expired"
+            role="status"
+          >
+            {vault.t(I18N_KEYS.SessionExpiredIdle)}
+          </p>
         {/if}
+
+        {#if showQrOnboarding && onUseEnrollmentCode}
+          <JoinThisDevice
+            {vault}
+            {isVerifying}
+            code={prefillEnrollmentCode}
+            {onUseEnrollmentCode}
+          />
+        {:else if !showCreateVault && !sentinelInvitationRequest.trim()}
+          {#if showAccessSheet && !accessBesideCard}
+            {@render accessSheet(true)}
+          {/if}
+        {/if}
+      </div>
+    </IdentitiesHub>
+  {/snippet}
+
+  {#if resumeFirstVault}
+    <DeviceSetupGuide {vault} step={1}>
+      {#if pinPrompt.kind === PinPromptKind.FirstVault}
+        {@render cardPinUnlock()}
+      {:else}
+        <DeviceSetupVaultCopy
+          {vault}
+          caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
+        />
+        <Button
+          disabled={isVerifying || isInitializing}
+          data-testid="setup-resume-vault"
+          onclick={resumeLocalSetup}
+        >
+          {vault.t(I18N_KEYS.FirstRunVaultCreate)}
+        </Button>
       {/if}
-    </div>
-  </IdentitiesHub>
+    </DeviceSetupGuide>
+    <details class="mx-auto w-full max-w-[44rem]" bind:open={managementOpen}>
+      <summary
+        class="cursor-pointer py-2 text-sm text-muted-foreground"
+        data-testid="setup-manage-vaults"
+        >{vault.t(I18N_KEYS.FirstRunGuideManageVaults)}</summary
+      >
+      {@render hub()}
+    </details>
+  {:else}
+    {@render hub()}
+  {/if}
 </div>

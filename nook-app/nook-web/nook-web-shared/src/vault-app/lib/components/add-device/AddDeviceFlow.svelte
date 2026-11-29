@@ -186,7 +186,9 @@ Every place that offers "Add a device" opens this.
 
   {#if snapshot !== false && !standing.isRevoked()}
     <div
-      class="nk-frame-sheet p-5 sm:p-8"
+      class={vaultName === undefined
+        ? 'nk-frame-sheet p-5 sm:p-8'
+        : 'grid gap-4'}
       data-testid="add-device-stage"
       data-stage={stage}
     >
@@ -259,11 +261,22 @@ Every place that offers "Add a device" opens this.
   class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
   data-testid="add-device-page"
 >
-  {#if vaultName !== undefined}
+  {#if vaultName !== undefined && snapshot === false}
+    <BackButton
+      label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+      testId="add-device-back"
+      {onBack}
+    />
+    {#if vault.errorMsg}
+      {@render actions()}
+    {:else}
+      <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+    {/if}
+  {:else if vaultName !== undefined}
     <DeviceSetupGuide
       {vault}
       {vaultName}
-      step={stage === PairingStage.Cloud && snapshot !== false ? 2 : 3}
+      step={stage === PairingStage.Cloud ? 2 : 3}
     >
       <div class="grid w-full gap-4">
         <BackButton
