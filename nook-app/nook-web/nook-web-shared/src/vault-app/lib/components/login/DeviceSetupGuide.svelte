@@ -219,6 +219,18 @@
     padding: 1.25rem;
     background: var(--surface);
   }
+  .actions > :global(button.nk-steel) {
+    clip-path: none;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: none;
+    font-weight: 650;
+  }
+  .actions > :global(button.nk-steel:hover),
+  .actions > :global(button.nk-steel:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
   .actions::before {
     content: '';
     position: absolute;
