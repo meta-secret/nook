@@ -1,0 +1,239 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import { type ProviderKind, type StorageProvider } from '$lib/auth/providers'
+  import { LoginSetupKind } from '$lib/vault/state/provider.svelte'
+  import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
+  import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
+  import AuthStorage from '$lib/components/AuthStorage.svelte'
+  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import DeviceSetupGuide from './DeviceSetupGuide.svelte'
+  import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
+  import SetupCloudPicker from './SetupCloudPicker.svelte'
+  import {
+    SETUP_CLOUD_SERVICES,
+    SetupCloudService,
+  } from './setup-cloud-service'
+
+  let {
+    vault,
+    vaultName,
+    identityName,
+    onOpenVault,
+    onManageAccounts,
+  }: {
+    vault: VaultState
+    vaultName: string
+    identityName: string
+    onOpenVault: () => void
+    onManageAccounts: () => void
+  } = $props()
+
+  let revisiting = $state(false)
+  let configuring = $state(false)
+  let pickedId = $state('')
+  let focusPicker = $state(false)
+  let section: HTMLElement
+
+  const mounts = $derived.by(() => {
+    const request: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
+      mounts: vault.syncProviders,
+      replication: vault.vaultArchitecture.replication_type,
+    }
+    return new DeviceJoinMounts(request).compatible
+  })
+  const selected = $derived.by(() => {
+    const issued = vault.issuedEnrollment
+    const preferred =
+      pickedId ||
+      (issued && issued.providerIds.length === 1 ? issued.providerIds[0] : '')
+    if (preferred || issued)
+      return mounts.find((mount) => mount.id === preferred) || false
+    return mounts.length === 1 ? mounts[0] : false
+  })
+  const selectedCloud = $derived.by(() => {
+    if (!selected) return ''
+    const service = SETUP_CLOUD_SERVICES.find((option) =>
+      new SetupCloudService(option.kind).matches(selected),
+    )
+    return service ? vault.t(service.label) : ''
+  })
+  // A saved offline vault confirms this device. Only the signed identity
+  // projection can confirm another physical device; an extension shares one.
+  const deviceCount = $derived(
+    Math.max(1, vault.identityControl.deviceCount(1)),
+  )
+  const signed = $derived(vault.identityControl.snapshot)
+  const complete = $derived(
+    signed !== false &&
+      signed.standing === 'member' &&
+      deviceCount >= 2 &&
+      mounts.length > 0,
+  )
+  const joinedDeviceName = $derived(
+    signed
+      ? signed.devices.find((device) => !device.current)?.apps[0]?.label
+      : '',
+  )
+
+  function editCloud(): void {
+    focusPicker = true
+    revisiting = true
+  }
+
+  function choose(kind: ProviderKind): void {
+    vault.beginAddProvider()
+    vault.beginProviderSetup(kind)
+    configuring = true
+  }
+
+  function cancelSetup(): void {
+    vault.cancelProviderSetup()
+    vault.cancelAddProvider()
+    configuring = false
+    focusPicker = true
+  }
+
+  function keep(mount: StorageProvider): void {
+    const issued = vault.issuedEnrollment
+    if (
+      issued &&
+      (issued.providerIds.length !== 1 ||
+        !issued.providerIds.includes(mount.id))
+    ) {
+      vault.clearEnrollmentCode()
+    }
+    pickedId = mount.id
+    focusPicker = false
+    revisiting = false
+    void tick().then(() =>
+      section
+        ?.querySelector<HTMLElement>('[data-testid="setup-back-to-cloud"]')
+        ?.focus(),
+    )
+  }
+
+  async function connect(): Promise<void> {
+    const setup = vault.loginSetup
+    if (setup.kind !== LoginSetupKind.Active) return
+    const before = new Set(mounts.map((mount) => mount.id))
+    await vault.connectAndSyncStagedProvider()
+    if (vault.errorMsg || vault.addProviderOpen) return
+    configuring = false
+    const service = new SetupCloudService(setup.providerKind)
+    const matching = mounts.filter((mount) => service.matches(mount))
+    const connected =
+      matching.find((mount) => !before.has(mount.id)) ||
+      (matching.length === 1 && matching[0])
+    if (connected) keep(connected)
+  }
+
+  function handleKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented || vault.isVerifying)
+      return
+    if (configuring) {
+      event.preventDefault()
+      cancelSetup()
+    } else if (revisiting && selected) {
+      event.preventDefault()
+      keep(selected)
+    }
+  }
+
+  let readingMembership = false
+  async function checkForJoin(): Promise<void> {
+    const snapshot = vault.identityControl.snapshot
+    if (
+      !vault.enrollmentCode ||
+      complete ||
+      readingMembership ||
+      document.hidden ||
+      !vault.isAuthenticated ||
+      snapshot === false ||
+      snapshot.standing !== 'member'
+    )
+      return
+    readingMembership = true
+    try {
+      await vault.identityControl.syncWithMounts(snapshot.identityId)
+    } finally {
+      readingMembership = false
+    }
+  }
+  $effect(() => {
+    // Share the ordinary vault sync cadence while an issued invitation is out.
+    void vault.lastSync
+    void vault.enrollmentCode
+    untrack(() => void checkForJoin())
+  })
+</script>
+
+<svelte:window onfocus={() => void checkForJoin()} onkeydown={handleKey} />
+
+<section bind:this={section}>
+  {#if complete}
+    <DeviceSetupGuide
+      {vault}
+      step={3}
+      complete
+      {deviceCount}
+      {selectedCloud}
+      {...joinedDeviceName ? { joinedDeviceName } : {}}
+    />
+  {:else if configuring || revisiting || !selected}
+    <DeviceSetupGuide {vault} step={2} {deviceCount}>
+      {#if configuring}
+        <div class="grid w-full gap-4" data-testid="setup-cloud-form">
+          <BackButton
+            label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
+            onBack={cancelSetup}
+            testId="identity-page-back"
+          />
+          <AuthStorage
+            {vault}
+            cloudSetup
+            embedded
+            hostBack
+            syncProviders={vault.syncProviders}
+            manualProviderSync={vault.manualProviderSync}
+            isVerifying={vault.isVerifying}
+            isInitializing={vault.isInitializing}
+            addProviderOpen={vault.addProviderOpen}
+            loginSetup={vault.loginSetup}
+            onReconnect={connect}
+            onBeginSetup={choose}
+            onCancelSetup={cancelSetup}
+          />
+        </div>
+      {:else}
+        <DeviceSetupVaultCopy
+          {vault}
+          {vaultName}
+          caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
+        />
+        <SetupCloudPicker
+          {vault}
+          {mounts}
+          selectedId={selected ? selected.id : ''}
+          focusCurrent={focusPicker}
+          onConnect={choose}
+          onKeep={keep}
+        />
+      {/if}
+    </DeviceSetupGuide>
+  {:else}
+    <AddDeviceFlow
+      {vault}
+      {vaultName}
+      {identityName}
+      {deviceCount}
+      {selectedCloud}
+      preferredMountId={selected.id}
+      onBackToCloud={editCloud}
+      onBack={onOpenVault}
+      onOpenSync={editCloud}
+      {onManageAccounts}
+    />
+  {/if}
+</section>
