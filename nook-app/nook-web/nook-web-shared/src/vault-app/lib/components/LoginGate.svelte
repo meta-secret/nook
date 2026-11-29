@@ -12,7 +12,7 @@
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { ChevronRight, RefreshCw, ShieldCheck } from '@lucide/svelte'
+  import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import {
     SetupDraftForm,
     SetupDraftViews,
@@ -56,6 +56,7 @@
   } from '$lib/components/login/login-unlock-state'
   import LoginCreateVaultChooser from '$lib/components/login/LoginCreateVaultChooser.svelte'
   import { SentinelGenesisChooserBinding } from '$lib/components/login/sentinel-genesis-chooser-handlers'
+  import LoginVaultManagement from '$lib/components/login/LoginVaultManagement.svelte'
   import LoginVaultPicker from '$lib/components/login/LoginVaultPicker.svelte'
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import LoginProviderManagement from '$lib/components/login/LoginProviderManagement.svelte'
@@ -506,7 +507,6 @@
   const showManagementDisclosure = $derived(
     confirmedFirstVault || awaitingUnlock,
   )
-  let managementOpen = $state(false)
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
       vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
@@ -986,29 +986,10 @@
         {/if}
       </div>
     {/if}
-    <div class="mx-auto w-full max-w-[44rem]">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1 py-2 text-sm text-muted-foreground"
-        data-testid="setup-manage-vaults"
-        aria-expanded={managementOpen}
-        aria-controls="login-vault-management"
-        onclick={() => (managementOpen = !managementOpen)}
-      >
-        <ChevronRight
-          class="size-4 {managementOpen ? 'rotate-90' : ''}"
-          aria-hidden="true"
-        />
-        {vault.t(I18N_KEYS.FirstRunGuideManageVaults)}
-      </button>
-    </div>
   {/if}
-  <div
-    id="login-vault-management"
-    hidden={showManagementDisclosure && !managementOpen}
-    class={showManagementDisclosure ? 'mx-auto w-full max-w-[44rem]' : ''}
-    onfocusin={() => (managementOpen = true)}
-  >
-    {@render hub()}
-  </div>
+  <LoginVaultManagement
+    collapsible={showManagementDisclosure}
+    label={vault.t(I18N_KEYS.FirstRunGuideManageVaults)}
+    children={hub}
+  />
 </div>
