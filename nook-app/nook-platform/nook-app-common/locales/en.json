@@ -2195,7 +2195,7 @@
   },
   "first_run": {
     "drive_sign_in_changed": "Google Drive sign-in is no longer current. Reopen Google Drive recovery to continue.",
-    "title": "Your password manager",
+    "title": "One vault across your devices",
     "intro": "Encrypted on this device",
     "local_first": {
       "diagram_description": "Your vault lives in this browser. If you connect your cloud, the devices you add can send and receive encrypted changes through it.",
@@ -2206,7 +2206,7 @@
     },
     "name_label": "Keyring name",
     "name_placeholder": "Personal",
-    "create": "Set up Nook",
+    "create": "Set up this device",
     "returning": "Open your vault on this device",
     "path_add_device": "I have an invite link",
     "invite_source": "From another Nook device",
@@ -2280,7 +2280,24 @@
     "sync_selected": "Multi-device access selected",
     "cloud_action_description": "Choose your own cloud to sync encrypted changes between devices you add.",
     "restore_location": "Your backup",
-    "restore_method": "Your recovery method"
+    "restore_method": "Your recovery method",
+    "guide": {
+      "personal_vault": "Personal vault",
+      "offline_copy": "Offline copy",
+      "another_device": "Another device",
+      "local_access": "Local access",
+      "cloud_sync": "Cloud sync",
+      "second_device": "Second device",
+      "progress": "Setup progress",
+      "complete": "Complete",
+      "create_offline": "Create an offline copy here",
+      "connect_cloud": "Connect your cloud",
+      "cloud_caption": "Keep an encrypted copy in your cloud",
+      "add_device": "Add another device",
+      "device_caption": "Create a link to open this vault on another device",
+      "name_vault": "Name your vault",
+      "back_to_vaults": "Back to vaults"
+    }
   },
   "identity_health": {
     "label": "Keyring health",
