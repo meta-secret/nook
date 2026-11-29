@@ -32,16 +32,6 @@
     onKeep: (mount: StorageProvider) => void
   } = $props()
 
-  function accessibleLabel(cloud: string, current: boolean): string {
-    const request: Parameters<typeof vault.t>[0] = {
-      key: current
-        ? I18N_KEYS.FirstRunGuideKeepCloud
-        : I18N_KEYS.FirstRunGuideChooseOtherCloud,
-      replacements: { cloud },
-    }
-    return vault.t(request)
-  }
-
   function details(mount: StorageProvider): string {
     const title: Parameters<typeof localizeProviderLabel>[0] = {
       label: mount.label,
@@ -100,13 +90,21 @@
       {#if serviceView.supports(vault.vaultArchitecture.replication_type)}
         {#each sameService as mount (mount.id)}
           {@const current = selectedId === mount.id}
+          {@const actionLabel = {
+            key: current
+              ? I18N_KEYS.FirstRunGuideKeepCloud
+              : I18N_KEYS.FirstRunGuideChooseOtherCloud,
+            replacements: {
+              cloud:
+                sameService.length > 1
+                  ? details(mount)
+                  : vault.t(service.label),
+            },
+          }}
           <button
             type="button"
             data-testid={service.testId}
-            aria-label={accessibleLabel(
-              sameService.length > 1 ? details(mount) : vault.t(service.label),
-              current,
-            )}
+            aria-label={vault.t(actionLabel)}
             {...current ? { 'aria-current': 'true' } : {}}
             onclick={() => onKeep(mount)}
           >
@@ -157,7 +155,7 @@
   }
   small {
     overflow-wrap: anywhere;
-    color: var(--muted-foreground);
+    color: var(--setup-quiet);
   }
   .mark {
     display: grid;
@@ -165,19 +163,19 @@
     position: relative;
     width: 3.25rem;
     height: 3.25rem;
-    border: 1px solid var(--border);
-    background: var(--background);
+    border: 1px solid var(--setup-rule);
+    background: var(--setup-canvas);
   }
   button:hover .mark,
   button[aria-current] .mark {
-    border-color: var(--muted-foreground);
-    background: var(--accent);
+    border-color: var(--setup-quiet);
+    background: var(--setup-action);
   }
   button:focus-visible {
     outline: 0;
   }
   button:focus-visible .mark {
-    outline: 1px dashed var(--foreground);
+    outline: 1px dashed var(--setup-ink);
     outline-offset: 3px;
   }
   .checked {
@@ -189,12 +187,22 @@
     width: 1.1rem;
     height: 1.1rem;
     border-radius: 50%;
-    background: var(--foreground);
-    color: var(--background);
+    background: var(--setup-signal);
+    color: var(--setup-canvas);
   }
   @media (max-width: 540px) {
     .services {
-      justify-content: flex-start;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.4rem;
+    }
+    button {
+      min-width: 0;
+      padding-inline: 0;
+      overflow-wrap: anywhere;
+    }
+    .mark {
+      width: min(3.25rem, 100%);
     }
   }
 </style>
