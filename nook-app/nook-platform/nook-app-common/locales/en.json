@@ -2366,6 +2366,9 @@
     "save_failed": "The offline copy could not be confirmed on this device."
   },
   "join": {
+    "google_popup_blocked": "Allow the Google sign-in window, then try again.",
+    "google_cancelled": "Google sign-in was cancelled. You can try again.",
+    "use_saved_account": "Continue with the saved account",
     "title": "Use your invite link",
     "subtitle": "Use an invite from your other device to access your existing vaults here.",
     "diagram_label": "How joining works",
