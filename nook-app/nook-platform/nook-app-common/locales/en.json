@@ -2367,6 +2367,8 @@
     "save_failed": "The offline copy could not be confirmed on this device."
   },
   "join": {
+    "invite_expired": "This link has expired. Ask the other device for a new invite link.",
+    "invite_already_used": "This link was already used on another device. Ask the other device for a new invite link.",
     "google_popup_blocked": "Allow the Google sign-in window, then try again.",
     "google_cancelled": "Google sign-in was cancelled. You can try again.",
     "use_saved_account": "Continue with the saved account",
