@@ -18,6 +18,7 @@ stays beside the form, where the user acted.
     idPrefix,
     isVerifying,
     isInitializing,
+    connecting = $bindable(false),
     onCancelSetup,
     onConnect,
   }: {
@@ -26,13 +27,13 @@ stays beside the form, where the user acted.
     idPrefix: string
     isVerifying: boolean
     isInitializing: boolean
-    onCancelSetup: () => void
+    connecting?: boolean
+    onCancelSetup?: () => void
     onConnect: () => void | Promise<void>
   } = $props()
 
   let stepOpen = $state(true)
   /** This wizard's own attempt: the Sync page connects without a busy flag. */
-  let connecting = $state(false)
   /** The failure the host reported for the last attempt; empty if none. */
   let error = $state('')
   const busy = $derived(isInitializing || isVerifying || connecting)
@@ -55,7 +56,7 @@ stays beside the form, where the user acted.
 </script>
 
 <div class="space-y-4" data-testid="s3-setup">
-  {#if !cloudSetup}
+  {#if !cloudSetup && onCancelSetup}
     <div class="provider-setup-heading flex items-center gap-2 text-sm">
       <Archive
         class="size-4 shrink-0 text-muted-foreground"

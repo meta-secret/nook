@@ -5,7 +5,6 @@
   import { ProviderConnectionProgress } from '$lib/vault/provider-connection-progress'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import SetupCloudMark from './SetupCloudMark.svelte'
-  import SetupDockBack from './SetupDockBack.svelte'
   import { focusHeadingOnEntry } from './focus-after-render'
   import type { SetupCloudOption } from './setup-cloud-service'
 
@@ -14,10 +13,8 @@
     vaultName,
     service,
     busy,
-    backDisabled = false,
     error,
     retryLabel,
-    onBack,
     onRetry,
     children,
   }: {
@@ -25,10 +22,8 @@
     vaultName: string
     service: SetupCloudOption
     busy: boolean
-    backDisabled?: boolean
     error: string
     retryLabel?: string
-    onBack: () => void
     onRetry: () => void | Promise<void>
     children: Snippet
   } = $props()
@@ -40,12 +35,6 @@
 </script>
 
 <div class="setup-dock-row" data-testid="setup-cloud-form">
-  <SetupDockBack
-    label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
-    disabled={busy || backDisabled}
-    {onBack}
-    testId="identity-page-back"
-  />
   <div class="setup-dock-context cloud" data-testid="guided-cloud-provider">
     <span class="mark"><SetupCloudMark brand={service.brand} /></span>
     <div>

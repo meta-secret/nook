@@ -12,6 +12,7 @@
     idPrefix,
     isVerifying,
     isInitializing,
+    folderBusy = $bindable(false),
     onCancelSetup,
     onConnect,
   }: {
@@ -22,11 +23,11 @@
     idPrefix: string
     isVerifying: boolean
     isInitializing: boolean
-    onCancelSetup: () => void
+    folderBusy?: boolean
+    onCancelSetup?: () => void
     onConnect: () => void | Promise<void>
   } = $props()
 
-  let folderBusy = $state(false)
   let folderError = $state('')
   let connectionOpen = $state(true)
   let syncOpen = $state(false)
@@ -53,20 +54,22 @@
 </script>
 
 <div class="space-y-4" data-testid="local-folder-setup">
-  <div class="flex items-center gap-2 text-sm">
-    <FolderOpen class="size-4 shrink-0 text-muted-foreground" />
-    <span class="font-medium text-foreground"
-      >{vault.t(I18N_KEYS.ProviderPickerLocalFolder)}</span
-    >
-    <button
-      type="button"
-      class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-      data-testid="{idPrefix}-local-folder-change-provider"
-      onclick={onCancelSetup}
-    >
-      {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-    </button>
-  </div>
+  {#if onCancelSetup}
+    <div class="flex items-center gap-2 text-sm">
+      <FolderOpen class="size-4 shrink-0 text-muted-foreground" />
+      <span class="font-medium text-foreground"
+        >{vault.t(I18N_KEYS.ProviderPickerLocalFolder)}</span
+      >
+      <button
+        type="button"
+        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        data-testid="{idPrefix}-local-folder-change-provider"
+        onclick={onCancelSetup}
+      >
+        {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
+      </button>
+    </div>
+  {/if}
 
   <SetupWizardStep
     stepNumber={1}

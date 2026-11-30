@@ -21,7 +21,7 @@ type FormView = {
 /** The Sync page's S3 wizard, whose host connect is a spy. */
 class WizardFixture {
   readonly vault = VaultStateTestFixture.create()
-  readonly onCancelSetup = vi.fn<WizardProps['onCancelSetup']>()
+  readonly onCancelSetup = vi.fn<NonNullable<WizardProps['onCancelSetup']>>()
   readonly onConnect = vi.fn<WizardProps['onConnect']>()
 
   render() {

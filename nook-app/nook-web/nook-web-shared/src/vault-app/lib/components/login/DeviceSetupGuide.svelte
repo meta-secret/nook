@@ -13,6 +13,7 @@
     complete = false,
     joinedDeviceName,
     vaultActions,
+    navigation,
     children,
   }: {
     vault: VaultState
@@ -23,6 +24,7 @@
     complete?: boolean
     joinedDeviceName?: string
     vaultActions?: Snippet
+    navigation?: Snippet
     children?: Snippet
   } = $props()
 
@@ -62,6 +64,7 @@
 </script>
 
 <SetupWorkspace
+  {...navigation ? { navigation } : {}}
   {vault}
   {labels}
   {step}

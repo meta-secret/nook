@@ -7,6 +7,7 @@
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
   import GuidedCloudDock from './GuidedCloudDock.svelte'
   import { generate_id } from '$lib/nook'
   import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
@@ -257,6 +258,15 @@
   })
 </script>
 
+{#snippet cloudBack()}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
+    disabled={backDisabled}
+    onBack={cancelSetup}
+    testId="identity-page-back"
+  />
+{/snippet}
+
 <svelte:window onfocus={() => void checkForJoin()} onkeydown={handleKey} />
 
 <section bind:this={section}>
@@ -274,6 +284,7 @@
     <DeviceSetupGuide
       {vault}
       step={2}
+      {...configuring ? { navigation: cloudBack } : {}}
       deviceCount={configuring ? 0 : deviceCount}
       {...vaultActions && !configuring ? { vaultActions } : {}}
     >
@@ -282,7 +293,6 @@
           {vault}
           {vaultName}
           service={configuring}
-          onBack={cancelSetup}
           onRetry={retry}
           busy={connecting}
           error={vault.errorMsg === vault.t(I18N_KEYS.AuthStorageSyncFailed)
@@ -291,7 +301,6 @@
           retryLabel={savedForRetry
             ? ''
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
-          {backDisabled}
         >
           <AuthStorage
             {vault}

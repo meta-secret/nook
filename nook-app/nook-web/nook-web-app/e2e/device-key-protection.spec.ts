@@ -315,7 +315,9 @@ test.describe('passkey device-key protection', () => {
     await expect(
       dock.getByRole('heading', { name: 'Protect your vault' }),
     ).toBeFocused()
-    const back = dock.getByTestId('first-run-back')
+    const back = page
+      .getByTestId('setup-navigation')
+      .getByTestId('first-run-back')
     const existing = dock.getByRole('button', {
       name: 'Authenticate',
       exact: true,

@@ -17,14 +17,12 @@
     issued,
     manualJoin,
     done,
-    back,
     onNewInvite,
   }: {
     vault: VaultState
     issued: IssuedEnrollment
     manualJoin: string
     done: Snippet
-    back?: Snippet
     onNewInvite: () => void
   } = $props()
 
@@ -90,7 +88,6 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
   data-testid="onboard-enrollment-result"
 >
-  {@render back?.()}
   <div class="handoff" class:with-qr={fitsQr}>
     {#if fitsQr}
       <div class="qr">

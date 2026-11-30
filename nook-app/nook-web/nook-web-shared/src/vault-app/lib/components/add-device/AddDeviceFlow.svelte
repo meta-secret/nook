@@ -293,7 +293,6 @@ Every place that offers "Add a device" opens this.
         </div>
       {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
         <div class="setup-dock-row">
-          {@render cloudBack()}
           <div class="setup-dock-context">
             <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
           </div>
@@ -313,7 +312,7 @@ Every place that offers "Add a device" opens this.
         <OnboardDevice
           {vault}
           mounts={invitationMounts}
-          {...onBackToCloud && vaultName ? { back: cloudBack, vaultName } : {}}
+          {...onBackToCloud && vaultName ? { vaultName } : {}}
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
@@ -357,16 +356,18 @@ Every place that offers "Add a device" opens this.
       inviteReady={stage === PairingStage.Issued}
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
-      <div class="grid w-full min-w-0 gap-4">
-        {#if onBackToCloud && stage !== PairingStage.Invite && stage !== PairingStage.Issued}
+      {#snippet navigation()}
+        {#if onBackToCloud}
           {@render cloudBack()}
-        {:else if !onBackToCloud}
-          <BackButton
+        {:else}
+          <SetupDockBack
             label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
             testId="add-device-back"
             {onBack}
           />
         {/if}
+      {/snippet}
+      <div class="grid w-full min-w-0 gap-4">
         {@render actions()}
       </div>
     </DeviceSetupGuide>

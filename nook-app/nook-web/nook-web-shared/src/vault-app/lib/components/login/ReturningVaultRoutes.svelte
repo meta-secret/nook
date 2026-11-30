@@ -43,38 +43,39 @@
   aria-labelledby="returning-user-heading"
 >
   <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect}>
-    <div class="choices">
+    {#snippet navigation()}
       <SetupDockBack
         testId="returning-back"
         label={vault.t(I18N_KEYS.FirstRunBack)}
         {onBack}
       />
-      <div class="journey" data-testid="login-paths">
-        {#if onInvite}
-          <button
-            type="button"
-            id="welcome-invite-route"
-            class="route"
-            disabled={isBusy}
-            data-testid="login-join-identity-btn"
-            onclick={onInvite}
-          >
-            <Link class="size-5" aria-hidden="true" />
-            <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
-          </button>
-        {/if}
+    {/snippet}
+
+    <div class="journey" data-testid="login-paths">
+      {#if onInvite}
         <button
           type="button"
+          id="welcome-invite-route"
           class="route"
-          id="welcome-backup-route"
           disabled={isBusy}
-          data-testid="login-connect-storage-btn"
-          onclick={onRecover}
+          data-testid="login-join-identity-btn"
+          onclick={onInvite}
         >
-          <Cloud class="size-5" aria-hidden="true" />
-          <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
+          <Link class="size-5" aria-hidden="true" />
+          <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
         </button>
-      </div>
+      {/if}
+      <button
+        type="button"
+        class="route"
+        id="welcome-backup-route"
+        disabled={isBusy}
+        data-testid="login-connect-storage-btn"
+        onclick={onRecover}
+      >
+        <Cloud class="size-5" aria-hidden="true" />
+        <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
+      </button>
     </div>
   </ReceiverSetupGuide>
 </section>
@@ -84,11 +85,6 @@
     width: min(100%, 44rem);
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
-  }
-  .choices {
-    display: grid;
-    justify-items: start;
-    gap: 0.4rem;
   }
   .journey {
     width: 100%;

@@ -132,7 +132,10 @@ test.each([enLocale, ruLocale])(
     expect(save?.textContent).toContain(locale.receiver.save_offline)
     expect(
       within(view.getByTestId('receiver-actions')).getAllByRole('button'),
-    ).toEqual([back(), invite(), backup()])
+    ).toEqual([invite(), backup()])
+    expect(
+      within(view.getByTestId('setup-navigation')).getByRole('button'),
+    ).toBe(back())
     await fireEvent.click(back())
     expect(openReturning()).toBe(document.activeElement)
     await fireEvent.click(openReturning())

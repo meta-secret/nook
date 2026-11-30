@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte'
+  import { onDestroy } from 'svelte'
   import type { GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
@@ -19,9 +19,7 @@
     disabled = false,
     hasKey = false,
     onContinue,
-    back,
   }: {
-    back?: Snippet
     vault: VaultState
     clouds: readonly EnrollmentCloud[]
     disabled?: boolean
@@ -182,5 +180,4 @@
       </p>
     {/if}
   </div>
-  {@render back?.()}
 </div>

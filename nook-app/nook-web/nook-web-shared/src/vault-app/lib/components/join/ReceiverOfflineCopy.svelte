@@ -227,7 +227,7 @@
 {/snippet}
 
 <section data-testid="receiver-offline-copy">
-  <ReceiverSetupGuide {vault} {stage} {fromInvite}>
+  <ReceiverSetupGuide {vault} {stage} {fromInvite} navigation={backControl}>
     <h2 class="sr-only" tabindex="-1" bind:this={heading}>
       {vault.t(
         saved
@@ -312,7 +312,6 @@
             </form>
           {/if}
         </div>
-        {@render backControl()}
       </div>
     {:else if vault.isInviteBusy || working}
       <p role="status">{vault.t(I18N_KEYS.JoinSubmitting)}</p>
@@ -333,7 +332,6 @@
         data-testid="receiver-retry">{vault.t(I18N_KEYS.ReceiverRetry)}</button
       >
     {/if}
-    {#if !target || !member}{@render backControl()}{/if}
     {#if error || vault.errorMsg}<p role="alert" data-testid="vault-error">
         {error || vault.errorMsg}
       </p>{/if}

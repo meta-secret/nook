@@ -17,7 +17,7 @@
     SetupDraftForm,
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
   import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
@@ -226,6 +226,7 @@
 
   let newVaultOpen = $state(false)
   let guidedBackup = $state(false)
+  let backupConnecting = $state(false)
   let backupRestore = $state.raw<BackupRestore | false>(false)
 
   onDestroy(() => { backupRestore = false })
@@ -722,8 +723,18 @@
   />
 {/snippet}
 
-<!-- Storage setup and restore. With identity cards it sits beside the
-     current card (framed by it); otherwise it is its own sheet. -->
+{#snippet backupBack()}
+  {@const folder = setupView.kind === SetupDraftForm.LocalFolder && !vault.remoteVaultChoices.identities.length}
+  {@const providerBackId = folder ? 'login-local-folder-change-provider' : 'cancel-provider-setup'}
+  {@const busy = isVerifying || isInitializing || backupConnecting || vault.googleOAuthBusy || vault.icloudOAuthBusy}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.FirstRunBack)}
+    testId={showSetup ? providerBackId : 'login-back-to-get-started'}
+    disabled={showSetup && busy}
+    onBack={showSetup ? leaveBackupProvider : leaveRecovery}
+  />
+{/snippet}
+<!-- With identity cards, storage setup and restore sit beside the selected card. -->
 {#snippet accessSheet(framed: boolean)}
   <section
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
@@ -734,12 +745,6 @@
         {showSentinelCeremony} {driveRecovery} {isUnlocking} {setupProviderName}
         setupType={loginSetup.kind === LoginSetupKind.Active && loginSetup.providerKind.type}
         onBack={leaveRecovery}
-      />
-    {:else if !showSetup || driveRecovery || vault.remoteVaultChoices.identities.length > 0}
-      <BackButton
-        label={vault.t(I18N_KEYS.FirstRunBack)}
-        testId={showSetup ? 'cancel-provider-setup' : 'login-back-to-get-started'}
-        onBack={showSetup ? leaveBackupProvider : leaveRecovery}
       />
     {/if}
 
@@ -772,7 +777,7 @@
             {backupRestore}
             {isVerifying}
             {isInitializing}
-            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
+            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
             onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
               ? createFromEmptyDrive : false}
@@ -783,26 +788,28 @@
             draft={setupView.draft}
             {isVerifying}
             {isInitializing}
-            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
+            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.S3}
           <S3ProviderSetupWizard
+            bind:connecting={backupConnecting}
             {vault}
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
+            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.LocalFolder}
           <LocalFolderProviderSetupWizard
+            bind:folderBusy={backupConnecting}
             {vault}
             folder={setupView.draft}
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
+            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else}
@@ -953,7 +960,7 @@
   {/snippet}
 
   {#if guidedBackup && vault.keyringRecoveryOpen}
-    <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect}>
+    <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
   {:else if resumingFirstVault}

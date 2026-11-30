@@ -109,12 +109,6 @@
   min-width: 0;
   gap: 0.5rem;
 }
-.device-setup-layout
-  .setup-dock-row:has(> .setup-dock-back:last-child)
-  > .setup-dock-controls {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
 .device-setup-layout .setup-dock-back,
 .device-setup-layout .device-setup-secondary {
   display: inline-flex;
@@ -137,9 +131,6 @@
 }
 .device-setup-layout .setup-dock-back {
   justify-self: start;
-}
-.device-setup-layout .setup-dock-row > .setup-dock-back:first-child {
-  grid-column: 1 / -1;
 }
 .device-setup-layout .device-setup-secondary {
   text-decoration: underline;
@@ -192,14 +183,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
   }
-  .device-setup-layout
-    .setup-dock-row:has(> .setup-dock-back:last-child)
-    > .setup-dock-controls {
-    grid-area: auto;
-  }
-  .device-setup-layout .setup-dock-row > .setup-dock-back:last-child {
-    margin-top: -0.5rem;
-  }
 }
 
 .device-setup-layout .setup-dock-context h2:focus-visible {
@@ -207,9 +190,4 @@
   border-inline-start: 2px solid var(--setup-ink);
   padding-inline-start: 0.5rem;
   margin-inline-start: calc(-0.5rem - 2px);
-}
-@media (min-width: 641px) {
-  .device-setup-layout .setup-dock-row:has(> .setup-dock-back:last-child) {
-    grid-template-rows: auto 1fr;
-  }
 }

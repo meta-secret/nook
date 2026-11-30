@@ -9,12 +9,14 @@
     vault,
     stage,
     fromInvite = false,
+    navigation,
     children,
     footer,
   }: {
     vault: VaultState
     stage: ReceiverStage
     fromInvite?: boolean
+    navigation?: Snippet
     children?: Snippet
     footer?: Snippet
   } = $props()
@@ -32,6 +34,7 @@
 </script>
 
 <SetupWorkspace
+  {...navigation ? { navigation } : {}}
   receiving
   {fromInvite}
   {vault}

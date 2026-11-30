@@ -142,18 +142,20 @@
 
 <section data-testid="join-this-device">
   <ReceiverSetupGuide {vault} {stage} fromInvite={direct && valid}>
+    {#snippet navigation()}
+      {#if direct && valid && !vault.deviceProtectionReady && offerProtection}
+        <SetupDockBack
+          label={vault.t(I18N_KEYS.FirstRunBack)}
+          testId="receiver-cancel-protection"
+          disabled={isVerifying}
+          onBack={dismissProtection}
+        />
+      {:else}
+        {@render back()}
+      {/if}
+    {/snippet}
     {#if direct && valid && !vault.deviceProtectionReady}
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
-        {#if offerProtection}
-          <SetupDockBack
-            label={vault.t(I18N_KEYS.FirstRunBack)}
-            testId="receiver-cancel-protection"
-            disabled={isVerifying}
-            onBack={dismissProtection}
-          />
-        {:else if !exitsToVaults}
-          {@render back()}
-        {/if}
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
             {vault.t(
@@ -200,7 +202,6 @@
             >
           {/if}
         </div>
-        {#if !offerProtection && exitsToVaults}{@render back()}{/if}
       </section>
     {:else if clouds.length}
       <div
@@ -211,7 +212,6 @@
         aria-label={vault.t(I18N_KEYS.ReceiverSignInCloud)}
         data-testid="receiver-connect-cloud"
       >
-        {#if !exitsToVaults}{@render back()}{/if}
         <InviteProviderKeys
           {vault}
           bind:entries={keyEntries}
@@ -223,12 +223,10 @@
           disabled={isVerifying}
           hasKey={keyEntries.some(InviteKeyRequests.typed)}
           onContinue={connect}
-          {...exitsToVaults ? { back } : {}}
         />
       </div>
     {:else if !direct || valid}
       <form class="setup-dock-row" data-testid="join-form" onsubmit={unlock}>
-        {#if !exitsToVaults}{@render back()}{/if}
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
             {vault.t(
@@ -279,10 +277,7 @@
               {localError}
             </p>{/if}
         </div>
-        {#if exitsToVaults}{@render back()}{/if}
       </form>
-    {:else}
-      {@render back()}
     {/if}
   </ReceiverSetupGuide>
 </section>

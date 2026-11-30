@@ -44,7 +44,6 @@
     onClearCode,
     manualJoin,
     done,
-    back,
     vaultName,
     onManageAccounts,
     onAddS3Key,
@@ -61,7 +60,6 @@
     /** How to join without a camera, shown under the invite. */
     manualJoin: string
     /** Leaves the flow once the invite is out. */
-    back?: Snippet
     vaultName?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
@@ -263,14 +261,13 @@
 
 <section
   class="grid grid-cols-[minmax(0,1fr)] gap-6 animate-in fade-in duration-200"
-  class:setup-dock-row={Boolean(back && !issued)}
+  class:setup-dock-row={Boolean(vaultName && !issued)}
   data-testid="onboard-device-panel"
 >
   {#each issued ? [issued] : [] as receipt (receipt)}
     <IssuedInvite
       {vault}
       issued={receipt}
-      {...back ? { back } : {}}
       {manualJoin}
       {done}
       onNewInvite={() => {
@@ -279,8 +276,7 @@
       }}
     />
   {:else}
-    {@render back?.()}
-    <header class="grid gap-1.5" class:setup-dock-context={Boolean(back)}>
+    <header class="grid gap-1.5" class:setup-dock-context={Boolean(vaultName)}>
       <h2
         tabindex="-1"
         data-testid="onboard-settings-heading"
@@ -293,7 +289,7 @@
 
     <form
       class="grid grid-cols-[minmax(0,1fr)] gap-5"
-      class:setup-dock-controls={Boolean(back)}
+      class:setup-dock-controls={Boolean(vaultName)}
       onsubmit={(event) => {
         event.preventDefault()
         void submitOnboard()
@@ -313,7 +309,7 @@
             {@const ticked = !excludedIds.includes(provider.id)}
             {@const shape = InviteProviderChoices.shapeOf(provider)}
             <li
-              class:guided-mount={Boolean(back)}
+              class:guided-mount={Boolean(vaultName)}
               class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
                 ? 'border-foreground/50 bg-accent text-foreground'
                 : 'border-border text-muted-foreground'}"

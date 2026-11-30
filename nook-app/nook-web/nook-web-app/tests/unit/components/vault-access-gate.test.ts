@@ -99,7 +99,9 @@ describe('vault access gate', () => {
         }),
       ).toHaveLength(0)
       await fireEvent.click(
-        step.getByRole('button', { name: locale.first_run.back }),
+        within(view.getByTestId('setup-navigation')).getByRole('button', {
+          name: locale.first_run.back,
+        }),
       )
       expect(vault.firstRun).toBe(FirstRunStage.Off)
       expect(view.queryAllByTestId('first-run-protect-step')).toHaveLength(0)

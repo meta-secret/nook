@@ -28,7 +28,6 @@ test.each([en, ru])(
       vaultName: 'Family',
       busy: false,
       error: '',
-      onBack: vi.fn(),
       onRetry,
       children: createRawSnippet(() => ({
         render: () => '<input aria-label="Bucket" />',

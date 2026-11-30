@@ -26,7 +26,7 @@
     draft: GithubProviderDraft
     isVerifying: boolean
     isInitializing: boolean
-    onCancelSetup: () => void
+    onCancelSetup?: () => void
     onConnect: () => void | Promise<void>
   } = $props()
 
@@ -82,7 +82,7 @@
 </script>
 
 <div class="space-y-4" data-testid="github-token-setup">
-  {#if !cloudSetup}
+  {#if !cloudSetup && onCancelSetup}
     <div class="provider-setup-heading flex items-center gap-2 text-sm">
       <Cloud class="size-4 shrink-0 text-muted-foreground" />
       <span class="font-medium text-foreground"

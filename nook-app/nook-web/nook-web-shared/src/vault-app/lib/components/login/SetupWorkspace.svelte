@@ -14,6 +14,7 @@
     fromInvite = false,
     membership = '',
     vaultActions,
+    navigation,
     children,
     footer,
   }: {
@@ -25,9 +26,11 @@
     fromInvite?: boolean
     membership?: string
     vaultActions?: Snippet
+    navigation?: Snippet
     children?: Snippet
     footer?: Snippet
   } = $props()
+  const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
   const axis = $derived(receiving ? (step === 4 ? 1 : 3) : step)
 </script>
@@ -39,7 +42,11 @@
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
-  <div class="setup-panel">
+  <svelte:element
+    this={navigation ? 'nav' : 'div'}
+    class="setup-panel"
+    {...navigation ? { 'aria-labelledby': `${guideId}-step-${step}` } : {}}
+  >
     {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
     <ol
       class="steps"
@@ -61,14 +68,19 @@
           <span class="marker" aria-hidden="true">
             0{number}{#if done}<Check size={13} class="badge" />{/if}
           </span>
-          <span class="step-label">{label}</span>
+          <span class="step-label" id="{guideId}-step-{number}">{label}</span>
           {#if done}<span class="sr-only"
               >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
             >{/if}
         </li>
       {/each}
     </ol>
-  </div>
+    {#if navigation}
+      <div class="step-navigation" data-testid="setup-navigation">
+        {@render navigation()}
+      </div>
+    {/if}
+  </svelte:element>
   {#if children || membership || vaultActions}
     <div
       class="actions"
@@ -107,6 +119,14 @@
   }
   .setup-panel {
     margin-top: 20px;
+  }
+  .step-navigation {
+    display: flex;
+    align-items: center;
+    margin-top: 0.25rem;
+  }
+  .setup-panel:has(.step-navigation) + .actions {
+    margin-top: 0;
   }
   .setup-panel h2 {
     margin: 0 0 16px;

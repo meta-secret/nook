@@ -60,7 +60,7 @@
     draft: OAuthProviderDraft;
     isVerifying: boolean;
     isInitializing: boolean;
-    onCancelSetup: () => void;
+    onCancelSetup?: () => void;
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
     backupRestore?: BackupRestore | false;
@@ -374,27 +374,29 @@
   class="space-y-4"
   data-testid={isICloud ? "icloud-oauth-setup" : "google-oauth-setup"}
 >
-  <div class="provider-setup-heading flex items-center gap-2 text-sm">
-    {#if isICloud}
-      <ICloudMark class="size-4 shrink-0 text-muted-foreground" />
-      <span class="font-medium text-foreground"
-        >{vault.t(I18N_KEYS.ProviderPickerIcloud)}</span
+  {#if onCancelSetup}
+    <div class="provider-setup-heading flex items-center gap-2 text-sm">
+      {#if isICloud}
+        <ICloudMark class="size-4 shrink-0 text-muted-foreground" />
+        <span class="font-medium text-foreground"
+          >{vault.t(I18N_KEYS.ProviderPickerIcloud)}</span
+        >
+      {:else}
+        <GoogleDriveMark class="size-4 shrink-0 text-muted-foreground" />
+        <span class="font-medium text-foreground"
+          >{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</span
+        >
+      {/if}
+      <button
+        type="button"
+        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        data-testid="cancel-provider-setup"
+        onclick={onCancelSetup}
       >
-    {:else}
-      <GoogleDriveMark class="size-4 shrink-0 text-muted-foreground" />
-      <span class="font-medium text-foreground"
-        >{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</span
-      >
-    {/if}
-    <button
-      type="button"
-      class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-      data-testid="cancel-provider-setup"
-      onclick={onCancelSetup}
-    >
-      {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-    </button>
-  </div>
+        {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
+      </button>
+    </div>
+  {/if}
 
   <div class="space-y-3">
     <SetupWizardStep

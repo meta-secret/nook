@@ -20,17 +20,19 @@
 </script>
 
 <DeviceSetupGuide {vault} step={1}>
-  <section
-    class="setup-dock-row"
-    aria-labelledby="protect-device-heading"
-    data-testid="first-run-protect-step"
-  >
+  {#snippet navigation()}
     <SetupDockBack
       label={vault.t(I18N_KEYS.FirstRunBack)}
       testId="first-run-back"
       disabled={vault.isVerifying}
       {onBack}
     />
+  {/snippet}
+  <section
+    class="setup-dock-row"
+    aria-labelledby="protect-device-heading"
+    data-testid="first-run-protect-step"
+  >
     <div class="setup-dock-context">
       <h2
         id="protect-device-heading"
