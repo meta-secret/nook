@@ -23,10 +23,21 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => vi.restoreAllMocks())
 
-const drive = ProviderRowFixture.googleDrive(
-  ProviderRowFixture.unscoped('drive'),
-)
-const s3 = ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket'))
+function synced(provider: StorageProvider): StorageProvider {
+  return {
+    ...provider,
+    syncCheckpoint: {
+      state: 'synced',
+      version: { state: 'unknown' },
+      synced_at: '2025-01-01T00:00:00Z',
+      revision: { state: 'unknown' },
+      common_content_hash: 'fixture',
+    }
+  }
+}
+
+const drive = synced(ProviderRowFixture.googleDrive(ProviderRowFixture.unscoped('drive')))
+const s3 = synced(ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket')))
 
 function show(mounts: StorageProvider[], deviceCount = 1) {
   const vault = VaultStateTestFixture.create()
@@ -87,6 +98,22 @@ test('a local vault shows the cloud choices and opens the chosen service directl
   expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
 })
 
+test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
+  const pending = ProviderRowFixture.s3(ProviderRowFixture.unscoped('unfinished'))
+  const { vault, view } = show([pending])
+  const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider').mockImplementation(async attempt => {
+    if (!attempt) throw new Error('Missing guided connection')
+    expect(attempt.saved).toBe(true)
+    expect(attempt.mountId).toBe(pending.id)
+    vault.providers = [synced(pending)]
+    attempt.complete = true
+  })
+  expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('provider-option-s3'))
+  await waitFor(() => expect(view.getByTestId('setup-prepare-invite')).toBeTruthy())
+  expect(connect).toHaveBeenCalledOnce()
+})
+
 test('the current service is focused on return and survives cancelling another service', async () => {
   const { vault, view } = show([drive])
   const save = vi.spyOn(vault, 'connectAndSyncStagedProvider')
@@ -128,7 +155,7 @@ test('one service tile offers explicit keyboard-accessible choices when two acco
   const other = ProviderRowFixture.googleDrive(
     ProviderRowFixture.unscoped('team-drive'),
   )
-  const { view, vault } = show([drive, other])
+  const { view, vault } = show([drive, synced(other)])
   const picker = within(view.getByTestId('provider-picker-list'))
   expect(picker.getAllByRole('button')).toHaveLength(4)
   const service = picker.getByTestId('provider-option-oauth-file')

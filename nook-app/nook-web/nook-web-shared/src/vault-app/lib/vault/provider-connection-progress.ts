@@ -62,19 +62,12 @@ export class ProviderConnectionProgress {
   }
 }
 
-/** The exact mount used by one guided connection. Credentials remain in the protected provider store. */
+/** Resuming first sync uses the original mount ID, without retaining account credentials. */
 export class FirstCloudConnection {
-  private constructor(
+  constructor(
     readonly mountId: string,
-    public saved: boolean,
+    readonly current: () => boolean,
+    public saved = false,
   ) {}
   complete = false;
-
-  static start(mountId: string): FirstCloudConnection {
-    return new FirstCloudConnection(mountId, false);
-  }
-
-  static resume(mountId: string): FirstCloudConnection {
-    return new FirstCloudConnection(mountId, true);
-  }
 }

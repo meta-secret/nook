@@ -6,6 +6,7 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
+  import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import GuidedCloudDock from './GuidedCloudDock.svelte'
   import { generate_id } from '$lib/nook'
   import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
@@ -41,6 +42,7 @@
   let configuring = $state<SetupCloudOption | false>(false)
   let connecting = $state(false)
   let attempt: FirstCloudConnection | undefined
+  let savedForRetry = $state(false)
   let mounted = true
   const backDisabled = $derived(connecting || vault.isVerifying || vault.googleOAuthBusy || vault.icloudOAuthBusy)
   $effect(() => onCloudDockChange?.(Boolean(configuring)))
@@ -105,10 +107,18 @@
     revisiting = true
   }
 
+  function connection(mountId: string, saved: boolean): FirstCloudConnection {
+    const scope = vault.activeVault
+    return new FirstCloudConnection(mountId, () =>
+      mounted && vault.isAuthenticated &&
+      (scope.kind !== ActiveVaultKind.Open || (vault.activeVault.kind === ActiveVaultKind.Open && vault.activeVault.storeId === scope.storeId)), saved)
+  }
+
   function choose(service: SetupCloudOption): void {
     vault.beginAddProvider()
     vault.beginProviderSetup(service.kind)
-    attempt = FirstCloudConnection.start(generate_id())
+    attempt = connection(generate_id(), false)
+    savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
     void focusAfterRender('setup-cloud-title')
@@ -152,7 +162,8 @@
     }
     const service = SETUP_CLOUD_SERVICES.find((option) => new SetupCloudService(option.kind).matches(mount))
     if (!service) return
-    attempt = FirstCloudConnection.resume(mount.id)
+    attempt = connection(mount.id, true)
+    savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
     void connect()
@@ -165,6 +176,7 @@
     try {
       await vault.connectAndSyncStagedProvider(current)
       if (!mounted || attempt !== current) return
+      savedForRetry = current.saved
       const connected = mounts.find((mount) => mount.id === current.mountId)
       if (current.complete && connected) {
         configuring = false
@@ -243,7 +255,7 @@
       {...vaultActions && !configuring ? { vaultActions } : {}}
     >
       {#if configuring}
-        <GuidedCloudDock {vault} {vaultName} service={configuring} onBack={cancelSetup} onRetry={retry} busy={connecting} error={vault.errorMsg} {backDisabled}>
+        <GuidedCloudDock {vault} {vaultName} service={configuring} onBack={cancelSetup} onRetry={retry} busy={connecting} error={vault.errorMsg === vault.t(I18N_KEYS.AuthStorageSyncFailed) ? vault.t(I18N_KEYS.FirstRunGuideCloudSyncFailed) : vault.errorMsg} retryLabel={savedForRetry ? '' : vault.t(I18N_KEYS.FirstRunGuideEditConnection)} {backDisabled}>
             <AuthStorage
               {vault}
               cloudSetup
@@ -273,7 +285,7 @@
             <SetupCloudPicker
               {vault}
               {mounts}
-              selectedId={selected ? selected.id : ''}
+              selectedId={selected && selected.syncCheckpoint?.state === 'synced' ? selected.id : ''}
               focusCurrent={focusPicker}
               onConnect={choose}
               onKeep={useMount}

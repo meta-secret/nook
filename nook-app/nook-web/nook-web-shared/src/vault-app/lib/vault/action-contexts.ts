@@ -1,3 +1,4 @@
+import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
 import type {
   ProviderSyncMetadataUpdateOutcome,
@@ -198,7 +199,7 @@ interface ProviderActionPorts extends SharedStorageActionsContext {
   clearUnlockedSession(resetManager?: boolean): void;
   connectAndSyncStagedProvider(): Promise<void>;
   dismissSuccess(): void;
-  ensureProviderSaved(newMountId?: string): Promise<
+  ensureProviderSaved(attempt?: FirstCloudConnection): Promise<
     Result<ProviderSaveOutcome, VaultStorageFailure>
   >;
   flushRemoteEventOutboxNow(
@@ -397,7 +398,7 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   removeProvider(
     providerId: string,
   ): Promise<Result<ProviderRemovalOutcome, VaultStorageFailure>>;
-  ensureProviderSaved(newMountId?: string): Promise<
+  ensureProviderSaved(attempt?: FirstCloudConnection): Promise<
     Result<ProviderSaveOutcome, VaultStorageFailure>
   >;
   showSuccess(message: string): void;
