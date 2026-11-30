@@ -160,14 +160,22 @@ export async function openVaultAfterIdentityJoin(page: Page): Promise<void> {
 }
 
 /** Open a grant approved through cloud recovery on the existing identity's card. */
-export async function openRecoveredVaultFromCard(page: Page): Promise<void> {
+export async function openRecoveredVaultFromCard(
+  page: Page,
+  storeId: string,
+): Promise<void> {
   await keepVaultIdleLockDisabled(page)
-  const granted = page
-    .locator('[data-testid="identity-vault-row"][data-state="unavailable"]')
-    .first()
+  const granted = page.locator(
+    `[data-testid="identity-vault-row"][data-store-id="${storeId}"][data-state="unavailable"]`,
+  )
   await expect(granted).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await granted.click()
   const open = page.getByTestId('vault-panel-open')
+  const failure = page.getByTestId('vault-error')
+  await expect(open.or(failure).filter({ visible: true }).first()).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  expect(await failure.allTextContents()).toEqual([])
   await expect(open).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await open.click()
   await waitForVaultUnlocked(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)

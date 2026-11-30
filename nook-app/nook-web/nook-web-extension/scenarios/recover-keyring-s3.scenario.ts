@@ -159,7 +159,8 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
           ),
         ).toBeVisible()
         await expect(joiner.getByTestId('vault-panel')).toHaveCount(0)
-        await openRecoveredVaultFromCard(joiner)
+        await openRecoveredVaultFromCard(joiner, storeId)
+        expect(await openStoreId(joiner)).toBe(storeId)
         await expect(
           joiner
             .getByTestId('vault-group-login')
