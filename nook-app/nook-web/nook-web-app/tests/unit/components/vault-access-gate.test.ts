@@ -1,17 +1,23 @@
-import { render } from '@testing-library/svelte'
+import { fireEvent, render, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import type { VaultState } from '$lib/vault.svelte'
+import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ruLocale from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'
 
-function gate(vault: VaultState, showAccessGate: boolean) {
+function gate(
+  vault: VaultState,
+  showAccessGate: boolean,
+  showPasskeyOverlay = false,
+) {
   const props = {
     vault,
     showAccessGate,
     existingVaultNeedsDeviceUnlock: false,
-    showPasskeyOverlay: false,
+    showPasskeyOverlay,
     sentinelInvitationRequest: '',
     sentinelParticipantResponsePending: false,
     sentinelParticipantResponse: '',
@@ -49,6 +55,64 @@ describe('vault access gate', () => {
         .hasAttribute('disabled'),
     ).toBe(true)
   })
+
+  test.each([enLocale, ruLocale])(
+    'keeps protection in step one and lets the user go back before creating a vault',
+    async (locale) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.firstRun = FirstRunStage.Protect
+      const view = gate(vault, true, true)
+
+      const progress = within(
+        view.getByRole('list', { name: locale.first_run.guide.progress }),
+      )
+      expect(progress.getAllByRole('listitem')).toHaveLength(3)
+      expect(
+        progress
+          .getByText(locale.first_run.guide.local_access)
+          .closest('li')
+          ?.getAttribute('aria-current'),
+      ).toBe('step')
+      const step = within(
+        view.getByRole('region', { name: locale.first_run.protect_title }),
+      )
+      expect(step.getByTestId('device-protection-gate')).toBeTruthy()
+      await fireEvent.click(
+        step.getByRole('button', { name: locale.first_run.back }),
+      )
+      expect(vault.firstRun).toBe(FirstRunStage.Off)
+      expect(view.queryAllByTestId('first-run-protect-step')).toHaveLength(0)
+    },
+  )
+
+  test.each([enLocale, ruLocale])(
+    'labels the suggested vault name and requires a nonblank name',
+    async (locale) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.isInitializing = false
+      vault.firstRun = FirstRunStage.Vault
+      const view = gate(vault, true)
+
+      const step = within(
+        view.getByRole('region', { name: locale.first_run.guide.name_vault }),
+      )
+      const field = step.getByRole('textbox', {
+        name: locale.login.vault_name_label,
+      })
+      const submit = step.getByRole('button', {
+        name: locale.first_run.vault_create,
+      })
+      expect(
+        step.getByDisplayValue(locale.first_run.guide.personal_vault),
+      ).toBe(field)
+      await fireEvent.input(field, { target: { value: '  ' } })
+      expect(submit.matches(':disabled')).toBe(true)
+      await fireEvent.input(field, { target: { value: 'Family' } })
+      expect(submit.matches(':disabled')).toBe(false)
+    },
+  )
 
   test('shows a startup failure before provider loading makes login available', () => {
     const vault = VaultStateTestFixture.create()
