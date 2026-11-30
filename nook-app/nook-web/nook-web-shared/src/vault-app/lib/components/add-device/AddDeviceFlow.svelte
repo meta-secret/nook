@@ -8,7 +8,7 @@ Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
   import { Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
-  import { onMount, tick, type ComponentProps } from 'svelte'
+  import { onMount, tick, type ComponentProps, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
   import IdentityStandingNotices from '$lib/components/identity-control/IdentityStandingNotices.svelte'
@@ -34,6 +34,7 @@ Every place that offers "Add a device" opens this.
     vault,
     identityName,
     vaultName,
+    vaultActions,
     onBack,
     onOpenSync,
     onBackToCloud,
@@ -46,6 +47,7 @@ Every place that offers "Add a device" opens this.
     identityName: string
     /** Open vault shown in the guided setup. Identity-only and Sentinel flows use their own frame. */
     vaultName?: string
+    vaultActions?: Snippet
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
     /** Add a sync provider so the identity has a cloud copy. */
@@ -350,6 +352,7 @@ Every place that offers "Add a device" opens this.
     <DeviceSetupGuide
       {vault}
       {selectedCloud}
+      {...vaultActions ? { vaultActions } : {}}
       {deviceCount}
       inviteReady={stage === PairingStage.Issued}
       step={stage === PairingStage.Cloud ? 2 : 3}

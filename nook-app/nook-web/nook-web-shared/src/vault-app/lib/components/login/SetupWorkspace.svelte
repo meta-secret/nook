@@ -12,6 +12,7 @@
     complete = false,
     receiving = false,
     membership = '',
+    vaultActions,
     children,
     footer,
   }: {
@@ -21,6 +22,7 @@
     complete?: boolean
     receiving?: boolean
     membership?: string
+    vaultActions?: Snippet
     children?: Snippet
     footer?: Snippet
   } = $props()
@@ -70,19 +72,28 @@
       {/each}
     </ol>
   </div>
-  {#if children}
+  {#if children || membership || vaultActions}
     <div
       class="actions"
       class:anchored={!complete}
       data-testid={receiving ? 'receiver-actions' : 'setup-actions'}
     >
-      {@render children()}
+      {@render children?.()}
+      {#if membership || vaultActions}
+        <div
+          class="vault-footer"
+          class:divided={!!children}
+          data-testid="setup-vault-footer"
+        >
+          {#if membership}
+            <p role="status" data-testid="setup-device-count">{membership}</p>
+          {/if}
+          {#if vaultActions}
+            <div class="vault-actions">{@render vaultActions()}</div>
+          {/if}
+        </div>
+      {/if}
     </div>
-  {/if}
-  {#if membership}
-    <p class="membership" role="status" data-testid="setup-device-count">
-      {membership}
-    </p>
   {/if}
   {#if footer}<div class="membership receiver-footer">
       {@render footer()}
@@ -217,6 +228,45 @@
   }
   .done .marker {
     border-color: var(--setup-quiet);
+    color: var(--setup-ink);
+  }
+  .vault-footer {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+    min-width: 0;
+  }
+  .vault-footer.divided {
+    border-top: 1px solid var(--setup-rule);
+    padding-top: 0.25rem;
+  }
+  .vault-footer p {
+    margin: 0;
+    color: var(--setup-quiet);
+    font: 0.75rem/1.4 var(--font-mono);
+  }
+  .vault-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    margin-inline-start: auto;
+  }
+  .vault-actions :global(.setup-vault-action) {
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 0;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    line-height: 1.3;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .vault-actions :global(.setup-vault-action:hover),
+  .vault-actions :global(.setup-vault-action:focus-visible) {
     color: var(--setup-ink);
   }
   .membership {

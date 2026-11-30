@@ -14,7 +14,7 @@
     SetupCloudBrand,
     SetupCloudService,
   } from './setup-cloud-service'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
 
   let {
     vault,
@@ -47,6 +47,60 @@
     ]
       .filter(Boolean)
       .join(' · ')
+  }
+
+  const services = $derived.by(() =>
+    SETUP_CLOUD_SERVICES.flatMap((service) => {
+      const provider = new SetupCloudService(service.kind)
+      if (!provider.supports(vault.vaultArchitecture.replication_type))
+        return []
+      return [
+        {
+          ...service,
+          mounts: mounts.filter((mount) => provider.matches(mount)),
+        },
+      ]
+    }),
+  )
+  let expanded = $state<SetupCloudBrand | false>(false)
+  const expandedService = $derived(
+    services.find(
+      (service) => service.brand === expanded && service.mounts.length > 1,
+    ),
+  )
+
+  function useLabel(cloud: string, current: boolean): string {
+    const action: Parameters<typeof vault.t>[0] = {
+      key: current
+        ? I18N_KEYS.FirstRunGuideKeepCloud
+        : I18N_KEYS.FirstRunGuideChooseOtherCloud,
+      replacements: { cloud },
+    }
+    return vault.t(action)
+  }
+
+  async function choose(service: (typeof services)[number]): Promise<void> {
+    if (service.mounts.length > 1) {
+      expanded = expanded === service.brand ? false : service.brand
+      if (expanded) {
+        await tick()
+        const account =
+          field.querySelector<HTMLButtonElement>('.accounts [aria-current]') ||
+          field.querySelector<HTMLButtonElement>('.accounts button')
+        account?.focus()
+      }
+    } else if (service.mounts[0]) {
+      onKeep(service.mounts[0])
+    } else {
+      onConnect(service.kind)
+    }
+  }
+
+  function closeAccounts(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !expandedService) return
+    event.preventDefault()
+    document.getElementById(expandedService.testId)?.focus()
+    expanded = false
   }
 
   let field: HTMLFieldSetElement
@@ -82,105 +136,112 @@
 <fieldset bind:this={field} class="min-w-0" data-testid="provider-picker-list">
   <legend class="sr-only">{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</legend>
   <div class="services">
-    {#each SETUP_CLOUD_SERVICES as service (service.brand)}
-      {@const brandLabel = vault.t(
-        service.brand === SetupCloudBrand.S3
-          ? I18N_KEYS.FirstRunGuideS3Brand
-          : service.label,
-      )}
-      {@const serviceView = new SetupCloudService(service.kind)}
-      {@const sameService = mounts.filter((mount) =>
-        serviceView.matches(mount),
-      )}
-      {#if serviceView.supports(vault.vaultArchitecture.replication_type)}
-        {#each sameService as mount (mount.id)}
-          {@const current = selectedId === mount.id}
-          {@const actionLabel: Parameters<typeof vault.t>[0] = {
-            key: current
-              ? I18N_KEYS.FirstRunGuideKeepCloud
-              : I18N_KEYS.FirstRunGuideChooseOtherCloud,
-            replacements: {
-              cloud:
-                sameService.length > 1
-                  ? details(mount)
-                  : vault.t(service.label),
-            },
-          }}
-          <button
-            type="button"
-            data-testid={service.testId}
-            aria-label={vault.t(actionLabel)}
-            {...current ? { 'aria-current': 'true' } : {}}
-            onclick={() => onKeep(mount)}
-          >
-            <span class="mark"
-              >{@render mark(service.brand)}{#if current}<span class="checked"
-                  ><Check size={12} aria-hidden="true" /></span
-                >{/if}</span
-            >
-            <span>{brandLabel}</span>
-            {#if sameService.length > 1}
-              <small>{details(mount)}</small>
-            {/if}
-          </button>
-        {:else}
-          <button
-            type="button"
-            data-testid={service.testId}
-            aria-label={vault.t(service.label)}
-            onclick={() => onConnect(service.kind)}
-          >
-            <span class="mark">{@render mark(service.brand)}</span>
-            <span>{brandLabel}</span>
-          </button>
-        {/each}
-      {/if}
+    {#each services as service (service.brand)}
+      {@const current = service.mounts.some((mount) => mount.id === selectedId)}
+      {@const multiple = service.mounts.length > 1}
+      {@const label = vault.t(service.label)}
+      <button
+        class="service"
+        type="button"
+        id={service.testId}
+        data-testid={service.testId}
+        aria-label={service.mounts.length === 1
+          ? useLabel(label, current)
+          : label}
+        {...current ? { 'aria-current': 'true' } : {}}
+        {...multiple ? { 'aria-expanded': expanded === service.brand } : {}}
+        onclick={() => choose(service)}
+      >
+        <span class="mark">
+          {@render mark(service.brand)}
+          {#if current}
+            <span class="checked"><Check size={12} aria-hidden="true" /></span>
+          {/if}
+        </span>
+        <span
+          >{service.brand === SetupCloudBrand.S3
+            ? vault.t(I18N_KEYS.FirstRunGuideS3Brand)
+            : label}</span
+        >
+      </button>
     {/each}
   </div>
+  {#if expandedService}
+    <fieldset class="accounts">
+      <legend class="sr-only">{vault.t(expandedService.label)}</legend>
+      {#each expandedService.mounts as mount (mount.id)}
+        {@const current = selectedId === mount.id}
+        <button
+          type="button"
+          {...current ? { 'aria-current': 'true' } : {}}
+          onkeydown={closeAccounts}
+          onclick={() => onKeep(mount)}
+        >
+          {#if current}<Check size={14} aria-hidden="true" />{/if}
+          {useLabel(details(mount), current)}
+        </button>
+      {/each}
+    </fieldset>
+  {/if}
 </fieldset>
 
 <style>
   .services {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-  }
-  button {
     display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: clamp(0.25rem, 1vw, 0.6rem);
+  }
+  .service {
+    display: grid;
+    grid-template-rows: auto 1fr;
     justify-items: center;
-    align-content: start;
-    gap: 0.42rem;
-    min-width: 3.7rem;
-    max-width: 6.7rem;
-    padding: 0.25rem;
+    align-items: start;
+    gap: 0.4rem;
+    min-width: 0;
+    padding-block: 0.25rem;
     font-size: 0.78rem;
     font-weight: 550;
-    line-height: 1.15;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
-  small {
+  .accounts {
+    display: grid;
+    min-width: 0;
+    margin-top: 0.5rem;
+    border-top: 1px solid var(--setup-rule);
+  }
+  .accounts button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    text-align: start;
     overflow-wrap: anywhere;
-    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    color: var(--setup-ink);
   }
   .mark {
     display: grid;
     place-items: center;
     position: relative;
-    width: 3.25rem;
-    height: 3.25rem;
+    width: min(3rem, 100%);
+    height: 3rem;
     border: 1px solid var(--setup-rule);
     background: var(--setup-canvas);
   }
-  button:hover .mark,
-  button[aria-current] .mark {
+  .service:hover .mark,
+  .service[aria-current] .mark,
+  .service[aria-expanded='true'] .mark {
     border-color: var(--setup-quiet);
     background: var(--setup-action);
   }
-  button:focus-visible {
+  .service:focus-visible {
     outline: 0;
   }
-  button:focus-visible .mark {
+  .service:focus-visible .mark {
     outline: 1px dashed var(--setup-ink);
     outline-offset: 3px;
   }
@@ -195,20 +256,5 @@
     border-radius: 50%;
     background: var(--setup-signal);
     color: var(--setup-canvas);
-  }
-  @media (max-width: 540px) {
-    .services {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 0.4rem;
-    }
-    button {
-      min-width: 0;
-      padding-inline: 0;
-      overflow-wrap: anywhere;
-    }
-    .mark {
-      width: min(3.25rem, 100%);
-    }
   }
 </style>

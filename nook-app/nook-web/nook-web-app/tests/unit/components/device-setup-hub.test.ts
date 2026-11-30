@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { ok } from 'neverthrow'
 import { tick } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -58,7 +58,13 @@ function show(mounts: StorageProvider[], deviceCount = 1) {
 
 test('a local vault shows the cloud choices and opens the chosen service directly', async () => {
   const { view } = show([])
-  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+  const dock = view.getByTestId('setup-actions')
+  expect(within(dock).getByTestId('provider-picker-list')).toBeTruthy()
+  expect(
+    within(dock)
+      .getByTestId('setup-vault-footer')
+      .contains(view.getByTestId('setup-device-count')),
+  ).toBe(true)
   expect(view.getByTestId('setup-device-count').textContent).toContain(
     '1 device',
   )
@@ -105,6 +111,33 @@ test('multiple connected services require an explicit choice and keep every conn
     view.getByTestId('provider-option-s3').getAttribute('aria-current'),
   ).toBe('true')
   expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id, s3.id])
+})
+
+test('one service tile offers explicit keyboard-accessible choices when two accounts are connected', async () => {
+  const other = ProviderRowFixture.googleDrive(
+    ProviderRowFixture.unscoped('team-drive'),
+  )
+  const { view, vault } = show([drive, other])
+  const picker = within(view.getByTestId('provider-picker-list'))
+  expect(picker.getAllByRole('button')).toHaveLength(4)
+  const service = picker.getByTestId('provider-option-oauth-file')
+  await fireEvent.click(service)
+  expect(service.getAttribute('aria-expanded')).toBe('true')
+  const account = picker.getByRole('button', { name: /team-drive/ })
+  expect(picker.getByRole('button', { name: /^Use drive/ })).toBe(
+    document.activeElement,
+  )
+  await fireEvent.keyDown(account, { key: 'Escape' })
+  expect(document.activeElement).toBe(service)
+  expect(service.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.click(service)
+  await fireEvent.click(picker.getByRole('button', { name: /team-drive/ }))
+  await fireEvent.click(await view.findByTestId('setup-back-to-cloud'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  expect(view.getByRole('button', { name: /Keep team-drive/ })).toBe(
+    document.activeElement,
+  )
+  expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id, other.id])
 })
 
 test.each(['leave', 'joined'])(

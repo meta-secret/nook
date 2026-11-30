@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { type ProviderKind, type StorageProvider } from '$lib/auth/providers'
@@ -24,12 +24,14 @@
   let {
     vault,
     vaultName,
+    vaultActions,
     identityName,
     onOpenVault,
     onManageAccounts,
   }: {
     vault: VaultState
     vaultName: string
+    vaultActions?: Snippet
     identityName: string
     onOpenVault: () => void
     onManageAccounts: () => void
@@ -202,12 +204,18 @@
       {vault}
       step={3}
       complete
+      {...vaultActions ? { vaultActions } : {}}
       {deviceCount}
       {selectedCloud}
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
   {:else if configuring || revisiting || !selected}
-    <DeviceSetupGuide {vault} step={2} {deviceCount}>
+    <DeviceSetupGuide
+      {vault}
+      step={2}
+      {deviceCount}
+      {...vaultActions ? { vaultActions } : {}}
+    >
       {#if configuring}
         <div
           class="setup-dock-row guided-cloud-form"
@@ -242,7 +250,7 @@
           />
         </div>
       {:else}
-        <div class="setup-dock-row">
+        <div class="cloud-overview" data-testid="setup-cloud-overview">
           <div class="setup-dock-context">
             <DeviceSetupVaultCopy
               {vault}
@@ -270,6 +278,7 @@
       {identityName}
       {deviceCount}
       {selectedCloud}
+      {...vaultActions ? { vaultActions } : {}}
       preferredMountId={selected.id}
       onBackToCloud={editCloud}
       onBack={onOpenVault}
@@ -280,6 +289,20 @@
 </section>
 
 <style>
+  .cloud-overview {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    align-items: center;
+    gap: 1rem;
+  }
+  @media (max-width: 640px) {
+    .cloud-overview {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+  }
   /* The dock already names the selected service and provides the return action. */
   .guided-cloud-form :global(.provider-setup-heading) {
     display: none;

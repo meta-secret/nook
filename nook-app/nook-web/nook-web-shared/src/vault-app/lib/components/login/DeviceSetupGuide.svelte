@@ -12,6 +12,7 @@
     inviteReady = false,
     complete = false,
     joinedDeviceName,
+    vaultActions,
     children,
   }: {
     vault: VaultState
@@ -21,6 +22,7 @@
     inviteReady?: boolean
     complete?: boolean
     joinedDeviceName?: string
+    vaultActions?: Snippet
     children?: Snippet
   } = $props()
 
@@ -65,5 +67,6 @@
   {step}
   {complete}
   {...children ? { children } : {}}
+  {...vaultActions ? { vaultActions } : {}}
   membership={deviceCount > 0 ? membership : ''}
 />
