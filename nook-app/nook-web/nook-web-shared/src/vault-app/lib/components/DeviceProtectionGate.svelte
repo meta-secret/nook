@@ -33,6 +33,7 @@
     vault,
     frame,
     creationOnly,
+    reuseInOptions = false,
     initializeSession,
     recoveryAppId,
     onBeforeProtectionAction,
@@ -42,6 +43,7 @@
     vault: VaultState
     frame: DeviceProtectionGateFrame
     creationOnly: boolean
+    reuseInOptions?: boolean
     initializeSession: boolean
     recoveryAppId: string
     onBeforeProtectionAction: () => void
@@ -49,6 +51,10 @@
     onProtectionReady: () => void
   } = $props()
   const onboarding = $derived(frame === DeviceProtectionGateFrame.Onboarding)
+  const discloseReuse = $derived(
+    reuseInOptions &&
+      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing,
+  )
   const primaryClass = $derived(
     onboarding ? 'device-setup-primary w-full' : 'w-full',
   )
@@ -98,7 +104,10 @@
           if (onboarding) {
             vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionNotFoundTitle)
             await tick()
-            existingChoice?.focus()
+            const closedOptions = existingChoice?.closest('details:not([open])')
+            const focusTarget =
+              closedOptions?.querySelector('summary') || existingChoice
+            focusTarget?.focus()
             break
           }
           if (setupWorkflow !== DeviceProtectionSetupWorkflow.NotFound) {
@@ -353,7 +362,7 @@
                     : I18N_KEYS.DeviceProtectionSetupAction,
                 )}
           </Button>
-          {#if onboarding && !creationOnly}
+          {#snippet reusePasskey()}
             <button
               type="button"
               bind:this={existingChoice}
@@ -363,6 +372,9 @@
               onclick={useExisting}
               >{vault.t(I18N_KEYS.FirstRunGuideUseExistingPasskey)}</button
             >
+          {/snippet}
+          {#if onboarding && !creationOnly && !discloseReuse}
+            {@render reusePasskey()}
           {/if}
           <!-- The defaults suit nearly everyone: the mode and the passkey's
                name wait here for whoever wants them. -->
@@ -376,6 +388,9 @@
               {vault.t(I18N_KEYS.DeviceProtectionOptions)}
             </summary>
             <div class="mt-4 space-y-4">
+              {#if onboarding && !creationOnly && discloseReuse}
+                {@render reusePasskey()}
+              {/if}
               <DeviceModeSelect
                 {vault}
                 {onboarding}

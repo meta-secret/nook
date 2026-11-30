@@ -40,6 +40,7 @@
         {vault}
         frame={DeviceProtectionGateFrame.Onboarding}
         creationOnly={false}
+        reuseInOptions
         initializeSession={true}
         recoveryAppId={vault.deviceId}
         onBeforeProtectionAction={() => {}}
