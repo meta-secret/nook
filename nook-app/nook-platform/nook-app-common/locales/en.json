@@ -2309,7 +2309,7 @@
       "second_device": "My other device",
       "progress": "Setup progress",
       "complete": "Complete",
-      "create_offline": "Create an offline copy here",
+      "create_offline": "Use your vault offline on this device.",
       "connect_cloud": "Connect your cloud",
       "cloud_caption": "Choose where to sync",
       "add_device": "Generate join link",
