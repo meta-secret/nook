@@ -2,6 +2,14 @@ import { expect, test } from './fixtures'
 import {
   authorizeDeviceProtection,
   connectLocalVault,
+  createFirstRunKey,
+  disableVaultIdleLock,
+  nameFirstVault,
+  readLocalVaultYamlFromIdb,
+  revealSecretValue,
+  saveApiKeyInVault,
+  storeIdOfVaultYaml,
+  waitForStorageChainIdle,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   signedSentinelInvitation,
   openVaultPage,
@@ -11,6 +19,71 @@ import {
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
+  test('opens the guided offline vault and manages it from its ordinary workspace', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createFirstRunKey(page)
+    const name = 'Local travel vault'
+    await nameFirstVault(page, name)
+    const guide = page.getByTestId('setup-guide')
+    const footer = guide.getByTestId('setup-vault-footer')
+    const open = footer.getByTestId('setup-open-vault')
+    await expect(open).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await disableVaultIdleLock(page)
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(guide.getByTestId('setup-cloud-overview')).toContainText(name)
+    await expect(footer.getByTestId('setup-device-count')).toHaveText(
+      '1 device linked',
+    )
+    await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+    await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
+    await open.click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
+    const secret = { label: 'Offline access', value: 'synthetic-local-value' }
+    await saveApiKeyInVault(page, secret.label, secret.value)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: secret.label }),
+    ).toBeVisible()
+    await waitForStorageChainIdle(page)
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(open).toBeVisible()
+    const origin = new URL(page.url()).origin
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === origin
+        ? route.fallback()
+        : route.abort('internetdisconnected'),
+    )
+    await page.reload()
+    await authorizeDeviceProtection(page, { storeId })
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(open).toBeVisible()
+    await footer.getByTestId('setup-lock-vault').click()
+    await expect(page.getByTestId('login-gate')).toBeVisible()
+    await authorizeDeviceProtection(page, { storeId })
+    await openVaultPage(page)
+    expect(storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))).toBe(
+      storeId,
+    )
+    expect((await revealSecretValue(page, secret.label)) === secret.value).toBe(
+      true,
+    )
+
+    await page.getByTestId('header-identities-btn').click()
+    await expect(page).toHaveURL(/\/identities$/)
+    const hub = page.getByTestId('identities-hub')
+    await expect(hub.getByTestId('identity-vault-row')).toHaveAttribute(
+      'data-store-id',
+      storeId,
+    )
+    await expect(guide).toHaveCount(0)
+    await hub.getByTestId('identity-overview-toggle').click()
+    await expect(page.getByTestId('identity-overview')).toBeVisible()
+  })
+
   test('routes between primary pages', async ({ page }) => {
     await connectLocalVault(page)
     const initialHistoryLength = await page.evaluate(() => history.length)

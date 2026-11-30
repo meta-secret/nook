@@ -112,24 +112,19 @@ export async function openVaultPage(page: Page): Promise<void> {
     .toBe(true)
 }
 
-/** The setup guide tucks vault administration under Manage vaults. */
+/** Wait for the identity cards on the ordinary management page. */
 export async function showIdentityCards(page: Page): Promise<void> {
-  const hub = page.getByTestId('identities-hub')
-  const manage = page.getByTestId('setup-manage-vaults')
-  await expect(hub.or(manage).filter({ visible: true }).first()).toBeVisible({
+  await expect(page.getByTestId('identities-hub')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
-  if (!(await hub.isVisible())) await manage.click()
-  await expect(hub).toBeVisible({ timeout: UI_TIMEOUT_MS })
 }
 
-/** Open the identities page and disclose its cards for management. */
+/** Open the identities page using its workspace navigation. */
 export async function openIdentitiesPage(page: Page): Promise<void> {
-  const hub = page.getByTestId('identities-hub')
-  if (await hub.isVisible()) return
-  if (!(await page.getByTestId('setup-manage-vaults').isVisible())) {
-    await page.getByTestId('header-identities-btn').click()
-  }
+  if (await page.getByTestId('identities-hub').isVisible()) return
+  await page
+    .getByTestId('header-identities-btn')
+    .click({ timeout: UI_TIMEOUT_MS })
   await showIdentityCards(page)
 }
 

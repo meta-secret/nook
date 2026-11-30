@@ -12,7 +12,6 @@ import {
   UI_TIMEOUT_MS,
   openKeysPage,
   showIdentityCards,
-  showVaultlessIdentityCards,
 } from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 import type { ExtensionPairingApprovedMessage } from '../../nook-web-shared/src/extension/runtime-messages'
@@ -194,7 +193,7 @@ class VaultAppsInventoryScenario {
         yield* Effect.promise(() => showIdentityCards(page))
         break
       case KeyringSetup.WithoutVault:
-        yield* Effect.promise(() => showVaultlessIdentityCards(page))
+        yield* Effect.promise(() => showIdentityCards(page))
         // The keyring was approved with no vault open, and none to hand over.
         yield* Effect.promise(() =>
           expect(page.getByTestId('authenticated-shell')).toHaveCount(0),

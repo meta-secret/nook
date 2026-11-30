@@ -112,7 +112,8 @@ test('hands the same invitation to a second device and counts it only after join
     shared,
     (snapshot) => snapshot.secretIds.length > 0,
   )
-  await openIdentitiesPage(sender)
+  await sender.goBack()
+  await expect(sender).toHaveURL(/\/setup$/)
   await expect(guide.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   await prepare.click()
   const generate = guide.getByTestId('onboard-device-submit')
@@ -320,7 +321,8 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(guide.locator('[aria-current="step"]')).toHaveCount(0)
     await expectIdentityMembers(sender, 2)
     await openIdentitiesPage(sender)
-    await expect(count).toHaveText('2 devices linked')
+    await expect(sender.getByTestId('identities-hub')).toBeVisible()
+    await expect(guide).toHaveCount(0)
 
     const replayContext = await createIsolatedContext(browser)
     try {
@@ -337,7 +339,8 @@ test('hands the same invitation to a second device and counts it only after join
       ).toContainText('Open join link')
       await expect(replay.getByTestId('receiver-save-offline')).toHaveCount(0)
       expect((await listLocalVaultEntries(replay)).length).toBe(0)
-      await expect(count).toHaveText('2 devices linked')
+      await expect(sender.getByTestId('identities-hub')).toBeVisible()
+      await expect(guide).toHaveCount(0)
     } finally {
       await replayContext.close()
     }

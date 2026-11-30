@@ -29,6 +29,7 @@ import {
   localizeAppLinkForE2e,
   openVaultAfterIdentityJoin,
   openVaultPage,
+  openIdentitiesPage,
   readLocalVaultYamlFromIdb,
   redeemIdentityEnrollmentCode,
   triggerVaultSyncRefresh,
@@ -80,6 +81,7 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
       keyPrefix: uniqueS3KeyPrefix('extension'),
       identity: LocalS3Identity.DeviceA,
     })
+    await openIdentitiesPage(vaultPage)
     await expect(vaultPage.getByTestId('identity-card-label')).toHaveText(
       'Personal',
       { timeout: EXTENSION_UNLOCK_TIMEOUT_MS },

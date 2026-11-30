@@ -241,6 +241,7 @@ export async function assertVaultReady(page: Page) {
       .or(page.getByTestId('identity-page'))
       .or(page.getByTestId('add-device-page'))
       .or(page.getByTestId('identities-workspace'))
+      .or(page.getByTestId('setup-workspace'))
       .first(),
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
