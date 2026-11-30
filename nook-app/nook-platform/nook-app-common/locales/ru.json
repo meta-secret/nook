@@ -1363,6 +1363,8 @@
     "google_shared_sign_in_first": "Войдите через Google, прежде чем настраивать папку сейфа.",
     "google_shared_create_failed": "Не удалось открыть или создать папку сейфа в Google Drive.",
     "google_folder_existing": "Nook нашёл вашу папку «{folder}» в Google Диске и синхронизирует в ней сейфы этой связки ключей рядом с уже лежащими там сейфами. Синхронизация только добавляет новые зашифрованные записи и никогда не перезаписывает данные в папке.",
+    "google_change_account": "Сменить аккаунт Google",
+    "google_sign_in_retry": "Не удалось завершить вход через Google. Попробуйте ещё раз.",
     "google_sign_in_unavailable": "Здесь вход через Google недоступен. Вернитесь и выберите другое облако.",
     "google_oauth_unconfigured": "Вход через Google не настроен. Укажите GOOGLE_OAUTH_CLIENT_ID в auth/google/config.ts.",
     "oauth_preview_origin_unsupported": "OAuth-вход отключён на PR preview origin {origin}. Google и Apple требуют точно зарегистрированные origin; для проверки этого провайдера используйте production или local dev.",

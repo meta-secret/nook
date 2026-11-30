@@ -2183,6 +2183,7 @@ pub const PROVIDER_SETUP_EVENT_LOG_DESC: &str = "provider_setup.event_log_desc";
 pub const PROVIDER_SETUP_GITHUB_CONNECTION_SUBTITLE: &str =
     "provider_setup.github_connection_subtitle";
 pub const PROVIDER_SETUP_GITHUB_PAT_DESC: &str = "provider_setup.github_pat_desc";
+pub const PROVIDER_SETUP_GOOGLE_CHANGE_ACCOUNT: &str = "provider_setup.google_change_account";
 pub const PROVIDER_SETUP_GOOGLE_CONNECTION_SUBTITLE: &str =
     "provider_setup.google_connection_subtitle";
 pub const PROVIDER_SETUP_GOOGLE_FOLDER_EXISTING: &str = "provider_setup.google_folder_existing";
@@ -2192,6 +2193,7 @@ pub const PROVIDER_SETUP_GOOGLE_SHARED_CREATE_FAILED: &str =
     "provider_setup.google_shared_create_failed";
 pub const PROVIDER_SETUP_GOOGLE_SHARED_SIGN_IN_FIRST: &str =
     "provider_setup.google_shared_sign_in_first";
+pub const PROVIDER_SETUP_GOOGLE_SIGN_IN_RETRY: &str = "provider_setup.google_sign_in_retry";
 pub const PROVIDER_SETUP_GOOGLE_SIGN_IN_UNAVAILABLE: &str =
     "provider_setup.google_sign_in_unavailable";
 pub const PROVIDER_SETUP_GOOGLE_SIGNED_IN_AS: &str = "provider_setup.google_signed_in_as";
