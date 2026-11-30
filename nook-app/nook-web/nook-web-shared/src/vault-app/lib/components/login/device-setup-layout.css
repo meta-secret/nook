@@ -46,7 +46,11 @@
 
 .device-setup-layout button.device-setup-primary {
   min-height: 44px;
+  height: auto;
+  max-width: 100%;
   padding: 10px 20px;
+  white-space: normal;
+  line-height: 1.3;
   clip-path: none;
   background: var(--setup-signal);
   color: var(--setup-canvas);
@@ -128,6 +132,25 @@
 .device-setup-layout .device-setup-secondary {
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+/* Keep progressive options aligned with the action they configure. */
+.device-setup-layout summary.device-setup-secondary {
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+.device-setup-layout summary.device-setup-secondary::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.device-setup-layout details[open] > summary.device-setup-secondary::after {
+  transform: translateY(1px) rotate(225deg);
 }
 .device-setup-layout :is(.setup-dock-back, .device-setup-secondary):hover {
   color: var(--setup-ink);
