@@ -2362,6 +2362,8 @@
     "device_cta": "Add a device"
   },
   "existing_backup": {
+    "icloud_invite_hint": "For iCloud, use an invite link from your other device.",
+    "unconfirmed": "Access to this backup could not be confirmed. Try again.",
     "pick": "Where is your backup?",
     "pick_hint": "Choose where you saved your vault.",
     "found": "Choose a backup to restore",
