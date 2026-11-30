@@ -1,9 +1,8 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
   import { tick } from 'svelte'
-  import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ScanFace, RefreshCw } from '@lucide/svelte'
+  import { RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
@@ -17,6 +16,7 @@
     vault,
     isBusy,
     isVerifying,
+    returning = $bindable(false),
     onCreate,
     onConnectStorage,
     onUseEnrollmentCode,
@@ -24,6 +24,7 @@
     vault: VaultState
     isBusy: boolean
     isVerifying: boolean
+    returning?: boolean
     onCreate: (label: string) => void | Promise<void>
     onConnectStorage: () => void
     /** Present when this app can join an identity with an enrollment code. */
@@ -32,6 +33,18 @@
 
   /** Joining an identity this person already has replaces the screen. */
   let joining = $state(false)
+
+  async function showReturning(): Promise<void> {
+    returning = true
+    await tick()
+    document.getElementById('returning-user-heading')?.focus()
+  }
+
+  async function returnToWelcome(): Promise<void> {
+    returning = false
+    await tick()
+    document.getElementById('welcome-returning')?.focus()
+  }
 
   async function showInvite(): Promise<void> {
     joining = true
@@ -61,6 +74,14 @@
     {onUseEnrollmentCode}
     onBack={returnFromInvite}
   />
+{:else if returning}
+  <ReturningVaultRoutes
+    {vault}
+    {isBusy}
+    onBack={returnToWelcome}
+    {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
+    onRecover={onConnectStorage}
+  />
 {:else}
   <section class="welcome" data-testid="first-vault-start">
     <DeviceSetupGuide {vault} step={1}>
@@ -83,23 +104,16 @@
       </Button>
     </DeviceSetupGuide>
 
-    <ReturningVaultRoutes
-      {vault}
-      {isBusy}
-      {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
-      onRecover={onConnectStorage}
-    />
-
-    <div class="welcome-utilities">
-      <button
-        type="button"
-        data-testid="login-access-check-link"
-        onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
-      >
-        <ScanFace class="size-4" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunPathCheck)}
-      </button>
-    </div>
+    <button
+      type="button"
+      id="welcome-returning"
+      class="welcome-returning"
+      data-testid="welcome-returning"
+      disabled={isBusy}
+      onclick={showReturning}
+    >
+      {vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}
+    </button>
   </section>
 {/if}
 
@@ -109,21 +123,18 @@
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
   }
-  .welcome-utilities {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 1.75rem;
-    margin-top: 0.45rem;
-  }
-  .welcome-utilities button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
+  .welcome-returning {
+    display: block;
     min-height: 2.75rem;
+    margin: 0.75rem auto 0;
+    padding-inline: 0.75rem;
     color: var(--muted-foreground);
     font-size: 0.875rem;
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
   }
-  .welcome-utilities button:hover {
+  .welcome-returning:hover,
+  .welcome-returning:focus-visible {
     color: var(--foreground);
   }
 </style>

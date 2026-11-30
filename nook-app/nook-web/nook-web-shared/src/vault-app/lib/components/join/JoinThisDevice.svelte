@@ -219,7 +219,7 @@
         {localError}
       </p>{/if}
     {#snippet footer()}
-      {#if direct}
+      {#if direct && !onBack}
         <button
           type="button"
           disabled={isVerifying}

@@ -116,6 +116,7 @@
     onCreateSentinelGenesisPublicKeyAnnouncement,
     onCreateSentinelGenesisParticipantResponse,
     prefillEnrollmentCode = '',
+    returning = $bindable(false),
     enrollmentFromUrlPending = false,
     deviceAuthorizationPending = false,
     sentinelInvitationRequest = '',
@@ -153,6 +154,7 @@
       requestPayload: string,
     ) => Promise<SentinelActionResult<string>>
     prefillEnrollmentCode?: string
+    returning?: boolean
     enrollmentFromUrlPending?: boolean
     deviceAuthorizationPending?: boolean
     sentinelInvitationRequest?: string
@@ -621,6 +623,7 @@
 
 {#snippet vaultSetupPanel()}
   <LoginCreateVaultChooser
+    bind:returning
     {vault}
     {appKind}
     {isVerifying}
@@ -637,9 +640,12 @@
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
     {...createVaultChooserOptionalProps}
-    onConnectStorage={() => {
-      vault.beginKeyringRecovery()
-      vault.keyringRecoveryOpen = true
+    onConnectStorage={async () => {
+      recoverKeyring()
+      if (returning) {
+        await tick()
+        document.getElementById('login-access-heading')?.focus()
+      }
     }}
   />
 {/snippet}
@@ -692,14 +698,22 @@
         <BackButton
           label={vault.t(I18N_KEYS.FirstRunBack)}
           testId="login-back-to-get-started"
-          onBack={() => {
+          onBack={async () => {
             vault.cancelKeyringRecovery()
             vault.keyringRecoveryOpen = false
+            if (returning) {
+              await tick()
+              document.getElementById('welcome-backup-route')?.focus()
+            }
           }}
         />
       {/if}
       <div class="min-w-0 flex-1 space-y-1">
-        <h2 class="text-lg font-semibold tracking-tight text-foreground">
+        <h2
+          id="login-access-heading"
+          tabindex="-1"
+          class="text-lg font-semibold tracking-tight text-foreground"
+        >
           {#if showSentinelCeremony && !showSetup && !showProviderSetup}
             {vault.t(I18N_KEYS.LoginUnlockVault)}
           {:else if driveRecovery}
