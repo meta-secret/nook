@@ -1,3 +1,12 @@
+.nk-stage,
+.device-setup-layout {
+  --setup-max-width: 35rem;
+}
+.nk-stage:has(.device-setup-layout) .quiet-vault-status {
+  width: min(100%, var(--setup-max-width));
+  margin-inline: auto;
+  padding-inline: 0;
+}
 .nk-stage:has(.device-setup-layout) {
   --setup-stage-canvas: var(--background);
   background: var(--setup-stage-canvas);
@@ -8,7 +17,6 @@
 }
 /* Portrait silhouettes use the same dot pitch on both devices. */
 .device-setup-layout {
-  --setup-max-width: 35rem;
   --dot-pitch: clamp(2.6px, 0.7vw, 3.5px);
   --device-width: calc(11 * var(--dot-pitch));
   --destination-width: calc(31 * var(--dot-pitch));

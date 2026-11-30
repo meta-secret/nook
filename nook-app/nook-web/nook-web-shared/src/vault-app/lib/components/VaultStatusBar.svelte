@@ -149,9 +149,8 @@
 </script>
 
 <div
-  class={isQuiet
-    ? 'border-t border-border px-1 py-2.5 font-mono'
-    : 'border-t border-border px-1 py-2.5 font-mono'}
+  class="border-t border-border px-1 py-2.5 font-mono"
+  class:quiet-vault-status={isQuiet}
   data-testid="vault-status-bar"
 >
   <div class="flex flex-col gap-2">
