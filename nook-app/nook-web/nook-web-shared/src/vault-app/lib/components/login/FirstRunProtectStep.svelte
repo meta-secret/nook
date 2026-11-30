@@ -4,7 +4,7 @@
   import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
-  import FirstRunBackLink from './FirstRunBackLink.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -19,32 +19,32 @@
 
 <DeviceSetupGuide {vault} step={1}>
   <section
-    class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+    class="setup-dock-row"
+    aria-labelledby="protect-device-heading"
     data-testid="first-run-protect-step"
   >
-    <FirstRunBackLink
-      {vault}
+    <div class="setup-dock-context">
+      <h2 id="protect-device-heading">
+        {vault.t(I18N_KEYS.FirstRunProtectTitle)}
+      </h2>
+      <p>{vault.t(I18N_KEYS.FirstRunGuideProtectPurpose)}</p>
+    </div>
+    <div class="setup-dock-controls">
+      <DeviceProtectionGate
+        {vault}
+        frame={DeviceProtectionGateFrame.Onboarding}
+        creationOnly={false}
+        initializeSession={true}
+        recoveryAppId={vault.deviceId}
+        onBeforeProtectionAction={() => {}}
+        onProtectionReady={() => {}}
+      />
+    </div>
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.FirstRunBack)}
       testId="first-run-back"
       disabled={vault.isVerifying}
       {onBack}
-    />
-
-    <div class="space-y-2 text-center">
-      <h2
-        class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
-      >
-        {vault.t(I18N_KEYS.FirstRunProtectTitle)}
-      </h2>
-    </div>
-
-    <DeviceProtectionGate
-      {vault}
-      frame={DeviceProtectionGateFrame.Embedded}
-      creationOnly={false}
-      initializeSession={true}
-      recoveryAppId={vault.deviceId}
-      onBeforeProtectionAction={() => {}}
-      onProtectionReady={() => {}}
     />
   </section>
 </DeviceSetupGuide>

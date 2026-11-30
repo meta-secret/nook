@@ -10,19 +10,29 @@
 </script>
 
 <DeviceSetupGuide {vault} step={1}>
-  <div class="grid w-full gap-3" data-testid="first-run-vault-step">
-    <h2 class="text-lg font-semibold">
-      {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
-    </h2>
-    <LoginVaultNameForm
-      {vault}
-      isVerifying={vault.isVerifying}
-      isInitializing={vault.isInitializing}
-      initialName={vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
-      submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
-      hint={VaultNameHint.Hidden}
-      onCreate={(name: string) =>
-        new FirstRunActions(vault).createFirstVault(name)}
-    />
-  </div>
+  <section
+    class="setup-dock-row"
+    aria-labelledby="name-vault-heading"
+    data-testid="first-run-vault-step"
+  >
+    <div class="setup-dock-context">
+      <h2 id="name-vault-heading">
+        {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
+      </h2>
+      <p>{vault.t(I18N_KEYS.FirstRunGuideVaultNamePurpose)}</p>
+    </div>
+    <div class="setup-dock-controls">
+      <LoginVaultNameForm
+        onboarding
+        {vault}
+        isVerifying={vault.isVerifying}
+        isInitializing={vault.isInitializing}
+        initialName={vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
+        submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
+        hint={VaultNameHint.Hidden}
+        onCreate={(name: string) =>
+          new FirstRunActions(vault).createFirstVault(name)}
+      />
+    </div>
+  </section>
 </DeviceSetupGuide>

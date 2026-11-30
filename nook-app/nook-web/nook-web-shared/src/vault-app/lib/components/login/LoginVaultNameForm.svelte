@@ -13,6 +13,7 @@
     isVerifying,
     isInitializing,
     submitLabel,
+    onboarding = false,
     initialName = '',
     testId = 'login-create-device-vault-btn',
     hint = VaultNameHint.Shown,
@@ -23,6 +24,7 @@
     isVerifying: boolean
     isInitializing: boolean
     submitLabel: string
+    onboarding?: boolean
     initialName?: string
     testId?: string
     hint?: VaultNameHint
@@ -48,13 +50,18 @@
 
 <div class="space-y-3" data-testid="login-vault-name-form">
   <div class="space-y-1.5">
-    <label class="nk-field-label" for="login-vault-name">
+    <label
+      class={onboarding ? 'sr-only' : 'nk-field-label'}
+      for="login-vault-name"
+    >
       {vault.t(I18N_KEYS.LoginVaultNameLabel)}
     </label>
     <input
       id="login-vault-name"
       type="text"
-      class="h-10 w-full rounded-none border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
+      class="{onboarding
+        ? 'device-setup-input'
+        : ''} h-10 w-full rounded-none border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
       placeholder={vault.t(I18N_KEYS.LoginVaultNamePlaceholder)}
       maxlength={VAULT_NAME_MAX_LENGTH}
       autocomplete="off"
@@ -78,7 +85,9 @@
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
     <Button
       type="button"
-      class="nk-go w-full sm:w-auto sm:min-w-[180px]"
+      class={onboarding
+        ? 'device-setup-primary w-full'
+        : 'nk-go w-full sm:w-auto sm:min-w-[180px]'}
       data-testid={testId}
       disabled={isBusy || !canSubmit}
       onclick={() => void handleSubmit()}
@@ -90,7 +99,7 @@
         <RefreshCw class="size-4 animate-spin" />
         {vault.t(I18N_KEYS.OnboardingLoadingEngine)}
       {:else}
-        <ShieldCheck class="size-4" />
+        {#if !onboarding}<ShieldCheck class="size-4" />{/if}
         {submitLabel}
       {/if}
     </Button>
