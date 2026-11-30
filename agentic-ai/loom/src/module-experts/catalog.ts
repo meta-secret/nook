@@ -364,6 +364,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SentinelCeremonyPanel.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SentinelGenesisJoinFlow.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SentinelTerminalDashboard.svelte',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SetupProtectionPurpose.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/login-unlock-state.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/login-create-vault-chooser-contract.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/sentinel-card-stack-contract.ts',
