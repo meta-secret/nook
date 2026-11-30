@@ -19,6 +19,7 @@
   import {
     SETUP_CLOUD_SERVICES,
     SetupCloudService,
+    type SetupCloudOption,
   } from './setup-cloud-service'
 
   let {
@@ -266,7 +267,7 @@
               {mounts}
               selectedId={selected ? selected.id : ''}
               focusCurrent={focusPicker}
-              onConnect={(service) => {
+              onConnect={(service: SetupCloudOption) => {
                 serviceTrigger = service.testId
                 choose(service.kind)
               }}
