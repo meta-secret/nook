@@ -2309,7 +2309,7 @@
       "vault_name_purpose": "Choose a name you’ll recognize on your other devices.",
       "use_existing_passkey": "Use an existing Nook passkey",
       "unlock_passkey": "Unlock with passkey",
-      "personal_vault": "Personal vault",
+      "personal_vault": "Cipher",
       "offline_copy": "Offline copy",
       "another_device": "My other devices",
       "device_series": "Each device can sync its own encrypted vault copy through your cloud.",
