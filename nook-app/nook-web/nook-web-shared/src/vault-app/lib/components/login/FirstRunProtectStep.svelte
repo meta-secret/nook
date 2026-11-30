@@ -25,6 +25,12 @@
     aria-labelledby="protect-device-heading"
     data-testid="first-run-protect-step"
   >
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.FirstRunBack)}
+      testId="first-run-back"
+      disabled={vault.isVerifying}
+      {onBack}
+    />
     <div class="setup-dock-context">
       <h2
         id="protect-device-heading"
@@ -47,11 +53,5 @@
         onProtectionReady={() => {}}
       />
     </div>
-    <SetupDockBack
-      label={vault.t(I18N_KEYS.FirstRunBack)}
-      testId="first-run-back"
-      disabled={vault.isVerifying}
-      {onBack}
-    />
   </section>
 </DeviceSetupGuide>

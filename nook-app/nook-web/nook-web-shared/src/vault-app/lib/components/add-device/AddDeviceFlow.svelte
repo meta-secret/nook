@@ -293,6 +293,7 @@ Every place that offers "Add a device" opens this.
         </div>
       {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
         <div class="setup-dock-row">
+          {@render cloudBack()}
           <div class="setup-dock-context">
             <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
           </div>
@@ -307,7 +308,6 @@ Every place that offers "Add a device" opens this.
               {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
             </Button>
           </div>
-          {@render cloudBack()}
         </div>
       {:else}
         <OnboardDevice

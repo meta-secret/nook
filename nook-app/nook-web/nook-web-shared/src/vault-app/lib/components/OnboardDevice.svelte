@@ -279,6 +279,7 @@
       }}
     />
   {:else}
+    {@render back?.()}
     <header class="grid gap-1.5" class:setup-dock-context={Boolean(back)}>
       <h2
         tabindex="-1"
@@ -435,7 +436,6 @@
         </Button>
       </div>
     </form>
-    {@render back?.()}
 
     {#if isGenerating}
       <div

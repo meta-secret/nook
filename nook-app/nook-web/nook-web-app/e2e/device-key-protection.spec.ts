@@ -332,9 +332,13 @@ test.describe('passkey device-key protection', () => {
     await expect(
       dock.getByRole('heading', { name: 'Protect your vault' }),
     ).toBeFocused()
-    await expect(
-      dock.getByTestId('device-protection-setup-btn'),
-    ).toHaveAccessibleName('Create passkey')
+    const back = dock.getByTestId('first-run-back')
+    const create = dock.getByTestId('device-protection-setup-btn')
+    await page.keyboard.press('Shift+Tab')
+    await expect(back).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(create).toBeFocused()
+    await expect(create).toHaveAccessibleName('Create passkey')
     const existing = dock.getByTestId('device-protection-use-existing-choice')
     await expect(existing).toBeHidden()
     await expect(
@@ -346,7 +350,7 @@ test.describe('passkey device-key protection', () => {
     await page.keyboard.press('Tab')
     await expect(existing).toBeFocused()
     await expect(dock.getByTestId('mode-group-device')).toBeVisible()
-    await dock.getByTestId('first-run-back').click()
+    await back.press('Enter')
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toBeFocused()

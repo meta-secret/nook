@@ -90,6 +90,7 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
   data-testid="onboard-enrollment-result"
 >
+  {@render back?.()}
   <div class="handoff" class:with-qr={fitsQr}>
     {#if fitsQr}
       <div class="qr">
@@ -218,7 +219,6 @@
       )}
     </Button>
   </div>
-  {@render back?.()}
   <span hidden aria-hidden="true" data-testid="onboard-link"
     >{enrollmentLink}</span
   >

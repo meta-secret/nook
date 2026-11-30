@@ -224,6 +224,12 @@
           class="setup-dock-row guided-cloud-form"
           data-testid="setup-cloud-form"
         >
+          <SetupDockBack
+            label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
+            onBack={cancelSetup}
+            disabled={vault.isVerifying}
+            testId="identity-page-back"
+          />
           <div class="setup-dock-context">
             <h2 id="setup-cloud-title" tabindex="-1">{configuringCloud}</h2>
             <p>{vaultName}</p>
@@ -245,12 +251,6 @@
               onCancelSetup={cancelSetup}
             />
           </div>
-          <SetupDockBack
-            label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
-            onBack={cancelSetup}
-            disabled={vault.isVerifying}
-            testId="identity-page-back"
-          />
         </div>
       {:else}
         <div class="cloud-overview" data-testid="setup-cloud-overview">
