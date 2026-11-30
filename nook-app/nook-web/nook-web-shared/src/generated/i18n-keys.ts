@@ -1147,6 +1147,7 @@ export const I18N_KEYS = {
   FirstRunGuideOfflineCopy: 'first_run.guide.offline_copy',
   FirstRunGuidePersonalVault: 'first_run.guide.personal_vault',
   FirstRunGuideProgress: 'first_run.guide.progress',
+  FirstRunGuideProtectPinPurpose: 'first_run.guide.protect_pin_purpose',
   FirstRunGuideProtectPurpose: 'first_run.guide.protect_purpose',
   FirstRunGuideS3Brand: 'first_run.guide.s3_brand',
   FirstRunGuideSecondDevice: 'first_run.guide.second_device',

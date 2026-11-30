@@ -1,5 +1,6 @@
 <!-- Set up or unlock protection before choosing storage. -->
 <script lang="ts">
+  import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
@@ -15,6 +16,20 @@
     /** Return to the first screen; nothing was made yet. */
     onBack: () => void
   } = $props()
+
+  const purpose = $derived.by(() => {
+    switch (vault.deviceProtectionStatus) {
+      case DeviceProtectionStatus.Missing:
+      case DeviceProtectionStatus.Plaintext:
+      case DeviceProtectionStatus.Passkey:
+        return vault.t(I18N_KEYS.FirstRunGuideProtectPurpose)
+      case DeviceProtectionStatus.PinSetup:
+      case DeviceProtectionStatus.Pin:
+        return vault.t(I18N_KEYS.FirstRunGuideProtectPinPurpose)
+      default:
+        return ''
+    }
+  })
 </script>
 
 <DeviceSetupGuide {vault} step={1}>
@@ -27,7 +42,7 @@
       <h2 id="protect-device-heading">
         {vault.t(I18N_KEYS.FirstRunProtectTitle)}
       </h2>
-      <p>{vault.t(I18N_KEYS.FirstRunGuideProtectPurpose)}</p>
+      {#if purpose}<p>{purpose}</p>{/if}
     </div>
     <div class="setup-dock-controls">
       <DeviceProtectionGate

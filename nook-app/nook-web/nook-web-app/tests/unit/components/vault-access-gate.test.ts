@@ -1,6 +1,8 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
+import { tick } from 'svelte'
+import { DeviceProtectionStatus } from '$app-wasm'
 import type { VaultState } from '$lib/vault.svelte'
 import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ruLocale from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
@@ -61,6 +63,7 @@ describe('vault access gate', () => {
     async (locale) => {
       const vault = VaultStateTestFixture.create()
       vault.translations = JSON.stringify(locale)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
       vault.firstRun = FirstRunStage.Protect
       const view = gate(vault, true, true)
 
@@ -78,6 +81,17 @@ describe('vault access gate', () => {
         view.getByRole('region', { name: locale.first_run.protect_title }),
       )
       expect(step.getByTestId('device-protection-gate')).toBeTruthy()
+      expect(
+        step.getByText(locale.first_run.guide.protect_purpose),
+      ).toBeTruthy()
+      vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
+      await tick()
+      expect(
+        step.getByText(locale.first_run.guide.protect_pin_purpose),
+      ).toBeTruthy()
+      expect(
+        step.queryAllByText(locale.first_run.guide.protect_purpose),
+      ).toHaveLength(0)
       await fireEvent.click(
         step.getByRole('button', { name: locale.first_run.back }),
       )
