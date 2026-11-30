@@ -10,9 +10,6 @@ import {
   PasskeyCeremonyFailure,
   PasskeyCeremonyOutcome,
   PasskeyFallback,
-  isPasskeyCeremonyNotAllowedError,
-  isPasskeyPrfUnavailableError,
-  isPasskeyUnavailableError,
   recoverDeviceProtectionWithPasskey as recoverExistingPasskeyProtection,
   sanitizedPasskeyCeremonyData,
   setupDeviceProtection as createPasskeyProtection,
@@ -327,62 +324,18 @@ export class DeviceProtectionActions {
       }
       return DeviceProtectionActionOutcome.Ready;
     } catch (error) {
-      if (isPasskeyCeremonyNotAllowedError(error)) {
-        const logPasskeyCeremonyArgs: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message: "passkey creation did not finish",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs);
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed,
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      if (isPasskeyUnavailableError(error)) {
-        const logPasskeyCeremonyArgs2: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message:
-            "passkey unavailable; offering PIN device protection fallback",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs2);
-        state.deviceProtectionStatus = DeviceProtectionStatus.PinSetup;
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady,
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      if (isPasskeyPrfUnavailableError(error)) {
-        const logPasskeyCeremonyArgs3: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message:
-            "passkey PRF unavailable; offering PIN device protection fallback",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs3);
-        state.deviceProtectionStatus = DeviceProtectionStatus.PinSetup;
-        state.errorMsg = state.t(I18N_KEYS.DeviceProtectionPinFallbackReady);
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      const logPasskeyCeremonyArgs4: Parameters<
-        DeviceProtectionActions["logPasskeyCeremony"]
-      >[0] = {
-        message: "passkey device protection setup failed",
-        data: sanitizedPasskeyCeremonyData(error),
-      };
-      this.logPasskeyCeremony(logPasskeyCeremonyArgs4);
+      log.warn("device setup interrupted");
       if (initializeSession) {
-        const lockFailedAuthorizationArgs: Parameters<
-          DeviceProtectionActions["lockFailedAuthorization"]
-        >[0] = { deviceIdentityUnlocked };
-        this.lockFailedAuthorization(lockFailedAuthorizationArgs);
+        const failedAuthorization: FailedDeviceAuthorization = {
+          deviceIdentityUnlocked,
+        };
+        this.lockFailedAuthorization(failedAuthorization);
       }
-      state.errorMsg =
-        error instanceof Error ? error.message : "Failed to create passkey.";
+      const failure =
+        error instanceof StorageOperationFailure
+          ? error
+          : new NativeVaultStorageFailure(error);
+      state.errorMsg = state.t(failure.translationKey);
     } finally {
       state.deviceAuthorizationInProgress = false;
       state.isVerifying = false;
@@ -467,64 +420,16 @@ export class DeviceProtectionActions {
       }
       return DeviceProtectionActionOutcome.Ready;
     } catch (error) {
-      if (isPasskeyCeremonyNotAllowedError(error)) {
-        const logPasskeyCeremonyArgs5: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message: "passkey recovery did not finish",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs5);
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionPasskeyRecoveryNotAllowed,
-        );
-        return DeviceProtectionActionOutcome.PasskeyNotAllowed;
-      }
-      if (isPasskeyUnavailableError(error)) {
-        const logPasskeyCeremonyArgs6: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message:
-            "passkey recovery unavailable; offering PIN device protection fallback",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs6);
-        state.deviceProtectionStatus = DeviceProtectionStatus.PinSetup;
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionRecoveryPasskeyUnavailablePinFallbackReady,
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      if (isPasskeyPrfUnavailableError(error)) {
-        const logPasskeyCeremonyArgs7: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message:
-            "passkey recovery PRF unavailable; offering PIN device protection fallback",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs7);
-        state.deviceProtectionStatus = DeviceProtectionStatus.PinSetup;
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionRecoveryPinFallbackReady,
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      const logPasskeyCeremonyArgs8: Parameters<
-        DeviceProtectionActions["logPasskeyCeremony"]
-      >[0] = {
-        message: "passkey device protection recovery failed",
-        data: sanitizedPasskeyCeremonyData(error),
+      log.warn("device passkey recovery interrupted");
+      const failedAuthorization: FailedDeviceAuthorization = {
+        deviceIdentityUnlocked,
       };
-      this.logPasskeyCeremony(logPasskeyCeremonyArgs8);
-      const lockFailedAuthorizationArgs2: Parameters<
-        DeviceProtectionActions["lockFailedAuthorization"]
-      >[0] = { deviceIdentityUnlocked };
-      this.lockFailedAuthorization(lockFailedAuthorizationArgs2);
-      state.errorMsg =
-        error instanceof Error
-          ? error.message
-          : "Failed to use existing passkey.";
+      this.lockFailedAuthorization(failedAuthorization);
+      const failure =
+        error instanceof StorageOperationFailure
+          ? error
+          : new NativeVaultStorageFailure(error);
+      state.errorMsg = state.t(failure.translationKey);
     } finally {
       state.deviceAuthorizationInProgress = false;
       state.isVerifying = false;
@@ -646,34 +551,16 @@ export class DeviceProtectionActions {
       }
       return DeviceProtectionActionOutcome.Ready;
     } catch (error) {
-      if (isPasskeyCeremonyNotAllowedError(error)) {
-        const logPasskeyCeremonyArgs9: Parameters<
-          DeviceProtectionActions["logPasskeyCeremony"]
-        >[0] = {
-          message: "passkey authorization did not finish",
-          data: sanitizedPasskeyCeremonyData(error),
-        };
-        this.logPasskeyCeremony(logPasskeyCeremonyArgs9);
-        state.errorMsg = state.t(
-          I18N_KEYS.DeviceProtectionPasskeyUnlockNotAllowed,
-        );
-        return DeviceProtectionActionOutcome.Incomplete;
-      }
-      const logPasskeyCeremonyArgs10: Parameters<
-        DeviceProtectionActions["logPasskeyCeremony"]
-      >[0] = {
-        message: "passkey device protection unlock failed",
-        data: sanitizedPasskeyCeremonyData(error),
+      log.warn("device unlock interrupted");
+      const failedAuthorization: FailedDeviceAuthorization = {
+        deviceIdentityUnlocked,
       };
-      this.logPasskeyCeremony(logPasskeyCeremonyArgs10);
-      const lockFailedAuthorizationArgs4: Parameters<
-        DeviceProtectionActions["lockFailedAuthorization"]
-      >[0] = { deviceIdentityUnlocked };
-      this.lockFailedAuthorization(lockFailedAuthorizationArgs4);
-      state.errorMsg =
-        error instanceof Error
-          ? error.message
-          : "Passkey authorization failed.";
+      this.lockFailedAuthorization(failedAuthorization);
+      const failure =
+        error instanceof StorageOperationFailure
+          ? error
+          : new NativeVaultStorageFailure(error);
+      state.errorMsg = state.t(failure.translationKey);
     } finally {
       state.deviceAuthorizationInProgress = false;
       state.isVerifying = false;
