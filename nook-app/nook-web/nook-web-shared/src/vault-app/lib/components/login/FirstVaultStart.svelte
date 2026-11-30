@@ -89,6 +89,7 @@
         type="button"
         disabled={isBusy}
         class="device-setup-primary"
+        id="first-run-create-identity-btn"
         data-testid="first-run-create-identity-btn"
         onclick={() => void create()}
       >

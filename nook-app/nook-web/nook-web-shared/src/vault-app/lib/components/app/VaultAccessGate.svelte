@@ -115,6 +115,7 @@
   function leaveFirstRunProtect(): void {
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
+    void focusAfterRender('first-run-create-identity-btn')
   }
 
   /** The first vault stays here until its name and local catalog are saved,

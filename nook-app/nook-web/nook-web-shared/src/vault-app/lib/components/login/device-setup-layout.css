@@ -45,6 +45,8 @@
 }
 
 .device-setup-layout button.device-setup-primary {
+  overflow-wrap: anywhere;
+  min-width: 0;
   min-height: 44px;
   height: auto;
   max-width: 100%;
@@ -97,6 +99,7 @@
 }
 .device-setup-layout .setup-dock-controls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 0.5rem;
 }
@@ -142,7 +145,7 @@
   text-decoration: none;
 }
 .device-setup-layout summary.device-setup-secondary::after {
-  content: '';
+  content: "";
   width: 0.4rem;
   height: 0.4rem;
   border: solid currentColor;
@@ -187,5 +190,17 @@
   }
   .device-setup-layout .setup-dock-row > .setup-dock-back {
     margin-top: -0.5rem;
+  }
+}
+
+.device-setup-layout .setup-dock-context h2:focus-visible {
+  outline: none;
+  border-inline-start: 2px solid var(--setup-ink);
+  padding-inline-start: 0.5rem;
+  margin-inline-start: calc(-0.5rem - 2px);
+}
+@media (min-width: 641px) {
+  .device-setup-layout .setup-dock-row:has(> .setup-dock-back) {
+    grid-template-rows: auto 1fr;
   }
 }
