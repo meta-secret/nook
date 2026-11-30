@@ -6,7 +6,7 @@
     configured_vault_application,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
@@ -92,7 +92,15 @@
     onFinishExtensionConnect?: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
 
+  // Keep the returning screen when backup recovery or a pasted invitation
+  // takes the place of the login chooser.
+  let returning = $state(false)
   const appVersion = '0.1.0'
+
+  async function returnFromInvite(): Promise<void> {
+    await tick()
+    document.getElementById('welcome-invite-route')?.focus()
+  }
 
   function sentinelInvitationOpen(): boolean {
     return sentinelInvitationRequest.trim().length > 0
@@ -143,6 +151,7 @@
           <JoinThisDevice
             {vault}
             fromLink
+            {...returning ? { onBack: returnFromInvite } : {}}
             code={vault.prefillEnrollmentCode}
             isVerifying={vault.isVerifying}
             {onUseEnrollmentCode}
@@ -169,6 +178,7 @@
       <UnlockedIdentityPages {vault} />
     {:else if vault.providersLoaded || existingVaultNeedsDeviceUnlock || sentinelInvitationOpen() || identityTransitionPending() || (vault.hasManager && !vault.isInitializing)}
       <LoginGate
+        bind:returning
         {vault}
         appKind={APP_KIND}
         loginSetup={vault.loginSetup}

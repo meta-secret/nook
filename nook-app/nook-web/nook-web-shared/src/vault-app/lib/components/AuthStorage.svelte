@@ -442,17 +442,19 @@
             <!-- Adding a provider starts from the identity panel; this list
                  manages the providers it has, with their accounts. -->
           {/if}
-          <!-- Which passkey opens what these providers
-               hold; the check reads only and changes nothing. -->
-          <button
-            type="button"
-            class="inline-flex min-h-9 items-center gap-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            data-testid="settings-access-check-link"
-            onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
-          >
-            <ShieldCheck class="size-3.5" aria-hidden="true" />
-            {vault.t(I18N_KEYS.AccessCheckEntryLink)}
-          </button>
+          {#if !cloudSetup}
+            <!-- Which passkey opens what these providers
+                 hold; the check reads only and changes nothing. -->
+            <button
+              type="button"
+              class="inline-flex min-h-9 items-center gap-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              data-testid="settings-access-check-link"
+              onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
+            >
+              <ShieldCheck class="size-3.5" aria-hidden="true" />
+              {vault.t(I18N_KEYS.AccessCheckEntryLink)}
+            </button>
+          {/if}
         </fieldset>
       {/if}
 

@@ -20,12 +20,8 @@ test.each([enLocale, ruLocale])(
       onCreate,
       onConnectStorage,
     })
-    const returning = within(
-      view.getByRole('region', { name: locale.first_run.returning }),
-    )
-    expect(returning.getAllByRole('button')).toEqual([
-      returning.getByRole('button', { name: locale.first_run.path_recover }),
-    ])
+    expect(view.queryByTestId('returning-vault-routes')).toBeNull()
+    expect(view.queryByTestId('login-access-check-link')).toBeNull()
     const labels = locale.first_run.local_first
     const dataPath = view.getByRole('figure', {
       name: labels.diagram_description,
@@ -65,10 +61,6 @@ test.each([enLocale, ruLocale])(
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(
-      view.getByRole('button', { name: locale.first_run.path_recover }),
-    )
-    expect(onConnectStorage).toHaveBeenCalledOnce()
-    await fireEvent.click(
       view.getByRole('button', { name: locale.first_run.create }),
     )
     expect(onCreate).toHaveBeenCalledWith(locale.first_run.name_placeholder)
@@ -103,7 +95,33 @@ test.each([enLocale, ruLocale])(
         description: locale.first_run.backup_access,
       })
 
-    expect(routes().getAllByRole('button')).toEqual([invite(), backup()])
+    const openReturning = () =>
+      view.getByRole('button', { name: locale.first_run.already_use_nook })
+    expect(
+      view.queryByRole('heading', { name: locale.first_run.returning }),
+    ).toBeNull()
+    await fireEvent.click(openReturning())
+    expect(
+      routes().getByRole('heading', {
+        level: 1,
+        name: locale.first_run.returning,
+      }),
+    ).toBe(document.activeElement)
+    expect(
+      view.queryByRole('button', { name: locale.first_run.create }),
+    ).toBeNull()
+    expect(view.queryByTestId('setup-guide')).toBeNull()
+    expect(view.queryByTestId('login-access-check-link')).toBeNull()
+    const back = () =>
+      routes().getByRole('button', { name: locale.first_run.back })
+    expect(routes().getAllByRole('button')).toEqual([
+      back(),
+      invite(),
+      backup(),
+    ])
+    await fireEvent.click(back())
+    expect(openReturning()).toBe(document.activeElement)
+    await fireEvent.click(openReturning())
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
     expect(view.getByRole('heading', { name: locale.join.title })).toBe(
@@ -121,3 +139,24 @@ test.each([enLocale, ruLocale])(
     expect(backup().matches(':disabled')).toBe(true)
   },
 )
+
+test('offers backup on returning when this client cannot redeem invitations', async () => {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(enLocale)
+  const onConnectStorage = vi.fn()
+  const view = render(FirstVaultStart, {
+    vault,
+    isBusy: false,
+    isVerifying: false,
+    onCreate: vi.fn(),
+    onConnectStorage,
+  })
+  await fireEvent.click(
+    view.getByRole('button', { name: enLocale.first_run.already_use_nook }),
+  )
+  expect(view.queryByTestId('login-join-identity-btn')).toBeNull()
+  await fireEvent.click(
+    view.getByRole('button', { name: enLocale.first_run.path_recover }),
+  )
+  expect(onConnectStorage).toHaveBeenCalledOnce()
+})

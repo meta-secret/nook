@@ -55,6 +55,7 @@
     appKind,
     isVerifying,
     isInitializing,
+    returning = $bindable(false),
     onCreateDeviceVault,
     onConnectStorage,
     onUseEnrollmentCode,
@@ -470,6 +471,7 @@
 >
   {#if quickStart}
     <FirstVaultStart
+      bind:returning
       {vault}
       {isBusy}
       {isVerifying}

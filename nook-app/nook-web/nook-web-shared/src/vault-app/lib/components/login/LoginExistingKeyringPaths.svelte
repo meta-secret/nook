@@ -4,7 +4,6 @@ another app is the usual path for a second device; recovering it from the
 sync provider that keeps it is the path when no other app is at hand.
 -->
 <script lang="ts">
-  import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ArrowRight, Cloud, QrCode } from '@lucide/svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -94,16 +93,6 @@ sync provider that keeps it is the path when no other app is at hand.
       <ArrowRight
         class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
       />
-    </button>
-  </div>
-  <div class="mt-3 flex justify-center text-sm">
-    <button
-      type="button"
-      class="text-balance text-muted-foreground underline decoration-muted-foreground/40 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-      data-testid="login-access-check-link"
-      onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
-    >
-      {vault.t(I18N_KEYS.AccessCheckEntryLink)}
     </button>
   </div>
 </div>

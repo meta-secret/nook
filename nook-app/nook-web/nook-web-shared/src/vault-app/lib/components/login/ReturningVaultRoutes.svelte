@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowLeft, ChevronRight, Cloud, Link } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -7,16 +8,33 @@
     isBusy,
     onInvite,
     onRecover,
+    onBack,
   }: {
     vault: VaultState
     isBusy: boolean
     onInvite?: () => void
     onRecover: () => void
+    onBack: () => void
   } = $props()
 </script>
 
-<section class="returning" aria-labelledby="returning-user-heading">
-  <h2 id="returning-user-heading">{vault.t(I18N_KEYS.FirstRunReturning)}</h2>
+<section
+  class="returning"
+  aria-labelledby="returning-user-heading"
+  data-testid="returning-vault-routes"
+>
+  <button
+    type="button"
+    class="back"
+    data-testid="returning-back"
+    onclick={onBack}
+  >
+    <ArrowLeft aria-hidden="true" class="size-4" />
+    {vault.t(I18N_KEYS.FirstRunBack)}
+  </button>
+  <h1 id="returning-user-heading" tabindex="-1">
+    {vault.t(I18N_KEYS.FirstRunReturning)}
+  </h1>
   <div class="journey" data-testid="login-paths">
     {#if onInvite}
       <button
@@ -29,6 +47,7 @@
         data-testid="login-join-identity-btn"
         onclick={onInvite}
       >
+        <Link class="size-5" aria-hidden="true" />
         <span class="route-copy">
           <strong id="return-invite-title"
             >{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</strong
@@ -37,17 +56,20 @@
             >{vault.t(I18N_KEYS.FirstRunInviteSource)}</span
           >
         </span>
+        <ChevronRight class="size-4" aria-hidden="true" />
       </button>
     {/if}
     <button
       type="button"
       class="route"
+      id="welcome-backup-route"
       disabled={isBusy}
       aria-labelledby="return-backup-title"
       aria-describedby="return-backup-access"
       data-testid="login-connect-storage-btn"
       onclick={onRecover}
     >
+      <Cloud class="size-5" aria-hidden="true" />
       <span class="route-copy">
         <strong id="return-backup-title"
           >{vault.t(I18N_KEYS.FirstRunPathRecover)}</strong
@@ -56,42 +78,65 @@
           >{vault.t(I18N_KEYS.FirstRunBackupAccess)}</span
         >
       </span>
+      <ChevronRight class="size-4" aria-hidden="true" />
     </button>
   </div>
 </section>
 
 <style>
   .returning {
-    margin-top: 1.75rem;
-    padding-block: 1rem;
-    border-block: 1px solid var(--border);
+    width: min(100%, 44rem);
+    margin-inline: auto;
+    padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
   }
-  h2 {
-    margin: 0 0 0.35rem;
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    color: var(--muted-foreground);
     font-size: 0.875rem;
+  }
+  h1 {
+    margin-block: 0.75rem 1.5rem;
+    font-size: clamp(1.6rem, 5vw, 2.5rem);
+    line-height: 1.1;
+    letter-spacing: -0.045em;
     font-weight: 600;
+    text-wrap: balance;
   }
   .journey {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 2rem;
+    display: grid;
+    border-top: 1px solid var(--border);
   }
   .route {
-    display: block;
-    min-height: 2.75rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 1rem 0.5rem;
+    border-bottom: 1px solid var(--border);
     text-align: start;
+    color: var(--muted-foreground);
+  }
+  .route:hover,
+  .route:focus-visible {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  .back:hover,
+  .back:focus-visible {
+    color: var(--foreground);
   }
   .route-copy {
     display: grid;
-    gap: 0.1rem;
-    font-size: 0.8125rem;
-    color: var(--muted-foreground);
+    gap: 0.2rem;
+    font-size: 0.875rem;
   }
   strong {
     color: var(--foreground);
-    font-weight: 500;
-    text-decoration: underline;
-    text-underline-offset: 0.22em;
+    font-weight: 600;
+    font-size: 1rem;
   }
   .route:disabled {
     opacity: 0.55;
