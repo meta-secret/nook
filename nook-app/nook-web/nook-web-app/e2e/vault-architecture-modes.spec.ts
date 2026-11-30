@@ -20,6 +20,7 @@ import {
   expandSettingsSection,
   assertAppLogsDoNotLeak,
   openLoginProviderSetup,
+  openReturningVaultRoutes,
   openOnboardDevicePanel,
   showIssuedEnrollmentLink,
   openStorageSettings,
@@ -478,11 +479,6 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     const start = page.getByTestId('first-vault-start')
-    await clearBrowserVault(page)
-    await page.evaluate(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
-    await page.reload()
     await continueToPathChooser(page)
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
@@ -499,18 +495,11 @@ test.describe('vault architecture modes', () => {
       'Set up my device',
     )
     await expect(start).not.toContainText(/keyring/i)
-    const returning = start.getByRole('region', {
-      name: 'Open your vault on this device',
-    })
-    await expect(
-      returning.getByRole('button', { name: 'I have an invite link' }),
-    ).toHaveAccessibleDescription('From another Nook device')
-    await expect(
-      returning.getByRole('button', { name: 'I have a backup' }),
-    ).toHaveAccessibleDescription('Unlock or request access')
-    await expect(
-      start.getByRole('button', { name: 'Check a passkey' }),
-    ).toBeEnabled()
+    await expect(start.getByTestId('welcome-returning')).toHaveText(
+      'Already use Nook?',
+    )
+    await expect(page.getByTestId('login-paths')).toHaveCount(0)
+    await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
       start.getByRole('button', { name: 'How Nook works' }),
     ).toBeVisible()
@@ -521,11 +510,9 @@ test.describe('vault architecture modes', () => {
     await expect(start.getByRole('heading', { level: 1 })).toHaveText(
       'Ключи вместо аккаунтов',
     )
-    await expect(
-      start.getByRole('region', {
-        name: 'Откройте свой сейф на этом устройстве',
-      }),
-    ).toBeVisible()
+    await expect(start.getByTestId('welcome-returning')).toHaveText(
+      'Уже пользуетесь Nook?',
+    )
     await expect(diagram).toContainText('Моё облако')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
@@ -534,6 +521,17 @@ test.describe('vault architecture modes', () => {
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toContainText('Настроить моё устройство')
+    await openReturningVaultRoutes(page)
+    const returning = page.getByTestId('returning-vault-routes')
+    await expect(returning.getByRole('heading', { level: 1 })).toHaveText(
+      'Откройте свой сейф на этом устройстве',
+    )
+    await expect(
+      returning.getByRole('button', { name: 'Есть ссылка-приглашение' }),
+    ).toHaveAccessibleDescription('С другого устройства Nook')
+    await expect(
+      returning.getByRole('button', { name: 'Есть резервная копия' }),
+    ).toHaveAccessibleDescription('Разблокировать или запросить доступ')
   })
 
   test('creates a simple personal vault and keeps secret values out of app logs', async ({
@@ -597,7 +595,7 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     await continueToPathChooser(page)
-    // Joining is its own screen; Back returns to creating the identity.
+    await openReturningVaultRoutes(page)
     await page.getByTestId('login-join-identity-btn').click()
     await expect(page.getByTestId('join-this-device')).toBeVisible()
     await expect(page.getByTestId('join-this-device')).not.toContainText(
@@ -605,6 +603,9 @@ test.describe('vault architecture modes', () => {
     )
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
+    await expect(page.getByTestId('login-join-identity-btn')).toBeFocused()
+    await page.getByTestId('returning-back').click()
+    await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.

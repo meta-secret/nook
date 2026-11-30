@@ -18,6 +18,7 @@ import {
   localizeAppLinkForE2e,
   nameFirstVault,
   openIdentitiesPage,
+  openReturningVaultRoutes,
   openVaultPage,
   readLocalVaultYamlFromIdb,
   reconnectSyncVault,
@@ -184,6 +185,7 @@ test('hands the same invitation to a second device and counts it only after join
     // preconfigured mount, stored account, vault or device identity.
     await shared.install(receiver, drive)
     await receiver.goto(new URL('/app/', sender.url()).href)
+    await openReturningVaultRoutes(receiver)
     await receiver.getByTestId('login-join-identity-btn').click()
     const receivingProgress = receiver.getByTestId('receiver-steps')
     await expect(
@@ -196,6 +198,7 @@ test('hands the same invitation to a second device and counts it only after join
     await receiver.goto('about:blank')
     await receiver.goto(localizeAppLinkForE2e(sender, invitation))
     const receiverGuide = receiver.getByTestId('receiver-setup-guide')
+    await expect(receiver.getByTestId('welcome-returning')).toHaveCount(0)
     const receivingSteps = receiverGuide.getByTestId('receiver-steps')
     const save = receiver.getByTestId('receiver-save-offline')
     const enter = receiver.getByTestId('receiver-open-vault')

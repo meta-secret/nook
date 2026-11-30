@@ -10,6 +10,7 @@ import {
   showIdentityCards,
   openManagePage,
   openStoreId,
+  openReturningVaultRoutes,
   openRecoveredVaultFromCard,
   openVaultPage,
   uniqueS3KeyPrefix,
@@ -52,6 +53,7 @@ async function listKeyringOnRecoveryScreen(
   location: E2eS3Location,
   storeId: string,
 ): Promise<void> {
+  await openReturningVaultRoutes(page)
   await page.getByTestId('login-connect-storage-btn').click()
   await connectS3OnRecoveryScreen(page, location)
   await expect(page.getByTestId('remote-vault-choice')).toBeVisible()
