@@ -69,13 +69,12 @@
     ),
   )
 
-  function useLabel({
-    cloud,
-    current,
-  }: {
+  type CloudActionLabel = {
     cloud: string
     current: boolean
-  }): string {
+  }
+
+  function useLabel({ cloud, current }: CloudActionLabel): string {
     const action: Parameters<typeof vault.t>[0] = {
       key: current
         ? I18N_KEYS.FirstRunGuideKeepCloud
@@ -144,7 +143,9 @@
   {/if}
 {/snippet}
 
-<svelte:window onpointerdown={(event) => dismissOutside(event.target)} />
+<svelte:window
+  onpointerdown={(event: PointerEvent) => dismissOutside(event.target)}
+/>
 <fieldset
   bind:this={field}
   class="min-w-0"
@@ -157,14 +158,13 @@
       {@const current = service.mounts.some((mount) => mount.id === selectedId)}
       {@const multiple = service.mounts.length > 1}
       {@const label = vault.t(service.label)}
+      {@const action: CloudActionLabel = { cloud: label, current }}
       <button
         class="service"
         type="button"
         id={service.testId}
         data-testid={service.testId}
-        aria-label={service.mounts.length === 1
-          ? useLabel({ cloud: label, current })
-          : label}
+        aria-label={service.mounts.length === 1 ? useLabel(action) : label}
         {...current ? { 'aria-current': 'true' } : {}}
         {...multiple ? { 'aria-expanded': expanded === service.brand } : {}}
         onkeydown={closeAccounts}
@@ -189,6 +189,7 @@
       <legend class="sr-only">{vault.t(expandedService.label)}</legend>
       {#each expandedService.mounts as mount (mount.id)}
         {@const current = selectedId === mount.id}
+        {@const action: CloudActionLabel = { cloud: details(mount), current }}
         <button
           type="button"
           {...current ? { 'aria-current': 'true' } : {}}
@@ -196,7 +197,7 @@
           onclick={() => onKeep(mount)}
         >
           {#if current}<Check size={14} aria-hidden="true" />{/if}
-          {useLabel({ cloud: details(mount), current })}
+          {useLabel(action)}
         </button>
       {/each}
     </fieldset>
