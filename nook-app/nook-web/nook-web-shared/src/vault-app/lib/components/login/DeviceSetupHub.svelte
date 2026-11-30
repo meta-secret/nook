@@ -108,8 +108,7 @@
     revisiting = true
   }
 
-  function choose(kind: ProviderKind, triggerId = ''): void {
-    serviceTrigger = triggerId
+  function choose(kind: ProviderKind): void {
     vault.beginAddProvider()
     vault.beginProviderSetup(kind)
     configuring = true
@@ -267,7 +266,10 @@
               {mounts}
               selectedId={selected ? selected.id : ''}
               focusCurrent={focusPicker}
-              onConnect={choose}
+              onConnect={(service) => {
+                serviceTrigger = service.testId
+                choose(service.kind)
+              }}
               onKeep={keep}
             />
           </div>
