@@ -39,7 +39,7 @@
       >
         {vault.t(I18N_KEYS.FirstRunProtectTitle)}
       </h2>
-      <SetupProtectionPurpose {vault} />
+      <SetupProtectionPurpose {vault} showPasskeyDiagram />
     </div>
     <div class="setup-dock-controls">
       <DeviceProtectionGate

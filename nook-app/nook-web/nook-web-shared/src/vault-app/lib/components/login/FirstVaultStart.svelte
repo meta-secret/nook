@@ -95,10 +95,7 @@
   <section class="welcome" data-testid="first-vault-start">
     <DeviceSetupGuide {vault} step={1}>
       <div class="setup-dock-row">
-        <DeviceSetupVaultCopy
-          {vault}
-          caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
-        />
+        <DeviceSetupVaultCopy {vault} />
         <div class="setup-dock-controls">
           <Button
             type="button"

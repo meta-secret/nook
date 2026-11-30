@@ -10,7 +10,7 @@
   }: {
     vault: VaultState
     vaultName?: string
-    caption: string
+    caption?: string
   } = $props()
 </script>
 
@@ -23,7 +23,7 @@
       >{vaultName?.trim() ||
         vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}</strong
     >
-    <span>{caption}</span>
+    {#if caption}<span>{caption}</span>{/if}
   </div>
 </div>
 

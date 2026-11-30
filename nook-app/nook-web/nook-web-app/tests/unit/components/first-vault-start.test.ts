@@ -63,6 +63,7 @@ test.each([enLocale, ruLocale])(
       expect.stringContaining(guide.second_device),
     ])
     expect(within(dataPath).getByText(guide.my_cloud)).toBeTruthy()
+    expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])
     expect(onCreate).not.toHaveBeenCalled()

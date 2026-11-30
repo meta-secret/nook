@@ -965,10 +965,7 @@
   {#if resumingFirstVault}
     {#if confirmedFirstVault}
       <DeviceSetupGuide {vault} step={1}>
-        <DeviceSetupVaultCopy
-          {vault}
-          caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
-        />
+        <DeviceSetupVaultCopy {vault} />
         <Button
           disabled={isVerifying || isInitializing}
           data-testid="setup-resume-vault"
