@@ -8,6 +8,7 @@
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import SetupDockBack from '../login/SetupDockBack.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import { ReceiverStage } from './receiver-stage'
 
@@ -200,6 +201,15 @@
   }
 </script>
 
+{#snippet backControl()}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.ReceiverBackVaults)}
+    disabled={working || vault.isInviteBusy}
+    onBack={back}
+    testId="receiver-back-vaults"
+  />
+{/snippet}
+
 <section data-testid="receiver-offline-copy">
   <ReceiverSetupGuide
     {vault}
@@ -233,49 +243,56 @@
       </fieldset>
     {/if}
     {#if target && member}
-      <DeviceSetupVaultCopy
-        {vault}
-        vaultName={label(target.storeId)}
-        {caption}
-      />
-      {#if saved}
-        <button
-          type="button"
-          class="device-setup-primary"
-          onclick={open}
-          bind:this={openButton}
-          disabled={working}
-          data-testid="receiver-open-vault"
-          >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</button
-        >
-      {:else}
-        <form
-          class="grid min-w-0 grow basis-44 gap-2 sm:max-w-60"
-          onsubmit={(event) => {
-            event.preventDefault()
-            void save()
-          }}
-        >
-          <label class="grid gap-1 text-sm"
-            >{vault.t(I18N_KEYS.ReceiverDeviceName)}
-            <input
-              class="min-h-11 min-w-0 border bg-card px-2 py-1"
-              value={deviceName}
-              placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
-              oninput={(event) => (editedName = event.currentTarget.value)}
+      <div class="setup-dock-row">
+        <div class="setup-dock-context">
+          <DeviceSetupVaultCopy
+            {vault}
+            vaultName={label(target.storeId)}
+            {caption}
+          />
+        </div>
+        <div class="setup-dock-controls">
+          {#if saved}
+            <button
+              type="button"
+              class="device-setup-primary"
+              onclick={open}
+              bind:this={openButton}
               disabled={working}
-              data-testid="receiver-device-name"
-            />
-          </label>
-          <button
-            type="submit"
-            class="device-setup-primary"
-            disabled={working || vault.identityControl.busy}
-            data-testid="receiver-save-offline"
-            >{vault.t(I18N_KEYS.ReceiverSaveOffline)}</button
-          >
-        </form>
-      {/if}
+              data-testid="receiver-open-vault"
+              >{vault.t(I18N_KEYS.ExtensionActionOpenVault)}</button
+            >
+          {:else}
+            <form
+              class="grid min-w-0 gap-2"
+              onsubmit={(event) => {
+                event.preventDefault()
+                void save()
+              }}
+            >
+              <label class="grid gap-1 text-sm"
+                >{vault.t(I18N_KEYS.ReceiverDeviceName)}
+                <input
+                  class="device-setup-input"
+                  value={deviceName}
+                  placeholder={vault.t(I18N_KEYS.JoinThisDevice)}
+                  oninput={(event) => (editedName = event.currentTarget.value)}
+                  disabled={working}
+                  data-testid="receiver-device-name"
+                />
+              </label>
+              <button
+                type="submit"
+                class="device-setup-primary"
+                disabled={working || vault.identityControl.busy}
+                data-testid="receiver-save-offline"
+                >{vault.t(I18N_KEYS.ReceiverSaveOffline)}</button
+              >
+            </form>
+          {/if}
+        </div>
+        {@render backControl()}
+      </div>
     {:else if vault.isInviteBusy || working}
       <p role="status">{vault.t(I18N_KEYS.JoinSubmitting)}</p>
     {:else}
@@ -293,6 +310,7 @@
         data-testid="receiver-retry">{vault.t(I18N_KEYS.ReceiverRetry)}</button
       >
     {/if}
+    {#if !target || !member}{@render backControl()}{/if}
     {#if error || vault.errorMsg}<p role="alert" data-testid="vault-error">
         {error || vault.errorMsg}
       </p>{/if}
@@ -303,13 +321,6 @@
           role="status"
           data-testid="receiver-device-count">{countLabel}</span
         >{/if}
-      <button
-        type="button"
-        disabled={working || vault.isInviteBusy}
-        onclick={back}
-        data-testid="receiver-back-vaults"
-        >{vault.t(I18N_KEYS.ReceiverBackVaults)}</button
-      >
     {/snippet}
   </ReceiverSetupGuide>
 </section>

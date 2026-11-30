@@ -7,7 +7,12 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
+  import { focusAfterRender } from './focus-after-render'
+  import {
+    ProviderSetupName,
+    type ProviderSetupNameRequest,
+  } from '$lib/components/provider-setup-name'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import SetupCloudPicker from './SetupCloudPicker.svelte'
@@ -51,6 +56,14 @@
     if (preferred || issued)
       return mounts.find((mount) => mount.id === preferred) || false
     return mounts.length === 1 ? mounts[0] : false
+  })
+  const configuringCloud = $derived.by(() => {
+    const request: ProviderSetupNameRequest = {
+      vault,
+      setup: vault.loginSetup,
+      localWords: I18N_KEYS.AuthStorageThisDevice,
+    }
+    return new ProviderSetupName(request).text()
   })
   const selectedCloud = $derived.by(() => {
     if (!selected) return ''
@@ -96,6 +109,7 @@
     vault.beginAddProvider()
     vault.beginProviderSetup(kind)
     configuring = true
+    void focusAfterRender('setup-cloud-title')
   }
 
   function cancelSetup(): void {
@@ -195,43 +209,58 @@
   {:else if configuring || revisiting || !selected}
     <DeviceSetupGuide {vault} step={2} {deviceCount}>
       {#if configuring}
-        <div class="grid w-full gap-4" data-testid="setup-cloud-form">
-          <BackButton
+        <div
+          class="setup-dock-row guided-cloud-form"
+          data-testid="setup-cloud-form"
+        >
+          <div class="setup-dock-context">
+            <h2 id="setup-cloud-title" tabindex="-1">{configuringCloud}</h2>
+            <p>{vaultName}</p>
+          </div>
+          <div class="setup-dock-controls">
+            <AuthStorage
+              {vault}
+              cloudSetup
+              embedded
+              hostBack
+              syncProviders={vault.syncProviders}
+              manualProviderSync={vault.manualProviderSync}
+              isVerifying={vault.isVerifying}
+              isInitializing={vault.isInitializing}
+              addProviderOpen={vault.addProviderOpen}
+              loginSetup={vault.loginSetup}
+              onReconnect={connect}
+              onBeginSetup={choose}
+              onCancelSetup={cancelSetup}
+            />
+          </div>
+          <SetupDockBack
             label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
             onBack={cancelSetup}
             disabled={vault.isVerifying}
             testId="identity-page-back"
           />
-          <AuthStorage
-            {vault}
-            cloudSetup
-            embedded
-            hostBack
-            syncProviders={vault.syncProviders}
-            manualProviderSync={vault.manualProviderSync}
-            isVerifying={vault.isVerifying}
-            isInitializing={vault.isInitializing}
-            addProviderOpen={vault.addProviderOpen}
-            loginSetup={vault.loginSetup}
-            onReconnect={connect}
-            onBeginSetup={choose}
-            onCancelSetup={cancelSetup}
-          />
         </div>
       {:else}
-        <DeviceSetupVaultCopy
-          {vault}
-          {vaultName}
-          caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
-        />
-        <SetupCloudPicker
-          {vault}
-          {mounts}
-          selectedId={selected ? selected.id : ''}
-          focusCurrent={focusPicker}
-          onConnect={choose}
-          onKeep={keep}
-        />
+        <div class="setup-dock-row">
+          <div class="setup-dock-context">
+            <DeviceSetupVaultCopy
+              {vault}
+              {vaultName}
+              caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
+            />
+          </div>
+          <div class="setup-dock-controls">
+            <SetupCloudPicker
+              {vault}
+              {mounts}
+              selectedId={selected ? selected.id : ''}
+              focusCurrent={focusPicker}
+              onConnect={choose}
+              onKeep={keep}
+            />
+          </div>
+        </div>
       {/if}
     </DeviceSetupGuide>
   {:else}
@@ -249,3 +278,30 @@
     />
   {/if}
 </section>
+
+<style>
+  /* The dock already names the selected service and provides the return action. */
+  .guided-cloud-form :global(.provider-setup-heading) {
+    display: none;
+  }
+  .guided-cloud-form :global(.provider-setup-section) {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .guided-cloud-form :global(.provider-setup-section > button) {
+    padding: 0;
+    min-height: 44px;
+  }
+  .guided-cloud-form :global(.provider-setup-section .nk-step-index) {
+    display: none;
+  }
+  .guided-cloud-form :global(.provider-setup-section > button .truncate) {
+    white-space: normal;
+  }
+  .guided-cloud-form :global(.provider-setup-fields) {
+    padding: 0.5rem 0 0.75rem;
+    border-top: 0;
+  }
+</style>

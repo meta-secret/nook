@@ -45,8 +45,18 @@ test('cancelled protection holds no invitation phrase or authorization to replay
   expect(view.queryByTestId('enrollment-password-input')).toBeFalsy()
   const protect = view.getByTestId('receiver-protect-device')
   await fireEvent.click(protect)
-  await fireEvent.click(view.getByTestId('passkey-auth-overlay-dismiss'))
-  expect(document.activeElement).toBe(protect)
+  expect(view.queryByRole('dialog')).toBeFalsy()
+  expect(
+    view
+      .getByTestId('receiver-actions')
+      .contains(view.getByTestId('device-protection-pin-unlock-btn')),
+  ).toBe(true)
+  await fireEvent.click(view.getByTestId('receiver-cancel-protection'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('receiver-protect-device'),
+    ),
+  )
   const revision = vault.enrollmentJoinRevision
   view.unmount()
   expect(vault.enrollmentJoinRevision).toBeGreaterThan(revision)
