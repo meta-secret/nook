@@ -1,5 +1,6 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import { focusHeadingOnEntry } from './focus-after-render'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
@@ -16,7 +17,7 @@
     data-testid="first-run-vault-step"
   >
     <div class="setup-dock-context">
-      <h2 id="name-vault-heading">
+      <h2 id="name-vault-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
         {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
       </h2>
       <p>{vault.t(I18N_KEYS.FirstRunGuideVaultNamePurpose)}</p>
