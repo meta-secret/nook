@@ -1076,7 +1076,7 @@
     "existing_passkey_alternative": "Уже есть passkey Nook?",
     "existing_passkey_alternative_action": "Использовать существующий passkey",
     "new_passkey_alternative": "Нужен новый passkey Nook?",
-    "new_passkey_alternative_action": "Создать passkey",
+    "new_passkey_alternative_action": "Создать ключ доступа",
     "existing_passkey_action": "Войти с passkey",
     "existing_passkey_hint": "Браузер или операционная система покажет сохранённые passkey Nook, если они доступны.",
     "not_found_title": "Passkey не использован",
