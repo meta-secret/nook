@@ -355,7 +355,9 @@ Every place that offers "Add a device" opens this.
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
       <div class="grid w-full min-w-0 gap-4">
-        {#if !onBackToCloud}
+        {#if onBackToCloud && stage !== PairingStage.Invite && stage !== PairingStage.Issued}
+          {@render cloudBack()}
+        {:else if !onBackToCloud}
           <BackButton
             label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
             testId="add-device-back"

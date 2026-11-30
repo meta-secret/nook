@@ -224,9 +224,7 @@
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
             {vault.t(
-              direct
-                ? I18N_KEYS.AddDeviceReceiverOpened
-                : I18N_KEYS.ReceiverOpenLink,
+              direct ? I18N_KEYS.AddDeviceReceiverOpened : I18N_KEYS.JoinTitle,
             )}
           </h2>
         </div>
