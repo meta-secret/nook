@@ -69,13 +69,12 @@ test.describe('vault connect flow', () => {
       ),
     ).toBeFalsy()
     await expect(page.getByTestId('login-gate')).not.toBeVisible()
-    // The extension is available on the vault panel. Cloud setup stays on the hub.
+    // From the ordinary workspace, the vault offers the extension and the
+    // identity's Add provider action offers Google Drive.
     await openOpenVaultPanel(page)
     await expect(page.getByTestId('vault-extension-install')).toBeVisible()
-    await page
-      .getByTestId('setup-guide')
-      .getByTestId('provider-option-oauth-file')
-      .click()
+    await beginAddSyncProvider(page)
+    await page.getByTestId('provider-option-oauth-file').click()
     await expect(page.getByTestId('google-oauth-setup')).toBeVisible()
   })
 

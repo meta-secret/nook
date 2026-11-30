@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures'
 import {
-  openIdentitiesPage,
   addSecret,
+  unlockSetupWorkspace,
   createLocalVaultOnLogin,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   reloadUnlockWithSyncProvider,
@@ -25,8 +25,10 @@ test.describe('sync fan-out on save', () => {
       '1 sync provider',
     )
     // The cloud copy survived a reload. The guide now offers the device link.
-    await openIdentitiesPage(page)
+    await page.goto('/setup')
+    await unlockSetupWorkspace(page)
     const guide = page.getByTestId('setup-guide')
+    await expect(page).toHaveURL(/\/setup$/)
     await expect(guide.locator('[aria-current="step"]')).toContainText(
       'My other device',
     )

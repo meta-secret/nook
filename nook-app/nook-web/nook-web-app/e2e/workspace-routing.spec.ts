@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures'
 import {
   authorizeDeviceProtection,
+  unlockSetupWorkspace,
   connectLocalVault,
   createFirstRunKey,
   disableVaultIdleLock,
@@ -58,7 +59,7 @@ test.describe('persistent workspace routing', () => {
         : route.abort('internetdisconnected'),
     )
     await page.reload()
-    await authorizeDeviceProtection(page, { storeId })
+    await unlockSetupWorkspace(page, storeId)
     await expect(page).toHaveURL(/\/setup$/)
     await expect(open).toBeVisible()
     await footer.getByTestId('setup-lock-vault').click()

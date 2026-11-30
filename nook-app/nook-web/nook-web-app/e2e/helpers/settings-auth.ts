@@ -669,6 +669,18 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
     .not.toBe(VaultPanelUnlockProgress.Waiting)
 }
 
+/** Authorize the local vault on /setup and leave its setup controls in place. */
+export async function unlockSetupWorkspace(page: Page, storeId = '') {
+  await openVaultPanelAndUnlock(page, storeId)
+  const workspace = page.getByTestId('setup-workspace')
+  const unlock = page.getByTestId('device-protection-unlock-btn')
+  await expect(
+    workspace.or(unlock).filter({ visible: true }).first(),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  if (await unlock.isVisible()) await unlock.click()
+  await expect(workspace).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+}
+
 /** After an unlock beside the card, go into the vault the panel offers,
  * pressing Unlock again while it is still offered. */
 export async function openUnlockedVault(page: Page) {
