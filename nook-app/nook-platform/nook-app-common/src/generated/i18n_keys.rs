@@ -1428,7 +1428,6 @@ pub const FIRST_RUN_PATH_ADD_DEVICE: &str = "first_run.path_add_device";
 pub const FIRST_RUN_PATH_RECOVER: &str = "first_run.path_recover";
 pub const FIRST_RUN_PROTECT_TITLE: &str = "first_run.protect_title";
 pub const FIRST_RUN_PROTECTION_READY: &str = "first_run.protection_ready";
-pub const FIRST_RUN_RECEIVER_CONTEXT: &str = "first_run.receiver_context";
 pub const FIRST_RUN_RESTORE_BODY: &str = "first_run.restore_body";
 pub const FIRST_RUN_RESTORE_CHOOSE_VAULT: &str = "first_run.restore_choose_vault";
 pub const FIRST_RUN_RESTORE_CHOOSE_VAULT_BODY: &str = "first_run.restore_choose_vault_body";

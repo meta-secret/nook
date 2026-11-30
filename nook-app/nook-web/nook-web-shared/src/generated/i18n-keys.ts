@@ -1205,7 +1205,6 @@ export const I18N_KEYS = {
   FirstRunPathRecover: 'first_run.path_recover',
   FirstRunProtectTitle: 'first_run.protect_title',
   FirstRunProtectionReady: 'first_run.protection_ready',
-  FirstRunReceiverContext: 'first_run.receiver_context',
   FirstRunRestoreBody: 'first_run.restore_body',
   FirstRunRestoreChooseVault: 'first_run.restore_choose_vault',
   FirstRunRestoreChooseVaultBody: 'first_run.restore_choose_vault_body',
