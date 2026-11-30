@@ -149,6 +149,7 @@
         <Button
           type="button"
           variant="outline"
+          class="device-setup-secondary"
           {disabled}
           onclick={() => attempt++}
         >
@@ -159,7 +160,7 @@
     {#if !drive || drive.saved}
       <Button
         type="button"
-        class="device-setup-primary"
+        class={drive ? 'device-setup-secondary' : 'device-setup-primary'}
         disabled={disabled || pending}
         onclick={() => onContinue()}
         data-testid="submit-enrollment-code-btn"
@@ -171,15 +172,15 @@
         )}
       </Button>
     {/if}
+    {#if errorKey}
+      <p
+        role="alert"
+        class="text-sm text-destructive"
+        data-testid="join-cloud-error"
+      >
+        {vault.t(errorKey)}
+      </p>
+    {/if}
   </div>
   {@render back?.()}
-  {#if errorKey}
-    <p
-      role="alert"
-      class="text-sm text-destructive"
-      data-testid="join-cloud-error"
-    >
-      {vault.t(errorKey)}
-    </p>
-  {/if}
 </div>
