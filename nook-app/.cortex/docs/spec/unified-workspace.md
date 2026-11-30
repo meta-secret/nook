@@ -96,7 +96,8 @@ A quiet **Already use Nook?** link opens a separate returning-user screen.
    GitHub and S3-compatible storage. Selecting a service opens its
    connection flow. Returning to cloud sync shows the current service
    selected. Keeping it retains the connection.
-   The footer shows the linked-device count from signed membership.
+   The footer counts this device once its vault exists locally. It counts
+   additional devices from the identity's signed membership.
    **Open** opens this vault's secret list at `/vault`. The footer's
    **Lock** locks the current identity at that same route.
 3. **Generate join link.** Once Nook issues the URL, step three reads
