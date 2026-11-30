@@ -1863,6 +1863,7 @@ export const I18N_KEYS = {
   ProviderSetupGoogleOauthUnconfigured: 'provider_setup.google_oauth_unconfigured',
   ProviderSetupGoogleSharedCreateFailed: 'provider_setup.google_shared_create_failed',
   ProviderSetupGoogleSharedSignInFirst: 'provider_setup.google_shared_sign_in_first',
+  ProviderSetupGoogleSignInUnavailable: 'provider_setup.google_sign_in_unavailable',
   ProviderSetupGoogleSignedInAs: 'provider_setup.google_signed_in_as',
   ProviderSetupGoogleSigningIn: 'provider_setup.google_signing_in',
   ProviderSetupGoogleSyncSubtitle: 'provider_setup.google_sync_subtitle',

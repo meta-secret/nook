@@ -2192,6 +2192,8 @@ pub const PROVIDER_SETUP_GOOGLE_SHARED_CREATE_FAILED: &str =
     "provider_setup.google_shared_create_failed";
 pub const PROVIDER_SETUP_GOOGLE_SHARED_SIGN_IN_FIRST: &str =
     "provider_setup.google_shared_sign_in_first";
+pub const PROVIDER_SETUP_GOOGLE_SIGN_IN_UNAVAILABLE: &str =
+    "provider_setup.google_sign_in_unavailable";
 pub const PROVIDER_SETUP_GOOGLE_SIGNED_IN_AS: &str = "provider_setup.google_signed_in_as";
 pub const PROVIDER_SETUP_GOOGLE_SIGNING_IN: &str = "provider_setup.google_signing_in";
 pub const PROVIDER_SETUP_GOOGLE_SYNC_SUBTITLE: &str = "provider_setup.google_sync_subtitle";
