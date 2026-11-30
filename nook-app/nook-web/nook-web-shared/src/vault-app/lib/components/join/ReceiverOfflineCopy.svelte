@@ -4,7 +4,7 @@
   import { provider_setup_name_key } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { ReceivedEnrollment } from '$lib/vault/state/session.svelte'
+  import type { ReceivedVaultAccess } from '$lib/vault/state/session.svelte'
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
@@ -12,7 +12,7 @@
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import { ReceiverStage } from './receiver-stage'
 
-  let { vault, received }: { vault: VaultState; received: ReceivedEnrollment } =
+  let { vault, received }: { vault: VaultState; received: ReceivedVaultAccess } =
     $props()
   let heading: HTMLElement
   let openButton = $state<HTMLButtonElement>()
@@ -97,7 +97,7 @@
   }
 
   function back(): void {
-    vault.receivedEnrollment = false
+    vault.receivedVaultAccess = false
     vault.errorMsg = ''
     vault.openSection(WorkspaceSection.Identities)
   }
@@ -131,10 +131,10 @@
           return
         }
       }
-      if (vault.receivedEnrollment !== receipt || !vault.deviceProtectionReady)
+      if (vault.receivedVaultAccess !== receipt || !vault.deviceProtectionReady)
         return
       const result = await vault.identityControl.openVault(storeId)
-      if (vault.receivedEnrollment !== receipt || !vault.deviceProtectionReady)
+      if (vault.receivedVaultAccess !== receipt || !vault.deviceProtectionReady)
         return
       if (result.isErr()) {
         error = vault.t(result.error.translationKey)
@@ -178,7 +178,7 @@
         const selected = await vault.chooseLoginVault(storeId)
         if (
           !selected ||
-          vault.receivedEnrollment !== received ||
+          vault.receivedVaultAccess !== received ||
           !vault.deviceProtectionReady
         )
           return
@@ -186,14 +186,14 @@
         await vault.loadDb()
       }
       if (
-        vault.receivedEnrollment !== received ||
+        vault.receivedVaultAccess !== received ||
         !vault.isAuthenticated ||
         vault.errorMsg ||
         vault.activeVault.kind !== ActiveVaultKind.Open ||
         vault.activeVault.storeId !== storeId
       )
         return
-      vault.receivedEnrollment = false
+      vault.receivedVaultAccess = false
       vault.openSection(WorkspaceSection.Vault)
     } finally {
       working = false

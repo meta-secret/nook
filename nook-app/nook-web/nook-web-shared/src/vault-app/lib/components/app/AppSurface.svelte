@@ -132,7 +132,7 @@
       legalPageOpen={legalPageState.kind === LegalRouteKind.Legal}
       {logsPage}
       {extensionConnectRoute}
-      workspaceAvailable={!preserveAccessGate && !vault.receivedEnrollment}
+      workspaceAvailable={!preserveAccessGate && !vault.receivedVaultAccess}
       {onNavigateHome}
       {onToggleColorMode}
     />
@@ -160,8 +160,8 @@
         <InvalidExtensionConnectWorkspace {vault} onClose={onNavigateHome} />
       {:else if vault.newIdentity !== NewIdentityStage.Off}
         <NewIdentityFlow {vault} />
-      {:else if vault.receivedEnrollment && vault.deviceProtectionReady}
-        <ReceiverOfflineCopy {vault} received={vault.receivedEnrollment} />
+      {:else if vault.receivedVaultAccess && vault.deviceProtectionReady}
+        <ReceiverOfflineCopy {vault} received={vault.receivedVaultAccess} />
       {:else if !vault.isAuthenticated || preserveAccessGate}
         <VaultAccessGate
           {...accessGateProps}

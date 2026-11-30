@@ -1,3 +1,4 @@
+import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { ok, err } from 'neverthrow'
 import { expect, test, vi } from 'vitest'
@@ -36,8 +37,8 @@ function admitted(
   vault.translations = JSON.stringify(en)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.localVaults = held
-  const received = { identityId: 'personal', cloud: ProviderSetupKinds.S3 }
-  vault.receivedEnrollment = received
+  const received = { source: ReceiverAccessSource.Invitation, identityId: 'personal', cloud: ProviderSetupKinds.S3 }
+  vault.receivedVaultAccess = received
   vault.identityControl.view = {
     kind: IdentityControlViewKind.Ready,
     snapshot: {

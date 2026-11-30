@@ -32,8 +32,14 @@ export type IssuedEnrollment = {
   readonly accounts: readonly IssuedEnrollmentAccount[];
 };
 
-/** Non-secret continuation after this installation joined the signed identity. */
-export type ReceivedEnrollment = {
+export enum ReceiverAccessSource {
+  Invitation = "invitation",
+  Backup = "backup",
+}
+
+/** The signed identity and cloud opened by the receiver, before saving any vault. */
+export type ReceivedVaultAccess = {
+  readonly source: ReceiverAccessSource;
   readonly identityId: string;
   readonly cloud: ProviderKind;
 };
@@ -94,7 +100,7 @@ export class VaultSessionState {
   }
   /** Cancels in-flight receiver work when the invitation surface is left. */
   enrollmentJoinRevision = 0;
-  receivedEnrollment = $state.raw<ReceivedEnrollment | false>(false);
+  receivedVaultAccess = $state.raw<ReceivedVaultAccess | false>(false);
   prefillEnrollmentCode = $state("");
   enrollmentFromUrlPending = $state(false);
   loginEnrollmentCode = $state("");

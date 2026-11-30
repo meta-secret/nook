@@ -150,7 +150,7 @@ test.each(['session', 'interaction'])(
       expect(stage).not.toHaveBeenCalled()
       expect(init).not.toHaveBeenCalled()
       expect(persisted).not.toHaveBeenCalled()
-      expect(state.receivedEnrollment).toBe(false)
+      expect(state.receivedVaultAccess).toBe(false)
     } finally {
       state.clearManager()
       manager.free()

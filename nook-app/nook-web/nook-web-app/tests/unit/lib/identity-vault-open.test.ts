@@ -1,3 +1,4 @@
+import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import initNookWasm, {
   DeviceProtectionStatus,
@@ -77,7 +78,8 @@ test('locking the receiver while a granted vault is loading releases the late pa
   vault.openManager(manager)
   VaultStateTestFixture.runStorageImmediately(vault)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-  vault.receivedEnrollment = {
+  vault.receivedVaultAccess = {
+    source: ReceiverAccessSource.Invitation,
     identityId: 'personal',
     cloud: ProviderSetupKinds.S3,
   }
@@ -119,7 +121,7 @@ test('locking the receiver while a granted vault is loading releases the late pa
   await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce())
   vault.sessionEpoch += 1
   vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
-  vault.receivedEnrollment = false
+  vault.receivedVaultAccess = false
   const release = vi.fn()
   finish({
     free: release,

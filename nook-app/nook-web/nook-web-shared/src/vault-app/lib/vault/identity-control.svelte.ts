@@ -276,7 +276,7 @@ export class IdentityControlModel {
   /** Another keyring is now in use: the prior one's log, with its vaults
    * and mounts, no longer describes this browser's keyring. */
   forgetIdentity(): void {
-    this.vault.receivedEnrollment = false;
+    this.vault.receivedVaultAccess = false;
     this.view = { kind: IdentityControlViewKind.Loading };
     this.mounts = [];
     this.awayVaultNames.clear();
@@ -751,7 +751,7 @@ export class IdentityControlModel {
     };
     const loaded = await this.vault.loadProviders(providerLoad);
     if (loaded.isErr()) return err(loaded.error);
-    const receipt = this.vault.receivedEnrollment;
+    const receipt = this.vault.receivedVaultAccess;
     return this.syncWithMounts(receipt ? receipt.identityId : false);
   }
 
@@ -784,12 +784,12 @@ export class IdentityControlModel {
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
-    const receipt = this.vault.receivedEnrollment;
+    const receipt = this.vault.receivedVaultAccess;
     const epoch = this.vault.sessionEpoch;
     const current = (): boolean =>
       this.vault.sessionEpoch === epoch &&
       (!receipt ||
-        (this.vault.receivedEnrollment === receipt &&
+        (this.vault.receivedVaultAccess === receipt &&
           this.vault.deviceProtectionReady));
     const expectedIdentityId = receipt ? receipt.identityId : false;
     const pageSize = this.vault.secretPageSize;

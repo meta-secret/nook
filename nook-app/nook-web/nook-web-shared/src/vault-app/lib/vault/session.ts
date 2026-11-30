@@ -164,7 +164,7 @@ export class VaultSessionActions {
     state.joinEnrollmentPrompt = JoinEnrollmentState.None;
     state.workspaceSection = WorkspaceSection.Vault;
     state.issuedEnrollment = false;
-    state.receivedEnrollment = false;
+    state.receivedVaultAccess = false;
     state.enrollmentJoinRevision += 1;
     state.errorMsg = "";
     const wasSentinel =

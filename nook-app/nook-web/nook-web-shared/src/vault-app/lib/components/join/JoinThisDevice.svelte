@@ -69,7 +69,7 @@
   })
 
   onDestroy(() => {
-    if (!vault.receivedEnrollment) {
+    if (!vault.receivedVaultAccess) {
       vault.enrollmentJoinRevision += 1
       vault.inviteKeyRequest = InviteKeyRequests.NONE
     }
