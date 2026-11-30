@@ -710,8 +710,9 @@ test.describe('passkey device-key protection', () => {
 
     await openFirstRunProtection(page)
     await revealDeviceProtectionCreateWorkflow(page)
-    await page.getByTestId('device-mode-select').click()
-    await page.getByRole('option', { name: 'High security' }).click()
+    const highSecurity = page.getByRole('radio', { name: /^High security\b/ })
+    await highSecurity.check()
+    await expect(highSecurity).toBeChecked()
     await clickDeviceProtectionSetup(page)
     await expectFirstVaultOpen(page)
     await expect(page.getByTestId('mode-group-device')).toHaveCount(0)
