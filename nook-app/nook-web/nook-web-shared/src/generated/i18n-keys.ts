@@ -1135,6 +1135,7 @@ export const I18N_KEYS = {
   FirstRunGuideChooseOtherCloud: 'first_run.guide.choose_other_cloud',
   FirstRunGuideCloudCaption: 'first_run.guide.cloud_caption',
   FirstRunGuideCloudSync: 'first_run.guide.cloud_sync',
+  FirstRunGuideCloudSyncFailed: 'first_run.guide.cloud_sync_failed',
   FirstRunGuideComplete: 'first_run.guide.complete',
   FirstRunGuideConnectCloud: 'first_run.guide.connect_cloud',
   FirstRunGuideCreateOffline: 'first_run.guide.create_offline',
