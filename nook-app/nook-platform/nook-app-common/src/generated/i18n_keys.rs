@@ -42,6 +42,7 @@ pub const ACCESS_CHECK_SOURCE_LABEL: &str = "access_check.source_label";
 pub const ACCESS_CHECK_TITLE: &str = "access_check.title";
 pub const ACCESS_CHECK_WHICH_PASSKEY: &str = "access_check.which_passkey";
 pub const ADD_DEVICE_ACCOUNT_LABEL: &str = "add_device.account_label";
+pub const ADD_DEVICE_ANOTHER_ACCOUNT: &str = "add_device.another_account";
 pub const ADD_DEVICE_BACK_TO_CLOUD: &str = "add_device.back_to_cloud";
 pub const ADD_DEVICE_BACK_TO_CLOUD_LABEL: &str = "add_device.back_to_cloud_label";
 pub const ADD_DEVICE_CLOUD_ACTION: &str = "add_device.cloud_action";

@@ -43,6 +43,7 @@ export const I18N_KEYS = {
   AccessCheckTitle: 'access_check.title',
   AccessCheckWhichPasskey: 'access_check.which_passkey',
   AddDeviceAccountLabel: 'add_device.account_label',
+  AddDeviceAnotherAccount: 'add_device.another_account',
   AddDeviceBackToCloud: 'add_device.back_to_cloud',
   AddDeviceBackToCloudLabel: 'add_device.back_to_cloud_label',
   AddDeviceCloudAction: 'add_device.cloud_action',
