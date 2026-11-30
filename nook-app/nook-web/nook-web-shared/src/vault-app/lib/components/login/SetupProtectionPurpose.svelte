@@ -14,7 +14,9 @@
       case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Pin:
         return vault.t(I18N_KEYS.FirstRunGuideProtectPinPurpose)
-      default:
+      case DeviceProtectionStatus.Error:
+      case DeviceProtectionStatus.Loading:
+      case DeviceProtectionStatus.Unlocked:
         return ''
     }
   })
