@@ -15,6 +15,9 @@ test.each([en, ru])(
       vault,
       stage: ReceiverStage.Unavailable,
     })
+    expect(
+      view.getByRole('heading', { level: 1, name: locale.first_run.returning }),
+    ).toBeTruthy()
     const labels = locale.receiver
     const figure = within(
       view.getByRole('figure', { name: labels.neutral_diagram }),

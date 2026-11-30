@@ -34,7 +34,13 @@
 >
   <figcaption>
     <div class="caption-header">
-      <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
+      {#if receiving}
+        <h1 id="returning-user-heading" tabindex="-1">
+          {vault.t(I18N_KEYS.FirstRunReturning)}
+        </h1>
+      {:else}
+        <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
+      {/if}
       <button
         class="help"
         type="button"
@@ -149,6 +155,17 @@
     width: fit-content;
     max-width: 100%;
     margin-inline: auto;
+  }
+  .receiving .caption-header {
+    justify-content: center;
+  }
+  .receiving h1 {
+    font-size: clamp(1.18rem, 3vw, 1.88rem);
+    line-height: 1.18;
+  }
+  h1:focus-visible {
+    outline: 1px solid var(--setup-rule);
+    outline-offset: 3px;
   }
   .caption-header {
     display: flex;

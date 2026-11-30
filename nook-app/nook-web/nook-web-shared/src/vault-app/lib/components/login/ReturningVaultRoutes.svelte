@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, Cloud, Link } from '@lucide/svelte'
+  import { Cloud, Link } from '@lucide/svelte'
   import ReceiverSetupGuide from '../join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '../join/receiver-stage'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -19,25 +19,36 @@
     onRecover: () => void
     onBack: () => void
   } = $props()
+  let region: HTMLElement
+
+  function escape(event: KeyboardEvent): void {
+    if (
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      event.target instanceof Node &&
+      region.contains(event.target)
+    ) {
+      event.preventDefault()
+      onBack()
+    }
+  }
 </script>
 
+<svelte:window onkeydown={escape} />
+
 <section
+  bind:this={region}
   class="returning"
   data-testid="returning-vault-routes"
   aria-labelledby="returning-user-heading"
 >
   <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect}>
-    <div class="setup-dock-row">
+    <div class="choices">
       <SetupDockBack
         testId="returning-back"
         label={vault.t(I18N_KEYS.FirstRunBack)}
         {onBack}
       />
-      <div class="setup-dock-context">
-        <h2 id="returning-user-heading" tabindex="-1">
-          {vault.t(I18N_KEYS.FirstRunReturning)}
-        </h2>
-      </div>
       <div class="journey" data-testid="login-paths">
         {#if onInvite}
           <button
@@ -45,21 +56,11 @@
             id="welcome-invite-route"
             class="route"
             disabled={isBusy}
-            aria-labelledby="return-invite-title"
-            aria-describedby="return-invite-source"
             data-testid="login-join-identity-btn"
             onclick={onInvite}
           >
             <Link class="size-5" aria-hidden="true" />
-            <span class="route-copy">
-              <strong id="return-invite-title"
-                >{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</strong
-              >
-              <span id="return-invite-source"
-                >{vault.t(I18N_KEYS.FirstRunInviteSource)}</span
-              >
-            </span>
-            <ChevronRight class="size-4" aria-hidden="true" />
+            <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
           </button>
         {/if}
         <button
@@ -67,21 +68,11 @@
           class="route"
           id="welcome-backup-route"
           disabled={isBusy}
-          aria-labelledby="return-backup-title"
-          aria-describedby="return-backup-access"
           data-testid="login-connect-storage-btn"
           onclick={onRecover}
         >
           <Cloud class="size-5" aria-hidden="true" />
-          <span class="route-copy">
-            <strong id="return-backup-title"
-              >{vault.t(I18N_KEYS.FirstRunPathRecover)}</strong
-            >
-            <span id="return-backup-access"
-              >{vault.t(I18N_KEYS.FirstRunBackupAccess)}</span
-            >
-          </span>
-          <ChevronRight class="size-4" aria-hidden="true" />
+          <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
         </button>
       </div>
     </div>
@@ -94,37 +85,41 @@
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
   }
-  .journey {
+  .choices {
     display: grid;
-    min-width: 0;
+    justify-items: start;
+    gap: 0.4rem;
+  }
+  .journey {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.25rem 1rem;
   }
   .route {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 0.9rem;
+    gap: 0.65rem;
+    min-width: 0;
     min-height: 44px;
-    padding: 0.55rem 0;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--setup-rule);
     text-align: start;
+    color: var(--setup-ink);
+    font-size: 0.9375rem;
+    font-weight: 560;
+    line-height: 1.35;
+  }
+  .route :global(svg) {
+    flex: none;
     color: var(--setup-quiet);
   }
-  .route + .route {
-    border-top: 1px solid var(--setup-rule);
-  }
-  .route:hover,
-  .route:focus-visible {
+  .route:hover {
     background: var(--setup-action);
-    color: var(--setup-ink);
   }
-  .route-copy {
-    display: grid;
-    gap: 0.2rem;
-    font-size: 0.875rem;
-  }
-  strong {
-    color: var(--setup-ink);
-    font-weight: 600;
-    font-size: 1rem;
+  .route:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
   }
   .route:disabled {
     opacity: 0.55;

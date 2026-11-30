@@ -88,8 +88,8 @@ additional device to show that more devices can join. The outer pictograms,
 progress scale and action divider share the same edges. The pointer and divider
 highlight line up with the current step.
 **Set up my device** is the welcome screen's single primary action.
-A quiet **Add this device to an existing vault** link sits directly below the
-setup button and opens the receiving device’s setup.
+Below the creation controls, **04 · On your second device** opens the receiver
+workspace for an invite link or a backup. The sender’s progress list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested name **Cipher** or enters their own vault name. Creating the first offline
@@ -107,10 +107,11 @@ setup button and opens the receiving device’s setup.
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If
    clipboard access fails, the user can select the URL manually. The
-   one-time passphrase appears separately. The linked-device count advances
+   one-time passphrase appears separately. The handoff points to step 04 on the second device. The linked-device count advances
    when the other device joins.
 
-The receiver chooses **Use an invite link** or **Restore from a backup**.
+The receiver heading **First device 01–03 → This device 04–05** also appears
+on direct invitation URLs. The chooser offers **Use invite link** and **Restore from backup**.
 Both routes share one action area below stages 04 and 05. The diagram shows
 **Other device**, **My cloud**, and **My device** while the source is unknown.
 **Back** returns to first-time setup and restores focus to its entry link.

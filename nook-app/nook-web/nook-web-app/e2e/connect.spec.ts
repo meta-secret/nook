@@ -113,15 +113,17 @@ test.describe('vault connect flow', () => {
     const returning = page.getByTestId('returning-vault-routes')
     await expect(
       returning.getByRole('heading', {
-        name: 'How would you like to connect?',
+        name: enLocale.first_run.returning,
       }),
     ).toBeFocused()
     await expect(
-      returning.getByRole('button', { name: 'Use an invite link' }),
-    ).toHaveAccessibleDescription('From another Nook device')
+      returning.getByRole('button', {
+        name: enLocale.first_run.path_add_device,
+      }),
+    ).toHaveAccessibleDescription('')
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
-    ).toHaveAccessibleDescription('Unlock or request access')
+    ).toHaveAccessibleDescription('')
     await expect(page.getByTestId('first-run-create-identity-btn')).toHaveCount(
       0,
     )

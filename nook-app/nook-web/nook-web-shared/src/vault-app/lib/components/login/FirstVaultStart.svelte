@@ -2,7 +2,7 @@
 <script lang="ts">
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { RefreshCw } from '@lucide/svelte'
+  import { ArrowRight, RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
@@ -111,18 +111,26 @@
               />{/if}
             {vault.t(I18N_KEYS.FirstRunCreate)}
           </Button>
-          <button
-            type="button"
-            id="welcome-returning"
-            class="device-setup-secondary"
-            data-testid="welcome-returning"
-            disabled={isBusy}
-            onclick={showReturning}
-          >
-            {vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}
-          </button>
         </div>
       </div>
+      <button
+        type="button"
+        id="welcome-returning"
+        class="handoff"
+        data-testid="welcome-returning"
+        aria-labelledby="handoff-label"
+        aria-describedby="handoff-prompt"
+        disabled={isBusy}
+        onclick={showReturning}
+      >
+        <strong id="handoff-label"
+          >{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong
+        >
+        <span id="handoff-prompt"
+          >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
+        >
+        <ArrowRight size={18} aria-hidden="true" />
+      </button>
     </DeviceSetupGuide>
   </section>
 {/if}
@@ -132,5 +140,44 @@
     width: min(100%, 44rem);
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
+  }
+  .handoff {
+    width: 100%;
+    min-height: 44px;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    padding-block: 0.65rem;
+    border-top: 1px solid var(--setup-rule);
+    text-align: start;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .handoff strong {
+    color: var(--setup-ink);
+    font-weight: 600;
+  }
+  .handoff:hover {
+    background: var(--setup-action);
+  }
+  .handoff:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
+  }
+  .handoff:disabled {
+    opacity: 0.55;
+  }
+  @media (max-width: 640px) {
+    .handoff {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .handoff span {
+      grid-column: 1;
+    }
+    .handoff :global(svg) {
+      grid-area: 1 / 2 / span 2;
+    }
   }
 </style>

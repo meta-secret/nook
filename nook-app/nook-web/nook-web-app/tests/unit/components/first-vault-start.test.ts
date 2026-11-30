@@ -23,7 +23,10 @@ test.each([enLocale, ruLocale])(
     const dock = within(view.getByTestId('setup-actions'))
     expect(dock.getAllByRole('button')).toEqual([
       dock.getByRole('button', { name: locale.first_run.create }),
-      dock.getByRole('button', { name: locale.first_run.already_use_nook }),
+      dock.getByRole('button', {
+        name: locale.first_run.already_use_nook,
+        description: locale.first_run.second_device_prompt,
+      }),
     ])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
@@ -95,12 +98,12 @@ test.each([enLocale, ruLocale])(
     const invite = () =>
       routes().getByRole('button', {
         name: locale.first_run.path_add_device,
-        description: locale.first_run.invite_source,
+        description: '',
       })
     const backup = () =>
       routes().getByRole('button', {
         name: locale.first_run.path_recover,
-        description: locale.first_run.backup_access,
+        description: '',
       })
 
     const openReturning = () =>
@@ -111,7 +114,7 @@ test.each([enLocale, ruLocale])(
     await fireEvent.click(openReturning())
     expect(
       routes().getByRole('heading', {
-        level: 2,
+        level: 1,
         name: locale.first_run.returning,
       }),
     ).toBe(document.activeElement)
@@ -141,6 +144,9 @@ test.each([enLocale, ruLocale])(
     expect(props.onUseEnrollmentCode).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('join-back'))
     expect(invite()).toBe(document.activeElement)
+    await fireEvent.keyDown(invite(), { key: 'Escape' })
+    expect(openReturning()).toBe(document.activeElement)
+    await fireEvent.click(openReturning())
     await fireEvent.click(backup())
     expect(props.onConnectStorage).toHaveBeenCalledOnce()
     expect(props.onCreate).not.toHaveBeenCalled()

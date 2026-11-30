@@ -498,9 +498,12 @@ test.describe('vault architecture modes', () => {
       'Set up my device',
     )
     await expect(start).not.toContainText(/keyring/i)
-    await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Add this device to an existing vault',
+    await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
+      '04 · On your second device',
     )
+    await expect(
+      start.getByTestId('welcome-returning'),
+    ).toHaveAccessibleDescription('Have an invite link or backup?')
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
@@ -511,9 +514,12 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('header-language-option-ru').click()
 
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Подключить устройство к существующему сейфу',
+    await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
+      ruLocale.first_run.already_use_nook,
     )
+    await expect(
+      start.getByTestId('welcome-returning'),
+    ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
     await expect(diagram).toContainText('Моё облако')
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
@@ -525,16 +531,14 @@ test.describe('vault architecture modes', () => {
     ).toContainText('Настроить моё устройство')
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
-    const heading = returning.getByRole('heading', { level: 2 })
-    await expect(heading).toHaveText('Как вы хотите подключиться?')
-    const invite = returning.getByTestId('login-join-identity-btn')
-    await expect(invite).toHaveAccessibleName('Использовать ссылку-приглашение')
-    await expect(invite).toHaveAccessibleDescription(
-      'С другого устройства Nook',
-    )
+    const heading = returning.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText(ruLocale.first_run.returning)
     await expect(
-      returning.getByRole('button', { name: ruLocale.first_run.path_recover }),
-    ).toHaveAccessibleDescription('Разблокировать или запросить доступ')
+      returning.getByTestId('login-join-identity-btn'),
+    ).toHaveAccessibleName(ruLocale.first_run.path_add_device)
+    await expect(
+      returning.getByTestId('login-connect-storage-btn'),
+    ).toHaveAccessibleName(ruLocale.first_run.path_recover)
   })
 
   test('creates a simple personal vault and keeps secret values out of app logs', async ({
