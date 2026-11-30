@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { ok } from 'neverthrow'
+import { err, ok } from 'neverthrow'
+import {
+  authorizedAccountsClient,
+  AuthorizedAccountsSource,
+  AuthorizedAccountsFailure,
+  AuthorizedAccountsFailureKind,
+} from '$lib/vault/authorized-accounts'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
@@ -58,6 +64,7 @@ function snapshot(
 function renderFlow(
   standing: IdentityControlSnapshot['standing'],
   guided = false,
+  mount = cloudMount(),
 ) {
   const vault = VaultStateTestFixture.create()
   const ready: IdentityControlView = {
@@ -65,7 +72,7 @@ function renderFlow(
     snapshot: snapshot(standing),
   }
   vault.identityControl.view = ready
-  vault.identityControl.mounts = [cloudMount()]
+  vault.identityControl.mounts = [mount]
   vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
   vault.openActiveVault('store_vault')
   vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
@@ -75,9 +82,7 @@ function renderFlow(
     vault,
     identityName: IDENTITY,
     vaultName: 'Work vault',
-    ...(guided
-      ? { onBackToCloud: vi.fn(), preferredMountId: cloudMount().id }
-      : {}),
+    ...(guided ? { onBackToCloud: vi.fn(), preferredMountId: mount.id } : {}),
     onBack: vi.fn(),
     onOpenSync: vi.fn(),
     onManageAccounts: vi.fn(),
@@ -132,6 +137,67 @@ describe('add a device', () => {
     await fireEvent.input(passphrase, { target: { value: 'long enough' } })
     expect(submit.hasAttribute('disabled')).toBe(false)
     expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('requires a current writable account before generating a guided shared invite', async () => {
+    const owner = 'owner@example.test'
+    const reader = 'reader@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: owner,
+      }),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+          { accessId: '2', email: reader, role: 'reader', status: 'active' },
+        ],
+      }),
+    )
+    const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    const submit = view.getByTestId('onboard-device-submit')
+    const radio = await view.findByRole('radio', { name: owner })
+    expect(radio.matches(':checked')).toBe(false)
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    expect(
+      view
+        .getByTestId('authorized-account-pick-' + reader)
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
+    await fireEvent.click(radio)
+    expect(submit.hasAttribute('disabled')).toBe(false)
+    let denyRefresh = () => {}
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          denyRefresh = () =>
+            resolve(
+              err(
+                new AuthorizedAccountsFailure(
+                  AuthorizedAccountsFailureKind.Load,
+                ),
+              ),
+            )
+        }),
+    )
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    denyRefresh()
+    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(
+      (await view.findByRole('radio', { name: owner })).matches(':checked'),
+    ).toBe(false)
   })
 
   test('leaving the issuer cannot restore a late invitation receipt', async () => {

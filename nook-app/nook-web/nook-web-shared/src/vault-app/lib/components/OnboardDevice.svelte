@@ -237,6 +237,7 @@
       </p>{/if}
     {#each options as option (option.value)}
       {@const picked = option.value === chosen}
+      {@const pick: KeyPick = { providerId: provider.id, option }}
       {#snippet optionLabel()}
         {#if option.id}
           <KeyRound class="size-3.5 shrink-0" aria-hidden="true" />
@@ -261,7 +262,7 @@
             checked={picked}
             disabled={isBusy || isGenerating}
             data-testid="onboard-key-option-{option.value}"
-            onchange={() => pickKey({ providerId: provider.id, option })}
+            onchange={() => pickKey(pick)}
           />
           {@render optionLabel()}
         </label>
@@ -276,10 +277,7 @@
             : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
           data-testid="onboard-key-option-{option.value}"
           disabled={isBusy || isGenerating}
-          onclick={() => {
-            const pick: KeyPick = { providerId: provider.id, option }
-            pickKey(pick)
-          }}
+          onclick={() => pickKey(pick)}
         >
           {@render optionLabel()}
         </button>
