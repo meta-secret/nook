@@ -12,7 +12,10 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 function dock(
   status: DeviceProtectionStatus = DeviceProtectionStatus.Missing,
@@ -78,10 +81,8 @@ test('creation uses the explicit mode and name from Passkey options', async () =
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
   const { view, ready } = dock()
-  const options = view.getByTestId(
-    'device-protection-options',
-  ) as HTMLDetailsElement
-  expect(options.open).toBe(false)
+  const options = view.getByTestId('device-protection-options')
+  expect(options.hasAttribute('open')).toBe(false)
   await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
   await fireEvent.click(
     view.getByRole('radio', {
@@ -110,15 +111,16 @@ test('a locally registered passkey unlocks the original credential and keeps res
   )
   const { view, ready } = dock(DeviceProtectionStatus.Passkey)
   expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
-  const recovery = view.getByTestId('device-recovery') as HTMLDetailsElement
-  expect(recovery.open).toBe(false)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const recovery = view.getByTestId('device-recovery')
+  expect(recovery.hasAttribute('open')).toBe(false)
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
   const reset = vi.spyOn(
     DeviceProtectionRecoveryActions.prototype,
     'resetDeviceProtectionForRecovery',
   )
   await fireEvent.click(view.getByText(en.device_protection.recovery_action))
-  expect(recovery.open).toBe(true)
+  expect(recovery.hasAttribute('open')).toBe(true)
   await fireEvent.click(view.getByTestId('device-protection-recovery-btn'))
   expect(confirm).toHaveBeenCalledWith(en.device_protection.recovery_confirm)
   expect(reset).not.toHaveBeenCalled()
