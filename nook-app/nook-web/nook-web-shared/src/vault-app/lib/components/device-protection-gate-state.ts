@@ -10,6 +10,8 @@ export enum DeviceProtectionGateFrame {
   HostSection = "host-section",
   /** The host already titles and explains the step; the gate shows controls only. */
   Embedded = "embedded",
+  /** Compact passkey or PIN controls in the three-layer onboarding guide. */
+  Onboarding = "onboarding",
 }
 
 export enum DeviceProtectionSetupWorkflow {
