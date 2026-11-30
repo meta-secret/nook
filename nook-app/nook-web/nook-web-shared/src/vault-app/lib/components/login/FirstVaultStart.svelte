@@ -94,36 +94,39 @@
 {:else}
   <section class="welcome" data-testid="first-vault-start">
     <DeviceSetupGuide {vault} step={1}>
-      <DeviceSetupVaultCopy
-        {vault}
-        caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
-      />
-      <Button
-        type="button"
-        disabled={isBusy}
-        class="device-setup-primary"
-        id="first-run-create-identity-btn"
-        data-testid="first-run-create-identity-btn"
-        onclick={() => void create()}
-      >
-        {#if isBusy}<RefreshCw
-            class="size-4 animate-spin"
-            aria-hidden="true"
-          />{/if}
-        {vault.t(I18N_KEYS.FirstRunCreate)}
-      </Button>
+      <div class="setup-dock-row">
+        <DeviceSetupVaultCopy
+          {vault}
+          caption={vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
+        />
+        <div class="setup-dock-controls">
+          <Button
+            type="button"
+            disabled={isBusy}
+            class="device-setup-primary"
+            id="first-run-create-identity-btn"
+            data-testid="first-run-create-identity-btn"
+            onclick={() => void create()}
+          >
+            {#if isBusy}<RefreshCw
+                class="size-4 animate-spin"
+                aria-hidden="true"
+              />{/if}
+            {vault.t(I18N_KEYS.FirstRunCreate)}
+          </Button>
+          <button
+            type="button"
+            id="welcome-returning"
+            class="device-setup-secondary"
+            data-testid="welcome-returning"
+            disabled={isBusy}
+            onclick={showReturning}
+          >
+            {vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}
+          </button>
+        </div>
+      </div>
     </DeviceSetupGuide>
-
-    <button
-      type="button"
-      id="welcome-returning"
-      class="welcome-returning"
-      data-testid="welcome-returning"
-      disabled={isBusy}
-      onclick={showReturning}
-    >
-      {vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}
-    </button>
   </section>
 {/if}
 
@@ -132,19 +135,5 @@
     width: min(100%, 44rem);
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
-  }
-  .welcome-returning {
-    display: block;
-    min-height: 2.75rem;
-    margin: 0.75rem auto 0;
-    padding-inline: 0.75rem;
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
-    text-decoration: underline;
-    text-underline-offset: 0.22em;
-  }
-  .welcome-returning:hover,
-  .welcome-returning:focus-visible {
-    color: var(--foreground);
   }
 </style>

@@ -20,6 +20,11 @@ test.each([enLocale, ruLocale])(
       onCreate,
       onConnectStorage,
     })
+    const dock = within(view.getByTestId('setup-actions'))
+    expect(dock.getAllByRole('button')).toEqual([
+      dock.getByRole('button', { name: locale.first_run.create }),
+      dock.getByRole('button', { name: locale.first_run.already_use_nook }),
+    ])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first

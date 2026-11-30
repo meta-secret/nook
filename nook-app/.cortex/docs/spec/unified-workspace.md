@@ -86,7 +86,8 @@ cloud** and the phone **My other device**. A lock inside each device
 represents its offline copy. Below the illustration, a pointer identifies
 the current step. The action for that step sits beside the vault's name.
 **Set up my device** is the welcome screen's single primary action.
-A quiet **Already use Nook?** link opens a separate returning-user screen.
+A quiet **Open an existing vault** link sits directly below the setup button
+and opens a separate returning-user screen.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested vault name or enters their own. Creating the first offline

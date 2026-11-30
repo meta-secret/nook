@@ -496,7 +496,7 @@ test.describe('vault architecture modes', () => {
     )
     await expect(start).not.toContainText(/keyring/i)
     await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Already use Nook?',
+      'Open an existing vault',
     )
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -511,7 +511,7 @@ test.describe('vault architecture modes', () => {
       'Ключи вместо аккаунтов',
     )
     await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Уже пользуетесь Nook?',
+      'Открыть существующий сейф',
     )
     await expect(diagram).toContainText('Моё облако')
     await expect(
