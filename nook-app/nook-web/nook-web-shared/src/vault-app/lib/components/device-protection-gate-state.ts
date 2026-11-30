@@ -23,3 +23,8 @@ export enum DeviceProtectionSetupWorkflow {
    * again. The web vault and the extension both lead here. */
   NotFound = "not-found",
 }
+
+export type DeviceProtectionPinEntry = {
+  readonly pin: string;
+  readonly confirmPin: string;
+};

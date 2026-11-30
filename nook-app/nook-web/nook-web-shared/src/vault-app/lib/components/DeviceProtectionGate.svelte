@@ -7,11 +7,13 @@
     ShieldCheck,
     TriangleAlert,
   } from '@lucide/svelte'
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import * as deviceProtectionActions from '$lib/vault/device-protection.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
+  import DeviceProtectionPinForm from './DeviceProtectionPinForm.svelte'
+  import type { DeviceProtectionPinEntry } from './device-protection-gate-state'
   import DeviceModeSelect from '$lib/components/DeviceModeSelect.svelte'
   import DeviceRecoveryAction from '$lib/components/DeviceRecoveryAction.svelte'
   import { DeviceRecoveryKind } from './device-recovery'
@@ -46,19 +48,22 @@
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
   } = $props()
-  let pin = $state('')
-  let pinConfirm = $state('')
+  const onboarding = $derived(frame === DeviceProtectionGateFrame.Onboarding)
+  const primaryClass = $derived(
+    onboarding ? 'device-setup-primary w-full' : 'w-full',
+  )
+  let existingChoice = $state<HTMLButtonElement>()
   let passkeyLabel = $state('')
   let setupWorkflow = $state(
     untrack(() =>
-      creationOnly
+      creationOnly || frame === DeviceProtectionGateFrame.Onboarding
         ? DeviceProtectionSetupWorkflow.Create
         : DeviceProtectionSetupWorkflow.Authenticate,
     ),
   )
 
   const needsSetup = $derived(
-    creationOnly ||
+    (creationOnly && !onboarding) ||
       vault.deviceProtectionStatus === DeviceProtectionStatus.Missing ||
       vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext ||
       vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup,
@@ -67,6 +72,7 @@
   async function completeProtectionAction(
     action: () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>,
   ): Promise<void> {
+    const previousStatus = vault.deviceProtectionStatus
     onBeforeProtectionAction()
     try {
       const outcome = await action()
@@ -75,12 +81,26 @@
           onProtectionReady()
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome.Incomplete:
+          if (
+            onboarding &&
+            previousStatus !== DeviceProtectionStatus.PinSetup &&
+            vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup
+          ) {
+            await tick()
+            document.getElementById('device-protection-pin')?.focus()
+          }
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome
           .PasskeyNotAllowed:
           // A closed picker never proves that no passkey exists, so it never
           // starts creating one: the not-found step offers the choice in its
           // own words. Looking again from there keeps the notice instead.
+          if (onboarding) {
+            vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionNotFoundTitle)
+            await tick()
+            existingChoice?.focus()
+            break
+          }
           if (setupWorkflow !== DeviceProtectionSetupWorkflow.NotFound) {
             setupWorkflow = DeviceProtectionSetupWorkflow.NotFound
             vault.dismissError()
@@ -91,120 +111,110 @@
       onProtectionActionSettled?.()
     }
   }
+
+  function useExisting(): Promise<void> {
+    return completeProtectionAction(() =>
+      new deviceProtectionActions.DeviceProtectionActions(
+        vault,
+      ).recoverDeviceProtectionWithPasskey(),
+    )
+  }
+
+  function submitPin({
+    pin,
+    confirmPin,
+  }: DeviceProtectionPinEntry): Promise<void> {
+    return completeProtectionAction(() => {
+      const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
+      if (vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup) {
+        const request: Parameters<typeof actions.setupPinDeviceProtection>[0] =
+          {
+            pin,
+            confirmPin,
+            initializeSession: initializeSession && !creationOnly,
+          }
+        return actions.setupPinDeviceProtection(request)
+      }
+      const request: Parameters<typeof actions.unlockPinDeviceProtection>[0] = {
+        pin,
+        initializeSession,
+      }
+      return actions.unlockPinDeviceProtection(request)
+    })
+  }
 </script>
 
 <Card
-  class="w-full gap-4 rounded-none border-0 bg-transparent shadow-none animate-in fade-in duration-300 {frame ===
-  DeviceProtectionGateFrame.Embedded
-    ? 'max-w-md py-0'
-    : 'mx-auto max-w-lg py-5'}"
+  class={onboarding
+    ? 'onboarding-protection w-full min-w-0 gap-0 border-0 bg-transparent p-0 shadow-none'
+    : `w-full gap-4 rounded-none border-0 bg-transparent shadow-none animate-in fade-in duration-300 ${frame === DeviceProtectionGateFrame.Embedded ? 'max-w-md py-0' : 'mx-auto max-w-lg py-5'}`}
+  data-frame={frame}
   data-testid="device-protection-gate"
 >
-  {#if frame !== DeviceProtectionGateFrame.Embedded}
-  <CardHeader class="gap-2 text-center">
-    <!-- The step counter belongs to the two-step vault setup flow; a host that
+  {#if !onboarding && frame !== DeviceProtectionGateFrame.Embedded}
+    <CardHeader class="gap-2 text-center">
+      <!-- The step counter belongs to the two-step vault setup flow; a host that
          already frames this gate in its own narrative shows no step. -->
-    {#if frame === DeviceProtectionGateFrame.SetupStep}
-      <p
-        class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
-        data-testid="device-protection-step"
-      >
-        {vault.t(I18N_KEYS.DeviceProtectionStepLabel)}
-      </p>
-    {/if}
-    <div
-      class="nk-tile nk-tile-lg mx-auto text-foreground"
-    >
-      {#if needsSetup}
-        <ShieldCheck class="size-6" />
-      {:else}
-        <KeyRound class="size-6" />
+      {#if frame === DeviceProtectionGateFrame.SetupStep}
+        <p
+          class="text-xs font-medium tracking-wide text-muted-foreground uppercase"
+          data-testid="device-protection-step"
+        >
+          {vault.t(I18N_KEYS.DeviceProtectionStepLabel)}
+        </p>
       {/if}
-    </div>
-    <CardTitle data-testid="device-protection-title">
-      {vault.t(I18N_KEYS.DeviceProtectionTitle)}
-    </CardTitle>
-    <CardDescription class="leading-snug">
-      {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext}
-        {vault.t(I18N_KEYS.DeviceProtectionMigrationDescription)}
-      {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup}
-        {vault.t(I18N_KEYS.DeviceProtectionPinSetupDescription)}
-      {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-        {vault.t(I18N_KEYS.DeviceProtectionPinUnlockDescription)}
-      {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
-        {vault.t(I18N_KEYS.DeviceProtectionUnlockDescription)}
-      {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
-        {vault.t(I18N_KEYS.DeviceProtectionUnavailableDescription)}
-      {:else}
-        {vault.t(I18N_KEYS.DeviceProtectionSetupDescription)}
-      {/if}
-    </CardDescription>
-  </CardHeader>
+      <div class="nk-tile nk-tile-lg mx-auto text-foreground">
+        {#if needsSetup}
+          <ShieldCheck class="size-6" />
+        {:else}
+          <KeyRound class="size-6" />
+        {/if}
+      </div>
+      <CardTitle data-testid="device-protection-title">
+        {vault.t(I18N_KEYS.DeviceProtectionTitle)}
+      </CardTitle>
+      <CardDescription class="leading-snug">
+        {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Plaintext}
+          {vault.t(I18N_KEYS.DeviceProtectionMigrationDescription)}
+        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup}
+          {vault.t(I18N_KEYS.DeviceProtectionPinSetupDescription)}
+        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
+          {vault.t(I18N_KEYS.DeviceProtectionPinUnlockDescription)}
+        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
+          {vault.t(I18N_KEYS.DeviceProtectionUnlockDescription)}
+        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
+          {vault.t(I18N_KEYS.DeviceProtectionUnavailableDescription)}
+        {:else}
+          {vault.t(I18N_KEYS.DeviceProtectionSetupDescription)}
+        {/if}
+      </CardDescription>
+    </CardHeader>
   {/if}
 
   <!-- Embedded in a host's own column, the content keeps that column's edge. -->
   <CardContent
-    class="space-y-3 {frame === DeviceProtectionGateFrame.Embedded
+    class="space-y-3 {onboarding || frame === DeviceProtectionGateFrame.Embedded
       ? 'px-0'
       : ''}"
   >
-    {#if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup}
-      <div class="space-y-2">
-        <label class="block text-sm font-medium" for="device-protection-pin">
-          {vault.t(I18N_KEYS.DeviceProtectionPinLabel)}
-        </label>
-        <input
-          id="device-protection-pin"
-          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-          type="password"
-          autocomplete="new-password"
-          bind:value={pin}
-          disabled={vault.isVerifying}
-          data-testid="device-protection-pin-input"
+    {#if vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup || vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
+      {#key vault.deviceProtectionStatus}
+        <DeviceProtectionPinForm
+          {vault}
+          {onboarding}
+          setup={vault.deviceProtectionStatus ===
+            DeviceProtectionStatus.PinSetup}
+          onSubmit={submitPin}
         />
-      </div>
-      <div class="space-y-2">
-        <label
-          class="block text-sm font-medium"
-          for="device-protection-pin-confirm"
-        >
-          {vault.t(I18N_KEYS.DeviceProtectionPinConfirmLabel)}
-        </label>
-        <input
-          id="device-protection-pin-confirm"
-          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-          type="password"
-          autocomplete="new-password"
-          bind:value={pinConfirm}
-          disabled={vault.isVerifying}
-          data-testid="device-protection-pin-confirm"
+      {/key}
+      {#if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
+        <DeviceRecoveryAction
+          {vault}
+          {onboarding}
+          kind={DeviceRecoveryKind.Pin}
+          {recoveryAppId}
         />
-      </div>
-      <p class="text-xs text-muted-foreground">
-        {vault.t(I18N_KEYS.DeviceProtectionPinSecurityNote)}
-      </p>
-      <Button
-        class="w-full"
-        disabled={vault.isVerifying}
-        data-testid="device-protection-pin-setup-btn"
-        onclick={() =>
-          void completeProtectionAction(() => {
-            const setupRequest: Parameters<
-              deviceProtectionActions.DeviceProtectionActions['setupPinDeviceProtection']
-            >[0] = {
-              pin,
-              confirmPin: pinConfirm,
-              initializeSession: initializeSession && !creationOnly,
-            }
-            return new deviceProtectionActions.DeviceProtectionActions(
-              vault,
-            ).setupPinDeviceProtection(setupRequest)
-          })}
-      >
-        {vault.isVerifying
-          ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-          : vault.t(I18N_KEYS.DeviceProtectionPinSetupAction)}
-      </Button>
+      {/if}
     {:else if needsSetup}
       {#if setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
         <div
@@ -222,12 +232,7 @@
             class="w-full"
             disabled={vault.isVerifying}
             data-testid="device-protection-use-existing-choice"
-            onclick={() =>
-              void completeProtectionAction(() =>
-                new deviceProtectionActions.DeviceProtectionActions(
-                  vault,
-                ).recoverDeviceProtectionWithPasskey(),
-              )}
+            onclick={useExisting}
           >
             <KeyRound class="size-4" />
             {vault.isVerifying
@@ -297,9 +302,7 @@
                 {@attach (button: HTMLButtonElement) => button.focus()}
               >
                 <KeyRound class="size-4" />
-                {vault.t(
-                  I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
-                )}
+                {vault.t(I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction)}
               </Button>
             </div>
           </div>
@@ -311,12 +314,7 @@
               size="sm"
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
-              onclick={() =>
-                void completeProtectionAction(() =>
-                  new deviceProtectionActions.DeviceProtectionActions(
-                    vault,
-                  ).recoverDeviceProtectionWithPasskey(),
-                )}
+              onclick={useExisting}
             >
               {vault.isVerifying
                 ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
@@ -325,9 +323,12 @@
           </p>
         </div>
       {:else}
-        <div class="space-y-4" data-testid="device-protection-create-workflow">
+        <div
+          class={onboarding ? 'grid gap-2' : 'space-y-4'}
+          data-testid="device-protection-create-workflow"
+        >
           <Button
-            class="w-full"
+            class={primaryClass}
             disabled={vault.isVerifying}
             data-testid="device-protection-setup-btn"
             onclick={() =>
@@ -346,13 +347,30 @@
           >
             {vault.isVerifying
               ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-              : vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
+              : vault.t(
+                  onboarding
+                    ? I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction
+                    : I18N_KEYS.DeviceProtectionSetupAction,
+                )}
           </Button>
+          {#if onboarding && !creationOnly}
+            <button
+              type="button"
+              bind:this={existingChoice}
+              class="device-setup-secondary"
+              disabled={vault.isVerifying}
+              data-testid="device-protection-use-existing-choice"
+              onclick={useExisting}
+              >{vault.t(I18N_KEYS.FirstRunGuideUseExistingPasskey)}</button
+            >
+          {/if}
           <!-- The defaults suit nearly everyone: the mode and the passkey's
                name wait here for whoever wants them. -->
           <details data-testid="device-protection-options">
             <summary
-              class="mx-auto w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground"
+              class={onboarding
+                ? 'device-setup-secondary cursor-pointer'
+                : 'mx-auto w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground'}
               data-testid="device-protection-options-toggle"
             >
               {vault.t(I18N_KEYS.DeviceProtectionOptions)}
@@ -360,6 +378,7 @@
             <div class="mt-4 space-y-4">
               <DeviceModeSelect
                 {vault}
+                {onboarding}
                 id="device-protection-mode"
                 disabled={vault.isVerifying}
               />
@@ -372,7 +391,9 @@
                 </label>
                 <input
                   id="device-protection-label"
-                  class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+                  class={onboarding
+                    ? 'device-setup-input w-full'
+                    : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30'}
                   type="text"
                   autocomplete="off"
                   placeholder={vault.t(
@@ -385,7 +406,7 @@
               </div>
             </div>
           </details>
-          {#if !creationOnly}
+          {#if !creationOnly && !onboarding}
             <div class="grid justify-items-center gap-2 pt-2">
               <span class="text-xs text-muted-foreground">
                 {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternative)}
@@ -396,12 +417,7 @@
                 size="sm"
                 disabled={vault.isVerifying}
                 data-testid="device-protection-use-existing-choice"
-                onclick={() =>
-                  void completeProtectionAction(() =>
-                    new deviceProtectionActions.DeviceProtectionActions(
-                      vault,
-                    ).recoverDeviceProtectionWithPasskey(),
-                  )}
+                onclick={useExisting}
               >
                 <KeyRound class="size-4" />
                 {vault.isVerifying
@@ -412,48 +428,9 @@
           {/if}
         </div>
       {/if}
-    {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Pin}
-      <div class="space-y-2">
-        <label class="block text-sm font-medium" for="device-protection-pin">
-          {vault.t(I18N_KEYS.DeviceProtectionPinLabel)}
-        </label>
-        <input
-          id="device-protection-pin"
-          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-          type="password"
-          autocomplete="current-password"
-          bind:value={pin}
-          disabled={vault.isVerifying}
-          data-testid="device-protection-pin-unlock-input"
-        />
-      </div>
-      <Button
-        class="w-full"
-        disabled={vault.isVerifying}
-        data-testid="device-protection-pin-unlock-btn"
-        onclick={() =>
-          void completeProtectionAction(() => {
-            const unlockRequest: Parameters<
-              deviceProtectionActions.DeviceProtectionActions['unlockPinDeviceProtection']
-            >[0] = { pin, initializeSession }
-            return new deviceProtectionActions.DeviceProtectionActions(
-              vault,
-            ).unlockPinDeviceProtection(unlockRequest)
-          })}
-      >
-        {vault.isVerifying
-          ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-          : vault.t(I18N_KEYS.DeviceProtectionPinUnlockAction)}
-      </Button>
-
-      <DeviceRecoveryAction
-        {vault}
-        kind={DeviceRecoveryKind.Pin}
-        {recoveryAppId}
-      />
     {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
       <Button
-        class="w-full"
+        class={primaryClass}
         disabled={vault.isVerifying}
         data-testid="device-protection-unlock-btn"
         onclick={() =>
@@ -468,20 +445,30 @@
       >
         {vault.isVerifying
           ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-          : vault.t(I18N_KEYS.DeviceProtectionUnlockAction)}
+          : vault.t(
+              onboarding
+                ? I18N_KEYS.FirstRunGuideUnlockPasskey
+                : I18N_KEYS.DeviceProtectionUnlockAction,
+            )}
       </Button>
 
       <DeviceRecoveryAction
         {vault}
+        {onboarding}
         kind={DeviceRecoveryKind.Passkey}
         {recoveryAppId}
       />
     {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Error && !creationOnly}
       <DeviceRecoveryAction
         {vault}
+        {onboarding}
         kind={DeviceRecoveryKind.Unavailable}
         {recoveryAppId}
       />
+    {:else if onboarding && vault.deviceProtectionStatus === DeviceProtectionStatus.Loading}
+      <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+    {:else if onboarding && vault.deviceProtectionStatus === DeviceProtectionStatus.Unlocked}
+      <p role="status">{vault.t(I18N_KEYS.FirstRunProtectionReady)}</p>
     {/if}
 
     {#if vault.errorMsg}
