@@ -234,6 +234,24 @@ describe('device protection actions', () => {
     expect(state.lockDeviceProtection).toHaveBeenCalledOnce()
   })
 
+  test('retains a storage failure when opening the authorized vault is interrupted', async () => {
+    const state = DeviceProtectionTestState.create()
+    const failure = new VaultStorageFailure(
+      VaultStorageFailureKind.GenerationChanged,
+    )
+    vi.mocked(
+      state.continueInitializationAfterDeviceUnlock,
+    ).mockRejectedValueOnce(failure)
+    const result = await new DeviceProtectionActions(
+      state,
+    ).unlockDeviceProtection({
+      initializeSession: true,
+    })
+    expect(result).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(state.errorMsg).toBe(failure.translationKey)
+    expect(state.lockDeviceProtection).toHaveBeenCalledOnce()
+  })
+
   test('reports a passkey lookup the browser did not finish so the host can offer a choice', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
@@ -276,7 +294,9 @@ describe('device protection actions', () => {
         state,
       ).recoverDeviceProtectionWithPasskey(),
     ).toBe(DeviceProtectionActionOutcome.Incomplete)
-    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionRecoveryFailed)
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPasskeyUseFailed)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })
 })
 

@@ -4,6 +4,7 @@ import { DeviceMode, type NookVaultManager } from "$app-wasm";
 
 const PASSKEY_PRF_UNAVAILABLE = "PASSKEY_PRF_UNAVAILABLE";
 const PASSKEY_UNAVAILABLE = "PASSKEY_UNAVAILABLE";
+const PASSKEY_CEREMONY_BLOCKED = "PASSKEY_CEREMONY_BLOCKED";
 const PASSKEY_CEREMONY_NOT_ALLOWED = "PASSKEY_CEREMONY_NOT_ALLOWED";
 
 const SAFE_PASSKEY_ERROR_NAMES = new Set([
@@ -20,6 +21,7 @@ export enum PasskeyCeremonyOutcome {
   PasskeyUnavailable = "passkey_unavailable",
   PrfUnavailable = "passkey_prf_unavailable",
   CeremonyNotAllowed = "passkey_ceremony_not_allowed",
+  CeremonyBlocked = "passkey_ceremony_blocked",
   CeremonyFailed = "passkey_ceremony_failed",
 }
 
@@ -49,6 +51,9 @@ export function passkeyCeremonyOutcome(error: unknown): PasskeyCeremonyOutcome {
   }
   if (isPasskeyCeremonyNotAllowedError(error)) {
     return PasskeyCeremonyOutcome.CeremonyNotAllowed;
+  }
+  if (error instanceof Error && error.message === PASSKEY_CEREMONY_BLOCKED) {
+    return PasskeyCeremonyOutcome.CeremonyBlocked;
   }
   return PasskeyCeremonyOutcome.CeremonyFailed;
 }
@@ -119,6 +124,39 @@ export type PasskeyCeremonyFailureInput = {
   readonly diagnostic: ReturnType<typeof sanitizedPasskeyCeremonyData>;
 };
 
+const PASSKEY_FAILURE_MESSAGES = {
+  [PasskeyCeremonyAction.Create]: {
+    [PasskeyCeremonyOutcome.CeremonyFailed]:
+      I18N_KEYS.DeviceProtectionPasskeyCreateFailed,
+    [PasskeyCeremonyOutcome.CeremonyNotAllowed]:
+      I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed,
+    [PasskeyCeremonyOutcome.PasskeyUnavailable]:
+      I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady,
+    [PasskeyCeremonyOutcome.PrfUnavailable]:
+      I18N_KEYS.DeviceProtectionPinFallbackReady,
+  },
+  [PasskeyCeremonyAction.Recover]: {
+    [PasskeyCeremonyOutcome.CeremonyFailed]:
+      I18N_KEYS.DeviceProtectionPasskeyUseFailed,
+    [PasskeyCeremonyOutcome.CeremonyNotAllowed]:
+      I18N_KEYS.DeviceProtectionPasskeyRecoveryNotAllowed,
+    [PasskeyCeremonyOutcome.PasskeyUnavailable]:
+      I18N_KEYS.DeviceProtectionRecoveryPasskeyUnavailablePinFallbackReady,
+    [PasskeyCeremonyOutcome.PrfUnavailable]:
+      I18N_KEYS.DeviceProtectionRecoveryPinFallbackReady,
+  },
+  [PasskeyCeremonyAction.Unlock]: {
+    [PasskeyCeremonyOutcome.CeremonyFailed]:
+      I18N_KEYS.DeviceProtectionPasskeyUnlockFailed,
+    [PasskeyCeremonyOutcome.CeremonyNotAllowed]:
+      I18N_KEYS.DeviceProtectionPasskeyUnlockNotAllowed,
+    [PasskeyCeremonyOutcome.PasskeyUnavailable]:
+      I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+    [PasskeyCeremonyOutcome.PrfUnavailable]:
+      I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+  },
+} as const;
+
 /** Admits a foreign ceremony failure without retaining its error or credential data. */
 export class PasskeyCeremonyFailure {
   readonly diagnostic: ReturnType<typeof sanitizedPasskeyCeremonyData>;
@@ -136,39 +174,21 @@ export class PasskeyCeremonyFailure {
       case PasskeyCeremonyOutcome.PrfUnavailable:
         return PasskeyFallback.OfferPin;
       case PasskeyCeremonyOutcome.CeremonyNotAllowed:
+      case PasskeyCeremonyOutcome.CeremonyBlocked:
       case PasskeyCeremonyOutcome.CeremonyFailed:
         return PasskeyFallback.Unchanged;
     }
   }
   get translationKey() {
-    switch (this.action) {
-      case PasskeyCeremonyAction.Create:
-        switch (this.diagnostic.outcome) {
-          case PasskeyCeremonyOutcome.CeremonyNotAllowed:
-            return I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed;
-          case PasskeyCeremonyOutcome.PasskeyUnavailable:
-            return I18N_KEYS.DeviceProtectionPasskeyUnavailablePinFallbackReady;
-          case PasskeyCeremonyOutcome.PrfUnavailable:
-            return I18N_KEYS.DeviceProtectionPinFallbackReady;
-          case PasskeyCeremonyOutcome.CeremonyFailed:
-            return I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed;
-        }
-      // Falls through only if a future generated outcome escapes the exhaustive switch.
-      case PasskeyCeremonyAction.Recover:
-        switch (this.diagnostic.outcome) {
-          case PasskeyCeremonyOutcome.CeremonyNotAllowed:
-            return I18N_KEYS.DeviceProtectionPasskeyRecoveryNotAllowed;
-          case PasskeyCeremonyOutcome.PasskeyUnavailable:
-            return I18N_KEYS.DeviceProtectionRecoveryPasskeyUnavailablePinFallbackReady;
-          case PasskeyCeremonyOutcome.PrfUnavailable:
-            return I18N_KEYS.DeviceProtectionRecoveryPinFallbackReady;
-          case PasskeyCeremonyOutcome.CeremonyFailed:
-            return I18N_KEYS.DeviceProtectionRecoveryFailed;
-        }
-      // Falls through only if a future generated outcome escapes the exhaustive switch.
-      case PasskeyCeremonyAction.Unlock:
-        return I18N_KEYS.DeviceProtectionPasskeyUnlockNotAllowed;
+    const outcome = this.diagnostic.outcome;
+    if (outcome === PasskeyCeremonyOutcome.CeremonyBlocked) {
+      // The address only selects guidance. The ceremony still uses the exact RP ID.
+      return location.hostname === "[::1]" ||
+        /^127(?:\.\d{1,3}){3}$/.test(location.hostname)
+        ? I18N_KEYS.DeviceProtectionPasskeyBlockedLoopback
+        : I18N_KEYS.DeviceProtectionPasskeyBlocked;
     }
+    return PASSKEY_FAILURE_MESSAGES[this.action][outcome];
   }
 }
 
