@@ -2295,7 +2295,8 @@
     "restore_location": "Your backup",
     "restore_method": "Your recovery method",
     "guide": {
-      "protect_purpose": "You’ll use this protection to open your vault on this device.",
+      "protect_purpose": "Use a passkey to open your vault on this device.",
+      "protect_pin_purpose": "Use a PIN or passphrase to open your vault on this device.",
       "vault_name_purpose": "Choose a name you’ll recognize on your other devices.",
       "use_existing_passkey": "Use an existing Nook passkey",
       "unlock_passkey": "Unlock with passkey",
