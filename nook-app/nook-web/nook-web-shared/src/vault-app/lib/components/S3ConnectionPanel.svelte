@@ -76,7 +76,7 @@ so a native submission could never carry them into a URL.
   /** Any other S3-compatible server: the Service field's last choice. */
   const otherService: S3EndpointService = { kind: 'other' }
   /** Every service as a chip, the self-hosted case last. */
-  const serviceChoices: readonly ChoiceChip[] = [
+  const serviceChoices: readonly ChoiceChip[] = $derived([
     ...guides.map(
       (guide): ChoiceChip => ({
         value: guide.service,
@@ -87,7 +87,7 @@ so a native submission could never carry them into a URL.
       value: otherService.kind,
       label: vault.t(I18N_KEYS.ProviderSetupS3ServiceOther),
     },
-  ]
+  ])
   /** The chosen service: picked in the Service field, or recognised from
    * the endpoint as it is typed. */
   let service = $state.raw<S3EndpointService>(otherService)
