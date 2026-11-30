@@ -75,6 +75,9 @@ test('hands the same invitation to a second device and counts it only after join
   ).toBeVisible()
   await help.click()
   await createFirstRunKey(sender)
+  await expect(
+    sender.getByRole('heading', { name: 'Name your vault' }),
+  ).toBeFocused()
   const vaultName = 'Travel vault'
   await nameFirstVault(sender, vaultName)
   const guide = sender.getByTestId('setup-guide')

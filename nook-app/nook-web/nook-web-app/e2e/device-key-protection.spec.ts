@@ -330,6 +330,9 @@ test.describe('passkey device-key protection', () => {
     await openFirstRunProtection(page)
     const dock = page.getByTestId('first-run-protect-step')
     await expect(
+      dock.getByRole('heading', { name: 'Protect your vault' }),
+    ).toBeFocused()
+    await expect(
       dock.getByTestId('device-protection-setup-btn'),
     ).toHaveAccessibleName('Create passkey')
     await expect(
@@ -345,7 +348,7 @@ test.describe('passkey device-key protection', () => {
     await dock.getByTestId('first-run-back').click()
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toBeVisible()
+    ).toBeFocused()
     await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
   })
 
