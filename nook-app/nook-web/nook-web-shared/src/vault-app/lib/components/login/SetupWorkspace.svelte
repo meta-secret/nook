@@ -295,7 +295,6 @@
     --step-gap: calc((100% - var(--marker)) / 2);
     --anchor: calc(var(--marker) / 2 + (var(--column) - 1) * var(--step-gap));
     position: relative;
-    isolation: isolate;
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -307,26 +306,6 @@
   }
   .actions > :global(:only-child) {
     width: 100%;
-  }
-  .actions::after {
-    content: '';
-    z-index: -1;
-    position: absolute;
-    inset: 0 0 -16px;
-    background: linear-gradient(
-      to bottom,
-      var(--setup-action),
-      var(--setup-action) calc(100% - 24px),
-      transparent
-    );
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      #000 16px,
-      #000 calc(100% - 16px),
-      transparent
-    );
-    pointer-events: none;
   }
   .actions.anchored::before {
     content: '';
