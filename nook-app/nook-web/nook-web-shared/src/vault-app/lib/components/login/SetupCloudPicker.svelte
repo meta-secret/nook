@@ -69,6 +69,10 @@
     ),
   )
 
+  function isCurrent(mount: StorageProvider): boolean {
+    return mount.id === selectedId && mount.syncCheckpoint.state === 'synced'
+  }
+
   type CloudActionLabel = {
     cloud: string
     current: boolean
@@ -134,7 +138,7 @@
   <legend class="sr-only">{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</legend>
   <div class="services">
     {#each services as service (service.brand)}
-      {@const current = service.mounts.some((mount) => mount.id === selectedId)}
+      {@const current = service.mounts.some(isCurrent)}
       {@const multiple = service.mounts.length > 1}
       {@const label = vault.t(service.label)}
       {@const action: CloudActionLabel = { cloud: label, current }}
@@ -167,7 +171,7 @@
     <fieldset class="accounts">
       <legend class="sr-only">{vault.t(expandedService.label)}</legend>
       {#each expandedService.mounts as mount (mount.id)}
-        {@const current = selectedId === mount.id}
+        {@const current = isCurrent(mount)}
         {@const action: CloudActionLabel = { cloud: details(mount), current }}
         <button
           type="button"
