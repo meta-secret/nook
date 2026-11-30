@@ -411,10 +411,15 @@ export class VaultState extends VaultRuntimeState {
     return removed;
   }
 
-  async ensureProviderSaved(newMountId?: string) {
+  async ensureProviderSaved(attempt?: FirstCloudConnection) {
     return new providersActions.ProviderPersistenceActions(
       this,
-    ).ensureProviderSaved(undefined, newMountId);
+    ).ensureProviderSaved(attempt ? {
+      draft: this.providerDraft,
+      existing: false,
+      current: attempt.current,
+      newMountId: attempt.mountId,
+    } : undefined);
   }
 
   async saveProviderForAddedIdentity(identityId: string) {
@@ -561,21 +566,34 @@ export class VaultState extends VaultRuntimeState {
 
   /** Settings: connect a new sync provider and reconcile with local vault. */
   async connectAndSyncStagedProvider(attempt?: FirstCloudConnection): Promise<void> {
-    const synced = await new providersActions.ProviderConnectionActions(
-      this,
-    ).connectAndSyncStagedProvider(attempt);
-    if (!synced || !this.isAuthenticated || this.errorMsg) return;
+    const action = new providersActions.ProviderConnectionActions(this);
+    if (attempt) {
+      const request: NonNullable<Parameters<typeof action.connectAndSyncStagedProvider>[0]> = {
+        attempt,
+        beforeCheckpoint: async () => this.reconcileProviderIdentity(attempt.current),
+      };
+      attempt.complete = await action.connectAndSyncStagedProvider(request);
+      return;
+    }
+    const synced = await action.connectAndSyncStagedProvider();
+    if (synced && this.isAuthenticated) await this.reconcileProviderIdentity(() => this.isAuthenticated);
+  }
+
+  private async reconcileProviderIdentity(current: () => boolean): Promise<boolean> {
+    if (!current()) return false;
     const ensured = await this.identityControl.refresh();
+    if (!current()) return false;
     if (ensured.isErr()) {
       this.errorMsg = this.t(ensured.error.translationKey);
-      return;
+      return false;
     }
     const mounted = await this.identityControl.syncWithMounts();
+    if (!current()) return false;
     if (mounted.isErr()) {
       this.errorMsg = this.t(mounted.error.translationKey);
-      return;
+      return false;
     }
-    if (attempt) attempt.complete = true;
+    return true;
   }
 
   async discoverStagedKeyrings() {

@@ -191,9 +191,14 @@ export class ProviderConnectionActions {
     }
   }
 
-  async connectAndSyncStagedProvider(attempt?: FirstCloudConnection): Promise<boolean> {
+  async connectAndSyncStagedProvider(guided?: {
+    readonly attempt: FirstCloudConnection;
+    readonly beforeCheckpoint: () => Promise<boolean>;
+  }): Promise<boolean> {
+    const attempt = guided?.attempt;
+    const current = () => !attempt || attempt.current();
     const state = this.state;
-    if (!state.hasManager) return false;
+    if (!current() || !state.hasManager) return false;
     if (state.isVerifying) return false;
     state.isVerifying = true;
     state.errorMsg = "";
@@ -202,9 +207,11 @@ export class ProviderConnectionActions {
         const stagedRemoteArgs = state.stagedRemoteStorageArgs();
         if (stagedRemoteArgs.kind === StagedRemoteStorageKind.Available) {
         await this.enterPhase(ProviderConnectionPhase.Checking);
+        if (!current()) return false;
         const accessStatus = await state.assessVaultConnectStatus(
           stagedRemoteArgs.args,
         );
+        if (!current()) return false;
         if (accessStatus.isErr()) {
           state.errorMsg = state.t(accessStatus.error.translationKey);
           return false;
@@ -212,7 +219,9 @@ export class ProviderConnectionActions {
       }
 
       await this.enterPhase(ProviderConnectionPhase.Saving);
-      const saved = await state.ensureProviderSaved(attempt?.mountId);
+        if (!current()) return false;
+      const saved = await state.ensureProviderSaved(attempt);
+      if (!current()) return false;
       if (saved.isErr()) {
         state.errorMsg = state.t(saved.error.translationKey);
         return false;
@@ -228,8 +237,10 @@ export class ProviderConnectionActions {
       }
       if (provider.provider.type !== "local-folder") {
         await this.enterPhase(ProviderConnectionPhase.Uploading);
+        if (!current()) return false;
         const request = new ProviderEventOutbox(provider).request();
         const flushed = await state.flushRemoteEventOutboxNow(request);
+        if (!current()) return false;
         if (flushed.isErr()) {
           state.errorMsg = state.t(flushed.error.translationKey);
           return false;
@@ -240,6 +251,8 @@ export class ProviderConnectionActions {
         }
       }
       await this.enterPhase(ProviderConnectionPhase.Syncing);
+        if (!current()) return false;
+      if (guided && (!(await guided.beforeCheckpoint()) || !current())) return false;
       const syncProviderByIdArgs: Parameters<typeof state.syncProviderById>[0] =
         {
           providerId: provider.id,
@@ -247,6 +260,7 @@ export class ProviderConnectionActions {
           failureHandling: ProviderSyncFailureHandling.Propagate,
         };
       const providerSync = await state.syncProviderById(syncProviderByIdArgs);
+      if (!current()) return false;
       if (providerSync.isErr()) {
         state.errorMsg = state.t(providerSync.error.translationKey);
         return false;
@@ -259,6 +273,7 @@ export class ProviderConnectionActions {
       state.addProviderOpen = false;
       return true;
     } catch (error) {
+      if (!current()) return false;
       state.errorMsg =
         error instanceof Error
           ? error.message
