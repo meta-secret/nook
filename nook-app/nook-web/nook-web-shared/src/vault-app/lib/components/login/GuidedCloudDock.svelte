@@ -6,6 +6,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import SetupCloudMark from './SetupCloudMark.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
+  import { focusHeadingOnEntry } from './focus-after-render'
   import type { SetupCloudOption } from './setup-cloud-service'
 
   let {
@@ -74,6 +75,7 @@
       <button
         type="button"
         class="device-setup-primary"
+        {@attach focusHeadingOnEntry}
         onclick={onRetry}
         data-testid="guided-cloud-retry"
         >{retryLabel || vault.t(I18N_KEYS.FirstRunConnectRetry)}</button

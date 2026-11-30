@@ -69,7 +69,8 @@
   } = $props();
 
   const isICloud = $derived(draft.preset === "icloud");
-  const guidedDrive = $derived((cloudSetup || Boolean(backupRestore)) && !isICloud);
+  const guided = $derived(cloudSetup || Boolean(backupRestore));
+  const guidedDrive = $derived(guided && !isICloud);
   const recoveringDrive = $derived(driveRecovery && !isICloud);
   const icloudAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
@@ -142,11 +143,11 @@
    * account has none; a retry reuses the bound folder.
    */
   async function connectWithVaultTarget() {
-    if (preparingTarget || (guidedDrive && (vault.isVerifying || oauthBusy))) return;
+    if (preparingTarget || (guided && (vault.isVerifying || oauthBusy))) return;
     if (!sharedTargetReady) {
       preparingTarget = true;
-      // Keep the current guided draft in place while its folder is bound.
-      if (guidedDrive) vault.isVerifying = true;
+      // Keep the guided draft in place while its Drive folder or iCloud share is bound.
+      if (guided) vault.isVerifying = true;
       vault.errorMsg = "";
       try {
         const actions = new oauthActions.VaultOAuthActions(vault);
@@ -172,7 +173,7 @@
         }
       } finally {
         preparingTarget = false;
-        if (guidedDrive) vault.isVerifying = false;
+        if (guided) vault.isVerifying = false;
       }
     }
     await onConnect();
@@ -280,27 +281,27 @@
 </script>
 
 {#snippet appleSignIn()}
-          <div
-            class={cn(
-              "apple-cloudkit-control relative min-h-9 w-full sm:w-fit",
-              (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
-                "pointer-events-none opacity-60",
-            )}
-            data-testid="icloud-sign-in-btn"
-            use:watchICloudSignInIntent
-          >
-            <div id="apple-sign-in-button"></div>
-            <div id="apple-sign-out-button" class="hidden"></div>
-            {#if oauthBusy || icloudSignInPreparing}
-              <div class={icloudSignInButtonClass}>
-                {vault.t(
-                  icloudSignInPreparing
-                    ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
-                    : I18N_KEYS.ProviderSetupIcloudSigningIn,
-                )}
-              </div>
-            {/if}
-          </div>
+  <div
+    class={cn(
+      'apple-cloudkit-control relative min-h-9 w-full sm:w-fit',
+      (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
+        'pointer-events-none opacity-60',
+    )}
+    data-testid="icloud-sign-in-btn"
+    use:watchICloudSignInIntent
+  >
+    <div id="apple-sign-in-button"></div>
+    <div id="apple-sign-out-button" class="hidden"></div>
+    {#if oauthBusy || icloudSignInPreparing}
+      <div class={icloudSignInButtonClass}>
+        {vault.t(
+          icloudSignInPreparing
+            ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
+            : I18N_KEYS.ProviderSetupIcloudSigningIn,
+        )}
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 {#if guidedDrive}
@@ -331,19 +332,41 @@
   </GuidedDriveSetup>
 {:else if cloudSetup && isICloud}
   <div class="grid min-w-0 gap-2" data-testid="icloud-oauth-setup">
-    {#if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
-      <p class="text-sm text-muted-foreground" role="status" data-testid="icloud-origin-unsupported">{vault.t(I18N_KEYS.ProviderSetupIcloudSignInUnavailable)}</p>
-    {:else if oauthSignedIn}
-      <p class="break-words text-sm text-muted-foreground" data-testid="icloud-account-status">{icloudAccountText}</p>
+    {#if oauthSignedIn}
+      <p
+        class="break-words text-sm text-muted-foreground"
+        data-testid="icloud-account-status"
+      >
+        {icloudAccountText}
+      </p>
       {#if !sharedTargetReady}
-        <p class="text-sm text-muted-foreground" data-testid="icloud-share-on-connect">{vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}</p>
+        <p
+          class="text-sm text-muted-foreground"
+          data-testid="icloud-share-on-connect"
+        >
+          {vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}
+        </p>
       {/if}
       {@render connectButton(directConnect)}
+    {:else if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
+      <p
+        class="text-sm text-muted-foreground"
+        role="status"
+        data-testid="icloud-origin-unsupported"
+      >
+        {vault.t(I18N_KEYS.ProviderSetupIcloudSignInUnavailable)}
+      </p>
     {:else}
       {@render appleSignIn()}
     {/if}
     {#if vault.errorMsg}
-      <p class="text-sm text-destructive" role="alert" data-testid="icloud-oauth-error">{vault.errorMsg}</p>
+      <p
+        class="text-sm text-destructive"
+        role="alert"
+        data-testid="icloud-oauth-error"
+      >
+        {vault.errorMsg}
+      </p>
     {/if}
   </div>
 {:else}
@@ -553,7 +576,7 @@
         class={guidedDrive ? "device-setup-primary w-full" : "device-setup-primary sm:min-w-[180px]"}
         data-testid="connect-provider-btn"
         disabled={!canConnect ||
-          (guidedDrive && oauthBusy) ||
+          (guided && oauthBusy) ||
           button.busy ||
           isVerifying ||
           isInitializing ||
