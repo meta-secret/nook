@@ -69,49 +69,73 @@
         ><ArrowRightLeft size={24} strokeWidth={2} /></span
       >
     {/snippet}
-    {#snippet device(
-      label: string,
-      kind: PictogramKind.Laptop | PictogramKind.Phone,
-    )}
-      <div class="location">
-        <span class="location-label">{label}</span>
-        <div class="symbol">
-          <VaultPictogram
-            {kind}
-            label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
-          />
-        </div>
+    <div class="location source">
+      <span class="location-label">
+        {vault.t(
+          receiving
+            ? I18N_KEYS.ReceiverInviteSender
+            : I18N_KEYS.FirstRunGuideMyDevice,
+        )}
+      </span>
+      <div class="symbol">
+        <VaultPictogram
+          kind={PictogramKind.Device}
+          label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+        />
       </div>
-    {/snippet}
-    {@render device(
-      vault.t(I18N_KEYS.FirstRunGuideMyDevice),
-      receiving ? PictogramKind.Phone : PictogramKind.Laptop,
-    )}
-    {#if receiving}
-      <span class="receiver-sync" aria-hidden="true"
-        ><ArrowRightLeft size={24} strokeWidth={2} /></span
-      >
-    {/if}
-    <div class="location" class:receiver-cloud={receiving}>
+    </div>
+    {@render connector()}
+    <div class="location cloud">
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
+      <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
+    </div>
+    {@render connector()}
+    <div class="location destination">
+      <span class="location-label">
+        {vault.t(
+          receiving
+            ? I18N_KEYS.FirstRunGuideMyDevice
+            : I18N_KEYS.FirstRunGuideAnotherDevice,
+        )}
+      </span>
       <div class="symbol">
-        {#if !receiving}{@render connector()}{/if}
-        <VaultPictogram kind={PictogramKind.Cloud} />
-        {#if !receiving}{@render connector()}{/if}
+        {#if receiving}
+          <VaultPictogram
+            kind={PictogramKind.Device}
+            label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+          />
+        {:else}
+          <span
+            class="device-series"
+            role="img"
+            aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
+          >
+            <VaultPictogram kind={PictogramKind.Device} />
+            <svg
+              class="continuation"
+              viewBox="0 0 15 3"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="1.5" cy="1.5" r="1.3" />
+              <circle cx="7.5" cy="1.5" r="1.3" />
+              <circle cx="13.5" cy="1.5" r="1.3" />
+            </svg>
+            <span class="additional"
+              ><VaultPictogram kind={PictogramKind.Device} /></span
+            >
+          </span>
+        {/if}
       </div>
     </div>
-    {#if !receiving}{@render device(
-        vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
-        PictogramKind.Phone,
-      )}{/if}
   </div>
 </figure>
 
 <style>
   figure {
-    width: min(100%, 44rem);
+    width: min(100%, var(--setup-max-width));
     margin: 0 auto;
   }
   figcaption {
@@ -180,7 +204,9 @@
   .locations {
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
-    grid-template-columns: var(--setup-columns);
+    grid-template-columns: var(--device-width) minmax(0, 1fr) var(
+        --cloud-size
+      ) minmax(0, 1fr) var(--destination-width);
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -195,16 +221,17 @@
   .location {
     min-width: 0;
     display: grid;
-    grid-row: span 2;
+    grid-row: 1 / span 2;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
   }
   .location-label {
-    display: flex;
-    justify-content: center;
-    align-items: center;
     align-self: end;
-    gap: 5px;
-    padding-inline: 2px;
+    justify-self: center;
+    width: max-content;
+    max-width: min(26vw, 9.5rem);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
     color: var(--setup-quiet);
     font-size: 0.875rem;
     font-weight: 500;
@@ -217,32 +244,55 @@
     place-items: center;
     color: var(--setup-signal);
   }
+  .source {
+    grid-column: 1;
+  }
+  .cloud {
+    grid-column: 3;
+  }
+  .destination {
+    grid-column: 5;
+  }
+  .source .location-label {
+    justify-self: start;
+    text-align: start;
+  }
+  .destination .location-label {
+    justify-self: end;
+    text-align: end;
+  }
+  .receiving .source .symbol,
+  .additional {
+    color: var(--setup-dim);
+  }
+  .device-series {
+    display: flex;
+    width: var(--destination-width);
+    align-items: center;
+    justify-content: space-between;
+  }
+  .continuation {
+    width: calc(5 * var(--dot-pitch));
+    color: var(--setup-quiet);
+  }
+  .additional {
+    display: flex;
+  }
   .connector {
-    position: absolute;
-    left: calc(3px - var(--laptop-inset));
-    right: calc(50% + var(--cloud-size) / 2 + 4px);
+    grid-row: 2;
+    align-self: center;
     display: flex;
     align-items: center;
+    margin-inline: 3px;
     gap: 2px;
     color: var(--setup-quiet);
   }
-  .connector:last-child {
-    left: calc(50% + var(--cloud-size) / 2 + 4px);
-    right: calc(3px - var(--phone-inset));
+  .connector:nth-child(2) {
+    grid-column: 2;
   }
-  .receiver-cloud {
-    grid-area: 1 / 3 / span 2;
+  .connector:nth-child(4) {
+    grid-column: 4;
   }
-  .receiver-sync {
-    grid-area: 2 / 2;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    color: var(--setup-quiet);
-    margin-inline: calc(4px - var(--first-inset)) calc(4px - var(--last-inset));
-  }
-  .receiver-sync::before,
-  .receiver-sync::after,
   .connector::before,
   .connector::after {
     content: '';

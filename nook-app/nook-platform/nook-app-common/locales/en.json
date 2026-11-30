@@ -2302,7 +2302,8 @@
       "unlock_passkey": "Unlock with passkey",
       "personal_vault": "Personal vault",
       "offline_copy": "Offline copy",
-      "another_device": "My other device",
+      "another_device": "My other devices",
+      "device_series": "Each device can sync its own encrypted vault copy through your cloud.",
       "local_access": "Set up my device",
       "cloud_sync": "Cloud sync",
       "second_device": "My other device",
@@ -2352,7 +2353,8 @@
     "device_cta": "Add a device"
   },
   "receiver": {
-    "diagram": "This device keeps an encrypted copy of your vault in sync with your cloud.",
+    "diagram": "The invite sender and this device can sync encrypted vault copies through your cloud.",
+    "invite_sender": "Invite sender",
     "open_link": "Open join link",
     "sign_in_cloud": "Sign in to my cloud",
     "saved": "Offline copy saved",
