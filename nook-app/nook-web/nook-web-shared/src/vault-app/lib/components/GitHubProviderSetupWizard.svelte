@@ -37,9 +37,7 @@
   // lock or a cancel clears the typed token.
   let stagedDraft: ProviderDraft = untrack(() => draft)
   let tokenText = $state(untrack(() => GithubDraftText.token(draft)))
-  let repositoryText = $state(
-    untrack(() => GithubDraftText.repository(draft)),
-  )
+  let repositoryText = $state(untrack(() => GithubDraftText.repository(draft)))
   $effect.pre(() => {
     const current = draft
     if (current === stagedDraft) return
@@ -85,20 +83,20 @@
 
 <div class="space-y-4" data-testid="github-token-setup">
   {#if !cloudSetup}
-  <div class="provider-setup-heading flex items-center gap-2 text-sm">
-    <Cloud class="size-4 shrink-0 text-muted-foreground" />
-    <span class="font-medium text-foreground"
-      >{vault.t(I18N_KEYS.ProviderPickerGithub)}</span
-    >
-    <button
-      type="button"
-      class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-      data-testid="cancel-provider-setup"
-      onclick={onCancelSetup}
-    >
-      {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-    </button>
-  </div>
+    <div class="provider-setup-heading flex items-center gap-2 text-sm">
+      <Cloud class="size-4 shrink-0 text-muted-foreground" />
+      <span class="font-medium text-foreground"
+        >{vault.t(I18N_KEYS.ProviderPickerGithub)}</span
+      >
+      <button
+        type="button"
+        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        data-testid="cancel-provider-setup"
+        onclick={onCancelSetup}
+      >
+        {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
+      </button>
+    </div>
   {/if}
 
   <div class="space-y-3">
@@ -147,9 +145,11 @@
             data-testid="github-repo-input"
             class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
-          {#if !cloudSetup}<p class="text-[11px] text-muted-foreground text-pretty">
-            {vault.t(I18N_KEYS.ProviderSetupEventLogDesc)}
-          </p>{/if}
+          {#if !cloudSetup}<p
+              class="text-[11px] text-muted-foreground text-pretty"
+            >
+              {vault.t(I18N_KEYS.ProviderSetupEventLogDesc)}
+            </p>{/if}
         </div>
 
         <div class="space-y-1.5">
@@ -173,12 +173,15 @@
             class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p class="text-[11px] text-muted-foreground text-pretty">
-            {(() => { const translationRequest: Parameters<typeof vault.t>[0] = {
-  key: I18N_KEYS.ProviderSetupStoredLocallyDesc,
-  replacements: {
-              repo: GithubDraftText.repository(draft),
-            },
-}; return vault.t(translationRequest); })()}
+            {(() => {
+              const translationRequest: Parameters<typeof vault.t>[0] = {
+                key: I18N_KEYS.ProviderSetupStoredLocallyDesc,
+                replacements: {
+                  repo: GithubDraftText.repository(draft),
+                },
+              }
+              return vault.t(translationRequest)
+            })()}
           </p>
         </div>
       </div>
@@ -196,17 +199,15 @@
       testId="github-setup-sync-step"
     >
       {#if !cloudSetup}<p class="text-sm text-muted-foreground text-pretty">
-        {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
-      </p>{/if}
+          {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
+        </p>{/if}
 
       <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
         <Button
           type="button"
           class="device-setup-primary sm:min-w-[180px]"
           data-testid="connect-provider-btn"
-          disabled={!githubCredentialsReady ||
-            isVerifying ||
-            isInitializing}
+          disabled={!githubCredentialsReady || isVerifying || isInitializing}
           onclick={() => void onConnect()}
         >
           {#if isInitializing}
