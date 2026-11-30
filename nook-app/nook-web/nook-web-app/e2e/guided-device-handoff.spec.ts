@@ -27,6 +27,7 @@ import {
   waitForSyncRemoteVaultState,
   unlockInviteForCloud,
   waitForSecretOnDevice,
+  waitForVaultInitialized,
 } from './helpers'
 
 // Scan the QR as a phone would see it on a high-density display.
@@ -64,6 +65,7 @@ test('hands the same invitation to a second device and counts it only after join
   const shared = createLocalE2eGoogleDriveVaultStub('', drive.fileName)
   await shared.install(sender, drive)
   await sender.goto('/app/')
+  await waitForVaultInitialized(sender)
   const help = sender.getByRole('button', { name: 'How Nook works' })
   await expect(help).toHaveAttribute('aria-expanded', 'false')
   await help.click()
@@ -339,6 +341,7 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
 }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto('/app/#enroll=invalid-invitation')
+  await waitForVaultInitialized(page)
   const receiving = page.getByTestId('receiver-setup-guide')
   const steps = receiving.getByTestId('receiver-steps')
   await expect(steps.locator('[aria-current="step"]')).toContainText(
