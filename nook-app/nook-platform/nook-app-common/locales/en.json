@@ -1431,6 +1431,7 @@
     "google_change_account": "Change Google account",
     "google_sign_in_retry": "Google sign-in didn’t finish. Try again.",
     "google_sign_in_unavailable": "Google sign-in is unavailable here. Go back to choose another cloud.",
+    "icloud_sign_in_unavailable": "Apple sign-in isn’t available here. Choose another cloud or open Nook at its usual address.",
     "google_oauth_unconfigured": "Google sign-in is not configured. Set GOOGLE_OAUTH_CLIENT_ID in auth/google/config.ts.",
     "oauth_preview_origin_unsupported": "OAuth sign-in is disabled on PR preview origin {origin}. Google and Apple require exact registered origins; use production or local dev to test this provider.",
     "oauth_origin_unsupported": "OAuth sign-in is not enabled for {origin}. Add this exact origin to the provider console before testing this provider here.",

@@ -1366,6 +1366,7 @@
     "google_change_account": "Сменить аккаунт Google",
     "google_sign_in_retry": "Не удалось завершить вход через Google. Попробуйте ещё раз.",
     "google_sign_in_unavailable": "Здесь вход через Google недоступен. Вернитесь и выберите другое облако.",
+    "icloud_sign_in_unavailable": "Вход через Apple здесь недоступен. Выберите другое облако или откройте Nook по обычному адресу.",
     "google_oauth_unconfigured": "Вход через Google не настроен. Укажите GOOGLE_OAUTH_CLIENT_ID в auth/google/config.ts.",
     "oauth_preview_origin_unsupported": "OAuth-вход отключён на PR preview origin {origin}. Google и Apple требуют точно зарегистрированные origin; для проверки этого провайдера используйте production или local dev.",
     "oauth_origin_unsupported": "OAuth-вход не включён для {origin}. Добавьте этот точный origin в консоли провайдера перед проверкой этого провайдера здесь.",
