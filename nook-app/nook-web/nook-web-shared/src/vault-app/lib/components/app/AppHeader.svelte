@@ -15,7 +15,6 @@
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
-  import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
 
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
@@ -72,10 +71,7 @@
     if (!vault.isAuthenticated) {
       const settingUp =
         vault.firstRun === FirstRunStage.Protect ||
-        vault.firstRun === FirstRunStage.Vault ||
-        (vault.firstRun === FirstRunStage.Off &&
-          !vault.localVaultPresent &&
-          deviceKeySetupNeeded(vault.deviceProtectionStatus))
+        vault.firstRun === FirstRunStage.Vault
       return settingUp ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault) : ''
     }
     const [entry] = vault.localVaults

@@ -481,6 +481,7 @@ test.describe('vault architecture modes', () => {
     const start = page.getByTestId('first-vault-start')
     await continueToPathChooser(page)
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
+    await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
@@ -529,6 +530,7 @@ test.describe('vault architecture modes', () => {
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
     await expect(heading).toHaveText(ruLocale.first_run.returning)
+    await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
       returning.getByTestId('login-join-identity-btn'),
     ).toHaveAccessibleName(ruLocale.first_run.path_add_device)
