@@ -204,9 +204,9 @@
   .locations {
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
-    grid-template-columns: var(--device-width) minmax(0, 1fr) var(
-        --cloud-size
-      ) minmax(0, 1fr) var(--destination-width);
+    grid-template-columns:
+      var(--device-width) minmax(0, 1fr) var(--cloud-size)
+      minmax(0, 1fr) var(--destination-width);
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -299,5 +299,13 @@
     flex: 1;
     height: 1px;
     background: var(--setup-rule);
+  }
+  @media (max-width: 380px) {
+    .cloud .location-label {
+      max-width: calc(var(--cloud-size) + 1rem);
+    }
+    .receiving .source .location-label {
+      max-width: 32vw;
+    }
   }
 </style>
