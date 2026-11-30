@@ -21,7 +21,6 @@ nothing.
     IdentityRunKind,
     identityChoices,
     type IdentityChoicesRequest,
-    type IdentityRun,
     type PlannedDecision,
   } from '$lib/components/provider-vaults/identity-plan.svelte'
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
@@ -64,7 +63,7 @@ nothing.
   })
   let checking = $state(false)
   // The decision that runs now: one at a time.
-  let running = $state<IdentityRun>({ kind: IdentityRunKind.Idle })
+  const running = $derived(vault.identityControl.recoveryDecision)
   const working = $derived(running.kind === IdentityRunKind.Running)
   // A join waiting for its key keeps the page still: one action at a time.
   const joinIdle = $derived(
@@ -102,7 +101,8 @@ nothing.
 
   /** Run one decision for its keyring, at once. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
-    running = {
+    if (working) return
+    vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
         identityId: entry.choice.identity.identityId,
@@ -150,7 +150,7 @@ nothing.
         return
       }
     } finally {
-      running = { kind: IdentityRunKind.Idle }
+      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
     }
     await onApplied()
   }

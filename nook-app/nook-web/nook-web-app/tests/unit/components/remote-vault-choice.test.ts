@@ -409,6 +409,36 @@ describe('Recovery vault choice', () => {
     },
   )
 
+  test.each([true, false])(
+    'vault actions remain busy through saving the joined provider and release on outcome %s',
+    async (saved) => {
+      const { view, vault } = renderChoice([
+        choice({
+          storeId: 'store_othervault1',
+          identity: strangerWhoseJoinIs('approved'),
+        }),
+      ])
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vi.spyOn(IdentityPlanActions.prototype, 'run').mockResolvedValue(
+        ok({ kind: IdentityPlanOutcomeKind.Applied }),
+      )
+      let finishSave: (result: boolean) => void = () => {}
+      const keep = vi
+        .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
+        .mockImplementation(
+          () =>
+            new Promise<boolean>((resolve) => {
+              finishSave = resolve
+            }),
+        )
+      await fireEvent.click(view.getByTestId('provider-identity-decision'))
+      await vi.waitFor(() => expect(keep).toHaveBeenCalledOnce())
+      expect(vault.identityControl.busy).toBe(true)
+      finishSave(saved)
+      await vi.waitFor(() => expect(vault.identityControl.busy).toBe(false))
+    },
+  )
+
   test('the log tells a requested, denied, or approved join apart', () => {
     const { view } = renderChoice([
       choice({

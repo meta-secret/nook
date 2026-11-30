@@ -45,7 +45,6 @@ Checking which passkey opens an identity decrypts in memory.
     identityChoices,
     type IdentityChoicesFailure,
     type IdentityChoicesRequest,
-    type IdentityRun,
     type PlannedDecision,
   } from '$lib/components/provider-vaults/identity-plan.svelte'
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
@@ -102,7 +101,7 @@ Checking which passkey opens an identity decrypts in memory.
       inventory.passkeyCheck.kind === DrivePasskeyCheckKind.Checking,
   )
   // The recovery decision that runs now: one at a time.
-  let running = $state<IdentityRun>({ kind: IdentityRunKind.Idle })
+  const running = $derived(vault.identityControl.recoveryDecision)
   const working = $derived(running.kind === IdentityRunKind.Running)
   // A join waiting for its key keeps the step still: one action at a time.
   const joinIdle = $derived(
@@ -249,7 +248,8 @@ Checking which passkey opens an identity decrypts in memory.
    * and a recovery passphrase for its words: their own steps take over.
    * Anything else, a failure included, reads the folder again. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
-    running = {
+    if (working) return
+    vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
         identityId: entry.choice.identity.identityId,
@@ -293,7 +293,7 @@ Checking which passkey opens an identity decrypts in memory.
       }
       await load(accessToken)
     } finally {
-      running = { kind: IdentityRunKind.Idle }
+      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
     }
   }
 

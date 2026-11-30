@@ -312,7 +312,11 @@ join) sit between the hero and the cards.
   {/if}
 {/snippet}
 
-<div class="grid min-w-0 grid-cols-1 gap-6" data-testid="identities-hub">
+<div
+  class="grid min-w-0 grid-cols-1 gap-6"
+  data-testid="identities-hub"
+  aria-busy={busy}
+>
   {#if !firstRun}
     <IdentitiesHero
       {vault}

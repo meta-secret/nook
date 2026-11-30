@@ -3,6 +3,7 @@ import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
   type NookSecretPage,
+  type AuthProvidersSnapshot,
 } from '$app-wasm'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { ProviderRowFixture } from '../provider-fixtures'
@@ -14,13 +15,18 @@ beforeAll(async () => {
 
 afterEach(() => vi.restoreAllMocks())
 
-test('a granted vault keeps its keyring busy until it has opened', async () => {
+test('a granted vault uses its newly saved provider even while the UI still has the earlier provider list', async () => {
   const vault = VaultStateTestFixture.create()
   const manager = new NookVaultManager()
   const row = ProviderRowFixture.github(
     ProviderRowFixture.unscoped('keyring-provider'),
   )
-  vi.spyOn(manager, 'identity_vault_provider').mockReturnValue(row)
+  const saved: AuthProvidersSnapshot = {
+    providers: [row],
+    activeVaultStoreId: { state: 'unselected' },
+  }
+  vi.spyOn(manager, 'load_auth_providers_snapshot').mockResolvedValue(saved)
+  const select = vi.spyOn(manager, 'identity_vault_provider')
   let refuse: (failure: Error) => void = () => {}
   const opening = new Promise<NookSecretPage>((_, reject) => {
     refuse = reject
@@ -35,10 +41,33 @@ test('a granted vault keeps its keyring busy until it has opened', async () => {
   })
   // The keyring's rows and Open read this: a second press cannot queue
   // another open while this one runs.
+  expect(vault.providers).toEqual([])
+  expect(select).toHaveBeenCalledWith(saved, 'store_latervault1')
+  expect(manager.connect_identity_vault_by_row).toHaveBeenCalledWith(
+    row,
+    'store_latervault1',
+    vault.secretPageSize,
+  )
   expect(vault.identityControl.busy).toBe(true)
 
   refuse(new Error('the provider is unreachable'))
   expect((await opened).isErr()).toBe(true)
+  expect(vault.identityControl.busy).toBe(false)
+})
+
+test('a missing saved provider fails before attempting to open the granted vault', async () => {
+  const vault = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  vault.openManager(manager)
+  VaultStateTestFixture.runStorageImmediately(vault)
+  vi.spyOn(manager, 'load_auth_providers_snapshot').mockResolvedValue({
+    providers: [],
+    activeVaultStoreId: { state: 'unselected' },
+  })
+  const connect = vi.spyOn(manager, 'connect_identity_vault_by_row')
+  const opened = await vault.identityControl.openVault('store_latervault1')
+  expect(opened.isErr()).toBe(true)
+  expect(connect).not.toHaveBeenCalled()
   expect(vault.identityControl.busy).toBe(false)
 })
 
@@ -70,6 +99,10 @@ test('locking the receiver while a granted vault is loading releases the late pa
         membersMissingDek: [],
       },
     ],
+  })
+  vi.spyOn(manager, 'load_auth_providers_snapshot').mockResolvedValue({
+    providers: [],
+    activeVaultStoreId: { state: 'unselected' },
   })
   vi.spyOn(manager, 'identity_vault_provider').mockReturnValue(
     ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket')),

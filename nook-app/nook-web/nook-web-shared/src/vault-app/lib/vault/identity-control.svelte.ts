@@ -23,6 +23,10 @@ import {
   type RecoveryStrength,
   type StorageProvider,
 } from "$app-wasm";
+import {
+  IdentityRunKind,
+  type IdentityRun,
+} from "$lib/components/provider-vaults/identity-plan.svelte";
 import { unselectedVaultScope } from "$lib/auth/providers";
 
 type GrantedVaultConnection = {
@@ -154,7 +158,16 @@ export class IdentityControlModel {
   join = $state<IdentityJoin>({ kind: IdentityJoinKind.Idle });
   /** Remote provider rows that carry this identity's control log. */
   mounts = $state<StorageProvider[]>([]);
-  busy = $state(false);
+  private actionPending = $state(false);
+  /** A recovery decision can expose its signed vaults before their provider is saved. */
+  recoveryDecision = $state<IdentityRun>({ kind: IdentityRunKind.Idle });
+
+  get busy(): boolean {
+    return (
+      this.actionPending ||
+      this.recoveryDecision.kind === IdentityRunKind.Running
+    );
+  }
   /** Names of this identity's vaults this browser does not hold, read
    * once each from the provider that replicates them with the key the
    * identity granted this browser. A vault not read, or never named, shows
@@ -436,7 +449,7 @@ export class IdentityControlModel {
     request: IdentityManagerRequest<T>,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
     if (this.busy) return ok(IdentityActionOutcome.Completed);
-    this.busy = true;
+    this.actionPending = true;
     this.vault.errorMsg = "";
     try {
       const done = await this.withManager(request);
@@ -450,7 +463,7 @@ export class IdentityControlModel {
       if (synced.isErr()) this.report(synced.error);
       return synced;
     } finally {
-      this.busy = false;
+      this.actionPending = false;
     }
   }
 
@@ -751,7 +764,7 @@ export class IdentityControlModel {
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
-    this.busy = true;
+    this.actionPending = true;
     try {
       const opened = await this.openGrantedVault(storeId);
       if (opened.isErr()) {
@@ -762,7 +775,7 @@ export class IdentityControlModel {
       }
       return opened;
     } finally {
-      this.busy = false;
+      this.actionPending = false;
     }
   }
 
@@ -771,34 +784,24 @@ export class IdentityControlModel {
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
-    const providers = this.providersSnapshot();
     const receipt = this.vault.receivedEnrollment;
     const epoch = this.vault.sessionEpoch;
     const current = (): boolean =>
-      !receipt ||
-      (this.vault.receivedEnrollment === receipt &&
-        this.vault.deviceProtectionReady &&
-        this.vault.sessionEpoch === epoch);
+      this.vault.sessionEpoch === epoch &&
+      (!receipt ||
+        (this.vault.receivedEnrollment === receipt &&
+          this.vault.deviceProtectionReady));
     const expectedIdentityId = receipt ? receipt.identityId : false;
-    const rowRead: ScopedIdentityOperation<StorageProvider> = {
-      expectedIdentityId,
-      operation: async (manager) =>
-        manager.identity_vault_provider(providers, storeId),
-    };
-    const row = await this.withManager(rowRead);
-    if (row.isErr()) return err(row.error);
     const pageSize = this.vault.secretPageSize;
     // Rust reads the vault through the row: a local folder's records come
     // from the folder, any other row opens its connection.
     const connect: ScopedIdentityOperation<NookSecretPage> = {
       expectedIdentityId,
       operation: async (manager) => {
+        const saved = await manager.load_auth_providers_snapshot();
         if (!current()) throw new Error("The unlocked device changed");
-        return manager.connect_identity_vault_by_row(
-          row.value,
-          storeId,
-          pageSize,
-        );
+        const row = manager.identity_vault_provider(saved, storeId);
+        return manager.connect_identity_vault_by_row(row, storeId, pageSize);
       },
     };
     const page = await this.withManager(connect);
