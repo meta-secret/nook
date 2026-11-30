@@ -1,3 +1,4 @@
+import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { err, ok, type Result } from "neverthrow";
 import { Effect } from "effect";
 import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
@@ -410,10 +411,10 @@ export class VaultState extends VaultRuntimeState {
     return removed;
   }
 
-  async ensureProviderSaved() {
+  async ensureProviderSaved(newMountId?: string) {
     return new providersActions.ProviderPersistenceActions(
       this,
-    ).ensureProviderSaved();
+    ).ensureProviderSaved(undefined, newMountId);
   }
 
   async saveProviderForAddedIdentity(identityId: string) {
@@ -559,20 +560,22 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /** Settings: connect a new sync provider and reconcile with local vault. */
-  async connectAndSyncStagedProvider(): Promise<void> {
-    await new providersActions.ProviderConnectionActions(
+  async connectAndSyncStagedProvider(attempt?: FirstCloudConnection): Promise<void> {
+    const synced = await new providersActions.ProviderConnectionActions(
       this,
-    ).connectAndSyncStagedProvider();
-    if (!this.isAuthenticated || this.errorMsg) return;
-    // Connecting a provider creates the identity's log, as it does with no
-    // vault open, so the provider receives it.
+    ).connectAndSyncStagedProvider(attempt);
+    if (!synced || !this.isAuthenticated || this.errorMsg) return;
     const ensured = await this.identityControl.refresh();
     if (ensured.isErr()) {
       this.errorMsg = this.t(ensured.error.translationKey);
       return;
     }
     const mounted = await this.identityControl.syncWithMounts();
-    if (mounted.isErr()) this.errorMsg = this.t(mounted.error.translationKey);
+    if (mounted.isErr()) {
+      this.errorMsg = this.t(mounted.error.translationKey);
+      return;
+    }
+    if (attempt) attempt.complete = true;
   }
 
   async discoverStagedKeyrings() {

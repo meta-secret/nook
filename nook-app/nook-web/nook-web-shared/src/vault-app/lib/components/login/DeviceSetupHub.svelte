@@ -2,17 +2,14 @@
   import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { type ProviderKind, type StorageProvider } from '$lib/auth/providers'
-  import { LoginSetupKind } from '$lib/vault/state/provider.svelte'
+  import { type StorageProvider } from '$lib/auth/providers'
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
-  import SetupDockBack from './SetupDockBack.svelte'
+  import GuidedCloudDock from './GuidedCloudDock.svelte'
+  import { generate_id } from '$lib/nook'
+  import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
-  import {
-    ProviderSetupName,
-    type ProviderSetupNameRequest,
-  } from '$lib/components/provider-setup-name'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import SetupCloudPicker from './SetupCloudPicker.svelte'
@@ -29,6 +26,7 @@
     identityName,
     onOpenVault,
     onManageAccounts,
+    onCloudDockChange,
   }: {
     vault: VaultState
     vaultName: string
@@ -36,10 +34,16 @@
     identityName: string
     onOpenVault: () => void
     onManageAccounts: () => void
+    onCloudDockChange?: (open: boolean) => void
   } = $props()
 
   let revisiting = $state(false)
-  let configuring = $state(false)
+  let configuring = $state<SetupCloudOption | false>(false)
+  let connecting = $state(false)
+  let attempt: FirstCloudConnection | undefined
+  let mounted = true
+  const backDisabled = $derived(connecting || vault.isVerifying || vault.googleOAuthBusy || vault.icloudOAuthBusy)
+  $effect(() => onCloudDockChange?.(Boolean(configuring)))
   let pickedId = $state('')
   let focusPicker = $state(false)
   let serviceTrigger = ''
@@ -61,14 +65,6 @@
       return mounts.find((mount) => mount.id === preferred) || false
     return mounts.length === 1 ? mounts[0] : false
   })
-  const configuringCloud = $derived.by(() => {
-    const request: ProviderSetupNameRequest = {
-      vault,
-      setup: vault.loginSetup,
-      localWords: I18N_KEYS.AuthStorageThisDevice,
-    }
-    return new ProviderSetupName(request).text()
-  })
   const selectedCloud = $derived.by(() => {
     if (!selected) return ''
     const service = SETUP_CLOUD_SERVICES.find((option) =>
@@ -86,7 +82,7 @@
     signed !== false &&
       signed.standing === 'member' &&
       deviceCount >= 2 &&
-      mounts.length > 0,
+      mounts.some((mount) => mount.syncCheckpoint?.state === 'synced'),
   )
   const joinedDeviceName = $derived(
     signed
@@ -97,7 +93,7 @@
   $effect(() => {
     if (complete) untrack(() => vault.clearEnrollmentCode())
   })
-  onDestroy(() => vault.clearEnrollmentCode())
+  onDestroy(() => { mounted = false; onCloudDockChange?.(false); vault.clearEnrollmentCode() })
 
   function leaveForAccounts(): void {
     vault.clearEnrollmentCode()
@@ -109,18 +105,23 @@
     revisiting = true
   }
 
-  function choose(kind: ProviderKind): void {
+  function choose(service: SetupCloudOption): void {
     vault.beginAddProvider()
-    vault.beginProviderSetup(kind)
-    configuring = true
+    vault.beginProviderSetup(service.kind)
+    attempt = FirstCloudConnection.start(generate_id())
+    serviceTrigger = service.testId
+    configuring = service
     void focusAfterRender('setup-cloud-title')
   }
 
   function cancelSetup(): void {
-    if (vault.isVerifying || vault.googleOAuthBusy) return
+    if (backDisabled) return
     vault.cancelProviderSetup()
     vault.cancelAddProvider()
+    attempt = undefined
     configuring = false
+    revisiting = true
+    vault.dismissError()
     focusPicker = true
     if (serviceTrigger) void focusAfterRender(serviceTrigger)
   }
@@ -144,19 +145,41 @@
     )
   }
 
+  function useMount(mount: StorageProvider): void {
+    if (mount.syncCheckpoint?.state === 'synced') {
+      keep(mount)
+      return
+    }
+    const service = SETUP_CLOUD_SERVICES.find((option) => new SetupCloudService(option.kind).matches(mount))
+    if (!service) return
+    attempt = FirstCloudConnection.resume(mount.id)
+    serviceTrigger = service.testId
+    configuring = service
+    void connect()
+  }
+
   async function connect(): Promise<void> {
-    const setup = vault.loginSetup
-    if (setup.kind !== LoginSetupKind.Active) return
-    const before = new Set(mounts.map((mount) => mount.id))
-    await vault.connectAndSyncStagedProvider()
-    if (vault.errorMsg || vault.addProviderOpen) return
-    configuring = false
-    const service = new SetupCloudService(setup.providerKind)
-    const matching = mounts.filter((mount) => service.matches(mount))
-    const connected =
-      matching.find((mount) => !before.has(mount.id)) ||
-      (matching.length === 1 && matching[0])
-    if (connected) keep(connected)
+    const current = attempt
+    if (!current || connecting || vault.isVerifying) return
+    connecting = true
+    try {
+      await vault.connectAndSyncStagedProvider(current)
+      if (!mounted || attempt !== current) return
+      const connected = mounts.find((mount) => mount.id === current.mountId)
+      if (current.complete && connected) {
+        configuring = false
+        attempt = undefined
+        keep(connected)
+      } else if (!vault.errorMsg) vault.errorMsg = vault.t(I18N_KEYS.AuthStorageSyncFailed)
+    } finally {
+      connecting = false
+    }
+  }
+
+  function retry(): void {
+    vault.dismissError()
+    if (attempt?.saved) void connect()
+    else void focusAfterRender('setup-cloud-title')
   }
 
   function handleKey(event: KeyboardEvent): void {
@@ -165,7 +188,7 @@
     if (configuring) {
       event.preventDefault()
       cancelSetup()
-    } else if (revisiting && selected) {
+    } else if (revisiting && selected && selected.syncCheckpoint?.state === 'synced') {
       event.preventDefault()
       keep(selected)
     }
@@ -202,7 +225,7 @@
 <svelte:window onfocus={() => void checkForJoin()} onkeydown={handleKey} />
 
 <section bind:this={section}>
-  {#if complete}
+  {#if complete && !configuring}
     <DeviceSetupGuide
       {vault}
       step={3}
@@ -212,29 +235,15 @@
       {selectedCloud}
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
-  {:else if configuring || revisiting || !selected}
+  {:else if configuring || revisiting || !selected || selected.syncCheckpoint?.state !== 'synced'}
     <DeviceSetupGuide
       {vault}
       step={2}
-      {deviceCount}
-      {...vaultActions ? { vaultActions } : {}}
+      deviceCount={configuring ? 0 : deviceCount}
+      {...vaultActions && !configuring ? { vaultActions } : {}}
     >
       {#if configuring}
-        <div
-          class="setup-dock-row guided-cloud-form"
-          data-testid="setup-cloud-form"
-        >
-          <SetupDockBack
-            label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
-            onBack={cancelSetup}
-            disabled={vault.isVerifying || vault.googleOAuthBusy}
-            testId="identity-page-back"
-          />
-          <div class="setup-dock-context">
-            <h2 id="setup-cloud-title" tabindex="-1">{configuringCloud}</h2>
-            <p>{vaultName}</p>
-          </div>
-          <div class="setup-dock-controls">
+        <GuidedCloudDock {vault} {vaultName} service={configuring} onBack={cancelSetup} onRetry={retry} busy={connecting} error={vault.errorMsg} {backDisabled}>
             <AuthStorage
               {vault}
               cloudSetup
@@ -247,11 +256,10 @@
               addProviderOpen={vault.addProviderOpen}
               loginSetup={vault.loginSetup}
               onReconnect={connect}
-              onBeginSetup={choose}
+              onBeginSetup={(kind) => vault.beginProviderSetup(kind)}
               onCancelSetup={cancelSetup}
             />
-          </div>
-        </div>
+        </GuidedCloudDock>
       {:else}
         <div class="cloud-overview" data-testid="setup-cloud-overview">
           <div class="setup-dock-context">
@@ -267,11 +275,8 @@
               {mounts}
               selectedId={selected ? selected.id : ''}
               focusCurrent={focusPicker}
-              onConnect={(service: SetupCloudOption) => {
-                serviceTrigger = service.testId
-                choose(service.kind)
-              }}
-              onKeep={keep}
+              onConnect={choose}
+              onKeep={useMount}
             />
           </div>
         </div>
@@ -308,29 +313,5 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 0.75rem;
     }
-  }
-  /* The dock already names the selected service and provides the return action. */
-  .guided-cloud-form :global(.provider-setup-heading) {
-    display: none;
-  }
-  .guided-cloud-form :global(.provider-setup-section) {
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    overflow: visible;
-  }
-  .guided-cloud-form :global(.provider-setup-section > button) {
-    padding: 0;
-    min-height: 44px;
-  }
-  .guided-cloud-form :global(.provider-setup-section .nk-step-index) {
-    display: none;
-  }
-  .guided-cloud-form :global(.provider-setup-section > button .truncate) {
-    white-space: normal;
-  }
-  .guided-cloud-form :global(.provider-setup-fields) {
-    padding: 0.5rem 0 0.75rem;
-    border-top: 0;
   }
 </style>

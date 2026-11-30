@@ -172,6 +172,7 @@ band, the scrolling page and the status line.
   const setupRoute = $derived(
     section === WorkspaceSection.Setup && !consentPending && simpleVault,
   )
+  let cloudDockOpen = $state(false)
   const guidedVault = $derived(
     setupRoute &&
       Boolean(activeStoreId) &&
@@ -590,6 +591,7 @@ band, the scrolling page and the status line.
           {identityName}
           onOpenVault={() => openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => openSection(WorkspaceSection.Sync)}
+          onCloudDockChange={(open) => { cloudDockOpen = open }}
         >
           {#snippet vaultActions()}
             <button
@@ -614,7 +616,7 @@ band, the scrolling page and the status line.
     {:else}
       <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
     {/if}
-    {@render quietStatus()}
+    {#if !cloudDockOpen}{@render quietStatus()}{/if}
   </div>
 {:else if consentPending || section === WorkspaceSection.Identities || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup}
   <div

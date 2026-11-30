@@ -198,7 +198,7 @@ interface ProviderActionPorts extends SharedStorageActionsContext {
   clearUnlockedSession(resetManager?: boolean): void;
   connectAndSyncStagedProvider(): Promise<void>;
   dismissSuccess(): void;
-  ensureProviderSaved(): Promise<
+  ensureProviderSaved(newMountId?: string): Promise<
     Result<ProviderSaveOutcome, VaultStorageFailure>
   >;
   flushRemoteEventOutboxNow(
@@ -397,7 +397,7 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   removeProvider(
     providerId: string,
   ): Promise<Result<ProviderRemovalOutcome, VaultStorageFailure>>;
-  ensureProviderSaved(): Promise<
+  ensureProviderSaved(newMountId?: string): Promise<
     Result<ProviderSaveOutcome, VaultStorageFailure>
   >;
   showSuccess(message: string): void;

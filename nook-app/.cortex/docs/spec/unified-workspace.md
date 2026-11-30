@@ -97,8 +97,10 @@ workspace for an invite link or a backup. The sender’s progress list ends at 0
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
-   connection flow. Returning to cloud sync shows the current service
-   selected. Keeping it retains the connection.
+   connection flow for the named vault. It shows the first upload and sync
+   until both finish; a failed operation can retry the saved connection.
+   Returning to the picker keeps successful connections selected. The
+   device count, Open and Lock appear on the picker and handoff screens.
    The footer counts this device once its vault exists locally. It counts
    additional devices from the identity's signed membership.
    **Open** opens this vault's secret list at `/vault`. The footer's

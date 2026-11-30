@@ -7,7 +7,7 @@ import {
   VaultStorageFailureKind as StorageOperationFailureKind,
 } from "$lib/runtime/storage-failure";
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
-import type { ProviderActionsContext } from "$lib/vault/action-contexts";
+import { EventOutboxFlushKind, type ProviderActionsContext } from "$lib/vault/action-contexts";
 import {
   draft_storage_args,
   ProviderSyncFailureHandling,
@@ -25,7 +25,7 @@ import {
   type DiscoveryCompletion,
 } from "$lib/vault/vault-discovery-timeout";
 import { ProviderEventOutbox } from "$lib/vault/sync-operation-state";
-import { ProviderConnectionPhase } from "$lib/vault/provider-connection-progress";
+import { ProviderConnectionPhase, type FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { PaintOpportunity } from "$lib/runtime/paint-opportunity";
 
 /** What the provider being set up keeps, as keyring recovery found it. A
@@ -191,36 +191,40 @@ export class ProviderConnectionActions {
     }
   }
 
-  async connectAndSyncStagedProvider(): Promise<void> {
+  async connectAndSyncStagedProvider(attempt?: FirstCloudConnection): Promise<boolean> {
     const state = this.state;
-    if (!state.hasManager) return;
-    if (state.isVerifying) return;
+    if (!state.hasManager) return false;
+    if (state.isVerifying) return false;
     state.isVerifying = true;
-    const stagedRemoteArgs = state.stagedRemoteStorageArgs();
+    state.errorMsg = "";
     try {
-      if (stagedRemoteArgs.kind === StagedRemoteStorageKind.Available) {
+      if (!attempt?.saved) {
+        const stagedRemoteArgs = state.stagedRemoteStorageArgs();
+        if (stagedRemoteArgs.kind === StagedRemoteStorageKind.Available) {
         await this.enterPhase(ProviderConnectionPhase.Checking);
         const accessStatus = await state.assessVaultConnectStatus(
           stagedRemoteArgs.args,
         );
         if (accessStatus.isErr()) {
           state.errorMsg = state.t(accessStatus.error.translationKey);
-          return;
+          return false;
         }
       }
 
       await this.enterPhase(ProviderConnectionPhase.Saving);
-      const saved = await state.ensureProviderSaved();
+      const saved = await state.ensureProviderSaved(attempt?.mountId);
       if (saved.isErr()) {
         state.errorMsg = state.t(saved.error.translationKey);
-        return;
+        return false;
       }
-      const [provider = state.providers[state.providers.length - 1]] = [
-        state.syncProviders[state.syncProviders.length - 1],
-      ];
+        if (attempt) attempt.saved = true;
+      }
+      const provider = attempt
+        ? state.syncProviders.find((entry) => entry.id === attempt.mountId)
+        : state.syncProviders.at(-1) || state.providers.at(-1);
       if (!provider || provider.provider.type === "local") {
         state.errorMsg = state.t(I18N_KEYS.ErrorsCloudSyncProviderRequired);
-        return;
+        return false;
       }
       if (provider.provider.type !== "local-folder") {
         await this.enterPhase(ProviderConnectionPhase.Uploading);
@@ -228,7 +232,11 @@ export class ProviderConnectionActions {
         const flushed = await state.flushRemoteEventOutboxNow(request);
         if (flushed.isErr()) {
           state.errorMsg = state.t(flushed.error.translationKey);
-          return;
+          return false;
+        }
+        if (attempt && flushed.value.kind !== EventOutboxFlushKind.RemoteOutboxFlushed) {
+          state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
+          return false;
         }
       }
       await this.enterPhase(ProviderConnectionPhase.Syncing);
@@ -241,16 +249,21 @@ export class ProviderConnectionActions {
       const providerSync = await state.syncProviderById(syncProviderByIdArgs);
       if (providerSync.isErr()) {
         state.errorMsg = state.t(providerSync.error.translationKey);
-        return;
+        return false;
       }
-      if (providerSync.value !== ProviderSyncOutcome.Synced) return;
+      if (providerSync.value !== ProviderSyncOutcome.Synced) {
+        if (attempt && !state.errorMsg) state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
+        return false;
+      }
       state.clearLoginSetup();
       state.addProviderOpen = false;
+      return true;
     } catch (error) {
       state.errorMsg =
         error instanceof Error
           ? error.message
           : state.t(I18N_KEYS.AuthStorageSyncFailed);
+      return false;
     } finally {
       state.isVerifying = false;
       state.providerConnectionPhase = ProviderConnectionPhase.Idle;

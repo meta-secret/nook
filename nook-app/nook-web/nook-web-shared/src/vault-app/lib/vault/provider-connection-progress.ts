@@ -61,3 +61,20 @@ export class ProviderConnectionProgress {
     return STEPS.findIndex((step) => step.phase === this.phase);
   }
 }
+
+/** The exact mount used by one guided connection. Credentials remain in the protected provider store. */
+export class FirstCloudConnection {
+  private constructor(
+    readonly mountId: string,
+    public saved: boolean,
+  ) {}
+  complete = false;
+
+  static start(mountId: string): FirstCloudConnection {
+    return new FirstCloudConnection(mountId, false);
+  }
+
+  static resume(mountId: string): FirstCloudConnection {
+    return new FirstCloudConnection(mountId, true);
+  }
+}

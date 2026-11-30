@@ -68,6 +68,7 @@ type InvitedSave = {
 type SelectedProviderSave = InvitedSave & { readonly existing: boolean };
 
 type ProviderSaveTarget = {
+  readonly newMountId?: string;
   readonly selection?: SelectedProviderSave;
   readonly snapshot: AuthProvidersSnapshot;
   readonly providerStoreId: ProviderVaultScope;
@@ -134,7 +135,7 @@ export class ProviderPersistenceActions {
         : providerSaveSetup(state.loginSetup),
       duplicates: target.duplicates,
       draft: target.selection ? target.selection.draft : state.providerDraft,
-      newProviderId: generate_id(),
+      newProviderId: target.newMountId || generate_id(),
       createdAt: isoTimestamp(),
     };
   }
@@ -245,6 +246,7 @@ export class ProviderPersistenceActions {
 
   async ensureProviderSaved(
     selection?: SelectedProviderSave,
+    newMountId?: string,
   ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
@@ -256,6 +258,7 @@ export class ProviderPersistenceActions {
       );
     if (scope.isErr()) return storageErr(scope.error);
     const target: ProviderSaveTarget = {
+      ...(newMountId ? {newMountId} : {}),
       ...(selection ? { selection } : {}),
       snapshot: {
         providers: $state.snapshot(state.providers),
