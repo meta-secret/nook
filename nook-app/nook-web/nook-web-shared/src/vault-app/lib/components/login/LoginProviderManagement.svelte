@@ -13,11 +13,13 @@
   let {
     vault,
     addingProvider = false,
+    guidedBackup = false,
     onBeginSetup,
     onCancelAddProvider,
   }: {
     vault: VaultState
     addingProvider?: boolean
+    guidedBackup?: boolean
     onBeginSetup: (kind: ProviderKind) => void
     onCancelAddProvider?: () => void
   } = $props()
@@ -40,9 +42,11 @@
   {/if}
 
   <div class="space-y-1">
-    <h2 class="text-sm font-semibold text-foreground">
+    <h2 id={guidedBackup ? "login-access-heading" : ""} tabindex="-1" class="text-sm font-semibold text-foreground">
       {#if addingProvider}
         {vault.t(I18N_KEYS.OnboardingAddProvider)}
+      {:else if guidedBackup}
+        {vault.t(I18N_KEYS.ExistingBackupPick)}
       {:else}
         {vault.t(I18N_KEYS.FirstRunRestorePick)}
       {/if}
@@ -50,19 +54,25 @@
     <p class="text-xs text-muted-foreground text-pretty">
       {#if addingProvider}
         {vault.t(I18N_KEYS.LoginWizardAddProviderDesc)}
+      {:else if guidedBackup}
+        {vault.t(I18N_KEYS.ExistingBackupPickHint)}
       {:else}
         {vault.t(I18N_KEYS.FirstRunRestoreBody)}
       {/if}
     </p>
   </div>
 
-  {#if !addingProvider}
+  {#if !addingProvider && !guidedBackup}
     <FirstRunDiagram diagram={firstRunRecoveryDiagram(vault)} />
   {/if}
 
   <ProviderPicker
     {vault}
     onSelect={onBeginSetup}
+    existingBackup={guidedBackup}
     localFolder={localFolderRow}
   />
+  {#if guidedBackup}
+    <p class="text-sm text-pretty text-muted-foreground">{vault.t(I18N_KEYS.ExistingBackupIcloudInviteHint)}</p>
+  {/if}
 </div>

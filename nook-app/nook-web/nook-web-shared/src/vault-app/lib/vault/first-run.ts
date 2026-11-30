@@ -44,6 +44,9 @@ import {
 } from "$lib/vault/identity-plan-actions";
 import { VaultOAuthActions } from "$lib/vault/oauth";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
+import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
+import type { ProviderKind } from "$lib/auth/providers";
+import { ProviderPersistenceActions } from "$lib/vault/provider-persistence.svelte";
 import { IdentityPages } from "$lib/vault/identity-pages";
 import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
 import { IdentityDirectoryLoadKind } from "$lib/components/devices-access/identity-directory-view";
@@ -61,6 +64,19 @@ export type FirstRunProviderSource = Exclude<
   NookRemoteSource,
   { readonly handleId: LocalFolderHandleId }
 >;
+
+export type BackupSelection = {
+  readonly identityId: string;
+  readonly current: () => boolean;
+};
+export type BackupRestore = (selection: BackupSelection) => Promise<boolean>;
+
+export type RecoveredBackup = {
+  readonly binding: ProviderFolderBinding;
+  readonly cloud: ProviderKind;
+  readonly identityId: string;
+  readonly current: () => boolean;
+};
 
 export enum FirstRunS3LocationKind {
   /** The picked provider is not a listed S3 location. */
@@ -681,9 +697,16 @@ export class FirstRunActions {
    * recovered is unlocked with that passkey first, as its card's Unlock
    * does, since its provider is saved sealed to its key. */
   async connectRecoveredKeyring(
-    binding: ProviderFolderBinding,
+    destination: ProviderFolderBinding | RecoveredBackup,
   ): Promise<boolean> {
     const vault = this.vault;
+    const backup = typeof destination === "object" ? destination : false;
+    const binding =
+      typeof destination === "object" ? destination.binding : destination;
+    const epoch = vault.sessionEpoch;
+    const current = () =>
+      !backup || (backup.current() && vault.sessionEpoch === epoch);
+    if (!current()) return false;
     if (!vault.deviceProtectionReady) {
       const identityOnly: Parameters<
         DeviceProtectionActions["unlockDeviceProtection"]
@@ -693,29 +716,82 @@ export class FirstRunActions {
       );
       if (!vault.deviceProtectionReady) return false;
     }
-    if (!(await this.keepProvider(binding))) return false;
-    vault.keyringRecoveryOpen = false;
+    if (!current()) return false;
+    if (backup) {
+      const checked = await vault.identityControl.loadSnapshot(
+        backup.identityId,
+      );
+      if (!current()) return false;
+      if (
+        checked.isErr() ||
+        !vault.identityControl.snapshot ||
+        vault.identityControl.snapshot.standing !== "member"
+      ) {
+        vault.errorMsg = vault.t(I18N_KEYS.RecoveryPassphraseRecoverFailed);
+        return false;
+      }
+    }
+    const selected = () => {
+      const signed = vault.identityControl.snapshot;
+      return (
+        current() &&
+        (!backup ||
+          (vault.deviceProtectionReady &&
+            signed &&
+            signed.identityId === backup.identityId &&
+            signed.standing === "member"))
+      );
+    };
+    const selection: ProviderFolderBinding | RecoveredBackup = backup
+      ? { ...backup, current: selected }
+      : binding;
+    const retained = await this.keepProvider(selection);
+    if (!retained || !selected()) return false;
     await new IdentityDirectoryLoader(vault).reload();
+    if (!selected()) return false;
+    if (backup) {
+      vault.receivedVaultAccess = {
+        source: ReceiverAccessSource.Backup,
+        identityId: backup.identityId,
+        cloud: backup.cloud,
+      };
+    }
+    vault.keyringRecoveryOpen = false;
     new IdentityPages(vault).show(WorkspaceSection.Identities);
     return true;
   }
 
   /** Bind the provider's folder, save it for the keyring, and copy the
    * keyring's log there. A step that fails says why. */
-  private async keepProvider(binding: ProviderFolderBinding): Promise<boolean> {
+  private async keepProvider(
+    destination: ProviderFolderBinding | RecoveredBackup,
+  ): Promise<boolean> {
     const vault = this.vault;
     vault.errorMsg = "";
-    const bound = await this.bindProvider(binding);
+    const selection = typeof destination === "object" ? destination : false;
+    const current = selection ? selection.current : () => true;
+    const bound = await this.bindProvider(destination);
+    if (!current()) return false;
     if (bound.isErr()) {
       vault.errorMsg = vault.t(bound.error.translationKey);
       return false;
     }
-    const saved = await vault.ensureProviderSaved();
+    const guardedSave = new ProviderPersistenceActions(vault);
+    const save: NonNullable<
+      Parameters<typeof guardedSave.ensureProviderSaved>[0]
+    > = { draft: vault.providerDraft, existing: false, current };
+    const saved = selection
+      ? await guardedSave.ensureProviderSaved(save)
+      : await vault.ensureProviderSaved();
+    if (!current()) return false;
     if (saved.isErr()) {
       vault.errorMsg = vault.t(saved.error.translationKey);
       return false;
     }
-    const mounted = await vault.identityControl.syncWithMounts();
+    const mounted = await vault.identityControl.syncWithMounts(
+      selection ? selection.identityId : false,
+    );
+    if (!current()) return false;
     if (mounted.isErr()) {
       vault.errorMsg = vault.t(mounted.error.translationKey);
       return false;
@@ -726,13 +802,17 @@ export class FirstRunActions {
   /** Google Drive opens or creates its Nook folder before the provider is
    * saved; an S3 location names everything already. */
   private async bindProvider(
-    binding: ProviderFolderBinding,
+    destination: ProviderFolderBinding | RecoveredBackup,
   ): Promise<Result<FirstRunProviderBinding, OAuthFailure>> {
+    const binding =
+      typeof destination === "object" ? destination.binding : destination;
     switch (binding) {
       case ProviderFolderBinding.DriveFolder: {
         const folder = await new VaultOAuthActions(
           this.vault,
-        ).connectGoogleVaultFolder();
+        ).connectGoogleVaultFolder(
+          typeof destination === "object" ? destination.current : () => true,
+        );
         return folder.map(() => FirstRunProviderBinding.FolderBound);
       }
       case ProviderFolderBinding.Named:

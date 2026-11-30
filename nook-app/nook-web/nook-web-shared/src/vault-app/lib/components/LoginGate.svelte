@@ -18,8 +18,11 @@
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import { onMount, tick, untrack, type ComponentProps } from 'svelte'
+  import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
+  import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
+  import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
+  import { ReceiverStage } from '$lib/components/join/receiver-stage'
   import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
@@ -42,7 +45,7 @@
   import type { ProviderKind } from '$lib/auth/providers'
   import { WorkspaceRoute } from '$lib/app/workspace-route'
   import { WorkspaceSectionRoute } from '$lib/vault/ui'
-  import { FirstRunActions } from '$lib/vault/first-run'
+  import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { IdentityPages } from '$lib/vault/identity-pages'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
@@ -221,11 +224,53 @@
   })
 
   let newVaultOpen = $state(false)
+  let guidedBackup = $state(false)
+  let backupRestore = $state.raw<BackupRestore | false>(false)
+
+  onDestroy(() => { backupRestore = false })
+
+  function beginWelcomeRecovery(): void {
+    guidedBackup = returning
+    recoverKeyring()
+  }
+
+  function leaveBackupProvider(): void {
+    backupRestore = false
+    onCancelSetup()
+    void focusAfterRender('login-access-heading')
+  }
+
+  function leaveRecovery(): void {
+    backupRestore = false
+    guidedBackup = false
+    vault.cancelKeyringRecovery()
+    vault.keyringRecoveryOpen = false
+    if (returning) void focusAfterRender('welcome-backup-route')
+  }
+
+  function pickRecoveryProvider(cloud: ProviderKind): void {
+    if (guidedBackup) {
+      const restore: BackupRestore = (backup) => {
+        const selection: RecoveredBackup = {
+          binding: cloud.type === 'oauth-file' ? ProviderFolderBinding.DriveFolder : ProviderFolderBinding.Named,
+          cloud,
+          identityId: backup.identityId,
+          current: () => backup.current() && backupRestore === restore && vault.keyringRecoveryOpen,
+        }
+        return new FirstRunActions(vault).connectRecoveredKeyring(selection)
+      }
+      backupRestore = restore
+    }
+    onBeginSetup(cloud)
+    if (guidedBackup) void focusAfterRender('backup-service-heading')
+  }
 
   /** Close what is open beside the card (New vault, keyring recovery,
    * provider setup) when another panel opens there. */
   function closeSidePanels(): void {
     newVaultOpen = false
+    guidedBackup = false
+    backupRestore = false
     if (vault.keyringRecoveryOpen) {
       vault.cancelKeyringRecovery()
       vault.keyringRecoveryOpen = false
@@ -450,12 +495,6 @@
       setupView.kind === SetupDraftForm.OAuth &&
       setupView.draft.preset === 'google-drive',
   )
-  function setupIs(type: ProviderKind['type']): boolean {
-    return (
-      loginSetup.kind === LoginSetupKind.Active &&
-      loginSetup.providerKind.type === type
-    )
-  }
   const showVaultPicker = $derived(
     vault.showLoginVaultPicker && !vault.keyringRecoveryOpen,
   )
@@ -645,7 +684,7 @@
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
     {...createVaultChooserOptionalProps}
-    onConnectStorage={recoverKeyring}
+    onConnectStorage={beginWelcomeRecovery}
   />
 {/snippet}
 {#snippet newVaultPanel()}
@@ -685,77 +724,23 @@
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
     data-testid="login-access-sheet"
   >
-    <header
-      class="flex items-center gap-3 border-b border-border pb-4 {framed
-        ? 'px-5 pt-5 sm:px-6'
-        : ''}"
-    >
-      <!-- Recovery opened from the first screen goes back from its title. -->
-      {#if showProviderSetup && !showSetup && !addProviderOpen}
-        <BackButton
-          label={vault.t(I18N_KEYS.FirstRunBack)}
-          testId="login-back-to-get-started"
-          onBack={() => {
-            vault.cancelKeyringRecovery()
-            vault.keyringRecoveryOpen = false
-            if (returning) void focusAfterRender('welcome-backup-route')
-          }}
-        />
-      {/if}
-      <div class="min-w-0 flex-1 space-y-1">
-        <h2
-          id="login-access-heading"
-          tabindex="-1"
-          class="text-lg font-semibold tracking-tight text-foreground"
-        >
-          {#if showSentinelCeremony && !showSetup && !showProviderSetup}
-            {vault.t(I18N_KEYS.LoginUnlockVault)}
-          {:else if driveRecovery}
-            {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
-          {:else if showSetup}
-            {(() => {
-              const tArgs: Parameters<typeof vault.t>[0] = {
-                key: I18N_KEYS.OnboardingConnectTo,
-                replacements: { provider: setupProviderName },
-              }
-              return vault.t(tArgs)
-            })()}
-          {:else if addProviderOpen}
-            {vault.t(I18N_KEYS.OnboardingAddProvider)}
-          {:else if vault.keyringRecoveryActive}
-            {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
-          {:else}
-            {vault.t(I18N_KEYS.OnboardingSetupStorage)}
-          {/if}
-        </h2>
-        {#if isUnlocking}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.LoginUnlocking)}
-          </p>
-        {:else if showSetup && setupIs('github')}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingGithubDescription)}
-          </p>
-        {:else if showSetup && setupIs('oauth-file')}
-          {#if !driveRecovery}
-            <p class="text-sm text-pretty text-muted-foreground">
-              {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
-            </p>
-          {/if}
-        {:else if showSetup && setupIs('s3')}
-          <!-- The title names the task; the S3 form carries its one line. -->
-        {:else if showSetup}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingLocalDescription)}
-          </p>
-        {:else if addProviderOpen}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingAnotherProvider)}
-          </p>
-        {/if}
-      </div>
-    </header>
+    {#if !guidedBackup}
+      <LoginAccessHeading {vault} {framed} {showProviderSetup} {showSetup} {addProviderOpen}
+        {showSentinelCeremony} {driveRecovery} {isUnlocking} {setupProviderName}
+        setupType={loginSetup.kind === LoginSetupKind.Active && loginSetup.providerKind.type}
+        onBack={leaveRecovery}
+      />
+    {:else if !showSetup || driveRecovery || vault.remoteVaultChoices.identities.length > 0}
+      <BackButton
+        label={vault.t(I18N_KEYS.FirstRunBack)}
+        testId={showSetup ? 'cancel-provider-setup' : 'login-back-to-get-started'}
+        onBack={showSetup ? leaveBackupProvider : leaveRecovery}
+      />
+    {/if}
 
+    {#if guidedBackup && showSetup}
+      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{setupProviderName}</h2>
+    {/if}
     <div class="pt-4 {framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}">
       {#if showSentinelCeremony && !showSetup && !showProviderSetup}
         <SentinelCeremonyPanel
@@ -770,6 +755,7 @@
             <RemoteVaultChoice
               {vault}
               busy={isVerifying}
+              {backupRestore}
               onApplied={onUnlock}
             />
           {/key}
@@ -778,15 +764,13 @@
             {vault}
             draft={setupView.draft}
             {driveRecovery}
+            {backupRestore}
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
+            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
             onConnect={onUnlock}
-            onCreateEmptyDrive={appKind ===
-              VaultApplication.UnifiedDevelopment ||
-            appKind === VaultApplication.Simple
-              ? createFromEmptyDrive
-              : false}
+            onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
+              ? createFromEmptyDrive : false}
           />
         {:else if setupView.kind === SetupDraftForm.Github}
           <GitHubProviderSetupWizard
@@ -794,7 +778,7 @@
             draft={setupView.draft}
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
+            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
             onConnect={onUnlock}
           />
         {:else if setupView.kind === SetupDraftForm.S3}
@@ -803,7 +787,7 @@
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
+            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
             onConnect={onUnlock}
           />
         {:else if setupView.kind === SetupDraftForm.LocalFolder}
@@ -813,7 +797,7 @@
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
+            onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
             onConnect={onUnlock}
           />
         {:else}
@@ -848,7 +832,8 @@
           {vault}
           addingProvider={addProviderOpen}
           {...providerManagementOptionalProps}
-          {onBeginSetup}
+          {guidedBackup}
+          onBeginSetup={pickRecoveryProvider}
         />
       {/if}
     </div>
@@ -962,7 +947,11 @@
     </IdentitiesHub>
   {/snippet}
 
-  {#if resumingFirstVault}
+  {#if guidedBackup && vault.keyringRecoveryOpen}
+    <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect}>
+      {@render accessSheet(false)}
+    </ReceiverSetupGuide>
+  {:else if resumingFirstVault}
     {#if confirmedFirstVault}
       <DeviceSetupGuide {vault} step={1}>
         <DeviceSetupVaultCopy {vault} />

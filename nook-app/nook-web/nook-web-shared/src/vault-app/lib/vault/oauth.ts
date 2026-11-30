@@ -392,9 +392,9 @@ export class VaultOAuthActions {
    * existing root, or a new one when the account has none. Every identity
    * and vault syncs in its own subfolder of it.
    */
-  async connectGoogleVaultFolder(): Promise<
-    Result<GoogleVaultFolderConnection, OAuthFailure>
-  > {
+  async connectGoogleVaultFolder(
+    current: () => boolean = () => true,
+  ): Promise<Result<GoogleVaultFolderConnection, OAuthFailure>> {
     const state = this.state;
     const draft = state.providerDraft;
     const access = this.driveAccess(draft);
@@ -412,6 +412,8 @@ export class VaultOAuthActions {
       return err(this.driveRootFailure(report));
     }
     try {
+      if (!current())
+        return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
       const binding: Parameters<typeof bind_google_drive_folder>[0] = {
         draft,
         folderId: folder.id,

@@ -21,10 +21,12 @@
     vault,
     onSelect,
     localFolder,
+    existingBackup = false,
   }: {
     vault: VaultState
     onSelect: (kind: ProviderKind) => void
     /** Whether the Local folder row is offered. */
+    existingBackup?: boolean
     localFolder: PickerRow
   } = $props()
 
@@ -138,6 +140,7 @@
         </span>
       </button>
     </li>
+    {#if !existingBackup}
     <li class="min-w-0 max-w-full">
       <button
         type="button"
@@ -165,6 +168,7 @@
         </span>
       </button>
     </li>
+    {/if}
     <li class="min-w-0 max-w-full">
       <button
         type="button"
