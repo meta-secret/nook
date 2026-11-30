@@ -485,9 +485,12 @@ test.describe('vault architecture modes', () => {
       'Keys, not accounts',
     )
     const diagram = start.getByRole('figure')
-    await expect(
-      diagram.getByRole('img', { name: 'Encrypted vault copy' }),
-    ).toHaveCount(2)
+    const devices = diagram.getByRole('img')
+    await expect(devices).toHaveCount(2)
+    await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
+    await expect(devices.last()).toHaveAccessibleName(
+      'Each device can sync its own encrypted vault copy through your cloud.',
+    )
     await expect(diagram).toContainText('My cloud')
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress.getByRole('listitem')).toHaveCount(3)
@@ -514,6 +517,7 @@ test.describe('vault architecture modes', () => {
       'Открыть существующий сейф',
     )
     await expect(diagram).toContainText('Моё облако')
+    await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toBeVisible()
