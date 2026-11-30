@@ -199,9 +199,9 @@ interface ProviderActionPorts extends SharedStorageActionsContext {
   clearUnlockedSession(resetManager?: boolean): void;
   connectAndSyncStagedProvider(): Promise<void>;
   dismissSuccess(): void;
-  ensureProviderSaved(attempt?: FirstCloudConnection): Promise<
-    Result<ProviderSaveOutcome, VaultStorageFailure>
-  >;
+  ensureProviderSaved(
+    attempt?: FirstCloudConnection,
+  ): Promise<Result<ProviderSaveOutcome, VaultStorageFailure>>;
   flushRemoteEventOutboxNow(
     request: EventOutboxRequest,
   ): Promise<Result<EventOutboxFlushOutcome, VaultStorageFailure>>;
@@ -398,9 +398,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   removeProvider(
     providerId: string,
   ): Promise<Result<ProviderRemovalOutcome, VaultStorageFailure>>;
-  ensureProviderSaved(attempt?: FirstCloudConnection): Promise<
-    Result<ProviderSaveOutcome, VaultStorageFailure>
-  >;
+  ensureProviderSaved(
+    attempt?: FirstCloudConnection,
+  ): Promise<Result<ProviderSaveOutcome, VaultStorageFailure>>;
   showSuccess(message: string): void;
   stagedProviderLabel(): string;
   stagedRemoteStorageArgs(): StagedRemoteStorage;

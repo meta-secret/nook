@@ -7,7 +7,10 @@ import {
   VaultStorageFailureKind as StorageOperationFailureKind,
 } from "$lib/runtime/storage-failure";
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
-import { EventOutboxFlushKind, type ProviderActionsContext } from "$lib/vault/action-contexts";
+import {
+  EventOutboxFlushKind,
+  type ProviderActionsContext,
+} from "$lib/vault/action-contexts";
 import {
   draft_storage_args,
   ProviderSyncFailureHandling,
@@ -25,7 +28,10 @@ import {
   type DiscoveryCompletion,
 } from "$lib/vault/vault-discovery-timeout";
 import { ProviderEventOutbox } from "$lib/vault/sync-operation-state";
-import { ProviderConnectionPhase, type FirstCloudConnection } from "$lib/vault/provider-connection-progress";
+import {
+  ProviderConnectionPhase,
+  type FirstCloudConnection,
+} from "$lib/vault/provider-connection-progress";
 import { PaintOpportunity } from "$lib/runtime/paint-opportunity";
 
 /** What the provider being set up keeps, as keyring recovery found it. A
@@ -206,26 +212,26 @@ export class ProviderConnectionActions {
       if (!attempt?.saved) {
         const stagedRemoteArgs = state.stagedRemoteStorageArgs();
         if (stagedRemoteArgs.kind === StagedRemoteStorageKind.Available) {
-        await this.enterPhase(ProviderConnectionPhase.Checking);
+          await this.enterPhase(ProviderConnectionPhase.Checking);
+          if (!current()) return false;
+          const accessStatus = await state.assessVaultConnectStatus(
+            stagedRemoteArgs.args,
+          );
+          if (!current()) return false;
+          if (accessStatus.isErr()) {
+            state.errorMsg = state.t(accessStatus.error.translationKey);
+            return false;
+          }
+        }
+
+        await this.enterPhase(ProviderConnectionPhase.Saving);
         if (!current()) return false;
-        const accessStatus = await state.assessVaultConnectStatus(
-          stagedRemoteArgs.args,
-        );
+        const saved = await state.ensureProviderSaved(attempt);
         if (!current()) return false;
-        if (accessStatus.isErr()) {
-          state.errorMsg = state.t(accessStatus.error.translationKey);
+        if (saved.isErr()) {
+          state.errorMsg = state.t(saved.error.translationKey);
           return false;
         }
-      }
-
-      await this.enterPhase(ProviderConnectionPhase.Saving);
-        if (!current()) return false;
-      const saved = await state.ensureProviderSaved(attempt);
-      if (!current()) return false;
-      if (saved.isErr()) {
-        state.errorMsg = state.t(saved.error.translationKey);
-        return false;
-      }
         if (attempt) attempt.saved = true;
       }
       const provider = attempt
@@ -245,14 +251,18 @@ export class ProviderConnectionActions {
           state.errorMsg = state.t(flushed.error.translationKey);
           return false;
         }
-        if (attempt && flushed.value.kind !== EventOutboxFlushKind.RemoteOutboxFlushed) {
+        if (
+          attempt &&
+          flushed.value.kind !== EventOutboxFlushKind.RemoteOutboxFlushed
+        ) {
           state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
           return false;
         }
       }
       await this.enterPhase(ProviderConnectionPhase.Syncing);
-        if (!current()) return false;
-      if (guided && (!(await guided.beforeCheckpoint()) || !current())) return false;
+      if (!current()) return false;
+      if (guided && (!(await guided.beforeCheckpoint()) || !current()))
+        return false;
       const syncProviderByIdArgs: Parameters<typeof state.syncProviderById>[0] =
         {
           providerId: provider.id,
@@ -266,7 +276,8 @@ export class ProviderConnectionActions {
         return false;
       }
       if (providerSync.value !== ProviderSyncOutcome.Synced) {
-        if (attempt && !state.errorMsg) state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
+        if (attempt && !state.errorMsg)
+          state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
         return false;
       }
       state.clearLoginSetup();
