@@ -19,7 +19,7 @@
 </script>
 
 <section
-  class="returning"
+  class="returning device-setup-layout"
   aria-labelledby="returning-user-heading"
   data-testid="returning-vault-routes"
 >
@@ -94,7 +94,7 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 2.75rem;
-    color: var(--muted-foreground);
+    color: var(--setup-quiet);
     font-size: 0.875rem;
   }
   h1 {
@@ -105,9 +105,15 @@
     font-weight: 600;
     text-wrap: balance;
   }
+  h1:focus-visible {
+    outline: none;
+    border-inline-start: 2px solid var(--setup-ink);
+    padding-inline-start: 0.5rem;
+    margin-inline-start: calc(-0.5rem - 2px);
+  }
   .journey {
     display: grid;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--setup-rule);
   }
   .route {
     display: grid;
@@ -115,18 +121,18 @@
     align-items: center;
     gap: 0.9rem;
     padding: 1rem 0.5rem;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--setup-rule);
     text-align: start;
-    color: var(--muted-foreground);
+    color: var(--setup-quiet);
   }
   .route:hover,
   .route:focus-visible {
-    background: var(--accent);
-    color: var(--foreground);
+    background: var(--setup-action);
+    color: var(--setup-ink);
   }
   .back:hover,
   .back:focus-visible {
-    color: var(--foreground);
+    color: var(--setup-ink);
   }
   .route-copy {
     display: grid;
@@ -134,7 +140,7 @@
     font-size: 0.875rem;
   }
   strong {
-    color: var(--foreground);
+    color: var(--setup-ink);
     font-weight: 600;
     font-size: 1rem;
   }
