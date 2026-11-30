@@ -8,8 +8,10 @@
     InviteKeyRequests,
     type InviteKeyEntry,
   } from '$lib/vault/invite-join-keys'
-  import PasskeyAuthOverlay from '$lib/components/PasskeyAuthOverlay.svelte'
-  import FirstRunBackLink from '$lib/components/login/FirstRunBackLink.svelte'
+  import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
+  import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import EnrollmentGrantAccess from './EnrollmentGrantAccess.svelte'
   import {
@@ -58,8 +60,6 @@
         ? ReceiverStage.Unavailable
         : ReceiverStage.OpenLink,
   )
-  const inputClass =
-    'h-10 w-full min-w-0 border border-border bg-card px-3 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring'
 
   $effect.pre(() => {
     const request = vault.inviteKeyRequest
@@ -129,25 +129,73 @@
   }
 </script>
 
+{#snippet back()}
+  <SetupDockBack
+    label={vault.t(
+      direct && !onBack ? I18N_KEYS.ReceiverBackVaults : I18N_KEYS.FirstRunBack,
+    )}
+    testId="join-back"
+    disabled={isVerifying}
+    onBack={leave}
+  />
+{/snippet}
+
 <section data-testid="join-this-device">
   <ReceiverSetupGuide {vault} {stage}>
-    {#if stage !== ReceiverStage.Unavailable}
-      <h2 id="join-route-heading" tabindex="-1" class="sr-only">
-        {vault.t(I18N_KEYS.JoinTitle)}
-      </h2>
-    {/if}
     {#if direct && valid && !vault.deviceProtectionReady}
-      <button
-        type="button"
-        class="device-setup-primary"
-        bind:this={protectButton}
-        onclick={() => (offerProtection = true)}
-        data-testid="receiver-protect-device"
-        >{vault.t(I18N_KEYS.FirstRunProtectTitle)}</button
-      >
-      {#if direct && offerProtection && !vault.isInitializing}
-        <PasskeyAuthOverlay {vault} onDismiss={dismissProtection} />
-      {/if}
+      <section class="setup-dock-row" aria-labelledby="join-route-heading">
+        <div class="setup-dock-context">
+          <h2 id="join-route-heading" tabindex="-1">
+            {vault.t(I18N_KEYS.AddDeviceReceiverOpened)}
+          </h2>
+        </div>
+        <div class="setup-dock-controls">
+          {#if offerProtection && !vault.isInitializing}
+            <div
+              id="receiver-join-protection"
+              role="group"
+              aria-label={vault.t(I18N_KEYS.FirstRunProtectTitle)}
+              tabindex="-1"
+            >
+              <DeviceProtectionGate
+                {vault}
+                frame={DeviceProtectionGateFrame.Onboarding}
+                creationOnly={false}
+                initializeSession={true}
+                recoveryAppId={vault.deviceId}
+                onBeforeProtectionAction={() => {}}
+                onProtectionReady={() => {
+                  offerProtection = false
+                  void focusAfterRender('join-passphrase-input')
+                }}
+              />
+            </div>
+          {:else}
+            <button
+              type="button"
+              class="device-setup-primary"
+              bind:this={protectButton}
+              disabled={vault.isInitializing}
+              onclick={() => {
+                offerProtection = true
+                void focusAfterRender('receiver-join-protection')
+              }}
+              data-testid="receiver-protect-device"
+              >{vault.t(I18N_KEYS.FirstRunProtectTitle)}</button
+            >
+          {/if}
+        </div>
+        {#if offerProtection}
+          <SetupDockBack
+            label={vault.t(I18N_KEYS.FirstRunBack)}
+            testId="receiver-cancel-protection"
+            disabled={isVerifying}
+            onBack={dismissProtection}
+          />
+        {:else}
+          {@render back()}
+        {/if}
+      </section>
     {:else if clouds.length}
       <div
         class="grid w-full min-w-0 gap-3"
@@ -168,73 +216,67 @@
           disabled={isVerifying}
           hasKey={keyEntries.some(InviteKeyRequests.typed)}
           onContinue={connect}
+          {back}
         />
       </div>
     {:else if !direct || valid}
-      <form
-        class="grid w-full min-w-0 gap-3"
-        data-testid="join-form"
-        onsubmit={unlock}
-      >
-        {#if !direct}
-          <label for="join-link-input">{vault.t(I18N_KEYS.JoinLinkLabel)}</label
+      <form class="setup-dock-row" data-testid="join-form" onsubmit={unlock}>
+        <div class="setup-dock-context">
+          <h2 id="join-route-heading" tabindex="-1">
+            {vault.t(
+              direct
+                ? I18N_KEYS.AddDeviceReceiverOpened
+                : I18N_KEYS.ReceiverOpenLink,
+            )}
+          </h2>
+        </div>
+        <div class="setup-dock-controls">
+          {#if direct}
+            <label for="join-passphrase-input"
+              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
+            >
+            <input
+              id="join-passphrase-input"
+              type="password"
+              class="device-setup-input"
+              bind:value={passphrase}
+              autocomplete="one-time-code"
+              data-testid="enrollment-password-input"
+            />
+          {:else}
+            <label for="join-link-input"
+              >{vault.t(I18N_KEYS.JoinLinkLabel)}</label
+            >
+            <input
+              id="join-link-input"
+              class="device-setup-input"
+              bind:value={linkInput}
+              autocomplete="off"
+              data-testid="enrollment-code-input"
+            />
+          {/if}
+          <button
+            class="device-setup-primary"
+            type="submit"
+            disabled={isVerifying ||
+              !joinCode ||
+              (direct && valid && !passphrase.trim())}
+            data-testid="submit-enrollment-code-btn"
           >
-          <input
-            id="join-link-input"
-            class={inputClass}
-            bind:value={linkInput}
-            autocomplete="off"
-            data-testid="enrollment-code-input"
-          />
-        {/if}
-        {#if direct && valid}
-          <label for="join-passphrase-input"
-            >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
-          >
-          <input
-            id="join-passphrase-input"
-            type="password"
-            class={inputClass}
-            bind:value={passphrase}
-            autocomplete="one-time-code"
-            data-testid="enrollment-password-input"
-          />
-        {/if}
-        <button
-          class="device-setup-primary justify-self-start"
-          type="submit"
-          disabled={isVerifying ||
-            !joinCode ||
-            (direct && valid && !passphrase.trim())}
-          data-testid="submit-enrollment-code-btn"
-          >{vault.t(
-            direct && valid
-              ? I18N_KEYS.ReceiverUnlockInvite
-              : I18N_KEYS.ReceiverOpenLink,
-          )}</button
-        >
+            {vault.t(
+              direct && valid
+                ? I18N_KEYS.ReceiverUnlockInvite
+                : I18N_KEYS.ReceiverOpenLink,
+            )}
+          </button>
+          {#if localError}<p role="alert" data-testid="vault-error">
+              {localError}
+            </p>{/if}
+        </div>
+        {@render back()}
       </form>
+    {:else}
+      {@render back()}
     {/if}
-    {#if localError}<p role="alert" data-testid="vault-error">
-        {localError}
-      </p>{/if}
-    {#snippet footer()}
-      {#if direct && !onBack}
-        <button
-          type="button"
-          disabled={isVerifying}
-          onclick={leave}
-          data-testid="join-back"
-          >{vault.t(I18N_KEYS.ReceiverBackVaults)}</button
-        >
-      {:else}
-        <FirstRunBackLink
-          {vault}
-          testId="join-back"
-          disabled={isVerifying}
-          onBack={leave}
-        />
-      {/if}
-    {/snippet}
   </ReceiverSetupGuide>
 </section>

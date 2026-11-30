@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, type Snippet } from 'svelte'
   import type { GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
@@ -19,7 +19,9 @@
     disabled = false,
     hasKey = false,
     onContinue,
+    back,
   }: {
+    back?: Snippet
     vault: VaultState
     clouds: readonly EnrollmentCloud[]
     disabled?: boolean
@@ -126,12 +128,12 @@
   }
 </script>
 
-<div class="grant-access">
-  {#if service}<div class="grant-source">
+<div class="setup-dock-row">
+  {#if service}<div class="setup-dock-context">
       <h2>{service}</h2>
       {#if caption}<p data-testid="join-cloud-account">{caption}</p>{/if}
     </div>{/if}
-  <div class="grant-actions">
+  <div class="setup-dock-controls">
     {#if apple}<ICloudEnrollmentAuth {vault} allowSwitch />{/if}
     {#if drive}
       <Button
@@ -170,6 +172,7 @@
       </Button>
     {/if}
   </div>
+  {@render back?.()}
   {#if errorKey}
     <p
       role="alert"
@@ -180,39 +183,3 @@
     </p>
   {/if}
 </div>
-
-<style>
-  .grant-access {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-    align-items: center;
-    width: 100%;
-  }
-  .grant-source {
-    flex: 1 1 10rem;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  h2 {
-    font-weight: 600;
-  }
-  .grant-source p {
-    color: var(--setup-quiet);
-    font-size: 0.875rem;
-  }
-  .grant-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-  }
-  [role='alert'] {
-    width: 100%;
-  }
-  @media (max-width: 600px) {
-    .grant-actions {
-      width: 100%;
-    }
-  }
-</style>

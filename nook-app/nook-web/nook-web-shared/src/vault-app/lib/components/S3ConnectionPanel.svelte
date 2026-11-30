@@ -199,7 +199,7 @@ so a native submission could never carry them into a URL.
 
   function inputClass(field: S3DraftField): string {
     const border = errorOf(field) ? 'border-destructive' : 'border-input'
-    return `flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
+    return `device-setup-input flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
   }
 
   /** A corrected field stops saying it is wrong; the others keep theirs. */
@@ -460,7 +460,7 @@ so a native submission could never carry them into a URL.
   <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
     <Button
       type="submit"
-      class="h-11 w-full sm:h-10 sm:w-auto sm:min-w-[180px]"
+      class="device-setup-primary h-11 w-full sm:h-10 sm:w-auto sm:min-w-[180px]"
       data-testid={submitTestId}
       disabled={busy}
     >

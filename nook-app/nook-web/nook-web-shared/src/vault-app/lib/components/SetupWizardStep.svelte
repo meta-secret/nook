@@ -29,7 +29,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
 </script>
 
 <section
-  class="overflow-hidden transition-colors {disabled
+  class="provider-setup-section overflow-hidden transition-colors {disabled
     ? 'border border-border/40 bg-muted/10'
     : open
       ? 'nk-panel'
@@ -80,7 +80,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
   </button>
 
   {#if open && !disabled}
-    <div class="space-y-4 border-t border-border/60 px-4 py-4">
+    <div class="provider-setup-fields space-y-4 border-t border-border/60 px-4 py-4">
       {@render children?.()}
     </div>
   {/if}

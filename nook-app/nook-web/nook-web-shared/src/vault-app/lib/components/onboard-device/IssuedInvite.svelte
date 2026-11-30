@@ -17,12 +17,14 @@
     issued,
     manualJoin,
     done,
+    back,
     onNewInvite,
   }: {
     vault: VaultState
     issued: IssuedEnrollment
     manualJoin: string
     done: Snippet
+    back?: Snippet
     onNewInvite: () => void
   } = $props()
 
@@ -120,6 +122,7 @@
         <Button
           type="button"
           variant="outline"
+          class="device-setup-primary"
           data-testid="copy-onboard-link-btn"
           onclick={copyLink}
         >
@@ -135,7 +138,7 @@
         </Button>
         <button
           type="button"
-          class="min-h-11 text-sm underline underline-offset-4"
+          class="device-setup-secondary min-h-11 text-sm underline underline-offset-4"
           aria-expanded={revealLink}
           aria-controls="issued-manual-link"
           data-testid="onboard-show-link"
@@ -155,7 +158,7 @@
           readonly
           value={enrollmentLink}
           data-testid="onboarding-link-url"
-          class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
+          class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
           onclick={(event) => event.currentTarget.select()}
         />
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
@@ -174,7 +177,7 @@
       >
       <button
         type="button"
-        class="inline-flex min-h-9 items-center gap-2 text-xs font-medium"
+        class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
         data-testid="onboard-copy-passphrase-btn"
         onclick={copyPhrase}
       >
@@ -200,6 +203,7 @@
       type="button"
       variant="outline"
       data-testid="onboard-clear-code-btn"
+      class="device-setup-secondary"
       onclick={onNewInvite}
     >
       <RefreshCw size={16} aria-hidden="true" />{vault.t(
@@ -207,6 +211,7 @@
       )}
     </Button>
   </div>
+  {@render back?.()}
   <span hidden aria-hidden="true" data-testid="onboard-link"
     >{enrollmentLink}</span
   >

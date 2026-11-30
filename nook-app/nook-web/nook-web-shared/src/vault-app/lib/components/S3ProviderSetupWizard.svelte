@@ -53,7 +53,7 @@ stays beside the form, where the user acted.
 </script>
 
 <div class="space-y-4" data-testid="s3-setup">
-  <div class="flex items-center gap-2 text-sm">
+  <div class="provider-setup-heading flex items-center gap-2 text-sm">
     <Archive class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     <span class="font-medium text-foreground"
       >{vault.t(I18N_KEYS.ProviderPickerS3)}</span

@@ -273,7 +273,7 @@
   class="space-y-4"
   data-testid={isICloud ? "icloud-oauth-setup" : "google-oauth-setup"}
 >
-  <div class="flex items-center gap-2 text-sm">
+  <div class="provider-setup-heading flex items-center gap-2 text-sm">
     {#if isICloud}
       <ICloudMark class="size-4 shrink-0 text-muted-foreground" />
       <span class="font-medium text-foreground"
@@ -491,7 +491,7 @@
     <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
       <Button
         type="button"
-        class="sm:min-w-[180px]"
+        class="device-setup-primary sm:min-w-[180px]"
         data-testid="connect-provider-btn"
         disabled={!canConnect ||
           button.busy ||

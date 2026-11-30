@@ -7,13 +7,7 @@ out the new device joins by itself: nothing here waits for it.
 Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
-  import {
-    ArrowLeft,
-    Cloud,
-    CloudOff,
-    KeyRound,
-    ShieldCheck,
-  } from '@lucide/svelte'
+  import { Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
   import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
@@ -28,6 +22,7 @@ Every place that offers "Add a device" opens this.
   import type { VaultState } from '$lib/vault.svelte'
   import { DeviceJoinMounts } from './device-join-mounts'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
   import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import PairingDiagram from './PairingDiagram.svelte'
   import { PairingProgress, PairingStage } from './pairing-stage'
@@ -169,10 +164,21 @@ Every place that offers "Add a device" opens this.
   })
 </script>
 
+{#snippet cloudBack()}
+  {#if onBackToCloud}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+      testId="setup-back-to-cloud"
+      disabled={isBusy}
+      onBack={onBackToCloud}
+    />
+  {/if}
+{/snippet}
+
 {#snippet done()}
   <Button
     type="button"
-    class="nk-go h-11 justify-self-start px-5"
+    class="device-setup-secondary nk-go h-11 justify-self-start px-5"
     data-testid="add-device-done"
     onclick={() => leave(onBack)}
   >
@@ -284,22 +290,28 @@ Every place that offers "Add a device" opens this.
           </div>
         </div>
       {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
-          <Button
-            type="button"
-            class="nk-steel device-setup-primary min-h-11"
-            disabled={isBusy}
-            data-testid="setup-prepare-invite"
-            onclick={prepare}
-          >
-            {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
-          </Button>
+        <div class="setup-dock-row">
+          <div class="setup-dock-context">
+            <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
+          </div>
+          <div class="setup-dock-controls">
+            <Button
+              type="button"
+              class="nk-steel device-setup-primary min-h-11"
+              disabled={isBusy}
+              data-testid="setup-prepare-invite"
+              onclick={prepare}
+            >
+              {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
+            </Button>
+          </div>
+          {@render cloudBack()}
         </div>
       {:else}
         <OnboardDevice
           {vault}
           mounts={invitationMounts}
+          {...onBackToCloud && vaultName ? { back: cloudBack, vaultName } : {}}
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
@@ -343,36 +355,7 @@ Every place that offers "Add a device" opens this.
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
       <div class="grid w-full min-w-0 gap-4">
-        {#if onBackToCloud}
-          <header
-            class="flex flex-wrap items-center justify-between gap-x-3"
-            class:border-b={preparing || stage === PairingStage.Issued}
-            class:border-border={preparing || stage === PairingStage.Issued}
-          >
-            <button
-              class="inline-flex min-h-11 items-center gap-2 text-sm underline-offset-4 hover:underline"
-              type="button"
-              aria-label={vault.t(I18N_KEYS.AddDeviceBackToCloudLabel)}
-              data-testid="setup-back-to-cloud"
-              disabled={isBusy}
-              onclick={onBackToCloud}
-            >
-              <ArrowLeft size={16} aria-hidden="true" />
-              <span
-                class="font-mono text-xs text-muted-foreground"
-                aria-hidden="true">02</span
-              >
-              {vault.t(I18N_KEYS.AddDeviceBackToCloud)}
-            </button>
-            {#if preparing || stage === PairingStage.Issued}
-              <span
-                class="inline-flex min-w-0 items-center gap-2 break-all text-sm text-muted-foreground"
-              >
-                <KeyRound size={16} aria-hidden="true" />{vaultName}
-              </span>
-            {/if}
-          </header>
-        {:else}
+        {#if !onBackToCloud}
           <BackButton
             label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
             testId="add-device-back"
