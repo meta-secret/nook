@@ -79,6 +79,7 @@ export async function waitForExtensionPairingReady(
     vaultStep
       .or(vaultPage.getByTestId('authenticated-shell'))
       .or(vaultPage.getByTestId('identities-workspace'))
+      .or(vaultPage.getByTestId('setup-workspace'))
       .first(),
   ).toBeVisible({ timeout: 30_000 })
   if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
