@@ -1357,6 +1357,7 @@ pub const FIRST_RUN_GUIDE_CHOOSE_CLOUD: &str = "first_run.guide.choose_cloud";
 pub const FIRST_RUN_GUIDE_CHOOSE_OTHER_CLOUD: &str = "first_run.guide.choose_other_cloud";
 pub const FIRST_RUN_GUIDE_CLOUD_CAPTION: &str = "first_run.guide.cloud_caption";
 pub const FIRST_RUN_GUIDE_CLOUD_SYNC: &str = "first_run.guide.cloud_sync";
+pub const FIRST_RUN_GUIDE_CLOUD_SYNC_FAILED: &str = "first_run.guide.cloud_sync_failed";
 pub const FIRST_RUN_GUIDE_COMPLETE: &str = "first_run.guide.complete";
 pub const FIRST_RUN_GUIDE_CONNECT_CLOUD: &str = "first_run.guide.connect_cloud";
 pub const FIRST_RUN_GUIDE_CREATE_OFFLINE: &str = "first_run.guide.create_offline";

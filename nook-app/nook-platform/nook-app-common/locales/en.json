@@ -2322,6 +2322,7 @@
       "connect_cloud": "Connect your cloud",
       "cloud_caption": "Choose where to sync",
       "edit_connection": "Review connection",
+      "cloud_sync_failed": "Couldn’t finish syncing your vault.",
       "add_device": "Generate join link",
       "device_caption": "Create a link to open this vault on another device",
       "name_vault": "Name your vault",
