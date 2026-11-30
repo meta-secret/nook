@@ -15,11 +15,19 @@ import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-con
 import {
   FirstRunActions,
   FirstRunIdentityAction,
+  ProviderFolderBinding,
+  type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { ProviderPersistenceActions } from '$lib/vault/provider-persistence.svelte'
+import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
+import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import {
+  IdentityControlViewKind,
+  IdentityActionOutcome,
+} from '$lib/vault/identity-control.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import {
   DraftS3ConnectionKind,
@@ -579,5 +587,90 @@ describe('a keyring brought here keeps its provider and opens its vault', () => 
     // Not inside the vault: its card, with the vault's panel beside it.
     expect(section).toHaveBeenCalledWith(WorkspaceSection.Identities)
     expect(vault.vaultPanelStoreId).toBe('store_personalv1')
+  })
+})
+
+describe('guided backup access', () => {
+  function authorized() {
+    const vault = VaultStateTestFixture.create()
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.keyringRecoveryOpen = true
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: {
+        identityId: IDENTITY,
+        identityLabel: 'Family',
+        standing: 'member',
+        members: [],
+        devices: [],
+        deviceCount: 1,
+        extensionOnThisDevice: 'notJoined',
+        joinRequests: [],
+        mounts: [],
+        recoveryPassphrases: [],
+        vaults: [],
+      },
+    }
+    const localCopy = vi.spyOn(vault.identityControl, 'openVault')
+    const check = vi
+      .spyOn(vault.identityControl, 'loadSnapshot')
+      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    const save = vi
+      .spyOn(ProviderPersistenceActions.prototype, 'ensureProviderSaved')
+      .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
+    const sync = vi
+      .spyOn(vault.identityControl, 'syncWithMounts')
+      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockResolvedValue()
+    const selection: RecoveredBackup = {
+      binding: ProviderFolderBinding.Named,
+      identityId: IDENTITY,
+      cloud: ProviderSetupKinds.S3,
+      current: () => true,
+    }
+    return { vault, localCopy, check, save, sync, selection }
+  }
+
+  test('a real identity and retained provider lead to access, never an implicit offline save', async () => {
+    const { vault, localCopy, check, save, sync, selection } = authorized()
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(selection),
+    ).toBe(true)
+    expect(check).toHaveBeenCalledWith(IDENTITY)
+    expect(save).toHaveBeenCalledOnce()
+    expect(sync).toHaveBeenCalledWith(IDENTITY)
+    expect(localCopy).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toEqual({
+      source: ReceiverAccessSource.Backup,
+      identityId: IDENTITY,
+      cloud: ProviderSetupKinds.S3,
+    })
+    expect(vault.localVaults).toHaveLength(0)
+  })
+
+  test('rejects a backup for a different signed identity before saving its provider', async () => {
+    const { vault, save, sync, selection } = authorized()
+    const different: RecoveredBackup = { ...selection, identityId: 'another' }
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(different),
+    ).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    expect(sync).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toBe(false)
+  })
+
+  test('a canceled or switched receiver cannot publish a late save to its new session', async () => {
+    const { vault, save, sync, selection } = authorized()
+    save.mockImplementationOnce(async (attempt) => {
+      expect(attempt?.current()).toBe(true)
+      vault.sessionEpoch += 1
+      expect(attempt?.current()).toBe(false)
+      return ok(ProviderSaveOutcome.Saved)
+    })
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(selection),
+    ).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toBe(false)
   })
 })

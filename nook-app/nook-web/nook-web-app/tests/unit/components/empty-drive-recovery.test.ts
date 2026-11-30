@@ -37,6 +37,7 @@ afterEach(() => vi.restoreAllMocks())
 
 function renderRecovery(
   draft: ProviderDraft = ProviderDraftFixture.googleDriveSignedIn(),
+  guided = false,
 ) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(enLocale)
@@ -60,6 +61,7 @@ function renderRecovery(
     isVerifying: false,
     isInitializing: false,
     driveRecovery: true,
+    ...(guided ? { backupRestore: vi.fn(async () => true) } : {}),
     onCancelSetup: vi.fn(),
     onConnect,
     onCreateEmptyDrive,
@@ -82,6 +84,26 @@ test('before sign-in, shows the recovery step without a connect action', () => {
   expect(view.queryAllByTestId('connect-provider-btn')).toHaveLength(0)
   expect(list).not.toHaveBeenCalled()
 })
+
+test.each(EMPTY_ROOTS)(
+  'guided restore on an empty $root root can never create a vault or connect it',
+  async (listing) => {
+    vi.spyOn(
+      VaultOAuthActions.prototype,
+      'listGoogleDriveVaults',
+    ).mockResolvedValue(ok(listing))
+    const { view, onConnect, onCreateEmptyDrive } = renderRecovery(
+      ProviderDraftFixture.googleDriveSignedIn(),
+      true,
+    )
+    expect(await view.findByTestId('google-drive-vaults-empty')).toBeTruthy()
+    expect(view.queryByTestId(CREATE)).toBeFalsy()
+    expect(view.queryByTestId('connect-provider-btn')).toBeFalsy()
+    expect(view.queryByTestId('google-setup-sync-step')).toBeFalsy()
+    expect(onConnect).not.toHaveBeenCalled()
+    expect(onCreateEmptyDrive).not.toHaveBeenCalled()
+  },
+)
 
 test.each(EMPTY_ROOTS)(
   'offers explicit creation when Drive root is $root and has no keyrings',

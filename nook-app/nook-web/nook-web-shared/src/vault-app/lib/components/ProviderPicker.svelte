@@ -25,8 +25,9 @@
   }: {
     vault: VaultState
     onSelect: (kind: ProviderKind) => void
-    /** Whether the Local folder row is offered. */
+    /** A fresh backup search can only offer sources with a discoverable existing target. */
     existingBackup?: boolean
+    /** Whether the Local folder row is offered. */
     localFolder: PickerRow
   } = $props()
 

@@ -6,7 +6,7 @@ import {
   VaultStorageFailure as StorageOperationFailure,
   VaultStorageFailureKind as StorageOperationFailureKind,
 } from "$lib/runtime/storage-failure";
-import { I18N_KEYS } from "../../../generated/i18n-keys";
+import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
 import type { ProviderActionsContext } from "$lib/vault/action-contexts";
 import {
   draft_storage_args,
@@ -60,7 +60,9 @@ export class ProviderConnectionActions {
   /** Keyring recovery's Connect: list the keyrings the provider keeps for
    * the recovery screen's cards. A provider that keeps none says so, and
    * another provider can be picked. */
-  async listKeyringsForRecovery(): Promise<void> {
+  async listKeyringsForRecovery(
+    emptyMessage: I18nKey = I18N_KEYS.AuthStorageKeyringNotFound,
+  ): Promise<void> {
     const state = this.state;
     const discovered = await this.discoverStagedKeyrings();
     if (discovered.isErr()) {
@@ -71,7 +73,7 @@ export class ProviderConnectionActions {
       case StagedKeyringDiscovery.Listed:
         return;
       case StagedKeyringDiscovery.NotFound:
-        state.errorMsg = state.t(I18N_KEYS.AuthStorageKeyringNotFound);
+        state.errorMsg = state.t(emptyMessage);
     }
   }
 

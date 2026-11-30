@@ -813,6 +813,7 @@ pub const ERRORS_VAULT_GENERIC: &str = "errors.vault.generic";
 pub const ERRORS_VAULT_CREATION_FAILED: &str = "errors.vault_creation_failed";
 pub const ERRORS_VAULT_RENAME_FAILED: &str = "errors.vault_rename_failed";
 pub const ERRORS_VAULT_SELECTION_FAILED: &str = "errors.vault_selection_failed";
+pub const EXISTING_BACKUP_EMPTY: &str = "existing_backup.empty";
 pub const EXISTING_BACKUP_FOUND: &str = "existing_backup.found";
 pub const EXISTING_BACKUP_FOUND_HINT: &str = "existing_backup.found_hint";
 pub const EXISTING_BACKUP_ICLOUD_INVITE_HINT: &str = "existing_backup.icloud_invite_hint";
