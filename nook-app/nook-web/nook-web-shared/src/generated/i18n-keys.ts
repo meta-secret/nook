@@ -1127,6 +1127,7 @@ export const I18N_KEYS = {
   FirstRunDiagramUnlocks: 'first_run.diagram_unlocks',
   FirstRunDiagramVaults: 'first_run.diagram_vaults',
   FirstRunDriveSignInChanged: 'first_run.drive_sign_in_changed',
+  FirstRunFirstDevicePath: 'first_run.first_device_path',
   FirstRunGuideAddDevice: 'first_run.guide.add_device',
   FirstRunGuideAnotherDevice: 'first_run.guide.another_device',
   FirstRunGuideBackToCloud: 'first_run.guide.back_to_cloud',

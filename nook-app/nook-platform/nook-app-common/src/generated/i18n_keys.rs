@@ -1349,6 +1349,7 @@ pub const FIRST_RUN_DIAGRAM_PASSKEY: &str = "first_run.diagram_passkey";
 pub const FIRST_RUN_DIAGRAM_UNLOCKS: &str = "first_run.diagram_unlocks";
 pub const FIRST_RUN_DIAGRAM_VAULTS: &str = "first_run.diagram_vaults";
 pub const FIRST_RUN_DRIVE_SIGN_IN_CHANGED: &str = "first_run.drive_sign_in_changed";
+pub const FIRST_RUN_FIRST_DEVICE_PATH: &str = "first_run.first_device_path";
 pub const FIRST_RUN_GUIDE_ADD_DEVICE: &str = "first_run.guide.add_device";
 pub const FIRST_RUN_GUIDE_ANOTHER_DEVICE: &str = "first_run.guide.another_device";
 pub const FIRST_RUN_GUIDE_BACK_TO_CLOUD: &str = "first_run.guide.back_to_cloud";
