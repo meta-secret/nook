@@ -12,8 +12,11 @@
   import { PictogramKind } from './pictogram-kind'
   import './device-setup-layout.css'
 
-  let { vault, receiving = false }: { vault: VaultState; receiving?: boolean } =
-    $props()
+  let {
+    vault,
+    receiving = false,
+    fromInvite = false,
+  }: { vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
   const explanationId = $props.id()
   let expanded = $state(false)
 </script>
@@ -23,7 +26,9 @@
   class:receiving
   aria-label={vault.t(
     receiving
-      ? I18N_KEYS.ReceiverDiagram
+      ? fromInvite
+        ? I18N_KEYS.ReceiverDiagram
+        : I18N_KEYS.ReceiverNeutralDiagram
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
@@ -73,7 +78,9 @@
       <span class="location-label">
         {vault.t(
           receiving
-            ? I18N_KEYS.ReceiverInviteSender
+            ? fromInvite
+              ? I18N_KEYS.ReceiverInviteSender
+              : I18N_KEYS.ReceiverOtherDevice
             : I18N_KEYS.FirstRunGuideMyDevice,
         )}
       </span>

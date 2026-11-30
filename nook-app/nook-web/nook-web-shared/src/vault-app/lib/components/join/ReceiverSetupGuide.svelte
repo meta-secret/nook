@@ -8,38 +8,35 @@
   let {
     vault,
     stage,
+    fromInvite = false,
     children,
     footer,
   }: {
     vault: VaultState
     stage: ReceiverStage
+    fromInvite?: boolean
     children?: Snippet
     footer?: Snippet
   } = $props()
-  const needsLink = $derived(
-    stage === ReceiverStage.OpenLink || stage === ReceiverStage.Unavailable,
+  const saving = $derived(
+    stage === ReceiverStage.SaveOffline || stage === ReceiverStage.Saved,
   )
   const labels = $derived([
-    vault.t(
-      needsLink
-        ? I18N_KEYS.ReceiverOpenLink
-        : I18N_KEYS.AddDeviceReceiverOpened,
-    ),
+    vault.t(I18N_KEYS.ReceiverConnectDevice),
     vault.t(
       stage === ReceiverStage.Saved
         ? I18N_KEYS.ReceiverSaved
-        : stage === ReceiverStage.SaveOffline
-          ? I18N_KEYS.ReceiverSaveOffline
-          : I18N_KEYS.ReceiverSignInCloud,
+        : I18N_KEYS.ReceiverSaveOffline,
     ),
   ])
 </script>
 
 <SetupWorkspace
   receiving
+  {fromInvite}
   {vault}
   {labels}
-  step={needsLink ? 4 : 5}
+  step={saving ? 5 : 4}
   complete={stage === ReceiverStage.Saved}
   {...footer ? { footer } : {}}
 >

@@ -1,7 +1,6 @@
 export enum ReceiverStage {
-  OpenLink,
+  Connect,
   Unavailable,
-  ConnectCloud,
   SaveOffline,
   Saved,
 }

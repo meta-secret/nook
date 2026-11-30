@@ -11,6 +11,7 @@
     step,
     complete = false,
     receiving = false,
+    fromInvite = false,
     membership = '',
     vaultActions,
     children,
@@ -21,6 +22,7 @@
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
     receiving?: boolean
+    fromInvite?: boolean
     membership?: string
     vaultActions?: Snippet
     children?: Snippet
@@ -36,7 +38,7 @@
   style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  <DeviceSetupArchitecture {vault} {receiving} />
+  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
   <div class="setup-panel">
     {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
     <ol
@@ -59,12 +61,7 @@
           <span class="marker" aria-hidden="true">
             0{number}{#if done}<Check size={13} class="badge" />{/if}
           </span>
-          <span
-            class="step-label"
-            {...receiving && number === 4 && done
-              ? { 'data-testid': 'join-link-received' }
-              : {}}>{label}</span
-          >
+          <span class="step-label">{label}</span>
           {#if done}<span class="sr-only"
               >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
             >{/if}
@@ -139,6 +136,9 @@
     width: max-content;
     max-width: min(27vw, 14ch);
     text-wrap: balance;
+  }
+  .receiving .step-label {
+    max-width: min(42vw, 20ch);
   }
   .steps li:first-child .step-label {
     align-self: start;

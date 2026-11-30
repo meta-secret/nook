@@ -56,11 +56,9 @@
     Boolean(joinCode) && EnrollmentPresentation.valid(joinCode),
   )
   const stage = $derived(
-    direct && valid
-      ? ReceiverStage.ConnectCloud
-      : direct || attempted
-        ? ReceiverStage.Unavailable
-        : ReceiverStage.OpenLink,
+    (direct || attempted) && !valid
+      ? ReceiverStage.Unavailable
+      : ReceiverStage.Connect,
   )
 
   $effect.pre(() => {
@@ -143,7 +141,7 @@
 {/snippet}
 
 <section data-testid="join-this-device">
-  <ReceiverSetupGuide {vault} {stage}>
+  <ReceiverSetupGuide {vault} {stage} fromInvite={direct && valid}>
     {#if direct && valid && !vault.deviceProtectionReady}
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
         {#if offerProtection}
