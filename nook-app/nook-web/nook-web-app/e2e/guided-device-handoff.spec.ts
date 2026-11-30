@@ -227,6 +227,9 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(
       receiverGuide.getByTestId('device-protection-setup-btn'),
     ).toBeEnabled()
+    await expect(
+      receiverGuide.getByTestId('device-protection-use-existing-choice'),
+    ).toBeVisible()
     await expect(receiver.getByTestId('passkey-auth-overlay')).toHaveCount(0)
     await receiverGuide.getByTestId('receiver-cancel-protection').click()
     await expect(protect).toBeFocused()

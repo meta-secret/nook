@@ -335,15 +335,16 @@ test.describe('passkey device-key protection', () => {
     await expect(
       dock.getByTestId('device-protection-setup-btn'),
     ).toHaveAccessibleName('Create passkey')
-    await expect(
-      dock.getByTestId('device-protection-use-existing-choice'),
-    ).toBeEnabled()
+    const existing = dock.getByTestId('device-protection-use-existing-choice')
+    await expect(existing).toBeHidden()
     await expect(
       dock.getByTestId('device-protection-create-new-choice'),
     ).toHaveCount(0)
     await expect(dock.getByTestId('device-protection-step')).toHaveCount(0)
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
-    await dock.getByTestId('device-protection-options-toggle').click()
+    await dock.getByTestId('device-protection-options-toggle').press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(existing).toBeFocused()
     await expect(dock.getByTestId('mode-group-device')).toBeVisible()
     await dock.getByTestId('first-run-back').click()
     await expect(
@@ -872,6 +873,7 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
     await openFirstRunProtection(page)
+    await page.getByTestId('device-protection-options-toggle').click()
     await page.getByTestId('device-protection-use-existing-choice').click()
 
     await expect(page.getByTestId('device-protection-error')).toContainText(
@@ -949,21 +951,36 @@ test.describe('passkey device-key protection', () => {
       }
     })
     const existing = page.getByTestId('device-protection-use-existing-choice')
+    const options = page.getByTestId('device-protection-options-toggle')
+    await expect(existing).toBeHidden()
+    await options.press('Enter')
     await existing.click()
     await expect(page.getByTestId('device-protection-error')).toContainText(
       "Your passkey wasn't used",
     )
     await expect(existing).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
+    await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
+    await expect(
+      page.getByTestId('device-protection-pin-setup-btn'),
+    ).toBeHidden()
+    await options.press('Space')
+    await expect(existing).toBeHidden()
+    await options.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(existing).toBeFocused()
+    await page.evaluate(() =>
+      localStorage.setItem('nook_e2e_passkey_mode', 'unavailable'),
+    )
+    await existing.press('Enter')
+    await expect(
+      page.getByTestId('device-protection-pin-setup-btn'),
+    ).toBeVisible()
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
       ),
     ).toBe(false)
-    await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeHidden()
   })
 })
 
