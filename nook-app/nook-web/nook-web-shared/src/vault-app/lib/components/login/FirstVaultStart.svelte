@@ -10,7 +10,12 @@
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import {
+    WorkspacePath,
+    WorkspaceRoute,
+    WorkspaceRouteLookupKind,
+  } from '$lib/app/workspace-route'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   let {
     vault,
@@ -58,6 +63,14 @@
    * creates a new one. */
   async function create(): Promise<void> {
     if (isBusy) return
+    const entry = new WorkspacePath(window.location.pathname).route
+    if (
+      entry.kind === WorkspaceRouteLookupKind.Workspace &&
+      (entry.route === WorkspaceRoute.Vault ||
+        entry.route === WorkspaceRoute.Identities)
+    ) {
+      vault.openSection(WorkspaceSection.Setup)
+    }
     vault.firstRun = FirstRunStage.Protect
     await onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }

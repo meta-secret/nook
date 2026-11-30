@@ -82,7 +82,7 @@
     if (
       vault.localVaults.length !== 1 ||
       !entry ||
-      (vault.workspaceSection !== WorkspaceSection.Identities &&
+      (vault.workspaceSection !== WorkspaceSection.Setup &&
         vault.workspaceSection !== WorkspaceSection.AddDevice)
     )
       return ''

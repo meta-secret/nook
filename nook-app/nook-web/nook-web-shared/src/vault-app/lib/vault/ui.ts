@@ -29,6 +29,8 @@ export class WorkspaceSectionRoute {
     switch (this.section) {
       case WorkspaceSection.Vault:
         return WorkspaceRoute.Vault;
+      case WorkspaceSection.Setup:
+        return WorkspaceRoute.Setup;
       case WorkspaceSection.Identities:
         return WorkspaceRoute.Identities;
       case WorkspaceSection.Overview:
@@ -101,6 +103,7 @@ export class VaultWorkspaceActions {
         state.cancelProviderSetup();
         state.cancelAddProvider();
         return;
+      case WorkspaceSection.Setup:
       case WorkspaceSection.Identities:
         state.cancelProviderSetup();
         state.cancelAddProvider();
@@ -138,6 +141,9 @@ export class VaultWorkspaceActions {
         return;
       case WorkspaceRoute.Vault:
         this.applySection(WorkspaceSection.Vault);
+        return;
+      case WorkspaceRoute.Setup:
+        this.applySection(WorkspaceSection.Setup);
         return;
       case WorkspaceRoute.Identities:
         this.applySection(WorkspaceSection.Identities);

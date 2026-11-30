@@ -16,13 +16,17 @@ import {
   IdentityDirectoryLoadKind,
   IdentityDirectorySelectionKind,
 } from '$lib/components/devices-access/identity-directory-view'
-import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
-function renderReturningDevice(vaults: IdentityVaultView[]) {
+function renderReturningDevice(
+  vaults: IdentityVaultView[],
+  section = WorkspaceSection.Identities,
+) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.workspaceSection = section
   const identityId = 'idn_personal'
   vault.identityDirectory = {
     kind: IdentityDirectoryLoadKind.Ready,
@@ -83,13 +87,16 @@ function renderReturningDevice(vaults: IdentityVaultView[]) {
 }
 
 test('a receiver sees its granted vault before the first local download', () => {
-  const { view } = renderReturningDevice([
-    {
-      storeId: 'store_existing',
-      grantedToCurrentInstallation: true,
-      membersMissingDek: [],
-    },
-  ])
+  const { view } = renderReturningDevice(
+    [
+      {
+        storeId: 'store_existing',
+        grantedToCurrentInstallation: true,
+        membersMissingDek: [],
+      },
+    ],
+    WorkspaceSection.Setup,
+  )
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
   expect(view.getByTestId('identity-vault-row')).toBeTruthy()
 })
@@ -100,7 +107,7 @@ test('an open management checklist survives unlock and the signed vault list arr
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
   await tick()
-  await fireEvent.click(view.getByTestId('setup-manage-vaults'))
+  expect(view.queryByTestId('setup-manage-vaults')).toBeFalsy()
   const card = view.getByTestId('identity-card')
 
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -112,15 +119,17 @@ test('an open management checklist survives unlock and the signed vault list arr
 
   expect(view.getByTestId('identity-card')).toBe(card)
   expect(view.getByTestId('identity-protection-action')).toBe(action)
-  expect(
-    view.getByTestId('setup-manage-vaults').getAttribute('aria-expanded'),
-  ).toBe('true')
+  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
   expect(action.closest('[hidden]')).toBeFalsy()
 })
 
 test('a returning device can finish the vault it stopped short of creating', async () => {
-  const { view, vault, onCreateDeviceVault } = renderReturningDevice([])
-  expect(view.getByTestId('setup-manage-vaults')).toBeTruthy()
+  const { view, vault, onCreateDeviceVault } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+  )
+  expect(view.queryByTestId('setup-manage-vaults')).toBeFalsy()
+  expect(view.queryByTestId('identity-card')).toBeFalsy()
   await fireEvent.click(view.getByTestId('setup-resume-vault'))
   expect(vault.firstRun).toBe(FirstRunStage.Vault)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()

@@ -488,7 +488,6 @@ export class FirstRunActions {
     };
     const vaultName = vault.t(I18N_KEYS.WorkspaceFirstIdentityVaultLabel);
     vault.firstRunEmptyDriveToken = "";
-    vault.firstRunVaultName = vaultName;
     // The vault is made on this browser first. A sign-in still staged would
     // be saved with it as a Google Drive provider without its Nook folder,
     // which no sync can use; it is staged again below to connect with one.
@@ -531,7 +530,6 @@ export class FirstRunActions {
     const vault = this.vault;
     const label = name.trim();
     if (!label) return;
-    vault.firstRunVaultName = label;
     await vault.createLocalVaultWithDeviceKeys(label);
     if (!vault.isAuthenticated) return;
     vault.firstRun = FirstRunStage.Off;
@@ -540,9 +538,10 @@ export class FirstRunActions {
     const current = new WorkspacePath(window.location.pathname).route;
     if (
       current.kind === WorkspaceRouteLookupKind.Workspace &&
-      current.route === WorkspaceRoute.Vault
+      (current.route === WorkspaceRoute.Vault ||
+        current.route === WorkspaceRoute.Setup)
     ) {
-      vault.openSection(WorkspaceSection.Identities);
+      vault.openSection(WorkspaceSection.Setup);
     }
   }
 

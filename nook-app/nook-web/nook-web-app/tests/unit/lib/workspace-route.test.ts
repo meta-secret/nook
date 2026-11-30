@@ -25,6 +25,8 @@ describe('workspace routes', () => {
     ['/', WorkspaceRoute.Vault],
     ['/app/', WorkspaceRoute.Vault],
     ['/vault', WorkspaceRoute.Vault],
+    ['/setup/', WorkspaceRoute.Setup],
+    ['/simple/setup', WorkspaceRoute.Setup],
     ['/identities', WorkspaceRoute.Identities],
     ['/identity/keys', WorkspaceRoute.Keys],
     ['/identity/vaults/', WorkspaceRoute.Vaults],
@@ -66,6 +68,7 @@ describe('workspace routes', () => {
 
   test.each([
     [WorkspaceRoute.Vault, '/vault'],
+    [WorkspaceRoute.Setup, '/setup'],
     [WorkspaceRoute.Identities, '/identities'],
     [WorkspaceRoute.Keys, '/identity/keys'],
     [WorkspaceRoute.Vaults, '/identity/vaults'],

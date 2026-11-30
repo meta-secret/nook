@@ -45,7 +45,6 @@ const uiKeys = [
   "accessCheckOpen",
   "firstRun",
   "firstRunEmptyDriveToken",
-  "firstRunVaultName",
   "joinICloudSignIn",
   "inviteKeyRequest",
   "s3KeyFormRequest",
@@ -197,7 +196,6 @@ class VaultStateSlicesImplementation {
   declare accessCheckOpen: VaultUiState["accessCheckOpen"];
   declare firstRun: VaultUiState["firstRun"];
   declare firstRunEmptyDriveToken: VaultUiState["firstRunEmptyDriveToken"];
-  declare firstRunVaultName: VaultUiState["firstRunVaultName"];
   declare joinICloudSignIn: VaultUiState["joinICloudSignIn"];
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];
   declare s3KeyFormRequest: VaultUiState["s3KeyFormRequest"];

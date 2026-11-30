@@ -33,6 +33,7 @@ import {
 
 export enum WorkspaceSection {
   Vault = "vault",
+  Setup = "setup",
   Identities = "identities",
   /** The identity's page: what it has (devices, vaults, copies, sign-in). */
   Overview = "overview",
@@ -69,6 +70,7 @@ export class WorkspaceSectionScope {
       // The overview opens on the hub beside the identity's card; adding a
       // device is a focused flow of its own. Neither is a management page.
       case WorkspaceSection.Vault:
+      case WorkspaceSection.Setup:
       case WorkspaceSection.Identities:
       case WorkspaceSection.Overview:
       case WorkspaceSection.AddDevice:
@@ -144,9 +146,6 @@ export class VaultUiState {
   firstRun = $state<FirstRunStage>(FirstRunStage.Off);
   /** Sign-in that the recovery picker verified before starting protection. */
   firstRunEmptyDriveToken = $state("");
-  /** The name given to a new identity during setup; its first vault takes
-   * it too. */
-  firstRunVaultName = $state("");
   /** An invite kept in iCloud asked this browser to sign in to iCloud. */
   joinICloudSignIn = $state<JoinICloudSignIn>(JoinICloudSignIn.NotNeeded);
   /** The providers of an invite whose keys this device adds, once the join
