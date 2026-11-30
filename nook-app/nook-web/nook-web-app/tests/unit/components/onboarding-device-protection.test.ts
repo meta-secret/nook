@@ -20,7 +20,7 @@ afterEach(() => {
 function dock(
   status: DeviceProtectionStatus = DeviceProtectionStatus.Missing,
   locale = en,
-  reuseInOptions = false,
+  frame = DeviceProtectionGateFrame.Onboarding,
 ) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
@@ -28,9 +28,8 @@ function dock(
   const ready = vi.fn()
   const view = render(DeviceProtectionGate, {
     vault,
-    frame: DeviceProtectionGateFrame.Onboarding,
+    frame,
     creationOnly: false,
-    reuseInOptions,
     initializeSession: true,
     recoveryAppId: '',
     onBeforeProtectionAction: vi.fn(),
@@ -40,7 +39,7 @@ function dock(
 }
 
 test.each([en, ru])(
-  'the sender creates a passkey or opens options to use and retry an existing passkey',
+  'the sender offers authentication first and can retry or create immediately',
   async (locale) => {
     const create = vi
       .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
@@ -52,22 +51,24 @@ test.each([en, ru])(
       )
       .mockResolvedValueOnce(DeviceProtectionActionOutcome.PasskeyNotAllowed)
       .mockResolvedValueOnce(DeviceProtectionActionOutcome.Ready)
-    const { view, ready } = dock(DeviceProtectionStatus.Missing, locale, true)
+    const { view, ready } = dock(
+      DeviceProtectionStatus.Missing,
+      locale,
+      DeviceProtectionGateFrame.FirstRun,
+    )
     expect(view.queryByTestId('device-protection-title')).toBeFalsy()
     expect(view.queryByTestId('device-protection-step')).toBeFalsy()
-    const primary = view.getByRole('button', {
+    const existing = view.getByRole('button', {
+      name: locale.device_protection.existing_passkey_action,
+    })
+    const register = view.getByRole('button', {
       name: locale.device_protection.new_passkey_alternative_action,
     })
     const options = view.getByTestId('device-protection-options')
     expect(options.hasAttribute('open')).toBe(false)
-    expect(options.contains(primary)).toBe(false)
-    await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
-    const existing = view.getByRole('button', {
-      name: locale.first_run.guide.use_existing_passkey,
-    })
-    expect(options.contains(existing)).toBe(true)
-    expect(primary.classList.contains('device-setup-primary')).toBe(true)
-    expect(existing.classList.contains('device-setup-secondary')).toBe(true)
+    expect(options.contains(register) || options.contains(existing)).toBe(false)
+    expect(existing.classList.contains('device-setup-primary')).toBe(true)
+    expect(register.classList.contains('device-setup-secondary')).toBe(true)
     expect(create).not.toHaveBeenCalled()
     await fireEvent.click(existing)
     await waitFor(() => expect(document.activeElement).toBe(existing))
@@ -83,24 +84,26 @@ test.each([en, ru])(
   },
 )
 
-test('closing sender options during discovery returns focus to the summary after cancellation', async () => {
-  const { view } = dock(DeviceProtectionStatus.Missing, en, true)
-  const summary = view.getByTestId('device-protection-options-toggle')
-  vi.spyOn(
-    DeviceProtectionActions.prototype,
-    'recoverDeviceProtectionWithPasskey',
-  ).mockImplementation(async () => {
-    await fireEvent.click(summary)
-    return DeviceProtectionActionOutcome.PasskeyNotAllowed
-  })
-  await fireEvent.click(summary)
-  await fireEvent.click(
-    view.getByTestId('device-protection-use-existing-choice'),
+test('a pending sender passkey request announces progress and disables both choices', async () => {
+  const { vault, view } = dock(
+    DeviceProtectionStatus.Missing,
+    en,
+    DeviceProtectionGateFrame.FirstRun,
   )
-  await waitFor(() => expect(document.activeElement).toBe(summary))
-  expect(
-    view.getByTestId('device-protection-options').hasAttribute('open'),
-  ).toBe(false)
+  vault.isVerifying = true
+  expect((await view.findByRole('status')).textContent).toContain(
+    en.device_protection.authorizing,
+  )
+  for (const name of [
+    en.device_protection.existing_passkey_action,
+    en.device_protection.new_passkey_alternative_action,
+  ]) {
+    expect(view.getByRole('button', { name }).hasAttribute('disabled')).toBe(
+      true,
+    )
+  }
+  vault.isVerifying = false
+  await waitFor(() => expect(view.queryByRole('status')).toBeFalsy())
 })
 
 test('receivers see the reuse action without opening options', () => {
@@ -117,7 +120,11 @@ test('creation uses the explicit mode and name from Passkey options', async () =
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
-  const { view, ready } = dock()
+  const { view, ready } = dock(
+    DeviceProtectionStatus.Missing,
+    en,
+    DeviceProtectionGateFrame.FirstRun,
+  )
   const options = view.getByTestId('device-protection-options')
   expect(options.hasAttribute('open')).toBe(false)
   await fireEvent.click(view.getByTestId('device-protection-options-toggle'))

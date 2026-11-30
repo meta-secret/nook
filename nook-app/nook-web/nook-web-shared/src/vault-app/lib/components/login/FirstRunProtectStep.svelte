@@ -44,9 +44,8 @@
     <div class="setup-dock-controls">
       <DeviceProtectionGate
         {vault}
-        frame={DeviceProtectionGateFrame.Onboarding}
+        frame={DeviceProtectionGateFrame.FirstRun}
         creationOnly={false}
-        reuseInOptions
         initializeSession={true}
         recoveryAppId={vault.deviceId}
         onBeforeProtectionAction={() => {}}

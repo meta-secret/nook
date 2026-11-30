@@ -175,9 +175,10 @@ Passkey step: a short title, one line that each identity has its own
 passkey, the diagram Your passkey → *identity* → Your vaults, and Create
 new passkey.
 
-Wherever a passkey is created, its form is one button: the device
-protection mode and the passkey's name wait under **Passkey options**, since
-the defaults suit nearly everyone.
+On a fresh device, **Protect your vault** shows **Authenticate** first for people
+who already have a Nook passkey. **Create passkey** appears directly below and starts
+registration. **Passkey options** holds the optional device protection mode
+and credential name.
 
 ## Vault page
 

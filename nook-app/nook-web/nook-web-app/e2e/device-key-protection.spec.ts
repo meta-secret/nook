@@ -321,7 +321,7 @@ async function clearProtectedAppKeyMetadata(page: Page): Promise<void> {
 }
 
 test.describe('passkey device-key protection', () => {
-  test('offers explicit enrollment on a new device with its existing-passkey alternative', async ({
+  test('offers authentication followed by explicit enrollment on a new device', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -333,22 +333,26 @@ test.describe('passkey device-key protection', () => {
       dock.getByRole('heading', { name: 'Protect your vault' }),
     ).toBeFocused()
     const back = dock.getByTestId('first-run-back')
-    const create = dock.getByTestId('device-protection-setup-btn')
+    const existing = dock.getByRole('button', {
+      name: 'Authenticate',
+      exact: true,
+    })
+    const create = dock.getByRole('button', {
+      name: 'Create passkey',
+      exact: true,
+    })
     await page.keyboard.press('Shift+Tab')
     await expect(back).toBeFocused()
     await page.keyboard.press('Tab')
+    await expect(existing).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(create).toBeFocused()
-    await expect(create).toHaveAccessibleName('Create passkey')
-    const existing = dock.getByTestId('device-protection-use-existing-choice')
-    await expect(existing).toBeHidden()
     await expect(
       dock.getByTestId('device-protection-create-new-choice'),
     ).toHaveCount(0)
     await expect(dock.getByTestId('device-protection-step')).toHaveCount(0)
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await dock.getByTestId('device-protection-options-toggle').press('Enter')
-    await page.keyboard.press('Tab')
-    await expect(existing).toBeFocused()
     await expect(dock.getByTestId('mode-group-device')).toBeVisible()
     await back.press('Enter')
     await expect(
@@ -877,7 +881,6 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
     await openFirstRunProtection(page)
-    await page.getByTestId('device-protection-options-toggle').click()
     await page.getByTestId('device-protection-use-existing-choice').click()
 
     await expect(page.getByTestId('device-protection-error')).toContainText(
@@ -938,7 +941,21 @@ test.describe('passkey device-key protection', () => {
     ).toBeHidden()
   })
 
-  test('explains ambiguous cross-device passkey recovery failures', async ({
+  test('authenticates a fresh device with an existing passkey', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('nook_e2e_manual_passkey', 'true')
+    })
+    await page.goto('/app/')
+    await openFirstRunProtection(page)
+    await page
+      .getByRole('button', { name: 'Authenticate', exact: true })
+      .click()
+    await expect(page.getByTestId('first-run-vault-step')).toBeVisible()
+  })
+
+  test('a cancelled authentication leaves enrollment available on the same screen', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -955,9 +972,6 @@ test.describe('passkey device-key protection', () => {
       }
     })
     const existing = page.getByTestId('device-protection-use-existing-choice')
-    const options = page.getByTestId('device-protection-options-toggle')
-    await expect(existing).toBeHidden()
-    await options.press('Enter')
     await existing.click()
     await expect(page.getByTestId('device-protection-error')).toContainText(
       "Your passkey wasn't used",
@@ -968,23 +982,21 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('device-protection-pin-setup-btn'),
     ).toBeHidden()
-    await options.press('Space')
-    await expect(existing).toBeHidden()
-    await options.press('Enter')
-    await page.keyboard.press('Tab')
-    await expect(existing).toBeFocused()
-    await page.evaluate(() =>
-      localStorage.setItem('nook_e2e_passkey_mode', 'unavailable'),
-    )
-    await existing.press('Enter')
-    await expect(
-      page.getByTestId('device-protection-pin-setup-btn'),
-    ).toBeVisible()
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
       ),
     ).toBe(false)
+    await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
+    await page
+      .getByRole('button', { name: 'Create passkey', exact: true })
+      .click()
+    await expect(page.getByTestId('first-run-vault-step')).toBeVisible()
+    expect(
+      await page.evaluate(
+        () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
+      ),
+    ).toBe(true)
   })
 })
 
