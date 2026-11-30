@@ -81,9 +81,10 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await openLoginProviderSetup(deviceA)
     await deviceA.getByTestId('provider-option-oauth-file').click()
     await deviceA.getByTestId('google-sign-in-btn').click()
-    await expect(deviceA.getByTestId('google-drive-vaults-empty')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await expect(deviceA.getByTestId('google-drive-vaults-empty')).toHaveText(
+      enLocale.existing_backup.empty,
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
     await expect(
       deviceA.getByTestId('google-drive-create-keyring'),
     ).toHaveCount(0)

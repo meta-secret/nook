@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import enLocale from '../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import { createLocalE2eGoogleDriveVaultStub } from '../drive-stub'
 import { parseVaultYamlSnapshot } from '../vault-yaml'
 import { DEFAULT_GITHUB_REPO, GITHUB_CONNECT_TIMEOUT_MS } from './environment'
@@ -36,7 +37,7 @@ export async function expectEmptyLocalFolderRejected(
   )
   await page.getByTestId('login-connect-local-folder-btn').click()
   await expect(page.getByTestId('vault-error')).toContainText(
-    'No keyring was found on this provider',
+    enLocale.existing_backup.empty,
   )
   await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
 }
