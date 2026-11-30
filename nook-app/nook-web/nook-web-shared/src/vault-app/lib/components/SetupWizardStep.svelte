@@ -8,6 +8,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
   import { ChevronDown } from '@lucide/svelte'
 
   let {
+    plain = false,
     stepNumber,
     title,
     subtitle,
@@ -16,6 +17,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
     testId,
     children,
   }: {
+    plain?: boolean
     stepNumber: number
     title: string
     subtitle: string
@@ -28,6 +30,9 @@ edge (nk-panel); closed and unavailable steps stay flat.
   const stepIndex = $derived(String(stepNumber).padStart(2, '0'))
 </script>
 
+{#if plain}
+  {#if !disabled}<div class="grid min-w-0 gap-3" data-testid={testId}>{@render children?.()}</div>{/if}
+{:else}
 <section
   class="provider-setup-section overflow-hidden transition-colors {disabled
     ? 'border border-border/40 bg-muted/10'
@@ -85,3 +90,4 @@ edge (nk-panel); closed and unavailable steps stay flat.
     </div>
   {/if}
 </section>
+{/if}

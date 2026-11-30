@@ -12,6 +12,7 @@
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
 
   let {
+    cloudSetup = false,
     vault,
     draft,
     isVerifying,
@@ -19,6 +20,7 @@
     onCancelSetup,
     onConnect,
   }: {
+    cloudSetup?: boolean
     vault: VaultState
     /** The staged GitHub draft this form edits. */
     draft: GithubProviderDraft
@@ -82,6 +84,7 @@
 </script>
 
 <div class="space-y-4" data-testid="github-token-setup">
+  {#if !cloudSetup}
   <div class="provider-setup-heading flex items-center gap-2 text-sm">
     <Cloud class="size-4 shrink-0 text-muted-foreground" />
     <span class="font-medium text-foreground"
@@ -96,9 +99,11 @@
       {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
     </button>
   </div>
+  {/if}
 
   <div class="space-y-3">
     <SetupWizardStep
+      plain={cloudSetup}
       stepNumber={1}
       title={vault.t(I18N_KEYS.LoginWizardConnectionStep)}
       subtitle={vault.t(I18N_KEYS.ProviderSetupGithubConnectionSubtitle)}
@@ -114,7 +119,7 @@
         target="_blank"
         rel="noopener noreferrer"
         data-testid="github-new-token-btn"
-        class={githubTokenButtonClass}
+        class={cloudSetup ? 'device-setup-secondary' : githubTokenButtonClass}
       >
         {vault.t(I18N_KEYS.ProviderSetupCreateTokenGithub)}
         <ExternalLink class="size-3.5" />
@@ -142,9 +147,9 @@
             data-testid="github-repo-input"
             class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
-          <p class="text-[11px] text-muted-foreground text-pretty">
+          {#if !cloudSetup}<p class="text-[11px] text-muted-foreground text-pretty">
             {vault.t(I18N_KEYS.ProviderSetupEventLogDesc)}
-          </p>
+          </p>{/if}
         </div>
 
         <div class="space-y-1.5">
@@ -180,6 +185,7 @@
     </SetupWizardStep>
 
     <SetupWizardStep
+      plain={cloudSetup}
       stepNumber={2}
       title={vault.t(I18N_KEYS.AuthStorageConnectAndSync)}
       subtitle={githubCredentialsReady
@@ -189,9 +195,9 @@
       bind:open={syncStepOpen}
       testId="github-setup-sync-step"
     >
-      <p class="text-sm text-muted-foreground text-pretty">
+      {#if !cloudSetup}<p class="text-sm text-muted-foreground text-pretty">
         {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
-      </p>
+      </p>{/if}
 
       <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
         <Button

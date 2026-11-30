@@ -2,6 +2,7 @@
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { RefreshCw, ShieldCheck } from "@lucide/svelte";
   import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { iCloudOAuthSession } from "$lib/auth/icloud/oauth";
   import GuidedDriveSetup from "$lib/components/login/GuidedDriveSetup.svelte";
   import SetupWizardStep from "$lib/components/SetupWizardStep.svelte";
   import GoogleDriveVaultInventory from "$lib/components/provider-vaults/GoogleDriveVaultInventory.svelte";
@@ -278,6 +279,30 @@
   });
 </script>
 
+{#snippet appleSignIn()}
+          <div
+            class={cn(
+              "apple-cloudkit-control relative min-h-9 w-full sm:w-fit",
+              (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
+                "pointer-events-none opacity-60",
+            )}
+            data-testid="icloud-sign-in-btn"
+            use:watchICloudSignInIntent
+          >
+            <div id="apple-sign-in-button"></div>
+            <div id="apple-sign-out-button" class="hidden"></div>
+            {#if oauthBusy || icloudSignInPreparing}
+              <div class={icloudSignInButtonClass}>
+                {vault.t(
+                  icloudSignInPreparing
+                    ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
+                    : I18N_KEYS.ProviderSetupIcloudSigningIn,
+                )}
+              </div>
+            {/if}
+          </div>
+{/snippet}
+
 {#if guidedDrive}
   <GuidedDriveSetup
     {vault}
@@ -304,6 +329,23 @@
       <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
     {/if}
   </GuidedDriveSetup>
+{:else if cloudSetup && isICloud}
+  <div class="grid min-w-0 gap-2" data-testid="icloud-oauth-setup">
+    {#if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
+      <p class="text-sm text-muted-foreground" role="status" data-testid="icloud-origin-unsupported">{vault.t(I18N_KEYS.ProviderSetupIcloudSignInUnavailable)}</p>
+    {:else if oauthSignedIn}
+      <p class="break-words text-sm text-muted-foreground" data-testid="icloud-account-status">{icloudAccountText}</p>
+      {#if !sharedTargetReady}
+        <p class="text-sm text-muted-foreground" data-testid="icloud-share-on-connect">{vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}</p>
+      {/if}
+      {@render connectButton(directConnect)}
+    {:else}
+      {@render appleSignIn()}
+    {/if}
+    {#if vault.errorMsg}
+      <p class="text-sm text-destructive" role="alert" data-testid="icloud-oauth-error">{vault.errorMsg}</p>
+    {/if}
+  </div>
 {:else}
 <div
   class="space-y-4"
@@ -350,27 +392,7 @@
         {/if}
 
         {#if isICloud}
-          <div
-            class={cn(
-              "apple-cloudkit-control relative min-h-9 w-full sm:w-fit",
-              (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
-                "pointer-events-none opacity-60",
-            )}
-            data-testid="icloud-sign-in-btn"
-            use:watchICloudSignInIntent
-          >
-            <div id="apple-sign-in-button"></div>
-            <div id="apple-sign-out-button" class="hidden"></div>
-            {#if oauthBusy || icloudSignInPreparing}
-              <div class={icloudSignInButtonClass}>
-                {vault.t(
-                  icloudSignInPreparing
-                    ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
-                    : I18N_KEYS.ProviderSetupIcloudSigningIn,
-                )}
-              </div>
-            {/if}
-          </div>
+          {@render appleSignIn()}
         {:else}
           <button
             type="button"

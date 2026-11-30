@@ -13,6 +13,7 @@ stays beside the form, where the user acted.
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
+    cloudSetup = false,
     vault,
     idPrefix,
     isVerifying,
@@ -20,6 +21,7 @@ stays beside the form, where the user acted.
     onCancelSetup,
     onConnect,
   }: {
+    cloudSetup?: boolean
     vault: VaultState
     idPrefix: string
     isVerifying: boolean
@@ -53,6 +55,7 @@ stays beside the form, where the user acted.
 </script>
 
 <div class="space-y-4" data-testid="s3-setup">
+  {#if !cloudSetup}
   <div class="provider-setup-heading flex items-center gap-2 text-sm">
     <Archive class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     <span class="font-medium text-foreground"
@@ -68,7 +71,9 @@ stays beside the form, where the user acted.
       {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
     </button>
   </div>
+  {/if}
   <SetupWizardStep
+      plain={cloudSetup}
     stepNumber={1}
     title={vault.t(I18N_KEYS.LoginWizardConnectionStep)}
     subtitle={vault.t(I18N_KEYS.ProviderSetupS3ConnectionSubtitle)}
@@ -87,7 +92,7 @@ stays beside the form, where the user acted.
           ? I18N_KEYS.OnboardingLoadingEngine
           : I18N_KEYS.AuthStorageSyncConnecting,
       )}
-      {error}
+      error={cloudSetup ? '' : error}
       onConnect={connect}
     />
   </SetupWizardStep>

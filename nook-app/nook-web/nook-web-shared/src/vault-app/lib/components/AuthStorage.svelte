@@ -211,7 +211,7 @@
   {/if}
 
   <div class="space-y-4">
-    {#if connectionProgress.active}
+    {#if connectionProgress.active && !cloudSetup}
       <ProviderConnectionStatus {vault} progress={connectionProgress} />
     {/if}
     <form
@@ -237,6 +237,7 @@
           />
         {:else if setupView.kind === SetupDraftForm.Github}
           <GitHubProviderSetupWizard
+            {cloudSetup}
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -257,6 +258,8 @@
         {:else if setupView.kind === SetupDraftForm.ThisBrowser}
           <ProviderSetupFields {vault} {onCancelSetup} />
         {/if}
+      {:else if cloudSetup}
+        <!-- The guided dock owns in-flight and completed connection states. -->
       {:else if addProviderOpen}
         <ProviderPicker
           {vault}
@@ -485,6 +488,7 @@
       <!-- The S3 form is a form of its own, and forms do not nest: it sits
            beside this one, which stays hidden meanwhile. -->
       <S3ProviderSetupWizard
+        {cloudSetup}
         {vault}
         idPrefix="settings"
         {isVerifying}
