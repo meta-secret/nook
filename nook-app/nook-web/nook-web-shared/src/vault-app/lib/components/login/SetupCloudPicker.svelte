@@ -28,7 +28,7 @@
     mounts: StorageProvider[]
     selectedId: string
     focusCurrent: boolean
-    onConnect: (kind: ProviderKind) => void
+    onConnect: (kind: ProviderKind, triggerId: string) => void
     onKeep: (mount: StorageProvider) => void
   } = $props()
 
@@ -92,7 +92,7 @@
     } else if (service.mounts[0]) {
       onKeep(service.mounts[0])
     } else {
-      onConnect(service.kind)
+      onConnect(service.kind, service.testId)
     }
   }
 
