@@ -4,7 +4,6 @@
   import {
     localizeProviderLabel,
     localizedProviderStorageDetail,
-    type ProviderKind,
     type StorageProvider,
   } from '$lib/auth/providers'
   import ICloudMark from '$lib/components/provider-marks/ICloudMark.svelte'
@@ -13,6 +12,7 @@
     SETUP_CLOUD_SERVICES,
     SetupCloudBrand,
     SetupCloudService,
+    type SetupCloudOption,
   } from './setup-cloud-service'
   import { onMount, tick } from 'svelte'
 
@@ -28,7 +28,7 @@
     mounts: StorageProvider[]
     selectedId: string
     focusCurrent: boolean
-    onConnect: (kind: ProviderKind, triggerId: string) => void
+    onConnect: (service: SetupCloudOption) => void
     onKeep: (mount: StorageProvider) => void
   } = $props()
 
@@ -69,7 +69,13 @@
     ),
   )
 
-  function useLabel(cloud: string, current: boolean): string {
+  function useLabel({
+    cloud,
+    current,
+  }: {
+    cloud: string
+    current: boolean
+  }): string {
     const action: Parameters<typeof vault.t>[0] = {
       key: current
         ? I18N_KEYS.FirstRunGuideKeepCloud
@@ -92,7 +98,7 @@
     } else if (service.mounts[0]) {
       onKeep(service.mounts[0])
     } else {
-      onConnect(service.kind, service.testId)
+      onConnect(service)
     }
   }
 
@@ -101,6 +107,11 @@
     event.preventDefault()
     document.getElementById(expandedService.testId)?.focus()
     expanded = false
+  }
+
+  function dismissOutside(target: Event['target']): void {
+    if (expanded && target instanceof Node && !field.contains(target))
+      expanded = false
   }
 
   let field: HTMLFieldSetElement
@@ -133,7 +144,13 @@
   {/if}
 {/snippet}
 
-<fieldset bind:this={field} class="min-w-0" data-testid="provider-picker-list">
+<svelte:window onpointerdown={(event) => dismissOutside(event.target)} />
+<fieldset
+  bind:this={field}
+  class="min-w-0"
+  data-testid="provider-picker-list"
+  onfocusout={(event) => dismissOutside(event.relatedTarget)}
+>
   <legend class="sr-only">{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</legend>
   <div class="services">
     {#each services as service (service.brand)}
@@ -146,10 +163,11 @@
         id={service.testId}
         data-testid={service.testId}
         aria-label={service.mounts.length === 1
-          ? useLabel(label, current)
+          ? useLabel({ cloud: label, current })
           : label}
         {...current ? { 'aria-current': 'true' } : {}}
         {...multiple ? { 'aria-expanded': expanded === service.brand } : {}}
+        onkeydown={closeAccounts}
         onclick={() => choose(service)}
       >
         <span class="mark">
@@ -178,7 +196,7 @@
           onclick={() => onKeep(mount)}
         >
           {#if current}<Check size={14} aria-hidden="true" />{/if}
-          {useLabel(details(mount), current)}
+          {useLabel({ cloud: details(mount), current })}
         </button>
       {/each}
     </fieldset>

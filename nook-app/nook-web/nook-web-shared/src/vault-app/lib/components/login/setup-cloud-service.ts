@@ -15,14 +15,14 @@ export enum SetupCloudBrand {
   S3 = "s3",
 }
 
-type Service = {
+export type SetupCloudOption = {
   readonly brand: SetupCloudBrand;
   readonly kind: ProviderKind;
   readonly label: string;
   readonly testId: string;
 };
 
-export const SETUP_CLOUD_SERVICES: readonly Service[] = [
+export const SETUP_CLOUD_SERVICES: readonly SetupCloudOption[] = [
   {
     brand: SetupCloudBrand.Drive,
     kind: ProviderSetupKinds.GOOGLE_DRIVE,

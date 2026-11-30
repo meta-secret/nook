@@ -235,7 +235,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 0.75rem;
+    gap: 0 0.4rem;
     min-width: 0;
   }
   .vault-footer.divided {
@@ -251,7 +251,7 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 0.65rem;
+    gap: 0.5rem;
     margin-inline-start: auto;
   }
   .vault-actions :global(.setup-vault-action) {
