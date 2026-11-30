@@ -239,8 +239,8 @@ for a device invite; accounts are managed on the Sync page it links to.
   })
 </script>
 
-<section class="grid gap-3" data-testid="authorized-accounts">
-  <header class="grid gap-1.5">
+<section class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3" data-testid="authorized-accounts">
+  <header class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
     <div class="flex items-center gap-2">
       <h4 class="nk-subpanel-head min-w-0 flex-1">
         <Users class="size-3.5 shrink-0" aria-hidden="true" />
@@ -364,7 +364,7 @@ for a device invite; accounts are managed on the Sync page it links to.
       {#if onManageAccounts}
         <button
           type="button"
-          class="justify-self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          class="min-w-0 max-w-full justify-self-start text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
           data-testid="authorized-accounts-manage-link"
           onclick={onManageAccounts}
         >

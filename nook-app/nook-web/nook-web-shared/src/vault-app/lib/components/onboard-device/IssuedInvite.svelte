@@ -86,7 +86,10 @@
   }
 </script>
 
-<div class="grid min-w-0 gap-5" data-testid="onboard-enrollment-result">
+<div
+  class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
+  data-testid="onboard-enrollment-result"
+>
   <div class="handoff" class:with-qr={fitsQr}>
     {#if fitsQr}
       <div class="qr">
@@ -98,7 +101,7 @@
         />
       </div>
     {/if}
-    <div class="grid min-w-0 gap-3">
+    <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <h2
         bind:this={heading}
         tabindex="-1"
@@ -147,7 +150,11 @@
           {vault.t(I18N_KEYS.AddDeviceShowLink)}
         </button>
       </div>
-      <div class="grid gap-1" id="issued-manual-link" hidden={!revealLink}>
+      <div
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
+        id="issued-manual-link"
+        hidden={!revealLink}
+      >
         <label for="issued-join-url" class="text-sm"
           >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</label
         >

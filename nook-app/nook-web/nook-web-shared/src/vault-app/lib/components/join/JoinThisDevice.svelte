@@ -12,6 +12,7 @@
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
+  import SetupProtectionPurpose from '$lib/components/login/SetupProtectionPurpose.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import EnrollmentGrantAccess from './EnrollmentGrantAccess.svelte'
   import {
@@ -146,8 +147,13 @@
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
-            {vault.t(I18N_KEYS.AddDeviceReceiverOpened)}
+            {vault.t(
+              offerProtection
+                ? I18N_KEYS.FirstRunProtectTitle
+                : I18N_KEYS.AddDeviceReceiverOpened,
+            )}
           </h2>
+          <SetupProtectionPurpose {vault} />
         </div>
         <div class="setup-dock-controls">
           {#if offerProtection && !vault.isInitializing}

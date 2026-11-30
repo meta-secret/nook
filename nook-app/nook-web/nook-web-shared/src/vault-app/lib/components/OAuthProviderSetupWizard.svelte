@@ -126,7 +126,7 @@
     signInButtonClass,
     "absolute inset-0 w-full sm:w-auto",
   );
-  const googleSignInButtonClass = cn(signInButtonClass, "w-full sm:w-auto");
+  const googleSignInButtonClass = cn(signInButtonClass, "device-setup-primary w-full sm:w-auto");
 
   /**
    * Every Drive provider syncs under the account's one Nook root folder (an
