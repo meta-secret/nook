@@ -17,6 +17,7 @@ manager imports keep "identities" for their person and address items.
 ## Pages and routes
 
 - **Identities hub:** `/identities`.
+- **Device setup after local vault creation:** `/setup`.
 - **Vault (secret list):** `/vault`; `/` and `/app` resolve here.
 - **Vault → Import:** `/vault/import`.
 - **Identity → Overview:** `/identity`.
@@ -90,11 +91,15 @@ A quiet **Already use Nook?** link opens a separate returning-user screen.
 1. **Set up my device.** The user protects the device and confirms the
    suggested vault name or enters their own. Creating the first offline
    copy gives the user one linked device.
-2. **Cloud sync.** The action area shows the services that can carry an
-   invitation for this vault. These can include Google Drive, iCloud,
+2. **Cloud sync.** The action area pairs the vault with the services that
+   can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
-   connection flow. When the user returns to cloud sync, the current
-   service is marked. Keeping it retains the existing connection.
+   connection flow. Returning to cloud sync shows the current service
+   selected. Keeping it retains the connection.
+   The footer counts this device once its vault exists locally. It counts
+   additional devices from the identity's signed membership.
+   **Open** opens this vault's secret list at `/vault`. The footer's
+   **Lock** locks the current identity at that same route.
 3. **Generate join link.** Once Nook issues the URL, step three reads
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If
@@ -109,9 +114,13 @@ only routes on the returning-user screen.
 Opening an invitation URL goes straight to the join flow. Backup recovery
 uses the chosen storage location's [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
 
-For an existing vault, the identities hub shows the next action. Its
-**Check access** action opens the standalone passkey diagnostic. The
-diagnostic is also available in storage settings.
+After local vault creation, setup continues at `/setup`. The **Vaults**
+header link opens the identities hub at `/identities`, where users manage
+their vaults. Reloading `/identities` keeps the management page. Reloading
+or revisiting `/setup` resumes the guide from the vault's current state.
+
+**Check access** on the identities hub opens the standalone passkey
+diagnostic. The diagnostic is also available in storage settings.
 
 ### Join (add this device)
 
@@ -239,7 +248,7 @@ the defaults suit nearly everyone.
   the current identity.
 - Back on a management page returns to the page management was entered from
   (the vault or the hub).
-- Locking keeps the current route so unlocking resumes it.
+- Locking from the header keeps the current route so unlocking resumes it.
 
 ## Shell
 
