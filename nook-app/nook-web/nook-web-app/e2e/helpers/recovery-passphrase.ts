@@ -1,3 +1,4 @@
+import { listLocalVaultEntries } from './local-vault-registry'
 import { expect, type Page } from '@playwright/test'
 import type { VaultDebugWindow } from '$lib/app/browser-lifecycle'
 import { dumpNookLogs } from './app-logs'
@@ -72,6 +73,45 @@ async function openStoreIdOrNone(device: Page): Promise<string> {
   const yaml = await readLocalVaultYamlFromIdb(device)
   const storeId = yaml.match(/^store_id:\s*(\S+)/m)?.[1]
   return storeId ? storeId : ''
+}
+
+/** Save this signed backup grant, or open its already-held, verified local copy. */
+export async function openGrantedBackup(
+  page: Page,
+  storeId: string,
+): Promise<void> {
+  const save = page.getByTestId('receiver-save-offline')
+  const open = page.getByTestId('receiver-open-vault')
+  await expect(save.or(open)).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  const choices = page.getByTestId('receiver-vault-choice')
+  if (await choices.isVisible()) {
+    await choices.locator(`input[value="${storeId}"]`).check()
+  }
+  const hasCopy = async () =>
+    (await listLocalVaultEntries(page)).some(
+      (entry) => entry.store_id === storeId,
+    )
+  if (!(await hasCopy())) {
+    await expect(
+      page.getByTestId('receiver-steps').locator('[aria-current="step"]'),
+    ).toContainText('Save offline copy')
+    await expect(open).toHaveCount(0)
+    await expect(save).toBeEnabled()
+    await save.click()
+  }
+  await expect(open).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect.poll(hasCopy).toBe(true)
+  await expect(
+    page.getByTestId('receiver-steps').getByRole('listitem').last(),
+  ).toContainText('Offline copy saved')
+  await open.click()
+  await expect
+    .poll(() => openStoreIdOrNone(page), {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    .toBe(storeId)
 }
 
 /** Open one of the keyring's vaults from its row on the hub: one this
@@ -206,6 +246,7 @@ export async function recoverListedKeyringWithWords(
     await expect(recovery).toHaveCount(0, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await openGrantedBackup(device, kept.storeId)
   } catch (error) {
     await reportRecoveredDevice(device, 'recoverListedKeyringWithWords')
     throw error
