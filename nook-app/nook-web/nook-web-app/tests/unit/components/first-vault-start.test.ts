@@ -20,8 +20,8 @@ test.each([enLocale, ruLocale])(
       onCreate,
       onConnectStorage,
     })
-    expect(view.queryByTestId('returning-vault-routes')).toBeNull()
-    expect(view.queryByTestId('login-access-check-link')).toBeNull()
+    expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
+    expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
     const dataPath = view.getByRole('figure', {
       name: labels.diagram_description,
@@ -98,8 +98,8 @@ test.each([enLocale, ruLocale])(
     const openReturning = () =>
       view.getByRole('button', { name: locale.first_run.already_use_nook })
     expect(
-      view.queryByRole('heading', { name: locale.first_run.returning }),
-    ).toBeNull()
+      view.queryAllByRole('heading', { name: locale.first_run.returning }),
+    ).toHaveLength(0)
     await fireEvent.click(openReturning())
     expect(
       routes().getByRole('heading', {
@@ -108,10 +108,10 @@ test.each([enLocale, ruLocale])(
       }),
     ).toBe(document.activeElement)
     expect(
-      view.queryByRole('button', { name: locale.first_run.create }),
-    ).toBeNull()
-    expect(view.queryByTestId('setup-guide')).toBeNull()
-    expect(view.queryByTestId('login-access-check-link')).toBeNull()
+      view.queryAllByRole('button', { name: locale.first_run.create }),
+    ).toHaveLength(0)
+    expect(view.queryAllByTestId('setup-guide')).toHaveLength(0)
+    expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const back = () =>
       routes().getByRole('button', { name: locale.first_run.back })
     expect(routes().getAllByRole('button')).toEqual([
@@ -154,7 +154,7 @@ test('offers backup on returning when this client cannot redeem invitations', as
   await fireEvent.click(
     view.getByRole('button', { name: enLocale.first_run.already_use_nook }),
   )
-  expect(view.queryByTestId('login-join-identity-btn')).toBeNull()
+  expect(view.queryAllByTestId('login-join-identity-btn')).toHaveLength(0)
   await fireEvent.click(
     view.getByRole('button', { name: enLocale.first_run.path_recover }),
   )
