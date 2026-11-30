@@ -1,6 +1,6 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
@@ -36,26 +36,22 @@
 
   async function showReturning(): Promise<void> {
     returning = true
-    await tick()
-    document.getElementById('returning-user-heading')?.focus()
+    await focusAfterRender('returning-user-heading')
   }
 
   async function returnToWelcome(): Promise<void> {
     returning = false
-    await tick()
-    document.getElementById('welcome-returning')?.focus()
+    await focusAfterRender('welcome-returning')
   }
 
   async function showInvite(): Promise<void> {
     joining = true
-    await tick()
-    document.getElementById('join-route-heading')?.focus()
+    await focusAfterRender('join-route-heading')
   }
 
   async function returnFromInvite(): Promise<void> {
     joining = false
-    await tick()
-    document.getElementById('welcome-invite-route')?.focus()
+    await focusAfterRender('welcome-invite-route')
   }
 
   /** The passkey comes next; the identity's name is asked only when setup

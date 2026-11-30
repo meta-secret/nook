@@ -54,6 +54,7 @@
     LoginVaultEntryKind,
     type LoginVaultEntry,
   } from '$lib/components/login/login-unlock-state'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import LoginCreateVaultChooser from '$lib/components/login/LoginCreateVaultChooser.svelte'
   import { SentinelGenesisChooserBinding } from '$lib/components/login/sentinel-genesis-chooser-handlers'
   import LoginVaultManagement from '$lib/components/login/LoginVaultManagement.svelte'
@@ -193,7 +194,6 @@
     }
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
   })
-  type LoginVaultPickerProps = ComponentProps<typeof LoginVaultPicker>
   type SentinelCeremonyOptionalProps = Partial<
     Pick<ComponentProps<typeof SentinelCeremonyPanel>, 'onUnlocked'>
   >
@@ -265,6 +265,7 @@
     newVaultOpen = false
     vault.beginKeyringRecovery()
     vault.keyringRecoveryOpen = true
+    if (returning) void focusAfterRender('login-access-heading')
   }
 
   /** A page chosen from Manage on a locked card: unlock, then open it. An
@@ -640,13 +641,7 @@
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
     {...createVaultChooserOptionalProps}
-    onConnectStorage={async () => {
-      recoverKeyring()
-      if (returning) {
-        await tick()
-        document.getElementById('login-access-heading')?.focus()
-      }
-    }}
+    onConnectStorage={recoverKeyring}
   />
 {/snippet}
 {#snippet newVaultPanel()}
@@ -675,9 +670,7 @@
     vaults={vault.localVaults}
     {isVerifying}
     {isInitializing}
-    onChooseVault={(
-      storeId: Parameters<LoginVaultPickerProps['onChooseVault']>[0],
-    ) => unlockVault(storeId)}
+    onChooseVault={unlockVault}
   />
 {/snippet}
 
@@ -698,13 +691,10 @@
         <BackButton
           label={vault.t(I18N_KEYS.FirstRunBack)}
           testId="login-back-to-get-started"
-          onBack={async () => {
+          onBack={() => {
             vault.cancelKeyringRecovery()
             vault.keyringRecoveryOpen = false
-            if (returning) {
-              await tick()
-              document.getElementById('welcome-backup-route')?.focus()
-            }
+            if (returning) void focusAfterRender('welcome-backup-route')
           }}
         />
       {/if}

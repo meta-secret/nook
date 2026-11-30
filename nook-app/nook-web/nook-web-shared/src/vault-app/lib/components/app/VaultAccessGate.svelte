@@ -6,7 +6,8 @@
     configured_vault_application,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
-  import { onDestroy, tick, untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
@@ -97,9 +98,8 @@
   let returning = $state(false)
   const appVersion = '0.1.0'
 
-  async function returnFromInvite(): Promise<void> {
-    await tick()
-    document.getElementById('welcome-invite-route')?.focus()
+  function returnFromInvite(): Promise<void> {
+    return focusAfterRender('welcome-invite-route')
   }
 
   function sentinelInvitationOpen(): boolean {
