@@ -65,10 +65,10 @@ type InvitedSave = {
   readonly draft: ProviderDraft;
   readonly current: () => boolean;
 };
-type InvitedJoinSave = InvitedSave & { readonly existing: boolean };
+type SelectedProviderSave = InvitedSave & { readonly existing: boolean };
 
 type ProviderSaveTarget = {
-  readonly invite?: InvitedJoinSave;
+  readonly selection?: SelectedProviderSave;
   readonly snapshot: AuthProvidersSnapshot;
   readonly providerStoreId: ProviderVaultScope;
   readonly duplicates: DuplicateProviderHandling;
@@ -127,13 +127,13 @@ export class ProviderPersistenceActions {
     return {
       snapshot: target.snapshot,
       providerStoreId: target.providerStoreId,
-      setup: target.invite
-        ? target.invite.existing
+      setup: target.selection
+        ? target.selection.existing
           ? existing_provider_save_setup()
           : new_provider_save_setup()
         : providerSaveSetup(state.loginSetup),
       duplicates: target.duplicates,
-      draft: target.invite ? target.invite.draft : state.providerDraft,
+      draft: target.selection ? target.selection.draft : state.providerDraft,
       newProviderId: generate_id(),
       createdAt: isoTimestamp(),
     };
@@ -244,11 +244,11 @@ export class ProviderPersistenceActions {
   }
 
   async ensureProviderSaved(
-    invite?: InvitedJoinSave,
+    selection?: SelectedProviderSave,
   ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
-    if (invite && !invite.current())
+    if (selection && !selection.current())
       return storageErr(
         new StorageOperationFailure(
           StorageOperationFailureKind.GenerationChanged,
@@ -256,7 +256,7 @@ export class ProviderPersistenceActions {
       );
     if (scope.isErr()) return storageErr(scope.error);
     const target: ProviderSaveTarget = {
-      ...(invite ? { invite } : {}),
+      ...(selection ? { selection } : {}),
       snapshot: {
         providers: $state.snapshot(state.providers),
         activeVaultStoreId:
@@ -268,8 +268,8 @@ export class ProviderPersistenceActions {
       duplicates: DuplicateHandling.of(
         state.addProviderOpen ||
           (state.isAuthenticated &&
-            (invite
-              ? !invite.existing
+            (selection
+              ? !selection.existing
               : state.loginSetup.kind === LoginSetupKind.Active)),
       ),
     };
@@ -279,14 +279,14 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const persistenceOptions: ProviderPersistenceOptions = {
         replace: false,
-        ...(invite ? { current: invite.current } : {}),
+        ...(selection ? { current: selection.current } : {}),
         providers: outcome.snapshot.providers,
       };
       const persistence = await state.persistProviders(persistenceOptions);
       if (persistence.isErr()) {
         return storageErr(persistence.error);
       }
-      if (invite && !invite.current())
+      if (selection && !selection.current())
         return storageErr(
           new StorageOperationFailure(
             StorageOperationFailureKind.GenerationChanged,

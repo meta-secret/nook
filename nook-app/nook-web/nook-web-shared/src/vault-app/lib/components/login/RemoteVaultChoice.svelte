@@ -42,11 +42,15 @@ nothing.
     recoveryProviderSource,
   } from '$lib/vault/access-check'
 
+  import type { BackupRestore } from '$lib/vault/first-run'
+
   let {
+    backupRestore = false,
     vault,
     busy,
     onApplied,
   }: {
+    backupRestore?: BackupRestore | false
     vault: VaultState
     busy: boolean
     /** After a decision that brought no keyring here, as after asking to
@@ -102,6 +106,7 @@ nothing.
   /** Run one decision for its keyring, at once. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
     if (working) return
+    const connect = connectionFor(entry.choice.identity.identityId)
     vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
@@ -146,7 +151,7 @@ nothing.
         entry.decision === 'addToBrowser' ||
         entry.decision === 'finishJoining'
       ) {
-        await connectRecovered()
+        await connect()
         return
       }
     } finally {
@@ -156,10 +161,12 @@ nothing.
   }
   /** A keyring recovered or joined here keeps this provider, and the page
    * lands on the keyrings page with it. The location names itself. */
-  function connectRecovered(): Promise<boolean> {
-    return new FirstRunActions(vault).connectRecoveredKeyring(
-      ProviderFolderBinding.Named,
-    )
+  function connectionFor(identityId: string): () => Promise<boolean> {
+    const restore = backupRestore
+    if (!restore)
+      return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.Named)
+    const epoch = vault.sessionEpoch
+    return () => restore({identityId, current: () => vault.sessionEpoch === epoch})
   }
 </script>
 
@@ -167,18 +174,19 @@ nothing.
   <IdentityJoinKeyGate {vault} onRequested={onApplied} />
   <div class="space-y-1">
     <p class="text-sm font-medium text-foreground">
-      {vault.t(I18N_KEYS.FirstRunRestoreChooseVault)}
+      {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.FirstRunRestoreChooseVault)}
     </p>
     <p class="text-sm text-pretty text-muted-foreground">
-      {vault.t(I18N_KEYS.FirstRunKeyringExplanation)}
-      {vault.t(I18N_KEYS.FirstRunRestoreChooseVaultBody)}
+      {#if backupRestore}{vault.t(I18N_KEYS.ExistingBackupFoundHint)}{:else}
+        {vault.t(I18N_KEYS.FirstRunKeyringExplanation)} {vault.t(I18N_KEYS.FirstRunRestoreChooseVaultBody)}
+      {/if}
     </p>
   </div>
   {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     <KeyringRecoveryWords
       {vault}
       join={vault.keyringRecovery.join}
-      connect={connectRecovered}
+      connect={connectionFor(vault.keyringRecovery.join.identityId)}
     />
   {:else if choices.isErr()}
     <p class="text-xs text-destructive" role="alert">

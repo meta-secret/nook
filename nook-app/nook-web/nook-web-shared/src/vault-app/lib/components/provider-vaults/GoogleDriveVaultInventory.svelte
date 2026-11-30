@@ -71,7 +71,10 @@ Checking which passkey opens an identity decrypts in memory.
     type DriveVaultInventory,
   } from '$lib/components/provider-vaults/drive-vault-inventory'
 
+  import type { BackupRestore } from '$lib/vault/first-run'
+
   let {
+    backupRestore = false,
     vault,
     accessToken,
     busy,
@@ -80,6 +83,7 @@ Checking which passkey opens an identity decrypts in memory.
     driveRecovery,
     connectButton,
   }: {
+    backupRestore?: BackupRestore | false
     vault: VaultState
     /** The signed-in account's token; a new sign-in lists again. */
     accessToken: string
@@ -249,6 +253,7 @@ Checking which passkey opens an identity decrypts in memory.
    * Anything else, a failure included, reads the folder again. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
     if (working) return
+    const connect = connectionFor(entry.choice.identity.identityId)
     vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
@@ -280,7 +285,7 @@ Checking which passkey opens an identity decrypts in memory.
             entry.decision === 'addToBrowser' ||
             entry.decision === 'finishJoining'
           ) {
-            await connectRecovered()
+            await connect()
             return
           }
           break
@@ -383,10 +388,13 @@ Checking which passkey opens an identity decrypts in memory.
   /** A keyring recovered or joined here keeps Drive: the Nook folder is
    * bound, the keyring's log syncs, and the page lands on the keyrings page
    * with it. */
-  function connectRecovered(): Promise<boolean> {
-    return new FirstRunActions(vault).connectRecoveredKeyring(
-      ProviderFolderBinding.DriveFolder,
-    )
+  function connectionFor(identityId: string): () => Promise<boolean> {
+    const restore = backupRestore
+    if (!restore)
+      return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.DriveFolder)
+    const epoch = vault.sessionEpoch
+    const account = accessToken
+    return () => restore({identityId, current: () => vault.sessionEpoch === epoch && account === accessToken})
   }
 
   const button = $derived.by((): ConnectPlanButton => {
@@ -461,7 +469,7 @@ Checking which passkey opens an identity decrypts in memory.
   <KeyringRecoveryWords
     {vault}
     join={vault.keyringRecovery.join}
-    connect={connectRecovered}
+    connect={connectionFor(vault.keyringRecovery.join.identityId)}
   />
 {:else if inventory.token !== accessToken || inventory.kind === DriveVaultInventoryKind.Loading}
   <p
@@ -514,7 +522,7 @@ Checking which passkey opens an identity decrypts in memory.
     {@const compact = { reveal, details }}
     <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
       <p class="nk-subpanel-head">
-        {vault.t(I18N_KEYS.ProviderVaultsListTitle)}
+        {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}
       </p>
       {#if setupMode}
         <SetupIdentityList

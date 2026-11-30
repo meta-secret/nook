@@ -40,7 +40,10 @@
 
   const log = browserLogRuntime.createLogger("icloud-oauth");
 
+  import type { BackupRestore } from "$lib/vault/first-run";
+
   let {
+    backupRestore = false,
     vault,
     draft,
     isVerifying,
@@ -59,12 +62,13 @@
     onCancelSetup: () => void;
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
+    backupRestore?: BackupRestore | false;
     cloudSetup?: boolean;
     onCreateEmptyDrive?: ((token: string) => Promise<void>) | false;
   } = $props();
 
   const isICloud = $derived(draft.preset === "icloud");
-  const guidedDrive = $derived(cloudSetup && !isICloud);
+  const guidedDrive = $derived((cloudSetup || Boolean(backupRestore)) && !isICloud);
   const recoveringDrive = $derived(driveRecovery && !isICloud);
   const icloudAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
@@ -282,7 +286,20 @@
     originSupported={!oauthOriginUnsupported}
     busy={isInitializing || isVerifying || preparingTarget}
   >
-    {@render connectButton(directConnect)}
+    {#if backupRestore && driveSignIn.kind === DraftDriveSignInKind.SignedIn}
+      <GoogleDriveVaultInventory
+        {vault}
+        {backupRestore}
+        accessToken={driveSignIn.access.authorization.accessToken}
+        busy={isVerifying || isInitializing || preparingTarget}
+        onConnect={connectWithVaultTarget}
+        onCreateEmptyDrive={false}
+        driveRecovery
+        {connectButton}
+      />
+    {:else if !backupRestore}
+      {@render connectButton(directConnect)}
+    {/if}
     {#if existingFolderNotice}
       <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
     {/if}
