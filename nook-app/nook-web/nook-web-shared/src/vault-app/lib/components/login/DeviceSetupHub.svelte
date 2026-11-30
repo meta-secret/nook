@@ -41,6 +41,7 @@
   let configuring = $state(false)
   let pickedId = $state('')
   let focusPicker = $state(false)
+  let serviceTrigger = ''
   let section: HTMLElement
 
   const mounts = $derived.by(() => {
@@ -107,7 +108,8 @@
     revisiting = true
   }
 
-  function choose(kind: ProviderKind): void {
+  function choose(kind: ProviderKind, triggerId = ''): void {
+    serviceTrigger = triggerId
     vault.beginAddProvider()
     vault.beginProviderSetup(kind)
     configuring = true
@@ -120,6 +122,7 @@
     vault.cancelAddProvider()
     configuring = false
     focusPicker = true
+    if (serviceTrigger) void focusAfterRender(serviceTrigger)
   }
 
   function keep(mount: StorageProvider): void {

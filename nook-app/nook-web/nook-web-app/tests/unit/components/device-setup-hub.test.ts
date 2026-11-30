@@ -73,7 +73,7 @@ test('a local vault shows the cloud choices and opens the chosen service directl
   expect(view.getByTestId('s3-setup')).toBeTruthy()
   await fireEvent.click(view.getByTestId('identity-page-back'))
   expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
-  expect(view.getByTestId('provider-option-s3')).toBeTruthy()
+  expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
 })
 
 test('the current service is focused on return and survives cancelling another service', async () => {
