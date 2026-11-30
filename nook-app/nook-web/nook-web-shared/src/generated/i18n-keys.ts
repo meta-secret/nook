@@ -1144,6 +1144,7 @@ export const I18N_KEYS = {
   FirstRunGuideDeviceReady: 'first_run.guide.device_ready',
   FirstRunGuideDeviceSeries: 'first_run.guide.device_series',
   FirstRunGuideDevicesLinked: 'first_run.guide.devices_linked',
+  FirstRunGuideEditConnection: 'first_run.guide.edit_connection',
   FirstRunGuideEncryptedCopy: 'first_run.guide.encrypted_copy',
   FirstRunGuideFaqAccess: 'first_run.guide.faq_access',
   FirstRunGuideFaqEncryption: 'first_run.guide.faq_encryption',

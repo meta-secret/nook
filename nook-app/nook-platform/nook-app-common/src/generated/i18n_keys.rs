@@ -1366,6 +1366,7 @@ pub const FIRST_RUN_GUIDE_DEVICE_LINKED: &str = "first_run.guide.device_linked";
 pub const FIRST_RUN_GUIDE_DEVICE_READY: &str = "first_run.guide.device_ready";
 pub const FIRST_RUN_GUIDE_DEVICE_SERIES: &str = "first_run.guide.device_series";
 pub const FIRST_RUN_GUIDE_DEVICES_LINKED: &str = "first_run.guide.devices_linked";
+pub const FIRST_RUN_GUIDE_EDIT_CONNECTION: &str = "first_run.guide.edit_connection";
 pub const FIRST_RUN_GUIDE_ENCRYPTED_COPY: &str = "first_run.guide.encrypted_copy";
 pub const FIRST_RUN_GUIDE_FAQ_ACCESS: &str = "first_run.guide.faq_access";
 pub const FIRST_RUN_GUIDE_FAQ_ENCRYPTION: &str = "first_run.guide.faq_encryption";
