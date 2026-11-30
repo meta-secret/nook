@@ -487,6 +487,10 @@ pub const DEVICE_PROTECTION_NEXT_STEP: &str = "device_protection.next_step";
 pub const DEVICE_PROTECTION_NOT_FOUND_DESCRIPTION: &str = "device_protection.not_found_description";
 pub const DEVICE_PROTECTION_NOT_FOUND_TITLE: &str = "device_protection.not_found_title";
 pub const DEVICE_PROTECTION_OPTIONS: &str = "device_protection.options";
+pub const DEVICE_PROTECTION_PASSKEY_BLOCKED: &str = "device_protection.passkey_blocked";
+pub const DEVICE_PROTECTION_PASSKEY_BLOCKED_LOOPBACK: &str =
+    "device_protection.passkey_blocked_loopback";
+pub const DEVICE_PROTECTION_PASSKEY_CREATE_FAILED: &str = "device_protection.passkey_create_failed";
 pub const DEVICE_PROTECTION_PASSKEY_CREATE_NOT_ALLOWED: &str =
     "device_protection.passkey_create_not_allowed";
 pub const DEVICE_PROTECTION_PASSKEY_DEFAULT_LABEL: &str = "device_protection.passkey_default_label";
@@ -498,8 +502,12 @@ pub const DEVICE_PROTECTION_PASSKEY_RECOVERY_NOT_ALLOWED: &str =
     "device_protection.passkey_recovery_not_allowed";
 pub const DEVICE_PROTECTION_PASSKEY_UNAVAILABLE_PIN_FALLBACK_READY: &str =
     "device_protection.passkey_unavailable_pin_fallback_ready";
+pub const DEVICE_PROTECTION_PASSKEY_UNLOCK_FAILED: &str = "device_protection.passkey_unlock_failed";
 pub const DEVICE_PROTECTION_PASSKEY_UNLOCK_NOT_ALLOWED: &str =
     "device_protection.passkey_unlock_not_allowed";
+pub const DEVICE_PROTECTION_PASSKEY_UNLOCK_UNAVAILABLE: &str =
+    "device_protection.passkey_unlock_unavailable";
+pub const DEVICE_PROTECTION_PASSKEY_USE_FAILED: &str = "device_protection.passkey_use_failed";
 pub const DEVICE_PROTECTION_PIN_CONFIRM_LABEL: &str = "device_protection.pin_confirm_label";
 pub const DEVICE_PROTECTION_PIN_FALLBACK_READY: &str = "device_protection.pin_fallback_ready";
 pub const DEVICE_PROTECTION_PIN_LABEL: &str = "device_protection.pin_label";
