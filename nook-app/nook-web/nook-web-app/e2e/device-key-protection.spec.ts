@@ -1,10 +1,6 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
-  readDeviceId,
-  readPersistedDeviceIdentity,
-} from './helpers/protected-device-identity'
-import {
   addSecret,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -13,7 +9,10 @@ import {
   keepVaultIdleLockDisabled,
   openStoreId,
   waitForVaultOperationsIdle,
+  parseJson,
   SENTINEL_APP,
+  requireRecord,
+  readStringProperty,
   revealSecretValue,
   signedSentinelInvitation,
   waitForPersistedAppLog,
@@ -131,6 +130,152 @@ async function openFirstRunProtection(page: Page) {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await expect(page.getByTestId('device-protection-gate')).toBeVisible()
+}
+
+interface RequiredVaultStringInput {
+  page: Page
+  key: string
+}
+
+interface LocalIdentityKeyringEntrySnapshot {
+  identityId: string
+  appId: string
+  wrappedAppKey: {
+    protection: string
+    ciphertext?: string
+  }
+}
+
+enum IdentityDirectorySelectionKind {
+  Empty = 'empty',
+  Selected = 'selected',
+}
+
+async function readRequiredVaultString({
+  page,
+  key,
+}: RequiredVaultStringInput): Promise<string> {
+  return page.evaluate(
+    (valueKey) =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('nook_db')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const transaction = db.transaction('vault', 'readonly')
+          const store = transaction.objectStore('vault')
+          const valueRequest = store.get(valueKey)
+          transaction.onerror = () => reject(transaction.error)
+          transaction.oncomplete = () => {
+            db.close()
+            if (typeof valueRequest.result !== 'string') {
+              reject(new Error(`Required vault value is missing: ${valueKey}`))
+              return
+            }
+            resolve(valueRequest.result)
+          }
+        }
+      }),
+    key,
+  )
+}
+
+async function readActiveIdentityKeyringEntry(
+  page: Page,
+): Promise<LocalIdentityKeyringEntrySnapshot> {
+  const rawDirectory = await readRequiredVaultString({
+    page,
+    key: 'identity_directory_v1',
+  })
+  const rawKeyring = await readRequiredVaultString({
+    page,
+    key: 'local_identity_keyring_v1',
+  })
+  const directoryRecord = requireRecord(
+    parseJson(rawDirectory),
+    'identity directory',
+  )
+  const selectionRecord = requireRecord(
+    directoryRecord.selection,
+    'identity directory selection',
+  )
+  const kind = readStringProperty(
+    selectionRecord,
+    'kind',
+    'identity directory selection',
+  )
+  if (
+    kind !== IdentityDirectorySelectionKind.Empty &&
+    kind !== IdentityDirectorySelectionKind.Selected
+  ) {
+    throw new Error(`Unknown identity directory selection kind: ${kind}`)
+  }
+  const selectedIdentityId =
+    'identityId' in selectionRecord
+      ? readStringProperty(
+          selectionRecord,
+          'identityId',
+          'identity directory selection',
+        )
+      : undefined
+
+  const keyringRecord = requireRecord(parseJson(rawKeyring), 'identity keyring')
+  const entriesValue = keyringRecord.entries
+  if (!Array.isArray(entriesValue)) {
+    throw new Error('Identity keyring entries were not an array.')
+  }
+  const entries: LocalIdentityKeyringEntrySnapshot[] = []
+  for (const entryValue of entriesValue) {
+    const entryRecord = requireRecord(entryValue, 'identity keyring entry')
+    const wrappedRecord = requireRecord(
+      entryRecord.wrappedAppKey,
+      'identity keyring wrapped app key',
+    )
+    const protection = readStringProperty(
+      wrappedRecord,
+      'protection',
+      'identity keyring wrapped app key',
+    )
+    const wrappedAppKey =
+      'ciphertext' in wrappedRecord
+        ? {
+            protection,
+            ciphertext: readStringProperty(
+              wrappedRecord,
+              'ciphertext',
+              'identity keyring wrapped app key',
+            ),
+          }
+        : { protection }
+    entries.push({
+      identityId: readStringProperty(
+        entryRecord,
+        'identityId',
+        'identity keyring entry',
+      ),
+      appId: readStringProperty(entryRecord, 'appId', 'identity keyring entry'),
+      wrappedAppKey,
+    })
+  }
+  const entry = entries.find(
+    (candidate) => candidate.identityId === selectedIdentityId,
+  )
+  if (!entry) {
+    throw new Error(
+      `Selected local identity keyring entry is missing: ${selectedIdentityId ?? kind}`,
+    )
+  }
+  return entry
+}
+
+async function readPersistedDeviceIdentity(page: Page): Promise<string> {
+  const entry = await readActiveIdentityKeyringEntry(page)
+  return JSON.stringify(entry.wrappedAppKey)
+}
+
+async function readDeviceId(page: Page): Promise<string> {
+  const entry = await readActiveIdentityKeyringEntry(page)
+  return entry.appId
 }
 
 async function clearProtectedAppKeyMetadata(page: Page): Promise<void> {
@@ -733,9 +878,12 @@ test.describe('passkey device-key protection', () => {
   for (const scenario of [
     {
       mode: 'not-supported-error',
+      message: /couldn’t finish setting up your passkey/i,
     },
     {
       mode: 'security-error',
+      message:
+        /Your browser blocked (passkeys at this address|the passkey request)/,
     },
   ]) {
     test(`keeps ${scenario.mode} explicit`, async ({ page }) => {
@@ -748,7 +896,7 @@ test.describe('passkey device-key protection', () => {
       await clickDeviceProtectionSetup(page)
 
       await expect(page.getByTestId('device-protection-error')).toContainText(
-        'This browser did not finish creating the passkey.',
+        scenario.message,
       )
       await expect(
         page.getByTestId('device-protection-setup-btn'),
