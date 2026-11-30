@@ -122,8 +122,8 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
       await reader.getByTestId('google-sign-in-btn').click()
       await waitForGoogleOAuthSignedIn(reader)
       const card = reader.getByTestId('provider-identity')
-      await expect(reader.getByTestId('google-setup-sync-step')).toContainText(
-        enLocale.first_run.sync_choose_title,
+      await expect(reader.getByTestId('google-drive-vaults')).toContainText(
+        enLocale.existing_backup.found,
       )
       await expect(reader.getByTestId('connect-provider-btn')).toHaveCount(0)
       await expect(card).toHaveAttribute('data-standing', 'unchecked')
