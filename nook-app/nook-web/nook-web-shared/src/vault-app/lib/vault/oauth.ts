@@ -303,10 +303,14 @@ export class VaultOAuthActions {
     return persisted.map(() => OAuthOperationOutcome.SignInSaved);
   }
 
-  async signInWithGoogle(): Promise<void> {
+  async signInWithGoogle(
+    reportFailure: (failure: OAuthFailure) => void = (failure) => {
+      this.state.errorMsg = this.state.t(failure.translationKey);
+    },
+  ): Promise<void> {
     const state = this.state;
     if (!googleOAuthSession.isGoogleOAuthConfigured()) {
-      state.errorMsg = state.t(I18N_KEYS.ProviderSetupGoogleOauthUnconfigured);
+      reportFailure(new OAuthFailure(OAuthFailureKind.GoogleConfiguration));
       return;
     }
     const originRequirement: OAuthOriginRequirement = {
@@ -330,15 +334,14 @@ export class VaultOAuthActions {
       const tokens =
         await googleOAuthSession.requestGoogleAccessToken(tokenRequest);
       if (tokens.isErr()) {
-        state.errorMsg = state.t(tokens.error.translationKey);
+        reportFailure(tokens.error);
         return;
       }
       const tokenApplication: GoogleTokenApplication = {
         tokens: tokens.value,
       };
       const applied = await this.applyGoogleOAuthTokens(tokenApplication);
-      if (applied.isErr())
-        state.errorMsg = state.t(applied.error.translationKey);
+      if (applied.isErr()) reportFailure(applied.error);
     } finally {
       state.googleOAuthBusy = false;
     }

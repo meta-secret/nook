@@ -117,7 +117,7 @@
   }
 
   function cancelSetup(): void {
-    if (vault.isVerifying) return
+    if (vault.isVerifying || vault.googleOAuthBusy) return
     vault.cancelProviderSetup()
     vault.cancelAddProvider()
     configuring = false
@@ -227,7 +227,7 @@
           <SetupDockBack
             label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
             onBack={cancelSetup}
-            disabled={vault.isVerifying}
+            disabled={vault.isVerifying || vault.googleOAuthBusy}
             testId="identity-page-back"
           />
           <div class="setup-dock-context">

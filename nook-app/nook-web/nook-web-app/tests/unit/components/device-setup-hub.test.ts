@@ -1,14 +1,24 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
-import { ok } from 'neverthrow'
+import { err, ok } from 'neverthrow'
 import { tick } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { StorageProvider } from '$app-wasm'
+import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
+import { googleOAuthSession } from '$lib/auth/google/oauth'
+import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+import * as oauthOrigin from '$lib/auth/oauth-origin'
+import { VaultOAuthActions } from '$lib/vault/oauth'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
 import {
   IdentityActionOutcome,
   IdentityControlViewKind,
 } from '$lib/vault/identity-control.svelte'
-import { ProviderRowFixture } from '../provider-fixtures'
+import {
+  ProviderDraftFixture,
+  ProviderFixtureCredentials,
+  ProviderRowFixture,
+} from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => vi.restoreAllMocks())
@@ -20,6 +30,7 @@ const s3 = ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket'))
 
 function show(mounts: StorageProvider[], deviceCount = 1) {
   const vault = VaultStateTestFixture.create()
+  vault.isInitializing = false
   vault.isAuthenticated = true
   vault.providersLoaded = true
   vault.providers = mounts
@@ -201,4 +212,119 @@ test('signed physical device membership completes the setup', () => {
     '2 devices',
   )
   expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+})
+
+test.each([en, ru])(
+  'Drive offers sign-in directly, gives a retry after cancellation, and returns to the chosen service',
+  async (locale) => {
+    vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+      supported: true,
+      origin: 'http://localhost:5173',
+    })
+    vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(
+      true,
+    )
+    const request = vi
+      .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+      .mockResolvedValue(
+        err(new OAuthFailure(OAuthFailureKind.GoogleCancelled)),
+      )
+    const { view, vault } = show([])
+    vault.translations = JSON.stringify(locale)
+    await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+    const panel = within(view.getByTestId('google-oauth-setup'))
+    const signIn = panel.getByRole('button', {
+      name: locale.provider_setup.sign_in_with_google,
+    })
+    expect(panel.getAllByRole('button')).toEqual([signIn])
+    expect(view.queryByTestId('connect-provider-btn')).toBeFalsy()
+    expect(view.queryByTestId('google-setup-connection-step')).toBeFalsy()
+    await fireEvent.click(signIn)
+    expect(request).toHaveBeenCalledOnce()
+    expect((await panel.findByRole('alert')).textContent).toContain(
+      locale.join.google_cancelled,
+    )
+    expect(signIn.hasAttribute('disabled')).toBe(false)
+    await fireEvent.click(view.getByTestId('identity-page-back'))
+    expect(document.activeElement).toBe(
+      view.getByTestId('provider-option-oauth-file'),
+    )
+  },
+)
+
+test.each([true, false])(
+  'Drive explains unavailable sign-in and never launches consent when configuration or origin is unsupported',
+  async (hasClient) => {
+    vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(
+      hasClient,
+    )
+    vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue(
+      hasClient
+        ? {
+            supported: false,
+            origin: 'https://preview.invalid',
+            reason: oauthOrigin.OAuthOriginUnsupportedReason.UnregisteredOrigin,
+          }
+        : { supported: true, origin: 'http://localhost:5173' },
+    )
+    const request = vi.spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+    const { view } = show([])
+    await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+    expect(view.getByTestId('google-origin-unsupported').textContent).toContain(
+      en.provider_setup.google_sign_in_unavailable,
+    )
+    expect(
+      view.getByTestId('google-sign-in-btn').hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.queryByTestId('connect-provider-btn')).toBeFalsy()
+    expect(request).not.toHaveBeenCalled()
+  },
+)
+
+test('Drive shows the signed-in account, prevents abandoning pending folder binding and runs the existing connection', async () => {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin: 'http://localhost:5173',
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  const { view, vault } = show([])
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+  await tick()
+  expect(view.getByTestId('google-account-status').textContent).toContain(
+    ProviderFixtureCredentials.ACCOUNT,
+  )
+  const change = view.getByRole('button', {
+    name: en.provider_setup.google_change_account,
+  })
+  const back = view.getByTestId('identity-page-back')
+  const connect = view.getByTestId('connect-provider-btn')
+  vault.googleOAuthBusy = true
+  await tick()
+  expect(connect.hasAttribute('disabled')).toBe(true)
+  expect(back.hasAttribute('disabled')).toBe(true)
+  vault.googleOAuthBusy = false
+  await tick()
+  let finish = () => {}
+  const binding = vi
+    .spyOn(VaultOAuthActions.prototype, 'connectGoogleVaultFolder')
+    .mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      return ok({ name: 'Nook', origin: NookDriveRootOrigin.Created })
+    })
+  const sync = vi
+    .spyOn(vault, 'connectAndSyncStagedProvider')
+    .mockResolvedValue()
+  await fireEvent.click(connect)
+  expect(binding).toHaveBeenCalledOnce()
+  expect(change.hasAttribute('disabled')).toBe(true)
+  expect(connect.hasAttribute('disabled')).toBe(true)
+  expect(back.hasAttribute('disabled')).toBe(true)
+  await fireEvent.keyDown(connect, { key: 'Escape' })
+  expect(view.getByTestId('setup-cloud-form')).toBeTruthy()
+  expect(sync).not.toHaveBeenCalled()
+  finish()
+  await waitFor(() => expect(sync).toHaveBeenCalledOnce())
 })

@@ -2,6 +2,7 @@
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { RefreshCw, ShieldCheck } from "@lucide/svelte";
   import { Button, buttonVariants } from "$lib/components/ui/button";
+  import GuidedDriveSetup from "$lib/components/login/GuidedDriveSetup.svelte";
   import SetupWizardStep from "$lib/components/SetupWizardStep.svelte";
   import GoogleDriveVaultInventory from "$lib/components/provider-vaults/GoogleDriveVaultInventory.svelte";
   import { browserLogRuntime } from "$lib/runtime/log";
@@ -63,6 +64,7 @@
   } = $props();
 
   const isICloud = $derived(draft.preset === "icloud");
+  const guidedDrive = $derived(cloudSetup && !isICloud);
   const recoveringDrive = $derived(driveRecovery && !isICloud);
   const icloudAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
@@ -74,7 +76,7 @@
   const googleAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
       draft,
-      unknownAccount: vault.t(I18N_KEYS.AuthStorageGoogleSignedIn),
+      unknownAccount: guidedDrive ? "" : vault.t(I18N_KEYS.AuthStorageGoogleSignedIn),
     };
     return OAuthDraftView.accountText(request);
   });
@@ -135,9 +137,11 @@
    * account has none; a retry reuses the bound folder.
    */
   async function connectWithVaultTarget() {
-    if (preparingTarget) return;
+    if (preparingTarget || (guidedDrive && (vault.isVerifying || oauthBusy))) return;
     if (!sharedTargetReady) {
       preparingTarget = true;
+      // Keep the current guided draft in place while its folder is bound.
+      if (guidedDrive) vault.isVerifying = true;
       vault.errorMsg = "";
       try {
         const actions = new oauthActions.VaultOAuthActions(vault);
@@ -163,6 +167,7 @@
         }
       } finally {
         preparingTarget = false;
+        if (guidedDrive) vault.isVerifying = false;
       }
     }
     await onConnect();
@@ -269,6 +274,20 @@
   });
 </script>
 
+{#if guidedDrive}
+  <GuidedDriveSetup
+    {vault}
+    signedIn={oauthSignedIn}
+    account={googleAccountText}
+    originSupported={!oauthOriginUnsupported}
+    busy={isInitializing || isVerifying || preparingTarget}
+  >
+    {@render connectButton(directConnect)}
+    {#if existingFolderNotice}
+      <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
+    {/if}
+  </GuidedDriveSetup>
+{:else}
 <div
   class="space-y-4"
   data-testid={isICloud ? "icloud-oauth-setup" : "google-oauth-setup"}
@@ -472,6 +491,7 @@
     </SetupWizardStep>
   </div>
 </div>
+{/if}
 
 {#snippet connectButton(button: ConnectPlanButton)}
   {#if button.look === ConnectButtonLook.NewIdentity}
@@ -491,9 +511,10 @@
     <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
       <Button
         type="button"
-        class="device-setup-primary sm:min-w-[180px]"
+        class={guidedDrive ? "device-setup-primary w-full" : "device-setup-primary sm:min-w-[180px]"}
         data-testid="connect-provider-btn"
         disabled={!canConnect ||
+          (guidedDrive && oauthBusy) ||
           button.busy ||
           isVerifying ||
           isInitializing ||
