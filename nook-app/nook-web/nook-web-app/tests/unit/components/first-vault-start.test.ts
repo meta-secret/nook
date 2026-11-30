@@ -111,7 +111,7 @@ test.each([enLocale, ruLocale])(
     await fireEvent.click(openReturning())
     expect(
       routes().getByRole('heading', {
-        level: 1,
+        level: 2,
         name: locale.first_run.returning,
       }),
     ).toBe(document.activeElement)
@@ -122,11 +122,14 @@ test.each([enLocale, ruLocale])(
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const back = () =>
       routes().getByRole('button', { name: locale.first_run.back })
-    expect(routes().getAllByRole('button')).toEqual([
-      back(),
-      invite(),
-      backup(),
-    ])
+    const receiver = within(view.getByTestId('receiver-steps'))
+    const [connect, save] = receiver.getAllByRole('listitem')
+    expect(connect?.textContent).toContain(locale.receiver.connect_device)
+    expect(connect?.getAttribute('aria-current')).toBe('step')
+    expect(save?.textContent).toContain(locale.receiver.save_offline)
+    expect(
+      within(view.getByTestId('receiver-actions')).getAllByRole('button'),
+    ).toEqual([back(), invite(), backup()])
     await fireEvent.click(back())
     expect(openReturning()).toBe(document.activeElement)
     await fireEvent.click(openReturning())
