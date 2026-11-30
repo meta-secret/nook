@@ -2231,7 +2231,7 @@
     "returning": "How would you like to connect?",
     "path_add_device": "Use an invite link",
     "invite_source": "From another Nook device",
-    "path_recover": "Recover from my cloud",
+    "path_recover": "Restore from a backup",
     "backup_access": "Unlock or request access",
     "show_backup_details": "Show backup details",
     "already_use_nook": "Add this device to an existing vault",
