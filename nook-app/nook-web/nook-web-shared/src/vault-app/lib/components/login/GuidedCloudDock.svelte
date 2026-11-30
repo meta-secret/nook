@@ -6,7 +6,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import SetupCloudMark from './SetupCloudMark.svelte'
   import { focusHeadingOnEntry } from './focus-after-render'
-  import type { SetupCloudOption } from './setup-cloud-service'
+  import { SetupCloudBrand, type SetupCloudOption } from './setup-cloud-service'
 
   let {
     vault,
@@ -34,7 +34,11 @@
   const step = $derived(progress.steps[progress.current])
 </script>
 
-<div class="setup-dock-row" data-testid="setup-cloud-form">
+<div
+  class="setup-dock-row"
+  class:s3-editing={service.brand === SetupCloudBrand.S3 && !busy && !error}
+  data-testid="setup-cloud-form"
+>
   <div class="setup-dock-context cloud" data-testid="guided-cloud-provider">
     <span class="mark"><SetupCloudMark brand={service.brand} /></span>
     <div>
@@ -76,6 +80,10 @@
 </div>
 
 <style>
+  .setup-dock-row.s3-editing {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.75rem;
+  }
   .cloud {
     display: flex;
     min-width: 0;
