@@ -84,6 +84,8 @@ A dot-grid illustration labels the laptop **My device**, the cloud **My
 cloud** and the phone **My other device**. A lock inside each device
 represents its offline copy. Below the illustration, a pointer identifies
 the current step. The action for that step sits beside the vault's name.
+**Set up my device** is the welcome screen's single primary action.
+A quiet **Already use Nook?** link opens a separate returning-user screen.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested vault name or enters their own. Creating the first offline
@@ -100,11 +102,16 @@ the current step. The action for that step sits beside the vault's name.
    one-time passphrase appears separately. The linked-device count advances
    when the other device joins.
 
-The identities hub shows the next action for an existing vault.
-Returning users can open an invite, check a passkey or
-[recover from a backup](#recovery) directly from the welcome screen.
-Recovery uses the [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md)
-for the chosen storage location.
+On **Open your vault on this device**, **I have an invite link** opens the
+[join flow](#join-add-this-device). **I have a backup** opens
+[recovery](#recovery). **Back** returns to first-time setup. These are the
+only routes on the returning-user screen.
+Opening an invitation URL goes straight to the join flow. Backup recovery
+uses the chosen storage location's [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
+
+For an existing vault, the identities hub shows the next action. Its
+**Check access** action opens the standalone passkey diagnostic. The
+diagnostic is also available in storage settings.
 
 ### Join (add this device)
 
@@ -114,8 +121,8 @@ shows **My device** beside **My cloud**. The vault, progress markers and
 action area use the same layout as the sender's guide.
 
 - **04 · Open join link.** Rust checks the invitation envelope before this
-  marker reads **Join link opened**. Users entering from the welcome screen
-  can paste the link. A malformed link shows **Join link unavailable** and
+  marker reads **Join link opened**. Users entering from **I have an invite
+  link** can paste it. A malformed link shows **Join link unavailable** and
   directs the user to the current link on the sending device.
 - **05 · Sign in to my cloud.** The receiving device unlocks its device key.
   The one-time passphrase opens the invitation. Its grant determines the
