@@ -24,6 +24,7 @@ import {
   openIdentityPanel,
   openManagePage,
   openOnboardDevicePanel,
+  openStoreId,
   openVaultAfterIdentityJoin,
   openRecoveredVaultFromCard,
   redeemIdentityEnrollmentCode,
@@ -200,6 +201,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     test.setTimeout(180_000)
     const keyPrefix = uniqueS3KeyPrefix('request')
     const secret = await keepSecretOnS3(page, keptKeyring(keyPrefix))
+    const storeId = await openStoreId(page)
     const joinerContext = await createIsolatedContext(browser)
     try {
       const joiner = await joinerContext.newPage()
@@ -265,7 +267,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
       })
       const finish = listed.locator('[data-decision="finishJoining"]')
       await finish.click()
-      await openRecoveredVaultFromCard(joiner)
+      await openRecoveredVaultFromCard(joiner, storeId)
+      expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
     } finally {
