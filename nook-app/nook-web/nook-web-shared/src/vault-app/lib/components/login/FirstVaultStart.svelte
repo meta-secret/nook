@@ -2,11 +2,9 @@
 <script lang="ts">
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowRight, RefreshCw } from '@lucide/svelte'
-  import { Button } from '$lib/components/ui/button'
+  import { ArrowRight } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
-  import DeviceSetupGuide from './DeviceSetupGuide.svelte'
-  import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
+  import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
@@ -92,92 +90,100 @@
     onRecover={onConnectStorage}
   />
 {:else}
-  <section class="welcome" data-testid="first-vault-start">
-    <DeviceSetupGuide {vault} step={1}>
-      <div class="setup-dock-row">
-        <DeviceSetupVaultCopy {vault} />
-        <div class="setup-dock-controls">
-          <Button
-            type="button"
-            disabled={isBusy}
-            class="device-setup-primary"
-            id="first-run-create-identity-btn"
-            data-testid="first-run-create-identity-btn"
-            onclick={() => void create()}
-          >
-            {#if isBusy}<RefreshCw
-                class="size-4 animate-spin"
-                aria-hidden="true"
-              />{/if}
-            {vault.t(I18N_KEYS.FirstRunCreate)}
-          </Button>
-        </div>
-      </div>
+  <section class="welcome device-setup-layout" data-testid="first-vault-start">
+    <DeviceSetupArchitecture {vault} />
+    <div class="paths" data-testid="setup-actions">
+      <button
+        type="button"
+        id="first-run-create-identity-btn"
+        data-testid="first-run-create-identity-btn"
+        aria-labelledby="create-vault-label"
+        aria-describedby="create-vault-hint"
+        disabled={isBusy}
+        onclick={() => void create()}
+      >
+        <strong id="create-vault-label"
+          >{vault.t(I18N_KEYS.FirstRunCreate)}</strong
+        >
+        <span id="create-vault-hint"
+          >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
+        >
+        <ArrowRight size={18} aria-hidden="true" />
+      </button>
       <button
         type="button"
         id="welcome-returning"
-        class="handoff"
         data-testid="welcome-returning"
-        aria-labelledby="handoff-label"
-        aria-describedby="handoff-prompt"
+        aria-labelledby="open-vault-label"
+        aria-describedby="open-vault-hint"
         disabled={isBusy}
         onclick={showReturning}
       >
-        <strong id="handoff-label"
+        <strong id="open-vault-label"
           >{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong
         >
-        <span id="handoff-prompt"
+        <span id="open-vault-hint"
           >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
         >
         <ArrowRight size={18} aria-hidden="true" />
       </button>
-    </DeviceSetupGuide>
+    </div>
   </section>
 {/if}
 
 <style>
   .welcome {
-    width: min(100%, 44rem);
+    width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
   }
-  .handoff {
-    width: 100%;
-    min-height: 44px;
+  .paths {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.25rem 1rem;
-    padding-block: 0.65rem;
-    border-top: 1px solid var(--setup-rule);
-    text-align: start;
-    color: var(--setup-quiet);
-    font-size: 0.875rem;
-    line-height: 1.4;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
   }
-  .handoff strong {
+  .paths button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    min-height: 44px;
+    padding: 1rem;
+    border: 1px solid var(--setup-rule);
+    background: var(--setup-action);
     color: var(--setup-ink);
+    text-align: start;
+    line-height: 1.35;
+  }
+  .paths strong {
+    font-size: 1rem;
     font-weight: 600;
   }
-  .handoff:hover {
-    background: var(--setup-action);
+  .paths span {
+    grid-column: 1;
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
   }
-  .handoff:focus-visible {
+  .paths :global(svg) {
+    grid-area: 1 / 2 / span 2;
+  }
+  .paths button:hover {
+    border-color: var(--setup-ink);
+  }
+  .paths button:focus-visible {
     outline: 2px solid var(--setup-signal);
     outline-offset: 2px;
   }
-  .handoff:disabled {
+  .paths button:disabled {
     opacity: 0.55;
   }
-  @media (max-width: 640px) {
-    .handoff {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    .handoff span {
-      grid-column: 1;
-    }
-    .handoff :global(svg) {
-      grid-area: 1 / 2 / span 2;
+  @media (max-width: 540px) {
+    .paths {
+      grid-template-columns: 1fr;
+      gap: 0.5rem;
     }
   }
 </style>

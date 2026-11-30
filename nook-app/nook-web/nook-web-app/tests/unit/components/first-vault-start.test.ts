@@ -7,7 +7,7 @@ import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 test.each([enLocale, ruLocale])(
-  'shows the local vault and its optional cloud sync',
+  'offers both vault paths before showing either branch’s progress',
   async (locale) => {
     const vault = VaultStateTestFixture.create()
     vault.translations = JSON.stringify(locale)
@@ -22,7 +22,10 @@ test.each([enLocale, ruLocale])(
     })
     const dock = within(view.getByTestId('setup-actions'))
     expect(dock.getAllByRole('button')).toEqual([
-      dock.getByRole('button', { name: locale.first_run.create }),
+      dock.getByRole('button', {
+        name: locale.first_run.create,
+        description: locale.first_run.first_device_path,
+      }),
       dock.getByRole('button', {
         name: locale.first_run.already_use_nook,
         description: locale.first_run.second_device_prompt,
@@ -54,17 +57,8 @@ test.each([enLocale, ruLocale])(
     ).toBeFalsy()
     await fireEvent.click(help)
     expect(help.getAttribute('aria-expanded')).toBe('false')
-    const steps = within(
-      view.getByRole('list', { name: guide.progress }),
-    ).getAllByRole('listitem')
-    expect(
-      steps.map((step) => step.getAttribute('aria-current') === 'step'),
-    ).toEqual([true, false, false])
-    expect(steps.map((step) => step.textContent)).toEqual([
-      expect.stringContaining(guide.local_access),
-      expect.stringContaining(guide.cloud_sync),
-      expect.stringContaining(guide.second_device),
-    ])
+    expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
+    expect(view.queryByText(guide.personal_vault)).toBeFalsy()
     expect(within(dataPath).getByText(guide.my_cloud)).toBeTruthy()
     expect(view.queryByText(guide.create_offline)).toBeFalsy()
 

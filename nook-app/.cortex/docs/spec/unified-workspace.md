@@ -87,9 +87,10 @@ encrypted copies. Three dots lead from the first destination device to a muted
 additional device to show that more devices can join. The outer pictograms,
 progress scale and action divider share the same edges. The pointer and divider
 highlight line up with the current step.
-**Set up my device** is the welcome screen's single primary action.
-Below the creation controls, **04 · On your second device** opens the receiver
-workspace for an invite link or a backup. The sender’s progress list ends at 03.
+The welcome screen shows the shared device diagram above two equally prominent
+actions. **Create a new vault** opens device protection at step 01.
+**Open an existing vault** opens the invite and backup choices at step 04.
+Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested name **Cipher** or enters their own vault name. Creating the first offline

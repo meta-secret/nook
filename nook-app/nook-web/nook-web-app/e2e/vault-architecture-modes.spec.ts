@@ -110,8 +110,7 @@ async function assertGroupsDoNotOverlap(page: Page, testIds: string[]) {
 }
 
 async function continueToPathChooser(page: Page) {
-  // Simple and unified apps open on the one-field first screen; the Sentinel
-  // app keeps its creation chooser.
+  // Simple and unified apps offer the two vault paths. Sentinel opens its creation chooser.
   await expect(
     page
       .getByTestId('first-vault-start')
@@ -493,17 +492,14 @@ test.describe('vault architecture modes', () => {
     )
     await expect(diagram).toContainText('My cloud')
     const progress = start.getByRole('list', { name: 'Setup progress' })
-    await expect(progress.getByRole('listitem')).toHaveCount(3)
-    await expect(progress.locator('[aria-current="step"]')).toContainText(
-      'Set up my device',
-    )
-    await expect(start).not.toContainText(/keyring/i)
-    await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
-      '04 · On your second device',
-    )
+    await expect(progress).toHaveCount(0)
     await expect(
-      start.getByTestId('welcome-returning'),
-    ).toHaveAccessibleDescription('Have an invite link or backup?')
+      start.getByRole('button', { name: 'Create a new vault' }),
+    ).toHaveAccessibleDescription('01–03 · First device')
+    await expect(
+      start.getByRole('button', { name: 'Open an existing vault' }),
+    ).toHaveAccessibleDescription('04–05 · Invite link or backup')
+    await expect(start).not.toContainText(/keyring/i)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
@@ -524,11 +520,11 @@ test.describe('vault architecture modes', () => {
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await expect(start).not.toContainText(/связк/i)
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toContainText('Настроить моё устройство')
+    ).toHaveAccessibleName('Создать новый сейф')
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
@@ -616,7 +612,7 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.
-    await page.getByRole('button', { name: 'Set up my device' }).click()
+    await page.getByRole('button', { name: 'Create a new vault' }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
