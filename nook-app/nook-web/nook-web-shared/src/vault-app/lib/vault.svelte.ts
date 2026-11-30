@@ -414,12 +414,16 @@ export class VaultState extends VaultRuntimeState {
   async ensureProviderSaved(attempt?: FirstCloudConnection) {
     return new providersActions.ProviderPersistenceActions(
       this,
-    ).ensureProviderSaved(attempt ? {
-      draft: this.providerDraft,
-      existing: false,
-      current: attempt.current,
-      newMountId: attempt.mountId,
-    } : undefined);
+    ).ensureProviderSaved(
+      attempt
+        ? {
+            draft: this.providerDraft,
+            existing: false,
+            current: attempt.current,
+            newMountId: attempt.mountId,
+          }
+        : undefined,
+    );
   }
 
   async saveProviderForAddedIdentity(identityId: string) {
@@ -565,21 +569,29 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /** Settings: connect a new sync provider and reconcile with local vault. */
-  async connectAndSyncStagedProvider(attempt?: FirstCloudConnection): Promise<void> {
+  async connectAndSyncStagedProvider(
+    attempt?: FirstCloudConnection,
+  ): Promise<void> {
     const action = new providersActions.ProviderConnectionActions(this);
     if (attempt) {
-      const request: NonNullable<Parameters<typeof action.connectAndSyncStagedProvider>[0]> = {
+      const request: NonNullable<
+        Parameters<typeof action.connectAndSyncStagedProvider>[0]
+      > = {
         attempt,
-        beforeCheckpoint: async () => this.reconcileProviderIdentity(attempt.current),
+        beforeCheckpoint: async () =>
+          this.reconcileProviderIdentity(attempt.current),
       };
       attempt.complete = await action.connectAndSyncStagedProvider(request);
       return;
     }
     const synced = await action.connectAndSyncStagedProvider();
-    if (synced && this.isAuthenticated) await this.reconcileProviderIdentity(() => this.isAuthenticated);
+    if (synced && this.isAuthenticated)
+      await this.reconcileProviderIdentity(() => this.isAuthenticated);
   }
 
-  private async reconcileProviderIdentity(current: () => boolean): Promise<boolean> {
+  private async reconcileProviderIdentity(
+    current: () => boolean,
+  ): Promise<boolean> {
     if (!current()) return false;
     const ensured = await this.identityControl.refresh();
     if (!current()) return false;

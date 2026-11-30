@@ -44,7 +44,12 @@
   let attempt: FirstCloudConnection | undefined
   let savedForRetry = $state(false)
   let mounted = true
-  const backDisabled = $derived(connecting || vault.isVerifying || vault.googleOAuthBusy || vault.icloudOAuthBusy)
+  const backDisabled = $derived(
+    connecting ||
+      vault.isVerifying ||
+      vault.googleOAuthBusy ||
+      vault.icloudOAuthBusy,
+  )
   $effect(() => onCloudDockChange?.(Boolean(configuring)))
   let pickedId = $state('')
   let focusPicker = $state(false)
@@ -95,7 +100,11 @@
   $effect(() => {
     if (complete) untrack(() => vault.clearEnrollmentCode())
   })
-  onDestroy(() => { mounted = false; onCloudDockChange?.(false); vault.clearEnrollmentCode() })
+  onDestroy(() => {
+    mounted = false
+    onCloudDockChange?.(false)
+    vault.clearEnrollmentCode()
+  })
 
   function leaveForAccounts(): void {
     vault.clearEnrollmentCode()
@@ -109,9 +118,16 @@
 
   function connection(mountId: string, saved: boolean): FirstCloudConnection {
     const scope = vault.activeVault
-    return new FirstCloudConnection(mountId, () =>
-      mounted && vault.isAuthenticated &&
-      (scope.kind !== ActiveVaultKind.Open || (vault.activeVault.kind === ActiveVaultKind.Open && vault.activeVault.storeId === scope.storeId)), saved)
+    return new FirstCloudConnection(
+      mountId,
+      () =>
+        mounted &&
+        vault.isAuthenticated &&
+        (scope.kind !== ActiveVaultKind.Open ||
+          (vault.activeVault.kind === ActiveVaultKind.Open &&
+            vault.activeVault.storeId === scope.storeId)),
+      saved,
+    )
   }
 
   function choose(service: SetupCloudOption): void {
@@ -160,7 +176,9 @@
       keep(mount)
       return
     }
-    const service = SETUP_CLOUD_SERVICES.find((option) => new SetupCloudService(option.kind).matches(mount))
+    const service = SETUP_CLOUD_SERVICES.find((option) =>
+      new SetupCloudService(option.kind).matches(mount),
+    )
     if (!service) return
     attempt = connection(mount.id, true)
     savedForRetry = attempt.saved
@@ -182,7 +200,8 @@
         configuring = false
         attempt = undefined
         keep(connected)
-      } else if (!vault.errorMsg) vault.errorMsg = vault.t(I18N_KEYS.AuthStorageSyncFailed)
+      } else if (!vault.errorMsg)
+        vault.errorMsg = vault.t(I18N_KEYS.AuthStorageSyncFailed)
     } finally {
       connecting = false
     }
@@ -200,7 +219,11 @@
     if (configuring) {
       event.preventDefault()
       cancelSetup()
-    } else if (revisiting && selected && selected.syncCheckpoint?.state === 'synced') {
+    } else if (
+      revisiting &&
+      selected &&
+      selected.syncCheckpoint?.state === 'synced'
+    ) {
       event.preventDefault()
       keep(selected)
     }
@@ -255,22 +278,36 @@
       {...vaultActions && !configuring ? { vaultActions } : {}}
     >
       {#if configuring}
-        <GuidedCloudDock {vault} {vaultName} service={configuring} onBack={cancelSetup} onRetry={retry} busy={connecting} error={vault.errorMsg === vault.t(I18N_KEYS.AuthStorageSyncFailed) ? vault.t(I18N_KEYS.FirstRunGuideCloudSyncFailed) : vault.errorMsg} retryLabel={savedForRetry ? '' : vault.t(I18N_KEYS.FirstRunGuideEditConnection)} {backDisabled}>
-            <AuthStorage
-              {vault}
-              cloudSetup
-              embedded
-              hostBack
-              syncProviders={vault.syncProviders}
-              manualProviderSync={vault.manualProviderSync}
-              isVerifying={vault.isVerifying}
-              isInitializing={vault.isInitializing}
-              addProviderOpen={vault.addProviderOpen}
-              loginSetup={vault.loginSetup}
-              onReconnect={connect}
-              onBeginSetup={(kind) => vault.beginProviderSetup(kind)}
-              onCancelSetup={cancelSetup}
-            />
+        <GuidedCloudDock
+          {vault}
+          {vaultName}
+          service={configuring}
+          onBack={cancelSetup}
+          onRetry={retry}
+          busy={connecting}
+          error={vault.errorMsg === vault.t(I18N_KEYS.AuthStorageSyncFailed)
+            ? vault.t(I18N_KEYS.FirstRunGuideCloudSyncFailed)
+            : vault.errorMsg}
+          retryLabel={savedForRetry
+            ? ''
+            : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
+          {backDisabled}
+        >
+          <AuthStorage
+            {vault}
+            cloudSetup
+            embedded
+            hostBack
+            syncProviders={vault.syncProviders}
+            manualProviderSync={vault.manualProviderSync}
+            isVerifying={vault.isVerifying}
+            isInitializing={vault.isInitializing}
+            addProviderOpen={vault.addProviderOpen}
+            loginSetup={vault.loginSetup}
+            onReconnect={connect}
+            onBeginSetup={(kind) => vault.beginProviderSetup(kind)}
+            onCancelSetup={cancelSetup}
+          />
         </GuidedCloudDock>
       {:else}
         <div class="cloud-overview" data-testid="setup-cloud-overview">
@@ -285,7 +322,10 @@
             <SetupCloudPicker
               {vault}
               {mounts}
-              selectedId={selected && selected.syncCheckpoint?.state === 'synced' ? selected.id : ''}
+              selectedId={selected &&
+              selected.syncCheckpoint?.state === 'synced'
+                ? selected.id
+                : ''}
               focusCurrent={focusPicker}
               onConnect={choose}
               onKeep={useMount}

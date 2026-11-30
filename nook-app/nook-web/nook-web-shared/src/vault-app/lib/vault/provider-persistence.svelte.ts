@@ -65,7 +65,10 @@ type InvitedSave = {
   readonly draft: ProviderDraft;
   readonly current: () => boolean;
 };
-type SelectedProviderSave = InvitedSave & { readonly existing: boolean; readonly newMountId?: string };
+type SelectedProviderSave = InvitedSave & {
+  readonly existing: boolean;
+  readonly newMountId?: string;
+};
 
 type ProviderSaveTarget = {
   readonly selection?: SelectedProviderSave;
