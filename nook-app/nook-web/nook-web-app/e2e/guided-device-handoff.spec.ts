@@ -221,8 +221,12 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(receiver.getByTestId('passkey-auth-overlay')).toBeHidden()
     const protect = receiver.getByTestId('receiver-protect-device')
     await protect.click()
-    await receiver.getByTestId('passkey-auth-overlay-dismiss').click()
-    await expect(protect).toBeVisible()
+    await expect(
+      receiverGuide.getByTestId('device-protection-setup-btn'),
+    ).toBeEnabled()
+    await expect(receiver.getByTestId('passkey-auth-overlay')).toHaveCount(0)
+    await receiverGuide.getByTestId('receiver-cancel-protection').click()
+    await expect(protect).toBeFocused()
     await expect(receiver.getByTestId('enrollment-password-input')).toBeHidden()
     await expect(receiver.getByTestId('receiver-connect-cloud')).toBeHidden()
     await unlockInviteForCloud(receiver, passphrase)
