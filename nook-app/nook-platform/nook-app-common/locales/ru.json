@@ -264,7 +264,7 @@
     "vault_picker_extension_pairing_purpose": "Выберите этот сейф, чтобы подключить его к расширению браузера.",
     "vault_picker_unnamed": "Сейф без названия",
     "vault_name_label": "Название сейфа",
-    "vault_name_placeholder": "например, Личный, Работа",
+    "vault_name_placeholder": "например, Cipher, Работа",
     "vault_name_hint": "Короткая подпись, чтобы отличать сейфы на этом устройстве. Технический идентификатор остаётся мелким текстом ниже.",
     "vault_name_required": "Введите название сейфа.",
     "vault_picker_create_new": "Создать новый сейф",

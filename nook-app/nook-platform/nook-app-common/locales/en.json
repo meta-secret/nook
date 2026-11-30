@@ -264,7 +264,7 @@
     "vault_picker_extension_pairing_purpose": "Choose this vault to connect it to the browser extension.",
     "vault_picker_unnamed": "Unnamed vault",
     "vault_name_label": "Vault name",
-    "vault_name_placeholder": "e.g. Personal, Work",
+    "vault_name_placeholder": "e.g. Cipher, Work",
     "vault_name_hint": "A short label to tell vaults apart on this device. The technical store id stays in small print below.",
     "vault_name_required": "Enter a name for your vault.",
     "vault_picker_create_new": "Create new vault",

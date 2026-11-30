@@ -92,7 +92,7 @@ A quiet **Add this device to an existing vault** link sits directly below the
 setup button and opens the receiving device’s setup.
 
 1. **Set up my device.** The user protects the device and confirms the
-   suggested vault name or enters their own. Creating the first offline
+   suggested name **Cipher** or enters their own vault name. Creating the first offline
    copy gives the user one linked device.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,

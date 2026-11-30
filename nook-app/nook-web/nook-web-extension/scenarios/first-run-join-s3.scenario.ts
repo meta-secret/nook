@@ -20,7 +20,7 @@ test('the third setup step opens the same vault on another device', async () => 
   await runScenario(async (devices) => {
     const first = await devices.open('first-device')
     const vault = await startVaultWithPin(first)
-    await nameFirstVault(vault, 'Personal vault')
+    await nameFirstVault(vault, 'Cipher')
     await connectS3InFirstRun(vault, {
       keyPrefix: uniqueS3KeyPrefix('first-run-link'),
       identity: LocalS3Identity.DeviceA,
