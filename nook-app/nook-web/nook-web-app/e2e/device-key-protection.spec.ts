@@ -1,15 +1,19 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
+  addSecret,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
+  expectLoginGateAfterLoad,
   keepVaultIdleLockDisabled,
+  openStoreId,
   waitForVaultOperationsIdle,
   parseJson,
   SENTINEL_APP,
   requireRecord,
   readStringProperty,
+  revealSecretValue,
   signedSentinelInvitation,
   waitForPersistedAppLog,
   openVaultPage,
@@ -746,17 +750,22 @@ test.describe('passkey device-key protection', () => {
     await clickDeviceProtectionSetup(page)
     await expectFirstVaultOpen(page)
 
+    const originalDeviceId = await readDeviceId(page)
+    const originalStoreId = await openStoreId(page)
+    const label = 'Passkey recovery check'
+    const value = 'original-vault-value'
+    await addSecret(page, label, value)
     await clearProtectedAppKeyMetadata(page)
 
     await page.reload()
     // Existing vault stays in the app unlock workflow while device recovery is
     // deferred until the user explicitly asks to unlock it.
-    await expect(page.getByTestId('login-gate')).toBeVisible()
+    await expectLoginGateAfterLoad(page)
     await expect(page.getByTestId('identity-vault-row').first()).toBeVisible()
     await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
     await expect(page.getByTestId('identity-vault-row').first()).toBeEnabled()
 
-    await openVaultPanelAndUnlock(page)
+    await openVaultPanelAndUnlock(page, originalStoreId)
     await expect(page.getByTestId('passkey-auth-overlay')).toBeVisible()
     await expect(page.getByTestId('passkey-auth-overlay-dismiss')).toBeVisible()
     await page.getByTestId('device-protection-use-existing-choice').click()
@@ -766,7 +775,14 @@ test.describe('passkey device-key protection', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('device-protection-error')).toHaveCount(0)
-    await expect(openVaultRow(page)).toBeVisible()
+    await expect(openVaultRow(page)).toHaveAttribute(
+      'data-store-id',
+      originalStoreId,
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    await openVaultPage(page)
+    expect(await readDeviceId(page)).toBe(originalDeviceId)
+    expect(await revealSecretValue(page, label)).toBe(value)
   })
 
   test('falls back to PIN wrapping when the authenticator does not support PRF', async ({
