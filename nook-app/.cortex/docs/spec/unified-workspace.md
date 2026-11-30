@@ -88,8 +88,8 @@ additional device to show that more devices can join. The outer pictograms,
 progress scale and action divider share the same edges. The pointer and divider
 highlight line up with the current step.
 **Set up my device** is the welcome screen's single primary action.
-A quiet **Open an existing vault** link sits directly below the setup button
-and opens a separate returning-user screen.
+A quiet **Add this device to an existing vault** link sits directly below the
+setup button and opens the receiving device’s setup.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested vault name or enters their own. Creating the first offline
@@ -110,12 +110,12 @@ and opens a separate returning-user screen.
    one-time passphrase appears separately. The linked-device count advances
    when the other device joins.
 
-On **Open your vault on this device**, **I have an invite link** opens the
-[join flow](#join-add-this-device). **I have a backup** opens
-[recovery](#recovery). **Back** returns to first-time setup. These are the
-only routes on the returning-user screen.
-Opening an invitation URL goes straight to the join flow. Backup recovery
-uses the chosen storage location's [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
+The receiver chooses **Use an invite link** or **Restore from a backup**.
+Both routes share one action area below stages 04 and 05. The diagram shows
+**Other device**, **My cloud**, and **My device** while the source is unknown.
+**Back** returns to first-time setup and restores focus to its entry link.
+Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
+Backup [recovery](#recovery) uses the chosen storage location’s [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
 
 After local vault creation, setup continues at `/setup`. The **Vaults**
 header link opens the identities hub at `/identities`, where users manage
@@ -127,44 +127,32 @@ diagnostic. The diagnostic is also available in storage settings.
 
 ### Join (add this device)
 
-The sender's stepper ends at **03**. Opening the QR destination or its
-copied URL starts **04** and **05** on the receiving browser. The diagram
-shows **Invite sender**, **My cloud**, and **My device**, with the sending device muted. The vault, progress markers and
-action area use the same layout as the sender's guide.
+The sender’s stepper ends at **03**. The receiver shows two milestones.
 
-- **04 · Open join link.** Rust checks the invitation envelope before this
-  marker reads **Join link opened**. Users entering from **I have an invite
-  link** can paste it. A malformed link shows **Join link unavailable** and
-  directs the user to the current link on the sending device.
-- **05 · Sign in to my cloud.** The receiving device unlocks its device key.
-  The one-time passphrase opens the invitation. Its grant determines the
-  required cloud access. A Drive grant names the authorized account. An
-  iCloud grant identifies the share to accept. An S3 invitation can carry
-  its key or prompt for one. The cloud must accept the designated credentials.
-  - Admission records a new member in the signed identity log. A device
-    that is already an active member keeps its existing vault grants.
-    Opening the invite there leaves the linked-device count unchanged.
-  - The guide offers **Save offline copy** for a granted vault. If the
-    identity grants several vaults, the user chooses which one to save.
-    Saving retrieves that vault's encrypted records into local storage.
-    **Offline copy saved** requires the selected vault in the device's
-    local catalog. The result identifies the receiving device by its
-    recorded name. The user can then open the vault offline after unlocking.
-  - A wrong passphrase or cloud authorization failure keeps the receiving
-    flow open for correction. Rust checks expiry and prior use during
-    admission. An unusable invite needs a current link. After successful
-    admission, a failed save can retry the same vault. If the browser
-    reloads first, the user can unlock the hub to open a granted vault.
+- **04 · Connect this device.** A valid invitation labels the other device
+  **Invite sender**. The user protects this device, unlocks the invitation
+  with its one-time passphrase, and connects the cloud account or key the
+  grant specifies. A malformed link stays at 04 and offers another attempt.
+  Backup discovery, passkey or recovery-word verification, and pending access
+  requests also belong to 04. Admission comes from the signed identity log.
+  An existing member keeps its current grants and device count. Users can
+  retry a wrong passphrase or cloud authorization. Rust checks expiry and
+  prior use during admission. An unusable invitation needs a new link.
+- **05 · Save offline copy.** A signed grant for a vault on this installation
+  makes it available to save. When several vaults are available the user
+  chooses one. Saving retrieves encrypted records into local storage.
+  **Offline copy saved** requires the selected vault in the device’s local
+  catalog. The user can then open it offline after unlocking.
+  A failed save can retry the same vault. After a reload, the user can
+  unlock the hub to open a granted vault.
 
 ### Recovery
 
-For a browser with no device left that has the identity: pick the sync
-provider that keeps the identity, then recover it with a passkey synced to
-this device or a recovery passphrase. Its vaults come with it. If another
-device still has the identity, joining from it is the path instead. A sync
-provider keeps identities, not vaults, as
-[recover a keyring from a sync provider](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
-states.
+Choose the cloud or folder that holds the backup and verify access with a synced
+passkey, recovery words, or approval from a connected device. Discovery
+keeps the receiver at 04. A signed grant for this installation unlocks
+the explicit offline save in 05.
+[Identity recovery architecture](../../../nook-platform/.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
 
 ### New identity
 

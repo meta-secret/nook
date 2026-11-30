@@ -32,12 +32,17 @@ function entry(storeId: string): NookLocalVaultEntry {
 function admitted(
   stores: string[] = ['work'],
   held: NookLocalVaultEntry[] = [],
+  source = ReceiverAccessSource.Invitation,
 ) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.localVaults = held
-  const received = { source: ReceiverAccessSource.Invitation, identityId: 'personal', cloud: ProviderSetupKinds.S3 }
+  const received = {
+    source,
+    identityId: 'personal',
+    cloud: ProviderSetupKinds.S3,
+  }
   vault.receivedVaultAccess = received
   vault.identityControl.view = {
     kind: IdentityControlViewKind.Ready,
@@ -84,6 +89,7 @@ function admitted(
 
 test('saves only the explicitly chosen granted vault and requires the local catalog before completing', async () => {
   const { view, vault, open } = admitted(['first', 'second'])
+  expect(view.getByText(en.receiver.invite_sender)).toBeTruthy()
   expect(open).not.toHaveBeenCalled()
   expect(view.queryByRole('radio', { name: 'withheld' })).toBeFalsy()
   await fireEvent.click(view.getByRole('radio', { name: 'second' }))
@@ -133,6 +139,23 @@ test('an unsuccessful save keeps the explicit retry action, and an already-held 
 test('zero grants never offer a local save', () => {
   const { view, open } = admitted([])
   expect(view.getByRole('status').textContent).toContain(en.receiver.no_vaults)
+  expect(
+    view.getByTestId('receiver-steps').querySelector('[aria-current=step]')
+      ?.textContent,
+  ).toContain(en.receiver.connect_device)
   expect(view.queryByTestId('receiver-save-offline')).toBeFalsy()
   expect(open).not.toHaveBeenCalled()
+})
+
+test('keeps a recovered backup neutral and advances only for an actionable granted vault', () => {
+  const { view } = admitted(['work'], [], ReceiverAccessSource.Backup)
+  expect(view.getByText(en.receiver.other_device)).toBeTruthy()
+  expect(view.queryByText(en.receiver.invite_sender)).toBeFalsy()
+  expect(
+    view.getByTestId('receiver-steps').querySelector('[aria-current=step]')
+      ?.textContent,
+  ).toContain(en.receiver.save_offline)
+  expect(
+    view.getByTestId('receiver-save-offline').hasAttribute('disabled'),
+  ).toBe(false)
 })

@@ -16,13 +16,15 @@ test.each([en, ru])(
       stage: ReceiverStage.Unavailable,
     })
     const labels = locale.receiver
-    const figure = within(view.getByRole('figure', { name: labels.diagram }))
+    const figure = within(
+      view.getByRole('figure', { name: labels.neutral_diagram }),
+    )
     expect(
       figure.getAllByRole('img', {
         name: locale.first_run.guide.encrypted_copy,
       }),
     ).toHaveLength(2)
-    expect(figure.getByText(labels.invite_sender)).toBeTruthy()
+    expect(figure.getByText(labels.other_device)).toBeTruthy()
     expect(figure.getByText(locale.first_run.guide.my_device)).toBeTruthy()
     expect(
       figure.queryAllByRole('img', {
@@ -43,16 +45,21 @@ test.each([en, ru])(
     expect(steps.getAttribute('start')).toBe('4')
     const [link, cloud] = within(steps).getAllByRole('listitem')
     expect(link?.getAttribute('aria-current')).toBe('step')
-    expect(link?.textContent).toContain(labels.open_link)
+    expect(link?.textContent).toContain(labels.connect_device)
 
-    await view.rerender({ vault, stage: ReceiverStage.ConnectCloud })
-    expect(link?.hasAttribute('aria-current')).toBe(false)
-    expect(link?.textContent).toContain('04')
-    expect(link?.textContent).toContain(locale.add_device.receiver_opened)
-    expect(cloud?.getAttribute('aria-current')).toBe('step')
-    expect(cloud?.textContent).toContain(labels.sign_in_cloud)
+    await view.rerender({
+      vault,
+      stage: ReceiverStage.Connect,
+      fromInvite: true,
+    })
+    expect(view.getByRole('figure', { name: labels.diagram })).toBeTruthy()
+    expect(view.getByText(labels.invite_sender)).toBeTruthy()
+    expect(link?.getAttribute('aria-current')).toBe('step')
+    expect(cloud?.hasAttribute('aria-current')).toBe(false)
+    expect(cloud?.textContent).toContain(labels.save_offline)
 
     await view.rerender({ vault, stage: ReceiverStage.SaveOffline })
+    expect(link?.hasAttribute('aria-current')).toBe(false)
     expect(cloud?.getAttribute('aria-current')).toBe('step')
     expect(cloud?.textContent).toContain(labels.save_offline)
     expect(

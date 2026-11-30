@@ -4,7 +4,10 @@
   import { provider_setup_name_key } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { ReceivedVaultAccess } from '$lib/vault/state/session.svelte'
+  import {
+    ReceiverAccessSource,
+    type ReceivedVaultAccess,
+  } from '$lib/vault/state/session.svelte'
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
@@ -12,8 +15,10 @@
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import { ReceiverStage } from './receiver-stage'
 
-  let { vault, received }: { vault: VaultState; received: ReceivedVaultAccess } =
-    $props()
+  let {
+    vault,
+    received,
+  }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
   let heading: HTMLElement
   let openButton = $state<HTMLButtonElement>()
   onMount(() => heading.focus())
@@ -46,12 +51,23 @@
   const target = $derived(
     grants.find((entry) => entry.storeId === picked) || grants[0],
   )
+  const fromInvite = $derived(
+    received.source === ReceiverAccessSource.Invitation,
+  )
   const saved = $derived(
     Boolean(
+      member &&
       target &&
       (savedIds.has(target.storeId) || initiallyHeld.has(target.storeId)) &&
       vault.localVaults.some((entry) => entry.storeId === target?.storeId),
     ),
+  )
+  const stage = $derived(
+    saved
+      ? ReceiverStage.Saved
+      : member && target && vault.deviceProtectionReady
+        ? ReceiverStage.SaveOffline
+        : ReceiverStage.Connect,
   )
   const deviceName = $derived(
     editedName === false ? (member && member.label) || '' : editedName,
@@ -211,12 +227,15 @@
 {/snippet}
 
 <section data-testid="receiver-offline-copy">
-  <ReceiverSetupGuide
-    {vault}
-    stage={saved ? ReceiverStage.Saved : ReceiverStage.SaveOffline}
-  >
+  <ReceiverSetupGuide {vault} {stage} {fromInvite}>
     <h2 class="sr-only" tabindex="-1" bind:this={heading}>
-      {vault.t(saved ? I18N_KEYS.ReceiverSaved : I18N_KEYS.ReceiverSaveOffline)}
+      {vault.t(
+        saved
+          ? I18N_KEYS.ReceiverSaved
+          : stage === ReceiverStage.SaveOffline
+            ? I18N_KEYS.ReceiverSaveOffline
+            : I18N_KEYS.ReceiverConnectDevice,
+      )}
     </h2>
     {#if grants.length > 1}
       <fieldset
@@ -284,7 +303,9 @@
               <button
                 type="submit"
                 class="device-setup-primary"
-                disabled={working || vault.identityControl.busy}
+                disabled={working ||
+                  vault.identityControl.busy ||
+                  !vault.deviceProtectionReady}
                 data-testid="receiver-save-offline"
                 >{vault.t(I18N_KEYS.ReceiverSaveOffline)}</button
               >
@@ -300,7 +321,9 @@
         {vault.t(
           authorized
             ? I18N_KEYS.ReceiverNoVaults
-            : I18N_KEYS.ReceiverUnavailableHint,
+            : fromInvite
+              ? I18N_KEYS.ReceiverUnavailableHint
+              : I18N_KEYS.ExistingBackupUnconfirmed,
         )}
       </p>
       <button
