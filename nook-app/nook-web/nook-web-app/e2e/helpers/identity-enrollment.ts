@@ -18,6 +18,7 @@ import {
   submitOnboardEnrollmentCode,
 } from './onboard-invite'
 import { answerPasskeyPrompt } from './vault-setup'
+import { waitForVaultInitialized } from './settings-auth'
 
 /** One-time passphrase e2e members share with an identity enrollment code. */
 export const E2E_IDENTITY_PASSPHRASE = 'e2e-identity-passphrase'
@@ -203,6 +204,7 @@ export async function joinIdentityThroughCode({
   await joiner.goto('/app/')
   await clearBrowserVault(joiner)
   await joiner.goto(localizeAppLinkForE2e(member, issued.link))
+  await waitForVaultInitialized(joiner)
   await expect(joiner.getByTestId('join-this-device')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })

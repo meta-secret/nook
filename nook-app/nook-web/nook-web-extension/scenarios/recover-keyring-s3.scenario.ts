@@ -14,6 +14,7 @@ import {
   openRecoveredVaultFromCard,
   openVaultPage,
   uniqueS3KeyPrefix,
+  waitForVaultInitialized,
   type E2eS3Location,
 } from '../../nook-web-app/e2e/helpers'
 import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
@@ -135,6 +136,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
       'second device: finishes joining and opens the vault from its card',
       async () => {
         await joiner.goto('/app/')
+        await waitForVaultInitialized(joiner)
         // The device's own fresh key is unlocked with its PIN, then the
         // keyring is recovered from the same provider again.
         await showIdentityCards(joiner)

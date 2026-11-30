@@ -33,6 +33,7 @@ import {
   uniqueS3KeyPrefix,
   UI_TIMEOUT_MS,
   waitForSecretOnDevice,
+  waitForVaultInitialized,
 } from './helpers'
 import type { S3KeptKeyring } from './helpers'
 import {
@@ -254,6 +255,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
 
       // Reopen recovery to read the approval, then open the granted vault.
       await joiner.goto('/app/')
+      await waitForVaultInitialized(joiner)
       await showIdentityCards(joiner)
       const unlock = joiner.getByTestId('identity-unlock')
       await expect(

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
-import { unlockVaultOnLogin } from './settings-auth'
+import { unlockVaultOnLogin, waitForVaultInitialized } from './settings-auth'
 import { disableVaultIdleLock, waitForStorageChainIdle } from './vault-runtime'
 import { openVaultPage, showIdentityCards } from './workspace-navigation'
 
@@ -151,6 +151,7 @@ export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
 
 /** Unlock the existing identity from its card, leaving its first vault uncreated. */
 export async function unlockVaultlessIdentity(page: Page): Promise<Locator> {
+  await waitForVaultInitialized(page)
   await showIdentityCards(page)
   const card = page.getByTestId('identity-card')
   await expect(card).toHaveAttribute('data-status', 'locked')
