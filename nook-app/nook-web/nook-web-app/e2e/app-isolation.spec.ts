@@ -1,6 +1,10 @@
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test } from './fixtures'
-import { createLocalVaultOnLogin, UI_TIMEOUT_MS } from './helpers'
+import {
+  createLocalVaultOnLogin,
+  openReturningVaultRoutes,
+  UI_TIMEOUT_MS,
+} from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 
 const SIMPLE_APP_URL = (
@@ -47,9 +51,8 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
-    await expect(page.getByTestId('login-connect-storage-btn')).toContainText(
-      'I have a backup',
-    )
+    await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
+    await expect(page.getByTestId('welcome-returning')).toBeVisible()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
     await expect(
@@ -204,6 +207,7 @@ test('opens keyring recovery without starting creation', async ({
   const expectedKind =
     testInfo.project.name === 'simple-isolation' ? 'simple' : 'sentinel'
 
+  if (expectedKind === 'simple') await openReturningVaultRoutes(page)
   await page.getByTestId('login-connect-storage-btn').click()
 
   await expect(page.locator('meta[name="nook-app-kind"]')).toHaveAttribute(

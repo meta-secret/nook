@@ -56,7 +56,7 @@ test.describe('check access', () => {
     await expect(page.getByTestId('vault-panel')).toBeVisible()
   })
 
-  test('opens from the first-run screen before any identity exists', async ({
+  test('opens its standalone route before any identity exists', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -66,7 +66,8 @@ test.describe('check access', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
 
-    await page.getByTestId('login-access-check-link').click()
+    await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
+    await page.goto('/access-check')
     await expect(page.getByTestId('access-check-page')).toBeVisible()
     await expect(page).toHaveURL(/\/access-check$/)
 

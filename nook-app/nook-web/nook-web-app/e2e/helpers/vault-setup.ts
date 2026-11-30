@@ -4,6 +4,14 @@ import { unlockVaultOnLogin } from './settings-auth'
 import { disableVaultIdleLock, waitForStorageChainIdle } from './vault-runtime'
 import { openVaultPage, showIdentityCards } from './workspace-navigation'
 
+/** Fresh Simple devices reach their invite and backup from the returning chooser. */
+export async function openReturningVaultRoutes(page: Page): Promise<void> {
+  const entry = page.getByTestId('welcome-returning')
+  await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await entry.click()
+  await expect(page.getByTestId('returning-vault-routes')).toBeVisible()
+}
+
 export async function openLoginProviderSetup(page: Page) {
   if (await page.getByTestId('provider-picker-list').isVisible()) {
     return
@@ -13,7 +21,9 @@ export async function openLoginProviderSetup(page: Page) {
   const legacyLink = page.getByTestId('login-use-storage-provider-link')
   const addBtn = page.getByTestId('add-provider-btn')
   const providerSetup = page.getByTestId('login-provider-setup')
-  const providerEntryPoint = connectBtn
+  const welcome = page.getByTestId('welcome-returning')
+  const providerEntryPoint = welcome
+    .or(connectBtn)
     .or(legacyLink)
     .or(addBtn)
     .or(providerSetup)
@@ -34,7 +44,10 @@ export async function openLoginProviderSetup(page: Page) {
     return
   }
 
-  if (await connectBtn.isVisible()) {
+  if (await welcome.isVisible()) {
+    await openReturningVaultRoutes(page)
+    await connectBtn.click()
+  } else if (await connectBtn.isVisible()) {
     await connectBtn.click()
   } else if (await legacyLink.isVisible()) {
     await legacyLink.click()
