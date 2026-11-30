@@ -1,5 +1,4 @@
 export enum PictogramKind {
-  Laptop = "laptop",
+  Device = "device",
   Cloud = "cloud",
-  Phone = "phone",
 }

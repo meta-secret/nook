@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { Check } from '@lucide/svelte'
+  import { ArrowDown, Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
@@ -51,16 +51,16 @@
         {@const current = !complete && number === step}
         {@const done = complete || number < step}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          {#if current}<span class="step-pointer" aria-hidden="true"
-            ></span>{/if}
+          {#if current}<ArrowDown
+              class="step-pointer"
+              size={20}
+              aria-hidden="true"
+            />{/if}
           <span class="marker" aria-hidden="true">
-            {#if done && !receiving}<Check size={18} />
-            {:else}0{number}{#if done}<Check
-                  size={14}
-                  class="badge"
-                />{/if}{/if}
+            0{number}{#if done}<Check size={13} class="badge" />{/if}
           </span>
           <span
+            class="step-label"
             {...receiving && number === 4 && done
               ? { 'data-testid': 'join-link-received' }
               : {}}>{label}</span
@@ -104,14 +104,12 @@
   .guide {
     position: relative;
     isolation: isolate;
-    width: min(100%, 44rem);
+    width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     background: var(--setup-canvas);
   }
   .setup-panel {
-    --marker: 44px;
-    --diagram-gap: clamp(28px, 5vh, 44px);
-    margin-top: var(--diagram-gap);
+    margin-top: 20px;
   }
   .setup-panel h2 {
     margin: 0 0 16px;
@@ -124,10 +122,31 @@
     margin: 0;
     list-style: none;
     display: grid;
-    grid-template-columns: var(--setup-columns);
+    grid-template-columns: repeat(2, var(--marker) minmax(0, 1fr)) var(
+        --marker
+      );
   }
-  .receiving .steps li:last-child {
+  .steps li:first-child {
+    grid-column: 1;
+  }
+  .steps li:nth-child(2) {
     grid-column: 3;
+  }
+  .steps li:last-child {
+    grid-column: 5;
+  }
+  .step-label {
+    width: max-content;
+    max-width: min(27vw, 14ch);
+    text-wrap: balance;
+  }
+  .steps li:first-child .step-label {
+    align-self: start;
+    text-align: start;
+  }
+  .steps li:last-child .step-label {
+    align-self: end;
+    text-align: end;
   }
   .marker :global(.badge) {
     position: absolute;
@@ -140,7 +159,7 @@
     content: '';
     position: absolute;
     pointer-events: none;
-    inset-inline: calc(var(--end-track) / 2);
+    inset-inline: calc(var(--marker) / 2);
     top: calc(var(--marker) / 2 - 7px);
     height: 14px;
     --tick-spacing: 8px;
@@ -177,33 +196,19 @@
     flex-direction: column;
     align-items: center;
     gap: 9px;
-    padding-inline: 4px;
     text-align: center;
     color: var(--setup-quiet);
     font-size: 0.86rem;
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .step-pointer {
+  .steps li :global(.step-pointer) {
     position: absolute;
     left: 50%;
-    top: calc(0px - var(--diagram-gap));
-    height: calc(var(--diagram-gap) - 6px);
-    width: 2px;
+    bottom: calc(100% + 6px);
     transform: translateX(-50%);
-    background: var(--setup-quiet);
+    color: var(--setup-quiet);
     pointer-events: none;
-  }
-  .step-pointer::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    width: 9px;
-    height: 9px;
-    border: solid var(--setup-quiet);
-    border-width: 0 2px 2px 0;
-    transform: translateX(-50%) rotate(45deg);
   }
   .marker {
     box-shadow: 0 0 0 6px var(--setup-canvas);
@@ -287,10 +292,8 @@
     text-underline-offset: 0.2em;
   }
   .actions {
-    --step-gap: calc(50% - (var(--first-width) + var(--last-width)) / 4);
-    --anchor: calc(
-      var(--first-width) / 2 + (var(--column) - 1) * var(--step-gap)
-    );
+    --step-gap: calc((100% - var(--marker)) / 2);
+    --anchor: calc(var(--marker) / 2 + (var(--column) - 1) * var(--step-gap));
     position: relative;
     isolation: isolate;
     display: flex;
@@ -298,7 +301,7 @@
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    margin: 20px var(--last-inset) 0 var(--first-inset);
+    margin: 20px 0 0;
     border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
   }
@@ -310,13 +313,19 @@
     z-index: -1;
     position: absolute;
     inset: 0 0 -16px;
-    border-image: linear-gradient(
-        to bottom,
-        var(--setup-action),
-        var(--setup-action) calc(100% - 24px),
-        transparent
-      )
-      fill 0 / 0 / 0 100vmax;
+    background: linear-gradient(
+      to bottom,
+      var(--setup-action),
+      var(--setup-action) calc(100% - 24px),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 16px,
+      #000 calc(100% - 16px),
+      transparent
+    );
     pointer-events: none;
   }
   .actions.anchored::before {
@@ -325,7 +334,7 @@
     left: var(--anchor);
     top: -1px;
     transform: translateX(-50%);
-    width: 40px;
+    width: min(40px, var(--marker));
     height: 2px;
     background: var(--setup-signal);
   }

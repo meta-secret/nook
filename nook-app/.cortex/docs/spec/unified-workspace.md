@@ -81,10 +81,12 @@ Simple and unified open with **Keys, not accounts**. Beside the heading,
 encrypted vault offline. Only authorized devices can open it. Online,
 devices exchange encrypted changes through storage the user chooses.
 
-A dot-grid illustration labels the laptop **My device**, the cloud **My
-cloud** and the phone **My other device**. A lock inside each device
-represents its offline copy. Below the illustration, a pointer identifies
-the current step. The action for that step sits beside the vault's name.
+The diagram labels the current device **My device**, the cloud **My cloud**,
+and the destination **My other devices**. Locked portrait pictograms represent
+encrypted copies. Three dots lead from the first destination device to a muted
+additional device to show that more devices can join. The outer pictograms,
+progress scale and action divider share the same edges. The pointer and divider
+highlight line up with the current step.
 **Set up my device** is the welcome screen's single primary action.
 A quiet **Open an existing vault** link sits directly below the setup button
 and opens a separate returning-user screen.
@@ -127,7 +129,7 @@ diagnostic. The diagnostic is also available in storage settings.
 
 The sender's stepper ends at **03**. Opening the QR destination or its
 copied URL starts **04** and **05** on the receiving browser. The diagram
-shows **My device** beside **My cloud**. The vault, progress markers and
+shows **Invite sender**, **My cloud**, and **My device**, with the sending device muted. The vault, progress markers and
 action area use the same layout as the sender's guide.
 
 - **04 · Open join link.** Rust checks the invitation envelope before this

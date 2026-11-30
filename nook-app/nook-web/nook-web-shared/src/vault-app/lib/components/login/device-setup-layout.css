@@ -6,19 +6,13 @@
 .nk-stage.dark:has(.device-setup-layout) {
   --setup-stage-canvas: #292a2b;
 }
-/* Shared axes keep each device centered above its progress marker. */
+/* Portrait silhouettes use the same dot pitch on both devices. */
 .device-setup-layout {
-  --dot-pitch: clamp(3px, 0.55vw, 3.5px);
-  --laptop-width: calc(21 * var(--dot-pitch));
-  --phone-width: calc(11 * var(--dot-pitch));
-  --end-track: clamp(92px, 20vw, 132px);
-  --setup-columns: var(--end-track) minmax(0, 1fr) var(--end-track);
-  --laptop-inset: calc((var(--end-track) - var(--laptop-width)) / 2);
-  --phone-inset: calc((var(--end-track) - var(--phone-width)) / 2);
-  --first-width: var(--laptop-width);
-  --last-width: var(--phone-width);
-  --first-inset: calc((var(--end-track) - var(--first-width)) / 2);
-  --last-inset: calc((var(--end-track) - var(--last-width)) / 2);
+  --setup-max-width: 35rem;
+  --dot-pitch: clamp(2.6px, 0.7vw, 3.5px);
+  --device-width: calc(11 * var(--dot-pitch));
+  --destination-width: calc(31 * var(--dot-pitch));
+  --marker: 44px;
   --setup-canvas: var(--background);
   --setup-ink: var(--foreground);
   --setup-quiet: var(--muted-foreground);
@@ -30,8 +24,12 @@
   color: var(--setup-ink);
 }
 .device-setup-layout.receiving {
-  --first-width: var(--phone-width);
-  --last-width: calc(17 * var(--dot-pitch));
+  --destination-width: var(--device-width);
+}
+@media (max-width: 540px) {
+  .device-setup-layout {
+    --marker: 32px;
+  }
 }
 .dark .device-setup-layout {
   --setup-canvas: var(--setup-stage-canvas, #292a2b);

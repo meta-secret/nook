@@ -21,8 +21,14 @@ test.each([en, ru])(
       figure.getAllByRole('img', {
         name: locale.first_run.guide.encrypted_copy,
       }),
-    ).toHaveLength(1)
+    ).toHaveLength(2)
+    expect(figure.getByText(labels.invite_sender)).toBeTruthy()
     expect(figure.getByText(locale.first_run.guide.my_device)).toBeTruthy()
+    expect(
+      figure.queryAllByRole('img', {
+        name: locale.first_run.guide.device_series,
+      }),
+    ).toHaveLength(0)
     expect(figure.getByText(locale.first_run.guide.my_cloud)).toBeTruthy()
     expect(
       figure.queryByText(locale.first_run.guide.another_device),
