@@ -57,7 +57,6 @@
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import LoginCreateVaultChooser from '$lib/components/login/LoginCreateVaultChooser.svelte'
   import { SentinelGenesisChooserBinding } from '$lib/components/login/sentinel-genesis-chooser-handlers'
-  import LoginVaultManagement from '$lib/components/login/LoginVaultManagement.svelte'
   import LoginVaultPicker from '$lib/components/login/LoginVaultPicker.svelte'
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import LoginProviderManagement from '$lib/components/login/LoginProviderManagement.svelte'
@@ -360,7 +359,13 @@
     const page: UnlockPage =
       current.kind === WorkspaceRouteLookupKind.Unknown
         ? { kind: UnlockPageKind.Stay }
-        : { kind: UnlockPageKind.Route, route: WorkspaceRoute.Identities }
+        : {
+            kind: UnlockPageKind.Route,
+            route:
+              current.route === WorkspaceRoute.Setup
+                ? WorkspaceRoute.Setup
+                : WorkspaceRoute.Identities,
+          }
     const destination: UnlockDestination = { storeId, page }
     void unlockTo(destination)
   }
@@ -477,6 +482,7 @@
       addProviderOpen ||
       vault.keyringRecoveryOpen ||
       newVaultOpen ||
+      vault.workspaceSection !== WorkspaceSection.Setup ||
       vault.identityPage !== WorkspaceSection.Identities ||
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested ||
       directory.kind !== IdentityDirectoryLoadKind.Ready
@@ -507,9 +513,7 @@
       (pinProtected ||
         vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey),
   )
-  const showManagementDisclosure = $derived(
-    confirmedFirstVault || awaitingUnlock,
-  )
+  const resumingFirstVault = $derived(confirmedFirstVault || awaitingUnlock)
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
       vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
@@ -958,7 +962,7 @@
     </IdentitiesHub>
   {/snippet}
 
-  {#if showManagementDisclosure}
+  {#if resumingFirstVault}
     {#if confirmedFirstVault}
       <DeviceSetupGuide {vault} step={1}>
         <DeviceSetupVaultCopy
@@ -990,10 +994,7 @@
         {/if}
       </div>
     {/if}
+  {:else}
+    {@render hub()}
   {/if}
-  <LoginVaultManagement
-    collapsible={showManagementDisclosure}
-    label={vault.t(I18N_KEYS.FirstRunGuideManageVaults)}
-    children={hub}
-  />
 </div>

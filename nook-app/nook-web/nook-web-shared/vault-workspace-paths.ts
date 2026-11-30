@@ -14,6 +14,7 @@ export const VAULT_WORKSPACE_OUTPUT_ALIASES = [
   "identity/vaults",
   "onboard",
   "settings",
+  "setup",
   "vault",
   "vault/devices",
   "vault/import",

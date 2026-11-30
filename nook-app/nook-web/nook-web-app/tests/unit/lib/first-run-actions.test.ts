@@ -413,7 +413,9 @@ describe('first-run setup settles the identity before any vault', () => {
   })
 
   test.each([
-    ['/vault', '/identities'],
+    ['/vault', '/setup'],
+    ['/setup', '/setup'],
+    ['/identities', '/identities'],
     [
       '/extension-connect?connect_id=pending',
       '/extension-connect?connect_id=pending',

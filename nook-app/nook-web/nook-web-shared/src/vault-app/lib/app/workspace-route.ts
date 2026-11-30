@@ -5,6 +5,7 @@ import { ApplicationPath } from "$lib/runtime/routes";
 
 export enum WorkspaceRoute {
   Vault = "vault",
+  Setup = "setup",
   Identities = "identities",
   Overview = "overview",
   Keys = "keys",
@@ -29,6 +30,7 @@ export type WorkspaceRouteLookup =
 
 const WORKSPACE_PATHS: Record<WorkspaceRoute, string> = {
   [WorkspaceRoute.Vault]: "/vault",
+  [WorkspaceRoute.Setup]: "/setup",
   [WorkspaceRoute.Identities]: "/identities",
   [WorkspaceRoute.Overview]: "/identity",
   [WorkspaceRoute.Keys]: "/identity/keys",

@@ -35,7 +35,6 @@ band, the scrolling page and the status line.
     ProviderSyncVisibility,
   } from '$app-wasm'
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
-  import { Button } from '$lib/components/ui/button'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
   import VaultAdmin from '$lib/components/VaultAdmin.svelte'
@@ -170,14 +169,19 @@ band, the scrolling page and the status line.
   const simpleVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Simple,
   )
-  let managementOpen = $state(false)
-  const hubGuide = $derived(
-    simpleVault &&
-      vault.localVaults.length === 1 &&
-      vault.providersLoaded &&
-      !consentPending &&
-      section === WorkspaceSection.Identities,
+  const setupRoute = $derived(
+    section === WorkspaceSection.Setup && !consentPending && simpleVault,
   )
+  const guidedVault = $derived(
+    setupRoute &&
+      Boolean(activeStoreId) &&
+      vault.localVaults.length === 1 &&
+      vault.localVaults[0]?.storeId === activeStoreId,
+  )
+  // The guide reads signed device membership even when no identity cards are displayed.
+  $effect(() => {
+    if (guidedVault) untrack(() => void vault.identityControl.loadSnapshot())
+  })
 
   const identityName = $derived(
     identityLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
@@ -498,7 +502,7 @@ band, the scrolling page and the status line.
     onNewIdentity={newIdentity}
     onRecoverIdentity={recoverKeyringFromProvider}
     onUseIdentity={useIdentity}
-    {...hubGuide ? {} : { currentHealth: identityHealth }}
+    currentHealth={identityHealth}
     overview={identityOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}
     {...consentPending ? { requestPanel: extensionConsent } : {}}
@@ -576,12 +580,9 @@ band, the scrolling page and the status line.
     {vault}
     onDone={() => finishFirstRun(WorkspaceSection.Identities)}
   />
-{:else if consentPending || section === WorkspaceSection.Identities || section === WorkspaceSection.Overview}
-  <div
-    class="grid min-w-0 grid-cols-1 gap-4"
-    data-testid="identities-workspace"
-  >
-    {#if hubGuide}
+{:else if guidedVault}
+  <div class="grid min-w-0 grid-cols-1 gap-4" data-testid="setup-workspace">
+    {#if vault.providersLoaded}
       {#key activeStoreId}
         <DeviceSetupHub
           {vault}
@@ -589,39 +590,38 @@ band, the scrolling page and the status line.
           {identityName}
           onOpenVault={() => openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => openSection(WorkspaceSection.Sync)}
-        />
+        >
+          {#snippet vaultActions()}
+            <button
+              type="button"
+              class="setup-vault-action"
+              data-testid="setup-open-vault"
+              onclick={() => openSection(WorkspaceSection.Vault)}
+            >
+              {vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}<span class="sr-only">
+                · {vaultLabel}</span
+              >
+            </button>
+            <button
+              type="button"
+              class="setup-vault-action"
+              data-testid="setup-lock-vault"
+              onclick={lockIdentity}>{vault.t(I18N_KEYS.WorkspaceLock)}</button
+            >
+          {/snippet}
+        </DeviceSetupHub>
       {/key}
-    {/if}
-    {#if hubGuide && vault.firstRunVaultName}
-      <div class="mx-auto grid w-full max-w-[44rem] gap-2">
-        <div class="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            data-testid="setup-open-vault"
-            onclick={() => openSection(WorkspaceSection.Vault)}
-          >
-            {vault.t(I18N_KEYS.WorkspaceVaultOpen)} · {vaultLabel}
-          </Button>
-          <Button
-            variant="ghost"
-            data-testid="setup-lock-vault"
-            onclick={lockIdentity}
-          >
-            {vault.t(I18N_KEYS.WorkspaceLock)}
-          </Button>
-        </div>
-        <details bind:open={managementOpen}>
-          <summary
-            class="cursor-pointer py-2 text-sm text-muted-foreground"
-            data-testid="setup-manage-vaults"
-            >{vault.t(I18N_KEYS.FirstRunGuideManageVaults)}</summary
-          >
-          {@render hub()}
-        </details>
-      </div>
     {:else}
-      {@render hub()}
+      <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
     {/if}
+    {@render quietStatus()}
+  </div>
+{:else if consentPending || section === WorkspaceSection.Identities || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup}
+  <div
+    class="grid min-w-0 grid-cols-1 gap-4"
+    data-testid="identities-workspace"
+  >
+    {@render hub()}
     {@render quietStatus()}
   </div>
 {:else if scope === ManageSectionScope.Identity}
