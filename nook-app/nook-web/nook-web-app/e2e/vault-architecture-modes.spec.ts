@@ -1,3 +1,4 @@
+import ruLocale from '../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { ReplicationType } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test, type Page } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
@@ -481,9 +482,8 @@ test.describe('vault architecture modes', () => {
     const start = page.getByTestId('first-vault-start')
     await continueToPathChooser(page)
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
-    await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Keys, not accounts',
-    )
+    const title = start.getByRole('heading', { level: 1 })
+    await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
     const devices = diagram.getByRole('img')
     await expect(devices).toHaveCount(2)
@@ -499,7 +499,7 @@ test.describe('vault architecture modes', () => {
     )
     await expect(start).not.toContainText(/keyring/i)
     await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Open an existing vault',
+      'Add this device to an existing vault',
     )
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -510,11 +510,9 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
-    await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Ключи вместо аккаунтов',
-    )
+    await expect(title).toHaveText('Ключи вместо аккаунтов')
     await expect(start.getByTestId('welcome-returning')).toHaveText(
-      'Открыть существующий сейф',
+      'Подключить устройство к существующему сейфу',
     )
     await expect(diagram).toContainText('Моё облако')
     await expect(diagram).toContainText('Мои другие устройства')
@@ -527,14 +525,15 @@ test.describe('vault architecture modes', () => {
     ).toContainText('Настроить моё устройство')
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(returning.getByRole('heading', { level: 1 })).toHaveText(
-      'Откройте свой сейф на этом устройстве',
+    const heading = returning.getByRole('heading', { level: 2 })
+    await expect(heading).toHaveText('Как вы хотите подключиться?')
+    const invite = returning.getByTestId('login-join-identity-btn')
+    await expect(invite).toHaveAccessibleName('Использовать ссылку-приглашение')
+    await expect(invite).toHaveAccessibleDescription(
+      'С другого устройства Nook',
     )
     await expect(
-      returning.getByRole('button', { name: 'Есть ссылка-приглашение' }),
-    ).toHaveAccessibleDescription('С другого устройства Nook')
-    await expect(
-      returning.getByRole('button', { name: 'Есть резервная копия' }),
+      returning.getByRole('button', { name: ruLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription('Разблокировать или запросить доступ')
   })
 

@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   addSecret,
-  answerPasskeyPrompt,
+  connectGoogleDriveVault,
   beginAddSyncProvider,
   clearBrowserVault,
   createIsolatedContext,
@@ -14,7 +14,6 @@ import {
   openLoginProviderSetup,
   openStorageSettings,
   openVaultPage,
-  openVaultRow,
   uniqueSecretKey,
   waitForGoogleOAuthSignedIn,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -67,13 +66,13 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await contextB?.close()
   })
 
-  test('creates on empty Drive recovery and lists the signed keyring by stable ID', async ({
+  test('keeps empty cloud recovery read-only and lists an existing signed keyring by stable ID', async ({
     browser,
   }) => {
-    const createdName = 'Travel keyring'
+    const createdName = enLocale.first_run.name_placeholder
     const renamedName = 'Shared travel keyring'
 
-    // Browser A starts recovery and creates a keyring on the empty Drive.
+    // Signing in to an empty backup cannot create an identity or advance to saving.
     await installSyncRemote(deviceA, target)
     await installGoogleOAuthMock(deviceA, target.pat)
     await deviceA.goto('/vault')
@@ -82,24 +81,24 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await openLoginProviderSetup(deviceA)
     await deviceA.getByTestId('provider-option-oauth-file').click()
     await deviceA.getByTestId('google-sign-in-btn').click()
-    const createOnDrive = deviceA.getByTestId('google-drive-create-keyring')
-    await expect(createOnDrive).toHaveText(
-      enLocale.provider_vaults.create_keyring,
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    await createOnDrive.click()
-    await expect(deviceA.getByTestId('first-run-protect-step')).toBeVisible()
-    await answerPasskeyPrompt(deviceA)
-    await expect(deviceA.getByTestId('first-run-name-step')).toBeVisible({
+    await expect(deviceA.getByTestId('google-drive-vaults-empty')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(deviceA.getByTestId('first-run-storage-step')).toHaveCount(0)
-    await expect(deviceA.getByTestId('first-run-sync-step')).toHaveCount(0)
-    await deviceA.getByTestId('first-run-identity-name-input').fill(createdName)
-    await deviceA.getByTestId('first-run-identity-create-btn').click()
-    await expect(openVaultRow(deviceA)).toContainText(
-      enLocale.workspace.first_identity.vault_label,
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    await expect(
+      deviceA.getByTestId('google-drive-create-keyring'),
+    ).toHaveCount(0)
+    await expect(
+      deviceA.getByTestId('receiver-steps').locator('[aria-current="step"]'),
+    ).toContainText('Connect this device')
+    await expect(deviceA.getByTestId('receiver-save-offline')).toHaveCount(0)
+    expect(await listLocalVaultEntries(deviceA)).toHaveLength(0)
+
+    // Populate the same Drive using explicit sender setup.
+    await connectGoogleDriveVault(
+      deviceA,
+      target.pat,
+      target.repoName,
+      target.stub,
     )
     await disableVaultIdleLock(deviceA)
     await openVaultPage(deviceA)

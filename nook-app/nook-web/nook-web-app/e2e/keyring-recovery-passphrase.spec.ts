@@ -16,6 +16,7 @@ import {
   openStoreId,
   openVaultPage,
   readSecretOfVault,
+  openGrantedBackup,
   RECOVERY_PASSPHRASE_LABEL,
   triggerVaultSyncRefresh,
   uniqueS3KeyPrefix,
@@ -134,6 +135,7 @@ test.describe('keyring recovery passphrase', () => {
       await expect(step).toHaveCount(0, {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
+      await openGrantedBackup(device, first.storeId)
       expect(await readSecretOfVault(device, first)).toBe(first.value)
       expect(await readSecretOfVault(device, later)).toBe(later.value)
 

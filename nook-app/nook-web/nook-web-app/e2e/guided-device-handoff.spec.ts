@@ -12,6 +12,7 @@ import {
   createIsolatedContext,
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  NOTIFICATION_TIMEOUT_MS,
   expectIdentityMembers,
   keepVaultIdleLockDisabled,
   listLocalVaultEntries,
@@ -196,10 +197,12 @@ test('hands the same invitation to a second device and counts it only after join
     const receivingProgress = receiver.getByTestId('receiver-steps')
     await expect(
       receivingProgress.locator('[aria-current="step"]'),
-    ).toContainText('Open join link')
+    ).toContainText('Connect this device')
     await receiver.getByTestId('enrollment-code-input').fill(invitation)
     await receiver.getByRole('button', { name: 'Open join link' }).click()
-    await expect(receiver.getByTestId('join-link-received')).toBeVisible()
+    await expect(
+      receivingProgress.locator('[aria-current="step"]'),
+    ).toContainText('Connect this device')
     await expect(receiver.getByTestId('receiver-connect-cloud')).toHaveCount(0)
     await expect(receiver.getByTestId('receiver-protect-device')).toBeVisible()
     await receiver.getByTestId('join-back').click()
@@ -214,7 +217,9 @@ test('hands the same invitation to a second device and counts it only after join
     const enter = receiver.getByTestId('receiver-open-vault')
     await expect(receivingSteps).toHaveAttribute('start', '4')
     await expect(receivingSteps.getByRole('listitem')).toHaveCount(2)
-    await expect(receiver.getByTestId('join-link-received')).toBeVisible()
+    await expect(receivingSteps.locator('[aria-current="step"]')).toContainText(
+      'Connect this device',
+    )
     expect(
       await receiverGuide.evaluate(
         (node) => node.getBoundingClientRect().right <= window.innerWidth,
@@ -244,6 +249,10 @@ test('hands the same invitation to a second device and counts it only after join
       E2E_GOOGLE_ACCOUNT_EMAIL,
     )
     await expect(receiver.getByTestId('join-google-sign-in')).toBeVisible()
+    await expect(receivingSteps.locator('[aria-current="step"]')).toContainText(
+      'Connect this device',
+    )
+    await expect(save).toHaveCount(0)
     const instructions = await receiver
       .getByTestId('receiver-connect-cloud')
       .innerText()
@@ -254,11 +263,14 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(save).toHaveCount(0)
     await connectInvitedCloud(receiver, save)
     await expect(save).toBeEnabled()
+    await expect(receivingSteps.locator('[aria-current="step"]')).toContainText(
+      'Save offline copy',
+    )
     await expect(enter).toHaveCount(0)
     expect((await listLocalVaultEntries(receiver)).length).toBe(0)
     await sender.bringToFront()
     await expect(count).toHaveText('2 devices linked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      timeout: NOTIFICATION_TIMEOUT_MS,
     })
     await receiver.bringToFront()
     // An interrupted download cannot complete the offline step; retry it
@@ -314,7 +326,7 @@ test('hands the same invitation to a second device and counts it only after join
     ).toBe(true)
     await sender.bringToFront()
     await expect(count).toHaveText('2 devices linked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      timeout: NOTIFICATION_TIMEOUT_MS,
     })
     await expect(steps).toHaveCount(3)
     await expect(steps.nth(2)).toContainText(/joined/i)
@@ -336,7 +348,7 @@ test('hands the same invitation to a second device and counts it only after join
       await connectInvitedCloud(replay, unavailable)
       await expect(
         replay.getByTestId('receiver-steps').locator('[aria-current="step"]'),
-      ).toContainText('Open join link')
+      ).toContainText('Connect this device')
       await expect(replay.getByTestId('receiver-save-offline')).toHaveCount(0)
       expect((await listLocalVaultEntries(replay)).length).toBe(0)
       await expect(sender.getByTestId('identities-hub')).toBeVisible()
@@ -358,7 +370,7 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   const receiving = page.getByTestId('receiver-setup-guide')
   const steps = receiving.getByTestId('receiver-steps')
   await expect(steps.locator('[aria-current="step"]')).toContainText(
-    'Open join link',
+    'Connect this device',
   )
   await expect(
     receiving.getByRole('heading', { name: 'Join link unavailable' }),
@@ -368,7 +380,7 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   await page.getByTestId('header-language-select').click()
   await page.getByTestId('header-language-option-ru').click()
   await expect(steps.locator('[aria-current="step"]')).toContainText(
-    'Открыть ссылку',
+    'Подключить устройство',
   )
   await expect(
     receiving.getByRole('heading', {

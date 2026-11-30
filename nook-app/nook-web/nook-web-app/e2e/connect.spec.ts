@@ -1,3 +1,4 @@
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import { expect, test } from './fixtures'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
 import {
@@ -112,21 +113,25 @@ test.describe('vault connect flow', () => {
     const returning = page.getByTestId('returning-vault-routes')
     await expect(
       returning.getByRole('heading', {
-        name: 'Open your vault on this device',
+        name: 'How would you like to connect?',
       }),
     ).toBeFocused()
     await expect(
-      returning.getByRole('button', { name: 'I have an invite link' }),
+      returning.getByRole('button', { name: 'Use an invite link' }),
     ).toHaveAccessibleDescription('From another Nook device')
     await expect(
-      returning.getByRole('button', { name: 'I have a backup' }),
+      returning.getByRole('button', { name: enLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription('Unlock or request access')
     await expect(page.getByTestId('first-run-create-identity-btn')).toHaveCount(
       0,
     )
-    await expect(
-      page.getByRole('list', { name: 'Setup progress' }),
-    ).toHaveCount(0)
+    const progress = page.getByTestId('receiver-steps')
+    await expect(progress).toHaveAttribute('start', '4')
+    await expect(progress.getByRole('listitem')).toHaveCount(2)
+    await expect(progress.locator('[aria-current="step"]')).toContainText(
+      'Connect this device',
+    )
+    await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await page.getByTestId('login-connect-storage-btn').click()
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()

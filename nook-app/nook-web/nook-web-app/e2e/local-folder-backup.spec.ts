@@ -9,8 +9,10 @@ import {
   expectEmptyLocalFolderRejected,
   installPasskeyMock,
   openStorageSettings,
+  openGrantedBackup,
   openStoreId,
   readSecretOfVault,
+  listLocalVaultEntries,
   uniqueSecretKey,
   waitForVaultOperationsIdle,
   openVaultPage,
@@ -130,12 +132,6 @@ test.describe('local folder backup provider', () => {
       )
       .click()
 
-    // The keyring is recovered with its vault, which stays on its card.
-    await expect(
-      page.locator(
-        `[data-testid="identity-vault-row"][data-store-id="${kept.storeId}"]`,
-      ),
-    ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('remote-vault-choice')).toHaveCount(0)
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
     await expect(page.getByTestId('local-folder-setup')).toHaveCount(0)
@@ -143,6 +139,7 @@ test.describe('local folder backup provider', () => {
     await page.evaluate(() => {
       localStorage.removeItem('nook_e2e_passkey_mode')
     })
+    await openGrantedBackup(page, kept.storeId)
     expect(await readSecretOfVault(page, kept)).toBe(kept.value)
   })
 
@@ -287,13 +284,10 @@ test.describe('local folder backup provider', () => {
     await expect(page.getByTestId('remote-vault-choice')).toHaveCount(0, {
       timeout: 30_000,
     })
-    // The keyring lands on the keyrings page with its vault on its card;
-    // no vault opens on its own.
-    await expect(
-      page.locator(
-        `[data-testid="identity-vault-row"][data-store-id="${latestStoreId}"]`,
-      ),
-    ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await openGrantedBackup(page, latestStoreId)
+    expect(
+      (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
+    ).toEqual([latestStoreId])
   })
 })
