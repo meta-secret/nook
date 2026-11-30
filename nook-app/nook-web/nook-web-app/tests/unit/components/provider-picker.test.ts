@@ -27,7 +27,7 @@ function renderWithoutFolderAccess() {
 
 /** The picker with translation keys as its text, for a vault replicated
  * one way or the other. */
-function renderFor(replication: ReplicationType) {
+function renderFor(replication: ReplicationType, existingBackup = false) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 't').mockImplementation((request) =>
     typeof request === 'string' ? request : request.key,
@@ -37,6 +37,7 @@ function renderFor(replication: ReplicationType) {
   const props = {
     vault,
     onSelect,
+    existingBackup,
     localFolder: PickerRow.Offered,
   } satisfies ComponentProps<typeof ProviderPicker>
   return { view: render(ProviderPicker, props), onSelect }
@@ -55,6 +56,19 @@ describe('provider picker', () => {
     await fireEvent.click(s3)
 
     expect(onSelect).toHaveBeenCalledWith(ProviderSetupKinds.S3)
+  })
+
+  test('the existing-backup picker offers only storage it can read without creating a share', () => {
+    const { view } = renderFor(ReplicationType.Personal, true)
+    expect(view.queryByTestId('provider-option-icloud')).toBeFalsy()
+    for (const option of ['local-folder', 'oauth-file', 's3', 'github'])
+      expect(view.getByTestId('provider-option-' + option)).toBeTruthy()
+    view.unmount()
+    expect(
+      renderFor(ReplicationType.Personal).view.getByTestId(
+        'provider-option-icloud',
+      ),
+    ).toBeTruthy()
   })
 
   test('a vault shared with other accounts cannot use S3, as with GitHub', () => {

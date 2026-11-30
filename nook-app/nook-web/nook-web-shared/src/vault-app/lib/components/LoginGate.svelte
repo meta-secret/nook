@@ -45,6 +45,7 @@
   import type { ProviderKind } from '$lib/auth/providers'
   import { WorkspaceRoute } from '$lib/app/workspace-route'
   import { WorkspaceSectionRoute } from '$lib/vault/ui'
+  import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { IdentityPages } from '$lib/vault/identity-pages'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
@@ -637,9 +638,13 @@
     await onCreateDeviceVault(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }
 
+  function scanRecoveryProvider(): void | Promise<void> {
+    return guidedBackup ? new ProviderConnectionActions(vault).listKeyringsForRecovery(I18N_KEYS.ExistingBackupEmpty) : onUnlock()
+  }
+
   function handleFirstConnectSubmit(e: Event) {
     e.preventDefault()
-    void onUnlock()
+    void scanRecoveryProvider()
   }
 
   $effect(() => {
@@ -756,7 +761,7 @@
               {vault}
               busy={isVerifying}
               {backupRestore}
-              onApplied={onUnlock}
+              onApplied={scanRecoveryProvider}
             />
           {/key}
         {:else if setupView.kind === SetupDraftForm.OAuth}
@@ -768,7 +773,7 @@
             {isVerifying}
             {isInitializing}
             onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
-            onConnect={onUnlock}
+            onConnect={scanRecoveryProvider}
             onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
               ? createFromEmptyDrive : false}
           />
@@ -779,7 +784,7 @@
             {isVerifying}
             {isInitializing}
             onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
-            onConnect={onUnlock}
+            onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.S3}
           <S3ProviderSetupWizard
@@ -788,7 +793,7 @@
             {isVerifying}
             {isInitializing}
             onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
-            onConnect={onUnlock}
+            onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.LocalFolder}
           <LocalFolderProviderSetupWizard
@@ -798,7 +803,7 @@
             {isVerifying}
             {isInitializing}
             onCancelSetup={guidedBackup ? leaveBackupProvider : onCancelSetup}
-            onConnect={onUnlock}
+            onConnect={scanRecoveryProvider}
           />
         {:else}
           <form

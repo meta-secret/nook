@@ -725,9 +725,10 @@ export class FirstRunActions {
       if (
         checked.isErr() ||
         !vault.identityControl.snapshot ||
+        vault.identityControl.snapshot.identityId !== backup.identityId ||
         vault.identityControl.snapshot.standing !== "member"
       ) {
-        vault.errorMsg = vault.t(I18N_KEYS.RecoveryPassphraseRecoverFailed);
+        vault.errorMsg = vault.t(I18N_KEYS.ExistingBackupUnconfirmed);
         return false;
       }
     }

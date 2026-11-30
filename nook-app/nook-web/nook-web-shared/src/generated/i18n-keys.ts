@@ -660,6 +660,7 @@ export const I18N_KEYS = {
   ErrorsVaultCreationFailed: 'errors.vault_creation_failed',
   ErrorsVaultRenameFailed: 'errors.vault_rename_failed',
   ErrorsVaultSelectionFailed: 'errors.vault_selection_failed',
+  ExistingBackupEmpty: 'existing_backup.empty',
   ExistingBackupFound: 'existing_backup.found',
   ExistingBackupFoundHint: 'existing_backup.found_hint',
   ExistingBackupIcloudInviteHint: 'existing_backup.icloud_invite_hint',

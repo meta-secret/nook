@@ -486,7 +486,7 @@ Checking which passkey opens an identity decrypts in memory.
     role="status"
     data-testid="google-drive-vaults-empty"
   >
-    {vault.t(I18N_KEYS.FirstRunSyncEmpty)}
+    {vault.t(backupRestore ? I18N_KEYS.ExistingBackupEmpty : I18N_KEYS.FirstRunSyncEmpty)}
   </p>
   {#if canCreate}
     <Button
