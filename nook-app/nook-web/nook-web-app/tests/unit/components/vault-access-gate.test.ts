@@ -106,6 +106,43 @@ describe('vault access gate', () => {
     },
   )
 
+  test.each([
+    enLocale.device_protection.not_found_title,
+    enLocale.device_protection.passkey_create_not_allowed,
+  ])(
+    'presents a protection error once beside the controls and clears it on Back',
+    async (error) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(enLocale)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+      vault.firstRun = FirstRunStage.Protect
+      const view = gate(vault, true, true)
+      vault.errorMsg = error
+      await tick()
+
+      const alert = view.getByRole('alert')
+      expect(alert).toBe(view.getByTestId('device-protection-error'))
+      expect(alert.textContent).toContain(error)
+      await fireEvent.click(view.getByTestId('first-run-back'))
+      expect(view.queryByRole('alert')).toBeFalsy()
+      expect(vault.errorMsg).toBe('')
+    },
+  )
+
+  test('keeps global errors when a direct invitation is shown ahead of protection', () => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(enLocale)
+    vault.firstRun = FirstRunStage.Protect
+    vault.enrollmentFromUrlPending = true
+    vault.errorMsg = 'Could not load local settings'
+    const view = gate(vault, true, true)
+    expect(view.getByTestId('join-this-device')).toBeTruthy()
+    expect(
+      within(view.getByTestId('vault-status-bar')).getByRole('alert')
+        .textContent,
+    ).toContain(vault.errorMsg)
+  })
+
   test.each([enLocale, ruLocale])(
     'labels the suggested vault name and requires a nonblank name',
     async (locale) => {

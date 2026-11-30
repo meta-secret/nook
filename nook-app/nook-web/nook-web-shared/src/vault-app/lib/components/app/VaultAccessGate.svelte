@@ -107,12 +107,17 @@
   }
 
   /** A first vault waiting for its passkey shows the guided step in place. */
-  const firstRunProtect = $derived(
+  const firstRunProtectionRequested = $derived(
     vault.firstRun === FirstRunStage.Protect &&
       (showPasskeyOverlay || Boolean(vault.firstRunEmptyDriveToken)),
   )
 
+  const showFirstRunProtect = $derived(
+    firstRunProtectionRequested && !vault.enrollmentFromUrlPending,
+  )
+
   function leaveFirstRunProtect(): void {
+    vault.dismissError()
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
     void focusAfterRender('first-run-create-identity-btn')
@@ -159,7 +164,7 @@
           />
         {/key}
       {/key}
-    {:else if firstRunProtect}
+    {:else if showFirstRunProtect}
       <FirstRunProtectStep {vault} onBack={leaveFirstRunProtect} />
     {:else if firstRunSetup}
       {#if vault.firstRun === FirstRunStage.Storage}
@@ -215,7 +220,7 @@
       lastSync={vault.lastSync}
       isSyncing={vault.isSyncActivityVisible}
       successMsg={vault.successMsg}
-      errorMsg={vault.errorMsg}
+      errorMsg={showFirstRunProtect ? '' : vault.errorMsg}
       {appVersion}
       label="Nook"
       showSyncStatus={false}
@@ -224,7 +229,7 @@
       onDismissSuccess={() => vault.dismissSuccess()}
       onDismissError={() => vault.dismissError()}
     />
-    {#if showPasskeyOverlay && !firstRunProtect}
+    {#if showPasskeyOverlay && !firstRunProtectionRequested}
       <PasskeyAuthOverlay {vault} onDismiss={onDismissPasskey} />
     {/if}
   {/if}
