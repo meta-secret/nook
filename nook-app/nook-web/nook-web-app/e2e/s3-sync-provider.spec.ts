@@ -58,7 +58,7 @@ async function issueS3Invite(page: Page, keyChoice: string): Promise<string> {
   if (await clear.isVisible()) await clear.click()
   const chip = page.getByTestId(`onboard-key-option-${keyChoice}`)
   await chip.click({ timeout: UI_TIMEOUT_MS })
-  await expect(chip).toHaveAttribute('aria-checked', 'true')
+  await expect(chip).toBeChecked()
   const field = await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
   const link = await field.inputValue()
   expect(link).toContain('#enroll=')

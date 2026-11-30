@@ -180,7 +180,10 @@ Every place that offers "Add a device" opens this.
 {#snippet done()}
   <Button
     type="button"
-    class="device-setup-secondary nk-go h-11 justify-self-start px-5"
+    variant={onBackToCloud ? 'ghost' : 'default'}
+    class={onBackToCloud
+      ? 'device-setup-secondary'
+      : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
     data-testid="add-device-done"
     onclick={() => leave(onBack)}
   >
@@ -312,7 +315,7 @@ Every place that offers "Add a device" opens this.
         <OnboardDevice
           {vault}
           mounts={invitationMounts}
-          {...onBackToCloud && vaultName ? { vaultName } : {}}
+          {...onBackToCloud && vaultName ? { vaultName, selectedCloud } : {}}
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}

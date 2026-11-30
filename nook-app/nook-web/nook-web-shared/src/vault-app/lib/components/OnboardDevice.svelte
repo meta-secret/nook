@@ -1,7 +1,10 @@
 <script lang="ts">
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import type { EnrollmentCodeIssueResult } from '$lib/vault/enrollment-issue-failure'
-  import type { EnrollmentCodeIssueRequest } from '$lib/vault/password-enrollment-issue'
+  import {
+    enrollmentPassphraseReady,
+    type EnrollmentCodeIssueRequest,
+  } from '$lib/vault/password-enrollment-issue'
   import {
     InviteChoiceShapeKind,
     InviteProviderChoiceKind,
@@ -45,6 +48,7 @@
     manualJoin,
     done,
     vaultName,
+    selectedCloud,
     onManageAccounts,
     onAddS3Key,
   }: {
@@ -61,6 +65,7 @@
     manualJoin: string
     /** Leaves the flow once the invite is out. */
     vaultName?: string
+    selectedCloud?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
     onManageAccounts: () => void
@@ -78,6 +83,7 @@
   let localError = $state('')
   let isGenerating = $state(false)
   const issued = $derived(vault.issuedEnrollment)
+  const formId = $props.id()
 
   const compatibleMounts = $derived.by(() => {
     const mountRequest: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
@@ -167,6 +173,19 @@
     }
   }
 
+  const missingRequirement = $derived.by(() => {
+    if (!vaultName) return ''
+    if (invitedMounts.length === 0)
+      return vault.t(I18N_KEYS.ErrorsCloudSyncProviderRequired)
+    if (invitedMounts.some((provider) => awaitsAccount(choiceOf(provider)))) {
+      return vault.t(I18N_KEYS.OnboardDeviceSharedIdentityRequired)
+    }
+    if (!enrollmentPassphraseReady(passphrase)) {
+      return vault.t(I18N_KEYS.IdentityControlErrorPassphraseShort)
+    }
+    return ''
+  })
+
   function providerDetail(provider: StorageProvider): string {
     const detailRequest: Parameters<typeof localizedProviderStorageDetail>[0] =
       { provider, t: vault.t }
@@ -174,6 +193,7 @@
   }
 
   async function submitOnboard() {
+    if (isBusy || isGenerating || missingRequirement) return
     localError = ''
     onClearCode()
     if (invitedMounts.length === 0) {
@@ -207,27 +227,17 @@
   {@const chosen = InviteProviderChoices.valueOf(credentialOf(provider.id))}
   <div
     class="flex flex-wrap items-center gap-1.5 pl-7"
+    class:guided-keys={Boolean(vaultName)}
     role="radiogroup"
     aria-label={vault.t(I18N_KEYS.OnboardDeviceInviteKey)}
     data-testid="onboard-key-{provider.id}"
   >
+    {#if vaultName}<p class="w-full font-medium">
+        {vault.t(I18N_KEYS.OnboardDeviceInviteKey)}
+      </p>{/if}
     {#each options as option (option.value)}
       {@const picked = option.value === chosen}
-      <button
-        type="button"
-        role="radio"
-        aria-checked={picked}
-        title={optionHint(option)}
-        class="inline-flex h-8 max-w-full items-center gap-1.5 border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
-          ? 'border-foreground/70 bg-background text-foreground'
-          : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
-        data-testid="onboard-key-option-{option.value}"
-        disabled={isBusy || isGenerating}
-        onclick={() => {
-          const pick: KeyPick = { providerId: provider.id, option }
-          pickKey(pick)
-        }}
-      >
+      {#snippet optionLabel()}
         {#if option.id}
           <KeyRound class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="min-w-0 truncate font-mono">{option.id}</span>
@@ -242,7 +252,38 @@
           {/if}
           <span>{vault.t(option.labelKey)}</span>
         {/if}
-      </button>
+      {/snippet}
+      {#if vaultName}
+        <label class="key-option">
+          <input
+            type="radio"
+            name="{formId}-key-{provider.id}"
+            checked={picked}
+            disabled={isBusy || isGenerating}
+            data-testid="onboard-key-option-{option.value}"
+            onchange={() => pickKey({ providerId: provider.id, option })}
+          />
+          {@render optionLabel()}
+        </label>
+      {:else}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={picked}
+          title={optionHint(option)}
+          class="inline-flex h-8 max-w-full items-center gap-1.5 border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
+            ? 'border-foreground/70 bg-background text-foreground'
+            : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
+          data-testid="onboard-key-option-{option.value}"
+          disabled={isBusy || isGenerating}
+          onclick={() => {
+            const pick: KeyPick = { providerId: provider.id, option }
+            pickKey(pick)
+          }}
+        >
+          {@render optionLabel()}
+        </button>
+      {/if}
     {/each}
     {#if shape.kind === InviteChoiceShapeKind.S3Key}
       <button
@@ -261,7 +302,7 @@
 
 <section
   class="grid grid-cols-[minmax(0,1fr)] gap-6 animate-in fade-in duration-200"
-  class:setup-dock-row={Boolean(vaultName && !issued)}
+  class:guided-editor={Boolean(vaultName && !issued)}
   data-testid="onboard-device-panel"
 >
   {#each issued ? [issued] : [] as receipt (receipt)}
@@ -284,12 +325,16 @@
       >
         {vault.t(I18N_KEYS.AddDeviceInviteTitle)}
       </h2>
-      {#if vaultName}<p>{vaultName}</p>{/if}
+      {#if vaultName}
+        <p>
+          {vaultName}{#if singleMount && selectedCloud}
+            · {selectedCloud}{/if}
+        </p>
+      {/if}
     </header>
 
     <form
       class="grid grid-cols-[minmax(0,1fr)] gap-5"
-      class:setup-dock-controls={Boolean(vaultName)}
       onsubmit={(event) => {
         event.preventDefault()
         void submitOnboard()
@@ -314,31 +359,35 @@
                 ? 'border-foreground/50 bg-accent text-foreground'
                 : 'border-border text-muted-foreground'}"
             >
-              <div class="flex w-full items-center gap-3">
-                {#if !singleMount}
-                  <input
-                    type="checkbox"
-                    aria-label={providerLabel(provider)}
-                    class="size-4 shrink-0 accent-foreground"
-                    checked={ticked}
-                    data-testid="onboard-provider-{provider.id}"
-                    disabled={isBusy || isGenerating}
-                    onchange={() => toggleProvider(provider.id)}
-                  />
-                {/if}
-                <Cloud class="size-4 shrink-0 opacity-80" />
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate font-medium"
-                    >{providerLabel(provider)}</span
-                  >
-                  <span
-                    class="block truncate text-xs text-muted-foreground"
-                    data-testid="onboard-provider-detail-{provider.id}"
-                  >
-                    {providerDetail(provider)}
+              {#if !vaultName || !singleMount || !selectedCloud}
+                <div class="flex w-full items-center gap-3">
+                  {#if !singleMount}
+                    <input
+                      type="checkbox"
+                      aria-label={providerLabel(provider)}
+                      class="size-4 shrink-0 accent-foreground"
+                      checked={ticked}
+                      data-testid="onboard-provider-{provider.id}"
+                      disabled={isBusy || isGenerating}
+                      onchange={() => toggleProvider(provider.id)}
+                    />
+                  {/if}
+                  <Cloud class="size-4 shrink-0 opacity-80" />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium"
+                      >{providerLabel(provider)}</span
+                    >
+                    {#if !vaultName}
+                      <span
+                        class="block truncate text-xs text-muted-foreground"
+                        data-testid="onboard-provider-detail-{provider.id}"
+                      >
+                        {providerDetail(provider)}
+                      </span>
+                    {/if}
                   </span>
-                </span>
-              </div>
+                </div>
+              {/if}
               {#if ticked}
                 {#if shape.kind === InviteChoiceShapeKind.S3Key}
                   {@const options = InviteProviderChoices.s3Options(
@@ -357,6 +406,7 @@
                       {vault}
                       payload={accounts.payload}
                       shareTitle={providerLabel(provider)}
+                      guided={Boolean(vaultName)}
                       selectable
                       bind:selection={
                         () => joinerOf(provider.id),
@@ -406,27 +456,53 @@
       </div>
 
       {#if localError}
-        <p class="text-xs text-destructive" data-testid="onboard-error">
+        <p
+          role="alert"
+          class="text-xs text-destructive"
+          data-testid="onboard-error"
+        >
           {localError}
         </p>
       {/if}
 
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div
+        class={vaultName
+          ? 'grid justify-items-start gap-2'
+          : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
+        class:guided-submit={Boolean(vaultName)}
+      >
+        {#if missingRequirement}
+          <p
+            class="text-sm text-muted-foreground"
+            id="{formId}-missing"
+            role="status"
+          >
+            {missingRequirement}
+          </p>
+        {/if}
         <Button
           type="submit"
-          class="device-setup-primary nk-go h-11 px-5"
-          disabled={isBusy || isGenerating}
+          variant={vaultName ? 'ghost' : 'default'}
+          class={vaultName
+            ? 'device-setup-primary'
+            : 'device-setup-primary nk-go h-11 px-5'}
+          disabled={isBusy || isGenerating || Boolean(missingRequirement)}
+          {...missingRequirement
+            ? { 'aria-describedby': formId + '-missing' }
+            : {}}
           data-testid="onboard-device-submit"
         >
-          {#if isBusy || isGenerating}
+          {#if isGenerating || (!vaultName && isBusy)}
             <RefreshCw class="size-4 animate-spin" />
             {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
           {:else}
             <QrCode class="size-4" />
             {vault.t(
-              singleMount
-                ? I18N_KEYS.FirstRunGuideAddDevice
-                : I18N_KEYS.IdentityControlOnboardGenerate,
+              vaultName
+                ? I18N_KEYS.AddDeviceGenerateInvite
+                : singleMount
+                  ? I18N_KEYS.FirstRunGuideAddDevice
+                  : I18N_KEYS.IdentityControlOnboardGenerate,
             )}
           {/if}
         </Button>
@@ -463,6 +539,33 @@
 </section>
 
 <style>
+  .guided-editor form {
+    width: 100%;
+    min-width: 0;
+  }
+  .guided-editor :global(.nk-passphrase) {
+    font-size: 1rem;
+    letter-spacing: 0.015em;
+  }
+  .guided-submit :global(button) {
+    width: 100%;
+  }
+
+  .guided-keys {
+    padding: 0;
+    gap: 0.45rem 1rem;
+  }
+  .key-option {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    min-width: 0;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .key-option input {
+    accent-color: var(--setup-ink);
+  }
   .guided-mount {
     border: 0;
     padding: 0;

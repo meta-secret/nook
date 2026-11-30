@@ -37,6 +37,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     payload,
     shareTitle,
     selectable = false,
+    guided = false,
     selection = $bindable(SharedJoinerSelections.NONE),
     disabled = false,
     onManageAccounts,
@@ -48,6 +49,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     shareTitle: string
     /** Pick one account with write access for a device invite. */
     selectable?: boolean
+    guided?: boolean
     /** The account a device invite names; a manage list picks none. */
     selection: SharedJoinerSelection
     disabled?: boolean
@@ -59,6 +61,9 @@ for a device invite; accounts are managed on the Sync page it links to.
   let newEmail = $state('')
   let busy = $state(false)
   let actionError = $state('')
+  const fieldId = $props.id()
+  let loadRevision = 0
+  let listedTarget = ''
 
   const isICloud = $derived(payload.preset === 'icloud')
   const accounts = $derived(
@@ -117,9 +122,15 @@ for a device invite; accounts are managed on the Sync page it links to.
   }
 
   async function load() {
+    const revision = ++loadRevision
+    const target = targetKey
+    const previous =
+      listedTarget === target ? selection : SharedJoinerSelections.NONE
+    if (guided) selection = SharedJoinerSelections.NONE
     panel = { kind: PanelStateKind.Loading }
     actionError = ''
     const access = await authorizedAccountsClient.access(payload)
+    if (revision !== loadRevision || target !== targetKey) return
     if (access.isErr()) {
       panel = {
         kind: PanelStateKind.Failed,
@@ -128,6 +139,7 @@ for a device invite; accounts are managed on the Sync page it links to.
       return
     }
     const listed = await authorizedAccountsClient.list(access.value)
+    if (revision !== loadRevision || target !== targetKey) return
     if (listed.isErr()) {
       panel = {
         kind: PanelStateKind.Failed,
@@ -136,6 +148,8 @@ for a device invite; accounts are managed on the Sync page it links to.
       return
     }
     const refresh: AccountListRefresh = { listed, access: access.value }
+    if (guided) selection = previous
+    listedTarget = target
     settle(refresh)
   }
 
@@ -239,209 +253,341 @@ for a device invite; accounts are managed on the Sync page it links to.
   })
 </script>
 
-<section class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3" data-testid="authorized-accounts">
-  <header class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
-    <div class="flex items-center gap-2">
-      <h4 class="nk-subpanel-head min-w-0 flex-1">
-        <Users class="size-3.5 shrink-0" aria-hidden="true" />
-        {vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
-      </h4>
-      <button
-        type="button"
-        class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-        disabled={busy || disabled || panel.kind === PanelStateKind.Loading}
-        aria-label={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
-        title={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
-        data-testid="authorized-accounts-refresh"
-        onclick={() => void load()}
-      >
-        <RefreshCw
-          class="size-3.5 {panel.kind === PanelStateKind.Loading
-            ? 'animate-spin'
-            : ''}"
-        />
-      </button>
-    </div>
-    <p class="text-xs text-pretty text-muted-foreground">
-      {vault.t(
-        selectable
-          ? I18N_KEYS.AuthorizedAccountsPickDescription
-          : isICloud
-            ? I18N_KEYS.AuthorizedAccountsIcloudDescription
-            : I18N_KEYS.AuthorizedAccountsDriveDescription,
-      )}
-    </p>
-  </header>
-
-  {#if panel.kind === PanelStateKind.Loading}
-    <p
-      class="text-xs text-muted-foreground"
-      data-testid="authorized-accounts-loading"
-    >
-      {vault.t(I18N_KEYS.AuthorizedAccountsLoading)}
-    </p>
-  {:else if panel.kind === PanelStateKind.Failed}
-    <p class="text-xs text-destructive" data-testid="authorized-accounts-error">
-      {panel.message}
-    </p>
-  {:else}
-    {#if accounts.length === 0}
-      <p
-        class="text-xs text-muted-foreground"
-        data-testid="authorized-accounts-empty"
-      >
-        {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
-      </p>
-    {:else}
-      <ul
-        class="grid divide-y divide-border/60 border-y border-border/60"
-        role={selectable ? 'radiogroup' : 'list'}
-        aria-label={vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
-        data-testid="authorized-accounts-list"
-      >
-        {#each accounts as account (account.accessId)}
-          {@const canPick = selectable && invitable(account)}
-          {@const selected =
-            canPick &&
-            selection.kind === SharedJoinerSelectionKind.Selected &&
-            selection.email === account.email}
-          <li class="flex min-h-11 items-center gap-3 py-1.5 text-sm">
-            {#if selectable}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
-                disabled={!canPick || busy || disabled}
-                data-testid="authorized-account-pick-{account.email}"
-                onclick={() => pick(account)}
-              >
-                <span
-                  class="inline-flex size-[18px] shrink-0 items-center justify-center border-2 {selected
-                    ? 'border-foreground'
-                    : 'border-muted-foreground/35'}"
-                  aria-hidden="true"
-                >
-                  {#if selected}
-                    <span class="size-2 bg-foreground"></span>
-                  {/if}
-                </span>
-                <span class="min-w-0 flex-1 truncate text-foreground"
-                  >{account.email}</span
-                >
-              </button>
-            {:else}
-              <span
-                class="min-w-0 flex-1 truncate text-foreground"
-                data-testid="authorized-account-{account.email}"
-                >{account.email}</span
-              >
-            {/if}
-            <span
-              class="shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground"
-            >
-              {accessLabel(account)}
-            </span>
-            {#if !selectable && !isICloud && account.role !== 'owner'}
-              <button
-                type="button"
-                class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
-                disabled={busy || disabled}
-                aria-label={removeLabel(account)}
-                title={removeLabel(account)}
-                data-testid="authorized-account-remove-{account.email}"
-                onclick={() => void removeAccount(account)}
-              >
-                <UserMinus class="size-4" />
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if selectable}
-      {#if onManageAccounts}
+<section
+  class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
+  data-testid="authorized-accounts"
+>
+  {#if guided}
+    <fieldset class="guided-accounts">
+      <legend>{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</legend>
+      {#if panel.kind === PanelStateKind.Ready}
         <button
           type="button"
-          class="min-w-0 max-w-full justify-self-start text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          data-testid="authorized-accounts-manage-link"
-          onclick={onManageAccounts}
+          class="refresh"
+          aria-label={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
+          title={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
+          data-testid="authorized-accounts-refresh"
+          {disabled}
+          onclick={() => void load()}
         >
-          {vault.t(I18N_KEYS.AuthorizedAccountsManageLink)}
+          <RefreshCw size={15} aria-hidden="true" />
         </button>
       {/if}
-    {:else if isICloud}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        class="justify-self-start"
-        disabled={busy || disabled}
-        data-testid="authorized-accounts-manage-icloud"
-        onclick={() => void manageICloud()}
-      >
-        <UserPlus class="size-4" />
-        {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
-      </Button>
-    {:else}
-      <form
-        class="grid gap-1.5"
-        onsubmit={(event) => {
-          event.preventDefault()
-          void addAccount()
-        }}
-      >
-        <label
-          class="text-xs text-muted-foreground"
-          for="authorized-account-email"
-        >
-          {vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}
-        </label>
-        <div class="flex items-stretch gap-2">
-          <input
-            id="authorized-account-email"
-            type="email"
-            bind:value={newEmail}
-            autocomplete="email"
-            disabled={busy || disabled}
-            placeholder={vault.t(I18N_KEYS.AuthorizedAccountsAddPlaceholder)}
-            data-testid="authorized-account-email-input"
-            class="flex h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            class="h-9 shrink-0"
-            disabled={busy || disabled || !newEmail.trim()}
-            data-testid="authorized-account-add-btn"
-          >
-            {#if busy}
-              <RefreshCw class="size-4 animate-spin" />
-              {vault.t(I18N_KEYS.AuthorizedAccountsAdding)}
-            {:else}
-              <UserPlus class="size-4" />
-              {vault.t(I18N_KEYS.AuthorizedAccountsAdd)}
-            {/if}
-          </Button>
-        </div>
-        <p
-          class="text-[11px] text-pretty text-muted-foreground"
-          data-testid="authorized-accounts-read-access-hint"
-        >
-          {vault.t(I18N_KEYS.AuthorizedAccountsDriveReadAccessHint)}
+      {#if panel.kind === PanelStateKind.Loading}
+        <p role="status" data-testid="authorized-accounts-loading">
+          {vault.t(I18N_KEYS.AuthorizedAccountsLoading)}
         </p>
-      </form>
-    {/if}
+      {:else if panel.kind === PanelStateKind.Failed}
+        <p
+          role="alert"
+          class="text-destructive"
+          data-testid="authorized-accounts-error"
+        >
+          {panel.message}
+        </p>
+        <button
+          type="button"
+          class="device-setup-secondary"
+          data-testid="authorized-accounts-refresh"
+          {disabled}
+          onclick={() => void load()}
+          >{vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}</button
+        >
+      {:else}
+        {#if accounts.length}
+          <div data-testid="authorized-accounts-list">
+            {#each accounts as account (account.accessId)}
+              {@const allowed = invitable(account)}
+              <label>
+                <input
+                  type="radio"
+                  name="{fieldId}-account"
+                  checked={allowed &&
+                    selection.kind === SharedJoinerSelectionKind.Selected &&
+                    selection.email === account.email}
+                  disabled={!allowed || disabled}
+                  data-testid="authorized-account-pick-{account.email}"
+                  onchange={() => pick(account)}
+                />
+                <span>{account.email}</span>
+                {#if !allowed}<small>{accessLabel(account)}</small>{/if}
+              </label>
+            {/each}
+          </div>
+        {:else}
+          <p data-testid="authorized-accounts-empty">
+            {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
+          </p>
+        {/if}
+        {#if onManageAccounts}
+          <button
+            type="button"
+            class="device-setup-secondary"
+            {disabled}
+            data-testid="authorized-accounts-manage-link"
+            onclick={onManageAccounts}
+            >{vault.t(I18N_KEYS.AddDeviceAnotherAccount)}</button
+          >
+        {/if}
+      {/if}
+    </fieldset>
+  {:else}
+    <header class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+      <div class="flex items-center gap-2">
+        <h4 class="nk-subpanel-head min-w-0 flex-1">
+          <Users class="size-3.5 shrink-0" aria-hidden="true" />
+          {vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
+        </h4>
+        <button
+          type="button"
+          class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+          disabled={busy || disabled || panel.kind === PanelStateKind.Loading}
+          aria-label={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
+          title={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
+          data-testid="authorized-accounts-refresh"
+          onclick={() => void load()}
+        >
+          <RefreshCw
+            class="size-3.5 {panel.kind === PanelStateKind.Loading
+              ? 'animate-spin'
+              : ''}"
+          />
+        </button>
+      </div>
+      <p class="text-xs text-pretty text-muted-foreground">
+        {vault.t(
+          selectable
+            ? I18N_KEYS.AuthorizedAccountsPickDescription
+            : isICloud
+              ? I18N_KEYS.AuthorizedAccountsIcloudDescription
+              : I18N_KEYS.AuthorizedAccountsDriveDescription,
+        )}
+      </p>
+    </header>
 
-    {#if actionError}
+    {#if panel.kind === PanelStateKind.Loading}
+      <p
+        class="text-xs text-muted-foreground"
+        data-testid="authorized-accounts-loading"
+      >
+        {vault.t(I18N_KEYS.AuthorizedAccountsLoading)}
+      </p>
+    {:else if panel.kind === PanelStateKind.Failed}
       <p
         class="text-xs text-destructive"
-        data-testid="authorized-accounts-action-error"
+        data-testid="authorized-accounts-error"
       >
-        {actionError}
+        {panel.message}
       </p>
+    {:else}
+      {#if accounts.length === 0}
+        <p
+          class="text-xs text-muted-foreground"
+          data-testid="authorized-accounts-empty"
+        >
+          {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
+        </p>
+      {:else}
+        <ul
+          class="grid divide-y divide-border/60 border-y border-border/60"
+          role={selectable ? 'radiogroup' : 'list'}
+          aria-label={vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
+          data-testid="authorized-accounts-list"
+        >
+          {#each accounts as account (account.accessId)}
+            {@const canPick = selectable && invitable(account)}
+            {@const selected =
+              canPick &&
+              selection.kind === SharedJoinerSelectionKind.Selected &&
+              selection.email === account.email}
+            <li class="flex min-h-11 items-center gap-3 py-1.5 text-sm">
+              {#if selectable}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
+                  disabled={!canPick || busy || disabled}
+                  data-testid="authorized-account-pick-{account.email}"
+                  onclick={() => pick(account)}
+                >
+                  <span
+                    class="inline-flex size-[18px] shrink-0 items-center justify-center border-2 {selected
+                      ? 'border-foreground'
+                      : 'border-muted-foreground/35'}"
+                    aria-hidden="true"
+                  >
+                    {#if selected}
+                      <span class="size-2 bg-foreground"></span>
+                    {/if}
+                  </span>
+                  <span class="min-w-0 flex-1 truncate text-foreground"
+                    >{account.email}</span
+                  >
+                </button>
+              {:else}
+                <span
+                  class="min-w-0 flex-1 truncate text-foreground"
+                  data-testid="authorized-account-{account.email}"
+                  >{account.email}</span
+                >
+              {/if}
+              <span
+                class="shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground"
+              >
+                {accessLabel(account)}
+              </span>
+              {#if !selectable && !isICloud && account.role !== 'owner'}
+                <button
+                  type="button"
+                  class="grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
+                  disabled={busy || disabled}
+                  aria-label={removeLabel(account)}
+                  title={removeLabel(account)}
+                  data-testid="authorized-account-remove-{account.email}"
+                  onclick={() => void removeAccount(account)}
+                >
+                  <UserMinus class="size-4" />
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if selectable}
+        {#if onManageAccounts}
+          <button
+            type="button"
+            class="min-w-0 max-w-full justify-self-start text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            data-testid="authorized-accounts-manage-link"
+            onclick={onManageAccounts}
+          >
+            {vault.t(I18N_KEYS.AuthorizedAccountsManageLink)}
+          </button>
+        {/if}
+      {:else if isICloud}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="justify-self-start"
+          disabled={busy || disabled}
+          data-testid="authorized-accounts-manage-icloud"
+          onclick={() => void manageICloud()}
+        >
+          <UserPlus class="size-4" />
+          {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
+        </Button>
+      {:else}
+        <form
+          class="grid gap-1.5"
+          onsubmit={(event) => {
+            event.preventDefault()
+            void addAccount()
+          }}
+        >
+          <label
+            class="text-xs text-muted-foreground"
+            for="authorized-account-email"
+          >
+            {vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}
+          </label>
+          <div class="flex items-stretch gap-2">
+            <input
+              id="authorized-account-email"
+              type="email"
+              bind:value={newEmail}
+              autocomplete="email"
+              disabled={busy || disabled}
+              placeholder={vault.t(I18N_KEYS.AuthorizedAccountsAddPlaceholder)}
+              data-testid="authorized-account-email-input"
+              class="flex h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              class="h-9 shrink-0"
+              disabled={busy || disabled || !newEmail.trim()}
+              data-testid="authorized-account-add-btn"
+            >
+              {#if busy}
+                <RefreshCw class="size-4 animate-spin" />
+                {vault.t(I18N_KEYS.AuthorizedAccountsAdding)}
+              {:else}
+                <UserPlus class="size-4" />
+                {vault.t(I18N_KEYS.AuthorizedAccountsAdd)}
+              {/if}
+            </Button>
+          </div>
+          <p
+            class="text-[11px] text-pretty text-muted-foreground"
+            data-testid="authorized-accounts-read-access-hint"
+          >
+            {vault.t(I18N_KEYS.AuthorizedAccountsDriveReadAccessHint)}
+          </p>
+        </form>
+      {/if}
     {/if}
   {/if}
+  {#if actionError}
+    <p
+      class="text-xs text-destructive"
+      data-testid="authorized-accounts-action-error"
+    >
+      {actionError}
+    </p>
+  {/if}
 </section>
+
+<style>
+  .guided-accounts {
+    position: relative;
+    min-width: 0;
+  }
+  .guided-accounts legend {
+    float: left;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding-inline-end: 44px;
+    font-weight: 550;
+  }
+  .guided-accounts > :not(legend, .refresh) {
+    clear: both;
+  }
+  .refresh {
+    position: absolute;
+    inset: 0 0 auto auto;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--setup-quiet);
+  }
+  .refresh:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: -2px;
+  }
+  .guided-accounts label {
+    display: flex;
+    gap: 0.65rem;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .guided-accounts input {
+    flex: none;
+    accent-color: var(--setup-ink);
+  }
+  .guided-accounts label span {
+    overflow-wrap: anywhere;
+  }
+  .guided-accounts small,
+  .guided-accounts p {
+    font-size: 0.875rem;
+    color: var(--setup-quiet);
+  }
+</style>

@@ -53,7 +53,7 @@ async function pickAccountIn(
     ? panel.getByTestId(`authorized-account-pick-${account}`)
     : panel.locator('[data-testid^="authorized-account-pick-"]:enabled').first()
   await picker.click()
-  await expect(picker).toHaveAttribute('aria-checked', 'true')
+  await expect(picker).toBeChecked()
 }
 
 /**
@@ -71,11 +71,11 @@ export async function submitOnboardEnrollmentCode(
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
+  await pickOnboardInviteAccount(page, options)
+  await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await expect(page.getByTestId('onboard-device-submit')).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await pickOnboardInviteAccount(page, options)
-  await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await page.getByTestId('onboard-device-submit').click()
 
   const result = page.getByTestId('onboard-enrollment-result')

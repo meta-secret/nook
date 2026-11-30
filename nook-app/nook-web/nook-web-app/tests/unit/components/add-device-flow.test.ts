@@ -114,8 +114,23 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(
       view.getByTestId('onboard-settings-heading'),
     )
-    expect(view.getByTestId('onboard-passphrase-input')).toBeTruthy()
-    expect(view.getByTestId('onboard-device-submit')).toBeTruthy()
+    const passphrase = view.getByTestId('onboard-passphrase-input')
+    const submit = view.getByTestId('onboard-device-submit')
+    const senderToken = view.getByTestId('onboard-key-option-inviter')
+    const otherToken = view.getByTestId('onboard-key-option-joiner')
+    expect(senderToken.matches(':checked')).toBe(true)
+    await fireEvent.click(otherToken)
+    expect(otherToken.matches(':checked')).toBe(true)
+    await fireEvent.input(passphrase, { target: { value: '  short ' } })
+    expect(submit.matches(':disabled')).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(
+      vault.t(I18N_KEYS.IdentityControlErrorPassphraseShort),
+    )
+    const form = submit.closest('form')
+    if (!form) throw new Error('Missing invitation form')
+    await fireEvent.submit(form)
+    await fireEvent.input(passphrase, { target: { value: 'long enough' } })
+    expect(submit.hasAttribute('disabled')).toBe(false)
     expect(issue).not.toHaveBeenCalled()
   })
 

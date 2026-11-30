@@ -78,7 +78,9 @@ type InviteProviderSource = {
   readonly provider: StorageProvider;
 };
 
-const PASSPHRASE_MIN_LENGTH = 8;
+export function enrollmentPassphraseReady(passphrase: string): boolean {
+  return passphrase.trim().length >= 8;
+}
 
 /** Issues one-time codes that invite a new app into the current identity. */
 export class IdentityEnrollmentIssue {
@@ -130,7 +132,7 @@ export class IdentityEnrollmentIssue {
       if (idle.isErr()) return storageErr(idle.error);
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      if (passphrase.trim().length < PASSPHRASE_MIN_LENGTH) {
+      if (!enrollmentPassphraseReady(passphrase)) {
         return storageErr(
           new EnrollmentIssueFailure(
             EnrollmentIssueRejection.PassphraseTooShort,
