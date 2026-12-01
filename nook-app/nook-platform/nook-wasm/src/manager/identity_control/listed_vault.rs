@@ -72,13 +72,9 @@ impl ListedVaultDevice<'_> {
         else {
             return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
         };
-        if !directory
-            .identities()
-            .iter()
-            .any(|record| record.identity_id == id && record.owns_vault(store_id))
-        {
-            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
-        }
+        // The directory identifies the unlocked installation. A remote-only
+        // vault can be absent from that cache. Its signed control log below
+        // proves ownership, current membership, and the recipient's epoch.
         let events = location.identity_events(&id).await?;
         if events.is_empty() {
             return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
