@@ -82,5 +82,12 @@ choosing another way returns to the list and joins nothing.
       {join.label}
     </p>
   </div>
-  <RecoveryWordsForm {vault} {join} {connect} {leave} bind:working {...guided ? { beginRecovery } : {}} />
+  <RecoveryWordsForm
+    {vault}
+    {join}
+    {connect}
+    {leave}
+    bind:working
+    {...guided ? { beginRecovery } : {}}
+  />
 </section>
