@@ -84,6 +84,11 @@
       return ''
     return entry.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
   })
+  const guidedSetup = $derived(
+    workspaceAvailable &&
+      vault.workspaceSection === WorkspaceSection.Setup &&
+      Boolean(setupVaultName),
+  )
   let mobileToolsOpen = $state(false)
   let mobileToolsRoot = $state<HTMLDivElement>()
   let mobileToolsTrigger = $state<HTMLButtonElement>()
@@ -171,26 +176,27 @@
 
     <div class="flex shrink-0 items-center gap-2">
       {#if authenticatedSessionControlsVisible}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
-          data-testid="header-lock-vault-btn"
-          title={vault.t(I18N_KEYS.WorkspaceLock)}
-          disabled={vault.isVerifying || vault.isInitializing}
-          onclick={() => vault.lockIdentity()}
-        >
-          <Lock class="size-4" />
-          <span class="hidden sm:inline"
-            >{vault.t(I18N_KEYS.WorkspaceLock)}</span
+        {#if !guidedSetup}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
+            data-testid="header-lock-vault-btn"
+            title={vault.t(I18N_KEYS.WorkspaceLock)}
+            disabled={vault.isVerifying || vault.isInitializing}
+            onclick={() => vault.lockIdentity()}
           >
-        </Button>
-        <div
-          class="mx-0.5 hidden h-6 w-px shrink-0 bg-border/60 sm:block"
-          aria-hidden="true"
-        ></div>
-
+            <Lock class="size-4" />
+            <span class="hidden sm:inline"
+              >{vault.t(I18N_KEYS.WorkspaceLock)}</span
+            >
+          </Button>
+          <div
+            class="mx-0.5 hidden h-6 w-px shrink-0 bg-border/60 sm:block"
+            aria-hidden="true"
+          ></div>
+        {/if}
         <div bind:this={mobileToolsRoot} class="relative sm:hidden">
           <button
             bind:this={mobileToolsTrigger}
@@ -251,19 +257,21 @@
                 <BookOpen class="size-4 shrink-0" />
                 <span>{vault.t(I18N_KEYS.AppHelp)}</span>
               </button>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                data-testid="header-mobile-lock-vault-btn"
-                disabled={vault.isVerifying || vault.isInitializing}
-                onclick={() => {
-                  closeMobileTools()
-                  vault.lockIdentity()
-                }}
-              >
-                <Lock class="size-4 shrink-0" />
-                <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
-              </button>
+              {#if !guidedSetup}
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  data-testid="header-mobile-lock-vault-btn"
+                  disabled={vault.isVerifying || vault.isInitializing}
+                  onclick={() => {
+                    closeMobileTools()
+                    vault.lockIdentity()
+                  }}
+                >
+                  <Lock class="size-4 shrink-0" />
+                  <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
+                </button>
+              {/if}
             </div>
           {/if}
         </div>

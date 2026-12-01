@@ -119,10 +119,13 @@
 
   let field: HTMLFieldSetElement
   onMount(() => {
-    if (focusCurrent)
-      field
-        .querySelector<HTMLButtonElement>('button[aria-current="true"]')
-        ?.focus()
+    if (!focusCurrent) return
+    const current = field.querySelector<HTMLButtonElement>(
+      'button[aria-current="true"]',
+    )
+    const first = field.querySelector<HTMLButtonElement>('button')
+    const target = current || first
+    target?.focus()
   })
 </script>
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { type StorageProvider } from '$lib/auth/providers'
@@ -9,6 +9,7 @@
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import GuidedCloudDock from './GuidedCloudDock.svelte'
+  import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
   import { generate_id } from '$lib/nook'
   import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
@@ -24,7 +25,6 @@
   let {
     vault,
     vaultName,
-    vaultActions,
     identityName,
     onOpenVault,
     onManageAccounts,
@@ -32,7 +32,6 @@
   }: {
     vault: VaultState
     vaultName: string
-    vaultActions?: Snippet
     identityName: string
     onOpenVault: () => void
     onManageAccounts: () => void
@@ -40,6 +39,7 @@
   } = $props()
 
   let revisiting = $state(false)
+  let returnedToReady = $state(false)
   let configuring = $state<SetupCloudOption | false>(false)
   let connecting = $state(false)
   let attempt: FirstCloudConnection | undefined
@@ -53,7 +53,10 @@
   )
   $effect(() => onCloudDockChange?.(Boolean(configuring)))
   let pickedId = $state('')
-  let focusPicker = $state(false)
+  let cloudIntent = $state(
+    WorkspaceLocation.current(WorkspaceRoute.Setup).cloudPicker,
+  )
+  let focusPicker = $state(untrack(() => cloudIntent))
   let serviceTrigger = ''
   let section: HTMLElement
 
@@ -64,6 +67,9 @@
     }
     return new DeviceJoinMounts(request).compatible
   })
+  const hasSyncedCloud = $derived(
+    mounts.some((mount) => mount.syncCheckpoint?.state === 'synced'),
+  )
   const selected = $derived.by(() => {
     const issued = vault.issuedEnrollment
     const preferred =
@@ -90,7 +96,7 @@
     signed !== false &&
       signed.standing === 'member' &&
       deviceCount >= 2 &&
-      mounts.some((mount) => mount.syncCheckpoint?.state === 'synced'),
+      hasSyncedCloud,
   )
   const joinedDeviceName = $derived(
     signed
@@ -110,6 +116,33 @@
   function leaveForAccounts(): void {
     vault.clearEnrollmentCode()
     onManageAccounts()
+  }
+
+  function syncCloudIntent(): void {
+    const next = WorkspaceLocation.current(WorkspaceRoute.Setup).cloudPicker
+    if (cloudIntent && !next && !hasSyncedCloud && !backDisabled) {
+      if (configuring) cancelSetup()
+      revisiting = false
+      returnedToReady = true
+      void focusAfterRender('setup-start-cloud')
+    }
+    cloudIntent = next
+  }
+
+  function showCloudPicker(show: boolean): void {
+    const next = show
+      ? WorkspaceLocation.cloudSetup
+      : new WorkspaceLocation(WorkspaceRoute.Setup)
+    const navigation = next.navigate()
+    if (navigation.isErr()) {
+      vault.errorMsg = vault.t(navigation.error.translationKey)
+      return
+    }
+    syncCloudIntent()
+    returnedToReady = !show
+    revisiting = false
+    focusPicker = show
+    if (!show) void focusAfterRender('setup-start-cloud')
   }
 
   function editCloud(): void {
@@ -162,6 +195,14 @@
     ) {
       vault.clearEnrollmentCode()
     }
+    if (cloudIntent) {
+      const navigation = new WorkspaceLocation(WorkspaceRoute.Setup).navigate()
+      if (navigation.isErr()) {
+        vault.errorMsg = vault.t(navigation.error.translationKey)
+        return
+      }
+    }
+    syncCloudIntent()
     pickedId = mount.id
     focusPicker = false
     revisiting = false
@@ -227,6 +268,9 @@
     ) {
       event.preventDefault()
       keep(selected)
+    } else if (!hasSyncedCloud && (cloudIntent || revisiting || (mounts.length && !returnedToReady))) {
+      event.preventDefault()
+      showCloudPicker(false)
     }
   }
 
@@ -267,7 +311,40 @@
   />
 {/snippet}
 
-<svelte:window onfocus={() => void checkForJoin()} onkeydown={handleKey} />
+{#snippet openVault()}
+  <button
+    type="button"
+    class="setup-vault-action"
+    data-testid="setup-open-vault"
+    onclick={onOpenVault}
+  >
+    {vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}<span class="sr-only">
+      · {vaultName}</span
+    >
+  </button>
+{/snippet}
+
+{#snippet pickerBack()}
+  {#if !hasSyncedCloud}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId="setup-back-to-ready"
+      onBack={() => showCloudPicker(false)}
+    />
+  {:else if selected && selected.syncCheckpoint?.state === 'synced'}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId="setup-back-to-invite"
+      onBack={() => keep(selected)}
+    />
+  {/if}
+{/snippet}
+
+<svelte:window
+  onpopstate={syncCloudIntent}
+  onfocus={() => void checkForJoin()}
+  onkeydown={handleKey}
+/>
 
 <section bind:this={section}>
   {#if complete && !configuring}
@@ -275,18 +352,36 @@
       {vault}
       step={3}
       complete
-      {...vaultActions ? { vaultActions } : {}}
+      vaultActions={openVault}
       {deviceCount}
       {selectedCloud}
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
-  {:else if configuring || revisiting || !selected || selected.syncCheckpoint?.state !== 'synced'}
+  {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
+    <DeviceSetupGuide {vault} step={1} localReady {deviceCount}>
+      {#snippet vaultActions()}
+        {@render openVault()}
+        <button
+          type="button"
+          id="setup-start-cloud"
+          data-testid="setup-start-cloud"
+          class="setup-vault-action"
+          onclick={() => showCloudPicker(true)}
+        >
+          {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
+        </button>
+      {/snippet}
+    </DeviceSetupGuide>
+  {:else if configuring || revisiting || cloudIntent || !selected || selected.syncCheckpoint?.state !== 'synced'}
     <DeviceSetupGuide
       {vault}
       step={2}
-      {...configuring ? { navigation: cloudBack } : {}}
+      {...configuring
+        ? { navigation: cloudBack }
+        : !hasSyncedCloud || selected
+          ? { navigation: pickerBack }
+          : {}}
       deviceCount={configuring ? 0 : deviceCount}
-      {...vaultActions && !configuring ? { vaultActions } : {}}
     >
       {#if configuring}
         <GuidedCloudDock
@@ -350,7 +445,6 @@
       {identityName}
       {deviceCount}
       {selectedCloud}
-      {...vaultActions ? { vaultActions } : {}}
       preferredMountId={selected.id}
       onBackToCloud={editCloud}
       onBack={onOpenVault}

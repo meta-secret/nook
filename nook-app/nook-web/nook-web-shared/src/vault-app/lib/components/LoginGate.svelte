@@ -429,9 +429,7 @@
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
     if (destination.page.kind === UnlockPageKind.Route) {
-      const navigation = new WorkspaceLocation(
-        destination.page.route,
-      ).navigate()
+      const navigation = WorkspaceLocation.current(destination.page.route).navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(navigation.error.translationKey)
         return

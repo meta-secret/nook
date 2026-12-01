@@ -10,6 +10,7 @@
     labels,
     step,
     complete = false,
+    localReady = false,
     receiving = false,
     fromInvite = false,
     membership = '',
@@ -22,6 +23,7 @@
     labels: readonly string[]
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
+    localReady?: boolean
     receiving?: boolean
     fromInvite?: boolean
     membership?: string
@@ -58,7 +60,8 @@
       {#each labels as label, index (index)}
         {@const number = first + index}
         {@const current = !complete && number === step}
-        {@const done = complete || number < step}
+        {@const done =
+          complete || number < step || (number === 1 && localReady)}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
           {#if current}<ArrowDown
               class="step-pointer"
@@ -283,7 +286,8 @@
   }
   .vault-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     gap: 0.5rem;
   }
   .vault-actions :global(.setup-vault-action) {

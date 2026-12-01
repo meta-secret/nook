@@ -134,7 +134,7 @@ export class VaultAppRouteCoordinator {
       history.replaceState(
         emptyHistoryState,
         "",
-        new WorkspaceLocation(route).path,
+        WorkspaceLocation.current(route).path,
       );
     }
     const routeConnectRequest: ExtensionConnectRequestState = this.request
