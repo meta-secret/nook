@@ -2385,7 +2385,7 @@
     "unchecked": "Access not checked",
     "linked_only": "Linked to this identity; no file listed here.",
     "repository_unavailable": "GitHub couldn’t find this repository with the current token. It may be private or may not exist.",
-    "create_repository": "Create repository"
+    "create_repository": "Create private repository"
   },
   "existing_backup": {
     "empty": "No backups were found here. Choose another location or account.",
