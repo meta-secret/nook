@@ -325,8 +325,7 @@
       </h2>
       {#if setupLabel}
         <p>
-          {setupLabel}{#if singleMount && selectedCloud}
-            · {selectedCloud}{/if}
+          {setupLabel}{#if singleMount && selectedCloud}{' · '}{selectedCloud}{/if}
         </p>
       {/if}
     </header>
