@@ -49,8 +49,8 @@
     await tick()
     if (!error && signedIn)
       controls
-        ?.querySelector<HTMLButtonElement>(
-          '[data-testid="connect-provider-btn"]',
+        ?.querySelector<HTMLElement>(
+          '[data-testid="guided-inventory-title"], [data-testid="connect-provider-btn"]',
         )
         ?.focus()
   }

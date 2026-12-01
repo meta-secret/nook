@@ -98,7 +98,11 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
-   connection flow for the named vault. It shows the first upload and sync
+   connection flow. Before writing, Nook lists the identities and vaults visible
+   in the selected account, repository, bucket or existing share. Access and
+   recovery actions follow the permissions for each listed item. An iCloud
+   account without an addressed share can create a new share or open a
+   separately received invitation. **Back up this vault** starts the first upload and sync
    until both finish; a failed operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
    picker’s **Back** returns to the local vault choices before the first sync.
