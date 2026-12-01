@@ -75,9 +75,14 @@
   const receiving = $derived(fromInvite && vault.isInviteBusy)
   const stage = $derived.by(() => {
     if (receiving) return ReceiverStage.Connect
-    if (transfer) return transfer.phase === 'open' ? ReceiverStage.Saved : ReceiverStage.SaveOffline
+    if (transfer)
+      return transfer.phase === 'open'
+        ? ReceiverStage.Saved
+        : ReceiverStage.SaveOffline
     if (saved && vault.deviceProtectionReady) return ReceiverStage.Saved
-    return member && target && vault.deviceProtectionReady ? ReceiverStage.SaveOffline : ReceiverStage.Connect
+    return member && target && vault.deviceProtectionReady
+      ? ReceiverStage.SaveOffline
+      : ReceiverStage.Connect
   })
   const deviceName = $derived(
     editedName === false ? (member && member.label) || '' : editedName,
@@ -129,26 +134,42 @@
     if (!vault.errorMsg) vault.receivedVaultAccess = false
   }
 
-  function currentOperation(storeId?: string): (afterUnlock?: boolean) => boolean {
+  function currentOperation(
+    storeId?: string,
+  ): (afterUnlock?: boolean) => boolean {
     const receipt = received
     const epoch = vault.sessionEpoch
     const device = vault.deviceId
     return (afterUnlock = false) => {
-      if (vault.receivedVaultAccess !== receipt ||
-          vault.deviceId !== device || !vault.deviceProtectionReady) return false
+      if (
+        vault.receivedVaultAccess !== receipt ||
+        vault.deviceId !== device ||
+        !vault.deviceProtectionReady
+      )
+        return false
       if (vault.sessionEpoch === epoch) return true
       // Opening the chosen vault advances the epoch once. Locking or switching
       // identity also discards the receipt, so neither can complete this action.
-      return afterUnlock && vault.sessionEpoch === epoch + 1 &&
-        vault.isAuthenticated && vault.activeVault.kind === ActiveVaultKind.Open &&
-        vault.activeVault.storeId === storeId && Boolean(authorized && member)
+      return (
+        afterUnlock &&
+        vault.sessionEpoch === epoch + 1 &&
+        vault.isAuthenticated &&
+        vault.activeVault.kind === ActiveVaultKind.Open &&
+        vault.activeVault.storeId === storeId &&
+        Boolean(authorized && member)
+      )
     }
   }
 
   async function focusRestored(button: 'open' | 'sync'): Promise<void> {
     await tick()
-    if (document.activeElement === document.body)
-      (button === 'open' ? openButton : syncButton)?.focus({ preventScroll: true })
+    if (
+      document.activeElement === document.body ||
+      document.activeElement === heading
+    )
+      (button === 'open' ? openButton : syncButton)?.focus({
+        preventScroll: true,
+      })
   }
 
   function clearError(): void {
@@ -157,8 +178,15 @@
   }
 
   async function save(): Promise<void> {
-    if (!target || !member || working || receiving || vault.identityControl.busy ||
-        !vault.deviceProtectionReady) return
+    if (
+      !target ||
+      !member ||
+      working ||
+      receiving ||
+      vault.identityControl.busy ||
+      !vault.deviceProtectionReady
+    )
+      return
 
     const storeId = target.storeId
     const appId = member.appId
@@ -174,7 +202,9 @@
       if (!current()) return
       if (rename) {
         const request: Parameters<typeof vault.identityControl.rename>[0] = {
-          appId, label: name, receiver: received,
+          appId,
+          label: name,
+          receiver: received,
         }
         const renamed = await vault.identityControl.rename(request)
         if (!current()) return
@@ -201,7 +231,8 @@
       if (current()) error = vault.t(I18N_KEYS.ReceiverSaveFailed)
     } finally {
       transfer = false
-      if (current(true)) await focusRestored(savedIds.has(storeId) ? 'open' : 'sync')
+      if (current(true))
+        await focusRestored(savedIds.has(storeId) ? 'open' : 'sync')
     }
   }
 
@@ -211,8 +242,11 @@
     refreshing = true
     clearError()
     try {
-      const refreshed = await vault.identityControl.syncWithMounts(received.identityId)
-      if (current() && refreshed.isErr()) error = vault.t(refreshed.error.translationKey)
+      const refreshed = await vault.identityControl.syncWithMounts(
+        received.identityId,
+      )
+      if (current() && refreshed.isErr())
+        error = vault.t(refreshed.error.translationKey)
     } catch {
       if (current()) error = vault.t(I18N_KEYS.ExistingBackupUnconfirmed)
     } finally {
@@ -229,8 +263,11 @@
     try {
       await PaintOpportunity.next()
       if (!current()) return
-      if (!vault.isAuthenticated || vault.activeVault.kind !== ActiveVaultKind.Open ||
-          vault.activeVault.storeId !== storeId) {
+      if (
+        !vault.isAuthenticated ||
+        vault.activeVault.kind !== ActiveVaultKind.Open ||
+        vault.activeVault.storeId !== storeId
+      ) {
         const selected = await vault.chooseLoginVault(storeId)
         if (!current()) return
         if (!selected) {
@@ -241,8 +278,14 @@
         await vault.loadDb()
       }
       if (!current(true)) return
-      if (!vault.isAuthenticated || vault.errorMsg || vault.activeVault.kind !== ActiveVaultKind.Open ||
-          vault.activeVault.storeId !== storeId) {
+      if (
+        !member ||
+        target?.storeId !== storeId ||
+        !vault.isAuthenticated ||
+        vault.errorMsg ||
+        vault.activeVault.kind !== ActiveVaultKind.Open ||
+        vault.activeVault.storeId !== storeId
+      ) {
         error = vault.errorMsg || vault.t(I18N_KEYS.ReceiverOpenFailed)
         return
       }
@@ -303,7 +346,9 @@
       </fieldset>
     {/if}
     {#if receiving}
-      <ReceiverConnectionStatus message={vault.t(I18N_KEYS.ReceiverConnecting)} />
+      <ReceiverConnectionStatus
+        message={vault.t(I18N_KEYS.ReceiverConnecting)}
+      />
     {:else if transfer}
       <div class="setup-dock-row">
         <div class="setup-dock-context">
@@ -311,10 +356,16 @@
         </div>
         <div class="setup-dock-controls">
           {#if transfer.name}<p class="text-sm">{transfer.name}</p>{/if}
-          <ReceiverConnectionStatus testId="receiver-sync-status" message={vault.t(
-            transfer.phase === 'rename' ? I18N_KEYS.ReceiverSavingName :
-            transfer.phase === 'open' ? I18N_KEYS.ReceiverOpening : I18N_KEYS.ReceiverSyncing
-          )} />
+          <ReceiverConnectionStatus
+            testId="receiver-sync-status"
+            message={vault.t(
+              transfer.phase === 'rename'
+                ? I18N_KEYS.ReceiverSavingName
+                : transfer.phase === 'open'
+                  ? I18N_KEYS.ReceiverOpening
+                  : I18N_KEYS.ReceiverSyncing,
+            )}
+          />
         </div>
       </div>
     {:else if target && member}
@@ -395,7 +446,8 @@
         {error || vault.errorMsg}
       </p>{/if}
     {#snippet footer()}
-      {#if stage === ReceiverStage.Saved && member && member.label}<span>{member.label} · {cloud}</span
+      {#if stage === ReceiverStage.Saved && member && member.label}<span
+          >{member.label} · {cloud}</span
         >{/if}
       {#if stage === ReceiverStage.Saved && countLabel}<span
           role="status"

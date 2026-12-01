@@ -554,17 +554,23 @@ export class IdentityControlModel {
     const request: ScopedIdentityOperation<void> = {
       expectedIdentityId: receiver.identityId,
       operation: async (manager) => {
-        const snapshot = await manager.identity_control_snapshot(this.providersSnapshot());
+        const snapshot = await manager.identity_control_snapshot(
+          this.providersSnapshot(),
+        );
         if (
           this.vault.receivedVaultAccess !== receiver ||
           this.vault.sessionEpoch !== epoch ||
           !this.vault.deviceProtectionReady ||
           snapshot.identityId !== receiver.identityId
-        ) throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        )
+          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
         // The rename can be durable even when its previous publication failed.
         // In that case act() only needs to publish the existing signed change.
-        const member = snapshot.members.find((entry) => entry.appId === appId && entry.isCurrentInstallation);
-        if (!member) throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        const member = snapshot.members.find(
+          (entry) => entry.appId === appId && entry.isCurrentInstallation,
+        );
+        if (!member)
+          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
         if (member.label !== label) await manager.rename_identity_member(appId, label);
       },
     };
