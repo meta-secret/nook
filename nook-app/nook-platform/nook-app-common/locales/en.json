@@ -2379,6 +2379,10 @@
     "device_cta": "Add a device"
   },
   "cloud_inventory": {
+    "choose_keyring": "Choose an existing keyring",
+    "set_up_keyring": "Set up my keyring in this cloud",
+    "sync_keyring": "Sync this vault with my keyring",
+    "sync_keyring_named": "Sync {vault} with my keyring",
     "admitted": "This device has access to the keyring. Finish connecting its cloud.",
     "retry_connection": "Retry cloud connection",
     "keyring_options": "Keyring options",
