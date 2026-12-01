@@ -21,7 +21,8 @@
   const headingId = $props.id()
   let heading: HTMLHeadingElement
   onMount(() => {
-    if (focusOnEntry) heading.focus({ preventScroll: true })
+    const options: FocusOptions = { preventScroll: true }
+    if (focusOnEntry) heading.focus(options)
   })
 </script>
 
