@@ -99,6 +99,7 @@
       return 'existing'
     return matches.length ? 'referenced' : 'new'
   })
+  const creatingKeyring = $derived(!newShare && localKeyring === 'new')
   const localActionLabel = $derived.by(() => {
     if (newShare) return vault.t(I18N_KEYS.CloudInventoryCreateIcloudShare)
     switch (localKeyring) {
@@ -120,7 +121,11 @@
     }
   })
   const localContext = $derived.by(() => {
-    if (!vaultName.trim() || (!newShare && localKeyring === 'existing'))
+    if (
+      !vaultName.trim() ||
+      creatingKeyring ||
+      (!newShare && localKeyring === 'existing')
+    )
       return ''
     const request: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.CloudInventoryLocalVault,
@@ -406,7 +411,7 @@
           <span class="local-vault-name">{localContext}</span>
         {/if}
       </span>
-      {#if listed.length}<ArrowRight
+      {#if listed.length && !creatingKeyring}<ArrowRight
           size={18}
           aria-hidden="true"
           class="ml-auto shrink-0"

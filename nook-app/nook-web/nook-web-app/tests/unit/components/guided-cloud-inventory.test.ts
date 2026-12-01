@@ -73,10 +73,8 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('button', {
-      name:
-        en.cloud_inventory.set_up_keyring +
-        ' ' +
-        en.cloud_inventory.local_vault.replace('{vault}', 'Travel documents'),
+      name: en.cloud_inventory.set_up_keyring,
+      exact: true,
     }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
@@ -511,7 +509,13 @@ test.each([en, ru])(
       },
     }
     await tick()
-    expect(action.textContent).toContain(locale.cloud_inventory.set_up_keyring)
+    expect(
+      view.getByRole('button', {
+        name: locale.cloud_inventory.set_up_keyring,
+        exact: true,
+      }),
+    ).toBe(action)
+    expect(action.querySelectorAll('svg')).toHaveLength(1)
     const active = vault.identityControl.view.snapshot
     vault.identityControl.view = {
       kind: IdentityControlViewKind.Ready,

@@ -144,9 +144,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
     const backup = inventory.getByTestId('guided-inventory-backup')
     await expect(backup).toBeEnabled()
-    await expect(backup).toHaveAccessibleName(
-      'Create my keyring in this cloud Local vault · Local notebook',
-    )
+    await expect(backup).toHaveAccessibleName('Create new keyring')
     expect(writes).toEqual([])
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),

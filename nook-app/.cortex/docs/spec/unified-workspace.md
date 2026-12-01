@@ -122,7 +122,7 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user
    may create a private one and inspect it before syncing. When keyrings are
-   available, an **or** separates their list from the **Create my keyring in this cloud** action. The action names the local vault it will sync.
+   available, an **or** separates their list from the **Create new keyring** action.
    **Sync {vault} with my keyring** reconnects the named vault when the cloud contains its keyring log and its ID matches the signed local member.
    A legacy vault file that references this keyring without a log offers **Connect my keyring**.
    Empty locations and unaddressed iCloud shares offer a single path. A failed
