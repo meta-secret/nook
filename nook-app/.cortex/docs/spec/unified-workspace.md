@@ -93,8 +93,8 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested name **Citadel** or enters their own vault name. Creating the first offline
-   copy completes step 01. **Set up cloud sync** starts step 02 and explains how an
-   encrypted cloud copy enables another device. **Open on this device only** opens
+   copy completes step 01. **Set up cloud sync** starts step 02 and explains how the
+   devices the user adds can sync encrypted changes through their cloud. **Open on this device only** opens
    the local secret list, where the user can choose cloud setup later.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
@@ -115,9 +115,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    leaves both the cloud location and the local vault untouched. An iCloud
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user
-   may create a private one and inspect it before backing up. The backup action
-   names the current local vault and starts its first upload and sync
-   until both finish; a failed operation can retry the saved connection.
+   may create a private one and inspect it before syncing. **Start syncing {vault}**
+   names the current local vault and starts its first encrypted upload and sync.
+   Without a display name the action reads **Start syncing this vault**. A failed
+   operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
    picker’s **Back** returns to the local vault choices before the first sync.
    Before a compatible cloud connection completes its first sync, the guide shows

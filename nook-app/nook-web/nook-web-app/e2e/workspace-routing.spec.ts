@@ -41,7 +41,7 @@ test.describe('persistent workspace routing', () => {
     await expect(guide).toContainText(name)
     await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
     await expect(startCloud).toHaveAccessibleDescription(
-      /encrypted copy.*another device/,
+      /devices you add.*sync encrypted vault changes/,
     )
     await expect(open).toHaveAccessibleName('Open on this device only')
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)

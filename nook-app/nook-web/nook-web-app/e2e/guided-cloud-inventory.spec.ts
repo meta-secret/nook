@@ -68,7 +68,7 @@ async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   return { first, second, third }
 }
 
-test('inspects two cloud identities and their vaults before backing up the local vault or requesting access', async ({
+test('inspects two cloud identities and their vaults before syncing the local vault or requesting access', async ({
   page,
   browser,
 }) => {
@@ -144,7 +144,7 @@ test('inspects two cloud identities and their vaults before backing up the local
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
     const backup = inventory.getByTestId('guided-inventory-backup')
     await expect(backup).toBeEnabled()
-    await expect(backup).toHaveAccessibleName(/Local notebook/)
+    await expect(backup).toHaveAccessibleName('Start syncing Local notebook')
     expect(writes).toEqual([])
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
@@ -208,7 +208,7 @@ test('inspects two cloud identities and their vaults before backing up the local
   }
 })
 
-test('keeps a failed account check separate from an empty backup and can retry it', async ({
+test('keeps a failed account check separate from an empty cloud location and can retry it', async ({
   page,
 }) => {
   const target = createSyncTarget(

@@ -1,4 +1,5 @@
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -67,7 +68,7 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
-    view.getByRole('button', { name: 'Back up Travel documents' }),
+    view.getByRole('button', { name: 'Start syncing Travel documents' }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
 })
@@ -401,10 +402,22 @@ test('unaddressed iCloud offers creation without claiming that its account is em
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: 'unaddressed',
   })
-  const { view, onBackup } = show(ProviderDraftFixture.icloudSignedIn())
+  const { view, vault, onBackup } = show(ProviderDraftFixture.icloudSignedIn())
   expect(await view.findByTestId('guided-inventory-unaddressed')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-empty')).toBeFalsy()
+  await view.rerender({ vaultName: '  ' })
+  expect(
+    view.getByRole('button', { name: 'Start syncing this vault' }),
+  ).toBeTruthy()
+  vault.translations = JSON.stringify(ru)
+  await tick()
+  expect(
+    view.getByRole('button', { name: 'Начать синхронизацию этого сейфа' }),
+  ).toBeTruthy()
+  await view.rerender({ vaultName: 'Путешествия' })
   expect(onBackup).not.toHaveBeenCalled()
-  await fireEvent.click(view.getByTestId('guided-inventory-backup'))
+  await fireEvent.click(
+    view.getByRole('button', { name: 'Начать синхронизацию «Путешествия»' }),
+  )
   expect(onBackup).toHaveBeenCalledOnce()
 })
