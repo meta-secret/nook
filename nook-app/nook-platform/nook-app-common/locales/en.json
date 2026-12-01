@@ -2378,7 +2378,7 @@
     "admitted": "This device has access to the keyring. Finish connecting its cloud.",
     "retry_connection": "Retry cloud connection",
     "keyring_options": "Keyring options",
-    "add_keyring": "Join keyring",
+    "add_keyring": "Use this keyring",
     "request_join": "Request to join",
     "check_join": "Check join request",
     "backup_named": "Back up {vault}",
