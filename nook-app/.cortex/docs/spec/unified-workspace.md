@@ -135,11 +135,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    confirms at least two devices.
 3. **Generate join link.** The invitation form names the selected vault or
    keyring. For shared storage, the user chooses the account their other device
-   will use, even when only one account is eligible. For Google Drive the picker
-   opens on arrival. Selecting a writable account reveals a randomly generated
+   will use, even when only one account is eligible. The recipient, passphrase and invite-link rows show one active section at a time. Storage without a shared account skips the recipient row. Cloud and credential settings can be edited before issuance. Selecting a writable account reveals a randomly generated
    passphrase of four words joined by hyphens and **Generate invite link**. Users may regenerate the
    phrase or enter their own. After issuance the named panel stays in place and
-   shows the signed recipient, one-time passphrase, and shareable link together.
+   summarizes the signed recipient and opens the invite-link row for copying the one-time passphrase and sharing the link.
    Once Nook issues the URL, step three reads
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If

@@ -174,13 +174,20 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(
       view.getByTestId('onboard-settings-heading'),
     )
-    const passphrase = view.getByTestId('onboard-passphrase-input')
-    const submit = view.getByTestId('onboard-device-submit')
+    expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
+    const settings = view.getByTestId('invite-provider-settings')
+    expect(settings.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(settings)
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     const senderToken = view.getByTestId('onboard-key-option-inviter')
     const otherToken = view.getByTestId('onboard-key-option-joiner')
     expect(senderToken.matches(':checked')).toBe(true)
     await fireEvent.click(otherToken)
     expect(otherToken.matches(':checked')).toBe(true)
+    await fireEvent.keyDown(otherToken, { key: 'Escape' })
+    expect(document.activeElement).toBe(settings)
+    const passphrase = view.getByTestId('onboard-passphrase-input')
+    const submit = view.getByTestId('onboard-device-submit')
     await fireEvent.input(passphrase, { target: { value: '  short ' } })
     expect(submit.matches(':disabled')).toBe(true)
     expect(view.getByRole('status').textContent).toBe(
@@ -192,6 +199,37 @@ describe('add a device', () => {
     await fireEvent.input(passphrase, { target: { value: 'long enough' } })
     expect(submit.hasAttribute('disabled')).toBe(false)
     expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('the workspace cannot issue with an empty mount selection or a short phrase', async () => {
+    const { vault, view } = renderFlow('member')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const settings = view.getByTestId('invite-provider-settings')
+    await fireEvent.click(settings)
+    await fireEvent.click(
+      view.getByTestId('onboard-provider-' + cloudMount().id),
+    )
+    await fireEvent.click(settings)
+    expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
+    const submit = view.getByTestId('onboard-device-submit')
+    expect(submit.matches(':disabled')).toBe(true)
+    await fireEvent.keyDown(view.getByRole('textbox'), { key: 'Enter' })
+    await fireEvent.click(settings)
+    await fireEvent.click(
+      view.getByTestId('onboard-provider-' + cloudMount().id),
+    )
+    await fireEvent.click(settings)
+    const field = view.getByRole('textbox')
+    await fireEvent.input(field, { target: { value: 'short' } })
+    await fireEvent.keyDown(field, { key: 'Enter' })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      true,
+    )
+    expect(issue).not.toHaveBeenCalled()
+    await fireEvent.input(field, { target: { value: 'a valid manual phrase' } })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      false,
+    )
   })
 
   test('suggests four hyphen-separated words each time and preserves a manual phrase through issuance', async () => {
@@ -380,7 +418,15 @@ describe('add a device', () => {
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
     await fireEvent.click(picker)
+    expect(
+      view.getByTestId('invite-row-recipient').getAttribute('aria-current'),
+    ).toBe('step')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
+      'pending',
+    )
     await fireEvent.click(view.getByRole('radio', { name: writer }))
+    expect(view.getByDisplayValue('example phrase')).toBeTruthy()
     expect(view.queryByTestId('onboard-error')).toBeFalsy()
     if (mount.provider.type !== 'oauth-file')
       throw new Error('Expected an OAuth file mount')
@@ -410,7 +456,9 @@ describe('add a device', () => {
     })
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(picker.hasAttribute('disabled')).toBe(true)
-    expect(phrase.hasAttribute('disabled')).toBe(true)
+    expect(
+      view.getByTestId('onboard-passphrase-input').matches(':disabled'),
+    ).toBe(true)
     expect(
       view.getByTestId('onboard-new-passphrase-btn').hasAttribute('disabled'),
     ).toBe(true)
@@ -427,10 +475,17 @@ describe('add a device', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     const ready = within(receipt).getByTestId('onboard-receipt-heading')
+    const sharing = within(receipt).getByTestId('invite-row-link')
+    expect(sharing.getAttribute('aria-current')).toBe('step')
+    expect(sharing.contains(confirmed)).toBe(true)
     expect(
-      confirmed.compareDocumentPosition(ready) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+      sharing.contains(view.getByTestId('onboard-copy-passphrase-btn')),
+    ).toBe(true)
+    expect(
+      view
+        .getByTestId('invite-row-passphrase')
+        .querySelector('button,input,textarea'),
+    ).toBeFalsy()
     expect(document.activeElement).toBe(ready)
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     expect(view.getAllByText('example phrase')).toHaveLength(1)
