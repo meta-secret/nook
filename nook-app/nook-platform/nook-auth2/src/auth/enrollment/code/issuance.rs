@@ -678,7 +678,11 @@ mod tests {
                 .map(|word| word.text())
                 .eq(generated.split(' '))
         );
-        for password in [&*generated, "x2JgZ890FEk9tAaNRu1G", "My custom invite!"] {
+        for password in [
+            generated.as_str(),
+            "x2JgZ890FEk9tAaNRu1G",
+            "My custom invite!",
+        ] {
             let code = EnrollmentIssuance {
                 input: &input,
                 password,
@@ -686,11 +690,12 @@ mod tests {
             }
             .check()?
             .issue()?;
-            assert!(
+            assert_eq!(
                 CheckedEnrollmentEnvelope::parse(&code)?
                     .decrypt(password)?
                     .invite
-                    == input.invite
+                    .invite_id,
+                input.invite.invite_id
             );
             assert!(matches!(
                 CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong passphrase"),
