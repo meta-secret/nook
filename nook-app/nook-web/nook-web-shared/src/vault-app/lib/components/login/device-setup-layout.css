@@ -21,6 +21,7 @@
   --device-width: calc(11 * var(--dot-pitch));
   --destination-width: calc(31 * var(--dot-pitch));
   --marker: 44px;
+  --sender-columns: repeat(3, minmax(0, 1fr));
   --setup-canvas: var(--background);
   --setup-ink: var(--foreground);
   --setup-quiet: var(--muted-foreground);
@@ -145,7 +146,7 @@
   text-decoration: none;
 }
 .device-setup-layout summary.device-setup-secondary::after {
-  content: "";
+  content: '';
   width: 0.4rem;
   height: 0.4rem;
   border: solid currentColor;

@@ -228,9 +228,7 @@
   .locations {
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
-    grid-template-columns:
-      var(--device-width) minmax(0, 1fr) var(--cloud-size)
-      minmax(0, 1fr) var(--destination-width);
+    grid-template-columns: var(--sender-columns);
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -241,6 +239,11 @@
       transparent
     );
     text-align: center;
+  }
+  .receiving .locations {
+    grid-template-columns:
+      var(--device-width) minmax(0, 1fr) var(--cloud-size)
+      minmax(0, 1fr) var(--destination-width);
   }
   .location {
     min-width: 0;
@@ -253,7 +256,7 @@
     align-self: end;
     justify-self: center;
     width: max-content;
-    max-width: min(26vw, 9.5rem);
+    max-width: calc(100% - 0.25rem);
     text-wrap: balance;
     overflow-wrap: anywhere;
     color: var(--setup-quiet);
@@ -272,16 +275,23 @@
     grid-column: 1;
   }
   .cloud {
+    grid-column: 2;
+  }
+  .destination,
+  .receiving .cloud {
     grid-column: 3;
   }
-  .destination {
+  .receiving .destination {
     grid-column: 5;
   }
-  .source .location-label {
+  .receiving .location-label {
+    max-width: min(26vw, 9.5rem);
+  }
+  .receiving .source .location-label {
     justify-self: start;
     text-align: start;
   }
-  .destination .location-label {
+  .receiving .destination .location-label {
     justify-self: end;
     text-align: end;
   }
@@ -307,14 +317,29 @@
     align-self: center;
     display: flex;
     align-items: center;
-    margin-inline: 3px;
+    /* Each sender connector spans two columns, between the facing icon edges. */
+    margin-inline: calc(25% + var(--left-symbol) / 2 + 4px)
+      calc(25% + var(--right-symbol) / 2 + 4px);
     gap: 2px;
     color: var(--setup-quiet);
   }
   .connector:nth-child(2) {
-    grid-column: 2;
+    --left-symbol: var(--device-width);
+    --right-symbol: var(--cloud-size);
+    grid-column: 1 / span 2;
   }
   .connector:nth-child(4) {
+    --left-symbol: var(--cloud-size);
+    --right-symbol: var(--destination-width);
+    grid-column: 2 / span 2;
+  }
+  .receiving .connector {
+    margin-inline: 3px;
+  }
+  .receiving .connector:nth-child(2) {
+    grid-column: 2;
+  }
+  .receiving .connector:nth-child(4) {
     grid-column: 4;
   }
   .connector::before,
@@ -325,7 +350,10 @@
     background: var(--setup-rule);
   }
   @media (max-width: 380px) {
-    .cloud .location-label {
+    figure:not(.receiving) .connector :global(svg) {
+      width: 14px;
+    }
+    .receiving .cloud .location-label {
       max-width: calc(var(--cloud-size) + 1rem);
     }
     .receiving .source .location-label {
