@@ -126,7 +126,7 @@
     margin-block: 0.5rem 0.75rem;
   }
   .step-navigation :global(.setup-dock-back) {
-    border: 1px solid var(--setup-dim);
+    border: 1px dashed var(--setup-dim);
     padding-inline: 0.875rem;
   }
   .step-navigation :global(.setup-dock-back:enabled:hover) {
