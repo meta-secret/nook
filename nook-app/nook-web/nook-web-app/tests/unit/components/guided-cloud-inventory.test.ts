@@ -53,6 +53,11 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
   await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
+  expect(
+    view
+      .getByTestId('guided-inventory-backup')
+      .classList.contains('device-setup-primary'),
+  ).toBe(true)
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
@@ -96,6 +101,11 @@ test('groups real native summaries by identity and offers only its allowed actio
     .mockResolvedValue({ kind: 'refresh' })
   const { view, onBackup } = show()
   const group = await view.findByTestId('setup-identity')
+  expect(
+    view
+      .getByTestId('guided-inventory-backup')
+      .classList.contains('device-setup-secondary'),
+  ).toBe(true)
   const membership = within(group)
   expect(group.hasAttribute('open')).toBe(false)
   expect(membership.getByTestId('inventory-keyring-id').textContent).toContain(

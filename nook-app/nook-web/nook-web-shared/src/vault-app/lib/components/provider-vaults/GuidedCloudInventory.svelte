@@ -293,9 +293,12 @@
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if !waiting && result && (newShare || (choices && choices.isOk()))}
+    {@const populated = choices && choices.isOk() && choices.value.length > 0}
     <button
       type="button"
-      class="device-setup-primary"
+      class={populated
+        ? 'device-setup-secondary backup-beside'
+        : 'device-setup-primary'}
       data-testid="guided-inventory-backup"
       {disabled}
       onclick={() => void onBackup()}>{backupLabel}</button
@@ -311,6 +314,12 @@
 </section>
 
 <style>
+  .guided-cloud-inventory button.backup-beside {
+    justify-self: start;
+    padding-inline: 0.85rem;
+    border: 1px solid var(--setup-rule);
+    text-decoration: none;
+  }
   .keyrings {
     border-top: 1px solid var(--setup-rule);
   }

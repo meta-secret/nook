@@ -57,7 +57,7 @@
   <summary data-testid="inventory-keyring-toggle">
     <KeyRound size={17} aria-hidden="true" />
     <span class="identity">
-      {#if name}
+      {#if name && name !== publicId}
         <strong data-testid="provider-vault-identity">{name}</strong>
       {/if}
       <span
@@ -72,7 +72,7 @@
     </span>
     <ChevronDown size={16} class="chevron" aria-hidden="true" />
   </summary>
-  <div class="contents">
+  <div class="keyring-details">
     <p class="standing" id={headingId} data-testid="provider-identity-standing">
       {standing}
     </p>
@@ -171,7 +171,7 @@
   details[open] > summary :global(.chevron) {
     transform: rotate(180deg);
   }
-  .contents {
+  .keyring-details {
     margin-inline-start: 1.95rem;
     padding-bottom: 0.55rem;
   }
