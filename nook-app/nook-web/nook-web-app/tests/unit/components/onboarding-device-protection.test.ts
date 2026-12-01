@@ -62,12 +62,24 @@ test.each([en, ru])(
       name: locale.device_protection.existing_passkey_action,
     })
     const register = view.getByRole('button', {
-      name: locale.device_protection.new_passkey_alternative_action,
+      name: `${locale.device_protection.new_passkey_alternative_action} · ${locale.device_protection.options}`,
     })
     expect(view.queryByTestId('device-protection-options')).toBeFalsy()
     expect(view.queryByTestId('device-protection-enrollment-form')).toBeFalsy()
     expect(existing.classList.contains('device-setup-primary')).toBe(true)
     expect(register.classList.contains('device-setup-secondary')).toBe(true)
+    expect(create).not.toHaveBeenCalled()
+    expect(register.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(register)
+    expect(register.getAttribute('aria-expanded')).toBe('true')
+    expect(register.getAttribute('aria-controls')).toBe(
+      view.getByRole('form').id,
+    )
+    expect(
+      view.getByRole('button', {
+        name: locale.device_protection.existing_passkey_action,
+      }),
+    ).toBe(existing)
     expect(create).not.toHaveBeenCalled()
     await fireEvent.click(existing)
     await waitFor(() => expect(document.activeElement).toBe(existing))
@@ -89,18 +101,21 @@ test('a pending sender passkey request announces progress and disables both choi
     en,
     DeviceProtectionGateFrame.FirstRun,
   )
+  const disclosure = view.getByTestId('device-protection-create-new-choice')
+  await fireEvent.click(disclosure)
   vault.isVerifying = true
   expect((await view.findByRole('status')).textContent).toContain(
     en.device_protection.authorizing,
   )
-  for (const name of [
-    en.device_protection.existing_passkey_action,
-    en.device_protection.new_passkey_alternative_action,
-  ]) {
-    expect(view.getByRole('button', { name }).hasAttribute('disabled')).toBe(
-      true,
-    )
-  }
+  expect(disclosure.hasAttribute('disabled')).toBe(true)
+  expect(
+    view
+      .getByTestId('device-protection-use-existing-choice')
+      .hasAttribute('disabled'),
+  ).toBe(true)
+  expect(
+    view.getByTestId('device-protection-setup-btn').hasAttribute('disabled'),
+  ).toBe(true)
   vault.isVerifying = false
   await waitFor(() => expect(view.queryByRole('status')).toBeFalsy())
 })
