@@ -430,6 +430,7 @@ pub const CHROME_PASSWORDS_IMPORT_SOURCE: &str = "chrome_passwords_import.source
 pub const CHROME_PASSWORDS_IMPORT_SUPPORTED_TYPES: &str = "chrome_passwords_import.supported_types";
 pub const CHROME_PASSWORDS_IMPORT_TITLE: &str = "chrome_passwords_import.title";
 pub const CLOUD_INVENTORY_BACKUP: &str = "cloud_inventory.backup";
+pub const CLOUD_INVENTORY_BACKUP_NAMED: &str = "cloud_inventory.backup_named";
 pub const CLOUD_INVENTORY_CREATE_REPOSITORY: &str = "cloud_inventory.create_repository";
 pub const CLOUD_INVENTORY_EMPTY: &str = "cloud_inventory.empty";
 pub const CLOUD_INVENTORY_FAILED: &str = "cloud_inventory.failed";

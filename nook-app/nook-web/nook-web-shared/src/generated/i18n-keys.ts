@@ -360,6 +360,7 @@ export const I18N_KEYS = {
   ChromePasswordsImportSupportedTypes: 'chrome_passwords_import.supported_types',
   ChromePasswordsImportTitle: 'chrome_passwords_import.title',
   CloudInventoryBackup: 'cloud_inventory.backup',
+  CloudInventoryBackupNamed: 'cloud_inventory.backup_named',
   CloudInventoryCreateRepository: 'cloud_inventory.create_repository',
   CloudInventoryEmpty: 'cloud_inventory.empty',
   CloudInventoryFailed: 'cloud_inventory.failed',

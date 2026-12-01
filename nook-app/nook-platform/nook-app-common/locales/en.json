@@ -2372,6 +2372,7 @@
     "device_cta": "Add a device"
   },
   "cloud_inventory": {
+    "backup_named": "Back up {vault}",
     "title": "Vaults in this location",
     "read": "Find vaults",
     "loading": "Looking for vaults…",
@@ -2380,7 +2381,7 @@
     "location": "Change location",
     "icloud_scope": "iCloud opens existing vaults through an invite link from another device. Backing up here creates a share for this vault.",
     "failed": "Couldn’t read this location. Check your access and try again.",
-    "syncs": "Syncs with this device",
+    "syncs": "Accessible on this device",
     "granted": "Access granted",
     "unchecked": "Access not checked",
     "linked_only": "Linked to this identity; no file listed here.",
