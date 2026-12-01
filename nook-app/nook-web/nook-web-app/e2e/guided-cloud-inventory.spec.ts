@@ -128,7 +128,9 @@ test('inspects two cloud identities and their vaults before backing up the local
     await expect(separate.getByTestId('setup-identity-join')).toBeEnabled()
     await expect(separate.getByTestId('setup-identity-continue')).toHaveCount(0)
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
-    await expect(inventory.getByTestId('guided-inventory-backup')).toBeEnabled()
+    const backup = inventory.getByTestId('guided-inventory-backup')
+    await expect(backup).toBeEnabled()
+    await expect(backup).toHaveAccessibleName(/Local notebook/)
     expect(writes).toEqual([])
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
@@ -183,7 +185,7 @@ test('inspects two cloud identities and their vaults before backing up the local
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     expect(writes).toEqual([])
-    await inventory.getByTestId('guided-inventory-backup').click()
+    await backup.click()
     await expect(guide.getByTestId('setup-prepare-invite')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
