@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/svelte'
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { test, expect, vi } from 'vitest'
 import {
@@ -133,4 +133,38 @@ test('a returning device can finish the vault it stopped short of creating', asy
   await fireEvent.click(view.getByTestId('setup-resume-vault'))
   expect(vault.firstRun).toBe(FirstRunStage.Vault)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
+})
+
+test('focuses the one unlock action without showing stored names or stale errors', async () => {
+  const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
+  vault.errorMsg = 'Private message from the previous session'
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+  await tick()
+  const unlock = view.getByTestId('setup-unlock-device')
+  await waitFor(() => expect(document.activeElement).toBe(unlock))
+  expect(view.queryByTestId('identity-card')).toBeFalsy()
+  expect(view.queryByText('Personal')).toBeFalsy()
+  expect(view.queryByText(vault.errorMsg)).toBeFalsy()
+  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+})
+
+test('holds a local setup private before its protection method is known and can retry a failed read', async () => {
+  const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
+  vault.localVaultPresent = true
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
+  await tick()
+  const screen = view.getByTestId('setup-locked-device')
+  expect(view.queryByTestId('identity-card')).toBeFalsy()
+  expect(screen.querySelector('[role="status"]')).toBeTruthy()
+  expect(view.queryByTestId('setup-unlock-device')).toBeFalsy()
+  expect(screen.querySelector('#setup-unlock-method')).toBeFalsy()
+  vault.isInitializing = false
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Error
+  const retry = vi.spyOn(vault, 'init').mockResolvedValue()
+  await tick()
+  expect(screen.querySelector('[role="alert"]')).toBeTruthy()
+  const button = screen.querySelector('button')
+  if (!button) throw new Error('Missing retry')
+  await fireEvent.click(button)
+  expect(retry).toHaveBeenCalledOnce()
 })
