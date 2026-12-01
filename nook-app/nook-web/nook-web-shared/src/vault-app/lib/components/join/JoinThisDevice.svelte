@@ -48,7 +48,8 @@
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
   let keyEntries = $state<InviteKeyEntry[]>([])
   const direct = $derived(fromLink || Boolean(code))
-  const exitsToVaults = $derived(direct && !onBack)
+  const busy = $derived(isVerifying || vault.isInviteBusy)
+  const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
     direct ? code : normalize_enrollment_code(linkInput.trim()),
   )
@@ -109,7 +110,7 @@
   }
 
   async function connect(drive?: GoogleDriveAccess): Promise<void> {
-    if (!valid || !vault.deviceProtectionReady || !clouds.length || isVerifying)
+    if (!valid || !vault.deviceProtectionReady || !clouds.length || busy)
       return
     const request: EnrollmentCodeUnlock = {
       code: joinCode,
@@ -121,10 +122,22 @@
   }
 
   function leave(): void {
-    vault.enrollmentFromUrlPending = false
-    vault.prefillEnrollmentCode = ''
+    if (busy) return
+    vault.enrollmentJoinRevision += 1
     vault.inviteKeyRequest = InviteKeyRequests.NONE
     vault.errorMsg = ''
+    if (clouds.length) {
+      // The credential entry belongs to this envelope. A new attempt must
+      // unlock it again before another grant can be used.
+      clouds = []
+      keyEntries = []
+      passphrase = ''
+      localError = ''
+      void focusAfterRender('join-passphrase-input')
+      return
+    }
+    vault.enrollmentFromUrlPending = false
+    vault.prefillEnrollmentCode = ''
     onBack?.()
   }
 </script>
@@ -135,7 +148,7 @@
       exitsToVaults ? I18N_KEYS.ReceiverBackVaults : I18N_KEYS.FirstRunBack,
     )}
     testId="join-back"
-    disabled={isVerifying}
+    disabled={busy}
     onBack={leave}
   />
 {/snippet}
@@ -147,7 +160,7 @@
         <SetupDockBack
           label={vault.t(I18N_KEYS.FirstRunBack)}
           testId="receiver-cancel-protection"
-          disabled={isVerifying}
+          disabled={busy}
           onBack={dismissProtection}
         />
       {:else}
@@ -215,12 +228,12 @@
         <InviteProviderKeys
           {vault}
           bind:entries={keyEntries}
-          disabled={isVerifying}
+          disabled={busy}
         />
         <EnrollmentGrantAccess
           {vault}
           {clouds}
-          disabled={isVerifying}
+          disabled={busy}
           hasKey={keyEntries.some(InviteKeyRequests.typed)}
           onContinue={connect}
         />

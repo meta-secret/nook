@@ -4,8 +4,10 @@
 
   import {
     configured_vault_application,
+    VaultApplication,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
+  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import { onDestroy, untrack } from 'svelte'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -101,7 +103,23 @@
   let returning = $state(false)
   const appVersion = '0.1.0'
 
+  function exitsToChooser(): boolean {
+    return APP_KIND !== VaultApplication.Sentinel &&
+      !vault.isAuthenticated && !vault.localVaultPresent && vault.localVaults.length === 0 &&
+      !(vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready && vault.identityDirectory.view.identities.length > 0)
+  }
+
+  // Protection can change the local directory. Keep the invitation's original
+  // destination across the new protection session.
+  let inviteExit = $state.raw<{ code: string; chooser: boolean }>()
+  $effect.pre(() => {
+    if (!vault.enrollmentFromUrlPending) inviteExit = undefined
+    else if (!vault.isInitializing && inviteExit?.code !== vault.prefillEnrollmentCode) {
+      inviteExit = { code: vault.prefillEnrollmentCode, chooser: returning || exitsToChooser() }
+    }
+  })
   function returnFromInvite(): Promise<void> {
+    returning = true
     return focusAfterRender('welcome-invite-route')
   }
 
@@ -160,7 +178,7 @@
           <JoinThisDevice
             {vault}
             fromLink
-            {...returning ? { onBack: returnFromInvite } : {}}
+            {...(inviteExit?.chooser ?? (returning || exitsToChooser())) ? { onBack: returnFromInvite } : {}}
             code={vault.prefillEnrollmentCode}
             isVerifying={vault.isVerifying}
             {onUseEnrollmentCode}

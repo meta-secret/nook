@@ -1,4 +1,4 @@
-import { fireEvent, render, within } from '@testing-library/svelte'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { tick } from 'svelte'
@@ -130,6 +130,27 @@ describe('vault access gate', () => {
       expect(vault.errorMsg).toBe('')
     },
   )
+
+  test('a fresh direct invite returns to the existing-vault chooser after device protection', async () => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(enLocale)
+    vault.isInitializing = false
+    vault.providersLoaded = true
+    vault.enrollmentFromUrlPending = true
+    vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
+    vault.prefillEnrollmentCode = 'invalid'
+    const view = gate(vault, true)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    await tick()
+    await fireEvent.click(view.getByTestId('join-back'))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByTestId('login-join-identity-btn'),
+      ),
+    )
+    expect(view.getByTestId('returning-vault-routes')).toBeTruthy()
+    expect(vault.prefillEnrollmentCode).toBe('')
+  })
 
   test('keeps global errors when a direct invitation is shown ahead of protection', () => {
     const vault = VaultStateTestFixture.create()

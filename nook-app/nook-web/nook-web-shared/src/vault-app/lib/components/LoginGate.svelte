@@ -728,7 +728,7 @@
 {#snippet backupBack()}
   {@const folder = setupView.kind === SetupDraftForm.LocalFolder && !vault.remoteVaultChoices.identities.length}
   {@const providerBackId = folder ? 'login-local-folder-change-provider' : 'cancel-provider-setup'}
-  {@const busy = isVerifying || isInitializing || backupConnecting || vault.googleOAuthBusy || vault.icloudOAuthBusy}
+  {@const busy = isVerifying || isInitializing || backupConnecting || vault.identityControl.busy || vault.googleOAuthBusy || vault.icloudOAuthBusy}
   <SetupDockBack
     label={vault.t(I18N_KEYS.FirstRunBack)}
     testId={showSetup ? providerBackId : 'login-back-to-get-started'}
@@ -965,6 +965,8 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
+  {:else if returning && !vault.keyringRecoveryOpen && !showSetup}
+    {@render vaultSetupPanel()}
   {:else if confirmedFirstVault}
     <LocalSetupStage {vault} current={2} focusOnReturn="setup-resume-vault">
       <DeviceSetupVaultCopy {vault} />
