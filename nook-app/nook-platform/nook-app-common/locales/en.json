@@ -2375,6 +2375,10 @@
     "device_cta": "Add a device"
   },
   "cloud_inventory": {
+    "keyring_options": "Keyring options",
+    "add_keyring": "Add keyring to this device",
+    "request_join": "Send join request",
+    "check_join": "Check join request",
     "backup_named": "Back up {vault}",
     "title": "Keyrings",
     "read": "Browse storage",
