@@ -7,6 +7,7 @@
   let {
     vault,
     step,
+    localReady = false,
     selectedCloud,
     deviceCount = 0,
     inviteReady = false,
@@ -18,6 +19,7 @@
   }: {
     vault: VaultState
     step: 1 | 2 | 3
+    localReady?: boolean
     selectedCloud?: string
     deviceCount?: number
     inviteReady?: boolean
@@ -47,7 +49,7 @@
   })
   const labels = $derived([
     vault.t(
-      complete || step > 1
+      localReady || complete || step > 1
         ? I18N_KEYS.FirstRunGuideDeviceReady
         : I18N_KEYS.FirstRunGuideLocalAccess,
     ),
@@ -69,6 +71,7 @@
   {labels}
   {step}
   {complete}
+  {localReady}
   {...children ? { children } : {}}
   {...vaultActions ? { vaultActions } : {}}
   membership={deviceCount > 0 ? membership : ''}

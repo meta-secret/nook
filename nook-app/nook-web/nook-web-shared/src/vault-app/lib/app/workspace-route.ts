@@ -79,11 +79,30 @@ export class WorkspaceNavigationFailure {
 
 /** Build a canonical workspace URL while respecting a configured Vite base. */
 export class WorkspaceLocation {
-  constructor(private readonly request: WorkspaceRoute) {}
+  constructor(
+    private readonly request: WorkspaceRoute,
+    readonly cloudPicker = false,
+  ) {}
+
+  static current(route: WorkspaceRoute): WorkspaceLocation {
+    const cloudPicker =
+      route === WorkspaceRoute.Setup &&
+      new URLSearchParams(window.location.search).get("step") === "cloud";
+    return new WorkspaceLocation(route, cloudPicker);
+  }
+
+  static get cloudSetup(): WorkspaceLocation {
+    return new WorkspaceLocation(WorkspaceRoute.Setup, true);
+  }
   get path(): string {
     const route = this.request;
 
-    return new ApplicationRoutePresentation(WORKSPACE_PATHS[route]).appPath();
+    const path = new ApplicationRoutePresentation(
+      WORKSPACE_PATHS[route],
+    ).appPath();
+    return route === WorkspaceRoute.Setup && this.cloudPicker
+      ? path + "?step=cloud"
+      : path;
   }
   navigate(): Result<WorkspaceNavigationOutcome, WorkspaceNavigationFailure> {
     if (!("window" in globalThis))
@@ -93,7 +112,7 @@ export class WorkspaceLocation {
       const nextUrl = new URL(path, window.location.href);
       if (
         window.location.pathname === nextUrl.pathname &&
-        window.location.search === "" &&
+        window.location.search === nextUrl.search &&
         window.location.hash === ""
       )
         return ok(WorkspaceNavigationOutcome.Unchanged);

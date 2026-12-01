@@ -34,6 +34,8 @@ band, the scrolling page and the status line.
     ProviderSyncFailureHandling,
     ProviderSyncVisibility,
   } from '$app-wasm'
+  import { Button } from '$lib/components/ui/button'
+  import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
@@ -169,16 +171,32 @@ band, the scrolling page and the status line.
   const simpleVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Simple,
   )
-  const setupRoute = $derived(
-    section === WorkspaceSection.Setup && !consentPending && simpleVault,
-  )
-  let cloudDockOpen = $state(false)
-  const guidedVault = $derived(
-    setupRoute &&
+  const singleSetupVault = $derived(
+    simpleVault &&
+      !consentPending &&
       Boolean(activeStoreId) &&
       vault.localVaults.length === 1 &&
       vault.localVaults[0]?.storeId === activeStoreId,
   )
+  const guidedVault = $derived(
+    section === WorkspaceSection.Setup && singleSetupVault,
+  )
+  const offerCloudSetup = $derived.by(() => {
+    if (
+      section !== WorkspaceSection.Vault ||
+      !singleSetupVault ||
+      !vault.providersLoaded
+    )
+      return false
+    const request: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
+      mounts: vault.syncProviders,
+      replication: vault.vaultArchitecture.replication_type,
+    }
+    return !new DeviceJoinMounts(request).compatible.some(
+      (mount) => mount.syncCheckpoint?.state === 'synced',
+    )
+  })
+  let cloudDockOpen = $state(false)
   // The guide reads signed device membership even when no identity cards are displayed.
   $effect(() => {
     if (guidedVault) untrack(() => void vault.identityControl.loadSnapshot())
@@ -309,9 +327,12 @@ band, the scrolling page and the status line.
     await vault.switchToVault(storeId)
   }
 
-  function openRoute(route: WorkspaceRoute): void {
+  function openRoute(
+    route: WorkspaceRoute,
+    location = new WorkspaceLocation(route),
+  ): void {
     leaveSecretsEditor()
-    const navigation = new WorkspaceLocation(route).navigate()
+    const navigation = location.navigate()
     if (navigation.isErr()) {
       vault.errorMsg = vault.t(navigation.error.translationKey)
       return
@@ -594,26 +615,7 @@ band, the scrolling page and the status line.
           onCloudDockChange={(open: boolean) => {
             cloudDockOpen = open
           }}
-        >
-          {#snippet vaultActions()}
-            <button
-              type="button"
-              class="setup-vault-action"
-              data-testid="setup-open-vault"
-              onclick={() => openSection(WorkspaceSection.Vault)}
-            >
-              {vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}<span class="sr-only">
-                · {vaultLabel}</span
-              >
-            </button>
-            <button
-              type="button"
-              class="setup-vault-action"
-              data-testid="setup-lock-vault"
-              onclick={() => vault.lockIdentity()}>{vault.t(I18N_KEYS.WorkspaceLock)}</button
-            >
-          {/snippet}
-        </DeviceSetupHub>
+        />
       {/key}
     {:else}
       <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
@@ -679,6 +681,20 @@ band, the scrolling page and the status line.
         {backLabel}
         onBack={goBack}
       >
+        {#snippet actions()}
+          {#if offerCloudSetup}
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11"
+              data-testid="vault-start-cloud"
+              onclick={() =>
+                openRoute(WorkspaceRoute.Setup, WorkspaceLocation.cloudSetup)}
+            >
+              {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
+            </Button>
+          {/if}
+        {/snippet}
         {#snippet tags()}
           <StatusTag
             tone={StatusTone.Success}

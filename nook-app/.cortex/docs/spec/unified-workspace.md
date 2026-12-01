@@ -94,24 +94,23 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested name **Citadel** or enters their own vault name. Creating the first offline
-   copy gives the user one linked device.
+   copy completes step 01. **Open vault** opens the local secret list.
+   **Set up cloud sync** starts step 02. The local vault offers the same cloud action later.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
    connection flow for the named vault. It shows the first upload and sync
    until both finish; a failed operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
-   device count, Open and Lock appear on the picker and handoff screens.
-   The footer counts this device once its vault exists locally. It counts
-   additional devices from the identity's signed membership.
-   **Open** opens this vault's secret list at `/vault`. The footer's
-   **Lock** locks the current identity at that same route.
+   picker’s **Back** returns to the local vault choices before the first sync.
+   The device count includes this device once its vault exists locally and
+   counts additional devices from the identity's signed membership.
 3. **Generate join link.** Once Nook issues the URL, step three reads
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If
    clipboard access fails, the user can select the URL manually. The
    one-time passphrase appears separately. The handoff points to step 04 on the second device. The linked-device count advances
-   when the other device joins.
+   when the other device joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
 on direct invitation URLs. The chooser offers **Use invite link** and **Restore from backup**.

@@ -21,7 +21,10 @@ import {
 } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  window.history.replaceState({}, '', '/setup')
+  vi.restoreAllMocks()
+})
 
 function synced(provider: StorageProvider): StorageProvider {
   return {
@@ -70,23 +73,33 @@ function show(mounts: StorageProvider[], deviceCount = 1) {
   vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
     ok(IdentityActionOutcome.Completed),
   )
+  const onOpenVault = vi.fn()
   const view = render(DeviceSetupHub, {
     vault,
     vaultName: 'Work',
     identityName: 'Personal',
-    onOpenVault: vi.fn(),
+    onOpenVault,
     onManageAccounts: vi.fn(),
   })
-  return { vault, view }
+  return { vault, view, onOpenVault }
 }
 
-test('a local vault shows the cloud choices and opens the chosen service directly', async () => {
-  const { view } = show([])
+test('the completed local step offers the vault and optional cloud setup before the picker', async () => {
+  const { view, onOpenVault } = show([])
   const dock = view.getByTestId('setup-actions')
-  expect(within(dock).getByTestId('provider-picker-list')).toBeTruthy()
+  expect(view.getByRole('listitem', { current: 'step' }).textContent).toContain(
+    'My device is ready',
+  )
+  expect(within(dock).getAllByRole('button')).toHaveLength(2)
+  await fireEvent.click(view.getByRole('button', { name: /Open vault.*Work/ }))
+  expect(onOpenVault).toHaveBeenCalledOnce()
+  await fireEvent.click(view.getByRole('button', { name: 'Set up cloud sync' }))
+  expect(document.activeElement).toBe(
+    view.getByTestId('provider-option-oauth-file'),
+  )
+  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
   expect(
-    within(dock)
-      .getByTestId('setup-vault-footer')
+    view.getByTestId('setup-vault-footer')
       .contains(view.getByTestId('setup-device-count')),
   ).toBe(true)
   expect(view.getByTestId('setup-device-count').textContent).toContain(
@@ -98,6 +111,8 @@ test('a local vault shows the cloud choices and opens the chosen service directl
   await fireEvent.click(view.getByTestId('identity-page-back'))
   expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
   expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
+  await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+  expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
 })
 
 test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
@@ -105,6 +120,8 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
     ProviderRowFixture.unscoped('unfinished'),
   )
   const { vault, view } = show([pending])
+  await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
   const connect = vi
     .spyOn(vault, 'connectAndSyncStagedProvider')
     .mockImplementation(async (attempt) => {
@@ -243,6 +260,7 @@ test.each(['leave', 'joined'])(
 test('signed physical device membership completes the setup', () => {
   const { view } = show([drive], 2)
   expect(view.getByRole('heading', { name: 'Setup complete' })).toBeTruthy()
+  expect(view.getAllByTestId('setup-open-vault')).toHaveLength(1)
   expect(view.getByTestId('setup-device-count').textContent).toContain(
     '2 devices',
   )
@@ -266,6 +284,7 @@ test.each([en, ru])(
       )
     const { view, vault } = show([])
     vault.translations = JSON.stringify(locale)
+    await fireEvent.click(view.getByTestId('setup-start-cloud'))
     await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
     const panel = within(view.getByTestId('google-oauth-setup'))
     const signIn = panel.getByRole('button', {
@@ -304,6 +323,7 @@ test.each([true, false])(
     )
     const request = vi.spyOn(googleOAuthSession, 'requestGoogleAccessToken')
     const { view } = show([])
+    await fireEvent.click(view.getByTestId('setup-start-cloud'))
     await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
     expect(view.getByTestId('google-origin-unsupported').textContent).toContain(
       en.provider_setup.google_sign_in_unavailable,
@@ -323,6 +343,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
   })
   vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
   const { view, vault } = show([])
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
   await tick()
