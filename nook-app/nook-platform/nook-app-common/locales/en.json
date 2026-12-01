@@ -2379,9 +2379,11 @@
     "backup": "Back up this vault",
     "location": "Change location",
     "icloud_scope": "iCloud opens existing vaults through an invite link from another device. Backing up here creates a share for this vault.",
-    "standalone": "Other vault files",
-    "legacy_locked": "Encrypted vault file",
-    "failed": "Couldn’t read this location. Check your access and try again."
+    "failed": "Couldn’t read this location. Check your access and try again.",
+    "syncs": "Syncs with this device",
+    "granted": "Access granted",
+    "unchecked": "Access not checked",
+    "linked_only": "Linked to this identity; no file listed here."
   },
   "existing_backup": {
     "empty": "No backups were found here. Choose another location or account.",
