@@ -430,6 +430,16 @@ pub struct EnrollmentInvite {
 }
 
 impl EnrollmentInvite {
+    /// A suggested one-time passphrase: five independent, uniform draws from
+    /// the 17,576-word Orchard Street Long list (about 70.5 bits).
+    pub fn generate_passphrase() -> Result<String, crate::RecoveryPassphraseError> {
+        let mut words = [""; 5];
+        for word in &mut words {
+            *word = crate::RecoveryWord::generate()?.text();
+        }
+        Ok(words.join(" "))
+    }
+
     /// An invite opening one vault, for round-trip tests.
     #[cfg(test)]
     pub(crate) fn fixture() -> crate::ValidationResult<Self> {
