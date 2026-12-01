@@ -7,6 +7,7 @@
     offersFirstRunPasskeyChoices,
   } from '$lib/components/DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
+  import LocalSetupProgress from './LocalSetupProgress.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -42,6 +43,7 @@
       {onBack}
     />
   {/snippet}
+  {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress {vault} />{/if}
   <section
     class:setup-dock-row={!showPasskeyChoices}
     class="w-full"

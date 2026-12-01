@@ -1,6 +1,7 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { focusHeadingOnEntry } from './focus-after-render'
+  import LocalSetupProgress from './LocalSetupProgress.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
@@ -11,6 +12,7 @@
 </script>
 
 <DeviceSetupGuide {vault} step={1}>
+  <LocalSetupProgress {vault} creatingVault />
   <section
     class="setup-dock-row"
     aria-labelledby="name-vault-heading"
