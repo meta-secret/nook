@@ -68,6 +68,15 @@ test.each([en, ru])(
     expect(view.queryByTestId('device-protection-enrollment-form')).toBeFalsy()
     expect(existing.classList.contains('device-setup-primary')).toBe(true)
     expect(register.classList.contains('device-setup-secondary')).toBe(true)
+    const divider = view.getByText(locale.first_run.or)
+    expect(
+      existing.compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      divider.compareDocumentPosition(register) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(create).not.toHaveBeenCalled()
     expect(register.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(register)
@@ -122,6 +131,7 @@ test('a pending sender passkey request announces progress and disables both choi
 
 test('the receiving device offers creation first and keeps reuse immediately available', async () => {
   const { view } = dock()
+  expect(view.queryByText(en.first_run.or)).toBeFalsy()
   const create = view.getByTestId('device-protection-create-new-choice')
   expect(create.classList.contains('device-setup-primary')).toBe(true)
   expect(
