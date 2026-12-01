@@ -544,7 +544,7 @@
       untrack(() => void setupDirectory.reload())
   })
   let continuingUnlock = $state(false)
-  const guidedUnlock = $derived(standaloneSetup && (discovering || continuingUnlock ||
+  const guidedUnlock = $derived(standaloneSetup && (setupCatalog.readingProtection || discovering || continuingUnlock ||
     (Boolean(guidedStore) && (lockedMethod || vault.deviceProtectionReady)) ||
     (Boolean(setupCatalog.unfinishedIdentity) && lockedMethod)))
   async function unlockStandalone(): Promise<void> {
@@ -980,9 +980,10 @@
       {isVerifying}
       {isInitializing}
       {pinProtected}
-      discovering={discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
-      {...discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
-        ? { onRetryDirectory: () => setupDirectory.reload() } : {}}
+      discovering={setupCatalog.readingProtection ? !setupCatalog.protectionReadFailed : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
+      {...setupCatalog.protectionReadFailed ? { onRetry: () => vault.init() }
+        : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
+          ? { onRetry: () => setupDirectory.reload() } : {}}
       onUnlock={unlockStandalone}
       pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
       onUnlockPin={unlockGuidedPin}

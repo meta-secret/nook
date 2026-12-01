@@ -14,7 +14,7 @@
     isVerifying,
     isInitializing,
     discovering = false,
-    onRetryDirectory,
+    onRetry,
     pinProtected,
     pinOpen,
     onUnlock,
@@ -26,7 +26,7 @@
     isVerifying: boolean
     isInitializing: boolean
     discovering?: boolean
-    onRetryDirectory?: () => Promise<void>
+    onRetry?: () => Promise<void>
     pinProtected: boolean
     pinOpen: boolean
     onUnlock: () => Promise<void>
@@ -65,6 +65,15 @@
     }
     if (pinOpen) await focusAfterRender('card-pin-input')
   }
+  async function retry(): Promise<void> {
+    if (!onRetry || pending) return
+    pending = true
+    try {
+      await onRetry()
+    } finally {
+      pending = false
+    }
+  }
   async function cancelPin(): Promise<void> {
     attempted = false
     vault.dismissError()
@@ -84,7 +93,7 @@
       <h1 id="setup-locked-heading">
         {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
       </h1>
-      {#if !vault.deviceProtectionReady}
+      {#if !discovering && !onRetry && !vault.deviceProtectionReady}
         <p id="setup-unlock-method">
           {vault.t(
             pinProtected
@@ -101,17 +110,17 @@
         {vault.t(I18N_KEYS.SessionExpiredIdle)}
       </p>
     {/if}
-    {#if discovering}
+    {#if discovering || (onRetry && pending)}
       <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
-    {:else if onRetryDirectory}
+    {:else if onRetry}
       <p role="alert">
-        {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
+        {vault.t(I18N_KEYS.FirstRunUnlockDeviceReadFailed)}
       </p>
       <button
         type="button"
         class="device-setup-primary"
-        onclick={onRetryDirectory}
-        >{vault.t(I18N_KEYS.FirstRunConnectRetry)}</button
+        {@attach focusUnlock}
+        onclick={retry}>{vault.t(I18N_KEYS.FirstRunConnectRetry)}</button
       >
     {:else if pinOpen}
       <CardPinUnlock
@@ -132,6 +141,7 @@
           ? {}
           : { 'aria-describedby': 'setup-unlock-method' }}
         {@attach !busy && !isInitializing ? focusUnlock : () => {}}
+        aria-live="polite"
         onclick={unlock}
       >
         {#if busy}<RefreshCw
