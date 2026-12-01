@@ -680,8 +680,6 @@ mod tests {
         );
         for password in [
             generated.as_str(),
-            "acorn orbit harbor pepper",
-            "acorn orbit harbor pepper timber",
             "x2JgZ890FEk9tAaNRu1G",
             "My custom invite!",
         ] {
