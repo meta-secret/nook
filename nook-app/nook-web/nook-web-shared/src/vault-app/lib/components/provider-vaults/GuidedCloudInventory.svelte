@@ -384,7 +384,9 @@
       <span class="min-w-0">
         {#if settingUpKeyring}
           <strong>{vault.t(I18N_KEYS.CloudInventorySetUpKeyring)}</strong>
-          <span class="block text-sm font-normal">{backupLabel}</span>
+          {#if vaultName.trim()}<span class="block text-sm font-normal"
+              >{vaultName.trim()}</span
+            >{/if}
         {:else}
           {backupLabel}
         {/if}
