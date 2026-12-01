@@ -51,6 +51,7 @@
   {#if choice.vaults.length || linkedOnly.length}
     <ul class="vault-list">
       {#each choice.vaults as row (row.storeId)}
+        {@const opens = canOpen(row)}
         {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
           class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-2"
@@ -62,9 +63,11 @@
             <p class="font-medium">
               {name}
             </p>
-            <p class="text-sm text-muted-foreground">{access(row)}</p>
+            {#if !opens}<p class="text-sm text-muted-foreground">
+                {access(row)}
+              </p>{/if}
           </div>
-          {#if canOpen(row)}
+          {#if opens}
             <button
               type="button"
               class="device-setup-secondary"

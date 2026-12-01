@@ -13,6 +13,7 @@
     vault,
     choice,
     repeatedName,
+    hasOpenVault,
     disabled,
     onDecide,
     onCheck,
@@ -20,6 +21,7 @@
   }: {
     vault: VaultState
     repeatedName: boolean
+    hasOpenVault: boolean
     choice: PlannedDecision['choice']
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
@@ -47,6 +49,22 @@
       : text.standing(choice),
   )
 
+  const adding = $derived(
+    continuation &&
+      (continuation.decision === 'addToBrowser' ||
+        continuation.decision === 'addWithPasskeyInUse'),
+  )
+  const secondaryAdd = $derived(hasOpenVault && adding)
+  const recovery = $derived(recoverableWithPassphrase(choice))
+  const checkPasskey = $derived(choice.passkey_check === 'Available')
+  const options = $derived(secondaryAdd || recovery || checkPasskey)
+  const explainStanding = $derived(
+    !hasOpenVault ||
+      !['thisBrowser', 'passkeyInUse', 'openedByPasskey', 'unchecked'].includes(
+        choice.standing.kind,
+      ),
+  )
+
   function decide(decision: PlannedDecision['decision']): void {
     const pick: PlannedDecision = { choice, decision }
     void onDecide(pick)
@@ -66,7 +84,46 @@
   </span>
 {/snippet}
 
+{#snippet continueSetup(pick: PlannedDecision)}
+  <button
+    type="button"
+    class="device-setup-secondary"
+    {disabled}
+    data-testid="setup-identity-continue"
+    onclick={() => void onDecide(pick)}
+  >
+    {adding ? vault.t(I18N_KEYS.CloudInventoryAddKeyring) : text.decision(pick)}
+  </button>
+{/snippet}
+
+{#snippet otherActions()}
+  <div class="keyring-actions">
+    {#if secondaryAdd && continuation}{@render continueSetup(continuation)}{/if}
+    {#if recovery}
+      <button
+        type="button"
+        class="device-setup-secondary"
+        {disabled}
+        data-testid="setup-identity-recover"
+        onclick={() => decide('recoverWithPassphrase')}
+        >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</button
+      >
+    {/if}
+    {#if checkPasskey}
+      <button
+        type="button"
+        class="device-setup-secondary"
+        {disabled}
+        data-testid="inventory-check-access"
+        onclick={() => void onCheck(choice)}
+        >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</button
+      >
+    {/if}
+  </div>
+{/snippet}
+
 <details
+  class="keyring"
   data-testid="setup-identity"
   data-identity-id={choice.identity.identityId}
   data-setup={choice.setup.kind}
@@ -85,30 +142,21 @@
     <ChevronDown size={15} class="chevron" aria-hidden="true" />
   </summary>
   <div class="keyring-details">
-    <p class="standing" id={headingId} data-testid="provider-identity-standing">
-      {standing}
-    </p>
+    {#if explainStanding}
+      <p
+        class="standing"
+        id={headingId}
+        data-testid="provider-identity-standing"
+      >
+        {standing}
+      </p>
+    {/if}
     {@render children()}
     <div class="keyring-actions">
-      {#if continuation}
-        {@const pick = continuation}
-        <button
-          type="button"
-          class="device-setup-secondary"
-          {disabled}
-          data-testid="setup-identity-continue"
-          onclick={() => void onDecide(pick)}>{text.decision(pick)}</button
-        >
-      {:else if choice.setup.kind === 'requestToJoin'}
-        <button
-          type="button"
-          class="device-setup-secondary"
-          {disabled}
-          data-testid="setup-identity-join"
-          onclick={() => decide('askToJoin')}
-          >{vault.t(I18N_KEYS.FirstRunIdentityJoin)}</button
-        >
-      {:else if choice.setup.kind === 'waiting'}
+      {#if continuation && !secondaryAdd}{@render continueSetup(
+          continuation,
+        )}{/if}
+      {#if choice.setup.kind === 'waiting'}
         <button
           type="button"
           class="device-setup-secondary"
@@ -116,41 +164,42 @@
           aria-describedby={headingId}
           data-testid="setup-identity-check"
           onclick={() => decide('finishJoining')}
-          >{vault.t(I18N_KEYS.FirstRunJoinCheck)}</button
+          >{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</button
         >
-      {/if}
-      {#if recoverableWithPassphrase(choice)}
+      {:else if choice.decisions.includes('askToJoin')}
         <button
           type="button"
           class="device-setup-secondary"
           {disabled}
-          data-testid="setup-identity-recover"
-          onclick={() => decide('recoverWithPassphrase')}
-          >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</button
-        >
-      {/if}
-      {#if choice.passkey_check === 'Available'}
-        <button
-          type="button"
-          class="device-setup-secondary"
-          {disabled}
-          data-testid="inventory-check-access"
-          onclick={() => void onCheck(choice)}
-          >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</button
+          data-testid="setup-identity-join"
+          onclick={() => decide('askToJoin')}
+          >{vault.t(I18N_KEYS.CloudInventoryRequestJoin)}</button
         >
       {/if}
     </div>
+    {#if options}
+      {#if hasOpenVault}
+        <details class="keyring-options">
+          <summary data-testid="inventory-keyring-options"
+            >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
+          >
+          {@render otherActions()}
+        </details>
+      {:else}
+        {@render otherActions()}
+      {/if}
+    {/if}
   </div>
 </details>
 
 <style>
-  details {
+  .keyring {
     border-bottom: 1px solid var(--setup-rule);
   }
-  details[open] {
+  .keyring[open] {
     background: var(--setup-action);
   }
-  summary {
+  .keyring > summary {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -160,7 +209,7 @@
     cursor: pointer;
     list-style: none;
   }
-  summary::-webkit-details-marker {
+  .keyring > summary::-webkit-details-marker {
     display: none;
   }
   summary:hover {
@@ -171,7 +220,7 @@
     outline: 2px solid var(--setup-dim);
     outline-offset: -2px;
   }
-  summary :global(svg) {
+  .keyring > summary :global(svg) {
     color: var(--setup-dim);
   }
   .identity {
@@ -191,7 +240,7 @@
     font-weight: 650;
     font-size: 1rem;
   }
-  details[open] > summary :global(.chevron) {
+  .keyring[open] > summary :global(.chevron) {
     transform: rotate(180deg);
   }
   .keyring-details {
@@ -200,10 +249,19 @@
     padding-inline-start: calc(0.65rem + 7px);
     padding-bottom: 0.35rem;
   }
-  details[open] {
+  .keyring[open] {
     padding-bottom: 0.6rem;
   }
   .standing {
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+  }
+  .keyring-options summary {
+    width: fit-content;
+    max-width: 100%;
+    min-height: 44px;
+    padding-block: 0.7rem;
+    cursor: pointer;
     color: var(--setup-quiet);
     font-size: 0.875rem;
   }

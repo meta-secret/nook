@@ -283,6 +283,7 @@
           <GuidedInventoryKeyring
             {vault}
             {choice}
+            hasOpenVault={choice.vaults.some((row) => source.canOpen(row))}
             repeatedName={choice.identity.name.state === 'named' &&
               repeatedNames.has(choice.identity.name.name.trim())}
             {disabled}
