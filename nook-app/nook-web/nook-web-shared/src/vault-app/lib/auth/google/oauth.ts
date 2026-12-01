@@ -337,7 +337,9 @@ class GoogleOAuthSession {
   async prepareGoogleVaultFolderAuth(): Promise<
     Result<GoogleOAuthInitializationOutcome, OAuthFailure>
   > {
-    const slot = await this.tokenClientForScope(GoogleDriveOAuthScope.VaultFolder);
+    const slot = await this.tokenClientForScope(
+      GoogleDriveOAuthScope.VaultFolder,
+    );
     return slot.map(() => GoogleOAuthInitializationOutcome.Initialized);
   }
 

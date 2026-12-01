@@ -309,8 +309,11 @@ export class VaultOAuthActions {
   rememberDriveSignIn(): () => boolean {
     const state = this.state;
     const signIn = ProviderDraftReads.driveSignIn(state.providerDraft);
-    if (signIn.kind !== DraftDriveSignInKind.SignedIn ||
-        signIn.access.account.state !== "email") return () => false;
+    if (
+      signIn.kind !== DraftDriveSignInKind.SignedIn ||
+      signIn.access.account.state !== "email"
+    )
+      return () => false;
     const epoch = state.sessionEpoch;
     const store = state.activeVault;
     const identity = state.identityControl.snapshot;
@@ -318,10 +321,15 @@ export class VaultOAuthActions {
     const identityId = identity.identityId;
     return () => {
       const current = state.identityControl.snapshot;
-      if (!state.isAuthenticated || !current ||
-          current.identityId !== identityId ||
-          state.sessionEpoch !== epoch || state.activeVault !== store ||
-          !googleOAuthSession.isDriveAccessCurrent(signIn.access)) return false;
+      if (
+        !state.isAuthenticated ||
+        !current ||
+        current.identityId !== identityId ||
+        state.sessionEpoch !== epoch ||
+        state.activeVault !== store ||
+        !googleOAuthSession.isDriveAccessCurrent(signIn.access)
+      )
+        return false;
       const grant: Parameters<typeof apply_google_drive_sign_in>[0] = {
         draft: state.providerDraft,
         access: signIn.access,
@@ -666,7 +674,8 @@ export class VaultOAuthActions {
   }
 
   private async applyGoogleOAuthTokens({
-    tokens, current,
+    tokens,
+    current,
   }: GoogleTokenApplication): Promise<
     Result<OAuthOperationOutcome, OAuthFailure>
   > {
@@ -675,7 +684,8 @@ export class VaultOAuthActions {
       typeof googleOAuthSession.fetchGoogleAccountEmail
     >[0] = { accessToken: tokens.accessToken, requireEmail: false };
     const email = await googleOAuthSession.fetchGoogleAccountEmail(lookup);
-    if (!current()) return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
+    if (!current())
+      return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
     if (email.isErr()) return err(email.error);
     const accessGrant: Parameters<typeof googleOAuthSession.driveAccess>[0] = {
       tokens,

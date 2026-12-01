@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
 import {
   GoogleOAuthInitializationOutcome,
+  GoogleAccountIdentityKind,
   googleOAuthSession,
 } from '$lib/auth/google/oauth'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
@@ -351,6 +352,150 @@ test.each([en, ru])(
     )
   },
 )
+
+test('slow Google preparation preserves focus and waits for the first accepted tile activation', async () => {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin: location.origin,
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  let ready = () => {}
+  vi.mocked(
+    googleOAuthSession.prepareGoogleVaultFolderAuth,
+  ).mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      ready = resolve
+    })
+    return ok(GoogleOAuthInitializationOutcome.Initialized)
+  })
+  const request = vi
+    .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+    .mockResolvedValue(
+      err(new OAuthFailure(OAuthFailureKind.GooglePopupBlocked)),
+    )
+  const { view, vault } = show([])
+  vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  const drive = view.getByTestId('provider-option-oauth-file')
+  expect(drive.getAttribute('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(drive)
+  expect(
+    view.getByTestId('provider-option-s3').getAttribute('aria-disabled'),
+  ).toBe('false')
+  await fireEvent.click(drive)
+  expect(request).not.toHaveBeenCalled()
+  ready()
+  await waitFor(() => expect(drive.getAttribute('aria-disabled')).toBe('false'))
+  expect(request).not.toHaveBeenCalled()
+  drive.click()
+  expect(request).toHaveBeenCalledOnce()
+  expect((await view.findByRole('alert')).textContent).toContain(
+    en.join.google_popup_blocked,
+  )
+})
+
+test('browser Back abandons a pending account lookup and permits a new Drive attempt', async () => {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin: location.origin,
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  const request = vi
+    .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+    .mockResolvedValueOnce(
+      ok({
+        accessToken: ProviderFixtureCredentials.DRIVE_TOKEN,
+        expiresAt: ProviderFixtureCredentials.EXPIRES_AT,
+      }),
+    )
+    .mockResolvedValueOnce(
+      err(new OAuthFailure(OAuthFailureKind.GoogleCancelled)),
+    )
+  let release = () => {}
+  const lookup = vi
+    .spyOn(googleOAuthSession, 'fetchGoogleAccountEmail')
+    .mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return ok({
+        kind: GoogleAccountIdentityKind.Available,
+        label: ProviderFixtureCredentials.ACCOUNT,
+      })
+    })
+  const { view, vault } = show([])
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+  window.history.replaceState({}, '', '/setup')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  const start = await view.findByTestId('setup-start-cloud')
+  expect(document.activeElement).toBe(start)
+  await fireEvent.click(start)
+  const drive = view.getByTestId('provider-option-oauth-file')
+  expect(drive.getAttribute('aria-disabled')).toBe('true')
+  const s3 = view.getByTestId('provider-option-s3')
+  await fireEvent.click(s3)
+  expect(vault.providerDraft.type).toBe('s3')
+  release()
+  await waitFor(() => expect(vault.googleOAuthBusy).toBe(false))
+  expect(vault.providerDraft.type).toBe('s3')
+  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  expect(request).toHaveBeenCalledTimes(2)
+  expect((await view.findByRole('alert')).textContent).toContain(
+    en.join.google_cancelled,
+  )
+})
+
+test('returning to Drive reuses only the current account grant, leaving folder binding and backup explicit', async () => {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin: location.origin,
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  const request = vi
+    .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+    .mockResolvedValue(
+      ok({
+        accessToken: ProviderFixtureCredentials.DRIVE_TOKEN,
+        expiresAt: ProviderFixtureCredentials.EXPIRES_AT,
+      }),
+    )
+  vi.spyOn(googleOAuthSession, 'fetchGoogleAccountEmail').mockResolvedValue(
+    ok({
+      kind: GoogleAccountIdentityKind.Available,
+      label: ProviderFixtureCredentials.ACCOUNT,
+    }),
+  )
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { identities: [], vaults: [] },
+  })
+  const { view, vault } = show([])
+  const connect = vi.spyOn(
+    VaultOAuthActions.prototype,
+    'connectGoogleVaultFolder',
+  )
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  await view.findByTestId('guided-inventory-empty')
+  vault.stageProviderDraft(ProviderDraftFixture.googleDriveConnected())
+  await fireEvent.click(view.getByTestId('identity-page-back'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  expect(
+    (await view.findByTestId('google-account-status')).textContent,
+  ).toContain(ProviderFixtureCredentials.ACCOUNT)
+  expect(vault.providerDraft).toEqual(
+    ProviderDraftFixture.googleDriveSignedIn(),
+  )
+  expect(request).toHaveBeenCalledOnce()
+  expect(connect).not.toHaveBeenCalled()
+  await fireEvent.click(view.getByTestId('identity-page-back'))
+  vault.sessionEpoch++
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  expect(request).toHaveBeenCalledTimes(2)
+})
 
 test.each([true, false])(
   'Drive explains unavailable sign-in and never launches consent when configuration or origin is unsupported',
