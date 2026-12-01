@@ -124,11 +124,12 @@ class Listing {
   readonly checked: string[] = []
   readonly recovered: string[] = []
 
-  render(working: string): void {
+  render(working: string, guided = false): void {
     const props: ComponentProps<typeof SetupIdentityList> = {
       vault: this.vault,
       choices: [...this.choices],
       working,
+      guided,
       onContinue: (picked: ProviderIdentityChoice) => {
         this.continued.push(picked.identity.identityId)
       },
@@ -165,6 +166,35 @@ function action({ id, testId }: CardAction): HTMLElement {
   if (!found) throw new Error(`no ${testId} on ${id}`)
   return found
 }
+
+test('guided discovery distinguishes repeated and default keyring names with their public IDs', () => {
+  const listed = [MEMBER, LOCKED, ASKED, ELSEWHERE].map(choice)
+  const names = ['Shared', 'Shared', 'Personal', 'Travel']
+  const entries: ProviderIdentityChoice[] = listed.map((item, index) => ({
+    ...item,
+    identity: {
+      ...item.identity,
+      name: { state: 'named', name: names[index] },
+    },
+  }))
+  new Listing(entries).render('', true)
+  for (const item of entries) {
+    const row = card(item.identity.identityId)
+    const title = row.querySelector('[data-testid="provider-vault-identity"]')
+    const secondary = row.querySelector(
+      '[data-testid="receiver-keyring-detail"]',
+    )
+    const label =
+      item.identity.name.state === 'named' ? item.identity.name.name : ''
+    const fingerprint = item.identity.words.join('-')
+    expect(title?.textContent?.trim()).toBe(
+      label === 'Travel' ? label : fingerprint,
+    )
+    expect(secondary?.textContent?.trim()).toBe(
+      label === 'Travel' ? fingerprint : label,
+    )
+  }
+})
 
 describe('setup lists each identity with the one action Rust decided', () => {
   test('a key member on a fresh browser continues; the identity in use has nothing to do', async () => {

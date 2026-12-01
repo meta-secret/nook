@@ -446,8 +446,11 @@ Checking which passkey opens an identity decrypts in memory.
         {:else}
           <Lock class="size-3.5 shrink-0" aria-hidden="true" />
           {vault.t(
-            backupRestore ? I18N_KEYS.ExistingBackupShowKeyringDetails :
-              driveRecovery ? I18N_KEYS.FirstRunShowBackupDetails : I18N_KEYS.AccessCheckEntryLink,
+            backupRestore
+              ? I18N_KEYS.ExistingBackupShowKeyringDetails
+              : driveRecovery
+                ? I18N_KEYS.FirstRunShowBackupDetails
+                : I18N_KEYS.AccessCheckEntryLink,
           )}
         {/if}
       </button>
@@ -527,6 +530,7 @@ Checking which passkey opens an identity decrypts in memory.
       {#if setupMode}
         <SetupIdentityList
           {vault}
+          guided={Boolean(backupRestore)}
           choices={choices.value}
           working={workingOn}
           {disabled}
@@ -539,6 +543,7 @@ Checking which passkey opens an identity decrypts in memory.
       {:else}
         <ProviderIdentityList
           {vault}
+          guided={Boolean(backupRestore)}
           choices={choices.value}
           run={running}
           {disabled}

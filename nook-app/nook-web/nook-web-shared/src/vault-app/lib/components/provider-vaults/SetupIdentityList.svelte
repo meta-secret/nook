@@ -14,7 +14,7 @@ once: there is no plan to apply.
   import { Button } from '$lib/components/ui/button'
   import IdentityCardHeader from '$lib/components/provider-vaults/IdentityCardHeader.svelte'
   import { IdentityCardTag } from '$lib/components/provider-vaults/identity-card-tag'
-  import type { CompactIdentityCard } from '$lib/components/provider-vaults/identity-plan.svelte'
+  import { repeatedIdentityNames, type CompactIdentityCard } from '$lib/components/provider-vaults/identity-plan.svelte'
   import {
     SetupIdentityOffer,
     SetupRecoveryKind,
@@ -26,6 +26,7 @@ once: there is no plan to apply.
   let {
     vault,
     choices,
+    guided = false,
     working,
     disabled = false,
     onContinue,
@@ -35,6 +36,7 @@ once: there is no plan to apply.
     compact,
   }: {
     vault: VaultState
+    guided?: boolean
     choices: readonly ProviderIdentityChoice[]
     /** The identity an action runs for; empty while none runs. */
     working: string
@@ -49,6 +51,8 @@ once: there is no plan to apply.
     onCheck: (choice: ProviderIdentityChoice) => void | Promise<void>
     compact?: CompactIdentityCard
   } = $props()
+
+  const receiverNames = $derived(guided ? repeatedIdentityNames(choices) : false)
 
   const busy = $derived(disabled || working !== '' || vault.isVerifying)
 
@@ -74,7 +78,7 @@ once: there is no plan to apply.
     {@const running = working === choice.identity.identityId}
     {@const offered = offer(choice)}
     <section
-      class="nk-frame space-y-3 px-4 py-3"
+      class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
       data-testid="setup-identity"
       data-identity-id={choice.identity.identityId}
       data-setup={choice.setup.kind}
@@ -83,12 +87,14 @@ once: there is no plan to apply.
         {vault}
         {choice}
         tag={IdentityCardTag.Setup}
+        {receiverNames}
         compact={!!compact}
       />
       {#if offered === SetupIdentityOffer.Continue}
         <Button
           type="button"
           size="sm"
+          variant={guided ? 'outline' : 'default'}
           class={compact ? 'w-full' : ''}
           data-testid="setup-identity-continue"
           disabled={busy}

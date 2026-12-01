@@ -196,6 +196,7 @@ nothing.
   {:else}
     <ProviderIdentityList
       {vault}
+      guided={Boolean(backupRestore)}
       choices={choices.value}
       run={running}
       {disabled}
