@@ -428,7 +428,7 @@
           </p>
           <button
             type="button"
-            class="device-setup-secondary"
+            class="device-setup-secondary open-local"
             data-testid="setup-open-vault"
             onclick={onOpenVault}
             >{vault.t(I18N_KEYS.FirstRunGuideOpenLocal)}</button
@@ -527,6 +527,15 @@
 </section>
 
 <style>
+  .device-setup-secondary.open-local {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--setup-dim);
+    text-decoration: none;
+  }
+  .open-local:hover {
+    border-color: var(--setup-ink);
+  }
   .cloud-benefit,
   .local-status {
     color: var(--setup-quiet);
