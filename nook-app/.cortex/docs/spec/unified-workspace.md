@@ -110,7 +110,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    an invitation is a separate action. A foreign keyring offers **Request to
    join** when approval is available. The **Choose an existing keyring**
    list starts collapsed. Each row shows its public three-word identifier. Opening
-   the row shows its membership action, vault count and read-only vault list.
+   the row shows its membership action and read-only vault list. A single vault
+   is shown directly beside the action on wide screens; empty and multi-vault
+   keyrings show a count.
    Each entry shows its available name or a localized vault label and short ID,
    along with relevant access information. Browsing
    leaves both the cloud location and the local vault untouched. An iCloud

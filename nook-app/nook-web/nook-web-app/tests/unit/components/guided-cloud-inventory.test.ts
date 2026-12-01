@@ -240,7 +240,12 @@ test('the keyring already in use can continue independently of vault selection',
     name: en.cloud_inventory.add_keyring,
   })
   expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
-  expect(view.getByRole('list', { name: 'Vaults 1' })).toBeTruthy()
+  const list = view.getByRole('list', { name: 'Vaults 1' })
+  expect(
+    view.getByTestId('inventory-vault-count').classList.contains('sr-only'),
+  ).toBe(true)
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+  expect(list.querySelector('button, a, [tabindex]')).toBeFalsy()
   await fireEvent.click(action)
   expect(use).toHaveBeenCalledWith(
     expect.objectContaining({ identity: row.identity }),

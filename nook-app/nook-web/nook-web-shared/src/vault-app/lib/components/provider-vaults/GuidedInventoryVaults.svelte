@@ -69,13 +69,7 @@
   {/if}
 {/snippet}
 
-<div class="membership-strip">
-  <span id={countId} class="vault-count" data-testid="inventory-vault-count">
-    {vault.t(I18N_KEYS.WorkspaceStatsVaults)} <span class="count">{count}</span>
-  </span>
-  {@render children()}
-</div>
-{#if count}
+{#snippet vaultList()}
   <ul
     class="vault-list"
     aria-labelledby={countId}
@@ -121,15 +115,46 @@
       </li>
     {/each}
   </ul>
-{/if}
+{/snippet}
+
+<div class="keyring-contents" class:single={count === 1}>
+  <span
+    id={countId}
+    class="vault-count"
+    class:sr-only={count === 1}
+    data-testid="inventory-vault-count"
+  >
+    {vault.t(I18N_KEYS.WorkspaceStatsVaults)} <span class="count">{count}</span>
+  </span>
+  {#if count === 1}{@render vaultList()}{/if}
+  <div class="membership-actions">{@render children()}</div>
+  {#if count > 1}{@render vaultList()}{/if}
+</div>
 
 <style>
-  .membership-strip {
+  .keyring-contents {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding-block-start: 0.5rem;
+  }
+  .membership-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
+    justify-content: flex-end;
+    gap: 0.35rem;
+  }
+  .keyring-contents:not(.single) .vault-list {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 440px) {
+    .keyring-contents.single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .single .membership-actions {
+      justify-content: start;
+    }
   }
   .vault-count,
   .vault-status {
@@ -144,7 +169,7 @@
   .vault-list {
     display: grid;
     gap: 0.625rem;
-    padding: 0.5rem 0 0.25rem;
+    padding-block-end: 0.25rem;
   }
   .vault-list li {
     display: grid;
