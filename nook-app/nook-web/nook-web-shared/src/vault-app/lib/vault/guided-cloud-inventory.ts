@@ -26,6 +26,11 @@ import {
   IdentityPlanOutcomeKind,
   type IdentityPlanRun,
 } from "./identity-plan-actions";
+import {
+  identityChoices,
+  IdentityDecisionText,
+} from "$lib/components/provider-vaults/identity-plan.svelte";
+import { GuidedKeyringInviteActions } from "./guided-keyring-invite";
 import { saveAdmittedKeyringCloud } from "./guided-keyring-cloud";
 import { WorkspaceSection } from "./state/ui.svelte";
 
@@ -40,6 +45,20 @@ export type GuidedInventoryAction =
   | { readonly kind: "refresh" | "connected" | "waiting" | "stale" }
   | InventoryFailure;
 
+/** Only a native member standing offers the invitation path. */
+export function canUseListedKeyring(choice: ProviderIdentityChoice): boolean {
+  const { setup, standing } = choice;
+  if (setup.kind === "inUse") return standing.kind === "thisBrowser";
+  if (setup.kind !== "continue") return false;
+  if (standing.kind === "thisBrowser")
+    return setup.decision === "finishJoining";
+  return (
+    (standing.kind === "openedByPasskey" || standing.kind === "passkeyInUse") &&
+    (setup.decision === "addToBrowser" ||
+      setup.decision === "addWithPasskeyInUse")
+  );
+}
+
 /** A read and the actions on its results are tied to the same staged account. */
 export class GuidedCloudInventory {
   private readonly draft: ProviderDraft;
@@ -49,6 +68,8 @@ export class GuidedCloudInventory {
   private repositoryUnavailable = false;
   private closed = false;
   private readGeneration = 0;
+  private checkedReports: CredentialCheckReport[] = [];
+  private using = false;
   private admitted: PendingConnection | false = false;
   private saving = false;
 
@@ -96,6 +117,7 @@ export class GuidedCloudInventory {
     this.closed = true;
     this.admitted = false;
     this.access.clearKeyring();
+    this.checkedReports = [];
   }
 
   private current(): boolean {
@@ -111,6 +133,7 @@ export class GuidedCloudInventory {
     const generation = ++this.readGeneration;
     const current = () => this.current() && this.readGeneration === generation;
     this.access.clearKeyring();
+    this.checkedReports = [];
     this.repositoryUnavailable = false;
     this.listing = undefined;
     if (!current()) return { kind: "stale" };
@@ -216,7 +239,63 @@ export class GuidedCloudInventory {
     const checked = await this.access.checkKeyring(source);
     if (!this.current() || generation !== this.readGeneration)
       return err(this.vault.t(I18N_KEYS.AccessCheckPasskeyFailed));
+    this.checkedReports = checked.isOk() ? [checked.value] : [];
     return checked.mapErr((failure) => this.vault.t(failure.translationKey));
+  }
+
+  async use(selected: ProviderIdentityChoice): Promise<GuidedInventoryAction> {
+    const vault = this.vault,
+      listing = this.listing,
+      source = this.source;
+    if (this.using || this.admitted || !source || !listing || !this.current())
+      return { kind: "stale" };
+    const listed = identityChoices({
+      ...listing,
+      checks: this.checkedReports,
+      authenticated: vault.identityInUse,
+    });
+    if (listed.isErr()) return this.failed(listed.error.translationKey);
+    const choice = listed.value.find(
+      (entry) => entry.identity.identityId === selected.identity.identityId,
+    );
+    if (!choice || !canUseListedKeyring(choice)) return { kind: "stale" };
+    const epoch = vault.sessionEpoch,
+      generation = this.readGeneration;
+    const current = () =>
+      this.current() &&
+      vault.sessionEpoch === epoch &&
+      this.readGeneration === generation;
+    this.using = true;
+    try {
+      let switchIdentity = false;
+      if (choice.setup.kind === "continue") {
+        const plan: IdentityPlanRun = {
+          source: { kind: "remote", source },
+          planned: [{ choice, decision: choice.setup.decision }],
+        };
+        const applied = await new IdentityPlanActions(vault, current).run(plan);
+        if (!current()) return { kind: "stale" };
+        if (applied.isErr())
+          return { kind: "failed", failure: applied.error.message(vault) };
+        if (
+          applied.value.kind !== IdentityPlanOutcomeKind.AddedBeside &&
+          applied.value.kind !== IdentityPlanOutcomeKind.Applied
+        )
+          return { kind: "stale" };
+        switchIdentity =
+          applied.value.kind === IdentityPlanOutcomeKind.AddedBeside;
+      }
+      const handoff: Parameters<GuidedKeyringInviteActions["begin"]>[0] = {
+        identityId: choice.identity.identityId,
+        label: new IdentityDecisionText(vault).name(choice),
+        switchIdentity,
+        cloud: { source, draft: this.draft },
+      };
+      await new GuidedKeyringInviteActions(vault).begin(handoff);
+      return { kind: "connected" };
+    } finally {
+      this.using = false;
+    }
   }
 
   async act(

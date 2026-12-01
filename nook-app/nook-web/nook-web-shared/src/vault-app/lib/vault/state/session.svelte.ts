@@ -3,6 +3,7 @@ import {
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
+import type { GuidedKeyringInvite } from "../guided-keyring-invite";
 import type { GuidedKeyringJoin } from "../identity-join-wait";
 import type { ProviderKind } from "$lib/auth/providers";
 import type { JoinRequest, VaultMember } from "$lib/nook";
@@ -101,6 +102,7 @@ export class VaultSessionState {
   }
   /** Cancels in-flight receiver work when the invitation surface is left. */
   enrollmentJoinRevision = 0;
+  guidedKeyringInvite = $state.raw<GuidedKeyringInvite | false>(false);
   guidedKeyringJoin = $state.raw<GuidedKeyringJoin | false>(false);
   receivedVaultAccess = $state.raw<ReceivedVaultAccess | false>(false);
   prefillEnrollmentCode = $state("");

@@ -166,6 +166,7 @@ export class VaultSessionActions {
     state.issuedEnrollment = false;
     state.receivedVaultAccess = false;
     state.guidedKeyringJoin = false;
+    state.guidedKeyringInvite = false;
     state.enrollmentJoinRevision += 1;
     state.errorMsg = "";
     const wasSentinel =
