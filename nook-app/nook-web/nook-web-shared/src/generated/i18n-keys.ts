@@ -1242,6 +1242,7 @@ export const I18N_KEYS = {
   FirstRunUnlockDevice: 'first_run.unlock_device',
   FirstRunUnlockDevicePasskey: 'first_run.unlock_device_passkey',
   FirstRunUnlockDevicePin: 'first_run.unlock_device_pin',
+  FirstRunUnlockDeviceReadFailed: 'first_run.unlock_device_read_failed',
   FirstRunVaultBody: 'first_run.vault_body',
   FirstRunVaultCreate: 'first_run.vault_create',
   FirstRunVaultReady: 'first_run.vault_ready',
