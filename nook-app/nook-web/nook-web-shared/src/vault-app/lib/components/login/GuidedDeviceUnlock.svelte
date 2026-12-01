@@ -1,18 +1,20 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
-  import { focusAfterRender, focusHeadingOnEntry } from './focus-after-render'
+  import { focusAfterRender } from './focus-after-render'
   import './device-setup-layout.css'
 
   let {
     vault,
     isVerifying,
     isInitializing,
+    discovering = false,
+    onRetryDirectory,
     pinProtected,
     pinOpen,
     onUnlock,
@@ -23,6 +25,8 @@
     vault: VaultState
     isVerifying: boolean
     isInitializing: boolean
+    discovering?: boolean
+    onRetryDirectory?: () => Promise<void>
     pinProtected: boolean
     pinOpen: boolean
     onUnlock: () => Promise<void>
@@ -35,6 +39,16 @@
   let attempted = $state(false)
   const busy = $derived(isVerifying || pending)
 
+  function focusUnlock(button: HTMLButtonElement): void {
+    void tick().then(() => {
+      if (
+        button.isConnected &&
+        !button.disabled &&
+        document.activeElement === document.body
+      )
+        button.focus()
+    })
+  }
   onMount(() => {
     onVisibility?.(true)
     return () => onVisibility?.(false)
@@ -67,11 +81,11 @@
   <header>
     <VaultPictogram kind={PictogramKind.Device} />
     <div>
-      <h1 id="setup-locked-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
+      <h1 id="setup-locked-heading">
         {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
       </h1>
       {#if !vault.deviceProtectionReady}
-        <p>
+        <p id="setup-unlock-method">
           {vault.t(
             pinProtected
               ? I18N_KEYS.FirstRunUnlockDevicePin
@@ -87,7 +101,19 @@
         {vault.t(I18N_KEYS.SessionExpiredIdle)}
       </p>
     {/if}
-    {#if pinOpen}
+    {#if discovering}
+      <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+    {:else if onRetryDirectory}
+      <p role="alert">
+        {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
+      </p>
+      <button
+        type="button"
+        class="device-setup-primary"
+        onclick={onRetryDirectory}
+        >{vault.t(I18N_KEYS.FirstRunConnectRetry)}</button
+      >
+    {:else if pinOpen}
       <CardPinUnlock
         {vault}
         guided
@@ -102,6 +128,10 @@
         id="setup-unlock-device"
         data-testid="setup-unlock-device"
         disabled={busy || isInitializing}
+        {...vault.deviceProtectionReady
+          ? {}
+          : { 'aria-describedby': 'setup-unlock-method' }}
+        {@attach !busy && !isInitializing ? focusUnlock : () => {}}
         onclick={unlock}
       >
         {#if busy}<RefreshCw
@@ -139,10 +169,6 @@
     font-size: clamp(1.6rem, 4vw, 2.25rem);
     letter-spacing: -0.045em;
     line-height: 1.15;
-  }
-  h1:focus-visible {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: 4px;
   }
   p {
     font-size: 0.9375rem;
