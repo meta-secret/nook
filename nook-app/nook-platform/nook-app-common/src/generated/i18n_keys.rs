@@ -1415,6 +1415,7 @@ pub const FIRST_RUN_GUIDE_OFFLINE_COPY: &str = "first_run.guide.offline_copy";
 pub const FIRST_RUN_GUIDE_OPEN_LOCAL: &str = "first_run.guide.open_local";
 pub const FIRST_RUN_GUIDE_PERSONAL_VAULT: &str = "first_run.guide.personal_vault";
 pub const FIRST_RUN_GUIDE_PROGRESS: &str = "first_run.guide.progress";
+pub const FIRST_RUN_GUIDE_PROTECT_DEVICE: &str = "first_run.guide.protect_device";
 pub const FIRST_RUN_GUIDE_PROTECT_PIN_PURPOSE: &str = "first_run.guide.protect_pin_purpose";
 pub const FIRST_RUN_GUIDE_PROTECT_PURPOSE: &str = "first_run.guide.protect_purpose";
 pub const FIRST_RUN_GUIDE_S3_BRAND: &str = "first_run.guide.s3_brand";

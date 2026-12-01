@@ -1193,6 +1193,7 @@ export const I18N_KEYS = {
   FirstRunGuideOpenLocal: 'first_run.guide.open_local',
   FirstRunGuidePersonalVault: 'first_run.guide.personal_vault',
   FirstRunGuideProgress: 'first_run.guide.progress',
+  FirstRunGuideProtectDevice: 'first_run.guide.protect_device',
   FirstRunGuideProtectPinPurpose: 'first_run.guide.protect_pin_purpose',
   FirstRunGuideProtectPurpose: 'first_run.guide.protect_purpose',
   FirstRunGuideS3Brand: 'first_run.guide.s3_brand',
