@@ -374,11 +374,11 @@ mod browser_tests {
         let refused = FetchStub::install(vec![FetchRoute::failing("POST", QUERY, 403)])?;
         assert!(list_remote_vaults(&source, "").await.is_err());
         drop(refused);
-        let _stub = FetchStub::install(vec![FetchRoute::ok(
-            "POST",
-            QUERY,
-            r#"{"serverErrorCode":"ACCESS_DENIED"}"#,
-        )])?;
+        let _stub = FetchStub::install(
+            (0..3)
+                .map(|_| FetchRoute::ok("POST", QUERY, r#"{"serverErrorCode":"ACCESS_DENIED"}"#))
+                .collect(),
+        )?;
         assert!(list_remote_vaults(&source, "").await.is_err());
         Ok(())
     }
