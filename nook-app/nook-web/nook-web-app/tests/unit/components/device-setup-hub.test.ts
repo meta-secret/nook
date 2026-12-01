@@ -6,6 +6,7 @@ import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
 import { googleOAuthSession } from '$lib/auth/google/oauth'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import * as oauthOrigin from '$lib/auth/oauth-origin'
+import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
@@ -99,7 +100,8 @@ test('the completed local step offers the vault and optional cloud setup before 
   )
   expect(view.getByTestId('provider-picker-list')).toBeTruthy()
   expect(
-    view.getByTestId('setup-vault-footer')
+    view
+      .getByTestId('setup-vault-footer')
       .contains(view.getByTestId('setup-device-count')),
   ).toBe(true)
   expect(view.getByTestId('setup-device-count').textContent).toContain(
@@ -342,6 +344,10 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
     origin: 'http://localhost:5173',
   })
   vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { vaults: [], identities: [] },
+  })
   const { view, vault } = show([])
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
@@ -354,7 +360,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
     name: en.provider_setup.google_change_account,
   })
   const back = view.getByTestId('identity-page-back')
-  const connect = view.getByTestId('connect-provider-btn')
+  const connect = await view.findByTestId('guided-inventory-backup')
   vault.googleOAuthBusy = true
   await tick()
   expect(connect.hasAttribute('disabled')).toBe(true)

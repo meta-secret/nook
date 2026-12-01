@@ -75,6 +75,7 @@
     embedded = false,
     hostBack = false,
     cloudSetup = false,
+    cloudVaultName = '',
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -90,6 +91,7 @@
     isVerifying: boolean
     isInitializing: boolean
     addProviderOpen?: boolean
+    cloudVaultName?: string
     cloudSetup?: boolean
     embedded?: boolean
     /** The host page has its own Back and title while adding (the Sync
@@ -228,6 +230,7 @@
         {#if setupView.kind === SetupDraftForm.OAuth}
           <OAuthProviderSetupWizard
             {cloudSetup}
+            {cloudVaultName}
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -238,6 +241,7 @@
         {:else if setupView.kind === SetupDraftForm.Github}
           <GitHubProviderSetupWizard
             {cloudSetup}
+            {cloudVaultName}
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -489,6 +493,7 @@
            beside this one, which stays hidden meanwhile. -->
       <S3ProviderSetupWizard
         {cloudSetup}
+        {cloudVaultName}
         {vault}
         idPrefix="settings"
         {isVerifying}

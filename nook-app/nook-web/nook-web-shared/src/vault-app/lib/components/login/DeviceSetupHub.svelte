@@ -403,6 +403,7 @@
           <AuthStorage
             {vault}
             cloudSetup
+            cloudVaultName={vaultName}
             embedded
             hostBack
             syncProviders={vault.syncProviders}

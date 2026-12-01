@@ -54,6 +54,7 @@
     onConnect,
     driveRecovery = false,
     cloudSetup = false,
+    cloudVaultName = '',
     onCreateEmptyDrive = false,
   }: {
     vault: VaultState;
@@ -65,6 +66,7 @@
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
     backupRestore?: BackupRestore | false;
+    cloudVaultName?: string
     cloudSetup?: boolean;
     onCreateEmptyDrive?: ((token: string) => Promise<void>) | false;
   } = $props();
@@ -325,7 +327,7 @@
         {connectButton}
       />
     {:else if cloudSetup}
-      <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {/if}
     {#if existingFolderNotice}
       <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
@@ -340,7 +342,7 @@
       >
         {icloudAccountText}
       </p>
-      <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {:else if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
       <p
         class="text-sm text-muted-foreground"
