@@ -127,6 +127,7 @@ test('inspects two cloud identities and their vaults before backing up the local
     await expect(separate).toHaveAttribute('data-setup', 'requestToJoin')
     await expect(separate.getByTestId('setup-identity-join')).toBeEnabled()
     await expect(separate.getByTestId('setup-identity-continue')).toHaveCount(0)
+    await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
     await expect(inventory.getByTestId('guided-inventory-backup')).toBeEnabled()
     expect(writes).toEqual([])
     expect(
