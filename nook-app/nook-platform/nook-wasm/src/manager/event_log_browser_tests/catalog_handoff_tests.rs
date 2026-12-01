@@ -216,3 +216,102 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     assert!(NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await? == expected);
     Ok(())
 }
+
+#[wasm_bindgen_test]
+async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocation()
+-> anyhow::Result<()> {
+    use crate::TypedOutput;
+    let mut fixture = import_fixture(false).await?;
+    let target = StoreId::parse(&fixture.store_id)?;
+    let initial = fixture.listed_source(&target).await?.encode()?;
+    let (mut owner, _) = replacement_manager(&fixture).await?;
+    owner.application = VaultApplication::Simple;
+    owner
+        .open_listed_vault(&initial, target.as_str(), 20)
+        .await
+        .map_err(|error| anyhow::anyhow!("open owner vault: {error:?}"))?;
+    let pairing = CatalogPairingFixture::new(&owner).await?;
+    let auth_id = pairing.device.auth_id().to_string();
+    let device_id = pairing.device.app_id().clone();
+    let mut receiver = NookVaultManager::new();
+    receiver.use_unlocked_app_key(&pairing.device, String::new());
+    receiver
+        .begin_vault_session(target.as_str())
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    receiver
+        .append_vault_operations(vec![VaultOperation::JoinRequested {
+            device_id: device_id.clone(),
+            encryption_public_key: pairing.device.public_key(),
+            signing_public_key: pairing.signing_key.clone(),
+            label: MemberLabel::from_trusted("Receiver".to_owned()),
+        }])
+        .await?;
+    owner.apply_event_projection_to_session().await?;
+    owner.event_log.heads.clear();
+    fixture.records = owner
+        .export_event_log_records()
+        .await?
+        .into_iter()
+        .map(|r| ExternalEventLogRecord {
+            event_id: r.event_id,
+            event: r.event,
+        })
+        .collect();
+    let pending = fixture.listed_source(&target).await?.encode()?;
+    assert!(
+        receiver
+            .open_listed_vault(&pending, target.as_str(), 20)
+            .await
+            .is_err()
+    );
+    owner
+        .approve_join_request(device_id.to_string())
+        .await
+        .map_err(|error| anyhow::anyhow!("approve receiver: {error:?}"))?;
+    fixture.records = owner
+        .export_event_log_records()
+        .await?
+        .into_iter()
+        .map(|r| ExternalEventLogRecord {
+            event_id: r.event_id,
+            event: r.event,
+        })
+        .collect();
+    pairing.select(&mut fixture);
+    let stale = fixture.listed_source(&target).await?.encode()?;
+    let (mut receiver, _) = replacement_manager(&fixture).await?;
+    receiver.application = VaultApplication::Simple;
+    receiver
+        .open_listed_vault(&stale, target.as_str(), 20)
+        .await
+        .map_err(|error| anyhow::anyhow!("open before revocation: {error:?}"))?;
+    // Graph replay carries approvals but omits legacy encrypted roster rows.
+    owner.maybe_sync_self_into_roster(&receiver.device_identity()?)?;
+    owner
+        .revoke_vault_member(auth_id)
+        .await
+        .map_err(|error| anyhow::anyhow!("revoke receiver: {error:?}"))?;
+    let graph = NookDatabase::load_local_event_store(target.as_str())
+        .await?
+        .load_graph(target.as_str())?;
+    assert!(graph.authorized_roster()?.revoked.contains(&device_id));
+    let (mut receiver, previous) = replacement_manager(&fixture).await?;
+    receiver.application = VaultApplication::Simple;
+    let before = NookDatabase::load_local_event_store(target.as_str())
+        .await?
+        .event_ids();
+    assert!(
+        receiver
+            .open_listed_vault(&stale, target.as_str(), 20)
+            .await
+            .is_err()
+    );
+    assert_rollback(&receiver, &previous).await?;
+    assert_eq!(
+        NookDatabase::load_local_event_store(target.as_str())
+            .await?
+            .event_ids(),
+        before
+    );
+    Ok(())
+}
