@@ -124,17 +124,22 @@ export type ManagerCall<T> = {
 
 /** Runs identity calls through the session's manager. */
 export class IdentityManagerCalls {
-  constructor(private readonly vault: VaultState) {}
+  constructor(
+    private readonly vault: VaultState,
+    private readonly current: () => boolean = () => true,
+  ) {}
 
   /** Run one call after any queued storage work, so it reads a settled
    * provider. Any refusal is the call's failure, carrying what Rust said. */
   async run<T>(call: ManagerCall<T>): Promise<Result<T, IdentityPlanFailure>> {
     const vault = this.vault;
     const ran = await vault.enqueueStorage<T, IdentityPlanFailure>(async () => {
+      if (!this.current()) return err(call.failure);
       const admitted = vault.admitManager();
       if (admitted.isErr()) return err(call.failure);
       try {
-        return ok(await call.run(admitted.value));
+        const result = await call.run(admitted.value);
+        return this.current() ? ok(result) : err(call.failure);
       } catch (refusal) {
         return err(
           call.failure.because(
@@ -171,7 +176,10 @@ export enum IdentityJoinAsked {
  * waits on the vault state for that key, so one action is live at a time.
  */
 export class IdentityJoinActions {
-  constructor(private readonly vault: VaultState) {}
+  constructor(
+    private readonly vault: VaultState,
+    private readonly current: () => boolean = () => true,
+  ) {}
 
   /** Ask with the unlocked key when it is fresh; otherwise say which key
    * the join waits for. */
@@ -187,6 +195,11 @@ export class IdentityJoinActions {
           join.identityId,
           join.label,
         );
+        if (!this.current()) {
+          if (start === "new-key-staged")
+            manager.cancel_local_identity_creation();
+          throw new IdentityPlanFailure(IdentityPlanFailureKind.Join);
+        }
         switch (start) {
           case "current-key":
             await manager.request_identity_join(join.source, join.identityId);
@@ -196,7 +209,7 @@ export class IdentityJoinActions {
         }
       },
     };
-    return new IdentityManagerCalls(this.vault).run(call);
+    return new IdentityManagerCalls(this.vault, this.current).run(call);
   }
 
   /** Join with a recovery passphrase: when the unlocked key is fresh, the
@@ -215,6 +228,11 @@ export class IdentityJoinActions {
           join.identityId,
           join.label,
         );
+        if (!this.current()) {
+          if (start === "new-key-staged")
+            manager.cancel_local_identity_creation();
+          throw new IdentityPlanFailure(IdentityPlanFailureKind.Recover);
+        }
         switch (start) {
           case "current-key":
             return IdentityJoinAsked.RecoveryWordsNext;
@@ -223,7 +241,7 @@ export class IdentityJoinActions {
         }
       },
     };
-    const ready = await new IdentityManagerCalls(vault).run(call);
+    const ready = await new IdentityManagerCalls(vault, this.current).run(call);
     if (ready.isOk() && ready.value === IdentityJoinAsked.RecoveryWordsNext)
       vault.keyringRecovery = { kind: KeyringRecoveryKind.Words, join };
     return ready;
@@ -351,7 +369,10 @@ export class IdentityJoinActions {
         (await manager.complete_identity_join(join.source, join.identityId))
           .state,
     };
-    const completed = await new IdentityManagerCalls(this.vault).run(call);
+    const completed = await new IdentityManagerCalls(
+      this.vault,
+      this.current,
+    ).run(call);
     if (completed.isErr()) return err(completed.error);
     switch (completed.value) {
       case "pending":
@@ -365,6 +386,8 @@ export class IdentityJoinActions {
     }
     const vault = this.vault;
     await new IdentityDirectoryLoader(vault).reload();
+    if (!this.current())
+      return err(new IdentityPlanFailure(IdentityPlanFailureKind.FinishJoin));
     const followed = await vault.identityControl.followInviteJoin(join.label);
     if (followed.isErr())
       vault.errorMsg = vault.t(followed.error.translationKey);
@@ -378,7 +401,10 @@ export class IdentityJoinActions {
  * joining) and fails closed; the first failure stops the plan.
  */
 export class IdentityPlanActions {
-  constructor(private readonly vault: VaultState) {}
+  constructor(
+    private readonly vault: VaultState,
+    private readonly current: () => boolean = () => true,
+  ) {}
 
   async run({
     source,
@@ -422,8 +448,8 @@ export class IdentityPlanActions {
     const applied: IdentityPlanOutcome = {
       kind: IdentityPlanOutcomeKind.Applied,
     };
-    const calls = new IdentityManagerCalls(this.vault);
-    const joins = new IdentityJoinActions(this.vault);
+    const calls = new IdentityManagerCalls(this.vault, this.current);
+    const joins = new IdentityJoinActions(this.vault, this.current);
     switch (decision) {
       case "addToBrowser": {
         const add: ManagerCall<IdentityPlanOutcome> = {
@@ -440,7 +466,7 @@ export class IdentityPlanActions {
                     join.identityId,
                     location.hostname,
                   );
-            if (added.selection === "inUse") {
+            if (added.selection === "inUse" && this.current()) {
               this.vault.deviceId = manager.device_id;
               this.vault.devicePublicKey = manager.device_public_key;
               this.vault.deviceProtectionLockedStatus =

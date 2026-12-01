@@ -225,25 +225,37 @@ export class GuidedCloudInventory {
       this.current() &&
       this.vault.isAuthenticated &&
       row &&
-      (row.access.state === "syncs" || row.access.state === "granted") &&
-      this.vault.localVaults.some((vault) => vault.storeId === row.storeId),
+      (row.access.state === "syncs" || row.access.state === "granted"),
     );
   }
 
   async open(summary: ProviderVaultSummary): Promise<GuidedInventoryAction> {
-    if (!this.canOpen(summary)) return { kind: "stale" };
+    if (!this.source || !this.canOpen(summary)) return { kind: "stale" };
     const vault = this.vault;
     if (
       vault.activeVault.kind !== ActiveVaultKind.Open ||
       vault.activeVault.storeId !== summary.storeId
     ) {
+      const selected: NonNullable<
+        Parameters<typeof vault.identityControl.openVault>[1]
+      > = {
+        source: this.source,
+        current: () => this.current(),
+      };
+      const section = vault.workspaceSection;
+      const opened = await vault.identityControl.openVault(
+        summary.storeId,
+        selected,
+      );
+      if (opened.isErr())
+        return this.current()
+          ? this.failed(opened.error.translationKey)
+          : { kind: "stale" };
       if (
-        !(await vault.chooseLoginVault(summary.storeId)) ||
-        !vault.deviceProtectionReady
+        vault.workspaceSection !== section ||
+        vault.providerDraft !== this.draft
       )
         return { kind: "stale" };
-      vault.useThisBrowser();
-      await vault.loadDb();
     }
     if (
       !vault.isAuthenticated ||
@@ -271,7 +283,9 @@ export class GuidedCloudInventory {
       source: { kind: "remote", source: this.source },
       planned: [{ choice, decision }],
     };
-    const acted = await new IdentityPlanActions(this.vault).run(run);
+    const acted = await new IdentityPlanActions(this.vault, () =>
+      this.current(),
+    ).run(run);
     if (!this.current()) return { kind: "stale" };
     if (acted.isErr())
       return { kind: "failed", failure: acted.error.message(this.vault) };
