@@ -671,7 +671,7 @@ mod tests {
         let input = EnrollmentIssueInput::github_fixture()?;
         let generated = EnrollmentInvite::generate_passphrase()?;
         let words = crate::TypedRecoveryWords::from(generated.clone()).words()?;
-        assert_eq!(words.len(), 5);
+        assert_eq!(words.len(), 4);
         assert!(
             words
                 .iter()
@@ -680,6 +680,7 @@ mod tests {
         );
         for password in [
             generated.as_str(),
+            "acorn orbit harbor pepper timber",
             "x2JgZ890FEk9tAaNRu1G",
             "My custom invite!",
         ] {
