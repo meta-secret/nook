@@ -1,4 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { Deferred, Effect } from 'effect'
+import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
 import { tick } from 'svelte'
 import { ok, err } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -76,7 +78,8 @@ test('protected receiver decrypts only after entering the phrase and submits onl
     err({ translationKey: I18N_KEYS.ReceiverUnlockFailed }),
   )
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
-  expect(view.getByTestId('vault-error')).toBeTruthy()
+  expect(await view.findByTestId('vault-error')).toBeTruthy()
+  expect(document.activeElement).toBe(field)
   expect(use).not.toHaveBeenCalled()
   await fireEvent.input(field, { target: { value: 'separate phrase' } })
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
@@ -103,6 +106,7 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   expect(use).not.toHaveBeenCalled()
   await fireEvent.input(freshField, { target: { value: 'separate phrase' } })
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+  await view.findByTestId('receiver-connect-cloud')
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
   expect(use).toHaveBeenCalledExactlyOnceWith({
     code: 'opaque',
@@ -110,3 +114,50 @@ test('protected receiver decrypts only after entering the phrase and submits onl
     keys: [],
   })
 })
+
+test.each(['wrong', 'correct', 'replaced'])(
+  'paints the unlock status before checking a %s phrase and never admits from this action',
+  async (outcome) => {
+    const { vault, view, decrypt, use } = receiving()
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    await tick()
+    const hold = Effect.runSync(Deferred.make<void>())
+    vi.spyOn(PaintOpportunity, 'next').mockImplementation(() =>
+      Effect.runPromise(Deferred.await(hold)),
+    )
+    if (outcome === 'wrong')
+      decrypt.mockReturnValueOnce(
+        err({ translationKey: I18N_KEYS.ReceiverUnlockFailed }),
+      )
+    const field = view.getByTestId('enrollment-password-input')
+    await fireEvent.input(field, { target: { value: 'fixture words' } })
+    const button = view.getByTestId('submit-enrollment-code-btn')
+    button.click()
+    button.click()
+    await waitFor(() =>
+      expect(view.getByTestId('receiver-unlock-status').textContent).toContain(
+        en.login.unlocking,
+      ),
+    )
+    expect(view.getByTestId('join-back').matches(':disabled')).toBe(true)
+    expect(view.queryByTestId('receiver-connect-cloud')).toBeFalsy()
+    expect(decrypt).not.toHaveBeenCalled()
+    if (outcome === 'replaced') vault.enrollmentJoinRevision += 1
+    Effect.runSync(Deferred.succeed(hold, void 0))
+    await waitFor(() =>
+      expect(view.queryByTestId('receiver-unlock-status')).toBeFalsy(),
+    )
+    if (outcome === 'wrong') {
+      expect(view.getByRole('alert')).toBeTruthy()
+      expect(document.activeElement).toBe(field)
+      expect(view.getByDisplayValue('fixture words')).toBe(field)
+      expect(field.getAttribute('aria-invalid')).toBe('true')
+    } else if (outcome === 'correct') {
+      expect(document.activeElement).toBe(
+        view.getByTestId('receiver-connect-cloud'),
+      )
+    }
+    expect(decrypt).toHaveBeenCalledTimes(outcome === 'replaced' ? 0 : 1)
+    expect(use).not.toHaveBeenCalled()
+  },
+)
