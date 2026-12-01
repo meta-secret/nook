@@ -63,6 +63,7 @@ export async function submitFirstRunS3Connection(
   page: Page,
   location: E2eS3Location,
 ): Promise<void> {
+  await page.getByTestId('setup-start-cloud').click()
   await expect(
     page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
   ).toBeVisible()

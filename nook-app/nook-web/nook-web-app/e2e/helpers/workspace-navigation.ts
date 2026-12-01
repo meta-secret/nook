@@ -98,6 +98,11 @@ export async function openVaultPage(page: Page): Promise<void> {
         if (await vaultPanel.isVisible()) return true
         // The open vault's row opens its panel, which leads into the vault.
         if (await pressIfReady(enter)) return false
+        // A connected vault's invitation step returns through its ordinary vaults page.
+        if (await page.getByTestId('setup-back-to-cloud').isVisible()) {
+          if (await pressIfReady(page.getByTestId('header-identities-btn')))
+            return false
+        }
         if (await pressIfReady(collapsedOpenRow)) return false
         if (await openRow.isVisible()) return false
         if (await pressIfReady(flowBack)) return false

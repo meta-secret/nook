@@ -20,7 +20,6 @@ import {
   nameFirstVault,
   openIdentitiesPage,
   openReturningVaultRoutes,
-  openVaultPage,
   readLocalVaultYamlFromIdb,
   reconnectSyncVault,
   revealSecretValue,
@@ -89,6 +88,14 @@ test('hands the same invitation to a second device and counts it only after join
     .getByRole('listitem')
   const count = guide.getByTestId('setup-device-count')
   await expect(steps).toHaveCount(3)
+  await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
+  await guide.getByTestId('setup-open-vault').click()
+  const secret = {
+    label: 'Receiver offline check',
+    value: 'e2e-offline-secret',
+  }
+  await saveApiKeyInVault(sender, secret.label, secret.value)
+  await sender.getByTestId('vault-start-cloud').click()
   await expect(steps.nth(0)).toContainText('My device is ready')
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(count).toHaveText('1 device linked')
@@ -103,18 +110,10 @@ test('hands the same invitation to a second device and counts it only after join
   await guide.getByTestId('connect-provider-btn').click()
   const prepare = guide.getByTestId('setup-prepare-invite')
   await expect(prepare).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const secret = {
-    label: 'Receiver offline check',
-    value: 'e2e-offline-secret',
-  }
-  await openVaultPage(sender)
-  await saveApiKeyInVault(sender, secret.label, secret.value)
   await waitForSyncRemoteVaultState(
     shared,
     (snapshot) => snapshot.secretIds.length > 0,
   )
-  await sender.goBack()
-  await expect(sender).toHaveURL(/\/setup$/)
   await expect(guide.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   await prepare.click()
   const generate = guide.getByTestId('onboard-device-submit')
