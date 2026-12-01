@@ -3,6 +3,7 @@
 use crate::manager::NookVaultManager;
 use crate::manager::verified_access::VerifiedVaultAccessFlow;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+use crate::storage::identity_record::StoredIdentityProtection;
 use crate::storage::opened_location::OpenedLocation;
 use crate::{NookDatabase, NookError, NookRemoteSource, NookSecretPage, TypedInput};
 use nook_core::{
@@ -136,8 +137,27 @@ impl NookVaultManager {
         let events = location.listed_vault_events(&store_id).await?;
         let mut candidate = Self::new();
         candidate.application = self.application;
-        candidate.use_unlocked_app_key(&app_key, self.event_log.signing_seed.clone());
-        let signing_key = candidate.ensure_signing_identity().await?.public_key();
+        let seed = match NookDatabase::load_entry_for_app_id(app_key.app_id()).await? {
+            StoredIdentityProtection::Protected(entry) => {
+                entry.open_signing_seed(&app_key)?.into_inner()
+            }
+            StoredIdentityProtection::Unprotected => match NookDatabase::load_signing_seed().await?
+            {
+                nook_core::StoredSigningSeed::Stored(seed) => seed,
+                nook_core::StoredSigningSeed::Missing
+                    if !self.event_log.signing_seed.is_empty() =>
+                {
+                    self.event_log.signing_seed.clone()
+                }
+                nook_core::StoredSigningSeed::Missing => {
+                    return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+                }
+            },
+        };
+        candidate.use_unlocked_app_key(&app_key, seed);
+        let signing_key =
+            nook_core::SigningIdentity::from_seed_hex_stored(&candidate.event_log.signing_seed)?
+                .public_key();
         let device = ListedVaultDevice {
             app_key: &app_key,
             signing_key,
