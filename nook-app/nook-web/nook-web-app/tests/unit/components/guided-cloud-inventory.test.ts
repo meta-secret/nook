@@ -74,7 +74,6 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   await fireEvent.click(
     view.getByRole('button', {
       name: en.cloud_inventory.set_up_keyring,
-      exact: true,
     }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
@@ -512,7 +511,6 @@ test.each([en, ru])(
     expect(
       view.getByRole('button', {
         name: locale.cloud_inventory.set_up_keyring,
-        exact: true,
       }),
     ).toBe(action)
     expect(action.querySelectorAll('svg')).toHaveLength(1)
