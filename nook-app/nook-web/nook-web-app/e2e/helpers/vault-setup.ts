@@ -91,6 +91,24 @@ export async function startFirstRun(page: Page): Promise<void> {
   await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
+/** Expose the enrollment fields in either the guided form or a standalone gate. */
+export async function revealDeviceProtectionCreateWorkflow(page: Page) {
+  const createChoice = page.getByTestId('device-protection-create-new-choice')
+  if (await createChoice.isVisible()) {
+    await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  }
+  await expect(
+    page.getByTestId('device-protection-create-workflow'),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const options = page.getByTestId('device-protection-options')
+  if (
+    (await options.isVisible()) &&
+    !(await options.evaluate((element) => element.hasAttribute('open')))
+  ) {
+    await page.getByTestId('device-protection-options-toggle').click()
+  }
+}
+
 /** Answer the passkey prompt on screen: a browser without a key makes one
  * (first run's passkey step, or the overlay elsewhere); one with a key
  * unlocks it. */

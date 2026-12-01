@@ -14,6 +14,7 @@ import {
   requireRecord,
   readStringProperty,
   revealSecretValue,
+  revealDeviceProtectionCreateWorkflow,
   signedSentinelInvitation,
   waitForPersistedAppLog,
   openVaultPage,
@@ -27,23 +28,6 @@ import {
 declare global {
   interface Window {
     __nookE2eReleaseStorage?: () => void
-  }
-}
-
-async function revealDeviceProtectionCreateWorkflow(page: Page) {
-  const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) {
-    await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  }
-  await expect(
-    page.getByTestId('device-protection-create-workflow'),
-  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const options = page.getByTestId('device-protection-options')
-  if (
-    (await options.isVisible()) &&
-    !(await options.evaluate((element) => element.hasAttribute('open')))
-  ) {
-    await page.getByTestId('device-protection-options-toggle').click()
   }
 }
 
