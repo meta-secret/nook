@@ -50,7 +50,8 @@ test.each([en, ru])(
     const progress = protect.getByRole('list', {
       name: locale.first_run.guide.local_access,
     })
-    const [first, second] = within(progress).getAllByRole('listitem')
+    const first = within(progress).getByRole('listitem', { current: 'step' })
+    const second = within(progress).getByRole('listitem', { current: false })
     expect(first.getAttribute('aria-current')).toBe('step')
     expect(first.textContent).toContain(locale.first_run.guide.protect_device)
     expect(second.textContent).toContain(locale.first_run.vault_create)
@@ -75,7 +76,10 @@ test.each([en, ru])(
     const namedProgress = naming.getByRole('list', {
       name: locale.first_run.guide.local_access,
     })
-    const [done, current] = within(namedProgress).getAllByRole('listitem')
+    const done = within(namedProgress).getByRole('listitem', { current: false })
+    const current = within(namedProgress).getByRole('listitem', {
+      current: 'step',
+    })
     expect(done.getAttribute('aria-current')).toBe('false')
     expect(done.textContent).toContain(locale.first_run.guide.complete)
     expect(current.getAttribute('aria-current')).toBe('step')
