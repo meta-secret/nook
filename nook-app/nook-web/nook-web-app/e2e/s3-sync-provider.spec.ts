@@ -278,7 +278,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     }
   })
 
-  test('a key with no access to the bucket stays on the form and says what to check', async ({
+  test('a key with no access to the bucket explains the failure and can be edited', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -290,13 +290,14 @@ test.describe('S3-compatible storage as the sync provider', () => {
       identity: LocalS3Identity.NoAccess,
     })
 
-    const alert = page.getByTestId('s3-connection-error')
+    const alert = page.getByTestId('guided-inventory-error')
     await expect(alert).toHaveText(enLocale.errors.s3_key_access_denied, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    // Nothing is staged: the form stays, and no location lists.
-    await expect(page.getByTestId('s3-setup')).toBeVisible()
+    await expect(page.getByTestId('guided-inventory-backup')).toHaveCount(0)
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
+    await page.getByTestId('guided-inventory-edit').click()
+    await expect(page.getByTestId('guided-inventory-read')).toBeEnabled()
   })
 
   test('S3 added later from the protection checklist stays listed after a reload and unlock', async ({

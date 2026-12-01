@@ -23,6 +23,28 @@ pub enum NookGoogleDriveVaultListing {
     Found { listing: ProviderVaultListing },
 }
 
+/// Create a new private repository for an explicitly requested backup.
+/// An existing or hidden repository cannot satisfy this operation.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn create_github_backup_repository(
+    token: &str,
+    repo: &str,
+) -> Result<(), JsError> {
+    let token = nook_core::ProviderSecretText::try_from(token.to_owned())?;
+    let name = nook_core::GithubRepoName::parse(repo)?;
+    Ok(crate::GitHubStorageClient::new(&token)?.create_new_repository(&name).await?)
+}
+
+/// Resolve the one existing Nook root without creating one. Missing or
+/// ambiguous roots cannot bind an existing vault to this device.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn existing_google_drive_vault_folder_id(
+    access_token: &str,
+) -> Result<String, JsError> {
+    let token = DriveStorageClient::access_token(access_token)?;
+    Ok(DriveStorageClient::new(&token).existing_nook_root().await?.folder_id)
+}
+
 /// List the vaults in the account's Nook root without creating it, each with
 /// how this device can open it. A root the user duplicated by hand fails
 /// with `GoogleDriveVaultFolderAmbiguous`.

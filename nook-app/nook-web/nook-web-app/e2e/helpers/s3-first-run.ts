@@ -53,6 +53,7 @@ export async function connectS3InFirstRun(
   location: E2eS3Location,
 ): Promise<void> {
   await submitFirstRunS3Connection(page, location)
+  await page.getByTestId('guided-inventory-backup').click()
   await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -67,7 +68,9 @@ export async function submitFirstRunS3Connection(
   await expect(
     page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
   ).toBeVisible()
-  await connectS3OnRecoveryScreen(page, location)
+  await page.getByTestId('provider-option-s3').click()
+  await fillS3Connection(page, location)
+  await page.getByTestId('guided-inventory-read').click()
 }
 
 /** On the recovery screen's provider picker, pick S3 and connect the local

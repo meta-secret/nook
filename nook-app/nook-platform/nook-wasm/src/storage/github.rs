@@ -145,6 +145,28 @@ impl GitHubStorageClient<'_> {
             .nth(1)
             .ok_or_else(|| NookError::GitHub(format!("Invalid repository name: {repo}")))?;
 
+        let status = self.post_private_repository(repo_name).await?;
+        if status.is_success() || status == StatusCode::UNPROCESSABLE_ENTITY {
+            // Connect may reuse an existing repository.
+            return Ok(());
+        }
+        Err(Self::create_failure(repo, status))
+    }
+
+    /// Explicitly create a new repository. A collision never authorizes a write.
+    pub(crate) async fn create_new_repository(
+        &self,
+        name: &nook_core::GithubRepoName,
+    ) -> Result<(), NookError> {
+        let status = self.post_private_repository(name.as_str()).await?;
+        if status == StatusCode::CREATED {
+            Ok(())
+        } else {
+            Err(Self::create_failure(name.as_str(), status))
+        }
+    }
+
+    async fn post_private_repository(&self, repo_name: &str) -> Result<StatusCode, NookError> {
         let body = GithubRepositoryCreateRequest {
             name: repo_name,
             description: "Nook encrypted vault",
@@ -161,22 +183,20 @@ impl GitHubStorageClient<'_> {
             .send()
             .await?;
 
-        if create.status().is_success() || create.status() == StatusCode::UNPROCESSABLE_ENTITY {
-            // 422 = repo already exists (race) or name taken under another account
-            return Ok(());
-        }
+        Ok(create.status())
+    }
 
-        let status = create.status();
+    fn create_failure(repo: &str, status: StatusCode) -> NookError {
         GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
             operation: "repo_create",
             repo,
             path: "",
             status,
         });
-        Err(GitHubApiResponses::api_failure(
+        GitHubApiResponses::api_failure(
             status,
             format!("Failed to create GitHub repository {repo}: status {status}"),
-        ))
+        )
     }
 }
 

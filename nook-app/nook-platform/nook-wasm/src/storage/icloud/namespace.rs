@@ -6,7 +6,7 @@ use reqwest::Client;
 
 use super::wire::{
     FieldText, ICloudDelete, ICloudDeleteOperation, ICloudFilter, ICloudQuery, ICloudQueryPage,
-    ICloudQueryResponse, ICloudRecord, ICloudRecordReference, ICloudTextField, QueryCompletion,
+    ICloudQueryResult, ICloudRecord, ICloudRecordReference, ICloudTextField, QueryCompletion,
     QueryContinuation,
 };
 use super::{ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore};
@@ -78,9 +78,13 @@ impl ICloudEventStore<'_> {
                 Self::log_icloud_error_body(OPERATION, PATH, status, &body, web_auth_token);
                 return Err(Self::icloud_error(status, &body));
             }
-            let parsed: ICloudQueryResponse = response.json().await.map_err(|e| {
+            let result: ICloudQueryResult = response.json().await.map_err(|e| {
                 NookError::Serialization(format!("Failed to parse CloudKit query: {e}"))
             })?;
+            let parsed = match result {
+                ICloudQueryResult::Page(page) => page,
+                ICloudQueryResult::Refused { code } => return Err(NookError::ICloud(code)),
+            };
             records.extend(parsed.records.into_rows());
             continuation_marker = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,

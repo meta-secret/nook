@@ -1,11 +1,12 @@
 //! Check which vaults a passkey opens, read-only.
 //!
-//! A source is this browser, a Google Drive account's Nook root, a local
-//! folder the user picked, or an S3 location. Its identity logs and vault logs
+//! A source is this browser or one addressed provider location. Its identity logs and vault logs
 //! are read, the checked key is tried against them in memory, and
 //! the result says which vaults it opens by name. Nothing is stored, imported, or
 //! written, and the passkey's re-derived app key is dropped afterwards.
 use super::wasm_bindgen;
+use crate::storage::github_events::GitHubRepository;
+use crate::storage::icloud::ICloudLocation;
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
 use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::{DriveVaultListing, SourceContents};
@@ -41,6 +42,17 @@ pub enum NookAccessCheckSource {
     rename_all_fields = "camelCase"
 )]
 pub enum NookRemoteSource {
+    /// An existing repository of the account identified by this token.
+    Github {
+        token: ProviderSecretText,
+        repo: String,
+    },
+    /// A share previously created or accepted by the signed-in account.
+    #[serde(rename = "iCloud")]
+    ICloud {
+        token: ProviderSecretText,
+        share_target: nook_core::ICloudShareTargetId,
+    },
     /// A signed-in Google account's Nook root.
     GoogleDrive { access_token: ProviderSecretText },
     /// A local folder the user picked, by its stored handle.
@@ -86,10 +98,19 @@ impl NookAccessCheckSource {
 }
 
 impl NookRemoteSource {
-    /// Open the location with the credential it carries: a Drive account's
-    /// existing Nook root, the picked folder, or the S3 location.
+    /// Open the location with the credential it carries, without provisioning it.
     pub(crate) async fn open(&self) -> Result<OpenedLocation<'_>, NookError> {
         Ok(match self {
+            Self::Github { token, repo } => {
+                OpenedLocation::Github(GitHubRepository::existing(token, repo).await?)
+            }
+            Self::ICloud {
+                token,
+                share_target,
+            } => OpenedLocation::ICloud(ICloudLocation {
+                token,
+                share: std::borrow::Cow::Owned(share_target.target()?),
+            }),
             Self::GoogleDrive { access_token } => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: access_token,
                 root: DriveStorageClient::new(access_token)
@@ -108,6 +129,16 @@ impl NookRemoteSource {
             }),
         })
     }
+}
+
+/// List the vaults at an explicitly addressed location without connecting or saving it.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn list_remote_vaults(
+    source: &tsify::Ts<NookRemoteSource>,
+    session_app_id: &str,
+) -> Result<tsify::Ts<nook_core::ProviderVaultListing>, JsError> {
+    let source = source.decode()?;
+    Ok(source.open().await?.listing(session_app_id).await?.encode()?)
 }
 
 impl NookAccessCheckSource {
@@ -212,6 +243,8 @@ impl CheckedPasskey<'_> {
 mod browser_tests {
     use super::*;
     use crate::NookVaultManager;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
     use nook_core::IdentityId;
     use wasm_bindgen_test::*;
 
@@ -219,6 +252,184 @@ mod browser_tests {
 
     fn js<T>(result: Result<T, JsError>) -> anyhow::Result<T> {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn addressed_inventory_existing_drive_binding_never_creates_a_replacement_folder()
+    -> anyhow::Result<()> {
+        use crate::public_api::existing_google_drive_vault_folder_id;
+        const READ: &str = "drive/v3/files?";
+        let folder = serde_json::json!({
+            "name": nook_core::DriveVaultFolderLookup::root_name(),
+            "mimeType": "application/vnd.google-apps.folder",
+            "id": "selected-folder",
+        });
+        for (files, expected) in [
+            (vec![], None),
+            (vec![folder.clone()], Some("selected-folder")),
+            (vec![folder.clone(), folder], None),
+        ] {
+            let response = serde_json::json!({ "files": files }).to_string();
+            let stub = FetchStub::install(vec![FetchRoute::ok("GET", READ, &response)])?;
+            let result = existing_google_drive_vault_folder_id("test-token").await;
+            assert_eq!(result.ok().as_deref(), expected);
+            assert_eq!(stub.calls().len(), 1);
+            assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn addressed_inventory_checks_the_selected_repository_without_creating_it()
+    -> anyhow::Result<()> {
+        const USER: &str = "api.github.com/user";
+        const REPO: &str = "api.github.com/repos/owner/chosen";
+        const TREE: &str = "chosen/git/trees/main?recursive=1";
+        let user = || FetchRoute::ok("GET", USER, r#"{"login":"owner"}"#);
+        let repo = || FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#);
+        let source = NookRemoteSource::Github {
+            token: WasmFixture::secret("test-token")?,
+            repo: "chosen".to_owned(),
+        }
+        .encode()?;
+        use nook_core::ProviderFailureCode;
+        for (failure, expected) in [
+            (
+                vec![FetchRoute::failing("GET", REPO, 404)],
+                ProviderFailureCode::GitHubRepositoryNotFound,
+            ),
+            (
+                vec![FetchRoute::failing("GET", REPO, 403)],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 404), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 403), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 409), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
+        ] {
+            let stub = FetchStub::install(std::iter::once(user()).chain(failure).collect())?;
+            let Err(error) = list_remote_vaults(&source, "").await else {
+                anyhow::bail!("an unreadable repository or tree cannot be reported empty");
+            };
+            let message = js_sys::Error::from(wasm_bindgen::JsValue::from(error)).message();
+            assert_eq!(
+                ProviderFailureCode::classify(&String::from(message)),
+                expected
+            );
+            assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
+        }
+        let mut routes = vec![user()];
+        // Each traversal reads the selected repository's tree.
+        for _ in 0..3 {
+            routes.push(FetchRoute::ok(
+                "GET",
+                TREE,
+                r#"{"tree":[],"truncated":false}"#,
+            ));
+        }
+        for _ in 0..3 {
+            routes.push(repo());
+        }
+        let stub = FetchStub::install(routes)?;
+        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        assert!(listing.vaults.is_empty() && listing.identities.is_empty());
+        assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn addressed_inventory_explicit_repository_creation_requires_created_status()
+    -> anyhow::Result<()> {
+        use crate::public_api::create_github_backup_repository;
+        for status in [201, 200, 202, 403, 409, 422] {
+            let stub = FetchStub::install(vec![FetchRoute {
+                method: "POST",
+                url_contains: "api.github.com/user/repos".to_owned(),
+                status,
+                body: "{}".to_owned(),
+            }])?;
+            let result = create_github_backup_repository("test-token", "chosen").await;
+            assert_eq!(result.is_ok(), status == 201);
+            assert_eq!(stub.calls(), ["POST https://api.github.com/user/repos"]);
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn addressed_inventory_queries_only_the_selected_icloud_share() -> anyhow::Result<()> {
+        let target = nook_core::ICloudSharedTarget::new(
+            nook_core::ICloudShareRole::Participant,
+            "zone",
+            "owner",
+            "root",
+            "guid",
+        )?;
+        let source = NookRemoteSource::ICloud {
+            token: WasmFixture::secret("test-token")?,
+            share_target: target.to_storage_id()?.try_into()?,
+        }
+        .encode()?;
+        const QUERY: &str = "/shared/records/query";
+        let stub = FetchStub::install(
+            (0..3)
+                .map(|_| FetchRoute::ok("POST", QUERY, r#"{"records":[]}"#))
+                .collect(),
+        )?;
+        let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
+        assert!(listing.vaults.is_empty() && listing.identities.is_empty());
+        assert!(!stub.calls().is_empty());
+        assert!(
+            stub.calls()
+                .iter()
+                .all(|call| call.starts_with("POST ") && call.contains(QUERY))
+        );
+        drop(stub);
+        let refused = FetchStub::install(vec![FetchRoute::failing("POST", QUERY, 403)])?;
+        assert!(list_remote_vaults(&source, "").await.is_err());
+        drop(refused);
+        let _stub = FetchStub::install(
+            (0..3)
+                .map(|_| FetchRoute::ok("POST", QUERY, r#"{"serverErrorCode":"ACCESS_DENIED"}"#))
+                .collect(),
+        )?;
+        assert!(list_remote_vaults(&source, "").await.is_err());
+        Ok(())
     }
 
     #[wasm_bindgen_test]

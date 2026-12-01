@@ -107,7 +107,11 @@ test('hands the same invitation to a second device and counts it only after join
   const chosen = options('oauth-file')
   await chosen.click()
   await guide.getByTestId('google-sign-in-btn').click()
-  await guide.getByTestId('connect-provider-btn').click()
+  await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible()
+  expect(shared.getSharedFolders()).toHaveLength(0)
+  expect(shared.getIdentityEventFileCount()).toBe(0)
+  expect(shared.getEventFileCount()).toBe(0)
+  await guide.getByTestId('guided-inventory-backup').click()
   const prepare = guide.getByTestId('setup-prepare-invite')
   await expect(prepare).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await waitForSyncRemoteVaultState(
