@@ -239,3 +239,20 @@ test('leaving a queued identity choice never starts a passkey or sends a join re
   expect(add).not.toHaveBeenCalled()
   expect(ask).not.toHaveBeenCalled()
 })
+
+test('Use rechecks the native listing before accepting a displayed member action', async () => {
+  const { inventory, vault } = setup(ProviderDraftFixture.googleDriveSignedIn())
+  vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
+    kind: FirstRunInventoryKind.Loaded,
+    listing,
+  })
+  await inventory.read()
+  const staleMember: ProviderIdentityChoice = {
+    ...remoteChoice(),
+    standing: { kind: 'thisBrowser' },
+    setup: { kind: 'inUse' },
+  }
+  expect(await inventory.use(staleMember)).toEqual({ kind: 'stale' })
+  expect(vault.guidedKeyringInvite).toBe(false)
+  expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
+})

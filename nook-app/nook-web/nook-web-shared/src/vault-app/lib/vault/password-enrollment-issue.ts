@@ -68,8 +68,11 @@ type InviteProviderBuild = Result<
   EnrollmentIssueFailure | StorageOperationFailure
 >;
 
+type VaultPublication =
+  | { kind: "currentVault" }
+  | { kind: "keyring"; identityId: string; current: () => boolean };
 type SharedInviteGrant = {
-  readonly publishVault: boolean;
+  readonly publication: VaultPublication;
   readonly provider: StorageProvider;
   readonly joiner: SharedJoinerSelection;
 };
@@ -186,7 +189,10 @@ export class IdentityEnrollmentIssue {
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
       for (const source of sources) {
-        const built = await this.inviteProvider(source, !scope);
+        const publication: VaultPublication = scope
+          ? { kind: "keyring", identityId: scope.identityId, current }
+          : { kind: "currentVault" };
+        const built = await this.inviteProvider(source, publication);
         if (built.isErr()) {
           for (const provider of providers) provider.free();
           return storageErr(built.error);
@@ -263,7 +269,7 @@ export class IdentityEnrollmentIssue {
    * inviter chose for it. */
   private async inviteProvider(
     { choice, provider }: InviteProviderSource,
-    publishVault: boolean,
+    publication: VaultPublication,
   ): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (provider.provider.type) {
@@ -317,7 +323,7 @@ export class IdentityEnrollmentIssue {
         const grant: SharedInviteGrant = {
           provider,
           joiner: choice.joiner,
-          publishVault,
+          publication,
         };
         return this.sharedProvider(grant);
       }
@@ -327,7 +333,7 @@ export class IdentityEnrollmentIssue {
   private async sharedProvider({
     provider,
     joiner,
-    publishVault,
+    publication,
   }: SharedInviteGrant): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (joiner.kind) {
@@ -342,10 +348,8 @@ export class IdentityEnrollmentIssue {
     }
     // The normal vault-backed request also publishes its vault's outbox.
     // The keyring-only route has already published its selected identity mount.
-    if (publishVault) {
-      const flushed = await this.flushOpenVault(provider);
-      if (flushed.isErr()) return storageErr(flushed.error);
-    }
+    const flushed = await this.flushOpenVault(provider, publication);
+    if (flushed.isErr()) return storageErr(flushed.error);
     try {
       return storageOk(
         enrollment_shared_provider_for_architecture(
@@ -359,7 +363,10 @@ export class IdentityEnrollmentIssue {
     }
   }
 
-  private flushOpenVault(provider: StorageProvider) {
+  private flushOpenVault(
+    provider: StorageProvider,
+    publication: VaultPublication,
+  ) {
     const state = this.state;
     const targetArgs: ReturnType<typeof state.providerWasmArgs> =
       state.providerWasmArgs(provider);
@@ -367,10 +374,33 @@ export class IdentityEnrollmentIssue {
       const admittedManager = state.admitManager();
       if (admittedManager.isErr()) return storageErr(admittedManager.error);
       try {
-        await admittedManager.value.flush_event_outbox_for_provider(targetArgs);
         const flush: ProviderEventOutboxFlush = {
           providerType: provider.provider.type,
         };
+        if (publication.kind === "keyring") {
+          if (!publication.current())
+            return storageErr(
+              new StorageOperationFailure(
+                StorageOperationFailureKind.GenerationChanged,
+              ),
+            );
+          const keyring = state.identityControl.snapshot;
+          const storeId = admittedManager.value.vaultStoreId;
+          // Only publish a live vault owned by this exact keyring. With no
+          // open native store an outbox scan would span unrelated local vaults.
+          if (
+            !state.isAuthenticated ||
+            !storeId ||
+            !keyring ||
+            keyring.identityId !== publication.identityId ||
+            !keyring.vaults.some(
+              (entry) =>
+                entry.storeId === storeId && entry.grantedToCurrentInstallation,
+            )
+          )
+            return storageOk(flush);
+        }
+        await admittedManager.value.flush_event_outbox_for_provider(targetArgs);
         return storageOk(flush);
       } catch (nativeFailure) {
         return storageErr(new NativeVaultStorageFailure(nativeFailure));
