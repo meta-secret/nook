@@ -126,6 +126,52 @@ test('groups real native summaries by identity and offers only its allowed actio
   expect(onBackup).not.toHaveBeenCalled()
 })
 
+test('same-named keyrings have distinct public IDs even when one has no vaults', async () => {
+  const row = summary('store_othervault1', { state: 'locked' })
+  const name = { state: 'named', name: 'Personal' } as const
+  const first = { ...row, identity: { ...row.identity, name } }
+  const empty: typeof row.identity = {
+    ...row.identity,
+    identityId: 'idn_approvedabc',
+    name,
+    shortId: 'approved',
+    words: ['birch', 'harbor', 'maple'],
+  }
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: {
+      vaults: [first],
+      identities: [
+        {
+          identity: empty,
+          details: { devices: { state: 'Unavailable' }, vaults: [] },
+        },
+      ],
+    },
+  })
+  const { view, onBackup } = show()
+  const [family, guest] = await view.findAllByTestId('setup-identity')
+  if (!family || !guest) throw new Error('Expected both listed keyrings')
+  for (const group of [family, guest]) {
+    expect(
+      within(group).getByTestId('provider-vault-identity').textContent,
+    ).toBe('Personal')
+    expect(group.hasAttribute('open')).toBe(false)
+  }
+  expect(
+    within(family).getByTestId('inventory-keyring-id').textContent,
+  ).toContain(first.identity.words.join('-'))
+  expect(
+    within(guest).getByTestId('inventory-keyring-id').textContent,
+  ).toContain(empty.words.join('-'))
+  await fireEvent.click(within(guest).getByTestId('inventory-keyring-toggle'))
+  expect(
+    within(guest).getByText(en.provider_vaults.no_linked_vaults),
+  ).toBeTruthy()
+  expect(family.hasAttribute('open')).toBe(false)
+  expect(onBackup).not.toHaveBeenCalled()
+})
+
 test('unavailable repository must be created and read successfully before backup', async () => {
   const read = vi
     .spyOn(GuidedCloudInventory.prototype, 'read')
