@@ -120,16 +120,22 @@ pub(crate) trait ProviderLocation {
         &self,
         store_id: &StoreId,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
-        let Some(vault) = self
+        let mut matches = self
             .vaults()
             .await?
             .into_iter()
-            .find(|vault| &vault.store_id == store_id)
-        else {
+            .filter(|vault| &vault.store_id == store_id);
+        let Some(vault) = matches.next() else {
             return Err(NookError::Database(
                 "This vault is not at its sync provider yet.".to_owned(),
             ));
         };
+        if matches.next().is_some() {
+            return Err(EventError::VaultFiledTwice {
+                store_id: store_id.to_string(),
+            }
+            .into());
+        }
         self.events(&vault.namespace).await
     }
 

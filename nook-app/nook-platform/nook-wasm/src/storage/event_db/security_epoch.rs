@@ -86,6 +86,19 @@ impl<'a> VaultEventPersistence<'a> {
     ) -> Result<(Vec<String>, LocalEventStore), NookError> {
         self.prepare_union(request).await?.commit().await
     }
+    /// Admit a listed vault against the same local/remote graph that this
+    /// transaction will commit. A rejected grant writes no encrypted events.
+    pub(crate) async fn union_for_vault_open<T>(
+        &self,
+        request: RemoteEventUnion<'_>,
+        authorize: impl FnOnce(&EventGraph) -> Result<T, NookError>,
+    ) -> Result<(Vec<String>, T), NookError> {
+        let prepared = self.prepare_union(request).await?;
+        let graph = prepared.local.load_graph(self.store_id)?;
+        let access = authorize(&graph)?;
+        let (heads, _) = prepared.commit().await?;
+        Ok((heads, access))
+    }
     async fn prepare_append<'b>(
         &self,
         request: EventAppend<'b>,

@@ -10,6 +10,7 @@ mod app_addition;
 mod connection;
 mod invite;
 mod join_request;
+mod listed_vault;
 mod local_folder_log;
 mod log_creation;
 mod membership;
