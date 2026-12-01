@@ -2198,6 +2198,7 @@
     "choose_account": "Choose an account for the other device",
     "account_access_needed": "The other device needs an account with edit access.",
     "passphrase_label": "One-time passphrase",
+    "sharing_preview": "QR code or join link",
     "copy_passphrase": "Copy passphrase",
     "show_passphrase": "Show passphrase",
     "hide_passphrase": "Hide passphrase",

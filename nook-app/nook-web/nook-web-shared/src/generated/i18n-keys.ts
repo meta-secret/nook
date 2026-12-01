@@ -84,6 +84,7 @@ export const I18N_KEYS = {
   AddDeviceReceiverOpened: 'add_device.receiver_opened',
   AddDeviceRecipient: 'add_device.recipient',
   AddDeviceRegenerate: 'add_device.regenerate',
+  AddDeviceSharingPreview: 'add_device.sharing_preview',
   AddDeviceShowLink: 'add_device.show_link',
   AddDeviceShowPassphrase: 'add_device.show_passphrase',
   AddDeviceSingleDevice: 'add_device.single_device',
