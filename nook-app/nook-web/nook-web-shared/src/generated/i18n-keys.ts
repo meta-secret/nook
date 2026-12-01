@@ -1205,6 +1205,7 @@ export const I18N_KEYS = {
   FirstRunGuideProtectDevice: 'first_run.guide.protect_device',
   FirstRunGuideProtectPinPurpose: 'first_run.guide.protect_pin_purpose',
   FirstRunGuideProtectPurpose: 'first_run.guide.protect_purpose',
+  FirstRunGuideReadyDevice: 'first_run.guide.ready_device',
   FirstRunGuideS3Brand: 'first_run.guide.s3_brand',
   FirstRunGuideSecondDevice: 'first_run.guide.second_device',
   FirstRunGuideSetupComplete: 'first_run.guide.setup_complete',

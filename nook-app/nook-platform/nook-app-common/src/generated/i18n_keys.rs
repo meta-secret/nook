@@ -1428,6 +1428,7 @@ pub const FIRST_RUN_GUIDE_PROGRESS: &str = "first_run.guide.progress";
 pub const FIRST_RUN_GUIDE_PROTECT_DEVICE: &str = "first_run.guide.protect_device";
 pub const FIRST_RUN_GUIDE_PROTECT_PIN_PURPOSE: &str = "first_run.guide.protect_pin_purpose";
 pub const FIRST_RUN_GUIDE_PROTECT_PURPOSE: &str = "first_run.guide.protect_purpose";
+pub const FIRST_RUN_GUIDE_READY_DEVICE: &str = "first_run.guide.ready_device";
 pub const FIRST_RUN_GUIDE_S3_BRAND: &str = "first_run.guide.s3_brand";
 pub const FIRST_RUN_GUIDE_SECOND_DEVICE: &str = "first_run.guide.second_device";
 pub const FIRST_RUN_GUIDE_SETUP_COMPLETE: &str = "first_run.guide.setup_complete";

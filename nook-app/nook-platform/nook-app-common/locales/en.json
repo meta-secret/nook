@@ -2325,6 +2325,7 @@
       "another_device": "My other devices",
       "device_series": "Each device can sync its own encrypted vault copy through your cloud.",
       "local_access": "Set up my device",
+      "ready_device": "Device ready",
       "protect_device": "Protect device",
       "cloud_sync": "Cloud sync",
       "second_device": "My other device",
