@@ -3,6 +3,7 @@
   import { RefreshCw, ShieldCheck } from "@lucide/svelte";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import { iCloudOAuthSession } from "$lib/auth/icloud/oauth";
+  import GuidedCloudInventory from "./provider-vaults/GuidedCloudInventory.svelte";
   import GuidedDriveSetup from "$lib/components/login/GuidedDriveSetup.svelte";
   import SetupWizardStep from "$lib/components/SetupWizardStep.svelte";
   import GoogleDriveVaultInventory from "$lib/components/provider-vaults/GoogleDriveVaultInventory.svelte";
@@ -323,8 +324,8 @@
         driveRecovery
         {connectButton}
       />
-    {:else if !backupRestore}
-      {@render connectButton(directConnect)}
+    {:else if cloudSetup}
+      <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {/if}
     {#if existingFolderNotice}
       <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
@@ -339,15 +340,7 @@
       >
         {icloudAccountText}
       </p>
-      {#if !sharedTargetReady}
-        <p
-          class="text-sm text-muted-foreground"
-          data-testid="icloud-share-on-connect"
-        >
-          {vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}
-        </p>
-      {/if}
-      {@render connectButton(directConnect)}
+      <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {:else if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
       <p
         class="text-sm text-muted-foreground"

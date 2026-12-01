@@ -5,8 +5,9 @@ becomes the S3 draft, then the host connects it; a failure the host reports
 stays beside the form, where the user acted.
 -->
 <script lang="ts">
+  import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { Archive, ShieldCheck } from '@lucide/svelte'
-  import { s3_provider_draft, type S3Connection } from '$app-wasm'
+  import { s3_provider_draft, type S3Connection, type ProviderDraft } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import SetupWizardStep from '$lib/components/SetupWizardStep.svelte'
   import S3ConnectionPanel from '$lib/components/S3ConnectionPanel.svelte'
@@ -36,12 +37,18 @@ stays beside the form, where the user acted.
   /** This wizard's own attempt: the Sync page connects without a busy flag. */
   /** The failure the host reported for the last attempt; empty if none. */
   let error = $state('')
+  let inspection = $state.raw<ProviderDraft | false>(false)
   const busy = $derived(isInitializing || isVerifying || connecting)
 
   async function connect(configuration: S3Connection): Promise<void> {
     error = ''
     const revision = vault.errorMsgRevision
-    vault.stageProviderDraft(s3_provider_draft(configuration))
+    const draft = s3_provider_draft(configuration)
+    vault.stageProviderDraft(draft)
+    if (cloudSetup) {
+      inspection = draft
+      return
+    }
     connecting = true
     try {
       await onConnect()
@@ -76,6 +83,7 @@ stays beside the form, where the user acted.
       </button>
     </div>
   {/if}
+  <div hidden={Boolean(inspection)}>
   <SetupWizardStep
     plain={cloudSetup}
     stepNumber={1}
@@ -87,9 +95,9 @@ stays beside the form, where the user acted.
     <S3ConnectionPanel
       {vault}
       {idPrefix}
-      submitLabel={vault.t(I18N_KEYS.AuthStorageConnectAndSync)}
+      submitLabel={vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
       submitIcon={ShieldCheck}
-      submitTestId="connect-provider-btn"
+      submitTestId={cloudSetup ? "guided-inventory-read" : "connect-provider-btn"}
       {busy}
       busyLabel={vault.t(
         isInitializing
@@ -100,4 +108,8 @@ stays beside the form, where the user acted.
       onConnect={connect}
     />
   </SetupWizardStep>
+  </div>
+  {#if inspection}
+    <GuidedCloudInventory {vault} draft={inspection} {busy} onBackup={onConnect} onEdit={() => (inspection = false)} />
+  {/if}
 </div>

@@ -80,7 +80,8 @@
 </div>
 
 <style>
-  .setup-dock-row.s3-editing {
+  .setup-dock-row.s3-editing,
+  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(:has(.status, .failure)) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.75rem;
   }

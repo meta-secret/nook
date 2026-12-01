@@ -219,7 +219,7 @@
       hidden={setupIs('s3')}
       onsubmit={(e) => {
         e.preventDefault()
-        void onReconnect()
+        if (!cloudSetup) void onReconnect()
       }}
       class="space-y-4"
     >

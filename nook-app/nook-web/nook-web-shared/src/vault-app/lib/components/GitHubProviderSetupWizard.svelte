@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { untrack } from 'svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Cloud, ExternalLink, RefreshCw, ShieldCheck } from '@lucide/svelte'
@@ -70,6 +71,7 @@
 
   const githubCredentialsReady = $derived(GithubDraftText.tokenEntered(draft))
 
+  let inspecting = $state(false)
   let connectionStepOpen = $state(true)
   let syncStepOpen = $state(false)
 
@@ -82,6 +84,7 @@
 </script>
 
 <div class="space-y-4" data-testid="github-token-setup">
+  <div hidden={inspecting}>
   {#if !cloudSetup && onCancelSetup}
     <div class="provider-setup-heading flex items-center gap-2 text-sm">
       <Cloud class="size-4 shrink-0 text-muted-foreground" />
@@ -206,9 +209,9 @@
         <Button
           type="button"
           class="device-setup-primary sm:min-w-[180px]"
-          data-testid="connect-provider-btn"
+          data-testid={cloudSetup ? "guided-inventory-read" : "connect-provider-btn"}
           disabled={!githubCredentialsReady || isVerifying || isInitializing}
-          onclick={() => void onConnect()}
+          onclick={() => { if (cloudSetup) inspecting = true; else void onConnect() }}
         >
           {#if isInitializing}
             <RefreshCw class="size-4 animate-spin" />
@@ -218,10 +221,14 @@
             {vault.t(I18N_KEYS.AuthStorageSyncConnecting)}
           {:else}
             <ShieldCheck class="size-4" />
-            {vault.t(I18N_KEYS.AuthStorageConnectAndSync)}
+            {vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
           {/if}
         </Button>
       </div>
     </SetupWizardStep>
   </div>
+  </div>
+  {#if inspecting}
+    <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing} onBackup={onConnect} onEdit={() => (inspecting = false)} />
+  {/if}
 </div>
