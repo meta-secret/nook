@@ -87,7 +87,7 @@
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
   let settingsOpen = $state(false)
-  let settingsTrigger: HTMLButtonElement
+  let settingsTrigger = $state<HTMLButtonElement>()
   let openPickers = $state<Record<string, boolean>>({})
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
@@ -258,7 +258,7 @@
     event.stopPropagation()
     event.preventDefault()
     settingsOpen = false
-    settingsTrigger.focus()
+    settingsTrigger?.focus()
   }
 
   async function newInvite(): Promise<void> {
@@ -363,6 +363,7 @@
             disabled={isBusy || isGenerating}
             data-testid="onboard-key-option-{option.value}"
             onchange={() => pickKey(pick)}
+            onkeydown={dismissSettings}
           />
           {@render optionLabel()}
         </label>
@@ -378,6 +379,7 @@
           data-testid="onboard-key-option-{option.value}"
           disabled={isBusy || isGenerating}
           onclick={() => pickKey(pick)}
+          onkeydown={dismissSettings}
         >
           {@render optionLabel()}
         </button>
@@ -390,6 +392,7 @@
         data-testid="onboard-add-key-{provider.id}"
         disabled={isBusy || isGenerating}
         onclick={() => onAddS3Key(provider.id)}
+        onkeydown={dismissSettings}
       >
         <Plus class="size-3.5" aria-hidden="true" />
         {vault.t(I18N_KEYS.OnboardDeviceInviteAddKey)}
@@ -424,7 +427,6 @@
     />
   {:else}
     <form
-      onkeydown={dismissSettings}
       class="grid grid-cols-[minmax(0,1fr)]"
       onsubmit={(event) => {
         event.preventDefault()
@@ -487,6 +489,7 @@
                           data-testid="onboard-provider-{provider.id}"
                           disabled={isBusy || isGenerating}
                           onchange={() => toggleProvider(provider.id)}
+                          onkeydown={dismissSettings}
                         />
                       {/if}
                       <Cloud class="size-4 shrink-0 opacity-80" />
@@ -656,9 +659,14 @@
                 : {}}
               data-testid="onboard-device-submit"
             >
-              {#if isGenerating || (!setupLabel && isBusy)}
-                <RefreshCw class="size-4 animate-spin" />
-                {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
+              {#if isGenerating}
+                <RefreshCw
+                  class="size-4 motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+                <span data-testid="onboard-generating" role="status"
+                  >{vault.t(I18N_KEYS.OnboardDeviceGenerating)}</span
+                >
               {:else}
                 <QrCode class="size-4" />
                 {vault.t(
@@ -678,20 +686,6 @@
         label={vault.t(I18N_KEYS.JoinLinkLabel)}
       />
     </form>
-
-    {#if isGenerating}
-      <div
-        class="flex items-center gap-3 border border-border p-4"
-        data-testid="onboard-generating"
-        role="status"
-        aria-live="polite"
-      >
-        <RefreshCw class="size-5 shrink-0 animate-spin text-primary" />
-        <p class="text-sm text-muted-foreground">
-          {vault.t(I18N_KEYS.OnboardDeviceGeneratingQr)}
-        </p>
-      </div>
-    {/if}
   {/each}
 
   {#if isSentinelVault}
