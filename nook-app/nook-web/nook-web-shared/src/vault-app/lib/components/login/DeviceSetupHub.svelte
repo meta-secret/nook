@@ -2,7 +2,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { type StorageProvider } from '$lib/auth/providers'
+  import type { ProviderKind, StorageProvider } from '$lib/auth/providers'
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
@@ -150,24 +150,24 @@
     revisiting = true
   }
 
-  function connection(mountId: string, saved: boolean): FirstCloudConnection {
+  function connection(savedMountId?: string): FirstCloudConnection {
     const scope = vault.activeVault
     return new FirstCloudConnection(
-      mountId,
+      savedMountId || generate_id(),
       () =>
         mounted &&
         vault.isAuthenticated &&
         (scope.kind !== ActiveVaultKind.Open ||
           (vault.activeVault.kind === ActiveVaultKind.Open &&
             vault.activeVault.storeId === scope.storeId)),
-      saved,
+      Boolean(savedMountId),
     )
   }
 
   function choose(service: SetupCloudOption): void {
     vault.beginAddProvider()
     vault.beginProviderSetup(service.kind)
-    attempt = connection(generate_id(), false)
+    attempt = connection()
     savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
@@ -222,7 +222,7 @@
       new SetupCloudService(option.kind).matches(mount),
     )
     if (!service) return
-    attempt = connection(mount.id, true)
+    attempt = connection(mount.id)
     savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
@@ -268,7 +268,10 @@
     ) {
       event.preventDefault()
       keep(selected)
-    } else if (!hasSyncedCloud && (cloudIntent || revisiting || (mounts.length && !returnedToReady))) {
+    } else if (
+      !hasSyncedCloud &&
+      (cloudIntent || revisiting || (mounts.length && !returnedToReady))
+    ) {
       event.preventDefault()
       showCloudPicker(false)
     }
@@ -409,7 +412,8 @@
             addProviderOpen={vault.addProviderOpen}
             loginSetup={vault.loginSetup}
             onReconnect={connect}
-            onBeginSetup={(kind) => vault.beginProviderSetup(kind)}
+            onBeginSetup={(kind: ProviderKind) =>
+              vault.beginProviderSetup(kind)}
             onCancelSetup={cancelSetup}
           />
         </GuidedCloudDock>

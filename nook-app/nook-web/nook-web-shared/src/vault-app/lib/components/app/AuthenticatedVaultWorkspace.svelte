@@ -320,17 +320,14 @@ band, the scrolling page and the status line.
     const route = vault.unlockReturn.routeFrom(WorkspaceRoute.Identities)
     if (storeId === activeStoreId) {
       if (route === WorkspaceRoute.Vault) openSection(WorkspaceSection.Vault)
-      else openRoute(route)
+      else openRoute(new WorkspaceLocation(route))
       return
     }
     vault.openSection(WorkspaceSection.Vault)
     await vault.switchToVault(storeId)
   }
 
-  function openRoute(
-    route: WorkspaceRoute,
-    location = new WorkspaceLocation(route),
-  ): void {
+  function openRoute(location: WorkspaceLocation): void {
     leaveSecretsEditor()
     const navigation = location.navigate()
     if (navigation.isErr()) {
@@ -339,7 +336,7 @@ band, the scrolling page and the status line.
     }
     const routeRequest: Parameters<
       VaultWorkspaceActions['applyWorkspaceRoute']
-    >[0] = { route }
+    >[0] = { route: location.route }
     new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
   }
 
@@ -688,8 +685,7 @@ band, the scrolling page and the status line.
               variant="outline"
               class="min-h-11"
               data-testid="vault-start-cloud"
-              onclick={() =>
-                openRoute(WorkspaceRoute.Setup, WorkspaceLocation.cloudSetup)}
+              onclick={() => openRoute(WorkspaceLocation.cloudSetup)}
             >
               {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
             </Button>
