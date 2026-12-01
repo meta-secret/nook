@@ -102,7 +102,7 @@
         </p>{/if}
       <span
         bind:this={phrase}
-        class="nk-passphrase min-w-0 break-all"
+        class="nk-passphrase min-w-0 whitespace-pre-wrap"
         data-testid="onboard-passphrase-display">{issued.passphrase}</span
       >
     </div>

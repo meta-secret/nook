@@ -7,7 +7,7 @@ import {
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import {
-  generate_password,
+  generate_invite_passphrase,
   NookBrowserExtensionMembership,
   type AuthProvidersSnapshot,
   type IdentityControlSnapshot,
@@ -16,7 +16,6 @@ import {
   type NookEnrollmentIssueInput,
   type NookSecretPage,
   type NookVaultManager,
-  type PasswordGenerationOptions,
   type ProviderVaultName,
   type NookRecoveryWords,
   type NookRecoveryWordsCheck,
@@ -146,14 +145,6 @@ export type IdentityJoinAnswer = {
   readonly decision: IdentityJoinDecision;
 };
 
-const PASSPHRASE_OPTIONS: PasswordGenerationOptions = {
-  length: 20,
-  lowercase: true,
-  uppercase: true,
-  numbers: true,
-  symbols: false,
-};
-
 /** Store ids of the vaults this browser holds. */
 export type HeldStoreIds = ReadonlySet<string>;
 
@@ -220,7 +211,7 @@ export class IdentityControlModel {
   }
 
   newPassphrase(): string {
-    return generate_password(PASSPHRASE_OPTIONS);
+    return generate_invite_passphrase();
   }
 
   private providersSnapshot(): AuthProvidersSnapshot {
