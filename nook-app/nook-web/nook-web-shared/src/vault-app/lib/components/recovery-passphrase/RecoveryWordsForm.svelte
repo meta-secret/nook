@@ -41,6 +41,7 @@ sync provider its own way.
     leave,
     current,
     working = $bindable(false),
+    beginRecovery,
   }: {
     vault: VaultState
     join: IdentityJoinIntent
@@ -53,6 +54,8 @@ sync provider its own way.
     current?: () => boolean
     /** True while the words are checked and the keyring set up. */
     working: boolean
+    /** Keep the owning guided action registered until this attempt actually settles. */
+    beginRecovery?: () => () => void
   } = $props()
 
   const recovery = $derived(new FirstRunRecovery(vault, current))
@@ -115,7 +118,9 @@ sync provider its own way.
   }
 
   async function recoverWith(picked: string): Promise<void> {
+    if (working) return
     working = true
+    const finishRecovery = beginRecovery?.()
     vault.errorMsg = ''
     try {
       const attempt: FirstRunRecoveryAttempt = {
@@ -141,6 +146,7 @@ sync provider its own way.
           typed = ''
       }
     } finally {
+      finishRecovery?.()
       working = false
     }
   }
