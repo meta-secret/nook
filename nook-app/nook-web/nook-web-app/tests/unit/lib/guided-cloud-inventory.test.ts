@@ -207,12 +207,13 @@ test('remote Open requires access on the exact listed row and uses only the insp
   expect(vault.providers).toEqual([])
 })
 
-test.each(['catalog expanded', 'account changed'])(
+test.each(['catalog expanded', 'account changed', 'history moved'])(
   'a committed remote open retains its actual page when the %s',
   async (transition) => {
     const { inventory, vault } = setup(
       s3_provider_draft(S3ConnectionFixture.configuration()),
     )
+    window.history.replaceState({}, '', '/app/setup?step=cloud')
     vault.workspaceSection = WorkspaceSection.Setup
     vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
       kind: FirstRunInventoryKind.Loaded,
@@ -252,6 +253,8 @@ test.each(['catalog expanded', 'account changed'])(
       vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
       inventory.close()
     }
+    if (transition === 'history moved')
+      window.history.replaceState({}, '', '/app/setup')
     const free = vi.fn()
     download.resolve({
       free,
@@ -269,6 +272,10 @@ test.each(['catalog expanded', 'account changed'])(
     if (transition === 'account changed') {
       expect(opened.kind).toBe('stale')
       expect(vault.providerDraft.type).toBe('github')
+      expect(vault.workspaceSection).toBe(WorkspaceSection.Setup)
+    } else if (transition === 'history moved') {
+      expect(opened.kind).toBe('stale')
+      expect(window.location.search).toBe('')
       expect(vault.workspaceSection).toBe(WorkspaceSection.Setup)
     } else {
       expect(opened.kind).toBe('opened')
