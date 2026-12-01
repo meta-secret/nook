@@ -81,7 +81,9 @@
 
 <style>
   .setup-dock-row.s3-editing,
-  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(:has(.status, .failure)) {
+  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(
+      :has(.status, .failure)
+    ) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.75rem;
   }
@@ -97,6 +99,26 @@
     flex: none;
     width: 2.75rem;
     aspect-ratio: 1;
+  }
+  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(
+      :has(.status, .failure)
+    )
+    .mark {
+    width: 1.75rem;
+  }
+  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(
+      :has(.status, .failure)
+    )
+    .cloud
+    h2 {
+    font-size: 1rem;
+  }
+  .setup-dock-row:has(:global(.guided-cloud-inventory)):not(
+      :has(.status, .failure)
+    )
+    .cloud
+    p {
+    display: none;
   }
   .cloud p {
     overflow-wrap: anywhere;

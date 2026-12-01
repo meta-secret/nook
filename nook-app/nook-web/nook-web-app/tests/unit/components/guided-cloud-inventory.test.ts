@@ -95,7 +95,16 @@ test('groups real native summaries by identity and offers only its allowed actio
     .spyOn(GuidedCloudInventory.prototype, 'act')
     .mockResolvedValue({ kind: 'refresh' })
   const { view, onBackup } = show()
-  const membership = within(await view.findByTestId('setup-identity'))
+  const group = await view.findByTestId('setup-identity')
+  const membership = within(group)
+  expect(group.hasAttribute('open')).toBe(false)
+  expect(membership.getByTestId('inventory-keyring-id').textContent).toContain(
+    first.identity.words.join('-'),
+  )
+  await fireEvent.click(membership.getByTestId('inventory-keyring-toggle'))
+  expect(group.hasAttribute('open')).toBe(true)
+  expect(plan).not.toHaveBeenCalled()
+  expect(onBackup).not.toHaveBeenCalled()
   expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
   expect(membership.getByText('Work')).toBeTruthy()
   expect(membership.queryByTestId('inventory-open-vault')).toBeFalsy()

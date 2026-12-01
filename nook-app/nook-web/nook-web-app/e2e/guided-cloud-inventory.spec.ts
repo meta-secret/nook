@@ -124,6 +124,8 @@ test('inspects two cloud identities and their vaults before backing up the local
       )
     const family = groups.filter({ has: cloudVault(stores.first) })
     const children = family.getByTestId('provider-keyring-vaults')
+    await expect(children).toBeHidden()
+    await family.getByTestId('inventory-keyring-toggle').press('Enter')
     await expect(children.getByTestId('inventory-vault')).toHaveCount(2)
     await expect(
       children.locator(`[data-store-id="${stores.first}"]`),
@@ -136,6 +138,7 @@ test('inspects two cloud identities and their vaults before backing up the local
     ).toHaveCount(0)
     const separate = groups.filter({ has: cloudVault(stores.third) })
     await expect(separate).toHaveAttribute('data-setup', 'requestToJoin')
+    await separate.getByTestId('inventory-keyring-toggle').click()
     await expect(separate.getByTestId('setup-identity-join')).toBeEnabled()
     await expect(separate.getByTestId('setup-identity-continue')).toHaveCount(0)
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
@@ -163,6 +166,7 @@ test('inspects two cloud identities and their vaults before backing up the local
       const chosen = joining
         .getByTestId('guided-cloud-inventory')
         .locator(`[data-identity-id="${chosenId}"]`)
+      await chosen.getByTestId('inventory-keyring-toggle').click()
       await chosen.getByTestId('setup-identity-join').click()
       // The browser's existing key belongs to its local vault. Requesting
       // this other identity uses the ordinary protected-key consent route.
@@ -303,6 +307,11 @@ test('opens exactly the signed remote vault selected from the inspected account'
     const row = inventory.locator(
       `[data-testid="inventory-vault"][data-store-id="${second}"]`,
     )
+    const keyring = inventory
+      .getByTestId('setup-identity')
+      .filter({ has: reader.locator(`[data-store-id="${second}"]`) })
+    await expect(row).toBeHidden()
+    await keyring.getByTestId('inventory-keyring-toggle').press('Enter')
     await expect(row).toBeVisible()
     await expect(row).toHaveAttribute('data-access', 'syncs')
     expect(await localIds()).toEqual([first])

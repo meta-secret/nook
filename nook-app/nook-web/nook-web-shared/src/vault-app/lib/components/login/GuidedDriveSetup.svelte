@@ -11,6 +11,7 @@
     signedIn,
     account,
     originSupported,
+    inventoryContext = false,
     busy,
     children,
   }: {
@@ -18,6 +19,7 @@
     signedIn: boolean
     account: string
     originSupported: boolean
+    inventoryContext?: boolean
     busy: boolean
     children: Snippet
   } = $props()
@@ -56,20 +58,7 @@
   }
 </script>
 
-<div
-  class="grid min-w-0 gap-2"
-  data-testid="google-oauth-setup"
-  bind:this={controls}
->
-  {#if signedIn}
-    <p
-      class="break-words text-sm text-muted-foreground"
-      data-testid="google-account-status"
-    >
-      {accountStatus}
-    </p>
-    {@render children()}
-  {/if}
+{#snippet signInButton()}
   <button
     type="button"
     class={signedIn
@@ -87,6 +76,26 @@
           : I18N_KEYS.ProviderSetupSignInWithGoogle,
     )}
   </button>
+{/snippet}
+
+<div
+  class="grid min-w-0 gap-2"
+  data-testid="google-oauth-setup"
+  bind:this={controls}
+>
+  {#if signedIn}
+    <div class:account-context={inventoryContext}>
+      <p
+        class="break-words text-sm text-muted-foreground"
+        data-testid="google-account-status"
+      >
+        {accountStatus}
+      </p>
+      {#if inventoryContext}{@render signInButton()}{/if}
+    </div>
+    {@render children()}
+  {/if}
+  {#if !signedIn || !inventoryContext}{@render signInButton()}{/if}
   {#if !available}
     <p
       class="text-sm text-muted-foreground"
@@ -104,3 +113,17 @@
     </p>
   {/if}
 </div>
+
+<style>
+  .account-context {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 0.75rem;
+  }
+  .account-context p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+</style>

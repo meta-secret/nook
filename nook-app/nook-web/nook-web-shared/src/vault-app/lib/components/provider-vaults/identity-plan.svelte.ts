@@ -91,6 +91,44 @@ export class IdentityDecisionText {
     }
   }
 
+  /** The native standing for the active device in this keyring. */
+  standing(choice: ProviderIdentityChoice): string {
+    const { standing } = choice;
+    const vault = this.vault;
+    switch (standing.kind) {
+      case "thisBrowser":
+        return vault.t(I18N_KEYS.AccessCheckIdentityThisBrowser);
+      case "otherIdentityHere": {
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.AccessCheckIdentityOtherHere,
+          replacements: { identity: standing.identityLabel },
+        };
+        return vault.t(request);
+      }
+      case "openedByPasskey": {
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.AccessCheckIdentityOpenedBy,
+          replacements: { id: standing.passkey },
+        };
+        return vault.t(request);
+      }
+      case "joinRequested":
+        return vault.t(I18N_KEYS.AccessCheckIdentityRequested);
+      case "joinDenied":
+        return vault.t(I18N_KEYS.AccessCheckIdentityJoinDenied);
+      case "joinApproved":
+        return vault.t(I18N_KEYS.AccessCheckIdentityJoinApproved);
+      case "passkeyInUse":
+        return vault.t(I18N_KEYS.AccessCheckIdentityPasskeyInUse);
+      case "deviceKeyNotMember":
+        return vault.t(I18N_KEYS.FirstRunIdentityNotMember);
+      case "notOpened":
+        return vault.t(I18N_KEYS.AccessCheckIdentityNotOpened);
+      case "unchecked":
+        return vault.t(I18N_KEYS.AccessCheckIdentityUnchecked);
+    }
+  }
+
   /** What one decision does, said for the screen it is on. */
   decision(entry: PlannedDecision): string {
     const vault = this.vault;

@@ -314,6 +314,7 @@
     {vault}
     signedIn={oauthSignedIn}
     account={googleAccountText}
+    inventoryContext={cloudSetup && !backupRestore}
     originSupported={!oauthOriginUnsupported}
     busy={isInitializing || isVerifying || preparingTarget || inventoryBusy}
   >

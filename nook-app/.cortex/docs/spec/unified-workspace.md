@@ -101,7 +101,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    GitHub and S3-compatible storage. Selecting a service opens its
    connection flow. Before writing, Nook lists the identities and vaults visible
    in the selected account, repository, bucket or existing share. Access and
-   recovery actions follow the permissions for each listed item. An iCloud
+   recovery actions follow the permissions for each listed item. The **Keyrings**
+   list starts collapsed. Each row shows its public three-word identifier; opening
+   it reveals vaults, access, and the actions available for that keyring. Browsing
+   leaves both the cloud location and the local vault untouched. An iCloud
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user
    may create a private one and inspect it before backing up. The backup action

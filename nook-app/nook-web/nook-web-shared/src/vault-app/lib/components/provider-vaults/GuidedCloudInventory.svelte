@@ -19,8 +19,7 @@
     type IdentityChoicesRequest,
     type PlannedDecision,
   } from './identity-plan.svelte'
-  import { SetupRecoveryKind, type SetupRecovery } from './setup-identity-offer'
-  import SetupIdentityList from './SetupIdentityList.svelte'
+  import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
   import IdentityJoinKeyGate from './IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
@@ -28,7 +27,6 @@
   type ProviderDraft = ConstructorParameters<typeof GuidedCloudInventory>[1]
   type ProviderIdentityChoice = PlannedDecision['choice']
   type ProviderVaultSummary = ProviderIdentityChoice['vaults'][number]
-  type IdentityDecision = PlannedDecision['decision']
 
   let {
     vault,
@@ -150,20 +148,6 @@
     return act(operation)
   }
 
-  function continueWith(choice: ProviderIdentityChoice): Promise<void> {
-    if (choice.setup.kind !== 'continue') return Promise.resolve()
-    const picked: PlannedDecision = { choice, decision: choice.setup.decision }
-    return decide(picked)
-  }
-
-  function decision(
-    decision: IdentityDecision,
-  ): (choice: ProviderIdentityChoice) => Promise<void> {
-    return (choice) => {
-      const picked: PlannedDecision = { choice, decision }
-      return decide(picked)
-    }
-  }
   function createRepository(): void {
     if (!result || result.kind !== 'repositoryUnavailable') return
     const operation: InventoryOperation = {
@@ -197,47 +181,27 @@
     }
     void act(operation)
   }
-  const recovery: SetupRecovery = {
-    kind: SetupRecoveryKind.Offered,
-    onRecover: (choice) => {
-      void decision('recoverWithPassphrase')(choice)
-    },
-  }
 </script>
 
-{#snippet reveal(choice: ProviderIdentityChoice)}
-  {#if choice.passkey_check === 'Available'}
-    <button
-      class="device-setup-secondary"
-      type="button"
-      {disabled}
-      data-testid="inventory-check-access"
-      onclick={() => void check(choice)}
-    >
-      {vault.t(I18N_KEYS.FirstRunShowBackupDetails)}
-    </button>
-  {/if}
-{/snippet}
-{#snippet details(choice: ProviderIdentityChoice)}
-  <GuidedInventoryVaults
-    {vault}
-    {choice}
-    {disabled}
-    canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
-    onOpen={openVault}
-  />
-{/snippet}
 <section
   class="guided-cloud-inventory grid min-w-0 gap-3"
   data-testid="guided-cloud-inventory"
   aria-labelledby="guided-inventory-title"
 >
+  {#if locationName}
+    <p
+      class="break-all text-sm text-muted-foreground"
+      data-testid="guided-inventory-location"
+    >
+      {locationName}
+    </p>
+  {/if}
   <div class="flex min-w-0 items-center justify-between gap-2">
     <h3
       {@attach focusHeadingOnEntry}
       id="guided-inventory-title"
       data-testid="guided-inventory-title"
-      class="font-semibold"
+      class="text-xl font-semibold tracking-tight"
       tabindex="-1"
     >
       {vault.t(I18N_KEYS.CloudInventoryTitle)}
@@ -255,14 +219,6 @@
       </button>
     {/if}
   </div>
-  {#if locationName}
-    <p
-      class="break-all text-sm text-muted-foreground"
-      data-testid="guided-inventory-location"
-    >
-      {locationName}
-    </p>
-  {/if}
   {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
     <KeyringRecoveryWords
@@ -303,17 +259,25 @@
     </p>
   {:else if choices && choices.isOk()}
     {#if choices.value.length}
-      <SetupIdentityList
-        {vault}
-        choices={choices.value}
-        {working}
-        {disabled}
-        compact={{ reveal, details }}
-        {recovery}
-        onContinue={continueWith}
-        onAskToJoin={decision('askToJoin')}
-        onCheck={decision('finishJoining')}
-      />
+      <div class="keyrings" data-testid="setup-identity-list">
+        {#each choices.value as choice (choice.identity.identityId)}
+          <GuidedInventoryKeyring
+            {vault}
+            {choice}
+            {disabled}
+            onDecide={decide}
+            onCheck={check}
+          >
+            <GuidedInventoryVaults
+              {vault}
+              {choice}
+              {disabled}
+              canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
+              onOpen={openVault}
+            />
+          </GuidedInventoryKeyring>
+        {/each}
+      </div>
     {:else}
       <p role="status" data-testid="guided-inventory-empty">
         {vault.t(I18N_KEYS.CloudInventoryEmpty)}
@@ -347,6 +311,9 @@
 </section>
 
 <style>
+  .keyrings {
+    border-top: 1px solid var(--setup-rule);
+  }
   .guided-cloud-inventory :global(button) {
     min-height: 44px;
     white-space: normal;

@@ -51,6 +51,7 @@
   {#if choice.vaults.length || linkedOnly.length}
     <ul class="divide-y divide-border/60">
       {#each choice.vaults as row (row.storeId)}
+        {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
           class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-2"
           data-testid="inventory-vault"
@@ -59,7 +60,7 @@
         >
           <div class="min-w-0 break-words">
             <p class="font-medium">
-              {row.name.state === 'named' ? row.name.name : row.shortId}
+              {name}
             </p>
             <p class="text-sm text-muted-foreground">{access(row)}</p>
           </div>
@@ -70,7 +71,8 @@
               data-testid="inventory-open-vault"
               {disabled}
               onclick={() => onOpen(row)}
-              >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}</button
+              >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}
+              <span class="sr-only"> · {name}</span></button
             >
           {/if}
         </li>
