@@ -1,4 +1,8 @@
-import type { NookProviderSource, NookRemoteSource, ProviderDraft } from "$app-wasm";
+import type {
+  NookProviderSource,
+  NookRemoteSource,
+  ProviderDraft,
+} from "$app-wasm";
 
 /** One identity this browser asks to join, on the provider that holds it. */
 export type IdentityJoinIntent = {
@@ -82,7 +86,6 @@ export type FirstRunJoin =
       readonly join: IdentityJoinIntent;
     };
 
-
 /** A guided cloud choice adopted by a fresh, unlocked device key. */
 export type GuidedKeyringJoin = {
   readonly join: IdentityJoinIntent;
@@ -91,5 +94,6 @@ export type GuidedKeyringJoin = {
   readonly epoch: number;
   readonly deviceId: string;
   readonly purpose: IdentityJoinPurpose;
-  readonly phase: "request" | "waiting" | "words" | "admitted" | "denied";
+  readonly phase:
+    "request" | "waiting" | "words" | "admitted" | "saving" | "denied";
 };

@@ -62,7 +62,10 @@ type RecoveryKey =
  * is written for them.
  */
 export class FirstRunRecovery {
-  constructor(private readonly vault: VaultState) {}
+  constructor(
+    private readonly vault: VaultState,
+    private readonly current: () => boolean = () => true,
+  ) {}
 
   /** The keyring's recovery passphrases, by label, from its log at the
    * provider. */
@@ -81,7 +84,7 @@ export class FirstRunRecovery {
           )
         ).passphrases,
     };
-    return new IdentityManagerCalls(this.vault).run(call);
+    return new IdentityManagerCalls(this.vault, this.current).run(call);
   }
 
   /** Join with the typed words. Accepted, the keyring is set up here and
@@ -107,6 +110,7 @@ export class FirstRunRecovery {
         );
         switch (start) {
           case "current-key":
+            if (!this.current()) throw failure;
             return {
               kind: RecoveryKeyKind.Checked,
               check: await manager.recover_identity_with_passphrase(
@@ -122,7 +126,7 @@ export class FirstRunRecovery {
         }
       },
     };
-    const ran = await new IdentityManagerCalls(vault).run(call);
+    const ran = await new IdentityManagerCalls(vault, this.current).run(call);
     if (ran.isErr()) return err(ran.error);
     switch (ran.value.kind) {
       case RecoveryKeyKind.InUse:
@@ -151,6 +155,10 @@ export class FirstRunRecovery {
         break;
     }
     const vault = this.vault;
+    if (join.guidedDraft && vault.guidedKeyringJoin) {
+      await connect();
+      return ok(outcome);
+    }
     await new IdentityDirectoryLoader(vault).reload();
     const loaded = await vault.identityControl.followInviteJoin(join.label);
     vault.firstRunJoin = { kind: FirstRunJoinKind.None };

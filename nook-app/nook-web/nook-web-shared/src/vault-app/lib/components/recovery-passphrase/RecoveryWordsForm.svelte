@@ -6,136 +6,142 @@ Accepted, this browser's key joins the keyring, and the page connects its
 sync provider its own way.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte'
-  import { RefreshCw } from '@lucide/svelte'
-  import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { Button } from '$lib/components/ui/button'
-  import { ChoiceChips, type ChoiceChip } from '$lib/components/ui/choice-chips'
-  import RecoveryWordsInput from '$lib/components/recovery-passphrase/RecoveryWordsInput.svelte'
-  import type { VaultState } from '$lib/vault.svelte'
+  import { onMount } from "svelte";
+  import { RefreshCw } from "@lucide/svelte";
+  import { I18N_KEYS } from "../../../../generated/i18n-keys";
+  import { Button } from "$lib/components/ui/button";
+  import {
+    ChoiceChips,
+    type ChoiceChip,
+  } from "$lib/components/ui/choice-chips";
+  import RecoveryWordsInput from "$lib/components/recovery-passphrase/RecoveryWordsInput.svelte";
+  import type { VaultState } from "$lib/vault.svelte";
   import {
     FirstRunRecovery,
     type FirstRunRecoveryAttempt,
-  } from '$lib/vault/first-run-recovery'
-  import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
+  } from "$lib/vault/first-run-recovery";
+  import type { IdentityJoinIntent } from "$lib/vault/identity-join-wait";
   import {
     RecoveryWordsOutcomeKind,
     RecoveryWordsPurpose,
     RecoveryWordsSlipKind,
     type RecoveryWordsSlip,
-  } from '$lib/vault/recovery-words'
+  } from "$lib/vault/recovery-words";
   import {
     RecoveryListKind,
     recoveryList,
     type RecoveryList,
-  } from '$lib/components/login/first-run-recover-state'
+  } from "$lib/components/login/first-run-recover-state";
   import {
     RecoveryWordsLeaveKind,
     type RecoveryWordsLeave,
-  } from '$lib/components/recovery-passphrase/recovery-passphrase-state'
+  } from "$lib/components/recovery-passphrase/recovery-passphrase-state";
 
   let {
     vault,
     join,
     connect,
     leave,
+    current,
     working = $bindable(false),
   }: {
-    vault: VaultState
-    join: IdentityJoinIntent
+    vault: VaultState;
+    join: IdentityJoinIntent;
     /** Connects the keyring's sync provider once the words let this
      * browser in; true when it connected. */
-    connect: () => Promise<boolean>
+    connect: () => Promise<boolean>;
     /** How the user leaves the words without recovering. */
-    leave: RecoveryWordsLeave
+    leave: RecoveryWordsLeave;
     /** True while the words are checked and the keyring set up. */
-    working: boolean
-  } = $props()
+    current?: () => boolean;
+    working: boolean;
+  } = $props();
 
-  const recovery = $derived(new FirstRunRecovery(vault))
-  let list = $state.raw<RecoveryList>({ kind: RecoveryListKind.Loading })
-  let typed = $state('')
-  let slip = $state<RecoveryWordsSlip>({ kind: RecoveryWordsSlipKind.Clear })
+  const recovery = $derived(new FirstRunRecovery(vault, current));
+  let list = $state.raw<RecoveryList>({ kind: RecoveryListKind.Loading });
+  let typed = $state("");
+  let slip = $state<RecoveryWordsSlip>({ kind: RecoveryWordsSlipKind.Clear });
 
   const passphrases = $derived(
     list.kind === RecoveryListKind.Ready ? list.passphrases : [],
-  )
+  );
   const choices = $derived(
-    passphrases.map(
-      (passphrase): ChoiceChip => ({
-        value: passphrase.id,
-        label: passphrase.label,
-      }),
-    ),
-  )
-  const busy = $derived(working || vault.isVerifying)
+    passphrases.map((passphrase): ChoiceChip => ({
+      value: passphrase.id,
+      label: passphrase.label,
+    })),
+  );
+  const busy = $derived(working || vault.isVerifying);
 
   async function load(): Promise<void> {
-    list = { kind: RecoveryListKind.Loading }
-    const read = await recovery.passphrases(join)
+    list = { kind: RecoveryListKind.Loading };
+    const read = await recovery.passphrases(join);
     if (read.isErr()) {
-      list = { kind: RecoveryListKind.Failed, message: read.error.message(vault) }
-      return
+      list = {
+        kind: RecoveryListKind.Failed,
+        message: read.error.message(vault),
+      };
+      return;
     }
-    list = recoveryList(read.value)
+    list = recoveryList(read.value);
   }
 
   onMount(() => {
-    void load()
-  })
+    void load();
+  });
 
   function pick(id: string): void {
     switch (list.kind) {
       case RecoveryListKind.Ready:
-        list = { ...list, picked: id }
-        break
+        list = { ...list, picked: id };
+        break;
       case RecoveryListKind.Loading:
       case RecoveryListKind.None:
       case RecoveryListKind.Failed:
-        return
+        return;
     }
-    slip = { kind: RecoveryWordsSlipKind.Clear }
+    slip = { kind: RecoveryWordsSlipKind.Clear };
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
+    event.preventDefault();
     switch (list.kind) {
       case RecoveryListKind.Ready:
-        return recoverWith(list.picked)
+        return recoverWith(list.picked);
       case RecoveryListKind.Loading:
       case RecoveryListKind.None:
       case RecoveryListKind.Failed:
-        return
+        return;
     }
   }
 
   async function recoverWith(picked: string): Promise<void> {
-    working = true
-    vault.errorMsg = ''
+    working = true;
+    vault.errorMsg = "";
     try {
       const attempt: FirstRunRecoveryAttempt = {
         join,
         recoveryId: picked,
         words: typed,
         connect,
-      }
-      const recovered = await recovery.recover(attempt)
+      };
+      const recovered = await recovery.recover(attempt);
       if (recovered.isErr()) {
-        vault.errorMsg = recovered.error.message(vault)
-        return
+        vault.errorMsg = recovered.error.message(vault);
+        return;
       }
       switch (recovered.value.kind) {
         case RecoveryWordsOutcomeKind.Refused:
           slip = {
             kind: RecoveryWordsSlipKind.Refused,
             refusal: recovered.value.refusal,
-          }
-          return
+          };
+          return;
         case RecoveryWordsOutcomeKind.Accepted:
-          typed = ''
+          typed = "";
       }
     } finally {
-      working = false
+      working = false;
     }
   }
 </script>

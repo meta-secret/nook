@@ -5,31 +5,44 @@ Devices page, where it sees this browser's device id; the same id shows
 here to compare. There is no polling: Check again reads the answer.
 -->
 <script lang="ts">
-  import { Lock, RefreshCw } from '@lucide/svelte'
-  import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { Button } from '$lib/components/ui/button'
-  import FirstRunBackLink from './FirstRunBackLink.svelte'
-  import FirstRunMilestone from './FirstRunMilestone.svelte'
-  import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunActions } from '$lib/vault/first-run'
-  import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
+  import { Lock, RefreshCw } from "@lucide/svelte";
+  import { I18N_KEYS } from "../../../../generated/i18n-keys";
+  import { Button } from "$lib/components/ui/button";
+  import FirstRunBackLink from "./FirstRunBackLink.svelte";
+  import FirstRunMilestone from "./FirstRunMilestone.svelte";
+  import type { VaultState } from "$lib/vault.svelte";
+  import { FirstRunActions } from "$lib/vault/first-run";
+  import { FirstRunJoinKind } from "$lib/vault/identity-join-wait";
 
-  let { vault }: { vault: VaultState } = $props()
+  let {
+    vault,
+    continuation,
+  }: {
+    vault: VaultState;
+    continuation?: {
+      label: string;
+      check: () => Promise<void>;
+      leave: () => void;
+    };
+  } = $props();
 
-  const actions = $derived(new FirstRunActions(vault))
-  let checking = $state(false)
+  const actions = $derived(new FirstRunActions(vault));
+  let checking = $state(false);
   const identity = $derived(
-    vault.firstRunJoin.kind === FirstRunJoinKind.Asked
-      ? vault.firstRunJoin.join.label
-      : '',
-  )
+    continuation
+      ? continuation.label
+      : vault.firstRunJoin.kind === FirstRunJoinKind.Asked
+        ? vault.firstRunJoin.join.label
+        : "",
+  );
 
   async function check(): Promise<void> {
-    checking = true
+    checking = true;
     try {
-      await actions.checkJoin()
+      if (continuation) await continuation.check();
+      else await actions.checkJoin();
     } finally {
-      checking = false
+      checking = false;
     }
   }
 </script>
@@ -43,9 +56,9 @@ here to compare. There is no polling: Check again reads the answer.
       {vault}
       testId="first-run-join-back"
       disabled={checking || vault.isVerifying}
-      onBack={() => actions.backFromKeyring()}
+      onBack={continuation?.leave ?? (() => actions.backFromKeyring())}
     />
-    {#if vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
+    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
       <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
     {/if}
   </div>

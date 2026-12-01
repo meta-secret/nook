@@ -26,6 +26,7 @@ adopting the new identity ends the current identity's session midway.
   import { untrack } from "svelte";
   import { IdentityJoinWaitKind } from "$lib/vault/identity-join-wait";
   import { IdentityJoinActions } from "$lib/vault/identity-plan-actions";
+  import { GuidedKeyringJoinActions } from "$lib/vault/guided-keyring-join";
   import { FirstRunActions } from "$lib/vault/first-run";
 
   let { vault }: { vault: VaultState } = $props();
@@ -166,6 +167,19 @@ adopting the new identity ends the current identity's session midway.
       ensureLocalRow: true,
     };
     const wait = vault.identityJoin;
+    if (
+      wait.kind === IdentityJoinWaitKind.NewKey &&
+      wait.join.guidedDraft &&
+      wait.join.source.kind === "remote"
+    ) {
+      vault.identityTransitionPending = false;
+      try {
+        await new GuidedKeyringJoinActions(vault).begin(wait);
+      } finally {
+        close();
+      }
+      return;
+    }
     const name = wait.kind === IdentityJoinWaitKind.Idle ? confirmedName : "";
     if (name) {
       const named = await new FirstRunActions(vault).nameIdentity(name);
