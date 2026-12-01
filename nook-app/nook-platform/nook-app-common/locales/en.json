@@ -2376,10 +2376,10 @@
   },
   "cloud_inventory": {
     "backup_named": "Back up {vault}",
-    "title": "Vaults in this location",
+    "title": "Keyrings",
     "read": "Find vaults",
-    "loading": "Looking for vaults…",
-    "empty": "No vaults were found in this location.",
+    "loading": "Looking for keyrings and vaults…",
+    "empty": "No keyrings or vaults were found here.",
     "backup": "Back up this vault",
     "location": "Change location",
     "icloud_scope": "iCloud opens existing vaults through an invite link from another device. Backing up here creates a share for this vault.",
