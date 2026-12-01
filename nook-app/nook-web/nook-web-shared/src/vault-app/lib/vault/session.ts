@@ -165,6 +165,7 @@ export class VaultSessionActions {
     state.workspaceSection = WorkspaceSection.Vault;
     state.issuedEnrollment = false;
     state.receivedVaultAccess = false;
+    state.guidedKeyringJoin = false;
     state.enrollmentJoinRevision += 1;
     state.errorMsg = "";
     const wasSentinel =
