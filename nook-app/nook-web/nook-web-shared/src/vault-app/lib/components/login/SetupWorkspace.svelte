@@ -153,32 +153,35 @@
     margin: 0;
     list-style: none;
     display: grid;
+    grid-template-columns: var(--sender-columns);
+  }
+  .receiving .steps {
     grid-template-columns: repeat(2, var(--marker) minmax(0, 1fr)) var(
         --marker
       );
   }
-  .steps li:first-child {
+  .receiving .steps li:first-child {
     grid-column: 1;
   }
-  .steps li:nth-child(2) {
+  .receiving .steps li:nth-child(2) {
     grid-column: 3;
   }
-  .steps li:last-child {
+  .receiving .steps li:last-child {
     grid-column: 5;
   }
   .step-label {
     width: max-content;
-    max-width: min(27vw, 14ch);
+    max-width: calc(100% - 0.25rem);
     text-wrap: balance;
   }
   .receiving .step-label {
     max-width: min(42vw, 20ch);
   }
-  .steps li:first-child .step-label {
+  .receiving .steps li:first-child .step-label {
     align-self: start;
     text-align: start;
   }
-  .steps li:last-child .step-label {
+  .receiving .steps li:last-child .step-label {
     align-self: end;
     text-align: end;
   }
@@ -194,7 +197,7 @@
     content: '';
     position: absolute;
     pointer-events: none;
-    inset-inline: calc(var(--marker) / 2);
+    inset-inline: calc(100% / 6);
     top: calc(var(--marker) / 2 - 7px);
     height: 14px;
     --tick-spacing: 8px;
@@ -212,6 +215,9 @@
         )
         center / 100% 7px no-repeat;
     opacity: 0.4;
+  }
+  .receiving .steps::before {
+    inset-inline: calc(var(--marker) / 2);
   }
   .steps:has([aria-current='step'])::before {
     opacity: 1;
@@ -327,8 +333,7 @@
     text-underline-offset: 0.2em;
   }
   .actions {
-    --step-gap: calc((100% - var(--marker)) / 2);
-    --anchor: calc(var(--marker) / 2 + (var(--column) - 1) * var(--step-gap));
+    --anchor: calc((var(--column) - 0.5) * 100% / 3);
     position: relative;
     display: flex;
     flex-wrap: wrap;
@@ -338,6 +343,10 @@
     margin: 20px 0 0;
     border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
+  }
+  .receiving .actions {
+    --step-gap: calc((100% - var(--marker)) / 2);
+    --anchor: calc(var(--marker) / 2 + (var(--column) - 1) * var(--step-gap));
   }
   .actions > :global(:only-child) {
     width: 100%;

@@ -84,9 +84,8 @@ devices exchange encrypted changes through storage the user chooses.
 The diagram labels the current device **My device**, the cloud **My cloud**,
 and the destination **My other devices**. Locked portrait pictograms represent
 encrypted copies. Three dots lead from the first destination device to a muted
-additional device to show that more devices can join. The outer pictograms,
-progress scale and action divider share the same edges. The pointer and divider
-highlight line up with the current step.
+additional device to show that more devices can join. The three sender pictograms, captions and numbered steps share three equal
+columns. The pointer and action-divider highlight sit at the center of the current column.
 The welcome screen shows the shared device diagram above two equally prominent
 actions. **Create a new vault** opens device protection at step 01.
 **Open an existing vault** opens the invite and backup choices at step 04.
