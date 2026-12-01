@@ -39,7 +39,9 @@
   color: var(--setup-ink);
 }
 .device-setup-layout.receiving {
-  --destination-width: var(--device-width);
+  --receiver-device: max(var(--marker), var(--device-width));
+  --receiver-cloud: max(var(--marker), calc(17 * var(--dot-pitch)));
+  --receiver-columns: var(--receiver-device) minmax(0, 1fr) var(--receiver-cloud);
 }
 @media (max-width: 540px) {
   .device-setup-layout {

@@ -149,8 +149,7 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
 on direct invitation URLs. The chooser offers **Use invite link** and **Restore from backup**.
-Both routes share one action area below stages 04 and 05. The diagram shows
-**Other device**, **My cloud**, and **My device** while the source is unknown.
+Both routes share one action area below stages 04 and 05. Step 04 aligns with **My device**, the receiver. Step 05 aligns with **My cloud**, the source for syncing an authorized vault to this device.
 **Back** returns to first-time setup and restores focus to its entry link.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 Backup [recovery](#recovery) uses the chosen storage location’s [identity decisions](../../../nook-platform/.cortex/docs/architecture/provider-identity-decisions.md).
@@ -167,8 +166,7 @@ diagnostic. The diagnostic is also available in storage settings.
 
 The sender’s stepper ends at **03**. The receiver shows two milestones.
 
-- **04 · Connect this device.** A valid invitation labels the other device
-  **Invite sender**. The user protects this device, unlocks the invitation
+- **04 · Connect this device.** The receiver diagram describes the invitation source when known. The user protects this device, unlocks the invitation
   with its one-time passphrase, and connects the cloud account or key the
   grant specifies. A malformed link stays at 04 and offers another attempt.
   Backup discovery, passkey or recovery-word verification, and pending access

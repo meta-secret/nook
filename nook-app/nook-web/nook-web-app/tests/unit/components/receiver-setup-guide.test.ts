@@ -26,8 +26,8 @@ test.each([en, ru])(
       figure.getAllByRole('img', {
         name: locale.first_run.guide.encrypted_copy,
       }),
-    ).toHaveLength(2)
-    expect(figure.getByText(labels.other_device)).toBeTruthy()
+    ).toHaveLength(1)
+    expect(figure.queryByText(labels.other_device)).toBeFalsy()
     expect(figure.getByText(locale.first_run.guide.my_device)).toBeTruthy()
     expect(
       figure.queryAllByRole('img', {
@@ -56,7 +56,7 @@ test.each([en, ru])(
       fromInvite: true,
     })
     expect(view.getByRole('figure', { name: labels.diagram })).toBeTruthy()
-    expect(view.getByText(labels.invite_sender)).toBeTruthy()
+    expect(view.queryByText(labels.invite_sender)).toBeFalsy()
     expect(link?.getAttribute('aria-current')).toBe('step')
     expect(cloud?.hasAttribute('aria-current')).toBe(false)
     expect(cloud?.textContent).toContain(labels.save_offline)

@@ -96,7 +96,7 @@ function admitted(
 
 test('saves only the explicitly chosen granted vault and requires the local catalog before completing', async () => {
   const { view, vault, open } = admitted(['first', 'second'])
-  expect(view.getByText(en.receiver.invite_sender)).toBeTruthy()
+  expect(view.getByRole('figure', { name: en.receiver.diagram })).toBeTruthy()
   expect(open).not.toHaveBeenCalled()
   expect(view.queryByRole('radio', { name: 'withheld' })).toBeFalsy()
   await fireEvent.click(view.getByRole('radio', { name: 'second' }))
@@ -157,7 +157,7 @@ test('zero grants never offer a local save', () => {
 
 test('keeps a recovered backup neutral and advances only for an actionable granted vault', () => {
   const { view } = admitted(['work'], [], ReceiverAccessSource.Backup)
-  expect(view.getByText(en.receiver.other_device)).toBeTruthy()
+  expect(view.getByRole('figure', { name: en.receiver.neutral_diagram })).toBeTruthy()
   expect(view.queryByText(en.receiver.invite_sender)).toBeFalsy()
   expect(
     view.getByTestId('receiver-steps').querySelector('[aria-current=step]')

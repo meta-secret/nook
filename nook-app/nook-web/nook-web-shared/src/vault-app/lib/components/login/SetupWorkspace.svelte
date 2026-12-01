@@ -162,18 +162,10 @@
     grid-template-columns: var(--sender-columns);
   }
   .receiving .steps {
-    grid-template-columns: repeat(2, var(--marker) minmax(0, 1fr)) var(
-        --marker
-      );
-  }
-  .receiving .steps li:first-child {
-    grid-column: 1;
-  }
-  .receiving .steps li:nth-child(2) {
-    grid-column: 3;
+    grid-template-columns: var(--receiver-columns);
   }
   .receiving .steps li:last-child {
-    grid-column: 5;
+    grid-column: 3;
   }
   .step-label {
     width: max-content;
@@ -223,7 +215,8 @@
     opacity: 0.4;
   }
   .receiving .steps::before {
-    inset-inline: calc(var(--marker) / 2);
+    inset-inline: calc(var(--receiver-device) / 2)
+      calc(var(--receiver-cloud) / 2);
   }
   .steps:has([aria-current='step'])::before {
     opacity: 1;
@@ -365,8 +358,10 @@
     --anchor: calc(100% - var(--destination-inset));
   }
   .receiving .actions {
-    --step-gap: calc((100% - var(--marker)) / 2);
-    --anchor: calc(var(--marker) / 2 + (var(--column) - 1) * var(--step-gap));
+    --anchor: calc(var(--receiver-device) / 2);
+  }
+  .receiving:has(.steps li:last-child[aria-current]) .actions {
+    --anchor: calc(100% - var(--receiver-cloud) / 2);
   }
   .actions > :global(:only-child) {
     width: 100%;

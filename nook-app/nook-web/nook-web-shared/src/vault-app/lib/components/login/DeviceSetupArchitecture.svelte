@@ -82,13 +82,7 @@
     {/snippet}
     <div class="location source">
       <span class="location-label">
-        {vault.t(
-          receiving
-            ? fromInvite
-              ? I18N_KEYS.ReceiverInviteSender
-              : I18N_KEYS.ReceiverOtherDevice
-            : I18N_KEYS.FirstRunGuideMyDevice,
-        )}
+        {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
       </span>
       <div class="symbol">
         <VaultPictogram
@@ -104,22 +98,13 @@
       >
       <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
     </div>
-    {@render connector()}
-    <div class="location destination">
-      <span class="location-label">
-        {vault.t(
-          receiving
-            ? I18N_KEYS.FirstRunGuideMyDevice
-            : I18N_KEYS.FirstRunGuideAnotherDevice,
-        )}
-      </span>
-      <div class="symbol">
-        {#if receiving}
-          <VaultPictogram
-            kind={PictogramKind.Device}
-            label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
-          />
-        {:else}
+    {#if !receiving}
+      {@render connector()}
+      <div class="location destination">
+        <span class="location-label">
+          {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
+        </span>
+        <div class="symbol">
           <span
             class="device-series"
             role="img"
@@ -140,9 +125,9 @@
               ><VaultPictogram kind={PictogramKind.Device} /></span
             >
           </span>
-        {/if}
+        </div>
       </div>
-    </div>
+    {/if}
   </div>
 </figure>
 
@@ -244,9 +229,7 @@
     text-align: center;
   }
   .receiving .locations {
-    grid-template-columns:
-      var(--device-width) minmax(0, 1fr) var(--cloud-size)
-      minmax(0, 1fr) var(--destination-width);
+    grid-template-columns: var(--receiver-columns);
   }
   .location {
     min-width: 0;
@@ -284,8 +267,9 @@
   .receiving .cloud {
     grid-column: 3;
   }
-  .receiving .destination {
-    grid-column: 5;
+  .receiving .cloud .location-label {
+    justify-self: end;
+    text-align: end;
   }
   .receiving .location-label {
     max-width: min(26vw, 9.5rem);
@@ -304,7 +288,9 @@
   .destination .symbol {
     justify-items: end;
   }
-  .receiving .source .symbol,
+  .receiving .source .symbol {
+    justify-items: center;
+  }
   .additional {
     color: var(--setup-dim);
   }
@@ -338,14 +324,9 @@
     margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
     grid-column: 2 / span 2;
   }
-  .receiving .connector:nth-child(n) {
-    margin-inline: 3px;
-  }
   .receiving .connector:nth-child(2) {
     grid-column: 2;
-  }
-  .receiving .connector:nth-child(4) {
-    grid-column: 4;
+    margin-inline: 4px;
   }
   .connector::before,
   .connector::after {
@@ -357,12 +338,6 @@
   @media (max-width: 380px) {
     figure:not(.receiving) .connector :global(svg) {
       width: 14px;
-    }
-    .receiving .cloud .location-label {
-      max-width: calc(var(--cloud-size) + 1rem);
-    }
-    .receiving .source .location-label {
-      max-width: 32vw;
     }
   }
 </style>
