@@ -51,11 +51,24 @@ test.each([en, ru])(
       name: locale.first_run.guide.local_access,
     })
     const first = within(progress).getByRole('listitem', { current: 'step' })
-    const second = within(progress).getByRole('listitem', { current: false })
+    const upcoming = within(progress).getAllByRole('listitem', {
+      current: false,
+    })
+    expect(upcoming).toHaveLength(2)
     expect(first.getAttribute('aria-current')).toBe('step')
     expect(first.textContent).toContain(locale.first_run.guide.protect_device)
-    expect(second.textContent).toContain(locale.first_run.vault_create)
-    expect(second.getAttribute('aria-current')).toBe('false')
+    expect(upcoming[0]?.textContent).toContain(locale.first_run.vault_create)
+    expect(upcoming[1]?.textContent).toContain(
+      locale.first_run.guide.ready_device,
+    )
+    expect(
+      within(progress).queryByText('(' + locale.first_run.guide.complete + ')'),
+    ).toBeFalsy()
+    vault.isVerifying = true
+    await waitFor(() =>
+      expect(first.textContent).toContain(locale.device_protection.authorizing),
+    )
+    vault.isVerifying = false
     expect(progress.querySelector('a, button, [tabindex]')).toBeFalsy()
 
     vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
@@ -76,17 +89,25 @@ test.each([en, ru])(
     const namedProgress = naming.getByRole('list', {
       name: locale.first_run.guide.local_access,
     })
-    const done = within(namedProgress).getByRole('listitem', { current: false })
+    const [done, next] = within(namedProgress).getAllByRole('listitem', {
+      current: false,
+    })
     const current = within(namedProgress).getByRole('listitem', {
       current: 'step',
     })
-    expect(done.getAttribute('aria-current')).toBe('false')
-    expect(done.textContent).toContain(locale.first_run.guide.complete)
+    expect(done?.textContent).toContain(locale.first_run.guide.complete)
+    expect(next?.textContent).toContain(locale.first_run.guide.ready_device)
+    expect(next?.textContent).not.toContain(locale.first_run.guide.complete)
     expect(current.getAttribute('aria-current')).toBe('step')
     expect(current.textContent).toContain(locale.first_run.vault_create)
     expect(
       naming.getByRole('button', { name: locale.first_run.vault_create }),
     ).toBeTruthy()
+    vault.isVerifying = true
+    await waitFor(() =>
+      expect(current.textContent).toContain(locale.login.creating_vault),
+    )
+    expect(current.textContent).not.toContain(locale.first_run.guide.complete)
   },
 )
 

@@ -92,8 +92,9 @@ actions. **Create a new vault** opens device protection at step 01.
 Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
-   suggested name **Citadel** or enters their own vault name. Creating the first offline
-   copy completes step 01. **Set up cloud sync** starts step 02 and explains how the
+   suggested name **Citadel** or enters their own vault name. The local progress rail tracks **Protect device**,
+   **Create vault**, and **Device ready**. Protection and creation stay current
+   while their real operations run. The saved offline copy completes step 01. **Set up cloud sync** starts step 02 and explains how the
    devices the user adds can sync encrypted changes through their cloud. **Open on this device only** opens
    the local secret list, where the user can choose cloud setup later.
 2. **Cloud sync.** The action area pairs the vault with the services that
