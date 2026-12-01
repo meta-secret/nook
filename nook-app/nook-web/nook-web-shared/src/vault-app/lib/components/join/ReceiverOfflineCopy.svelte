@@ -23,6 +23,7 @@
   }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
   let heading: HTMLElement
   let openButton = $state<HTMLButtonElement>()
+  let syncButton = $state<HTMLButtonElement>()
   onMount(() => heading.focus())
   let picked = $state('')
   let editedName = $state<string | false>(false)
@@ -122,16 +123,32 @@
   }
 
   function back(): void {
-    vault.receivedVaultAccess = false
+    if (working || receiving) return
     vault.errorMsg = ''
     vault.openSection(WorkspaceSection.Identities)
+    if (!vault.errorMsg) vault.receivedVaultAccess = false
   }
 
-  function currentOperation(): () => boolean {
+  function currentOperation(storeId?: string): (afterUnlock?: boolean) => boolean {
     const receipt = received
     const epoch = vault.sessionEpoch
-    return () => vault.receivedVaultAccess === receipt &&
-      vault.sessionEpoch === epoch && vault.deviceProtectionReady
+    const device = vault.deviceId
+    return (afterUnlock = false) => {
+      if (vault.receivedVaultAccess !== receipt ||
+          vault.deviceId !== device || !vault.deviceProtectionReady) return false
+      if (vault.sessionEpoch === epoch) return true
+      // Opening the chosen vault advances the epoch once. Locking or switching
+      // identity also discards the receipt, so neither can complete this action.
+      return afterUnlock && vault.sessionEpoch === epoch + 1 &&
+        vault.isAuthenticated && vault.activeVault.kind === ActiveVaultKind.Open &&
+        vault.activeVault.storeId === storeId && Boolean(authorized && member)
+    }
+  }
+
+  async function focusRestored(button: 'open' | 'sync'): Promise<void> {
+    await tick()
+    if (document.activeElement === document.body)
+      (button === 'open' ? openButton : syncButton)?.focus({ preventScroll: true })
   }
 
   function clearError(): void {
@@ -149,7 +166,7 @@
     const rename = Boolean(name && name !== member.label)
     const context = { label: label(storeId), name: deviceName }
     picked = storeId
-    const current = currentOperation()
+    const current = currentOperation(storeId)
     transfer = { ...context, phase: rename ? 'rename' : 'sync' }
     clearError()
     try {
@@ -170,7 +187,7 @@
         if (!current()) return
       }
       const result = await vault.identityControl.openVault(storeId)
-      if (!current()) return
+      if (!current(result.isOk())) return
       if (result.isErr()) {
         error = vault.t(result.error.translationKey)
         return
@@ -184,9 +201,8 @@
       if (current()) error = vault.t(I18N_KEYS.ReceiverSaveFailed)
     } finally {
       transfer = false
+      if (current(true)) await focusRestored(savedIds.has(storeId) ? 'open' : 'sync')
     }
-    await tick()
-    if (current()) openButton?.focus()
   }
 
   async function retry(): Promise<void> {
@@ -207,7 +223,7 @@
   async function open(): Promise<void> {
     if (!target || !saved || working || !vault.deviceProtectionReady) return
     const storeId = target.storeId
-    const current = currentOperation()
+    const current = currentOperation(storeId)
     transfer = { phase: 'open', label: label(storeId), name: deviceName }
     clearError()
     try {
@@ -224,18 +240,20 @@
         vault.useThisBrowser()
         await vault.loadDb()
       }
-      if (!current()) return
+      if (!current(true)) return
       if (!vault.isAuthenticated || vault.errorMsg || vault.activeVault.kind !== ActiveVaultKind.Open ||
           vault.activeVault.storeId !== storeId) {
         error = vault.errorMsg || vault.t(I18N_KEYS.ReceiverOpenFailed)
         return
       }
-      vault.receivedVaultAccess = false
       vault.openSection(WorkspaceSection.Vault)
+      if (vault.errorMsg) error = vault.errorMsg
+      else if (current(true)) vault.receivedVaultAccess = false
     } catch {
-      if (current()) error = vault.t(I18N_KEYS.ReceiverOpenFailed)
+      if (current(true)) error = vault.t(I18N_KEYS.ReceiverOpenFailed)
     } finally {
       transfer = false
+      if (current(true)) await focusRestored('open')
     }
   }
 </script>
@@ -340,6 +358,7 @@
               </label>
               <button
                 type="submit"
+                bind:this={syncButton}
                 class="device-setup-primary"
                 disabled={working ||
                   vault.identityControl.busy ||
