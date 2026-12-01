@@ -591,7 +591,7 @@ band, the scrolling page and the status line.
           {identityName}
           onOpenVault={() => openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => openSection(WorkspaceSection.Sync)}
-          onCloudDockChange={(open) => {
+          onCloudDockChange={(open: boolean) => {
             cloudDockOpen = open
           }}
         >

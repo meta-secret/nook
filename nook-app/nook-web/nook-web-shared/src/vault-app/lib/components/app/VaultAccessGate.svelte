@@ -189,7 +189,7 @@
       <LoginGate
         bind:returning
         {setupRoute}
-        onLockScreen={(shown) => (guidedLockVisible = shown)}
+        onLockScreen={(shown: boolean) => { guidedLockVisible = shown }}
         {vault}
         appKind={APP_KIND}
         loginSetup={vault.loginSetup}

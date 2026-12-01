@@ -26,7 +26,8 @@
   import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
-  import { GuidedSetupCatalog } from '$lib/components/login/guided-setup-catalog'
+  import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
   import ExtensionRequestPanel from '$lib/components/identities/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -55,6 +56,7 @@
   import LocalFolderProviderSetupWizard from '$lib/components/LocalFolderProviderSetupWizard.svelte'
   import S3ProviderSetupWizard from '$lib/components/S3ProviderSetupWizard.svelte'
   import {
+    GuidedSetupCatalog,
     LoginVaultEntryKind,
     type LoginVaultEntry,
   } from '$lib/components/login/login-unlock-state'
@@ -517,21 +519,50 @@
   const hasKnownLocalVault = $derived(
     vault.localVaultPresent || vault.localVaults.length > 0,
   )
+  const showQrOnboarding = $derived(
+    Boolean(
+      enrollmentFromUrlPending && prefillEnrollmentCode && onUseEnrollmentCode,
+    ),
+  )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
+  const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
   const standaloneSetup = $derived(
-    appKind !== VaultApplication.Sentinel && (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
-    !showQrOnboarding && !showSetup && !addProviderOpen && !vault.keyringRecoveryOpen && !newVaultOpen &&
-    !sentinelInvitationRequest && !sentinelParticipantResponsePending && !sentinelOnboardingPackage &&
-    vault.identityPage === WorkspaceSection.Identities && extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
+    appKind !== VaultApplication.Sentinel &&
+      (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
+      !showQrOnboarding && !showSetup && !addProviderOpen && !vault.keyringRecoveryOpen &&
+      !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
+      !sentinelOnboardingPackage && vault.identityPage === WorkspaceSection.Identities &&
+      extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
   )
   const confirmedFirstVault = $derived(standaloneSetup && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
-  const guidedUnlock = $derived(standaloneSetup && (Boolean(guidedStore) || Boolean(setupCatalog.unfinishedIdentity)) &&
-    (pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey || (Boolean(guidedStore) && vault.deviceProtectionReady)))
+  const lockedMethod = $derived(pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
+  const discovering = $derived(standaloneSetup && lockedMethod && vault.localVaults.length <= 1 &&
+    vault.identityDirectory.kind !== IdentityDirectoryLoadKind.Ready)
+  $effect(() => {
+    if (discovering && vault.hasManager && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading)
+      untrack(() => void setupDirectory.reload())
+  })
+  let continuingUnlock = $state(false)
+  const guidedUnlock = $derived(standaloneSetup && (discovering || continuingUnlock ||
+    (Boolean(guidedStore) && (lockedMethod || vault.deviceProtectionReady)) ||
+    (Boolean(setupCatalog.unfinishedIdentity) && lockedMethod)))
   async function unlockStandalone(): Promise<void> {
-    if (!guidedStore) return resumeLocalSetup()
-    const destination: UnlockDestination = { storeId: guidedStore, page: { kind: UnlockPageKind.Route, route: WorkspaceRoute.Setup } }
-    await unlockTo(destination)
+    continuingUnlock = true
+    try {
+      if (!guidedStore) return await resumeLocalSetup()
+      const destination: UnlockDestination = {
+        storeId: guidedStore,
+        page: { kind: UnlockPageKind.Route, route: WorkspaceRoute.Setup },
+      }
+      await unlockTo(destination)
+    } finally {
+      continuingUnlock = false
+    }
+  }
+  async function unlockGuidedPin(pin: string): Promise<void> {
+    continuingUnlock = true
+    try { await unlockWithPin(pin) } finally { continuingUnlock = false }
   }
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
@@ -562,11 +593,6 @@
     showLocalUnlock && activeLoginVault.kind === LoginVaultEntryKind.Available
       ? activeLoginVault.entry.storeId
       : '',
-  )
-  const showQrOnboarding = $derived(
-    Boolean(
-      enrollmentFromUrlPending && prefillEnrollmentCode && onUseEnrollmentCode,
-    ),
   )
   // An identity this browser holds without any vault is shown as its card,
   // with New vault, never as the first screen that creates an identity.
@@ -949,10 +975,20 @@
       </Button>
     </DeviceSetupGuide>
   {:else if guidedUnlock}
-    <GuidedDeviceUnlock {vault} {isVerifying} {isInitializing} {pinProtected} onUnlock={unlockStandalone}
+    <GuidedDeviceUnlock
+      {vault}
+      {isVerifying}
+      {isInitializing}
+      {pinProtected}
+      discovering={discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
+      {...discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
+        ? { onRetryDirectory: () => setupDirectory.reload() } : {}}
+      onUnlock={unlockStandalone}
       pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
-      onUnlockPin={unlockWithPin} onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
-      {...onLockScreen ? { onVisibility: onLockScreen } : {}} />
+      onUnlockPin={unlockGuidedPin}
+      onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
+      {...onLockScreen ? { onVisibility: onLockScreen } : {}}
+    />
   {:else}
     {@render hub()}
   {/if}
