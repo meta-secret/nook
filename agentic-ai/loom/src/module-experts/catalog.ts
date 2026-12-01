@@ -411,6 +411,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/first-run.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/guided-cloud-inventory.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/guided-keyring-cloud.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/guided-keyring-invite.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/first-run-recovery.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/recovery-words.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/idle-session.ts',

@@ -102,10 +102,18 @@ export class IdentityEnrollmentIssue {
     // any already in-flight `&mut self` storage future before pushing the
     // identity log, or wasm-bindgen's borrow detector trips.
     const epoch = state.sessionEpoch;
+    const scope = state.guidedKeyringInvite;
     const revision = ++state.enrollmentIssueRevision;
     const current = () =>
       state.sessionEpoch === epoch &&
-      state.enrollmentIssueRevision === revision;
+      state.enrollmentIssueRevision === revision &&
+      (!scope ||
+        (scope === state.guidedKeyringInvite &&
+          scope.phase === "ready" &&
+          state.identityControl.snapshot &&
+          state.identityControl.snapshot.identityId === scope.identityId &&
+          choices.length === 1 &&
+          choices[0]?.providerId === scope.mountId));
     const expired = () =>
       new StorageOperationFailure(
         StorageOperationFailureKind.GenerationChanged,
@@ -167,7 +175,12 @@ export class IdentityEnrollmentIssue {
       }
       // The joiner reads the identity log from these mounts, so publish it first.
       if (!current()) return storageErr(expired());
-      const published = await state.identityControl.syncWithMounts();
+      const published = scope
+        ? await state.identityControl.syncWithMounts(
+            scope.identityId,
+            scope.mountId,
+          )
+        : await state.identityControl.syncWithMounts();
       if (published.isErr()) return storageErr(published.error);
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
@@ -199,6 +212,15 @@ export class IdentityEnrollmentIssue {
       // The code carries a one-time invite and the identity's vault DEKs,
       // so its holder joins without a member approving it.
       const invite: Parameters<typeof state.identityControl.issueInvite>[0] = {
+        ...(scope
+          ? {
+              guided: {
+                identityId: scope.identityId,
+                mountId: scope.mountId,
+                current,
+              },
+            }
+          : {}),
         input: payload,
         passphrase: passphrase.trim(),
       };

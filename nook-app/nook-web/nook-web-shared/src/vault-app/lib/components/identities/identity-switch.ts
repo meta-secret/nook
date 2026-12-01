@@ -1,6 +1,10 @@
 import { err, ok } from "neverthrow";
 import { DeviceProtectionStatus } from "$app-wasm";
-import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
+import {
+  NativeVaultStorageFailure,
+  VaultStorageFailure,
+  VaultStorageFailureKind,
+} from "$lib/runtime/storage-failure";
 import { IdentityLifecycleMutationOutcome } from "$lib/components/devices-access-dashboard-state";
 import { IdentitySessionTransition } from "$lib/components/devices-access/identity-session-transition";
 import type { VaultState } from "$lib/vault.svelte";
@@ -24,9 +28,16 @@ export enum IdentitySwitchOutcome {
 export class IdentitySwitch {
   constructor(private readonly vault: VaultState) {}
 
-  async to(identityId: string): Promise<IdentitySwitchOutcome> {
+  async select(
+    identityId: string,
+    transition?: { current: () => boolean; selected: () => void },
+  ): Promise<IdentitySwitchOutcome> {
     const vault = this.vault;
     const activated = await vault.enqueueStorage(async () => {
+      if (transition && !transition.current())
+        return err(
+          new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+        );
       const manager = vault.admitManager();
       if (manager.isErr()) return err(manager.error);
       try {
@@ -44,9 +55,11 @@ export class IdentitySwitch {
     // locked screen alive until the new identity's providers are loaded.
     vault.identityTransitionPending = true;
     vault.deviceProtectionStatus = DeviceProtectionStatus.Loading;
+    const continuing = transition?.current();
     new IdentitySessionTransition(vault).clearPriorIdentity();
     vault.deviceId = "";
     vault.devicePublicKey = "";
+    if (continuing) transition?.selected();
     const manager = vault.admitManager();
     if (manager.isErr()) {
       vault.identityTransitionPending = false;
@@ -63,6 +76,13 @@ export class IdentitySwitch {
       );
       return IdentitySwitchOutcome.Failed;
     }
+    return IdentitySwitchOutcome.Locked;
+  }
+
+  async to(identityId: string): Promise<IdentitySwitchOutcome> {
+    const vault = this.vault;
+    const activated = await this.select(identityId);
+    if (activated === IdentitySwitchOutcome.Failed) return activated;
     // A PIN-protected identity is unlocked from its card's PIN field.
     if (vault.deviceProtectionStatus !== DeviceProtectionStatus.Pin) {
       const identityOnly: Parameters<

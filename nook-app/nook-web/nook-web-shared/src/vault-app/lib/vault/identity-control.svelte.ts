@@ -104,6 +104,11 @@ type IdentityMountSync = {
 
 /** Named values required by `IdentityControlModel.issueInvite`. */
 export type IdentityInviteIssue = {
+  readonly guided?: {
+    identityId: string;
+    mountId: string;
+    current: () => boolean;
+  };
   readonly input: NookEnrollmentIssueInput;
   readonly passphrase: string;
 };
@@ -368,6 +373,7 @@ export class IdentityControlModel {
   /** Record new mounts, then union the identity log with every mount. */
   async syncWithMounts(
     expectedIdentityId: IdentitySelection = false,
+    mountId?: string,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
     const providers = this.providersSnapshot();
     const request: ScopedIdentityOperation<StorageProvider[]> = {
@@ -383,7 +389,16 @@ export class IdentityControlModel {
     };
     const mounted = await this.withManager(request);
     if (mounted.isErr()) return err(mounted.error);
-    for (const provider of mounted.value) {
+    const mounts = mountId
+      ? mounted.value.filter((row) => row.id === mountId)
+      : mounted.value;
+    if (mountId && mounts.length === 0)
+      return err(
+        new VaultStorageFailure(
+          VaultStorageFailureKind.DeviceAuthorizationRequired,
+        ),
+      );
+    for (const provider of mounts) {
       const mount: IdentityMountSync = { provider, expectedIdentityId };
       const synced = await this.syncOneMount(mount);
       if (synced.isErr()) return err(synced.error);
@@ -497,16 +512,30 @@ export class IdentityControlModel {
   async issueInvite({
     input,
     passphrase,
+    guided,
   }: IdentityInviteIssue): Promise<Result<string, VaultStorageFailure>> {
-    const ensured = await this.refresh();
-    if (ensured.isErr()) return err(ensured.error);
-    const reconciled = await this.reconcileOpenVault();
-    if (reconciled.isErr()) return err(reconciled.error);
-    const issued = await this.withManager((manager) =>
-      manager.issue_identity_invite_code(input, passphrase),
-    );
+    if (!guided) {
+      const ensured = await this.refresh();
+      if (ensured.isErr()) return err(ensured.error);
+      const reconciled = await this.reconcileOpenVault();
+      if (reconciled.isErr()) return err(reconciled.error);
+    }
+    const request: ScopedIdentityOperation<string> = {
+      expectedIdentityId: guided?.identityId ?? false,
+      operation: async (manager) => {
+        if (guided && !guided.current())
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
+        return manager.issue_identity_invite_code(input, passphrase);
+      },
+    };
+    const issued = await this.withManager(request);
     if (issued.isErr()) return err(issued.error);
-    const synced = await this.syncWithMounts();
+    const synced = await this.syncWithMounts(
+      guided?.identityId,
+      guided?.mountId,
+    );
     if (synced.isErr()) return err(synced.error);
     log.info("identity invite issued");
     return ok(issued.value);

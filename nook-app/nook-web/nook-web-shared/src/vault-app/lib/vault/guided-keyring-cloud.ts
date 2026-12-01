@@ -1,15 +1,26 @@
-import { err, type Result } from "neverthrow";
+import { err, ok, type Result } from "neverthrow";
 import {
   bind_google_drive_folder,
+  apply_provider_save_policy,
+  new_provider_save_setup,
+  find_duplicate_sync_provider,
+  NookProviderSaveOutcomeState,
+  type ProviderSaveRequest,
   existing_google_drive_vault_folder_id,
   type NookRemoteSource,
   type ProviderDraft,
 } from "$app-wasm";
 import {
   NativeVaultStorageFailure,
+  ProviderDraftIncompleteFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
+import { generate_id, isoTimestamp } from "$lib/nook";
+import {
+  unselectedVaultScope,
+  unscopedProviderVault,
+} from "$lib/auth/providers";
 import type { VaultState } from "$lib/vault.svelte";
 import {
   ProviderPersistenceActions,
@@ -34,22 +45,75 @@ export async function saveAdmittedKeyringCloud(
     err(new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged));
   if (!current()) return changed();
   try {
-    if (source.kind === "googleDrive") {
-      const folderId = await existing_google_drive_vault_folder_id(
-        source.accessToken,
-      );
-      if (!current()) return changed();
-      const binding: Parameters<typeof bind_google_drive_folder>[0] = {
-        draft,
-        folderId,
-      };
-      draft = bind_google_drive_folder(binding);
-    }
+    draft = await bindListedCloud(draft, source);
+    if (!current()) return changed();
     const persistence = new ProviderPersistenceActions(vault);
     const selected: NonNullable<
       Parameters<typeof persistence.saveProviderForAddedIdentity>[1]
     > = { draft, current, existing: false };
     return await persistence.saveProviderForAddedIdentity(identityId, selected);
+  } catch (failure) {
+    return err(new NativeVaultStorageFailure(failure));
+  }
+}
+
+async function bindListedCloud(
+  draft: ProviderDraft,
+  source: NookRemoteSource,
+): Promise<ProviderDraft> {
+  if (source.kind !== "googleDrive") return draft;
+  const folderId = await existing_google_drive_vault_folder_id(
+    source.accessToken,
+  );
+  const binding: Parameters<typeof bind_google_drive_folder>[0] = {
+    draft,
+    folderId,
+  };
+  return bind_google_drive_folder(binding);
+}
+
+/** Bind the selected cloud beside every existing mount under the active member's key. */
+export async function saveCurrentKeyringCloud(
+  vault: VaultState,
+  { draft, source, current }: AdmittedKeyringCloud,
+): Promise<Result<string, VaultStorageFailure>> {
+  const changed = () =>
+    new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+  try {
+    if (!current()) return err(changed());
+    const bound = await bindListedCloud(draft, source);
+    if (!current()) return err(changed());
+    const request: ProviderSaveRequest = {
+      snapshot: { providers: [], activeVaultStoreId: unselectedVaultScope() },
+      providerStoreId: unscopedProviderVault(),
+      setup: new_provider_save_setup(),
+      draft: bound,
+      newProviderId: generate_id(),
+      createdAt: isoTimestamp(),
+      duplicates: "reject",
+    };
+    const outcome = apply_provider_save_policy(request);
+    try {
+      if (outcome.state === NookProviderSaveOutcomeState.Incomplete)
+        return err(new ProviderDraftIncompleteFailure(outcome.gap));
+      const row = outcome.snapshot.providers.find(
+        (provider) => provider.id === request.newProviderId,
+      );
+      if (!row) return err(changed());
+      let mountId = row.id;
+      const saved = await vault.updateStoredProviders(({ snapshot }) => {
+        if (!current()) return err(changed());
+        const existing = find_duplicate_sync_provider(snapshot, row);
+        if (existing.state === "duplicate") {
+          mountId = existing.provider.id;
+          return ok(snapshot);
+        }
+        return ok({ ...snapshot, providers: [...snapshot.providers, row] });
+      });
+      return saved.map(() => mountId);
+    } finally {
+      outcome.free();
+    }
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }
