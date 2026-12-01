@@ -98,7 +98,10 @@ test('hands the same invitation to a second device and counts it only after join
   await sender.getByTestId('vault-start-cloud').click()
   await expect(steps.nth(0)).toContainText('My device is ready')
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
-  await expect(count).toHaveText('1 device linked')
+  await expect(guide.getByTestId('setup-local-status')).toHaveText(
+    'Vault saved on this device.',
+  )
+  await expect(count).toHaveCount(0)
   await disableVaultIdleLock(sender)
   for (const service of ['oauth-file', 'icloud', 'github', 's3']) {
     await expect(options(service)).toBeEnabled()
@@ -134,7 +137,7 @@ test('hands the same invitation to a second device and counts it only after join
   ).trim()
   expect(passphrase.length).toBeGreaterThan(0)
   await expect(steps.nth(2)).toContainText('Link ready')
-  await expect(count).toHaveText('1 device linked')
+  await expect(count).toHaveCount(0)
 
   const back = guide.getByTestId('setup-back-to-cloud')
   await back.click()
@@ -183,7 +186,7 @@ test('hands the same invitation to a second device and counts it only after join
     ),
   ).toBe(true)
   expect((await manual.inputValue()) === invitation).toBe(true)
-  await expect(count).toHaveText('1 device linked')
+  await expect(count).toHaveCount(0)
 
   const recipient = await createIsolatedContext(browser)
   try {
@@ -229,7 +232,7 @@ test('hands the same invitation to a second device and counts it only after join
         (node) => node.getBoundingClientRect().right <= window.innerWidth,
       ),
     ).toBe(true)
-    await expect(count).toHaveText('1 device linked')
+    await expect(count).toHaveCount(0)
     await keepVaultIdleLockDisabled(receiver)
     await expect(receiver.getByTestId('passkey-auth-overlay')).toBeHidden()
     const protect = receiver.getByTestId('receiver-protect-device')

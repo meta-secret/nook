@@ -88,18 +88,13 @@
     )
     return service ? vault.t(service.label) : ''
   })
-  // A saved offline vault confirms this device. Only the signed identity
-  // projection can confirm another physical device; an extension shares one.
-  const deviceCount = $derived(
-    Math.max(1, vault.identityControl.deviceCount(1)),
-  )
   const signed = $derived(vault.identityControl.snapshot)
-  const complete = $derived(
-    signed !== false &&
-      signed.standing === 'member' &&
-      deviceCount >= 2 &&
-      hasSyncedCloud,
+  const deviceCount = $derived(
+    hasSyncedCloud && signed && signed.standing === 'member'
+      ? signed.deviceCount
+      : 0,
   )
+  const complete = $derived(deviceCount >= 2)
   const joinedDeviceName = $derived(
     signed
       ? signed.devices.find((device) => !device.current)?.apps[0]?.label
@@ -363,19 +358,37 @@
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
   {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
-    <DeviceSetupGuide {vault} step={1} localReady {deviceCount}>
-      {#snippet vaultActions()}
-        {@render openVault()}
-        <button
-          type="button"
-          id="setup-start-cloud"
-          data-testid="setup-start-cloud"
-          class="setup-vault-action"
-          onclick={() => showCloudPicker(true)}
-        >
-          {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
-        </button>
-      {/snippet}
+    <DeviceSetupGuide {vault} step={1} localReady>
+      <div class="setup-dock-row">
+        <div class="setup-dock-context">
+          <h2>{vaultName}</h2>
+          <p role="status" data-testid="setup-local-status">
+            {vault.t(I18N_KEYS.FirstRunGuideLocalStatus)}
+          </p>
+        </div>
+        <div class="setup-dock-controls">
+          <button
+            type="button"
+            id="setup-start-cloud"
+            data-testid="setup-start-cloud"
+            class="device-setup-primary"
+            aria-describedby="setup-cloud-benefit"
+            onclick={() => showCloudPicker(true)}
+          >
+            {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
+          </button>
+          <p class="cloud-benefit" id="setup-cloud-benefit">
+            {vault.t(I18N_KEYS.FirstRunGuideCloudBenefit)}
+          </p>
+          <button
+            type="button"
+            class="device-setup-secondary"
+            data-testid="setup-open-vault"
+            onclick={onOpenVault}
+            >{vault.t(I18N_KEYS.FirstRunGuideOpenLocal)}</button
+          >
+        </div>
+      </div>
     </DeviceSetupGuide>
   {:else if configuring || revisiting || cloudIntent || !selected || selected.syncCheckpoint?.state !== 'synced'}
     <DeviceSetupGuide
@@ -445,6 +458,11 @@
           </div>
         </div>
       {/if}
+      {#if !hasSyncedCloud}
+        <p class="local-status" role="status" data-testid="setup-local-status">
+          {vault.t(I18N_KEYS.FirstRunGuideLocalStatus)}
+        </p>
+      {/if}
     </DeviceSetupGuide>
   {:else}
     <AddDeviceFlow
@@ -463,6 +481,15 @@
 </section>
 
 <style>
+  .cloud-benefit,
+  .local-status {
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .local-status {
+    width: 100%;
+  }
   .cloud-overview {
     width: 100%;
     min-width: 0;

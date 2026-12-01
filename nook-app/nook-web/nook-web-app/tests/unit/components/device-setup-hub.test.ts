@@ -49,8 +49,9 @@ const drive = synced(
 )
 const s3 = synced(ProviderRowFixture.s3(ProviderRowFixture.unscoped('bucket')))
 
-function show(mounts: StorageProvider[], deviceCount = 1) {
+function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
   const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
   vault.isAuthenticated = true
   vault.providersLoaded = true
@@ -89,43 +90,60 @@ function show(mounts: StorageProvider[], deviceCount = 1) {
   return { vault, view, onOpenVault }
 }
 
-test('the completed local step offers the vault and optional cloud setup before the picker', async () => {
-  const { view, onOpenVault } = show([])
-  const dock = view.getByTestId('setup-actions')
-  expect(view.getByRole('listitem', { current: 'step' }).textContent).toContain(
-    'My device is ready',
-  )
-  expect(within(dock).getAllByRole('button')).toHaveLength(2)
-  await fireEvent.click(view.getByRole('button', { name: /Open vault.*Work/ }))
-  expect(onOpenVault).toHaveBeenCalledOnce()
-  await fireEvent.click(view.getByRole('button', { name: 'Set up cloud sync' }))
-  expect(document.activeElement).toBe(
-    view.getByTestId('provider-option-oauth-file'),
-  )
-  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
-  expect(
-    view
-      .getByTestId('setup-vault-footer')
-      .contains(view.getByTestId('setup-device-count')),
-  ).toBe(true)
-  expect(view.getByTestId('setup-device-count').textContent).toContain(
-    '1 device',
-  )
-  expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
-  await fireEvent.click(view.getByTestId('provider-option-s3'))
-  expect(view.getByTestId('s3-setup')).toBeTruthy()
-  await fireEvent.click(view.getByTestId('identity-page-back'))
-  expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
-  expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
-  await fireEvent.click(view.getByTestId('setup-back-to-ready'))
-  expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
-})
+test.each([en, ru])(
+  'the ready step offers cloud sync first and keeps local access available',
+  async (locale) => {
+    const { view, onOpenVault } = show([], 1, locale)
+    const dock = view.getByTestId('setup-actions')
+    expect(
+      view.getByRole('listitem', { current: 'step' }).textContent,
+    ).toContain(locale.first_run.guide.device_ready)
+    const cloud = view.getByRole('button', {
+      name: locale.first_run.guide.connect_cloud,
+    })
+    const local = view.getByRole('button', {
+      name: locale.first_run.guide.open_local,
+    })
+    expect(within(dock).getAllByRole('button')).toEqual([cloud, local])
+    expect(cloud.classList.contains('device-setup-primary')).toBe(true)
+    expect(local.classList.contains('device-setup-secondary')).toBe(true)
+    expect(
+      within(dock).getByText(locale.first_run.guide.cloud_benefit),
+    ).toBeTruthy()
+    expect(view.getByTestId('setup-local-status').textContent).toBe(
+      locale.first_run.guide.local_status,
+    )
+    expect(view.queryByTestId('setup-device-count')).toBeFalsy()
+    await fireEvent.click(local)
+    expect(onOpenVault).toHaveBeenCalledOnce()
+    await fireEvent.click(cloud)
+    expect(document.activeElement).toBe(
+      view.getByTestId('provider-option-oauth-file'),
+    )
+    expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+    expect(view.getByTestId('setup-local-status').textContent).toBe(
+      locale.first_run.guide.local_status,
+    )
+    expect(view.queryByTestId('setup-device-count')).toBeFalsy()
+    expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('provider-option-s3'))
+    expect(view.getByTestId('s3-setup')).toBeTruthy()
+    await fireEvent.click(view.getByTestId('identity-page-back'))
+    expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
+    expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))
+    await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+    expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
+  },
+)
 
 test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
   const pending = ProviderRowFixture.s3(
     ProviderRowFixture.unscoped('unfinished'),
   )
   const { vault, view } = show([pending])
+  expect(view.getByTestId('setup-local-status').textContent).toBe(
+    en.first_run.guide.local_status,
+  )
   await fireEvent.click(view.getByTestId('setup-back-to-ready'))
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   const connect = vi
@@ -143,6 +161,17 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
     expect(view.getByTestId('setup-prepare-invite')).toBeTruthy(),
   )
   expect(connect).toHaveBeenCalledOnce()
+  expect(view.queryByTestId('setup-local-status')).toBeFalsy()
+  expect(view.queryByTestId('setup-device-count')).toBeFalsy()
+})
+
+test('signed members alone do not imply the local vault has synced', () => {
+  const { view } = show([], 2)
+  expect(view.getByTestId('setup-local-status').textContent).toBe(
+    en.first_run.guide.local_status,
+  )
+  expect(view.queryByTestId('setup-device-count')).toBeFalsy()
+  expect(view.queryByRole('heading', { name: 'Setup complete' })).toBeFalsy()
 })
 
 test('the current service is focused on return and survives cancelling another service', async () => {

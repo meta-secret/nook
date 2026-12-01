@@ -40,7 +40,7 @@
     return vault.t(request)
   })
   const membership = $derived.by(() => {
-    if (deviceCount === 1) return vault.t(I18N_KEYS.FirstRunGuideDeviceLinked)
+    if (deviceCount < 2) return ''
     const request: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.FirstRunGuideDevicesLinked,
       replacements: { count: String(deviceCount) },
@@ -74,5 +74,5 @@
   {localReady}
   {...children ? { children } : {}}
   {...vaultActions ? { vaultActions } : {}}
-  membership={deviceCount > 0 ? membership : ''}
+  {membership}
 />

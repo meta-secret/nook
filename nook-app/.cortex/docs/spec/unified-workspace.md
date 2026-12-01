@@ -93,8 +93,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
    suggested name **Citadel** or enters their own vault name. Creating the first offline
-   copy completes step 01. **Open vault** opens the local secret list.
-   **Set up cloud sync** starts step 02. The local vault offers the same cloud action later.
+   copy completes step 01. **Set up cloud sync** starts step 02 and explains how an
+   encrypted cloud copy enables another device. **Open on this device only** opens
+   the local secret list, where the user can choose cloud setup later.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
@@ -108,8 +109,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    until both finish; a failed operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
    picker’s **Back** returns to the local vault choices before the first sync.
-   The device count includes this device once its vault exists locally and
-   counts additional devices from the identity's signed membership.
+   Before a compatible cloud connection completes its first sync, the guide shows
+   the local-only status. After sync, a count appears when signed membership
+   confirms at least two devices.
 3. **Generate join link.** Once Nook issues the URL, step three reads
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If

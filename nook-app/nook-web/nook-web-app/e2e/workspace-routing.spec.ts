@@ -40,6 +40,10 @@ test.describe('persistent workspace routing', () => {
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
     await expect(guide).toContainText(name)
     await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
+    await expect(startCloud).toHaveAccessibleDescription(
+      /encrypted copy.*another device/,
+    )
+    await expect(open).toHaveAccessibleName('Open on this device only')
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
     await expect(page.getByTestId('header-lock-vault-btn')).toHaveCount(0)
     await expect(
