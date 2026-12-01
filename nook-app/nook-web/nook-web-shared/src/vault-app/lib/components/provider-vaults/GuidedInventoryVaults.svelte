@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Vault } from '@lucide/svelte'
+  import { Vault } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -19,8 +19,7 @@
     children: Snippet
   } = $props()
 
-  let expanded = $state(false)
-  const listId = $props.id()
+  const countId = $props.id()
   const stores = $derived.by(() => {
     const listed = new Map(choice.vaults.map((row) => [row.storeId, row]))
     const links = new Map(
@@ -61,118 +60,105 @@
   }
 </script>
 
-{#snippet countLabel()}
-  <Vault size={16} strokeWidth={1.65} aria-hidden="true" />
-  <span
-    >{vault.t(I18N_KEYS.WorkspaceStatsVaults)}
-    <span class="count">{count}</span></span
-  >
+{#snippet vaultLabel(label: string, shortId: string, storeId: string)}
+  {#if label.trim()}
+    {label}
+  {:else}
+    {vault.t(I18N_KEYS.WorkspaceVaultFallback)}
+    <span class="short-id" title={storeId}>{shortId}</span>
+  {/if}
 {/snippet}
 
 <div class="membership-strip">
+  <span id={countId} class="vault-count" data-testid="inventory-vault-count">
+    {vault.t(I18N_KEYS.WorkspaceStatsVaults)} <span class="count">{count}</span>
+  </span>
   {@render children()}
-  {#if count}
-    <button
-      type="button"
-      class="vault-count"
-      data-testid="inventory-vault-count"
-      aria-expanded={expanded}
-      aria-controls={listId}
-      onclick={() => (expanded = !expanded)}
-    >
-      {@render countLabel()}
-      <ChevronDown size={14} aria-hidden="true" />
-    </button>
-  {:else}
-    <span class="vault-count" data-testid="inventory-vault-count"
-      >{@render countLabel()}</span
-    >
-  {/if}
 </div>
 {#if count}
-  <div hidden={!expanded} id={listId} data-testid="provider-keyring-vaults">
-    <ul class="vault-list">
-      {#each stores.listed as row (row.storeId)}
-        {@const status = access(row)}
-        {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
-        <li
-          class="min-w-0 break-words py-2"
-          data-testid="inventory-vault"
-          data-store-id={row.storeId}
-          data-access={row.access.state}
-        >
-          <p class="font-medium">
-            {name}
+  <ul
+    class="vault-list"
+    aria-labelledby={countId}
+    data-testid="provider-keyring-vaults"
+  >
+    {#each stores.listed as row (row.storeId)}
+      {@const status = access(row)}
+      <li
+        data-testid="inventory-vault"
+        data-store-id={row.storeId}
+        data-access={row.access.state}
+      >
+        <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
+        <div>
+          <p class="vault-name">
+            {@render vaultLabel(
+              row.name.state === 'named' ? row.name.name : '',
+              row.shortId,
+              row.storeId,
+            )}
           </p>
-          {#if status && status !== standing}<p
-              class="text-sm text-muted-foreground"
-            >
+          {#if status && status !== standing}<p class="vault-status">
               {status}
             </p>{/if}
-        </li>
-      {/each}
-      {#each stores.linkedOnly as link (link.store_id)}
-        <li
-          class="min-w-0 break-words py-2"
-          data-testid="inventory-linked-vault"
-        >
-          <p>{link.name.state === 'named' ? link.name.name : link.store_id}</p>
-          <p class="text-sm text-muted-foreground">
+        </div>
+      </li>
+    {/each}
+    {#each stores.linkedOnly as link (link.store_id)}
+      <li data-testid="inventory-linked-vault" data-store-id={link.store_id}>
+        <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
+        <div>
+          <p class="vault-name">
+            {@render vaultLabel(
+              link.name.state === 'named' ? link.name.name : '',
+              link.store_id.replace(/^store_/, '').slice(0, 8),
+              link.store_id,
+            )}
+          </p>
+          <p class="vault-status">
             {vault.t(I18N_KEYS.CloudInventoryLinkedOnly)}
           </p>
-        </li>
-      {/each}
-    </ul>
-  </div>
+        </div>
+      </li>
+    {/each}
+  </ul>
 {/if}
 
 <style>
-  .membership-strip,
-  .vault-count {
-    display: flex;
-    align-items: center;
-  }
   .membership-strip {
+    display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 0.75rem;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
   }
-  .vault-count {
-    min-height: 44px;
-    gap: 0.375rem;
+  .vault-count,
+  .vault-status {
     color: var(--setup-quiet);
     font-size: 0.875rem;
   }
-  button.vault-count {
-    padding-inline: 0.375rem;
-    cursor: pointer;
-  }
-  button.vault-count:hover {
-    color: var(--setup-ink);
-  }
-  button.vault-count:focus-visible {
-    outline: 2px solid var(--setup-dim);
-    outline-offset: -2px;
-  }
-  button[aria-expanded='true'] :global(svg:last-child) {
-    transform: rotate(180deg);
-  }
-  .count {
+  .count,
+  .short-id {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 360px) {
-    .membership-strip {
-      column-gap: 0.25rem;
-    }
-    .vault-count {
-      gap: 0.25rem;
-    }
-    button.vault-count {
-      padding-inline: 0.125rem;
-    }
-  }
   .vault-list {
-    padding-inline-start: 0.625rem;
-    border-inline-start: 1px solid var(--setup-rule);
+    display: grid;
+    gap: 0.625rem;
+    padding: 0.5rem 0 0.25rem;
+  }
+  .vault-list li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+  .vault-list li :global(svg) {
+    color: var(--setup-dim);
+    margin-top: 0.15rem;
+  }
+  .vault-name {
+    font-weight: 550;
+    color: var(--setup-ink);
   }
 </style>
