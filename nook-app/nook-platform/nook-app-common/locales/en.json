@@ -2371,6 +2371,18 @@
     "device_title": "Open this keyring on another device",
     "device_cta": "Add a device"
   },
+  "cloud_inventory": {
+    "title": "Vaults in this location",
+    "read": "Find vaults",
+    "loading": "Looking for vaults…",
+    "empty": "No vaults were found in this location.",
+    "backup": "Back up this vault",
+    "location": "Change location",
+    "icloud_scope": "iCloud opens existing vaults through an invite link from another device. Backing up here creates a share for this vault.",
+    "standalone": "Other vault files",
+    "legacy_locked": "Encrypted vault file",
+    "failed": "Couldn’t read this location. Check your access and try again."
+  },
   "existing_backup": {
     "empty": "No backups were found here. Choose another location or account.",
     "icloud_invite_hint": "For iCloud, use an invite link from your other device.",
