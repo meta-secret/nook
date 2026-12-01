@@ -134,17 +134,19 @@ describe('add a device', () => {
       onManageAccounts: vi.fn(),
     })
     expect(view.getByTestId('add-device-stage').dataset.stage).toBe('invite')
-    expect(view.getByText('Family keyring')).toBeTruthy()
+    expect(view.getByTestId('onboard-device-panel').textContent).toContain(
+      'Family keyring · GitHub',
+    )
     expect(
       view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
         ?.textContent,
     ).toContain('03')
+    expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
     expect(document.activeElement).toBe(
-      view.getByTestId('setup-prepare-invite'),
+      view.getByTestId('onboard-settings-heading'),
     )
+    expect(view.getByTestId('onboard-device-submit')).toBeTruthy()
     expect(follow).not.toHaveBeenCalled()
-    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
-    expect(view.getByTestId('onboard-settings-heading')).toBeTruthy()
     expect(issue).not.toHaveBeenCalled()
   })
 
