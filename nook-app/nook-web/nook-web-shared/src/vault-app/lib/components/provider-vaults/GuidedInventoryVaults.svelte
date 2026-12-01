@@ -49,7 +49,7 @@
 
 <div class="inventory-vaults" data-testid="provider-keyring-vaults">
   {#if choice.vaults.length || linkedOnly.length}
-    <ul class="divide-y divide-border/60">
+    <ul class="vault-list">
       {#each choice.vaults as row (row.storeId)}
         {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
@@ -95,3 +95,13 @@
     </p>
   {/if}
 </div>
+
+<style>
+  .vault-list {
+    border-block: 1px solid var(--setup-rule);
+    margin-block: 0.35rem;
+  }
+  .vault-list li + li {
+    border-top: 1px solid var(--setup-rule);
+  }
+</style>

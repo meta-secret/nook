@@ -91,6 +91,20 @@
     return identityChoices(request)
   })
 
+  const repeatedNames = $derived.by(() => {
+    const seen = new Set<string>()
+    const repeated = new Set<string>()
+    if (choices && choices.isOk()) {
+      for (const { identity } of choices.value) {
+        if (identity.name.state !== 'named') continue
+        const name = identity.name.name.trim()
+        if (seen.has(name)) repeated.add(name)
+        seen.add(name)
+      }
+    }
+    return repeated
+  })
+
   async function read(reader: GuidedCloudInventory): Promise<void> {
     const version = ++generation
     result = false
@@ -205,6 +219,9 @@
       tabindex="-1"
     >
       {vault.t(I18N_KEYS.CloudInventoryTitle)}
+      {#if choices && choices.isOk() && choices.value.length}
+        <span class="inventory-count">{choices.value.length}</span>
+      {/if}
     </h3>
     {#if result && result.kind !== 'unaddressed' && !waiting}
       <button
@@ -265,6 +282,8 @@
           <GuidedInventoryKeyring
             {vault}
             {choice}
+            repeatedName={choice.identity.name.state === 'named' &&
+              repeatedNames.has(choice.identity.name.name.trim())}
             {disabled}
             onDecide={decide}
             onCheck={check}
@@ -348,6 +367,12 @@
     padding-inline: 0.85rem;
     border: 1px solid var(--setup-rule);
     text-decoration: none;
+  }
+  .inventory-count {
+    margin-inline-start: 0.25rem;
+    color: var(--setup-quiet);
+    font: 0.875rem/1 var(--font-mono);
+    letter-spacing: normal;
   }
   .keyrings {
     border-top: 1px solid var(--setup-rule);

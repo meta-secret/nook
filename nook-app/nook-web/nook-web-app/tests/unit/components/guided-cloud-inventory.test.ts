@@ -132,7 +132,7 @@ test('groups real native summaries by identity and offers only its allowed actio
   expect(onBackup).not.toHaveBeenCalled()
 })
 
-test('same-named keyrings have distinct public IDs even when one has no vaults', async () => {
+test('duplicate, unique and unnamed keyrings use distinct readable headings without repeating identifiers', async () => {
   const row = summary('store_othervault1', { state: 'locked' })
   const name = { state: 'named', name: 'Personal' } as const
   const first = { ...row, identity: { ...row.identity, name } }
@@ -143,33 +143,61 @@ test('same-named keyrings have distinct public IDs even when one has no vaults',
     shortId: 'approved',
     words: ['birch', 'harbor', 'maple'],
   }
+  const unique: typeof row.identity = {
+    ...empty,
+    identityId: 'idn_gardenparty',
+    shortId: 'gardenpa',
+    name: { state: 'named', name: 'Garden' },
+    words: ['moss', 'cherry', 'dune'],
+  }
+  const unnamed: typeof row.identity = {
+    ...empty,
+    identityId: 'idn_legacyentry',
+    shortId: 'legacyen',
+    name: { state: 'unknown' },
+    words: [],
+  }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: 'loaded',
     listing: {
       vaults: [first],
-      identities: [
-        {
-          identity: empty,
-          details: { devices: { state: 'Unavailable' }, vaults: [] },
-        },
-      ],
+      identities: [empty, unique, unnamed].map((identity) => ({
+        identity,
+        details: { devices: { state: 'Unavailable' }, vaults: [] },
+      })),
     },
   })
   const { view, onBackup } = show()
-  const [family, guest] = await view.findAllByTestId('setup-identity')
-  if (!family || !guest) throw new Error('Expected both listed keyrings')
-  for (const group of [family, guest]) {
-    expect(
-      within(group).getByTestId('provider-vault-identity').textContent,
-    ).toBe('Personal')
-    expect(group.hasAttribute('open')).toBe(false)
+  const groups = await view.findAllByTestId('setup-identity')
+  expect(groups).toHaveLength(4)
+  expect(view.getByRole('heading', { name: 'Keyrings 4' })).toBeTruthy()
+  function groupFor(identityId: string) {
+    const group = groups.find((row) => row.dataset.identityId === identityId)
+    if (!group) throw new Error('Expected keyring disclosure')
+    return group
   }
-  expect(
-    within(family).getByTestId('inventory-keyring-id').textContent,
-  ).toContain(first.identity.words.join('-'))
-  expect(
-    within(guest).getByTestId('inventory-keyring-id').textContent,
-  ).toContain(empty.words.join('-'))
+  const family = groupFor(first.identity.identityId)
+  const guest = groupFor(empty.identityId)
+  for (const identity of [first.identity, empty, unique, unnamed]) {
+    const group = groupFor(identity.identityId)
+    const toggle = within(group).getByTestId('inventory-keyring-toggle')
+    const id = within(toggle).getByTestId('inventory-keyring-id')
+    const name = within(toggle).queryByTestId('provider-vault-identity')
+    expect(id.textContent).toContain(
+      identity.words.join('-') || identity.shortId,
+    )
+    expect(group.hasAttribute('open')).toBe(false)
+    if (identity.name.state === 'unknown') {
+      expect(name).toBeFalsy()
+      expect(id.parentElement?.children.length).toBe(1)
+    } else {
+      expect(name?.textContent).toBe(identity.name.name)
+      expect(id.parentElement?.children.length).toBe(2)
+    }
+    const primary = identity === unique ? name : id
+    expect(toggle.querySelector('.primary')).toBe(primary)
+    expect(id.parentElement?.firstElementChild).toBe(primary)
+  }
   await fireEvent.click(within(guest).getByTestId('inventory-keyring-toggle'))
   expect(
     within(guest).getByText(en.provider_vaults.no_linked_vaults),

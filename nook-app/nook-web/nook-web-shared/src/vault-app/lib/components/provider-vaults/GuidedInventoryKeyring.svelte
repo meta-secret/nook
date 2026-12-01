@@ -12,12 +12,14 @@
   let {
     vault,
     choice,
+    repeatedName,
     disabled,
     onDecide,
     onCheck,
     children,
   }: {
     vault: VaultState
+    repeatedName: boolean
     choice: PlannedDecision['choice']
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
@@ -31,6 +33,8 @@
   const name = $derived(
     choice.identity.name.state === 'named' ? choice.identity.name.name : '',
   )
+  const showName = $derived(Boolean(name.trim() && name !== publicId))
+  const idFirst = $derived(repeatedName || !showName)
   const headingId = $props.id()
   const continuation = $derived.by((): PlannedDecision | false =>
     choice.setup.kind === 'continue'
@@ -49,28 +53,36 @@
   }
 </script>
 
+{#snippet identifier()}
+  <span
+    class="identity-id"
+    class:primary={idFirst}
+    data-testid="inventory-keyring-id"
+    title={choice.identity.identityId}
+  >
+    <span class="sr-only"
+      >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}
+    </span>{publicId}
+  </span>
+{/snippet}
+
 <details
   data-testid="setup-identity"
   data-identity-id={choice.identity.identityId}
   data-setup={choice.setup.kind}
 >
   <summary data-testid="inventory-keyring-toggle">
-    <KeyRound size={17} aria-hidden="true" />
+    <KeyRound size={15} strokeWidth={1.65} aria-hidden="true" />
     <span class="identity">
-      {#if name && name !== publicId}
-        <strong data-testid="provider-vault-identity">{name}</strong>
+      {#if idFirst}{@render identifier()}{/if}
+      {#if showName}
+        <span class:primary={!idFirst} data-testid="provider-vault-identity"
+          >{name}</span
+        >
       {/if}
-      <span
-        class="identity-id"
-        data-testid="inventory-keyring-id"
-        title={choice.identity.identityId}
-      >
-        <span class="sr-only"
-          >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}
-        </span>{publicId}
-      </span>
+      {#if !idFirst}{@render identifier()}{/if}
     </span>
-    <ChevronDown size={16} class="chevron" aria-hidden="true" />
+    <ChevronDown size={15} class="chevron" aria-hidden="true" />
   </summary>
   <div class="keyring-details">
     <p class="standing" id={headingId} data-testid="provider-identity-standing">
@@ -135,12 +147,15 @@
   details {
     border-bottom: 1px solid var(--setup-rule);
   }
+  details[open] {
+    background: var(--setup-action);
+  }
   summary {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.65rem;
-    padding: 0.55rem 0.25rem;
+    padding: 0.65rem 0.625rem;
     min-height: 44px;
     cursor: pointer;
     list-style: none;
@@ -153,27 +168,40 @@
     background: var(--setup-action);
   }
   summary:focus-visible {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
+    outline: 2px solid var(--setup-dim);
+    outline-offset: -2px;
+  }
+  summary :global(svg) {
+    color: var(--setup-dim);
   }
   .identity {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.1rem 0.7rem;
+    display: grid;
+    gap: 0.1rem;
     min-width: 0;
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
     overflow-wrap: anywhere;
   }
   .identity-id {
-    color: var(--setup-quiet);
-    font: 0.78rem/1.4 var(--font-mono);
+    font-family: var(--font-mono);
+  }
+  .identity .primary {
+    color: var(--setup-ink);
+    font-weight: 650;
+    font-size: 1rem;
   }
   details[open] > summary :global(.chevron) {
     transform: rotate(180deg);
   }
   .keyring-details {
-    margin-inline-start: 1.95rem;
-    padding-bottom: 0.55rem;
+    margin-inline: calc(0.625rem + 7px) 0.625rem;
+    border-inline-start: 1px solid var(--setup-rule);
+    padding-inline-start: calc(0.65rem + 7px);
+    padding-bottom: 0.35rem;
+  }
+  details[open] {
+    padding-bottom: 0.6rem;
   }
   .standing {
     color: var(--setup-quiet);
