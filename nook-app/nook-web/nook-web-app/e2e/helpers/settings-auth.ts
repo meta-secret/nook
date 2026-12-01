@@ -691,10 +691,12 @@ export async function expectSetupLocked(page: Page) {
 export async function unlockSetupWorkspace(page: Page) {
   const unlock = page.getByTestId('setup-unlock-device')
   const workspace = page.getByTestId('setup-workspace')
-  await expect(
-    workspace.or(unlock).filter({ visible: true }).first(),
-  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  if (await unlock.isVisible()) await unlock.click()
+  await expect
+    .poll(
+      async () => (await workspace.isVisible()) || (await pressIfReady(unlock)),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe(true)
   await expect(workspace).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
