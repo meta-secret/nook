@@ -105,8 +105,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    lists the identities and vaults visible
    in the selected account, repository, bucket or existing share. Access and
    recovery actions apply to the selected keyring. Its vaults are listed for
-   reference. Adding an admitted keyring connects that cloud to it, and its
-   vaults can be opened from the ordinary keyring workspace. The **Keyrings**
+   reference. **Use this keyring** connects the selected cloud to the locally
+   authorized keyring and takes the user to step 03 for that keyring. Generating
+   an invitation is a separate action. A foreign keyring offers **Request to
+   join** when approval is available. The **Keyrings**
    list starts collapsed. Each row shows its public three-word identifier. Opening
    the row shows the available membership action and vault count. A nonzero count
    expands to show the individual vault names or IDs and their access. Browsing

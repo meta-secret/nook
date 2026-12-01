@@ -63,6 +63,7 @@
       extensionConnectRoute ||
       vault.accessCheckOpen ||
       vault.helpOpen ||
+      vault.guidedKeyringInvite ||
       vault.enrollmentFromUrlPending ||
       vault.keyringRecoveryOpen ||
       vault.vaultArchitecture.vault_type !== VaultType.Simple
@@ -85,9 +86,10 @@
     return entry.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
   })
   const guidedSetup = $derived(
-    workspaceAvailable &&
-      vault.workspaceSection === WorkspaceSection.Setup &&
-      Boolean(setupVaultName),
+    Boolean(vault.guidedKeyringInvite) ||
+      (workspaceAvailable &&
+        vault.workspaceSection === WorkspaceSection.Setup &&
+        Boolean(setupVaultName)),
   )
   let mobileToolsOpen = $state(false)
   let mobileToolsRoot = $state<HTMLDivElement>()

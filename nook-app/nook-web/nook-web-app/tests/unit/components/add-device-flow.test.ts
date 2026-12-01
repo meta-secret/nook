@@ -111,6 +111,40 @@ describe('add a device', () => {
     expect(screen.queryAllByTestId('onboard-device-submit')).toHaveLength(0)
   })
 
+  test('a selected keyring with several members prepares its own invitation without opening a vault or issuing early', async () => {
+    const vault = VaultStateTestFixture.create()
+    const mount = cloudMount()
+    const member = { ...snapshot('member'), deviceCount: 3 }
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: member,
+    }
+    vault.identityControl.mounts = [mount]
+    const follow = vi.spyOn(vault.identityControl, 'followOpenVault')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const view = render(AddDeviceFlow, {
+      vault,
+      keyringId: member.identityId,
+      identityName: 'Family keyring',
+      preferredMountId: mount.id,
+      selectedCloud: mount.label,
+      deviceCount: member.deviceCount,
+      onBack: vi.fn(),
+      onOpenSync: vi.fn(),
+      onManageAccounts: vi.fn(),
+    })
+    expect(view.getByTestId('add-device-stage').dataset.stage).toBe('invite')
+    expect(view.getByText('Family keyring')).toBeTruthy()
+    expect(
+      view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
+        ?.textContent,
+    ).toContain('03')
+    expect(follow).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(view.getByTestId('onboard-settings-heading')).toBeTruthy()
+    expect(issue).not.toHaveBeenCalled()
+  })
+
   test('guided setup asks for credential confirmation before issuing', async () => {
     const { vault, view } = renderFlow('member', true)
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')

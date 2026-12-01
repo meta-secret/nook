@@ -167,6 +167,14 @@
     await act(operation)
   }
 
+  async function useKeyring(choice: ProviderIdentityChoice): Promise<void> {
+    const operation: InventoryOperation = {
+      id: choice.identity.identityId,
+      run: () => source.use(choice),
+    }
+    await act(operation)
+  }
+
   function recoveryConnection(identityId: string): () => Promise<boolean> {
     const reader = source
     return () => {
@@ -312,6 +320,7 @@
               repeatedNames.has(choice.identity.name.name.trim())}
             {disabled}
             onDecide={decide}
+            onUse={useKeyring}
             onCheck={check}
           />
         {/each}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ChevronDown, KeyRound, LogIn, RefreshCw, Send } from '@lucide/svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
+  import { canUseListedKeyring } from '$lib/vault/guided-cloud-inventory'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -15,6 +16,7 @@
     repeatedName,
     disabled,
     onDecide,
+    onUse,
     onCheck,
   }: {
     vault: VaultState
@@ -22,6 +24,7 @@
     choice: PlannedDecision['choice']
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
+    onUse: (choice: PlannedDecision['choice']) => Promise<void>
     onCheck: (choice: PlannedDecision['choice']) => Promise<void>
   } = $props()
   const text = $derived(new IdentityDecisionText(vault))
@@ -45,23 +48,18 @@
       : text.standing(choice),
   )
 
-  const adding = $derived(
-    continuation &&
-      (continuation.decision === 'addToBrowser' ||
-        continuation.decision === 'addWithPasskeyInUse'),
-  )
+  const usable = $derived(canUseListedKeyring(choice))
   const recovery = $derived(recoverableWithPassphrase(choice))
   const checkPasskey = $derived(choice.passkey_check === 'Available')
   const options = $derived(recovery || checkPasskey)
   const canRequest = $derived(choice.decisions.includes('askToJoin'))
   const explainStanding = $derived(
-    choice.setup.kind === 'inUse' ||
-      (!(
-        canRequest &&
-        (choice.standing.kind === 'unchecked' ||
-          choice.standing.kind === 'deviceKeyNotMember')
-      ) &&
-        !adding),
+    !(
+      canRequest &&
+      (choice.standing.kind === 'unchecked' ||
+        choice.standing.kind === 'deviceKeyNotMember')
+    ) &&
+      !usable,
   )
 
   function decide(decision: PlannedDecision['decision']): void {
@@ -83,16 +81,16 @@
   </span>
 {/snippet}
 
-{#snippet continueSetup(pick: PlannedDecision)}
+{#snippet useKeyring()}
   <button
     type="button"
     class="device-setup-primary membership"
     {disabled}
     data-testid="setup-identity-continue"
-    onclick={() => void onDecide(pick)}
+    onclick={() => void onUse(choice)}
   >
     <LogIn size={15} aria-hidden="true" />
-    {adding ? vault.t(I18N_KEYS.CloudInventoryAddKeyring) : text.decision(pick)}
+    {vault.t(I18N_KEYS.CloudInventoryAddKeyring)}
   </button>
 {/snippet}
 
@@ -155,7 +153,21 @@
       {choice}
       standing={explainStanding ? standing : ''}
     >
-      {#if continuation}{@render continueSetup(continuation)}{/if}
+      {#if usable}
+        {@render useKeyring()}
+      {:else if continuation}
+        {@const pick = continuation}
+        <button
+          type="button"
+          class="device-setup-primary membership"
+          {disabled}
+          data-testid="setup-identity-continue"
+          onclick={() => void onDecide(pick)}
+        >
+          <LogIn size={15} aria-hidden="true" />
+          {text.decision(pick)}
+        </button>
+      {/if}
       {#if choice.setup.kind === 'waiting'}
         <button
           type="button"

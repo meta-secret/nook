@@ -174,8 +174,8 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
     kind: 'loaded',
     listing: { identities: [], vaults: [granted, locked] },
   })
-  const act = vi
-    .spyOn(GuidedCloudInventory.prototype, 'act')
+  const use = vi
+    .spyOn(GuidedCloudInventory.prototype, 'use')
     .mockResolvedValue({ kind: 'waiting' })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
@@ -188,14 +188,38 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   for (const row of view.getAllByTestId('inventory-vault'))
     expect(within(row).queryByRole('button')).toBeFalsy()
   expect(view.queryByTestId('inventory-keyring-options')).toBeFalsy()
-  expect(act).not.toHaveBeenCalled()
+  expect(use).not.toHaveBeenCalled()
   const enrollment = view.getByRole('button', {
     name: en.cloud_inventory.add_keyring,
   })
   await fireEvent.click(enrollment)
-  expect(act).toHaveBeenCalledWith(
+  expect(use).toHaveBeenCalledWith(
     expect.objectContaining({ identity: keyring.identity }),
-    'addWithPasskeyInUse',
+  )
+  expect(onBackup).not.toHaveBeenCalled()
+})
+
+test('the keyring already in use can continue independently of vault selection', async () => {
+  const row = summary('store_activevault', { state: 'syncs' })
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { identities: [], vaults: [row] },
+  })
+  const use = vi
+    .spyOn(GuidedCloudInventory.prototype, 'use')
+    .mockResolvedValue({ kind: 'connected' })
+  const { view, onBackup } = show()
+  await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
+  const action = view.getByRole('button', {
+    name: en.cloud_inventory.add_keyring,
+  })
+  expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+  expect(
+    view.getByTestId('provider-keyring-vaults').hasAttribute('hidden'),
+  ).toBe(true)
+  await fireEvent.click(action)
+  expect(use).toHaveBeenCalledWith(
+    expect.objectContaining({ identity: row.identity }),
   )
   expect(onBackup).not.toHaveBeenCalled()
 })
@@ -206,8 +230,8 @@ test('an admitted keyring offers only the remaining connection retry after a fai
     kind: 'loaded',
     listing: { identities: [], vaults: [row] },
   })
-  const act = vi
-    .spyOn(GuidedCloudInventory.prototype, 'act')
+  const use = vi
+    .spyOn(GuidedCloudInventory.prototype, 'use')
     .mockResolvedValue({
       kind: 'connectionFailed',
       failure: 'Cloud is unavailable',
@@ -229,7 +253,7 @@ test('an admitted keyring offers only the remaining connection retry after a fai
     view.getByRole('button', { name: en.cloud_inventory.retry_connection }),
   )
   expect(retry).toHaveBeenCalledOnce()
-  expect(act).toHaveBeenCalledOnce()
+  expect(use).toHaveBeenCalledOnce()
   expect(onBackup).not.toHaveBeenCalled()
 })
 

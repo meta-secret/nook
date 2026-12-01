@@ -33,6 +33,7 @@ Every place that offers "Add a device" opens this.
   let {
     vault,
     identityName,
+    keyringId,
     vaultName,
     onBack,
     onOpenSync,
@@ -44,6 +45,8 @@ Every place that offers "Add a device" opens this.
   }: {
     vault: VaultState
     identityName: string
+    /** An explicitly selected and unlocked keyring, independently of any open vault. */
+    keyringId?: string
     /** Open vault shown in the guided setup. Identity-only and Sentinel flows use their own frame. */
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
@@ -60,7 +63,9 @@ Every place that offers "Add a device" opens this.
 
   let preparing = $state(false)
   let surface: HTMLElement
-  const guided = $derived(typeof vaultName === 'string')
+  const guideLabel = $derived(keyringId ? identityName : vaultName)
+  const guided = $derived(typeof guideLabel === 'string')
+  const guidedMount = $derived(Boolean(onBackToCloud || keyringId))
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
   const standing = $derived(new IdentityStandingPresentation(snapshot))
@@ -154,9 +159,11 @@ Every place that offers "Add a device" opens this.
   }
 
   onMount(() => {
-    void control.followOpenVault().then((refreshed) => {
-      if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
-    })
+    if (!keyringId) {
+      void control.followOpenVault().then((refreshed) => {
+        if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
+      })
+    }
     return () => {
       // The embedded hub owns teardown across its in-place cloud editor.
       if (!onBackToCloud) vault.clearEnrollmentCode()
@@ -178,8 +185,8 @@ Every place that offers "Add a device" opens this.
 {#snippet done()}
   <Button
     type="button"
-    variant={onBackToCloud ? 'ghost' : 'default'}
-    class={onBackToCloud
+    variant={guidedMount ? 'ghost' : 'default'}
+    class={guidedMount
       ? 'device-setup-secondary'
       : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
     data-testid="add-device-done"
@@ -292,10 +299,14 @@ Every place that offers "Add a device" opens this.
             </div>
           </div>
         </div>
-      {:else if onBackToCloud && vaultName && !preparing && stage === PairingStage.Invite}
+      {:else if guidedMount && guideLabel && !preparing && stage === PairingStage.Invite}
         <div class="setup-dock-row">
           <div class="setup-dock-context">
-            <DeviceSetupVaultCopy {vault} {vaultName} caption={cloudCaption} />
+            <DeviceSetupVaultCopy
+              {vault}
+              vaultName={guideLabel}
+              caption={cloudCaption}
+            />
           </div>
           <div class="setup-dock-controls">
             <Button
@@ -313,7 +324,9 @@ Every place that offers "Add a device" opens this.
         <OnboardDevice
           {vault}
           mounts={invitationMounts}
-          {...onBackToCloud && vaultName ? { vaultName, selectedCloud } : {}}
+          {...guidedMount && guideLabel
+            ? { setupLabel: guideLabel, selectedCloud }
+            : {}}
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
@@ -332,14 +345,18 @@ Every place that offers "Add a device" opens this.
 
 <section
   bind:this={surface}
-  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {onBackToCloud
+  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {guidedMount
     ? ''
     : 'py-4 sm:py-8'}"
   data-testid="add-device-page"
 >
   {#if guided && snapshot === false}
     <BackButton
-      label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+      label={vault.t(
+        keyringId
+          ? I18N_KEYS.WorkspaceBackToIdentities
+          : I18N_KEYS.FirstRunGuideBackToVaults,
+      )}
       testId="add-device-back"
       {onBack}
     />
@@ -348,7 +365,7 @@ Every place that offers "Add a device" opens this.
     {:else}
       <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
     {/if}
-  {:else if typeof vaultName === 'string'}
+  {:else if guided}
     <DeviceSetupGuide
       {vault}
       {selectedCloud}
@@ -361,7 +378,11 @@ Every place that offers "Add a device" opens this.
           {@render cloudBack()}
         {:else}
           <SetupDockBack
-            label={vault.t(I18N_KEYS.FirstRunGuideBackToVaults)}
+            label={vault.t(
+              keyringId
+                ? I18N_KEYS.WorkspaceBackToIdentities
+                : I18N_KEYS.FirstRunGuideBackToVaults,
+            )}
             testId="add-device-back"
             {onBack}
           />

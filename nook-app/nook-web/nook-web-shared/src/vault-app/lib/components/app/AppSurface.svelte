@@ -1,6 +1,7 @@
 <script lang="ts">
   import { VaultWorkspaceActions } from '$lib/vault/ui'
-  import type { ComponentProps } from 'svelte'
+  import { untrack, type ComponentProps } from 'svelte'
+  import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
   import type { VaultState } from '$lib/vault.svelte'
   import type { ExtensionConsentCloseOutcome } from '$lib/components/extension-connect-consent-outcome'
   import { ColorMode } from '$lib/app/theme'
@@ -21,6 +22,7 @@
   import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
   import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
   import VaultAccessGate from '$lib/components/app/VaultAccessGate.svelte'
+  import GuidedKeyringInviteStep from '$lib/components/login/GuidedKeyringInviteStep.svelte'
   import GuidedKeyringJoinStep from '$lib/components/login/GuidedKeyringJoinStep.svelte'
   import NewIdentityFlow from '$lib/components/identities/NewIdentityFlow.svelte'
   import { NewIdentityStage } from '$lib/vault/state/ui.svelte'
@@ -72,6 +74,20 @@
     onFinishExtensionConnect: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
 
+  const keyringInvite = $derived(new GuidedKeyringInviteActions(vault))
+  function restoreKeyringInvite(): void {
+    if (
+      vault.hasManager &&
+      !vault.isInitializing &&
+      !extensionConnectRoute &&
+      !vault.enrollmentFromUrlPending
+    )
+      void keyringInvite.restore()
+  }
+  $effect(() => {
+    if (vault.hasManager && !vault.isInitializing) untrack(restoreKeyringInvite)
+  })
+
   /** The connect route of a valid request opens the port to the extension
    * once; leaving the route closes it. */
   $effect(() => {
@@ -119,6 +135,8 @@
   })
 </script>
 
+<svelte:window onpopstate={restoreKeyringInvite} />
+
 {#if appLogsPage}
   <AppLogsApiPage />
 {:else}
@@ -135,7 +153,8 @@
       {extensionConnectRoute}
       workspaceAvailable={!preserveAccessGate &&
         !vault.receivedVaultAccess &&
-        !vault.guidedKeyringJoin}
+        !vault.guidedKeyringJoin &&
+        !vault.guidedKeyringInvite}
       {onNavigateHome}
       {onToggleColorMode}
     />
@@ -165,6 +184,8 @@
         <NewIdentityFlow {vault} />
       {:else if vault.guidedKeyringJoin && vault.deviceProtectionReady && vault.guidedKeyringJoin.epoch === vault.sessionEpoch && vault.guidedKeyringJoin.deviceId === vault.deviceId}
         <GuidedKeyringJoinStep {vault} step={vault.guidedKeyringJoin} />
+      {:else if vault.guidedKeyringInvite && !extensionConnectRoute && !vault.enrollmentFromUrlPending}
+        <GuidedKeyringInviteStep {vault} step={vault.guidedKeyringInvite} />
       {:else if vault.receivedVaultAccess && vault.deviceProtectionReady}
         <ReceiverOfflineCopy {vault} received={vault.receivedVaultAccess} />
       {:else if !vault.isAuthenticated || preserveAccessGate}

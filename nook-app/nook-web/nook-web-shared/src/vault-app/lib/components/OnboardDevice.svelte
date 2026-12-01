@@ -47,7 +47,7 @@
     onClearCode,
     manualJoin,
     done,
-    vaultName,
+    setupLabel,
     selectedCloud,
     onManageAccounts,
     onAddS3Key,
@@ -64,7 +64,7 @@
     /** How to join without a camera, shown under the invite. */
     manualJoin: string
     /** Leaves the flow once the invite is out. */
-    vaultName?: string
+    setupLabel?: string
     selectedCloud?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
@@ -174,7 +174,7 @@
   }
 
   const missingRequirement = $derived.by(() => {
-    if (!vaultName) return ''
+    if (!setupLabel) return ''
     if (invitedMounts.length === 0)
       return vault.t(I18N_KEYS.ErrorsCloudSyncProviderRequired)
     if (invitedMounts.some((provider) => awaitsAccount(choiceOf(provider)))) {
@@ -227,12 +227,12 @@
   {@const chosen = InviteProviderChoices.valueOf(credentialOf(provider.id))}
   <div
     class="flex flex-wrap items-center gap-1.5 pl-7"
-    class:guided-keys={Boolean(vaultName)}
+    class:guided-keys={Boolean(setupLabel)}
     role="radiogroup"
     aria-label={vault.t(I18N_KEYS.OnboardDeviceInviteKey)}
     data-testid="onboard-key-{provider.id}"
   >
-    {#if vaultName}<p class="w-full font-medium">
+    {#if setupLabel}<p class="w-full font-medium">
         {vault.t(I18N_KEYS.OnboardDeviceInviteKey)}
       </p>{/if}
     {#each options as option (option.value)}
@@ -254,7 +254,7 @@
           <span>{vault.t(option.labelKey)}</span>
         {/if}
       {/snippet}
-      {#if vaultName}
+      {#if setupLabel}
         <label class="key-option">
           <input
             type="radio"
@@ -300,7 +300,7 @@
 
 <section
   class="grid grid-cols-[minmax(0,1fr)] gap-6 animate-in fade-in duration-200"
-  class:guided-editor={Boolean(vaultName && !issued)}
+  class:guided-editor={Boolean(setupLabel && !issued)}
   data-testid="onboard-device-panel"
 >
   {#each issued ? [issued] : [] as receipt (receipt)}
@@ -315,7 +315,7 @@
       }}
     />
   {:else}
-    <header class="grid gap-1.5" class:setup-dock-context={Boolean(vaultName)}>
+    <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
       <h2
         tabindex="-1"
         data-testid="onboard-settings-heading"
@@ -323,9 +323,9 @@
       >
         {vault.t(I18N_KEYS.AddDeviceInviteTitle)}
       </h2>
-      {#if vaultName}
+      {#if setupLabel}
         <p>
-          {vaultName}{#if singleMount && selectedCloud}
+          {setupLabel}{#if singleMount && selectedCloud}
             · {selectedCloud}{/if}
         </p>
       {/if}
@@ -352,12 +352,12 @@
             {@const ticked = !excludedIds.includes(provider.id)}
             {@const shape = InviteProviderChoices.shapeOf(provider)}
             <li
-              class:guided-mount={Boolean(vaultName)}
+              class:guided-mount={Boolean(setupLabel)}
               class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
                 ? 'border-foreground/50 bg-accent text-foreground'
                 : 'border-border text-muted-foreground'}"
             >
-              {#if !vaultName || !singleMount || !selectedCloud}
+              {#if !setupLabel || !singleMount || !selectedCloud}
                 <div class="flex w-full items-center gap-3">
                   {#if !singleMount}
                     <input
@@ -375,7 +375,7 @@
                     <span class="block truncate font-medium"
                       >{providerLabel(provider)}</span
                     >
-                    {#if !vaultName}
+                    {#if !setupLabel}
                       <span
                         class="block truncate text-xs text-muted-foreground"
                         data-testid="onboard-provider-detail-{provider.id}"
@@ -404,7 +404,7 @@
                       {vault}
                       payload={accounts.payload}
                       shareTitle={providerLabel(provider)}
-                      guided={Boolean(vaultName)}
+                      guided={Boolean(setupLabel)}
                       selectable
                       bind:selection={
                         () => joinerOf(provider.id),
@@ -464,10 +464,10 @@
       {/if}
 
       <div
-        class={vaultName
+        class={setupLabel
           ? 'grid justify-items-start gap-2'
           : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
-        class:guided-submit={Boolean(vaultName)}
+        class:guided-submit={Boolean(setupLabel)}
       >
         {#if missingRequirement}
           <p
@@ -480,8 +480,8 @@
         {/if}
         <Button
           type="submit"
-          variant={vaultName ? 'ghost' : 'default'}
-          class={vaultName
+          variant={setupLabel ? 'ghost' : 'default'}
+          class={setupLabel
             ? 'device-setup-primary'
             : 'device-setup-primary nk-go h-11 px-5'}
           disabled={isBusy || isGenerating || Boolean(missingRequirement)}
@@ -490,13 +490,13 @@
             : {}}
           data-testid="onboard-device-submit"
         >
-          {#if isGenerating || (!vaultName && isBusy)}
+          {#if isGenerating || (!setupLabel && isBusy)}
             <RefreshCw class="size-4 animate-spin" />
             {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
           {:else}
             <QrCode class="size-4" />
             {vault.t(
-              vaultName
+              setupLabel
                 ? I18N_KEYS.AddDeviceGenerateInvite
                 : singleMount
                   ? I18N_KEYS.FirstRunGuideAddDevice
