@@ -8,6 +8,7 @@ test('first run at the sync provider step with a PIN key', async () => {
     const browser = await devices.open('this-device')
     const vault = await startVaultWithPin(browser)
     await nameFirstVault(vault, 'Local vault')
+    await vault.getByTestId('setup-start-cloud').click()
     await expect(
       vault
         .getByTestId('setup-guide')

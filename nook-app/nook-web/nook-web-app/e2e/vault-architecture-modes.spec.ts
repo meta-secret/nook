@@ -628,11 +628,10 @@ test.describe('vault architecture modes', () => {
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
     const guide = page.getByTestId('setup-guide')
+    await expect(guide.getByTestId('setup-open-vault')).toBeEnabled()
+    await guide.getByTestId('setup-start-cloud').click()
     await expect(guide.locator('[aria-current="step"]')).toContainText(
       'Cloud sync',
-      {
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-      },
     )
     await expect(guide.getByTestId('setup-prepare-invite')).toHaveCount(0)
     await guide.getByTestId('provider-option-oauth-file').click()
