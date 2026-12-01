@@ -394,7 +394,11 @@ Checking which passkey opens an identity decrypts in memory.
       return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.DriveFolder)
     const epoch = vault.sessionEpoch
     const account = accessToken
-    return () => restore({identityId, current: () => vault.sessionEpoch === epoch && account === accessToken})
+    const selection: Parameters<BackupRestore>[0] = {
+      identityId,
+      current: () => vault.sessionEpoch === epoch && account === accessToken,
+    }
+    return () => restore(selection)
   }
 
   const button = $derived.by((): ConnectPlanButton => {

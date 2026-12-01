@@ -166,7 +166,11 @@ nothing.
     if (!restore)
       return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.Named)
     const epoch = vault.sessionEpoch
-    return () => restore({identityId, current: () => vault.sessionEpoch === epoch})
+    const selection: Parameters<BackupRestore>[0] = {
+      identityId,
+      current: () => vault.sessionEpoch === epoch,
+    }
+    return () => restore(selection)
   }
 </script>
 

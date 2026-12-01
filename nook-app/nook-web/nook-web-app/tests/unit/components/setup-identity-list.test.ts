@@ -168,15 +168,19 @@ function action({ id, testId }: CardAction): HTMLElement {
 }
 
 test('guided discovery distinguishes repeated and default keyring names with their public IDs', () => {
-  const listed = [MEMBER, LOCKED, ASKED, ELSEWHERE].map(choice)
-  const names = ['Shared', 'Shared', 'Personal', 'Travel']
-  const entries: ProviderIdentityChoice[] = listed.map((item, index) => ({
-    ...item,
-    identity: {
-      ...item.identity,
-      name: { state: 'named', name: names[index] },
-    },
-  }))
+  function named(source: Listed, name: string): ProviderIdentityChoice {
+    const item = choice(source)
+    return {
+      ...item,
+      identity: { ...item.identity, name: { state: 'named', name } },
+    }
+  }
+  const entries = [
+    named(MEMBER, 'Shared'),
+    named(LOCKED, 'Shared'),
+    named(ASKED, 'Personal'),
+    named(ELSEWHERE, 'Travel'),
+  ]
   new Listing(entries).render('', true)
   for (const item of entries) {
     const row = card(item.identity.identityId)
