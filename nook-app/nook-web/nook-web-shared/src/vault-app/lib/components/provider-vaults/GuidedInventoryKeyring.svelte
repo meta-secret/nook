@@ -26,7 +26,7 @@
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
     onCheck: (choice: PlannedDecision['choice']) => Promise<void>
-    children: Snippet
+    children: Snippet<[standing: string]>
   } = $props()
   const text = $derived(new IdentityDecisionText(vault))
   const publicId = $derived(
@@ -58,10 +58,18 @@
   const recovery = $derived(recoverableWithPassphrase(choice))
   const checkPasskey = $derived(choice.passkey_check === 'Available')
   const options = $derived(secondaryAdd || recovery || checkPasskey)
+  const canRequest = $derived(choice.decisions.includes('askToJoin'))
   const explainStanding = $derived(
-    !hasOpenVault ||
-      !['thisBrowser', 'passkeyInUse', 'openedByPasskey', 'unchecked'].includes(
-        choice.standing.kind,
+    !(
+      canRequest &&
+      (choice.standing.kind === 'unchecked' ||
+        choice.standing.kind === 'deviceKeyNotMember')
+    ) &&
+      !(
+        hasOpenVault &&
+        (choice.standing.kind === 'thisBrowser' ||
+          choice.standing.kind === 'passkeyInUse' ||
+          choice.standing.kind === 'openedByPasskey')
       ),
   )
 
@@ -151,7 +159,7 @@
         {standing}
       </p>
     {/if}
-    {@render children()}
+    {@render children(explainStanding ? standing : '')}
     <div class="keyring-actions">
       {#if continuation && !secondaryAdd}{@render continueSetup(
           continuation,
@@ -166,7 +174,7 @@
           onclick={() => decide('finishJoining')}
           >{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</button
         >
-      {:else if choice.decisions.includes('askToJoin')}
+      {:else if canRequest}
         <button
           type="button"
           class="device-setup-secondary"
@@ -178,7 +186,7 @@
       {/if}
     </div>
     {#if options}
-      {#if hasOpenVault}
+      {#if hasOpenVault || canRequest}
         <details class="keyring-options">
           <summary data-testid="inventory-keyring-options"
             >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary

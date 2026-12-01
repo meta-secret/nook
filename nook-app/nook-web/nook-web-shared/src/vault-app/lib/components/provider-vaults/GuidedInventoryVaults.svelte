@@ -9,12 +9,14 @@
     vault,
     choice,
     disabled,
+    standing,
     canOpen,
     onOpen,
   }: {
     vault: VaultState
     choice: ProviderIdentityChoice
     disabled: boolean
+    standing: string
     canOpen: (row: ProviderVaultSummary) => boolean
     onOpen: (row: ProviderVaultSummary) => void
   } = $props()
@@ -52,6 +54,7 @@
     <ul class="vault-list">
       {#each choice.vaults as row (row.storeId)}
         {@const opens = canOpen(row)}
+        {@const status = opens ? '' : access(row)}
         {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
           class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-2"
@@ -63,8 +66,10 @@
             <p class="font-medium">
               {name}
             </p>
-            {#if !opens}<p class="text-sm text-muted-foreground">
-                {access(row)}
+            {#if status && status !== standing}<p
+                class="text-sm text-muted-foreground"
+              >
+                {status}
               </p>{/if}
           </div>
           {#if opens}

@@ -290,13 +290,16 @@
             onDecide={decide}
             onCheck={check}
           >
-            <GuidedInventoryVaults
-              {vault}
-              {choice}
-              {disabled}
-              canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
-              onOpen={openVault}
-            />
+            {#snippet children(standing: string)}
+              <GuidedInventoryVaults
+                {standing}
+                {vault}
+                {choice}
+                {disabled}
+                canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
+                onOpen={openVault}
+              />
+            {/snippet}
           </GuidedInventoryKeyring>
         {/each}
       </div>
