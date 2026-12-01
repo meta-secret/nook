@@ -29,6 +29,7 @@ export type GuidedKeyringInvite = {
   readonly origin: string;
   readonly cloud: Cloud | false;
   readonly switchIdentity: boolean;
+  readonly restoreOnly: boolean;
 };
 
 /** A route can name an identity and mount. Only the active, unlocked member
@@ -67,6 +68,7 @@ export class GuidedKeyringInviteActions {
       identityId,
       label,
       cloud,
+      restoreOnly: false,
       switchIdentity,
       mountId: "",
       epoch: vault.sessionEpoch,
@@ -173,12 +175,15 @@ export class GuidedKeyringInviteActions {
       if (navigated.isErr())
         return fail(vault.t(navigated.error.translationKey));
     }
-    const published = await vault.identityControl.syncWithMounts(
-      step.identityId,
-      step.mountId,
-    );
-    if (!current()) return;
-    if (published.isErr()) return fail(vault.t(published.error.translationKey));
+    if (!step.restoreOnly) {
+      const published = await vault.identityControl.syncWithMounts(
+        step.identityId,
+        step.mountId,
+      );
+      if (!current()) return;
+      if (published.isErr())
+        return fail(vault.t(published.error.translationKey));
+    }
     const selected = vault.identityControl.snapshot;
     if (
       !selected ||
@@ -217,6 +222,7 @@ export class GuidedKeyringInviteActions {
       epoch: vault.sessionEpoch,
       origin: window.location.href,
       cloud: false,
+      restoreOnly: true,
       switchIdentity: false,
     };
     vault.guidedKeyringInvite = resumed;
