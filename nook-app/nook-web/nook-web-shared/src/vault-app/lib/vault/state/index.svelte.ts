@@ -122,6 +122,7 @@ const sessionKeys = [
   "issuedEnrollment",
   "receivedVaultAccess",
   "guidedKeyringJoin",
+  "guidedKeyringInvite",
   "enrollmentJoinRevision",
   "enrollmentIssueRevision",
   "prefillEnrollmentCode",
@@ -268,6 +269,7 @@ class VaultStateSlicesImplementation {
   declare isInviteBusy: VaultSessionState["isInviteBusy"];
   declare enrollmentIssueRevision: VaultSessionState["enrollmentIssueRevision"];
   declare enrollmentJoinRevision: VaultSessionState["enrollmentJoinRevision"];
+  declare guidedKeyringInvite: VaultSessionState["guidedKeyringInvite"];
   declare guidedKeyringJoin: VaultSessionState["guidedKeyringJoin"];
   declare receivedVaultAccess: VaultSessionState["receivedVaultAccess"];
   declare issuedEnrollment: VaultSessionState["issuedEnrollment"];

@@ -79,6 +79,7 @@ type VaultConnectStatusDiscoveryCompletion = {
 };
 
 export interface ProviderLoadOptions {
+  readonly selectVault?: boolean;
   readonly current?: () => boolean;
   readonly ensureLocalRow: boolean;
 }
@@ -321,10 +322,12 @@ export class VaultProviderActions {
     if (loaded.isErr()) return storageErr(loaded.error);
     const snapshot = loaded.value;
     state.providers = snapshot.providers;
-    if (state.selectedLoginVault.kind === LoginVaultSelectionKind.Selected) {
-      state.openActiveVault(state.selectedLoginVault.storeId);
-    } else if (snapshot.activeVaultStoreId.state === "storeId") {
-      state.openActiveVault(snapshot.activeVaultStoreId.value);
+    if (options.selectVault !== false) {
+      if (state.selectedLoginVault.kind === LoginVaultSelectionKind.Selected) {
+        state.openActiveVault(state.selectedLoginVault.storeId);
+      } else if (snapshot.activeVaultStoreId.state === "storeId") {
+        state.openActiveVault(snapshot.activeVaultStoreId.value);
+      }
     }
     state.providersLoaded = true;
     log.debug("providers loaded");
