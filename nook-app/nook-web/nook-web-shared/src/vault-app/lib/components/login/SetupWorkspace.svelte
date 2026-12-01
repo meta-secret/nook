@@ -365,10 +365,15 @@
   .actions.anchored::before {
     content: '';
     position: absolute;
-    left: var(--anchor);
+    --underline-width: min(40px, var(--marker));
+    left: clamp(
+      var(--underline-width) / 2,
+      var(--anchor),
+      100% - var(--underline-width) / 2
+    );
     top: -1px;
     transform: translateX(-50%);
-    width: min(40px, var(--marker));
+    width: var(--underline-width);
     height: 2px;
     background: var(--setup-signal);
   }
