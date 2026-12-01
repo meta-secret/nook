@@ -2379,6 +2379,9 @@
     "device_cta": "Add a device"
   },
   "cloud_inventory": {
+    "opening_keyring": "Opening keyring…",
+    "connecting_keyring": "Connecting the keyring to your cloud…",
+    "preparing_invite": "Preparing the invitation form…",
     "choose_keyring": "Choose an existing keyring",
     "set_up_keyring": "Create my keyring in this cloud",
     "sync_keyring": "Sync this vault with my keyring",
