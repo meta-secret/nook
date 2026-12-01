@@ -15,6 +15,7 @@ import {
   type IdentityVaultView,
   type NookEnrollmentIssueInput,
   type NookSecretPage,
+  type NookRemoteSource,
   type NookVaultManager,
   type PasswordGenerationOptions,
   type ProviderVaultName,
@@ -28,6 +29,11 @@ import {
   type IdentityRun,
 } from "$lib/components/provider-vaults/identity-plan.svelte";
 import { unselectedVaultScope } from "$lib/auth/providers";
+
+type ListedVaultLocation = {
+  readonly source: NookRemoteSource;
+  readonly current: () => boolean;
+};
 
 type GrantedVaultConnection = {
   readonly page: NookSecretPage;
@@ -761,12 +767,13 @@ export class IdentityControlModel {
    * whatever the person did next, such as switching to another vault. */
   async openVault(
     storeId: string,
+    location?: ListedVaultLocation,
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     this.actionPending = true;
     try {
-      const opened = await this.openGrantedVault(storeId);
+      const opened = await this.openGrantedVault(storeId, location);
       if (opened.isErr()) {
         const failure = opened.error;
         log.warn(
@@ -781,16 +788,23 @@ export class IdentityControlModel {
 
   private async openGrantedVault(
     storeId: string,
+    location?: ListedVaultLocation,
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     const receipt = this.vault.receivedVaultAccess;
     const epoch = this.vault.sessionEpoch;
-    const current = (): boolean =>
+    const deviceId = this.vault.deviceId;
+    const sessionCurrent = (): boolean =>
       this.vault.sessionEpoch === epoch &&
+      (!location ||
+        (this.vault.deviceProtectionReady &&
+          this.vault.deviceId === deviceId)) &&
       (!receipt ||
         (this.vault.receivedVaultAccess === receipt &&
           this.vault.deviceProtectionReady));
+    const current = (): boolean =>
+      sessionCurrent() && (!location || location.current());
     const expectedIdentityId = receipt ? receipt.identityId : false;
     const pageSize = this.vault.secretPageSize;
     // Rust reads the vault through the row: a local folder's records come
@@ -798,6 +812,13 @@ export class IdentityControlModel {
     const connect: ScopedIdentityOperation<NookSecretPage> = {
       expectedIdentityId,
       operation: async (manager) => {
+        if (location) {
+          if (!current())
+            throw new VaultStorageFailure(
+              VaultStorageFailureKind.GenerationChanged,
+            );
+          return manager.open_listed_vault(location.source, storeId, pageSize);
+        }
         const saved = await manager.load_auth_providers_snapshot();
         if (!current()) throw new Error("The unlocked device changed");
         const row = manager.identity_vault_provider(saved, storeId);
@@ -806,7 +827,9 @@ export class IdentityControlModel {
     };
     const page = await this.withManager(connect);
     if (page.isErr()) return err(page.error);
-    if (!current()) {
+    // A successful native open already selected this store. Account or
+    // route changes suppress navigation, but the page must match its manager.
+    if (!sessionCurrent()) {
       page.value.free();
       return err(
         new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
@@ -814,7 +837,9 @@ export class IdentityControlModel {
     }
     const request: Parameters<typeof this.completeVaultConnect>[0] = {
       page: page.value,
-      current,
+      // Refreshing the catalog can unmount the single-vault guide after
+      // admission. The unlocked session still owns this committed open.
+      current: sessionCurrent,
     };
     return this.completeVaultConnect(request);
   }
