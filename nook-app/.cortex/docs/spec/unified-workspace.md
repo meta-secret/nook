@@ -93,7 +93,7 @@ actions. **Create a new vault** opens device protection at step 01.
 Choosing a path reveals its progress list. The sender’s list ends at 03.
 
 1. **Set up my device.** The user protects the device and confirms the
-   suggested name **Cipher** or enters their own vault name. Creating the first offline
+   suggested name **Citadel** or enters their own vault name. Creating the first offline
    copy gives the user one linked device.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
