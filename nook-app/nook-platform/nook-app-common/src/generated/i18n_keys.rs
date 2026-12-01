@@ -453,6 +453,7 @@ pub const CLOUD_INVENTORY_PREPARING_INVITE: &str = "cloud_inventory.preparing_in
 pub const CLOUD_INVENTORY_READ: &str = "cloud_inventory.read";
 pub const CLOUD_INVENTORY_REPOSITORY_UNAVAILABLE: &str = "cloud_inventory.repository_unavailable";
 pub const CLOUD_INVENTORY_REQUEST_JOIN: &str = "cloud_inventory.request_join";
+pub const CLOUD_INVENTORY_RESELECT_KEYRING: &str = "cloud_inventory.reselect_keyring";
 pub const CLOUD_INVENTORY_RETRY_CONNECTION: &str = "cloud_inventory.retry_connection";
 pub const CLOUD_INVENTORY_SET_UP_KEYRING: &str = "cloud_inventory.set_up_keyring";
 pub const CLOUD_INVENTORY_SYNC_KEYRING: &str = "cloud_inventory.sync_keyring";

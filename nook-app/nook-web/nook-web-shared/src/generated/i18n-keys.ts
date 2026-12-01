@@ -383,6 +383,7 @@ export const I18N_KEYS = {
   CloudInventoryRead: 'cloud_inventory.read',
   CloudInventoryRepositoryUnavailable: 'cloud_inventory.repository_unavailable',
   CloudInventoryRequestJoin: 'cloud_inventory.request_join',
+  CloudInventoryReselectKeyring: 'cloud_inventory.reselect_keyring',
   CloudInventoryRetryConnection: 'cloud_inventory.retry_connection',
   CloudInventorySetUpKeyring: 'cloud_inventory.set_up_keyring',
   CloudInventorySyncKeyring: 'cloud_inventory.sync_keyring',
