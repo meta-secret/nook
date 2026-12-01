@@ -4,6 +4,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
   import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+  import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { Button } from '$lib/components/ui/button'
   import ICloudEnrollmentAuth from '$lib/components/login/ICloudEnrollmentAuth.svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -73,7 +74,19 @@
     }
     return vault.t(request)
   })
-  let pending = $state(false)
+  type ConnectionPhase = 'idle' | 'signIn' | 'checkAccount' | 'connect'
+  let phase = $state<ConnectionPhase>('idle')
+  const pending = $derived(phase !== 'idle')
+  const status = $derived.by(() => {
+    switch (phase) {
+      case 'signIn': return I18N_KEYS.ReceiverWaitingGoogle
+      case 'checkAccount': return I18N_KEYS.ReceiverCheckingGoogle
+      case 'connect': return I18N_KEYS.ReceiverConnecting
+      case 'idle':
+        if (vault.isInviteBusy) return I18N_KEYS.ReceiverConnecting
+        return drive && !prepared && !errorKey ? I18N_KEYS.ReceiverPreparingGoogle : false
+    }
+  })
   let prepared = $state(false)
   let attempt = $state(0)
   let errorKey = $state('')
@@ -98,14 +111,35 @@
     }
   })
 
-  async function signIn() {
-    if (!drive || !drive.account || !prepared) return
-    const choice = drive
-    pending = true
+  async function connect(access?: GoogleDriveAccess): Promise<void> {
+    phase = 'connect'
     errorKey = ''
     try {
-      const result = await EnrollmentGrantAccounts.authorizeDrive(drive.account)
-      if (!mounted || choice !== drive) return
+      await onContinue(access)
+    } catch {
+      if (mounted) errorKey = I18N_KEYS.ProviderIdentitiesJoinFailed
+    } finally {
+      if (mounted) phase = 'idle'
+    }
+  }
+
+  function submit(): void {
+    if (!disabled && !pending) void connect()
+  }
+
+  async function signIn() {
+    if (!drive || !drive.account || !prepared || pending || disabled) return
+    const choice = drive
+    const epoch = vault.sessionEpoch
+    const revision = vault.enrollmentJoinRevision
+    const current = () => mounted && drive === choice && vault.sessionEpoch === epoch && vault.enrollmentJoinRevision === revision
+    phase = 'signIn'
+    errorKey = ''
+    try {
+      const result = await EnrollmentGrantAccounts.authorizeDrive(drive.account, () => {
+        if (current()) phase = 'checkAccount'
+      })
+      if (!current()) return
       if (result.isErr()) {
         const failure = result.error
         if (
@@ -119,9 +153,11 @@
         )
           errorKey = I18N_KEYS.JoinGoogleCancelled
         else errorKey = failure.translationKey
-      } else await onContinue(result.value)
+      } else await connect(result.value)
+    } catch {
+      if (current()) errorKey = I18N_KEYS.ProviderSetupGoogleSignInRetry
     } finally {
-      if (mounted) pending = false
+      if (mounted) phase = 'idle'
     }
   }
 </script>
@@ -160,7 +196,7 @@
         type="button"
         class={drive ? 'device-setup-secondary' : 'device-setup-primary'}
         disabled={disabled || pending}
-        onclick={() => onContinue()}
+        onclick={submit}
         data-testid="submit-enrollment-code-btn"
       >
         {vault.t(
@@ -169,6 +205,9 @@
             : I18N_KEYS.JoinSubmit,
         )}
       </Button>
+    {/if}
+    {#if status}
+      <ReceiverConnectionStatus message={vault.t(status)} />
     {/if}
     {#if errorKey}
       <p

@@ -1,3 +1,4 @@
+import { PaintOpportunity } from "$lib/runtime/paint-opportunity";
 import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
 import {
   NativeVaultStorageFailure,
@@ -611,6 +612,8 @@ export class PasswordEnrollmentActions {
     state.isVerifying = true;
     state.isInviteBusy = true;
     try {
+      await PaintOpportunity.next();
+      if (!current()) return;
       let payload: ReturnType<typeof decrypt_enrollment_payload>;
       try {
         payload = decrypt_enrollment_payload(code, password);

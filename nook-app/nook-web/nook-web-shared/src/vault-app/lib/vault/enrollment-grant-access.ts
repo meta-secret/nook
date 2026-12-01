@@ -67,7 +67,10 @@ export class EnrollmentGrantAccounts {
   }
 
   /** The prepared GIS client opens its consent window within this click. */
-  static async authorizeDrive(account: string): Promise<DriveGrantResult> {
+  static async authorizeDrive(
+    account: string,
+    onChecking: () => void,
+  ): Promise<DriveGrantResult> {
     const request: Parameters<
       typeof googleOAuthSession.requestGoogleDriveSharedAccess
     >[0] = {
@@ -77,6 +80,7 @@ export class EnrollmentGrantAccounts {
     const tokens =
       await googleOAuthSession.requestGoogleDriveSharedAccess(request);
     if (tokens.isErr()) return err(tokens.error);
+    onChecking();
     const verification: VerifyDrive = {
       invited: account,
       authorization: tokens.value,

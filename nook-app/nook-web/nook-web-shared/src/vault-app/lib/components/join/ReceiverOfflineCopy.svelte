@@ -13,6 +13,7 @@
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import SetupDockBack from '../login/SetupDockBack.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
+  import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { ReceiverStage } from './receiver-stage'
 
   let {
@@ -62,8 +63,9 @@
       vault.localVaults.some((entry) => entry.storeId === target?.storeId),
     ),
   )
+  const receiving = $derived(fromInvite && vault.isInviteBusy)
   const stage = $derived(
-    saved
+    receiving ? ReceiverStage.Connect : saved
       ? ReceiverStage.Saved
       : member && target && vault.deviceProtectionReady
         ? ReceiverStage.SaveOffline
@@ -237,7 +239,7 @@
             : I18N_KEYS.ReceiverConnectDevice,
       )}
     </h2>
-    {#if grants.length > 1}
+    {#if !receiving && grants.length > 1}
       <fieldset
         class="grid w-full gap-2"
         disabled={working}
@@ -261,7 +263,9 @@
         {/each}
       </fieldset>
     {/if}
-    {#if target && member}
+    {#if receiving}
+      <ReceiverConnectionStatus message={vault.t(I18N_KEYS.ReceiverConnecting)} />
+    {:else if target && member}
       <div class="setup-dock-row">
         <div class="setup-dock-context">
           <DeviceSetupVaultCopy
