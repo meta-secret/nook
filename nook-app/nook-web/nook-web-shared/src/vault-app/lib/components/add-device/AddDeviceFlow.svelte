@@ -161,10 +161,10 @@ Every place that offers "Add a device" opens this.
 
   onMount(() => {
     if (keyringId) {
-      const prepareAction = surface.querySelector<HTMLElement>(
-        '[data-testid="setup-prepare-invite"]',
+      const heading = surface.querySelector<HTMLElement>(
+        '[data-testid="onboard-settings-heading"]',
       )
-      if (prepareAction) focusHeadingOnEntry(prepareAction)
+      if (heading) focusHeadingOnEntry(heading)
     } else {
       void control.followOpenVault().then((refreshed) => {
         if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
@@ -305,7 +305,7 @@ Every place that offers "Add a device" opens this.
             </div>
           </div>
         </div>
-      {:else if guidedMount && guideLabel && !preparing && stage === PairingStage.Invite}
+      {:else if onBackToCloud && guideLabel && !preparing && stage === PairingStage.Invite}
         <div class="setup-dock-row">
           <div class="setup-dock-context">
             <DeviceSetupVaultCopy
