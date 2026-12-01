@@ -2328,7 +2328,7 @@
       "complete": "Complete",
       "create_offline": "Use your vault offline on this device.",
       "connect_cloud": "Set up cloud sync",
-      "local_status": "This vault is only on this device.",
+      "local_status": "Vault saved on this device.",
       "cloud_benefit": "Keep an encrypted copy in your cloud so you can add another device.",
       "open_local": "Open on this device only",
       "cloud_caption": "Choose where to sync",
