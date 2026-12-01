@@ -30,14 +30,20 @@ pub enum ProviderFailureCode {
     InviteExpired,
     /// Another installation has already redeemed this one-time invite.
     InviteAlreadyUsed,
+    /// The selected repository was not visible to this token.
+    GitHubRepositoryNotFound,
 }
 
 impl ProviderFailureCode {
+    pub const GITHUB_REPOSITORY_NOT_FOUND: &'static str = "GITHUB_REPOSITORY_NOT_FOUND";
+
     /// Classify a caught failure by its message. Each refusal's message is
     /// its translation key, which every export rejects with unchanged.
     #[must_use]
     pub fn classify(message: &str) -> Self {
-        if message == i18n_keys::JOIN_INVITE_EXPIRED {
+        if message == Self::GITHUB_REPOSITORY_NOT_FOUND {
+            Self::GitHubRepositoryNotFound
+        } else if message == i18n_keys::JOIN_INVITE_EXPIRED {
             Self::InviteExpired
         } else if message == i18n_keys::JOIN_INVITE_ALREADY_USED {
             Self::InviteAlreadyUsed
@@ -64,7 +70,7 @@ impl ProviderFailureCode {
             }
             Self::InviteExpired => i18n_keys::JOIN_INVITE_EXPIRED,
             Self::InviteAlreadyUsed => i18n_keys::JOIN_INVITE_ALREADY_USED,
-            Self::Unclassified => operation_failed,
+            Self::GitHubRepositoryNotFound | Self::Unclassified => operation_failed,
         }
     }
 }
@@ -119,6 +125,7 @@ impl ProviderFailureCause {
     pub fn classify(message: &str) -> Self {
         match ProviderFailureCode::classify(message) {
             ProviderFailureCode::GitHubTokenRejected => Self::Unauthorized,
+            ProviderFailureCode::GitHubRepositoryNotFound => Self::NotFound,
             ProviderFailureCode::S3KeyAccessDenied => Self::Forbidden,
             ProviderFailureCode::VaultFolderHoldsAnotherVault
             | ProviderFailureCode::InviteExpired

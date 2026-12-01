@@ -306,14 +306,38 @@ mod browser_tests {
             repo: "chosen".to_owned(),
         }
         .encode()?;
-        for failure in [
-            vec![FetchRoute::failing("GET", REPO, 404)],
-            vec![FetchRoute::failing("GET", TREE, 404), repo(), repo()],
-            vec![FetchRoute::failing("GET", TREE, 403), repo(), repo()],
-            vec![FetchRoute::failing("GET", TREE, 409), repo(), repo()],
+        use nook_core::ProviderFailureCode;
+        for (failure, expected) in [
+            (
+                vec![FetchRoute::failing("GET", REPO, 404)],
+                ProviderFailureCode::GitHubRepositoryNotFound,
+            ),
+            (
+                vec![FetchRoute::failing("GET", REPO, 403)],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 404), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 403), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
+            (
+                vec![FetchRoute::failing("GET", TREE, 409), repo(), repo()],
+                ProviderFailureCode::Unclassified,
+            ),
         ] {
             let stub = FetchStub::install(std::iter::once(user()).chain(failure).collect())?;
-            assert!(list_remote_vaults(&source, "").await.is_err());
+            let Err(error) = list_remote_vaults(&source, "").await else {
+                anyhow::bail!("an unreadable repository or tree cannot be reported empty");
+            };
+            let message = js_sys::Error::from(wasm_bindgen::JsValue::from(error)).message();
+            assert_eq!(
+                ProviderFailureCode::classify(&String::from(message)),
+                expected
+            );
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }
         let mut routes = vec![user()];
@@ -332,6 +356,31 @@ mod browser_tests {
         let listing = js(list_remote_vaults(&source, "").await)?.decode()?;
         assert!(listing.vaults.is_empty() && listing.identities.is_empty());
         assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn addressed_inventory_explicit_repository_creation_requires_created_status()
+    -> anyhow::Result<()> {
+        use crate::public_api::create_github_backup_repository;
+        for status in [201, 200, 202, 403, 409, 422] {
+            let stub = FetchStub::install(vec![FetchRoute {
+                method: "POST",
+                url_contains: "api.github.com/user/repos".to_owned(),
+                status,
+                body: "{}".to_owned(),
+            }])?;
+            let result = create_github_backup_repository("test-token", "chosen").await;
+            assert_eq!(result.is_ok(), status == 201);
+            assert_eq!(stub.calls(), ["POST https://api.github.com/user/repos"]);
+        }
         Ok(())
     }
 

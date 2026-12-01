@@ -295,7 +295,10 @@ impl GitHubRepository<'_> {
                 repo,
             })?
         else {
-            return self.scope.missing_tree();
+            return match &self.scope {
+                GitHubRepositoryScope::Existing(_) => Err(NookError::GitHubRepositoryNotFound),
+                GitHubRepositoryScope::Prepared(_) => Ok(Vec::new()),
+            };
         };
         let branch = urlencoding::encode(&repo_info.default_branch);
         let tree_url =

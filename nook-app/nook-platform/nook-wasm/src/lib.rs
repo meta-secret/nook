@@ -279,6 +279,9 @@ pub enum NookError {
     #[error("{}", i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED)]
     GitHubTokenRejected,
 
+    #[error("{}", nook_core::ProviderFailureCode::GITHUB_REPOSITORY_NOT_FOUND)]
+    GitHubRepositoryNotFound,
+
     /// A vault's folder on a provider holds another vault's events, so
     /// sync stops there. Its message is its translation key, classified like
     /// every other refusal.
