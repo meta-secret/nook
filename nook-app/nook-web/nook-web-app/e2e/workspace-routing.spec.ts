@@ -2,6 +2,7 @@ import { expect, test } from './fixtures'
 import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
+  expectSetupLocked,
   connectLocalVault,
   createFirstRunKey,
   disableVaultIdleLock,
@@ -59,13 +60,18 @@ test.describe('persistent workspace routing', () => {
         : route.abort('internetdisconnected'),
     )
     await page.reload()
-    await unlockSetupWorkspace(page, storeId)
+    await unlockSetupWorkspace(page)
     await expect(page).toHaveURL(/\/setup$/)
     await expect(open).toBeVisible()
     await footer.getByTestId('setup-lock-vault').click()
-    await expect(page.getByTestId('login-gate')).toBeVisible()
-    await authorizeDeviceProtection(page, { storeId })
-    await openVaultPage(page)
+    const unlock = await expectSetupLocked(page)
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+    await expect(page.getByText(storeId, { exact: true })).toHaveCount(0)
+    await unlock.click()
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(guide.getByTestId('setup-cloud-overview')).toContainText(name)
+    await open.click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
     expect(storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))).toBe(
       storeId,
     )

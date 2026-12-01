@@ -4,6 +4,7 @@ import {
   connectLocalVault,
   createFirstRunKey,
   nameFirstVault,
+  expectSetupLocked,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   installGoogleOAuthMock,
   installPasskeyMock,
@@ -228,8 +229,8 @@ test.describe('an identity without a vault', () => {
     await page.goto('/app/')
     await createFirstRunKey(page)
     await page.reload()
-    const unlock = page.getByTestId('setup-unlock-device')
-    await expect(unlock).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    const unlock = await expectSetupLocked(page)
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
     await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
     await unlock.click()
     await nameFirstVault(page, 'Reopened vault')

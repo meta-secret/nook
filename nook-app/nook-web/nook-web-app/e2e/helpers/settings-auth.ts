@@ -669,11 +669,28 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
     .not.toBe(VaultPanelUnlockProgress.Waiting)
 }
 
-/** Authorize the local vault on /setup and leave its setup controls in place. */
-export async function unlockSetupWorkspace(page: Page, storeId = '') {
-  await openVaultPanelAndUnlock(page, storeId)
+/** The protected setup page exposes one way to unlock and no vault identities. */
+export async function expectSetupLocked(page: Page) {
+  const gate = page.getByTestId('setup-locked-device')
+  await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect(page).toHaveURL(/\/setup$/)
+  await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
+    /lock/i,
+  )
+  await expect(gate.getByRole('button')).toHaveCount(1)
+  const unlock = gate.getByTestId('setup-unlock-device')
+  await expect(unlock).toHaveAccessibleName('Unlock')
+  await expect(unlock).toBeEnabled()
+  await expect(page.getByTestId('identity-card')).toHaveCount(0)
+  await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+  await expect(page.getByTestId('setup-guide')).toHaveCount(0)
+  return unlock
+}
+
+/** Reopen guided setup directly, including when the browser already unlocked it. */
+export async function unlockSetupWorkspace(page: Page) {
+  const unlock = page.getByTestId('setup-unlock-device')
   const workspace = page.getByTestId('setup-workspace')
-  const unlock = page.getByTestId('device-protection-unlock-btn')
   await expect(
     workspace.or(unlock).filter({ visible: true }).first(),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
