@@ -69,6 +69,7 @@ type InviteProviderBuild = Result<
 >;
 
 type SharedInviteGrant = {
+  readonly publishVault: boolean;
   readonly provider: StorageProvider;
   readonly joiner: SharedJoinerSelection;
 };
@@ -185,7 +186,7 @@ export class IdentityEnrollmentIssue {
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
       for (const source of sources) {
-        const built = await this.inviteProvider(source);
+        const built = await this.inviteProvider(source, !scope);
         if (built.isErr()) {
           for (const provider of providers) provider.free();
           return storageErr(built.error);
@@ -260,10 +261,10 @@ export class IdentityEnrollmentIssue {
   /** One provider of the invite: a credential-free grant naming the picked
    * account for Google Drive and iCloud, or the provider with the key the
    * inviter chose for it. */
-  private async inviteProvider({
-    choice,
-    provider,
-  }: InviteProviderSource): Promise<InviteProviderBuild> {
+  private async inviteProvider(
+    { choice, provider }: InviteProviderSource,
+    publishVault: boolean,
+  ): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (provider.provider.type) {
       case "local":
@@ -313,7 +314,11 @@ export class IdentityEnrollmentIssue {
               EnrollmentIssueRejection.ProviderNotMount,
             ),
           );
-        const grant: SharedInviteGrant = { provider, joiner: choice.joiner };
+        const grant: SharedInviteGrant = {
+          provider,
+          joiner: choice.joiner,
+          publishVault,
+        };
         return this.sharedProvider(grant);
       }
     }
@@ -322,6 +327,7 @@ export class IdentityEnrollmentIssue {
   private async sharedProvider({
     provider,
     joiner,
+    publishVault,
   }: SharedInviteGrant): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (joiner.kind) {
@@ -334,11 +340,30 @@ export class IdentityEnrollmentIssue {
       case SharedJoinerSelectionKind.Selected:
         break;
     }
-    // The new device reads the vault from the shared target, so it must
-    // hold the current vault event log before the invite exists.
+    // The normal vault-backed request also publishes its vault's outbox.
+    // The keyring-only route has already published its selected identity mount.
+    if (publishVault) {
+      const flushed = await this.flushOpenVault(provider);
+      if (flushed.isErr()) return storageErr(flushed.error);
+    }
+    try {
+      return storageOk(
+        enrollment_shared_provider_for_architecture(
+          provider,
+          state.vaultArchitecture,
+          joiner.email,
+        ),
+      );
+    } catch (failure) {
+      return storageErr(new NativeVaultStorageFailure(failure));
+    }
+  }
+
+  private flushOpenVault(provider: StorageProvider) {
+    const state = this.state;
     const targetArgs: ReturnType<typeof state.providerWasmArgs> =
       state.providerWasmArgs(provider);
-    const flushed = await state.enqueueStorage(async () => {
+    return state.enqueueStorage(async () => {
       const admittedManager = state.admitManager();
       if (admittedManager.isErr()) return storageErr(admittedManager.error);
       try {
@@ -351,17 +376,5 @@ export class IdentityEnrollmentIssue {
         return storageErr(new NativeVaultStorageFailure(nativeFailure));
       }
     });
-    if (flushed.isErr()) return storageErr(flushed.error);
-    try {
-      return storageOk(
-        enrollment_shared_provider_for_architecture(
-          provider,
-          state.vaultArchitecture,
-          joiner.email,
-        ),
-      );
-    } catch (failure) {
-      return storageErr(new NativeVaultStorageFailure(failure));
-    }
   }
 }

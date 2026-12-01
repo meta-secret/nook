@@ -106,7 +106,31 @@ export async function saveCurrentKeyringCloud(
         const existing = find_duplicate_sync_provider(snapshot, row);
         if (existing.state === "duplicate") {
           mountId = existing.provider.id;
-          return ok(snapshot);
+          // Let Rust merge a refreshed OAuth authorization into the saved row;
+          // service-owned keys, siblings, and the selected vault remain intact.
+          const merge: ProviderSaveRequest = {
+            ...request,
+            snapshot: {
+              providers: [existing.provider],
+              activeVaultStoreId: unselectedVaultScope(),
+            },
+            duplicates: "keepExisting",
+          };
+          const merged = apply_provider_save_policy(merge);
+          try {
+            const updated = merged.snapshot.providers.find(
+              (provider) => provider.id === mountId,
+            );
+            if (!updated) return err(changed());
+            return ok({
+              ...snapshot,
+              providers: snapshot.providers.map((provider) =>
+                provider.id === mountId ? updated : provider,
+              ),
+            });
+          } finally {
+            merged.free();
+          }
         }
         return ok({ ...snapshot, providers: [...snapshot.providers, row] });
       });
