@@ -1,5 +1,9 @@
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { ok, type Result } from 'neverthrow'
+import { err, ok, type Result } from 'neverthrow'
+import {
+  VaultStorageFailure,
+  VaultStorageFailureKind,
+} from '$lib/runtime/storage-failure'
 import { SerialOperationQueue } from '$lib/runtime/serial-operation-queue'
 import initNookWasm, {
   DeviceProtectionStatus,
@@ -142,7 +146,7 @@ test.each(['refresh', 'close'])(
   },
 )
 
-test('an admitted existing identity is saved beside the original without uploading the original vault', async () => {
+test('retry after admission saves only the selected cloud beside the original without re-registering its key', async () => {
   const configuration = S3ConnectionFixture.configuration()
   const { inventory, vault } = setup(s3_provider_draft(configuration))
   const read = vi
@@ -150,18 +154,30 @@ test('an admitted existing identity is saved beside the original without uploadi
     .mockResolvedValue({ kind: FirstRunInventoryKind.Loaded, listing })
   const manager = new NookVaultManager()
   vault.openManager(manager)
-  vi.spyOn(manager, 'add_identity_with_passkey').mockResolvedValue({
-    identityId: remote.identity.identityId,
-    selection: 'besideIdentityInUse',
-  })
+  const admit = vi
+    .spyOn(manager, 'add_identity_with_passkey')
+    .mockResolvedValue({
+      identityId: remote.identity.identityId,
+      selection: 'besideIdentityInUse',
+    })
   const save = vi
     .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedIdentity')
+    .mockResolvedValueOnce(
+      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    )
     .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
   const draft = vault.providerDraft
   await inventory.read()
   expect(read).toHaveBeenCalledWith({ kind: 's3', configuration })
   const selected = await inventory.act(remoteChoice(), 'addToBrowser')
-  expect(selected.kind).toBe('connected')
+  expect(selected.kind).toBe('connectionFailed')
+  expect(vault.errorMsg).toBe('')
+  expect(await inventory.act(remoteChoice(), 'addToBrowser')).toEqual({
+    kind: 'stale',
+  })
+  expect(await inventory.retryConnection()).toEqual({ kind: 'connected' })
+  expect(admit).toHaveBeenCalledOnce()
+  expect(save).toHaveBeenCalledTimes(2)
   expect(save).toHaveBeenCalledWith(
     remote.identity.identityId,
     expect.objectContaining({ draft }),
@@ -170,6 +186,37 @@ test('an admitted existing identity is saved beside the original without uploadi
   expect(vault.providers).toEqual([])
   expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
 })
+
+test.each(['account', 'session', 'exit'])(
+  'a pending provider write cannot cross a change of %s',
+  async (change) => {
+    const { vault, inventory } = setup(
+      s3_provider_draft(S3ConnectionFixture.configuration()),
+    )
+    vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
+      kind: FirstRunInventoryKind.Loaded,
+      listing,
+    })
+    const save = vi
+      .spyOn(
+        ProviderPersistenceActions.prototype,
+        'saveProviderForAddedIdentity',
+      )
+      .mockResolvedValue(
+        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      )
+    await inventory.read()
+    expect(
+      (await inventory.connectAdmitted(remote.identity.identityId)).kind,
+    ).toBe('connectionFailed')
+    if (change === 'account')
+      vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
+    if (change === 'session') vault.sessionEpoch++
+    if (change === 'exit') inventory.close()
+    expect(await inventory.retryConnection()).toEqual({ kind: 'stale' })
+    expect(save).toHaveBeenCalledOnce()
+  },
+)
 
 test('leaving a queued identity choice never starts a passkey or sends a join request for its old location', async () => {
   const { inventory, vault } = setup(ProviderDraftFixture.googleDriveSignedIn())

@@ -50,6 +50,7 @@
   let result = $state.raw<GuidedInventoryRead | false>(false)
   let checks = $state.raw<IdentityChoicesRequest['checks']>([])
   let failure = $state('')
+  let connectionPending = $state(false)
   let working = $state('')
   let generation = 0
   const waiting = $derived(
@@ -108,6 +109,7 @@
   async function read(reader: GuidedCloudInventory): Promise<void> {
     const version = ++generation
     result = false
+    connectionPending = false
     checks = []
     failure = ''
     working = ''
@@ -134,8 +136,8 @@
     id,
     run,
     invalidateOnFailure,
-  }: InventoryOperation): Promise<void> {
-    if (disabled) return
+  }: InventoryOperation): Promise<boolean> {
+    if (disabled) return false
     const version = generation
     const reader = source
     working = id
@@ -143,23 +145,47 @@
     failure = ''
     try {
       const outcome = await run()
-      if (version !== generation || reader !== source) return
-      if (outcome.kind === 'failed') {
+      if (version !== generation || reader !== source) return false
+      if (outcome.kind === 'connectionFailed') {
+        connectionPending = true
+        failure = outcome.failure
+      } else if (outcome.kind === 'failed') {
         if (invalidateOnFailure) result = outcome
         else failure = outcome.failure
       } else if (outcome.kind === 'refresh') await read(reader)
+      return outcome.kind === 'connected'
     } finally {
       if (version === generation) working = ''
       if (reader === source) inventoryBusy = false
     }
   }
 
-  function decide({ choice, decision }: PlannedDecision): Promise<void> {
+  async function decide({ choice, decision }: PlannedDecision): Promise<void> {
     const operation: InventoryOperation = {
       id: choice.identity.identityId,
       run: () => source.act(choice, decision),
     }
-    return act(operation)
+    await act(operation)
+  }
+
+  function recoveryConnection(identityId: string): () => Promise<boolean> {
+    const reader = source
+    return () => {
+      if (reader !== source) return Promise.resolve(false)
+      const operation: InventoryOperation = {
+        id: identityId,
+        run: () => reader.connectAdmitted(identityId),
+      }
+      return act(operation)
+    }
+  }
+
+  function retryConnection(): void {
+    const operation: InventoryOperation = {
+      id: 'cloud',
+      run: () => source.retryConnection(),
+    }
+    void act(operation)
   }
 
   function createRepository(): void {
@@ -216,7 +242,7 @@
         <span class="inventory-count">{choices.value.length}</span>
       {/if}
     </h3>
-    {#if result && result.kind !== 'unaddressed' && !waiting}
+    {#if result && result.kind !== 'unaddressed' && !waiting && !connectionPending}
       <button
         type="button"
         class="device-setup-secondary"
@@ -229,13 +255,21 @@
       </button>
     {/if}
   </div>
-  {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
+  {#if connectionPending}
+    <p>{vault.t(I18N_KEYS.CloudInventoryAdmitted)}</p>
+    <button
+      type="button"
+      class="device-setup-primary"
+      {disabled}
+      data-testid="guided-inventory-retry-connection"
+      onclick={retryConnection}
+    >
+      {vault.t(I18N_KEYS.CloudInventoryRetryConnection)}
+    </button>
+  {:else if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
-    <KeyringRecoveryWords
-      {vault}
-      {join}
-      connect={() => source.finishRecovery(join.identityId)}
-    />
+    {@const connect = recoveryConnection(join.identityId)}
+    <KeyringRecoveryWords {vault} {join} {connect} />
   {:else if !result}
     <p role="status" data-testid="guided-inventory-loading">
       {vault.t(I18N_KEYS.CloudInventoryLoading)}
@@ -301,7 +335,7 @@
       {failure}
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
-  {#if !waiting && result && (newShare || (choices && choices.isOk()))}
+  {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
     {@const populated = choices && choices.isOk() && choices.value.length > 0}
     <button
       type="button"

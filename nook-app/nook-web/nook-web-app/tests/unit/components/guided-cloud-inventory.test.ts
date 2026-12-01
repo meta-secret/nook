@@ -171,6 +171,39 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   expect(onBackup).not.toHaveBeenCalled()
 })
 
+test('an admitted keyring offers only the remaining connection retry after a failed save', async () => {
+  const row = joinedSummary('idn_sharedvault', 'keyInUse')
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { identities: [], vaults: [row] },
+  })
+  const act = vi
+    .spyOn(GuidedCloudInventory.prototype, 'act')
+    .mockResolvedValue({
+      kind: 'connectionFailed',
+      failure: 'Cloud is unavailable',
+    })
+  const retry = vi
+    .spyOn(GuidedCloudInventory.prototype, 'retryConnection')
+    .mockResolvedValue({ kind: 'connected' })
+  const { view, onBackup } = show()
+  await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
+  await fireEvent.click(
+    view.getByRole('button', { name: en.cloud_inventory.add_keyring }),
+  )
+  expect(view.getByRole('alert').textContent).toBe('Cloud is unavailable')
+  expect(view.getByText(en.cloud_inventory.admitted)).toBeTruthy()
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  expect(view.queryByTestId('setup-identity-continue')).toBeFalsy()
+  expect(view.queryByTestId('guided-inventory-refresh')).toBeFalsy()
+  await fireEvent.click(
+    view.getByRole('button', { name: en.cloud_inventory.retry_connection }),
+  )
+  expect(retry).toHaveBeenCalledOnce()
+  expect(act).toHaveBeenCalledOnce()
+  expect(onBackup).not.toHaveBeenCalled()
+})
+
 test('a pending join checks its existing request and never offers a second request', async () => {
   const row = {
     ...joinedSummary('idn_waitinghere', 'requested'),

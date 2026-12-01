@@ -1,11 +1,9 @@
 import { err, type Result } from "neverthrow";
 import {
-  bind_google_drive_folder,
   create_github_backup_repository,
   ProviderFailureCode,
   provider_failure_code,
   draft_storage_args,
-  existing_google_drive_vault_folder_id,
   list_remote_vaults,
   provider_failure_translation_key,
   type CredentialCheckReport,
@@ -28,7 +26,7 @@ import {
   IdentityPlanOutcomeKind,
   type IdentityPlanRun,
 } from "./identity-plan-actions";
-import { ProviderPersistenceActions } from "./provider-persistence.svelte";
+import { saveAdmittedKeyringCloud } from "./guided-keyring-cloud";
 import { WorkspaceSection } from "./state/ui.svelte";
 
 type InventoryFailure = { readonly kind: "failed"; readonly failure: string };
@@ -36,7 +34,9 @@ export type GuidedInventoryRead =
   | { readonly kind: "loaded"; readonly listing: ListedVaults }
   | { readonly kind: "unaddressed" | "repositoryUnavailable" | "stale" }
   | InventoryFailure;
+type PendingConnection = { identityId: string; epoch: number };
 export type GuidedInventoryAction =
+  | { readonly kind: "connectionFailed"; readonly failure: string }
   | { readonly kind: "refresh" | "connected" | "waiting" | "stale" }
   | InventoryFailure;
 
@@ -49,6 +49,8 @@ export class GuidedCloudInventory {
   private repositoryUnavailable = false;
   private closed = false;
   private readGeneration = 0;
+  private admitted: PendingConnection | false = false;
+  private saving = false;
 
   constructor(
     private readonly vault: VaultState,
@@ -92,6 +94,7 @@ export class GuidedCloudInventory {
 
   close(): void {
     this.closed = true;
+    this.admitted = false;
     this.access.clearKeyring();
   }
 
@@ -104,6 +107,7 @@ export class GuidedCloudInventory {
   }
 
   async read(): Promise<GuidedInventoryRead> {
+    if (this.admitted) return { kind: "stale" };
     const generation = ++this.readGeneration;
     const current = () => this.current() && this.readGeneration === generation;
     this.access.clearKeyring();
@@ -220,6 +224,7 @@ export class GuidedCloudInventory {
     decision: IdentityDecision,
   ): Promise<GuidedInventoryAction> {
     if (
+      this.admitted ||
       !this.current() ||
       !this.source ||
       !this.listedIdentity(choice.identity.identityId)
@@ -228,6 +233,7 @@ export class GuidedCloudInventory {
     const run: IdentityPlanRun = {
       source: { kind: "remote", source: this.source },
       planned: [{ choice, decision }],
+      guidedDraft: this.draft,
     };
     const acted = await new IdentityPlanActions(this.vault, () =>
       this.current(),
@@ -250,56 +256,50 @@ export class GuidedCloudInventory {
       case IdentityPlanOutcomeKind.AddedBeside:
         break;
     }
-    const saved = await this.finishRecovery(choice.identity.identityId);
-    if (saved) return { kind: "connected" };
-    return this.current()
-      ? { kind: "failed", failure: this.vault.errorMsg }
-      : { kind: "stale" };
+    return this.connectAdmitted(choice.identity.identityId);
   }
 
-  /** Seal the selected account solely for the identity that Rust admitted. */
-  async finishRecovery(identityId: string): Promise<boolean> {
-    if (!this.current() || !this.source || !this.listedIdentity(identityId))
-      return false;
+  /** Only a completed native admission or accepted recovery reaches this point. */
+  async connectAdmitted(identityId: string): Promise<GuidedInventoryAction> {
+    if (this.admitted || !this.current() || !this.listedIdentity(identityId))
+      return { kind: "stale" };
+    this.admitted = { identityId, epoch: this.vault.sessionEpoch };
+    return this.retryConnection();
+  }
+
+  /** A failed cloud write can be retried without repeating key registration. */
+  async retryConnection(): Promise<GuidedInventoryAction> {
+    const admission = this.admitted;
+    const source = this.source;
+    if (!admission || !source || this.saving) return { kind: "stale" };
     const vault = this.vault;
-    let draft = this.draft;
+    const current = () =>
+      this.current() &&
+      this.admitted === admission &&
+      admission.epoch === vault.sessionEpoch;
+    if (!current()) return { kind: "stale" };
+    this.saving = true;
     try {
-      if (this.source.kind === "googleDrive") {
-        const id = await existing_google_drive_vault_folder_id(
-          this.source.accessToken,
-        );
-        if (!this.current()) return false;
-        const binding: Parameters<typeof bind_google_drive_folder>[0] = {
-          draft,
-          folderId: id,
-        };
-        draft = bind_google_drive_folder(binding);
-      }
-      const persistence = new ProviderPersistenceActions(vault);
-      const selected: NonNullable<
-        Parameters<typeof persistence.saveProviderForAddedIdentity>[1]
-      > = {
-        draft,
-        current: () => this.current(),
-        existing: false,
+      const request: Parameters<typeof saveAdmittedKeyringCloud>[1] = {
+        draft: this.draft,
+        source,
+        identityId: admission.identityId,
+        current,
       };
-      const saved = await persistence.saveProviderForAddedIdentity(
-        identityId,
-        selected,
-      );
-      if (!this.current()) return false;
-      if (saved.isErr()) {
-        vault.errorMsg = vault.t(saved.error.translationKey);
-        return false;
-      }
+      const saved = await saveAdmittedKeyringCloud(vault, request);
+      if (!current()) return { kind: "stale" };
+      if (saved.isErr())
+        return {
+          kind: "connectionFailed",
+          failure: vault.t(saved.error.translationKey),
+        };
+      this.admitted = false;
       vault.cancelProviderSetup();
       vault.cancelAddProvider();
       vault.openSection(WorkspaceSection.Identities);
-      return true;
-    } catch {
-      if (this.current())
-        vault.errorMsg = vault.t(I18N_KEYS.ErrorsVaultConnectionFailed);
-      return false;
+      return { kind: "connected" };
+    } finally {
+      this.saving = false;
     }
   }
 }
