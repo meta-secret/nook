@@ -260,14 +260,16 @@
       {@attach focusHeadingOnEntry}
       id="guided-inventory-title"
       data-testid="guided-inventory-title"
-      class="text-xl font-semibold tracking-tight"
+      class="flex min-w-0 items-baseline gap-2 text-xl font-semibold tracking-tight"
       tabindex="-1"
     >
-      {vault.t(
-        listed.length && !connectionPending && !waiting
-          ? I18N_KEYS.CloudInventoryChooseKeyring
-          : I18N_KEYS.CloudInventoryTitle,
-      )}
+      <span class="min-w-0"
+        >{vault.t(
+          listed.length && !connectionPending && !waiting
+            ? I18N_KEYS.CloudInventoryChooseKeyring
+            : I18N_KEYS.CloudInventoryTitle,
+        )}</span
+      >
       {#if listed.length && !connectionPending && !waiting}
         <span class="inventory-count">{listed.length}</span>
       {/if}
@@ -441,7 +443,7 @@
     text-decoration: none;
   }
   .inventory-count {
-    margin-inline-start: 0.25rem;
+    flex: none;
     color: var(--setup-quiet);
     font: 0.875rem/1 var(--font-mono);
     letter-spacing: normal;
