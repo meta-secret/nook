@@ -77,7 +77,18 @@
   let credentials = $state<Record<string, EnrollmentCredentialChoice>>({})
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
-  let passphrase = $state(untrack(() => vault.identityControl.newPassphrase()))
+  let generationFailed = $state(false)
+  function suggestPassphrase(previous = ''): string {
+    try {
+      const phrase = vault.identityControl.newPassphrase()
+      generationFailed = false
+      return phrase
+    } catch {
+      generationFailed = true
+      return previous
+    }
+  }
+  let passphrase = $state(untrack(suggestPassphrase))
   let localError = $state('')
   let isGenerating = $state(false)
   const issued = $derived(vault.issuedEnrollment)
@@ -182,6 +193,11 @@
   })
 
   const missingRequirement = $derived.by(() => {
+    if (generationFailed && !passphrase.trim())
+      return I18N_KEYS.AddDevicePassphraseGenerationFailed
+    // The receiver accepts a single line; visual wrapping never changes it.
+    if (/[\r\n]/.test(passphrase))
+      return I18N_KEYS.AddDevicePassphraseOneLine
     if (!setupLabel) return ''
     if (invitedMounts.length === 0)
       return I18N_KEYS.ErrorsCloudSyncProviderRequired
@@ -206,7 +222,7 @@
 
   async function newInvite(): Promise<void> {
     onClearCode()
-    passphrase = vault.identityControl.newPassphrase()
+    passphrase = suggestPassphrase()
     if (setupLabel) {
       joiners = {}
       localError = ''
@@ -217,8 +233,10 @@
   }
 
   const missingNotice = $derived(
-    missingRequirement !== I18N_KEYS.OnboardDeviceSharedIdentityRequired &&
-      missingRequirement,
+    generationFailed
+      ? I18N_KEYS.AddDevicePassphraseGenerationFailed
+      : missingRequirement !== I18N_KEYS.OnboardDeviceSharedIdentityRequired &&
+        missingRequirement,
   )
   function providerDetail(provider: StorageProvider): string {
     const detailRequest: Parameters<typeof localizedProviderStorageDetail>[0] =
@@ -469,9 +487,19 @@
                   >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
                 >
               {/if}
-              <input
+              <textarea
                 id="onboard-passphrase"
+                rows="3"
+                wrap="soft"
+                autocapitalize="none"
+                onkeydown={(event) => {
+                  if (event.key === 'Enter' && !event.isComposing) {
+                    event.preventDefault()
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }}
                 class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
+                oninput={() => (generationFailed = false)}
                 bind:value={passphrase}
                 autocomplete="off"
                 spellcheck="false"
@@ -486,8 +514,7 @@
               data-testid="onboard-new-passphrase-btn"
               aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
               title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-              onclick={() =>
-                (passphrase = vault.identityControl.newPassphrase())}
+              onclick={() => (passphrase = suggestPassphrase(passphrase))}
             >
               <RefreshCw class="size-4" aria-hidden="true" />
             </button>
@@ -600,7 +627,13 @@
     color: var(--setup-quiet);
     font-size: 0.75rem;
   }
-  .phrase-field input {
+  textarea {
+    display: block;
+    field-sizing: content;
+    resize: vertical;
+    overflow-wrap: anywhere;
+  }
+  .phrase-field textarea {
     padding: 0 0.875rem;
     line-height: 1.5;
   }
