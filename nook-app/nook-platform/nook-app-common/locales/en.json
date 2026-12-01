@@ -2388,7 +2388,7 @@
     "connecting_keyring": "Connecting the keyring to your cloud…",
     "preparing_invite": "Preparing the invitation form…",
     "choose_keyring": "Choose an existing keyring",
-    "set_up_keyring": "Create my keyring in this cloud",
+    "set_up_keyring": "Create new keyring",
     "sync_keyring": "Sync this vault with my keyring",
     "sync_keyring_named": "Sync {vault} with my keyring",
     "connect_keyring": "Connect my keyring",
