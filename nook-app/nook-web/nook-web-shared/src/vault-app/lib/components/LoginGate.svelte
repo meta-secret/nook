@@ -17,7 +17,7 @@
     SetupDraftForm,
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
-  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
+  import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
   import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
@@ -726,13 +726,9 @@
 {/snippet}
 
 {#snippet backupBack()}
-  {@const folder = setupView.kind === SetupDraftForm.LocalFolder && !vault.remoteVaultChoices.identities.length}
-  {@const providerBackId = folder ? 'login-local-folder-change-provider' : 'cancel-provider-setup'}
-  {@const busy = isVerifying || isInitializing || backupConnecting || vault.identityControl.busy || vault.googleOAuthBusy || vault.icloudOAuthBusy}
-  <SetupDockBack
-    label={vault.t(I18N_KEYS.FirstRunBack)}
-    testId={showSetup ? providerBackId : 'login-back-to-get-started'}
-    disabled={showSetup && busy}
+  <GuidedBackupBack
+    {vault} {showSetup} localFolder={setupView.kind === SetupDraftForm.LocalFolder}
+    busy={isVerifying || isInitializing || backupConnecting || vault.googleOAuthBusy || vault.icloudOAuthBusy}
     onBack={showSetup ? leaveBackupProvider : leaveRecovery}
   />
 {/snippet}

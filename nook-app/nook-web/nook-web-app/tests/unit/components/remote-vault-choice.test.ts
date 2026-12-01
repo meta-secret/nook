@@ -20,7 +20,12 @@ import {
   IdentityPlanActions,
   IdentityPlanOutcomeKind,
 } from '$lib/vault/identity-plan-actions'
-import { IdentityJoinWaitKind } from '$lib/vault/identity-join-wait'
+import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
+import { IdentityRunKind } from '$lib/components/provider-vaults/identity-plan.svelte'
+import {
+  IdentityJoinWaitKind,
+  KeyringRecoveryKind,
+} from '$lib/vault/identity-join-wait'
 import { IdentityPages } from '$lib/vault/identity-pages'
 import { FirstRunActions, ProviderFolderBinding } from '$lib/vault/first-run'
 import {
@@ -209,6 +214,44 @@ describe('Recovery vault choice', () => {
       expect(familyCard?.dataset.standing).toBe('notOpened'),
     )
     expect(decisionsOf(familyCard)).toEqual(['askToJoin'])
+  })
+
+  test('guided backup Back leaves words for the same inventory before returning to service settings', async () => {
+    const { vault, view } = renderChoice([], [strangerWhoseJoinIs('notAsked')])
+    view.unmount()
+    const listed = vault.remoteVaultChoices
+    const draft = vault.providerDraft
+    const join = {
+      source: { kind: 'currentProvider' as const },
+      identityId: 'family',
+      label: 'Family',
+    }
+    vault.keyringRecovery = { kind: KeyringRecoveryKind.Words, join }
+    vault.identityControl.recoveryDecision = {
+      kind: IdentityRunKind.Running,
+      pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+    }
+    const exit = vi.fn()
+    const navigation = render(GuidedBackupBack, {
+      vault,
+      showSetup: true,
+      localFolder: false,
+      busy: false,
+      onBack: exit,
+    })
+    const back = navigation.getByTestId('cancel-provider-setup')
+    expect(back.matches(':disabled')).toBe(true)
+    vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+    await vi.waitFor(() => expect(back.matches(':disabled')).toBe(false))
+    await fireEvent.click(back)
+    expect(vault.keyringRecovery.kind).toBe(KeyringRecoveryKind.None)
+    expect(vault.remoteVaultChoices).toBe(listed)
+    await fireEvent.click(back)
+    expect(vault.remoteVaultChoices).toBe(RemoteVaultChoices.NONE)
+    expect(vault.providerDraft).toBe(draft)
+    expect(exit).not.toHaveBeenCalled()
+    await fireEvent.click(back)
+    expect(exit).toHaveBeenCalledTimes(1)
   })
 
   test('a keyring that owns no vault is listed with its ways in', () => {

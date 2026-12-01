@@ -138,6 +138,7 @@ describe('vault access gate', () => {
     vault.providersLoaded = true
     vault.enrollmentFromUrlPending = true
     vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
     vault.prefillEnrollmentCode = 'invalid'
     const view = gate(vault, true)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -150,6 +151,19 @@ describe('vault access gate', () => {
     )
     expect(view.getByTestId('returning-vault-routes')).toBeTruthy()
     expect(vault.prefillEnrollmentCode).toBe('')
+  })
+
+  test('a protected direct arrival with an unread directory keeps the ordinary workspace exit', () => {
+    const vault = VaultStateTestFixture.create()
+    vault.isInitializing = false
+    vault.translations = JSON.stringify(enLocale)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    vault.enrollmentFromUrlPending = true
+    vault.prefillEnrollmentCode = 'invalid'
+    const view = gate(vault, true)
+    expect(view.getByTestId('join-back').textContent).toContain(
+      enLocale.receiver.back_vaults,
+    )
   })
 
   test('keeps global errors when a direct invitation is shown ahead of protection', () => {

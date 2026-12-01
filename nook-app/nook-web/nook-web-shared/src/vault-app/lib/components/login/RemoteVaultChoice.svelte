@@ -184,6 +184,7 @@ nothing.
   </div>
   {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     <KeyringRecoveryWords
+    guided={Boolean(backupRestore)}
       {vault}
       join={vault.keyringRecovery.join}
       connect={connectionFor(vault.keyringRecovery.join.identityId)}
