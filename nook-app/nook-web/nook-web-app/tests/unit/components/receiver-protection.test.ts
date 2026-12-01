@@ -86,6 +86,23 @@ test('protected receiver decrypts only after entering the phrase and submits onl
     ),
   )
   expect(use).not.toHaveBeenCalled()
+  vault.isInviteBusy = true
+  await tick()
+  expect(view.getByTestId('join-back').matches(':disabled')).toBe(true)
+  vault.isInviteBusy = false
+  await tick()
+  const revision = vault.enrollmentJoinRevision
+  await fireEvent.click(view.getByTestId('join-back'))
+  const freshField = view.getByTestId(
+    'enrollment-password-input',
+  ) as HTMLInputElement
+  await waitFor(() => expect(document.activeElement).toBe(freshField))
+  expect(freshField.value).toBe('')
+  expect(vault.enrollmentJoinRevision).toBeGreaterThan(revision)
+  expect(view.queryByTestId('receiver-connect-cloud')).toBeFalsy()
+  expect(use).not.toHaveBeenCalled()
+  await fireEvent.input(freshField, { target: { value: 'separate phrase' } })
+  await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
   await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
   expect(use).toHaveBeenCalledExactlyOnceWith({
     code: 'opaque',

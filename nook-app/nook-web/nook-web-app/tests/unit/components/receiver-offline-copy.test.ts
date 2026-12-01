@@ -1,3 +1,4 @@
+import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { ok, err } from 'neverthrow'
@@ -159,3 +160,26 @@ test('keeps a recovered backup neutral and advances only for an actionable grant
     view.getByTestId('receiver-save-offline').hasAttribute('disabled'),
   ).toBe(false)
 })
+
+test.each([
+  { stores: [], held: [] },
+  { stores: ['work'], held: [] },
+  { stores: ['work'], held: [entry('work')] },
+])(
+  'admitted receiver Back preserves membership and available local copies',
+  async ({ stores, held }) => {
+    const { view, vault, open } = admitted(stores, held)
+    const navigate = vi.spyOn(vault, 'openSection')
+    const identity = vault.identityControl.snapshot
+    await fireEvent.click(view.getByTestId('receiver-back-vaults'))
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      WorkspaceSection.Identities,
+    )
+    expect(vault.receivedVaultAccess).toBe(false)
+    expect(vault.localVaults.map((row) => row.storeId)).toEqual(
+      held.map((row) => row.storeId),
+    )
+    expect(vault.identityControl.snapshot).toBe(identity)
+    expect(open).not.toHaveBeenCalled()
+  },
+)
