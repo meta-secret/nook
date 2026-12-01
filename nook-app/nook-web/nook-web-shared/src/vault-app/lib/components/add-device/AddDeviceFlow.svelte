@@ -178,17 +178,19 @@ Every place that offers "Add a device" opens this.
 {/snippet}
 
 {#snippet done()}
-  <Button
-    type="button"
-    variant={onBackToCloud ? 'ghost' : 'default'}
-    class={onBackToCloud
-      ? 'device-setup-secondary'
-      : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
-    data-testid="add-device-done"
-    onclick={() => leave(onBack)}
-  >
-    {vault.t(I18N_KEYS.AddDeviceDone)}
-  </Button>
+  {#if !vaultActions}
+    <Button
+      type="button"
+      variant={onBackToCloud ? 'ghost' : 'default'}
+      class={onBackToCloud
+        ? 'device-setup-secondary'
+        : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
+      data-testid="add-device-done"
+      onclick={() => leave(onBack)}
+    >
+      {vault.t(I18N_KEYS.AddDeviceDone)}
+    </Button>
+  {/if}
 {/snippet}
 
 {#snippet legacyHeader()}

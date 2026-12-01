@@ -267,16 +267,14 @@
     color: var(--setup-ink);
   }
   .vault-footer {
+    display: grid;
     width: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 0.4rem;
     min-width: 0;
+    gap: 0.75rem;
   }
   .vault-footer.divided {
     border-top: 1px solid var(--setup-rule);
-    padding-top: 0.25rem;
+    padding-top: 0.75rem;
   }
   .vault-footer p {
     margin: 0;
@@ -284,26 +282,27 @@
     font: 0.75rem/1.4 var(--font-mono);
   }
   .vault-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
-    margin-inline-start: auto;
   }
   .vault-actions :global(.setup-vault-action) {
     min-height: 44px;
-    min-width: 44px;
-    max-width: 100%;
-    padding: 0;
-    color: var(--setup-quiet);
-    font-size: 0.875rem;
-    line-height: 1.3;
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-  .vault-actions :global(.setup-vault-action:hover),
-  .vault-actions :global(.setup-vault-action:focus-visible) {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--setup-dim);
+    background: var(--setup-action);
     color: var(--setup-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .vault-actions :global(.setup-vault-action:hover) {
+    border-color: var(--setup-ink);
+  }
+  .vault-actions :global(.setup-vault-action:focus-visible) {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
   }
   .membership {
     margin-top: 16px;
