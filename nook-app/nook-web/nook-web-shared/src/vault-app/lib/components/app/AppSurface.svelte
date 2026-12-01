@@ -138,7 +138,7 @@
     />
 
     <div
-      class="mx-auto px-4 sm:px-6 {shellWidth} {shellSpacing}"
+      class="app-shell-content mx-auto px-4 sm:px-6 {shellWidth} {shellSpacing}"
       data-testid="app-shell-content"
     >
       {#if logsPage}

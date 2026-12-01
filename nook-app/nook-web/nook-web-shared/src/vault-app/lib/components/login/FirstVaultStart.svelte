@@ -133,16 +133,17 @@
 
 <style>
   .welcome {
-    width: min(100%, var(--setup-max-width));
+    width: min(100%, var(--setup-diagram-width));
     margin-inline: auto;
-    padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
+    padding-bottom: 2rem;
   }
   .paths {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     gap: 0.75rem;
-    margin-top: 1.5rem;
+    width: min(100%, var(--setup-max-width));
+    margin: var(--setup-row-gap) auto 0;
   }
   .paths button {
     display: grid;

@@ -148,16 +148,13 @@
 
 <style>
   figure {
-    width: min(100%, var(--setup-max-width));
+    width: 100%;
     margin: 0 auto;
   }
   figcaption {
     width: fit-content;
     max-width: 100%;
     margin-inline: auto;
-  }
-  .receiving .caption-header {
-    justify-content: center;
   }
   .receiving h1 {
     font-size: clamp(1.18rem, 3vw, 1.88rem);
@@ -169,11 +166,13 @@
   }
   .caption-header {
     display: flex;
+    justify-content: center;
     align-items: center;
     gap: 2px;
   }
   h1 {
     text-wrap: balance;
+    text-align: center;
     font-size: clamp(1.6rem, 4.1vw, 2.7rem);
     font-weight: 440;
     letter-spacing: -0.052em;
@@ -232,7 +231,7 @@
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
-    padding-block: 6px clamp(20px, 3vw, 28px);
+    padding-block: 6px clamp(16px, 2.4vw, 24px);
     background: radial-gradient(
       ellipse closest-side,
       var(--setup-shadow) 24%,

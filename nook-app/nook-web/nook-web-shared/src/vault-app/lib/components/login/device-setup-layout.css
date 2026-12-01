@@ -1,6 +1,12 @@
 .nk-stage,
 .device-setup-layout {
   --setup-max-width: 35rem;
+  /* The outer thirds meet the form edges when the sender frame has room. */
+  --setup-diagram-width: calc(1.5 * var(--setup-max-width));
+  --setup-row-gap: 1rem;
+}
+.nk-stage:has(.device-setup-layout) > .app-shell-content {
+  padding-top: clamp(1.25rem, 2vw, 1.5rem);
 }
 .nk-stage:has(.device-setup-layout) .quiet-vault-status {
   width: min(100%, var(--setup-max-width));

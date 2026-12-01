@@ -84,7 +84,7 @@
   .returning {
     width: min(100%, 44rem);
     margin-inline: auto;
-    padding-block: clamp(0.75rem, 2vw, 1.25rem) 2rem;
+    padding-bottom: 2rem;
   }
   .journey {
     width: 100%;
