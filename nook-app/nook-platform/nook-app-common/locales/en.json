@@ -2202,7 +2202,7 @@
     "open_title": "On your other device",
     "open_scan": "Scan the code or open the join link.",
     "open_passphrase": "Enter the one-time passphrase.",
-    "open_join": "Then open the shared vault on that device to save its offline copy.",
+    "open_join": "Then sync the shared vault to your other device.",
     "join_manual": "No camera? Open {url} on the new device. Choose “Open an existing vault”, then “Use invite link”.",
     "copy": "Copy",
     "copied": "Copied",
@@ -2222,7 +2222,7 @@
     "receiver_access": "Unlock this invitation",
     "receiver_opened": "Join link opened",
     "receiver_joined": "Device joined",
-    "receiver_open_vault": "Open the shared vault on this device to save its offline copy."
+    "receiver_open_vault": "Sync the shared vault to this device."
   },
   "first_run": {
     "drive_sign_in_changed": "Google Drive sign-in is no longer current. Reopen Google Drive recovery to continue.",
@@ -2437,10 +2437,15 @@
     "invite_sender": "Invite sender",
     "open_link": "Open join link",
     "sign_in_cloud": "Sign in to my cloud",
-    "saved": "Offline copy saved",
+    "saved": "Vault ready",
     "unavailable": "Join link unavailable",
     "unavailable_hint": "Scan the current QR code from step 03 on your other device, or open its join link here.",
-    "save_offline": "Save offline copy",
+    "save_offline": "Sync vault",
+    "sync_here": "Sync vault to this device",
+    "saving_name": "Saving device name…",
+    "syncing": "Syncing vault…",
+    "opening": "Opening vault…",
+    "open_failed": "Couldn’t open this vault. Try again.",
     "device_name": "Device name",
     "choose_vault": "Choose a vault",
     "found_in": "Found in {cloud}",
@@ -2452,7 +2457,7 @@
     "unlock_invite": "Unlock link",
     "back_vaults": "Back to vaults",
     "retry": "Retry",
-    "save_failed": "The offline copy could not be confirmed on this device."
+    "save_failed": "Couldn’t finish syncing this vault to this device. Try again."
   },
   "join": {
     "invite_expired": "This link has expired. Ask the other device for a new invite link.",
