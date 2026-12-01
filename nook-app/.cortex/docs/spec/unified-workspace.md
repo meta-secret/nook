@@ -108,16 +108,18 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    reference. **Use this keyring** connects the selected cloud to the locally
    authorized keyring and takes the user to step 03 for that keyring. Generating
    an invitation is a separate action. A foreign keyring offers **Request to
-   join** when approval is available. The **Keyrings**
+   join** when approval is available. The **Choose an existing keyring**
    list starts collapsed. Each row shows its public three-word identifier. Opening
    the row shows the available membership action and vault count. A nonzero count
    expands to show the individual vault names or IDs and their access. Browsing
    leaves both the cloud location and the local vault untouched. An iCloud
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user
-   may create a private one and inspect it before syncing. **Start syncing {vault}**
-   names the current local vault and starts its first encrypted upload and sync.
-   Without a display name the action reads **Start syncing this vault**. A failed
+   may create a private one and inspect it before syncing. When keyrings are
+   available, an **or** separates their list from the **Create my keyring in this cloud** action. Its
+   subtitle names the local vault. This action syncs the existing local keyring and vault. For an exact match with
+   the signed local keyring, the action offers to sync the vault with that keyring.
+   Empty locations and unaddressed iCloud shares offer a single path. A failed
    operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
    picker’s **Back** returns to the local vault choices before the first sync.

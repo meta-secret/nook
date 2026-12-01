@@ -11,6 +11,7 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { ProviderDraftFixture } from '../provider-fixtures'
 import { joinedSummary, summary } from '../provider-vault-summary-fixtures'
 import { tick } from 'svelte'
+import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -65,10 +66,14 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
       .getByTestId('guided-inventory-backup')
       .classList.contains('device-setup-primary'),
   ).toBe(true)
+  expect(view.queryByText(en.first_run.or)).toBeFalsy()
+  expect(view.queryByText(en.cloud_inventory.choose_keyring)).toBeFalsy()
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
-    view.getByRole('button', { name: 'Start syncing Travel documents' }),
+    view.getByRole('button', {
+      name: 'Create my keyring in this cloud Travel documents',
+    }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
 })
@@ -325,7 +330,9 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   const { view, onBackup } = show()
   const groups = await view.findAllByTestId('setup-identity')
   expect(groups).toHaveLength(4)
-  expect(view.getByRole('heading', { name: 'Keyrings 4' })).toBeTruthy()
+  expect(
+    view.getByRole('heading', { name: 'Choose an existing keyring 4' }),
+  ).toBeTruthy()
   function groupFor(identityId: string) {
     const group = groups.find((row) => row.dataset.identityId === identityId)
     if (!group) throw new Error('Expected keyring disclosure')
@@ -405,19 +412,94 @@ test('unaddressed iCloud offers creation without claiming that its account is em
   const { view, vault, onBackup } = show(ProviderDraftFixture.icloudSignedIn())
   expect(await view.findByTestId('guided-inventory-unaddressed')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-empty')).toBeFalsy()
+  expect(view.queryByText(en.first_run.or)).toBeFalsy()
   await view.rerender({ vaultName: '  ' })
   expect(
-    view.getByRole('button', { name: 'Start syncing this vault' }),
+    view.getByRole('button', { name: en.cloud_inventory.create_icloud_share }),
   ).toBeTruthy()
   vault.translations = JSON.stringify(ru)
   await tick()
   expect(
-    view.getByRole('button', { name: 'Начать синхронизацию этого сейфа' }),
+    view.getByRole('button', { name: ru.cloud_inventory.create_icloud_share }),
   ).toBeTruthy()
   await view.rerender({ vaultName: 'Путешествия' })
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
-    view.getByRole('button', { name: 'Начать синхронизацию «Путешествия»' }),
+    view.getByRole('button', {
+      name: ru.cloud_inventory.create_icloud_share + ' Путешествия',
+    }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
 })
+
+test.each([en, ru])(
+  'separates the listed keyrings from the local sync action using the signed identity ID',
+  async (locale) => {
+    const row = joinedSummary('idn_sharedvault', 'keyInUse')
+    row.identity.name = { state: 'named', name: 'Personal' }
+    vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+      kind: 'loaded',
+      listing: { identities: [], vaults: [row] },
+    })
+    const { view, vault, onBackup } = show()
+    vault.translations = JSON.stringify(locale)
+    const groups = await view.findByTestId('setup-identity-list')
+    expect(
+      view.getByRole('heading', {
+        name: locale.cloud_inventory.choose_keyring + ' 1',
+      }),
+    ).toBeTruthy()
+    const divider = view.getByText(locale.first_run.or)
+    const action = view.getByTestId('guided-inventory-backup')
+    expect(
+      groups.compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      divider.compareDocumentPosition(action) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(action.textContent).toContain(locale.cloud_inventory.connect_local)
+    expect(action.textContent).toContain('Travel documents')
+    expect(action.textContent).not.toContain(
+      locale.cloud_inventory.set_up_keyring,
+    )
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: {
+        identityId: 'idn_independent',
+        identityLabel: 'Personal',
+        standing: 'member',
+        members: [],
+        devices: [],
+        deviceCount: 1,
+        extensionOnThisDevice: 'joined',
+        joinRequests: [],
+        vaults: [],
+        mounts: [],
+        recoveryPassphrases: [],
+      },
+    }
+    await tick()
+    expect(action.textContent).toContain(locale.cloud_inventory.set_up_keyring)
+    const active = vault.identityControl.view.snapshot
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: { ...active, identityId: row.identity.identityId },
+    }
+    await tick()
+    expect(action.textContent?.trim()).toBe(
+      locale.cloud_inventory.sync_keyring_named.replace(
+        '{vault}',
+        'Travel documents',
+      ),
+    )
+    await view.rerender({ vaultName: '  ' })
+    expect(action.textContent?.trim()).toBe(locale.cloud_inventory.sync_keyring)
+    expect(onBackup).not.toHaveBeenCalled()
+    await fireEvent.click(
+      view.getByRole('button', { name: locale.cloud_inventory.sync_keyring }),
+    )
+    expect(onBackup).toHaveBeenCalledOnce()
+  },
+)
