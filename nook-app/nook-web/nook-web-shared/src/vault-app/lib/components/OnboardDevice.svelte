@@ -211,7 +211,8 @@
       joiners = {}
       localError = ''
       await tick()
-      heading?.focus({ preventScroll: true })
+      const focus: FocusOptions = { preventScroll: true }
+      heading?.focus(focus)
     }
   }
 
@@ -437,6 +438,7 @@
                         () => joinerOf(provider.id),
                         (picked: SharedJoinerSelection) => {
                           joiners[provider.id] = picked
+                          localError = ''
                         }
                       }
                       disabled={isBusy || isGenerating}

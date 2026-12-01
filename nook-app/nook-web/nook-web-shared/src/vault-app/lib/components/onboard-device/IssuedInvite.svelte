@@ -41,7 +41,10 @@
   let copied = $state(false)
   let phraseCopied = $state(false)
   let heading: HTMLHeadingElement
-  onMount(() => heading.focus({ preventScroll: inline }))
+  onMount(() => {
+    const focus: FocusOptions = { preventScroll: inline }
+    heading.focus(focus)
+  })
   let field: HTMLInputElement
   let phrase: HTMLSpanElement
 
@@ -86,6 +89,40 @@
   }
 </script>
 
+{#snippet issuedPhrase()}
+  {#if !inline}<p class="text-sm">
+      {vault.t(I18N_KEYS.AddDeviceOpenPassphrase)}
+    </p>{/if}
+  <div
+    class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
+  >
+    <div class="min-w-0">
+      {#if inline}<p class="text-xs text-muted-foreground">
+          {vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+        </p>{/if}
+      <span
+        bind:this={phrase}
+        class="nk-passphrase min-w-0 break-all"
+        data-testid="onboard-passphrase-display">{issued.passphrase}</span
+      >
+    </div>
+    <button
+      type="button"
+      class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
+      data-testid="onboard-copy-passphrase-btn"
+      onclick={copyPhrase}
+    >
+      {#if phraseCopied}<Check size={15} aria-hidden="true" />{:else}<Copy
+          size={15}
+          aria-hidden="true"
+        />{/if}
+      {vault.t(
+        phraseCopied ? I18N_KEYS.AddDeviceCopied : I18N_KEYS.AddDeviceCopy,
+      )}
+    </button>
+  </div>
+{/snippet}
+
 <div
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
   data-testid="onboard-enrollment-result"
@@ -97,6 +134,7 @@
         <strong>{account.email}</strong>
       </div>
     {/each}
+    {@render issuedPhrase()}
   {/if}
   <div class="handoff" class:with-qr={fitsQr}>
     {#if fitsQr}
@@ -192,30 +230,7 @@
     </div>
   </div>
   <div class="grid gap-2 border-t border-border pt-4">
-    <p class="text-sm">{vault.t(I18N_KEYS.AddDeviceOpenPassphrase)}</p>
-    <div
-      class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
-    >
-      <span
-        bind:this={phrase}
-        class="nk-passphrase min-w-0 break-all"
-        data-testid="onboard-passphrase-display">{issued.passphrase}</span
-      >
-      <button
-        type="button"
-        class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
-        data-testid="onboard-copy-passphrase-btn"
-        onclick={copyPhrase}
-      >
-        {#if phraseCopied}<Check size={15} aria-hidden="true" />{:else}<Copy
-            size={15}
-            aria-hidden="true"
-          />{/if}
-        {vault.t(
-          phraseCopied ? I18N_KEYS.AddDeviceCopied : I18N_KEYS.AddDeviceCopy,
-        )}
-      </button>
-    </div>
+    {#if !inline}{@render issuedPhrase()}{/if}
     {#if !inline}
       {#each issued.accounts as account, index (index)}
         <p class="break-words text-sm">{accountInstruction(account)}</p>
