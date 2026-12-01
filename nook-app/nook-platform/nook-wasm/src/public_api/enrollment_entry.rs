@@ -142,9 +142,9 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn generated_invite_passphrase_is_five_space_separated_words() -> Result<(), JsError> {
+    fn generated_invite_passphrase_is_four_space_separated_words() -> Result<(), JsError> {
         let phrase = generate_invite_passphrase()?;
-        assert_eq!(phrase.split(' ').count(), 5);
+        assert_eq!(phrase.split(' ').count(), 4);
         assert!(
             phrase
                 .split(' ')
