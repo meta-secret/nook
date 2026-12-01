@@ -107,8 +107,16 @@ test.each([en, ru])(
     const { view, onOpenVault } = show([], 1, locale)
     const dock = view.getByTestId('setup-actions')
     expect(
-      view.getByRole('listitem', { current: 'step' }).textContent,
+      within(
+        view.getByRole('list', { name: locale.first_run.guide.progress }),
+      ).getByRole('listitem', { current: 'step' }).textContent,
     ).toContain(locale.first_run.guide.device_ready)
+    const localProgress = within(view.getByTestId('local-setup-progress'))
+    expect(
+      localProgress.getByRole('listitem', { current: 'step' }).textContent,
+    ).toContain(locale.first_run.guide.ready_device)
+    for (const part of localProgress.getAllByRole('listitem'))
+      expect(part.textContent).toContain(locale.first_run.guide.complete)
     const cloud = view.getByRole('button', {
       name: locale.first_run.guide.connect_cloud,
     })
@@ -132,6 +140,7 @@ test.each([en, ru])(
       view.getByTestId('provider-option-oauth-file'),
     )
     expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+    expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
     expect(view.getByTestId('setup-local-status').textContent).toBe(
       locale.first_run.guide.local_status,
     )

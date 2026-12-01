@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { test, expect, vi } from 'vitest'
 import {
@@ -130,6 +130,11 @@ test('a returning device can finish the vault it stopped short of creating', asy
   )
   expect(view.queryByTestId('setup-manage-vaults')).toBeFalsy()
   expect(view.queryByTestId('identity-card')).toBeFalsy()
+  const progress = within(view.getByTestId('local-setup-progress'))
+  expect(progress.getAllByRole('listitem')).toHaveLength(3)
+  expect(
+    progress.getByRole('listitem', { current: 'step' }).textContent,
+  ).toContain('Create vault')
   await fireEvent.click(view.getByTestId('setup-resume-vault'))
   expect(vault.firstRun).toBe(FirstRunStage.Vault)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
@@ -141,6 +146,7 @@ test('focuses the one unlock action without showing stored names or stale errors
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   await tick()
   const unlock = view.getByTestId('setup-unlock-device')
+  expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
   await waitFor(() => expect(document.activeElement).toBe(unlock))
   expect(view.queryByTestId('identity-card')).toBeFalsy()
   expect(view.queryByText('Personal')).toBeFalsy()
