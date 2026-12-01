@@ -46,7 +46,7 @@
   {#if stage === ReceiverStage.Unavailable}
     <div class="unavailable" role="status">
       <h2>{vault.t(I18N_KEYS.ReceiverUnavailable)}</h2>
-      <p>{vault.t(I18N_KEYS.ReceiverUnavailableHint)}</p>
+      <p id="join-unavailable-hint">{vault.t(I18N_KEYS.ReceiverUnavailableHint)}</p>
     </div>
   {/if}
   {@render children?.()}
