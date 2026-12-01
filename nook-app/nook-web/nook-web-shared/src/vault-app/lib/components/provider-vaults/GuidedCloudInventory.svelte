@@ -89,19 +89,15 @@
     if (!active || active.standing !== 'member')
       return listed.length ? 'unknown' : 'new'
     if (!result || result.kind !== 'loaded') return 'unknown'
-    if (
-      result.listing.identities.some(
-        ({ identity }) => identity.identityId === active.identityId,
-      )
-    )
+    // Both a legacy vault and an empty control-log directory can name the
+    // keyring. Only a log Rust actually read confirms it already exists here.
+    const matches = [
+      ...result.listing.identities,
+      ...result.listing.vaults,
+    ].filter(({ identity }) => identity.identityId === active.identityId)
+    if (matches.some(({ identity }) => identity.log.state === 'read'))
       return 'existing'
-    // A legacy vault file may name a keyring without carrying its log.
-    const filed = result.listing.vaults.filter(
-      ({ identity }) => identity.identityId === active.identityId,
-    )
-    if (filed.some(({ identity }) => identity.log.state === 'read'))
-      return 'existing'
-    return filed.length ? 'referenced' : 'new'
+    return matches.length ? 'referenced' : 'new'
   })
   const localActionLabel = $derived.by(() => {
     if (newShare) return vault.t(I18N_KEYS.CloudInventoryCreateIcloudShare)

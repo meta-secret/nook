@@ -643,6 +643,22 @@ test('a legacy vault reference can connect the local keyring without claiming an
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(action)
   expect(onBackup).toHaveBeenCalledOnce()
+  read.mockResolvedValue({
+    kind: 'loaded',
+    listing: {
+      identities: [
+        {
+          identity: row.identity,
+          details: { devices: { state: 'Unavailable' }, vaults: [] },
+        },
+      ],
+      vaults: [],
+    },
+  })
+  await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+  expect(
+    (await view.findByTestId('guided-inventory-backup')).textContent,
+  ).toContain(en.cloud_inventory.connect_keyring)
   const keyring = joinedSummary(row.identity.identityId, 'keyInUse')
   read.mockResolvedValue({
     kind: 'loaded',
