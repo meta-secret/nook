@@ -2190,6 +2190,7 @@
     "cloud_missing": "Your devices use your cloud to sync encrypted changes. Then you can invite another device.",
     "cloud_action": "Connect your cloud",
     "another_account": "Use another account",
+    "recipient": "Recipient",
     "account_label": "Account on the other device",
     "generate_invite": "Generate invite link",
     "invite_title": "Invite another device",

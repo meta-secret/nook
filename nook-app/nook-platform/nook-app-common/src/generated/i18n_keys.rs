@@ -79,6 +79,7 @@ pub const ADD_DEVICE_RECEIVER_ACCESS: &str = "add_device.receiver_access";
 pub const ADD_DEVICE_RECEIVER_JOINED: &str = "add_device.receiver_joined";
 pub const ADD_DEVICE_RECEIVER_OPEN_VAULT: &str = "add_device.receiver_open_vault";
 pub const ADD_DEVICE_RECEIVER_OPENED: &str = "add_device.receiver_opened";
+pub const ADD_DEVICE_RECIPIENT: &str = "add_device.recipient";
 pub const ADD_DEVICE_REGENERATE: &str = "add_device.regenerate";
 pub const ADD_DEVICE_SHOW_LINK: &str = "add_device.show_link";
 pub const ADD_DEVICE_SINGLE_DEVICE: &str = "add_device.single_device";
