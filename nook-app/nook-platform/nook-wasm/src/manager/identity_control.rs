@@ -502,6 +502,8 @@ mod browser_tests {
         }
     }
 
+    mod listed_vault_tests;
+
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
