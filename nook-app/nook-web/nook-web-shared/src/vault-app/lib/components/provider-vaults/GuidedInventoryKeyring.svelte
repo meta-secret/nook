@@ -269,7 +269,7 @@
   }
   @media (max-width: 360px) {
     .keyring-details button.membership {
-      padding-inline: 0.5rem;
+      padding-inline: 0.375rem;
       gap: 0.375rem;
     }
   }

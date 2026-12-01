@@ -106,7 +106,7 @@ test('groups real native summaries by identity and offers only its allowed actio
         {
           identity: first.identity,
           details: {
-            devices: { state: 'Unavailable' },
+            devices: { state: 'Listed', devices: [] },
             vaults: [
               first.storeId,
               'store_linkedonly1',
