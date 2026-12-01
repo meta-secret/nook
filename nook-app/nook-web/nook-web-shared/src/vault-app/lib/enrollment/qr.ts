@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import type { Options } from "qr-code-styling";
 
 export const enrollmentQrSize = 360;
@@ -26,6 +27,33 @@ export class EnrollmentQrPresentation {
 
   static fits(link: string): boolean {
     return new TextEncoder().encode(link).length <= LOW_BYTE_CAPACITY;
+  }
+
+  /** One SVG unit per original module, including four white modules on each edge. */
+  static inviteSymbol(link: string): { size: number; path: string } {
+    const matrix = qrcode(0, "L");
+    // Byte mode accepts a binary string; the link is encoded without URL normalization.
+    const bytes = new TextEncoder().encode(link);
+    matrix.addData(String.fromCharCode(...bytes), "Byte");
+    matrix.make();
+
+    const count = matrix.getModuleCount();
+    const quietZone = 4;
+    const runs: string[] = [];
+    for (let row = 0; row < count; row++) {
+      let start = 0;
+      for (let column = 0; column <= count; column++) {
+        if (column < count && matrix.isDark(row, column)) continue;
+        const length = column - start;
+        if (length > 0) {
+          runs.push(
+            `M${start + quietZone} ${row + quietZone}h${length}v1h-${length}z`,
+          );
+        }
+        start = column + 1;
+      }
+    }
+    return { size: count + 2 * quietZone, path: runs.join("") };
   }
 
   /** The badge needs quartile correction; a link too long for it keeps
