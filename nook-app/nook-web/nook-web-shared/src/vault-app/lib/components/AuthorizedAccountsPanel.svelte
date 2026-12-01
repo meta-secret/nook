@@ -44,6 +44,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     shareTitle,
     selectable = false,
     guided = false,
+    pickerOpen = $bindable(false),
     selection = $bindable(SharedJoinerSelections.NONE),
     disabled = false,
     onManageAccounts,
@@ -56,6 +57,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     /** Pick one account with write access for a device invite. */
     selectable?: boolean
     guided?: boolean
+    pickerOpen?: boolean
     /** The account a device invite names; a manage list picks none. */
     selection: SharedJoinerSelection
     disabled?: boolean
@@ -70,7 +72,6 @@ for a device invite; accounts are managed on the Sync page it links to.
   const fieldId = $props.id()
   let loadRevision = 0
   let listedTarget = ''
-  let pickerOpen = $state(false)
   let browsingRadios = false
   let picker = $state<HTMLFieldSetElement>()
   let trigger = $state<HTMLButtonElement>()
@@ -288,7 +289,7 @@ for a device invite; accounts are managed on the Sync page it links to.
   $effect(() => {
     void targetKey
     untrack(() => {
-      pickerOpen = guided && payload.preset === 'google-drive'
+      pickerOpen = guided
       void load()
     })
   })
