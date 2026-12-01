@@ -85,6 +85,13 @@ Every place that offers "Add a device" opens this.
       ? joinMounts.filter((mount) => mount.id === preferredMountId)
       : joinMounts,
   )
+  const driveAccountFirst = $derived(
+    guidedMount &&
+      invitationMounts.some(
+        ({ provider }) =>
+          provider.type === 'oauth-file' && provider.preset === 'google-drive',
+      ),
+  )
   const progress = $derived.by(() => {
     const facts: ConstructorParameters<typeof PairingProgress>[0] = {
       member: standing.isMember(),
@@ -160,12 +167,13 @@ Every place that offers "Add a device" opens this.
   }
 
   onMount(() => {
-    if (keyringId) {
+    if (keyringId || driveAccountFirst) {
       const heading = surface.querySelector<HTMLElement>(
         '[data-testid="onboard-settings-heading"]',
       )
       if (heading) focusHeadingOnEntry(heading)
-    } else {
+    }
+    if (!keyringId) {
       void control.followOpenVault().then((refreshed) => {
         if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
       })
@@ -305,7 +313,7 @@ Every place that offers "Add a device" opens this.
             </div>
           </div>
         </div>
-      {:else if onBackToCloud && guideLabel && !preparing && stage === PairingStage.Invite}
+      {:else if onBackToCloud && guideLabel && !preparing && !driveAccountFirst && stage === PairingStage.Invite}
         <div class="setup-dock-row">
           <div class="setup-dock-context">
             <DeviceSetupVaultCopy

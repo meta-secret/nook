@@ -287,7 +287,7 @@ for a device invite; accounts are managed on the Sync page it links to.
 
   $effect(() => {
     void targetKey
-    pickerOpen = false
+    pickerOpen = guided && payload.preset === 'google-drive'
     untrack(() => void load())
   })
 </script>

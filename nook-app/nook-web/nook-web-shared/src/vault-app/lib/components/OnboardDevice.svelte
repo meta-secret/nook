@@ -14,7 +14,7 @@
   } from '$lib/vault/invite-provider-choice'
   import type { EnrollmentCredentialChoice } from '$app-wasm'
 
-  import { untrack, type Snippet } from 'svelte'
+  import { tick, untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Ban, Cloud, KeyRound, Plus, QrCode, RefreshCw } from '@lucide/svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
@@ -82,6 +82,7 @@
   let isGenerating = $state(false)
   const issued = $derived(vault.issuedEnrollment)
   const formId = $props.id()
+  let heading = $state<HTMLHeadingElement>()
 
   const compatibleMounts = $derived.by(() => {
     const mountRequest: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
@@ -192,6 +193,27 @@
     }
     return ''
   })
+
+  const waitingForDriveAccount = $derived(
+    Boolean(setupLabel) &&
+      invitedMounts.some(
+        (provider) =>
+          provider.provider.type === 'oauth-file' &&
+          provider.provider.preset === 'google-drive' &&
+          awaitsAccount(choiceOf(provider)),
+      ),
+  )
+
+  async function newInvite(): Promise<void> {
+    onClearCode()
+    passphrase = vault.identityControl.newPassphrase()
+    if (setupLabel) {
+      joiners = {}
+      localError = ''
+      await tick()
+      heading?.focus({ preventScroll: true })
+    }
+  }
 
   const missingNotice = $derived(
     missingRequirement !== I18N_KEYS.OnboardDeviceSharedIdentityRequired &&
@@ -311,23 +333,13 @@
 
 <section
   class="grid grid-cols-[minmax(0,1fr)] gap-6 animate-in fade-in duration-200"
-  class:guided-editor={Boolean(setupLabel && !issued)}
+  class:guided-editor={Boolean(setupLabel)}
   data-testid="onboard-device-panel"
 >
-  {#each issued ? [issued] : [] as receipt (receipt)}
-    <IssuedInvite
-      {vault}
-      issued={receipt}
-      {manualJoin}
-      {done}
-      onNewInvite={() => {
-        onClearCode()
-        passphrase = vault.identityControl.newPassphrase()
-      }}
-    />
-  {:else}
+  {#if setupLabel || !issued}
     <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
       <h2
+        bind:this={heading}
         tabindex="-1"
         data-testid="onboard-settings-heading"
         class="text-xl font-semibold tracking-tight text-foreground"
@@ -335,7 +347,17 @@
         {inviteTitle}
       </h2>
     </header>
-
+  {/if}
+  {#each issued ? [issued] : [] as receipt (receipt)}
+    <IssuedInvite
+      {vault}
+      issued={receipt}
+      {manualJoin}
+      {done}
+      inline={Boolean(setupLabel)}
+      onNewInvite={newInvite}
+    />
+  {:else}
     <form
       class="grid grid-cols-[minmax(0,1fr)] gap-5"
       onsubmit={(event) => {
@@ -428,96 +450,101 @@
         </ul>
       </div>
 
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-        {#if !setupLabel}
-          <label for="onboard-passphrase" class="nk-label"
-            >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+      {#if !waitingForDriveAccount}
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+          {#if !setupLabel}
+            <label for="onboard-passphrase" class="nk-label"
+              >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+            >
+          {/if}
+          <div
+            class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
+            class:phrase-field={Boolean(setupLabel)}
           >
-        {/if}
-        <div
-          class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
-          class:phrase-field={Boolean(setupLabel)}
-        >
-          <div class="min-w-0 flex-1">
-            {#if setupLabel}
-              <label for="onboard-passphrase" class="phrase-label"
-                >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
-              >
-            {/if}
-            <input
-              id="onboard-passphrase"
-              class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
-              bind:value={passphrase}
-              autocomplete="off"
-              spellcheck="false"
+            <div class="min-w-0 flex-1">
+              {#if setupLabel}
+                <label for="onboard-passphrase" class="phrase-label"
+                  >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+                >
+              {/if}
+              <input
+                id="onboard-passphrase"
+                class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
+                bind:value={passphrase}
+                autocomplete="off"
+                spellcheck="false"
+                disabled={isBusy || isGenerating}
+                data-testid="onboard-passphrase-input"
+              />
+            </div>
+            <button
+              type="button"
+              class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
               disabled={isBusy || isGenerating}
-              data-testid="onboard-passphrase-input"
-            />
+              data-testid="onboard-new-passphrase-btn"
+              aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
+              title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
+              onclick={() =>
+                (passphrase = vault.identityControl.newPassphrase())}
+            >
+              <RefreshCw class="size-4" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-            disabled={isBusy || isGenerating}
-            data-testid="onboard-new-passphrase-btn"
-            aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-            title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-            onclick={() => (passphrase = vault.identityControl.newPassphrase())}
-          >
-            <RefreshCw class="size-4" aria-hidden="true" />
-          </button>
         </div>
-      </div>
 
-      {#if localError}
-        <p
-          role="alert"
-          class="text-xs text-destructive"
-          data-testid="onboard-error"
-        >
-          {localError}
-        </p>
-      {/if}
-
-      <div
-        class={setupLabel
-          ? 'grid justify-items-start gap-2'
-          : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
-        class:guided-submit={Boolean(setupLabel)}
-      >
-        {#if missingNotice}
+        {#if localError}
           <p
-            class="text-sm text-muted-foreground"
-            id="{formId}-missing"
-            role="status"
+            role="alert"
+            class="text-xs text-destructive"
+            data-testid="onboard-error"
           >
-            {vault.t(missingNotice)}
+            {localError}
           </p>
         {/if}
-        <Button
-          type="submit"
-          variant={setupLabel ? 'ghost' : 'default'}
+
+        <div
           class={setupLabel
-            ? 'device-setup-primary'
-            : 'device-setup-primary nk-go h-11 px-5'}
-          disabled={isBusy || isGenerating || Boolean(missingRequirement)}
-          {...missingNotice ? { 'aria-describedby': formId + '-missing' } : {}}
-          data-testid="onboard-device-submit"
+            ? 'grid justify-items-start gap-2'
+            : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
+          class:guided-submit={Boolean(setupLabel)}
         >
-          {#if isGenerating || (!setupLabel && isBusy)}
-            <RefreshCw class="size-4 animate-spin" />
-            {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
-          {:else}
-            <QrCode class="size-4" />
-            {vault.t(
-              setupLabel
-                ? I18N_KEYS.AddDeviceGenerateInvite
-                : singleMount
-                  ? I18N_KEYS.FirstRunGuideAddDevice
-                  : I18N_KEYS.IdentityControlOnboardGenerate,
-            )}
+          {#if missingNotice}
+            <p
+              class="text-sm text-muted-foreground"
+              id="{formId}-missing"
+              role="status"
+            >
+              {vault.t(missingNotice)}
+            </p>
           {/if}
-        </Button>
-      </div>
+          <Button
+            type="submit"
+            variant={setupLabel ? 'ghost' : 'default'}
+            class={setupLabel
+              ? 'device-setup-primary'
+              : 'device-setup-primary nk-go h-11 px-5'}
+            disabled={isBusy || isGenerating || Boolean(missingRequirement)}
+            {...missingNotice
+              ? { 'aria-describedby': formId + '-missing' }
+              : {}}
+            data-testid="onboard-device-submit"
+          >
+            {#if isGenerating || (!setupLabel && isBusy)}
+              <RefreshCw class="size-4 animate-spin" />
+              {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
+            {:else}
+              <QrCode class="size-4" />
+              {vault.t(
+                setupLabel
+                  ? I18N_KEYS.AddDeviceGenerateInvite
+                  : singleMount
+                    ? I18N_KEYS.FirstRunGuideAddDevice
+                    : I18N_KEYS.IdentityControlOnboardGenerate,
+              )}
+            {/if}
+          </Button>
+        </div>
+      {/if}
     </form>
 
     {#if isGenerating}

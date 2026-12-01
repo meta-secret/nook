@@ -15,12 +15,14 @@
   let {
     vault,
     issued,
+    inline = false,
     manualJoin,
     done,
     onNewInvite,
   }: {
     vault: VaultState
     issued: IssuedEnrollment
+    inline?: boolean
     manualJoin: string
     done: Snippet
     onNewInvite: () => void
@@ -39,7 +41,7 @@
   let copied = $state(false)
   let phraseCopied = $state(false)
   let heading: HTMLHeadingElement
-  onMount(() => heading.focus())
+  onMount(() => heading.focus({ preventScroll: inline }))
   let field: HTMLInputElement
   let phrase: HTMLSpanElement
 
@@ -88,6 +90,14 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
   data-testid="onboard-enrollment-result"
 >
+  {#if inline}
+    {#each issued.accounts as account, index (index)}
+      <div class="issued-account" data-testid="onboard-issued-account">
+        <span>{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</span>
+        <strong>{account.email}</strong>
+      </div>
+    {/each}
+  {/if}
   <div class="handoff" class:with-qr={fitsQr}>
     {#if fitsQr}
       <div class="qr">
@@ -100,13 +110,24 @@
       </div>
     {/if}
     <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      <h2
+      <svelte:element
+        this={inline ? 'h3' : 'h2'}
         bind:this={heading}
         tabindex="-1"
-        class="text-xl font-semibold tracking-tight"
+        class={inline
+          ? 'font-semibold'
+          : 'text-xl font-semibold tracking-tight'}
+        data-testid="onboard-receipt-heading"
       >
-        {vault.t(I18N_KEYS.AddDeviceOpenTitle)}
-      </h2>
+        {vault.t(
+          inline
+            ? I18N_KEYS.FirstRunGuideLinkReady
+            : I18N_KEYS.AddDeviceOpenTitle,
+        )}
+      </svelte:element>
+      {#if inline}<p class="text-sm">
+          {vault.t(I18N_KEYS.AddDeviceOpenTitle)}
+        </p>{/if}
       <p
         class="text-sm text-muted-foreground"
         data-testid="onboard-handoff-method"
@@ -166,6 +187,15 @@
           class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
           onclick={(event) => event.currentTarget.select()}
         />
+        {#if inline}
+          <a
+            class="device-setup-secondary inline-flex min-h-11 w-fit items-center underline underline-offset-4"
+            data-testid="onboard-open-link"
+            href={enrollmentLink}
+            target="_blank"
+            rel="noopener noreferrer">{vault.t(I18N_KEYS.ReceiverOpenLink)}</a
+          >
+        {/if}
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
       </div>
     </div>
@@ -195,9 +225,11 @@
         )}
       </button>
     </div>
-    {#each issued.accounts as account, index (index)}
-      <p class="break-words text-sm">{accountInstruction(account)}</p>
-    {/each}
+    {#if !inline}
+      {#each issued.accounts as account, index (index)}
+        <p class="break-words text-sm">{accountInstruction(account)}</p>
+      {/each}
+    {/if}
     <p class="text-sm text-muted-foreground">
       {vault.t(I18N_KEYS.AddDeviceOpenJoin)}
     </p>
@@ -222,6 +254,22 @@
 </div>
 
 <style>
+  .issued-account {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+    border: 1px solid var(--setup-rule);
+    padding: 0.5rem 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .issued-account span {
+    color: var(--setup-quiet);
+    font-size: 0.75rem;
+  }
+  .issued-account strong {
+    font-weight: 550;
+  }
+
   .handoff {
     display: grid;
     align-items: center;
