@@ -80,6 +80,7 @@ export const I18N_KEYS = {
   AddDeviceReceiverJoined: 'add_device.receiver_joined',
   AddDeviceReceiverOpenVault: 'add_device.receiver_open_vault',
   AddDeviceReceiverOpened: 'add_device.receiver_opened',
+  AddDeviceRecipient: 'add_device.recipient',
   AddDeviceRegenerate: 'add_device.regenerate',
   AddDeviceShowLink: 'add_device.show_link',
   AddDeviceSingleDevice: 'add_device.single_device',
