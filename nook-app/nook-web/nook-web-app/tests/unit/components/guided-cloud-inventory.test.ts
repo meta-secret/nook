@@ -98,79 +98,99 @@ test('a later account result wins even if the previous account resolves last', a
   expect(view.getByRole('alert').textContent).toBe('Different account')
 })
 
-test('groups real native summaries by identity and offers only its allowed actions', async () => {
-  const first = summary('store_othervault1', { state: 'locked' })
-  const second = {
-    ...summary('store_othervault2', { state: 'locked' }),
-    name: { state: 'named', name: 'Work' } as const,
-  }
-  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
-    listing: {
-      vaults: [first, second],
-      identities: [
-        {
-          identity: first.identity,
-          details: {
-            devices: { state: 'Listed', devices: [] },
-            vaults: [
-              first.storeId,
-              'store_linkedonly1',
-              'store_linkedonly1',
-            ].map((store_id) => ({
-              store_id,
-              name: { state: 'unknown' },
-            })),
+test.each([en, ru])(
+  'shows the read-only listed and linked vaults on a single keyring expansion',
+  async (locale) => {
+    const first = summary('store_othervault1', { state: 'locked' })
+    const second = {
+      ...summary('store_othervault2', { state: 'locked' }),
+      name: { state: 'named', name: 'Work' } as const,
+    }
+    vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+      kind: 'loaded',
+      listing: {
+        vaults: [first, second],
+        identities: [
+          {
+            identity: first.identity,
+            details: {
+              devices: { state: 'Listed', devices: [] },
+              vaults: [
+                first.storeId,
+                'store_linkedonly1',
+                'store_linkedonly1',
+              ].map((store_id) => ({
+                store_id,
+                name: { state: 'unknown' },
+              })),
+            },
           },
-        },
-      ],
-    },
-  })
-  const plan = vi
-    .spyOn(GuidedCloudInventory.prototype, 'act')
-    .mockResolvedValue({ kind: 'refresh' })
-  const { view, onBackup } = show()
-  const group = await view.findByTestId('setup-identity')
-  expect(
-    view
-      .getByTestId('guided-inventory-backup')
-      .classList.contains('device-setup-secondary'),
-  ).toBe(true)
-  const membership = within(group)
-  expect(group.hasAttribute('open')).toBe(false)
-  expect(membership.getByTestId('inventory-keyring-id').textContent).toContain(
-    first.identity.words.join('-'),
-  )
-  await fireEvent.click(membership.getByTestId('inventory-keyring-toggle'))
-  expect(group.hasAttribute('open')).toBe(true)
-  expect(plan).not.toHaveBeenCalled()
-  expect(onBackup).not.toHaveBeenCalled()
-  const count = membership.getByRole('button', { name: 'Vaults 3' })
-  const listed = membership.getByTestId('provider-keyring-vaults')
-  expect(count.getAttribute('aria-expanded')).toBe('false')
-  expect(listed.hasAttribute('hidden')).toBe(true)
-  await fireEvent.click(count)
-  expect(count.getAttribute('aria-expanded')).toBe('true')
-  expect(listed.hasAttribute('hidden')).toBe(false)
-  expect(membership.getAllByTestId('inventory-linked-vault')).toHaveLength(1)
-  expect(membership.getByText('store_linkedonly1')).toBeTruthy()
-  expect(plan).not.toHaveBeenCalled()
-  expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
-  expect(membership.getByText('Work')).toBeTruthy()
-  expect(membership.queryByTestId('provider-identity-standing')).toBeFalsy()
-  expect(
-    membership.getByTestId('inventory-check-access').closest('details')?.open,
-  ).toBe(false)
-  expect(membership.queryByTestId('inventory-open-vault')).toBeFalsy()
-  await fireEvent.click(
-    membership.getByRole('button', { name: en.cloud_inventory.request_join }),
-  )
-  expect(plan).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: first.identity }),
-    'askToJoin',
-  )
-  expect(onBackup).not.toHaveBeenCalled()
-})
+        ],
+      },
+    })
+    const plan = vi
+      .spyOn(GuidedCloudInventory.prototype, 'act')
+      .mockResolvedValue({ kind: 'refresh' })
+    const { view, vault, onBackup } = show()
+    vault.translations = JSON.stringify(locale)
+    const group = await view.findByTestId('setup-identity')
+    expect(
+      view
+        .getByTestId('guided-inventory-backup')
+        .classList.contains('device-setup-secondary'),
+    ).toBe(true)
+    const membership = within(group)
+    expect(group.hasAttribute('open')).toBe(false)
+    expect(
+      membership.getByTestId('inventory-keyring-id').textContent,
+    ).toContain(first.identity.words.join('-'))
+    await fireEvent.click(membership.getByTestId('inventory-keyring-toggle'))
+    expect(group.hasAttribute('open')).toBe(true)
+    expect(plan).not.toHaveBeenCalled()
+    expect(onBackup).not.toHaveBeenCalled()
+    const listed = membership.getByRole('list', {
+      name: locale.workspace.stats_vaults + ' 3',
+    })
+    expect(
+      membership.queryByRole('button', {
+        name: locale.workspace.stats_vaults + ' 3',
+      }),
+    ).toBeFalsy()
+    expect(within(listed).getAllByRole('listitem')).toHaveLength(3)
+    expect(listed.querySelector('a, button, [tabindex]')).toBeFalsy()
+    const shortLinked = within(listed).getByTitle('store_linkedonly1')
+    expect(shortLinked.textContent).toBe('linkedon')
+    expect(shortLinked.parentElement?.textContent).toContain(
+      locale.workspace.vault_fallback,
+    )
+    const listedLabel = within(listed).getByTitle(first.storeId)
+    expect(listedLabel.textContent).toBe(first.shortId)
+    expect(listedLabel.parentElement?.textContent).toContain(
+      locale.workspace.vault_fallback,
+    )
+    expect(
+      within(listed).getByText(locale.cloud_inventory.linked_only),
+    ).toBeTruthy()
+    expect(plan).not.toHaveBeenCalled()
+    expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
+    expect(membership.getByText('Work')).toBeTruthy()
+    expect(membership.queryByTestId('provider-identity-standing')).toBeFalsy()
+    expect(
+      membership.getByTestId('inventory-check-access').closest('details')?.open,
+    ).toBe(false)
+    expect(membership.queryByTestId('inventory-open-vault')).toBeFalsy()
+    await fireEvent.click(
+      membership.getByRole('button', {
+        name: locale.cloud_inventory.request_join,
+      }),
+    )
+    expect(plan).toHaveBeenCalledWith(
+      expect.objectContaining({ identity: first.identity }),
+      'askToJoin',
+    )
+    expect(onBackup).not.toHaveBeenCalled()
+  },
+)
 
 test('a keyring with granted and locked vaults offers enrollment directly without opening either store', async () => {
   const keyring = joinedSummary('idn_sharedvault', 'keyInUse')
@@ -186,7 +206,7 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   expect(view.queryByTestId('provider-identity-standing')).toBeFalsy()
-  await fireEvent.click(view.getByRole('button', { name: 'Vaults 2' }))
+  expect(view.getByRole('list', { name: 'Vaults 2' })).toBeTruthy()
   expect(view.getByText(en.cloud_inventory.granted)).toBeTruthy()
   expect(view.getByText(en.workspace.status_locked)).toBeTruthy()
   expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
@@ -220,9 +240,7 @@ test('the keyring already in use can continue independently of vault selection',
     name: en.cloud_inventory.add_keyring,
   })
   expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
-  expect(
-    view.getByTestId('provider-keyring-vaults').hasAttribute('hidden'),
-  ).toBe(true)
+  expect(view.getByRole('list', { name: 'Vaults 1' })).toBeTruthy()
   await fireEvent.click(action)
   expect(use).toHaveBeenCalledWith(
     expect.objectContaining({ identity: row.identity }),
@@ -364,7 +382,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   expect(
     within(guest).getByTestId('inventory-vault-count').textContent,
   ).toContain('Vaults 0')
-  expect(within(guest).queryByRole('button', { name: 'Vaults 0' })).toBeFalsy()
+  expect(within(guest).queryByTestId('provider-keyring-vaults')).toBeFalsy()
   expect(family.hasAttribute('open')).toBe(false)
   expect(onBackup).not.toHaveBeenCalled()
 })

@@ -123,9 +123,9 @@ test('inspects two cloud identities and their vaults before syncing the local va
     await expect(children).toBeHidden()
     await family.getByTestId('inventory-keyring-toggle').press('Enter')
     const count = family.getByTestId('inventory-vault-count')
-    await expect(count).toHaveAccessibleName('Vaults 2')
-    await expect(children).toBeHidden()
-    await count.press('Enter')
+    await expect(count).toHaveText('Vaults 2')
+    await expect(children).toBeVisible()
+    await expect(children.getByRole('button')).toHaveCount(0)
     await expect(children.getByTestId('inventory-vault')).toHaveCount(2)
     await expect(
       children.locator(`[data-store-id="${stores.first}"]`),

@@ -110,8 +110,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    an invitation is a separate action. A foreign keyring offers **Request to
    join** when approval is available. The **Choose an existing keyring**
    list starts collapsed. Each row shows its public three-word identifier. Opening
-   the row shows the available membership action and vault count. A nonzero count
-   expands to show the individual vault names or IDs and their access. Browsing
+   the row shows its membership action, vault count and read-only vault list.
+   Each entry shows its available name or a localized vault label and short ID,
+   along with relevant access information. Browsing
    leaves both the cloud location and the local vault untouched. An iCloud
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user
