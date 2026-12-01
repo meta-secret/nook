@@ -100,7 +100,23 @@ test('groups real native summaries by identity and offers only its allowed actio
   }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: 'loaded',
-    listing: { vaults: [first, second], identities: [] },
+    listing: {
+      vaults: [first, second],
+      identities: [
+        {
+          identity: first.identity,
+          details: {
+            devices: { state: 'Unavailable' },
+            vaults: [first.storeId, 'store_linkedonly', 'store_linkedonly'].map(
+              (store_id) => ({
+                store_id,
+                name: { state: 'unknown' },
+              }),
+            ),
+          },
+        },
+      ],
+    },
   })
   const plan = vi
     .spyOn(GuidedCloudInventory.prototype, 'act')
@@ -121,6 +137,16 @@ test('groups real native summaries by identity and offers only its allowed actio
   expect(group.hasAttribute('open')).toBe(true)
   expect(plan).not.toHaveBeenCalled()
   expect(onBackup).not.toHaveBeenCalled()
+  const count = membership.getByRole('button', { name: 'Vaults 3' })
+  const listed = membership.getByTestId('provider-keyring-vaults')
+  expect(count.getAttribute('aria-expanded')).toBe('false')
+  expect(listed.hasAttribute('hidden')).toBe(true)
+  await fireEvent.click(count)
+  expect(count.getAttribute('aria-expanded')).toBe('true')
+  expect(listed.hasAttribute('hidden')).toBe(false)
+  expect(membership.getAllByTestId('inventory-linked-vault')).toHaveLength(1)
+  expect(membership.getByText('store_linkedonly')).toBeTruthy()
+  expect(plan).not.toHaveBeenCalled()
   expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
   expect(membership.getByText('Work')).toBeTruthy()
   expect(membership.queryByTestId('provider-identity-standing')).toBeFalsy()
@@ -152,6 +178,7 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   expect(view.queryByTestId('provider-identity-standing')).toBeFalsy()
+  await fireEvent.click(view.getByRole('button', { name: 'Vaults 2' }))
   expect(view.getByText(en.cloud_inventory.granted)).toBeTruthy()
   expect(view.getByText(en.workspace.status_locked)).toBeTruthy()
   expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
@@ -301,8 +328,9 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   }
   await fireEvent.click(within(guest).getByTestId('inventory-keyring-toggle'))
   expect(
-    within(guest).getByText(en.provider_vaults.no_linked_vaults),
-  ).toBeTruthy()
+    within(guest).getByTestId('inventory-vault-count').textContent,
+  ).toContain('Vaults 0')
+  expect(within(guest).queryByRole('button', { name: 'Vaults 0' })).toBeFalsy()
   expect(family.hasAttribute('open')).toBe(false)
   expect(onBackup).not.toHaveBeenCalled()
 })

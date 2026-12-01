@@ -107,8 +107,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    recovery actions apply to the selected keyring. Its vaults are listed for
    reference. Adding an admitted keyring connects that cloud to it, and its
    vaults can be opened from the ordinary keyring workspace. The **Keyrings**
-   list starts collapsed. Each row shows its public three-word identifier; opening
-   it reveals vaults, access, and the actions available for that keyring. Browsing
+   list starts collapsed. Each row shows its public three-word identifier. Opening
+   the row shows the available membership action and vault count. A nonzero count
+   expands to show the individual vault names or IDs and their access. Browsing
    leaves both the cloud location and the local vault untouched. An iCloud
    account without an addressed share can create a new share or open a
    separately received invitation. When GitHub cannot locate a repository, the user

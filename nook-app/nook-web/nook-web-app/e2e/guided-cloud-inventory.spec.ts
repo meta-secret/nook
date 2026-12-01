@@ -122,6 +122,10 @@ test('inspects two cloud identities and their vaults before backing up the local
     const children = family.getByTestId('provider-keyring-vaults')
     await expect(children).toBeHidden()
     await family.getByTestId('inventory-keyring-toggle').press('Enter')
+    const count = family.getByTestId('inventory-vault-count')
+    await expect(count).toHaveAccessibleName('Vaults 2')
+    await expect(children).toBeHidden()
+    await count.press('Enter')
     await expect(children.getByTestId('inventory-vault')).toHaveCount(2)
     await expect(
       children.locator(`[data-store-id="${stores.first}"]`),
