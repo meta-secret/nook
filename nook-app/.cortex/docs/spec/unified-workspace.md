@@ -172,9 +172,10 @@ passkey, the diagram Your passkey → *identity* → Your vaults, and Create
 new passkey.
 
 On a fresh device, **Protect your vault** shows **Authenticate** first for people
-who already have a Nook passkey. **Create passkey** appears directly below and starts
-registration. **Passkey options** holds the optional device protection mode
-and credential name.
+who already have a Nook passkey. **Create passkey** opens enrollment. The user can choose a device
+protection mode and name the credential before submitting the form to start browser
+registration. The receiving device uses the same enrollment form. Cancel returns
+to the passkey choices.
 
 ## Vault page
 

@@ -235,7 +235,7 @@ test('hands the same invitation to a second device and counts it only after join
     const protect = receiver.getByTestId('receiver-protect-device')
     await protect.click()
     await expect(
-      receiverGuide.getByTestId('device-protection-setup-btn'),
+      receiverGuide.getByTestId('device-protection-create-new-choice'),
     ).toBeEnabled()
     await expect(
       receiverGuide.getByTestId('device-protection-use-existing-choice'),

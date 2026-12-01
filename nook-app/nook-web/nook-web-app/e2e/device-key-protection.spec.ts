@@ -38,9 +38,11 @@ async function revealDeviceProtectionCreateWorkflow(page: Page) {
   await expect(
     page.getByTestId('device-protection-create-workflow'),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  // The passkey's label and mode wait under Passkey options.
   const options = page.getByTestId('device-protection-options')
-  if (!(await options.evaluate((element) => element.hasAttribute('open')))) {
+  if (
+    (await options.isVisible()) &&
+    !(await options.evaluate((element) => element.hasAttribute('open')))
+  ) {
     await page.getByTestId('device-protection-options-toggle').click()
   }
 }
@@ -333,12 +335,14 @@ test.describe('passkey device-key protection', () => {
     await page.keyboard.press('Tab')
     await expect(create).toBeFocused()
     await expect(
-      dock.getByTestId('device-protection-create-new-choice'),
+      dock.getByTestId('device-protection-options-toggle'),
     ).toHaveCount(0)
     await expect(dock.getByTestId('device-protection-step')).toHaveCount(0)
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
-    await dock.getByTestId('device-protection-options-toggle').press('Enter')
-    await expect(dock.getByTestId('mode-group-device')).toBeVisible()
+    await create.press('Enter')
+    await expect(dock.getByRole('radio', { checked: true })).toBeFocused()
+    await dock.getByTestId('device-protection-cancel-enrollment').press('Enter')
+    await expect(create).toBeFocused()
     await back.press('Enter')
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
@@ -965,7 +969,9 @@ test.describe('passkey device-key protection', () => {
       "Your passkey wasn't used",
     )
     await expect(existing).toBeFocused()
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
+    await expect(
+      page.getByTestId('device-protection-create-new-choice'),
+    ).toBeEnabled()
     await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
     await expect(
       page.getByTestId('device-protection-pin-setup-btn'),
@@ -979,6 +985,12 @@ test.describe('passkey device-key protection', () => {
     await page
       .getByRole('button', { name: 'Create passkey', exact: true })
       .click()
+    expect(
+      await page.evaluate(
+        () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
+      ),
+    ).toBe(false)
+    await page.getByTestId('device-protection-setup-btn').click()
     await expect(page.getByTestId('first-run-vault-step')).toBeVisible()
     expect(
       await page.evaluate(

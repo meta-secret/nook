@@ -61,6 +61,9 @@
     onboarding ? 'device-setup-primary w-full' : 'w-full',
   )
   let existingChoice = $state<HTMLButtonElement>()
+  let chooseCreation = $state<HTMLButtonElement>()
+  let enrollmentForm = $state<HTMLFormElement>()
+  let enrolling = $state(false)
   let passkeyLabel = $state('')
   let setupWorkflow = $state(
     untrack(() =>
@@ -118,6 +121,29 @@
     } finally {
       onProtectionActionSettled?.()
     }
+  }
+
+  async function toggleEnrollment(open: boolean): Promise<void> {
+    enrolling = open
+    vault.dismissError()
+    await tick()
+    if (open) {
+      enrollmentForm?.querySelector<HTMLInputElement>('input:checked')?.focus()
+    } else {
+      chooseCreation?.focus()
+    }
+  }
+
+  function createPasskey(): Promise<void> {
+    return completeProtectionAction(() => {
+      const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
+      const request: Parameters<typeof actions.setupDeviceProtection>[0] = {
+        passkeyLabel,
+        deviceMode: vault.draftDeviceMode,
+        initializeSession: initializeSession && !creationOnly,
+      }
+      return actions.setupDeviceProtection(request)
+    })
   }
 
   function useExisting(): Promise<void> {
@@ -352,86 +378,115 @@
               )}</button
             >
           {/snippet}
-          {#if authenticateFirst}
-            {@render reusePasskey()}
-          {/if}
-          <Button
-            class={authenticateFirst ? 'device-setup-secondary' : primaryClass}
-            variant={authenticateFirst ? 'ghost' : 'default'}
-            disabled={vault.isVerifying}
-            data-testid="device-protection-setup-btn"
-            onclick={() =>
-              void completeProtectionAction(() => {
-                const setupRequest: Parameters<
-                  deviceProtectionActions.DeviceProtectionActions['setupDeviceProtection']
-                >[0] = {
-                  passkeyLabel,
-                  deviceMode: vault.draftDeviceMode,
-                  initializeSession: initializeSession && !creationOnly,
-                }
-                return new deviceProtectionActions.DeviceProtectionActions(
-                  vault,
-                ).setupDeviceProtection(setupRequest)
-              })}
-          >
-            {vault.isVerifying && !authenticateFirst
-              ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-              : vault.t(
-                  onboarding
-                    ? I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction
-                    : I18N_KEYS.DeviceProtectionSetupAction,
+          {#snippet enrollmentFields()}
+            <DeviceModeSelect
+              {vault}
+              {onboarding}
+              id="device-protection-mode"
+              disabled={vault.isVerifying}
+            />
+            <div class="space-y-2">
+              <label
+                class="block text-sm font-medium"
+                for="device-protection-label"
+              >
+                {vault.t(I18N_KEYS.DeviceProtectionPasskeyLabel)}
+              </label>
+              <input
+                id="device-protection-label"
+                class={onboarding
+                  ? 'device-setup-input w-full'
+                  : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30'}
+                type="text"
+                autocomplete="off"
+                placeholder={vault.t(
+                  I18N_KEYS.DeviceProtectionPasskeyLabelPlaceholder,
                 )}
-          </Button>
-          {#if onboarding && !creationOnly && !authenticateFirst}
-            {@render reusePasskey()}
-          {/if}
-          {#if authenticateFirst && vault.isVerifying}
-            <p class="text-center text-sm text-muted-foreground" role="status">
-              {vault.t(I18N_KEYS.DeviceProtectionAuthorizing)}
-            </p>
-          {/if}
-          <!-- The defaults suit nearly everyone: the mode and the passkey's
-               name wait here for whoever wants them. -->
-          <details data-testid="device-protection-options">
-            <summary
-              class={onboarding
-                ? 'device-setup-secondary cursor-pointer'
-                : 'mx-auto w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground'}
-              data-testid="device-protection-options-toggle"
-            >
-              {vault.t(I18N_KEYS.DeviceProtectionOptions)}
-            </summary>
-            <div class="mt-4 space-y-4">
-              <DeviceModeSelect
-                {vault}
-                {onboarding}
-                id="device-protection-mode"
+                bind:value={passkeyLabel}
                 disabled={vault.isVerifying}
+                data-testid="device-protection-label-input"
               />
-              <div class="space-y-2">
-                <label
-                  class="block text-sm font-medium"
-                  for="device-protection-label"
-                >
-                  {vault.t(I18N_KEYS.DeviceProtectionPasskeyLabel)}
-                </label>
-                <input
-                  id="device-protection-label"
-                  class={onboarding
-                    ? 'device-setup-input w-full'
-                    : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30'}
-                  type="text"
-                  autocomplete="off"
-                  placeholder={vault.t(
-                    I18N_KEYS.DeviceProtectionPasskeyLabelPlaceholder,
-                  )}
-                  bind:value={passkeyLabel}
-                  disabled={vault.isVerifying}
-                  data-testid="device-protection-label-input"
-                />
-              </div>
             </div>
-          </details>
+          {/snippet}
+          {#if onboarding}
+            {#if enrolling || creationOnly}
+              <form
+                bind:this={enrollmentForm}
+                class="grid gap-4"
+                aria-label={vault.t(
+                  I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
+                )}
+                data-testid="device-protection-enrollment-form"
+                onsubmit={(event) => {
+                  event.preventDefault()
+                  if (!vault.isVerifying) void createPasskey()
+                }}
+              >
+                {@render enrollmentFields()}
+                <button
+                  type="submit"
+                  class={primaryClass}
+                  disabled={vault.isVerifying}
+                  data-testid="device-protection-setup-btn"
+                  >{vault.t(
+                    I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
+                  )}</button
+                >
+                {#if !creationOnly}<button
+                    type="button"
+                    class="device-setup-secondary"
+                    disabled={vault.isVerifying}
+                    data-testid="device-protection-cancel-enrollment"
+                    onclick={() => void toggleEnrollment(false)}
+                    >{vault.t(I18N_KEYS.CommonCancel)}</button
+                  >{/if}
+              </form>
+            {:else}
+              {#if authenticateFirst}{@render reusePasskey()}{/if}
+              <button
+                type="button"
+                bind:this={chooseCreation}
+                class={authenticateFirst
+                  ? 'device-setup-secondary'
+                  : primaryClass}
+                disabled={vault.isVerifying}
+                data-testid="device-protection-create-new-choice"
+                onclick={() => void toggleEnrollment(true)}
+                >{vault.t(
+                  I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
+                )}</button
+              >
+              {#if !authenticateFirst}{@render reusePasskey()}{/if}
+            {/if}
+            {#if vault.isVerifying}
+              <p
+                class="text-center text-sm text-muted-foreground"
+                role="status"
+              >
+                {vault.t(I18N_KEYS.DeviceProtectionAuthorizing)}
+              </p>
+            {/if}
+          {:else}
+            <Button
+              class={primaryClass}
+              disabled={vault.isVerifying}
+              data-testid="device-protection-setup-btn"
+              onclick={() => void createPasskey()}
+            >
+              {vault.isVerifying
+                ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
+                : vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
+            </Button>
+            <details data-testid="device-protection-options">
+              <summary
+                class="mx-auto w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground"
+                data-testid="device-protection-options-toggle"
+              >
+                {vault.t(I18N_KEYS.DeviceProtectionOptions)}
+              </summary>
+              <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
+            </details>
+          {/if}
           {#if !creationOnly && !onboarding}
             <div class="grid justify-items-center gap-2 pt-2">
               <span class="text-xs text-muted-foreground">

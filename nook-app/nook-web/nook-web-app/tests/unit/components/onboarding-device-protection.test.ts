@@ -39,7 +39,7 @@ function dock(
 }
 
 test.each([en, ru])(
-  'the sender offers authentication first and can retry or create immediately',
+  'the sender offers authentication first and can retry without starting enrollment',
   async (locale) => {
     const create = vi
       .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
@@ -64,9 +64,8 @@ test.each([en, ru])(
     const register = view.getByRole('button', {
       name: locale.device_protection.new_passkey_alternative_action,
     })
-    const options = view.getByTestId('device-protection-options')
-    expect(options.hasAttribute('open')).toBe(false)
-    expect(options.contains(register) || options.contains(existing)).toBe(false)
+    expect(view.queryByTestId('device-protection-options')).toBeFalsy()
+    expect(view.queryByTestId('device-protection-enrollment-form')).toBeFalsy()
     expect(existing.classList.contains('device-setup-primary')).toBe(true)
     expect(register.classList.contains('device-setup-secondary')).toBe(true)
     expect(create).not.toHaveBeenCalled()
@@ -106,17 +105,25 @@ test('a pending sender passkey request announces progress and disables both choi
   await waitFor(() => expect(view.queryByRole('status')).toBeFalsy())
 })
 
-test('receivers see the reuse action without opening options', () => {
+test('the receiving device offers creation first and keeps reuse immediately available', async () => {
   const { view } = dock()
-  const options = view.getByTestId('device-protection-options')
-  const reuse = view.getByRole('button', {
-    name: en.first_run.guide.use_existing_passkey,
-  })
-  expect(options.contains(reuse)).toBe(false)
-  expect(options.hasAttribute('open')).toBe(false)
+  const create = view.getByTestId('device-protection-create-new-choice')
+  expect(create.classList.contains('device-setup-primary')).toBe(true)
+  expect(
+    view.getByRole('button', { name: en.first_run.guide.use_existing_passkey }),
+  ).toBeTruthy()
+  expect(view.queryByTestId('device-protection-options')).toBeFalsy()
+  await fireEvent.click(create)
+  expect(view.getByTestId('device-protection-enrollment-form')).toBeTruthy()
+  await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('device-protection-create-new-choice'),
+    ),
+  )
 })
 
-test('creation uses the explicit mode and name from Passkey options', async () => {
+test('opening enrollment focuses the selected mode and submits the chosen mode and label only on confirmation', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
@@ -125,9 +132,13 @@ test('creation uses the explicit mode and name from Passkey options', async () =
     en,
     DeviceProtectionGateFrame.FirstRun,
   )
-  const options = view.getByTestId('device-protection-options')
-  expect(options.hasAttribute('open')).toBe(false)
-  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
+  await fireEvent.click(view.getByTestId('device-protection-create-new-choice'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByRole('radio', { checked: true }),
+    ),
+  )
+  expect(create).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('radio', {
       name: new RegExp(en.device_protection.mode_anti_hacker_title),
@@ -188,6 +199,7 @@ test('an unsupported passkey offers the PIN form and submits the entered values 
   const pin = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupPinDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
+  await fireEvent.click(view.getByTestId('device-protection-create-new-choice'))
   await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
   expect(ready).not.toHaveBeenCalled()
   await waitFor(() =>
