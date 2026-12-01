@@ -18,8 +18,10 @@
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     Ban,
+    Check,
     ChevronDown,
     Cloud,
+    Copy,
     KeyRound,
     Plus,
     QrCode,
@@ -101,6 +103,36 @@
     }
   }
   let passphrase = $state(untrack(suggestPassphrase))
+  let phraseEditor = $state<HTMLTextAreaElement>()
+  let draftCopied = $state(false)
+  let draftRevision = 0
+
+  function resetCopy(): void {
+    draftRevision++
+    draftCopied = false
+  }
+
+  async function copyDraft(): Promise<void> {
+    const editor = phraseEditor
+    if (!editor || editor.disabled || !editor.value) return
+    const revision = ++draftRevision
+    const value = editor.value
+    const current = () =>
+      editor.isConnected &&
+      !editor.disabled &&
+      editor.value === value &&
+      revision === draftRevision
+    try {
+      await navigator.clipboard.writeText(value)
+      if (current()) draftCopied = true
+    } catch {
+      if (!current()) return
+      draftCopied = false
+      editor.focus()
+      editor.select()
+    }
+  }
+
   let localError = $state('')
   let isGenerating = $state(false)
   const issued = $derived(vault.issuedEnrollment)
@@ -253,6 +285,10 @@
       : ''
   })
 
+  $effect(() => {
+    if (settingsOpen || waitingForRecipient) resetCopy()
+  })
+
   function dismissSettings(event: KeyboardEvent): void {
     if (event.key !== 'Escape' || !settingsOpen) return
     event.stopPropagation()
@@ -263,6 +299,7 @@
 
   async function newInvite(): Promise<void> {
     onClearCode()
+    resetCopy()
     passphrase = suggestPassphrase()
     joiners = {}
     openPickers = {}
@@ -305,6 +342,7 @@
       localError = vault.t(I18N_KEYS.OnboardDeviceSharedIdentityRequired)
       return
     }
+    resetCopy()
     isGenerating = true
     try {
       const issueRequest: EnrollmentCodeIssueRequest = {
@@ -602,8 +640,13 @@
                   }
                 }}
                 class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
-                oninput={() => (generationFailed = false)}
+                oninput={() => {
+                  generationFailed = false
+                  resetCopy()
+                }}
+                bind:this={phraseEditor}
                 bind:value={passphrase}
+                aria-describedby="{formId}-phrase-guidance"
                 autocomplete="off"
                 spellcheck="false"
                 disabled={isBusy || isGenerating}
@@ -616,9 +659,43 @@
               data-testid="onboard-new-passphrase-btn"
               aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
               title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-              onclick={() => (passphrase = suggestPassphrase(passphrase))}
+              onclick={() => {
+                resetCopy()
+                passphrase = suggestPassphrase(passphrase)
+              }}
             >
               <RefreshCw class="size-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div class="phrase-help">
+            <p
+              id="{formId}-phrase-guidance"
+              data-testid="onboard-passphrase-guidance"
+            >
+              {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
+            </p>
+            <button
+              type="button"
+              class="device-setup-secondary inline-flex min-h-11 items-center gap-2"
+              data-testid="onboard-copy-draft-passphrase"
+              disabled={isBusy || isGenerating || !passphrase}
+              aria-label={vault.t(
+                draftCopied
+                  ? I18N_KEYS.AddDeviceCopied
+                  : I18N_KEYS.AddDeviceCopyPassphrase,
+              )}
+              onclick={copyDraft}
+            >
+              {#if draftCopied}<Check
+                  size={15}
+                  aria-hidden="true"
+                />{:else}<Copy size={15} aria-hidden="true" />{/if}
+              {vault.t(
+                draftCopied
+                  ? I18N_KEYS.AddDeviceCopied
+                  : I18N_KEYS.AddDeviceCopy,
+              )}
             </button>
           </div>
 
@@ -669,13 +746,7 @@
                 >
               {:else}
                 <QrCode class="size-4" />
-                {vault.t(
-                  setupLabel
-                    ? I18N_KEYS.AddDeviceGenerateInvite
-                    : singleMount
-                      ? I18N_KEYS.FirstRunGuideAddDevice
-                      : I18N_KEYS.IdentityControlOnboardGenerate,
-                )}
+                {vault.t(I18N_KEYS.AddDeviceGenerateInvite)}
               {/if}
             </Button>
           </div>
@@ -744,6 +815,17 @@
   }
   .guided-editor form {
     row-gap: 0;
+  }
+  .phrase-help {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--setup-quiet, var(--muted-foreground));
+    font-size: 0.8125rem;
+  }
+  .phrase-help button {
+    flex: none;
   }
   .phrase-field {
     align-items: stretch;

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import InviteRow from './InviteRow.svelte'
-  import { Check, Copy, RefreshCw, Smartphone } from '@lucide/svelte'
+  import {
+    Check,
+    ChevronDown,
+    Copy,
+    RefreshCw,
+    Smartphone,
+  } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import { enrollmentBrowser } from '$lib/enrollment/code'
@@ -43,9 +49,11 @@
   )
   let revealLink = $state(false)
   let copied = $state(false)
+  const reviewId = $props.id()
+  let revealPhrase = $state(false)
   let phraseCopied = $state(false)
   let field: HTMLInputElement
-  let phrase: HTMLSpanElement
+  let phrase = $state<HTMLSpanElement>()
 
   function accountInstruction(account: IssuedEnrollmentAccount): string {
     const service = vault.t(
@@ -75,14 +83,16 @@
   }
 
   async function copyPhrase() {
+    const display = phrase
+    if (!display?.isConnected) return
     try {
       await navigator.clipboard.writeText(issued.passphrase)
-      phraseCopied = true
+      if (display.isConnected) phraseCopied = true
     } catch {
       phraseCopied = false
-      if (!phrase?.isConnected) return
+      if (!display.isConnected) return
       const range = document.createRange()
-      range.selectNodeContents(phrase)
+      range.selectNodeContents(display)
       const selection = window.getSelection()
       selection?.removeAllRanges()
       selection?.addRange(range)
@@ -95,9 +105,6 @@
     class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
   >
     <div class="min-w-0">
-      <p class="text-xs text-muted-foreground">
-        {vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-      </p>
       <span
         bind:this={phrase}
         class="nk-passphrase min-w-0 whitespace-pre-wrap"
@@ -146,14 +153,37 @@
     label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
     testId="invite-row-passphrase"
     complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
-  />
+  >
+    <div class="phrase-review">
+      <button
+        type="button"
+        class="device-setup-secondary review-toggle"
+        data-testid="onboard-show-passphrase"
+        aria-expanded={revealPhrase}
+        aria-controls={reviewId}
+        onclick={() => {
+          revealPhrase = !revealPhrase
+          phraseCopied = false
+        }}
+      >
+        {vault.t(
+          revealPhrase
+            ? I18N_KEYS.AddDeviceHidePassphrase
+            : I18N_KEYS.AddDeviceShowPassphrase,
+        )}
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      <div id={reviewId} hidden={!revealPhrase}>
+        {#if revealPhrase}{@render issuedPhrase()}{/if}
+      </div>
+    </div>
+  </InviteRow>
   <InviteRow
     label={vault.t(I18N_KEYS.JoinLinkLabel)}
     testId="invite-row-link"
     active
     focusOnEntry
   >
-    {@render issuedPhrase()}
     <div class="handoff">
       <div class="next-device" data-testid="onboard-handoff-method">
         <span class="step-number">04</span>
@@ -254,6 +284,23 @@
 </div>
 
 <style>
+  .phrase-review {
+    min-width: 0;
+  }
+  .review-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    gap: 0.375rem;
+    text-align: start;
+    font-size: 0.8125rem;
+  }
+  .review-toggle :global(svg) {
+    flex: none;
+  }
+  .review-toggle[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
   .issued-account {
     display: grid;
     gap: 0.125rem;

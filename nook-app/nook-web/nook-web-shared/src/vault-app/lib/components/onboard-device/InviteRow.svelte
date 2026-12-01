@@ -76,6 +76,12 @@
     align-items: center;
     gap: 0.75rem;
   }
+  .invite-row[data-state='complete']:has(
+      :global(.phrase-review [aria-expanded='true'])
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
   [data-state='complete'] .row-content {
     margin-top: 0;
   }
