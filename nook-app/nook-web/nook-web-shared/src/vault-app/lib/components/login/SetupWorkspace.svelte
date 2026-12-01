@@ -123,7 +123,18 @@
   .step-navigation {
     display: flex;
     align-items: center;
-    margin-top: 0.25rem;
+    margin-block: 0.5rem 0.75rem;
+  }
+  .step-navigation :global(.setup-dock-back) {
+    border: 1px solid var(--setup-dim);
+    padding-inline: 0.875rem;
+  }
+  .step-navigation :global(.setup-dock-back:enabled:hover) {
+    background: var(--setup-action);
+    border-color: var(--setup-ink);
+  }
+  .step-navigation :global(.setup-dock-back:disabled) {
+    opacity: 0.55;
   }
   .setup-panel:has(.step-navigation) + .actions {
     margin-top: 0;
