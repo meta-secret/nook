@@ -65,6 +65,7 @@
       copied = false
       revealLink = true
       await tick()
+      if (!field?.isConnected) return
       field.focus()
       field.select()
     }
@@ -76,6 +77,7 @@
       phraseCopied = true
     } catch {
       phraseCopied = false
+      if (!phrase?.isConnected) return
       const range = document.createRange()
       range.selectNodeContents(phrase)
       const selection = window.getSelection()
@@ -124,7 +126,7 @@
     <InviteRow
       label={vault.t(I18N_KEYS.AddDeviceRecipient)}
       testId="invite-row-recipient"
-      complete
+      complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
     >
       {#each issued.accounts as account, index (index)}
         <div class="issued-account" data-testid="onboard-issued-account">
@@ -140,7 +142,7 @@
   <InviteRow
     label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
     testId="invite-row-passphrase"
-    complete
+    complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
   />
   <InviteRow
     label={vault.t(I18N_KEYS.JoinLinkLabel)}
@@ -245,9 +247,6 @@
       </Button>
     </div>
   </InviteRow>
-  <span hidden aria-hidden="true" data-testid="onboard-link"
-    >{enrollmentLink}</span
-  >
 </div>
 
 <style>
