@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { RefreshCw } from '@lucide/svelte'
@@ -92,8 +93,8 @@
   })
 
   const repeatedNames = $derived.by(() => {
-    const seen = new Set<string>()
-    const repeated = new Set<string>()
+    const seen = new SvelteSet<string>()
+    const repeated = new SvelteSet<string>()
     if (choices && choices.isOk()) {
       for (const { identity } of choices.value) {
         if (identity.name.state !== 'named') continue
