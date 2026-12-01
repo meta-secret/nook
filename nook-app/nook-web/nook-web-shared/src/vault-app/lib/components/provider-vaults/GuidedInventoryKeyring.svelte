@@ -1,19 +1,13 @@
 <script lang="ts">
-  import {
-    ChevronDown,
-    KeyRound,
-    LogIn,
-    RefreshCw,
-    Send,
-  } from "@lucide/svelte";
-  import GuidedInventoryVaults from "./GuidedInventoryVaults.svelte";
-  import { I18N_KEYS } from "../../../../generated/i18n-keys";
-  import type { VaultState } from "$lib/vault.svelte";
+  import { ChevronDown, KeyRound, LogIn, RefreshCw, Send } from '@lucide/svelte'
+  import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
   import {
     IdentityDecisionText,
     type PlannedDecision,
-  } from "./identity-plan.svelte";
-  import { recoverableWithPassphrase } from "./setup-identity-offer";
+  } from './identity-plan.svelte'
+  import { recoverableWithPassphrase } from './setup-identity-offer'
 
   let {
     vault,
@@ -23,56 +17,56 @@
     onDecide,
     onCheck,
   }: {
-    vault: VaultState;
-    repeatedName: boolean;
-    choice: PlannedDecision["choice"];
-    disabled: boolean;
-    onDecide: (pick: PlannedDecision) => Promise<void>;
-    onCheck: (choice: PlannedDecision["choice"]) => Promise<void>;
-  } = $props();
-  const text = $derived(new IdentityDecisionText(vault));
+    vault: VaultState
+    repeatedName: boolean
+    choice: PlannedDecision['choice']
+    disabled: boolean
+    onDecide: (pick: PlannedDecision) => Promise<void>
+    onCheck: (choice: PlannedDecision['choice']) => Promise<void>
+  } = $props()
+  const text = $derived(new IdentityDecisionText(vault))
   const publicId = $derived(
-    choice.identity.words.join("-") || choice.identity.shortId,
-  );
+    choice.identity.words.join('-') || choice.identity.shortId,
+  )
   const name = $derived(
-    choice.identity.name.state === "named" ? choice.identity.name.name : "",
-  );
-  const showName = $derived(Boolean(name.trim() && name !== publicId));
-  const idFirst = $derived(repeatedName || !showName);
-  const headingId = $props.id();
+    choice.identity.name.state === 'named' ? choice.identity.name.name : '',
+  )
+  const showName = $derived(Boolean(name.trim() && name !== publicId))
+  const idFirst = $derived(repeatedName || !showName)
+  const headingId = $props.id()
   const continuation = $derived.by((): PlannedDecision | false =>
-    choice.setup.kind === "continue"
+    choice.setup.kind === 'continue'
       ? { choice, decision: choice.setup.decision }
       : false,
-  );
+  )
   const standing = $derived(
-    choice.setup.kind === "inUse"
+    choice.setup.kind === 'inUse'
       ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
       : text.standing(choice),
-  );
+  )
 
   const adding = $derived(
     continuation &&
-      (continuation.decision === "addToBrowser" ||
-        continuation.decision === "addWithPasskeyInUse"),
-  );
-  const recovery = $derived(recoverableWithPassphrase(choice));
-  const checkPasskey = $derived(choice.passkey_check === "Available");
-  const options = $derived(recovery || checkPasskey);
-  const canRequest = $derived(choice.decisions.includes("askToJoin"));
+      (continuation.decision === 'addToBrowser' ||
+        continuation.decision === 'addWithPasskeyInUse'),
+  )
+  const recovery = $derived(recoverableWithPassphrase(choice))
+  const checkPasskey = $derived(choice.passkey_check === 'Available')
+  const options = $derived(recovery || checkPasskey)
+  const canRequest = $derived(choice.decisions.includes('askToJoin'))
   const explainStanding = $derived(
-    choice.setup.kind === "inUse" ||
+    choice.setup.kind === 'inUse' ||
       (!(
         canRequest &&
-        (choice.standing.kind === "unchecked" ||
-          choice.standing.kind === "deviceKeyNotMember")
+        (choice.standing.kind === 'unchecked' ||
+          choice.standing.kind === 'deviceKeyNotMember')
       ) &&
         !adding),
-  );
+  )
 
-  function decide(decision: PlannedDecision["decision"]): void {
-    const pick: PlannedDecision = { choice, decision };
-    void onDecide(pick);
+  function decide(decision: PlannedDecision['decision']): void {
+    const pick: PlannedDecision = { choice, decision }
+    void onDecide(pick)
   }
 </script>
 
@@ -110,7 +104,7 @@
         class="device-setup-secondary"
         {disabled}
         data-testid="setup-identity-recover"
-        onclick={() => decide("recoverWithPassphrase")}
+        onclick={() => decide('recoverWithPassphrase')}
         >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</button
       >
     {/if}
@@ -159,17 +153,17 @@
     <GuidedInventoryVaults
       {vault}
       {choice}
-      standing={explainStanding ? standing : ""}
+      standing={explainStanding ? standing : ''}
     >
       {#if continuation}{@render continueSetup(continuation)}{/if}
-      {#if choice.setup.kind === "waiting"}
+      {#if choice.setup.kind === 'waiting'}
         <button
           type="button"
           class="device-setup-primary membership"
           {disabled}
           aria-describedby={headingId}
           data-testid="setup-identity-check"
-          onclick={() => decide("finishJoining")}
+          onclick={() => decide('finishJoining')}
         >
           <RefreshCw size={15} aria-hidden="true" />
           {vault.t(I18N_KEYS.CloudInventoryCheckJoin)}
@@ -180,7 +174,7 @@
           class="device-setup-primary membership"
           {disabled}
           data-testid="setup-identity-join"
-          onclick={() => decide("askToJoin")}
+          onclick={() => decide('askToJoin')}
         >
           <Send size={15} aria-hidden="true" />
           {vault.t(I18N_KEYS.CloudInventoryRequestJoin)}
@@ -188,7 +182,7 @@
       {/if}
     </GuidedInventoryVaults>
     {#if options}
-      {#if continuation || canRequest || choice.setup.kind === "waiting"}
+      {#if continuation || canRequest || choice.setup.kind === 'waiting'}
         <details class="keyring-options">
           <summary data-testid="inventory-keyring-options"
             >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
@@ -272,6 +266,12 @@
     width: auto;
     padding-inline: 0.75rem;
     font-size: 0.875rem;
+  }
+  @media (max-width: 360px) {
+    .keyring-details button.membership {
+      padding-inline: 0.5rem;
+      gap: 0.375rem;
+    }
   }
   .membership :global(svg) {
     flex: none;

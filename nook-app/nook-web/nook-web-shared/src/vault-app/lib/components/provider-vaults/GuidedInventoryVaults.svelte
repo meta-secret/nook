@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { ChevronDown, Vault } from "@lucide/svelte";
-  import type { Snippet } from "svelte";
-  import { I18N_KEYS } from "../../../../generated/i18n-keys";
-  import type { VaultState } from "$lib/vault.svelte";
-  import type { PlannedDecision } from "./identity-plan.svelte";
-  type ProviderIdentityChoice = PlannedDecision["choice"];
-  type ProviderVaultSummary = ProviderIdentityChoice["vaults"][number];
+  import { ChevronDown, Vault } from '@lucide/svelte'
+  import type { Snippet } from 'svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import type { PlannedDecision } from './identity-plan.svelte'
+  type ProviderIdentityChoice = PlannedDecision['choice']
+  type ProviderVaultSummary = ProviderIdentityChoice['vaults'][number]
 
   let {
     vault,
@@ -13,55 +13,58 @@
     standing,
     children,
   }: {
-    vault: VaultState;
-    choice: ProviderIdentityChoice;
-    standing: string;
-    children: Snippet;
-  } = $props();
+    vault: VaultState
+    choice: ProviderIdentityChoice
+    standing: string
+    children: Snippet
+  } = $props()
 
-  let expanded = $state(false);
-  const listId = $props.id();
+  let expanded = $state(false)
+  const listId = $props.id()
   const stores = $derived.by(() => {
-    const listed = new Map(choice.vaults.map((row) => [row.storeId, row]));
+    const listed = new Map(choice.vaults.map((row) => [row.storeId, row]))
     const links = new Map(
       choice.details.vaults.map((link) => [link.store_id, link]),
-    );
-    for (const storeId of listed.keys()) links.delete(storeId);
-    return { listed: [...listed.values()], linkedOnly: [...links.values()] };
-  });
-  const count = $derived(stores.listed.length + stores.linkedOnly.length);
+    )
+    for (const storeId of listed.keys()) links.delete(storeId)
+    return { listed: [...listed.values()], linkedOnly: [...links.values()] }
+  })
+  const count = $derived(stores.listed.length + stores.linkedOnly.length)
   const mixedAccess = $derived(
     choice.vaults.some(
       (row) => row.access.state !== choice.vaults[0]?.access.state,
     ),
-  );
+  )
 
   function access(row: ProviderVaultSummary): string {
     switch (row.access.state) {
-      case "syncs":
-        return mixedAccess ? vault.t(I18N_KEYS.CloudInventorySyncs) : "";
-      case "granted":
-        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryGranted) : "";
-      case "requested":
-        return vault.t(I18N_KEYS.AccessCheckIdentityRequested);
-      case "unchecked":
-        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryUnchecked) : "";
-      case "otherIdentityHere": {
+      case 'syncs':
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventorySyncs) : ''
+      case 'granted':
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryGranted) : ''
+      case 'requested':
+        return vault.t(I18N_KEYS.AccessCheckIdentityRequested)
+      case 'unchecked':
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryUnchecked) : ''
+      case 'otherIdentityHere': {
         const label: Parameters<typeof vault.t>[0] = {
           key: I18N_KEYS.AccessCheckIdentityOtherHere,
           replacements: { identity: row.access.identityLabel },
-        };
-        return vault.t(label);
+        }
+        return vault.t(label)
       }
-      case "locked":
-        return vault.t(I18N_KEYS.WorkspaceStatusLocked);
+      case 'locked':
+        return vault.t(I18N_KEYS.WorkspaceStatusLocked)
     }
   }
 </script>
 
 {#snippet countLabel()}
   <Vault size={16} strokeWidth={1.65} aria-hidden="true" />
-  <span>{vault.t(I18N_KEYS.WorkspaceStatsVaults)} {count}</span>
+  <span
+    >{vault.t(I18N_KEYS.WorkspaceStatsVaults)}
+    <span class="count">{count}</span></span
+  >
 {/snippet}
 
 <div class="membership-strip">
@@ -89,7 +92,7 @@
     <ul class="vault-list">
       {#each stores.listed as row (row.storeId)}
         {@const status = access(row)}
-        {@const name = row.name.state === "named" ? row.name.name : row.shortId}
+        {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
           class="min-w-0 break-words py-2"
           data-testid="inventory-vault"
@@ -111,7 +114,7 @@
           class="min-w-0 break-words py-2"
           data-testid="inventory-linked-vault"
         >
-          <p>{link.name.state === "named" ? link.name.name : link.store_id}</p>
+          <p>{link.name.state === 'named' ? link.name.name : link.store_id}</p>
           <p class="text-sm text-muted-foreground">
             {vault.t(I18N_KEYS.CloudInventoryLinkedOnly)}
           </p>
@@ -148,8 +151,23 @@
     outline: 2px solid var(--setup-dim);
     outline-offset: -2px;
   }
-  button[aria-expanded="true"] :global(svg:last-child) {
+  button[aria-expanded='true'] :global(svg:last-child) {
     transform: rotate(180deg);
+  }
+  .count {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 360px) {
+    .membership-strip {
+      column-gap: 0.25rem;
+    }
+    .vault-count {
+      gap: 0.25rem;
+    }
+    button.vault-count {
+      padding-inline: 0.125rem;
+    }
   }
   .vault-list {
     padding-inline-start: 0.625rem;

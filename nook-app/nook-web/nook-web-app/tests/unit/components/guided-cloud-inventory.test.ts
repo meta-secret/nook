@@ -107,12 +107,14 @@ test('groups real native summaries by identity and offers only its allowed actio
           identity: first.identity,
           details: {
             devices: { state: 'Unavailable' },
-            vaults: [first.storeId, 'store_linkedonly', 'store_linkedonly'].map(
-              (store_id) => ({
-                store_id,
-                name: { state: 'unknown' },
-              }),
-            ),
+            vaults: [
+              first.storeId,
+              'store_linkedonly1',
+              'store_linkedonly1',
+            ].map((store_id) => ({
+              store_id,
+              name: { state: 'unknown' },
+            })),
           },
         },
       ],
@@ -145,7 +147,7 @@ test('groups real native summaries by identity and offers only its allowed actio
   expect(count.getAttribute('aria-expanded')).toBe('true')
   expect(listed.hasAttribute('hidden')).toBe(false)
   expect(membership.getAllByTestId('inventory-linked-vault')).toHaveLength(1)
-  expect(membership.getByText('store_linkedonly')).toBeTruthy()
+  expect(membership.getByText('store_linkedonly1')).toBeTruthy()
   expect(plan).not.toHaveBeenCalled()
   expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
   expect(membership.getByText('Work')).toBeTruthy()
