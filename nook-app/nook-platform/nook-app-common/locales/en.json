@@ -2241,6 +2241,7 @@
     "already_use_nook": "Open an existing vault",
     "back": "Back",
     "unlock_device": "Unlock this device",
+    "unlock_device_read_failed": "Nook couldn’t read the saved setup on this device.",
     "unlock_device_passkey": "Use your passkey to continue.",
     "unlock_device_pin": "Use your PIN or passphrase to continue.",
     "protect_title": "Protect your vault",

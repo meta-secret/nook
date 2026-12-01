@@ -1465,6 +1465,7 @@ pub const FIRST_RUN_TITLE: &str = "first_run.title";
 pub const FIRST_RUN_UNLOCK_DEVICE: &str = "first_run.unlock_device";
 pub const FIRST_RUN_UNLOCK_DEVICE_PASSKEY: &str = "first_run.unlock_device_passkey";
 pub const FIRST_RUN_UNLOCK_DEVICE_PIN: &str = "first_run.unlock_device_pin";
+pub const FIRST_RUN_UNLOCK_DEVICE_READ_FAILED: &str = "first_run.unlock_device_read_failed";
 pub const FIRST_RUN_VAULT_BODY: &str = "first_run.vault_body";
 pub const FIRST_RUN_VAULT_CREATE: &str = "first_run.vault_create";
 pub const FIRST_RUN_VAULT_READY: &str = "first_run.vault_ready";
