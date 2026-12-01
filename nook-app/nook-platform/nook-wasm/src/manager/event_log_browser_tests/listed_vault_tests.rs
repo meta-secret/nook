@@ -5,11 +5,26 @@ use nook_core::{PlacedNamespace, VaultEvent};
 
 impl ImportFixture {
     /// Place the same genuine signed bytes under an explicit folder namespace.
-    async fn listed_source(&self, filed_as: &StoreId) -> anyhow::Result<NookRemoteSource> {
+    pub(super) async fn listed_source(
+        &self,
+        filed_as: &StoreId,
+    ) -> anyhow::Result<NookRemoteSource> {
         let identity = IdentityId::generate()?;
         let id = format!("listed-{}", identity.as_str());
         let handles = LocalFolderHandles::current();
         handles.register_private_folder(&id).await?;
+        self.file_at(&id, identity, filed_as).await?;
+        Ok(NookRemoteSource::LocalFolder {
+            handle_id: id.try_into()?,
+        })
+    }
+
+    async fn file_at(
+        &self,
+        folder_id: &str,
+        identity: IdentityId,
+        filed_as: &StoreId,
+    ) -> anyhow::Result<()> {
         let records = self
             .records
             .iter()
@@ -21,17 +36,15 @@ impl ImportFixture {
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        handles
-            .open_folder(&id)
+        LocalFolderHandles::current()
+            .open_folder(folder_id)
             .await?
             .write_events(
                 &PlacedNamespace::vault(identity, filed_as.clone()),
                 &records,
             )
             .await?;
-        Ok(NookRemoteSource::LocalFolder {
-            handle_id: id.try_into()?,
-        })
+        Ok(())
     }
 }
 
@@ -55,6 +68,19 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
     assert!(
         manager
             .open_listed_vault(&mismatched, other.as_str(), 20)
+            .await
+            .is_err()
+    );
+    let duplicate = fixture.listed_source(&target).await?;
+    let NookRemoteSource::LocalFolder { handle_id } = &duplicate else {
+        anyhow::bail!("expected a folder");
+    };
+    fixture
+        .file_at(handle_id.as_str(), IdentityId::generate()?, &target)
+        .await?;
+    assert!(
+        manager
+            .open_listed_vault(&duplicate.encode()?, target.as_str(), 20)
             .await
             .is_err()
     );

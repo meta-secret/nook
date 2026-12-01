@@ -13,6 +13,7 @@ use nook_core::{
     LocalRemoteUnion, MultiDeviceError, ProjectionEpoch, SecretTypeFilter, StoreId, VaultKeys,
     VaultProjection, VaultType,
 };
+use std::mem;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 /// The vault log can admit a device independently of the owning identity.
@@ -191,10 +192,10 @@ impl NookVaultManager {
                 {
                     match previous {
                         ActiveVaultScope::StoreId(previous_id) => {
-                            NookDatabase::set_active_vault_id(&previous_id).await?
+                            NookDatabase::set_active_vault_id(&previous_id).await?;
                         }
                         ActiveVaultScope::Unselected => {
-                            NookDatabase::clear_active_vault_id().await?
+                            NookDatabase::clear_active_vault_id().await?;
                         }
                     }
                 }
@@ -202,9 +203,9 @@ impl NookVaultManager {
             }
         };
         self.reset_vault_session();
-        std::mem::swap(&mut self.vault, &mut candidate.vault);
-        std::mem::swap(&mut self.event_log, &mut candidate.event_log);
-        std::mem::swap(&mut self.storage, &mut candidate.storage);
+        mem::swap(&mut self.vault, &mut candidate.vault);
+        mem::swap(&mut self.event_log, &mut candidate.event_log);
+        mem::swap(&mut self.storage, &mut candidate.storage);
         drop(self.status.tx.send("READY".to_owned()));
         Ok(page)
     }
@@ -219,7 +220,7 @@ impl NookVaultManager {
         page_limit: u32,
     ) -> Result<NookSecretPage, NookError> {
         let store_id = self.vault.store_id.clone();
-        let (heads, (projection, self_enroll)) = VaultEventPersistence::new(&store_id)
+        let (heads, (projection, self_enroll, page)) = VaultEventPersistence::new(&store_id)
             .union_for_vault_open(RemoteEventUnion { events }, |graph| {
                 let projection = VaultProjection::from_graph(graph, &store_id)?;
                 let direct = device.device_grant(graph)?;
@@ -242,7 +243,13 @@ impl NookVaultManager {
                 if self_enroll && self.vault.meta.joins.contains_key(device.app_key.app_id()) {
                     return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
                 }
-                Ok((projection, self_enroll.then_some(keys)))
+        let page = NookSecretPage::from_core(self.query_secret_page(
+            "",
+            SecretTypeFilter::All,
+            0,
+            page_limit,
+        )?)?;
+                Ok((projection, self_enroll.then_some(keys), page))
             })
             .await?;
         self.event_log.heads = heads;
@@ -253,12 +260,6 @@ impl NookVaultManager {
             self.persist_self_enrolled_membership(&records, device.app_key, &keys)
                 .await?;
         }
-        let page = NookSecretPage::from_core(self.query_secret_page(
-            "",
-            SecretTypeFilter::All,
-            0,
-            page_limit,
-        )?)?;
         self.persist_projection_cache().await?;
         self.purge_legacy_plaintext_search_catalog().await?;
         VerifiedVaultAccessFlow::Connect
