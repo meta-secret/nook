@@ -3,7 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
-  import { Plus, RefreshCw } from '@lucide/svelte'
+  import { ArrowRight, Plus, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -84,28 +84,51 @@
   })
 
   const listed = $derived(choices && choices.isOk() ? choices.value : [])
-  const currentKeyringListed = $derived.by(() => {
-    const snapshot = vault.identityControl.snapshot
-    return (
-      snapshot &&
-      listed.some(({ identity }) => identity.identityId === snapshot.identityId)
+  const localKeyring = $derived.by(() => {
+    const active = vault.identityControl.snapshot
+    if (!active || active.standing !== 'member')
+      return listed.length ? 'unknown' : 'new'
+    if (!result || result.kind !== 'loaded') return 'unknown'
+    if (
+      result.listing.identities.some(
+        ({ identity }) => identity.identityId === active.identityId,
+      )
     )
+      return 'existing'
+    // A legacy vault file may name a keyring without carrying its log.
+    const filed = result.listing.vaults.filter(
+      ({ identity }) => identity.identityId === active.identityId,
+    )
+    if (filed.some(({ identity }) => identity.log.state === 'read'))
+      return 'existing'
+    return filed.length ? 'referenced' : 'new'
   })
-  const settingUpKeyring = $derived(
-    !newShare &&
-      !currentKeyringListed &&
-      (listed.length === 0 || Boolean(vault.identityControl.snapshot)),
-  )
   const localActionLabel = $derived.by(() => {
     if (newShare) return vault.t(I18N_KEYS.CloudInventoryCreateIcloudShare)
-    if (settingUpKeyring) return vault.t(I18N_KEYS.CloudInventorySetUpKeyring)
-    if (!currentKeyringListed)
-      return vault.t(I18N_KEYS.CloudInventoryConnectLocal)
-    const name = vaultName.trim()
-    if (!name) return vault.t(I18N_KEYS.CloudInventorySyncKeyring)
+    switch (localKeyring) {
+      case 'new':
+        return vault.t(I18N_KEYS.CloudInventorySetUpKeyring)
+      case 'existing': {
+        const name = vaultName.trim()
+        if (!name) return vault.t(I18N_KEYS.CloudInventorySyncKeyring)
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.CloudInventorySyncKeyringNamed,
+          replacements: { vault: name },
+        }
+        return vault.t(request)
+      }
+      case 'referenced':
+        return vault.t(I18N_KEYS.CloudInventoryConnectKeyring)
+      case 'unknown':
+        return vault.t(I18N_KEYS.CloudInventoryConnectLocal)
+    }
+  })
+  const localContext = $derived.by(() => {
+    if (!vaultName.trim() || (!newShare && localKeyring === 'existing'))
+      return ''
     const request: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.CloudInventorySyncKeyringNamed,
-      replacements: { vault: name },
+      key: I18N_KEYS.CloudInventoryLocalVault,
+      replacements: { vault: vaultName.trim() },
     }
     return vault.t(request)
   })
@@ -376,17 +399,22 @@
       {disabled}
       onclick={() => void onBackup()}
     >
-      {#if settingUpKeyring || newShare}
+      {#if localKeyring === 'new' || newShare}
         <Plus size={18} aria-hidden="true" class="shrink-0" />
       {:else}
         <RefreshCw size={18} aria-hidden="true" class="shrink-0" />
       {/if}
       <span class="min-w-0">
         <strong>{localActionLabel}</strong>
-        {#if !currentKeyringListed && vaultName.trim()}
-          <span class="block text-sm font-normal">{vaultName.trim()}</span>
+        {#if localContext}
+          <span class="local-vault-name">{localContext}</span>
         {/if}
       </span>
+      {#if listed.length}<ArrowRight
+          size={18}
+          aria-hidden="true"
+          class="ml-auto shrink-0"
+        />{/if}
     </button>
   {/if}
   {#if onEdit && !waiting}<button
@@ -434,9 +462,19 @@
     gap: 0.65rem;
     overflow-wrap: anywhere;
   }
+  .local-vault-name {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .sync-action:focus-visible {
+    outline: 2px solid var(--setup-ink);
+    outline-offset: 2px;
+  }
   .guided-cloud-inventory button.local-keyring-path {
     justify-content: start;
-    padding: 0.65rem 0.85rem;
+    padding: 0.8rem 1rem;
     text-align: start;
     color: var(--setup-ink);
     border: 1px solid var(--setup-rule);
