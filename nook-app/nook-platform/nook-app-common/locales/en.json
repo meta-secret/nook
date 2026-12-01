@@ -2241,8 +2241,8 @@
     "first_device_path": "01–03 · First device",
     "returning": "First device 01–03 → This device 04–05",
     "path_add_device": "Use invite link",
-    "second_device_prompt": "04–05 · Invite link or backup",
-    "path_recover": "Restore from backup",
+    "second_device_prompt": "04–05 · Connect this device",
+    "path_recover": "Use cloud or backup folder",
     "show_backup_details": "Show backup details",
     "already_use_nook": "Open an existing vault",
     "back": "Back",
@@ -2417,12 +2417,13 @@
     "create_repository": "Create private repository"
   },
   "existing_backup": {
-    "empty": "No backups were found here. Choose another location or account.",
+    "show_keyring_details": "Show keyring details with a passkey",
+    "empty": "No keyrings were found here. Choose another location or account.",
     "icloud_invite_hint": "For iCloud, use an invite link from your other device.",
-    "unconfirmed": "Access to this backup could not be confirmed. Try again.",
-    "pick": "Where is your backup?",
-    "pick_hint": "Choose where you saved your vault.",
-    "found": "Choose a backup to restore",
+    "unconfirmed": "Access to this keyring could not be confirmed. Try again.",
+    "pick": "Where does your vault sync?",
+    "pick_hint": "Choose your cloud or local backup folder.",
+    "found": "Choose your keyring",
     "found_hint": "Use your passkey, recovery words, or approval from a connected device to restore access."
   },
   "receiver": {

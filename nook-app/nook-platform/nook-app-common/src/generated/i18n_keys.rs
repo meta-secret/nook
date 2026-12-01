@@ -861,6 +861,7 @@ pub const EXISTING_BACKUP_FOUND_HINT: &str = "existing_backup.found_hint";
 pub const EXISTING_BACKUP_ICLOUD_INVITE_HINT: &str = "existing_backup.icloud_invite_hint";
 pub const EXISTING_BACKUP_PICK: &str = "existing_backup.pick";
 pub const EXISTING_BACKUP_PICK_HINT: &str = "existing_backup.pick_hint";
+pub const EXISTING_BACKUP_SHOW_KEYRING_DETAILS: &str = "existing_backup.show_keyring_details";
 pub const EXISTING_BACKUP_UNCONFIRMED: &str = "existing_backup.unconfirmed";
 pub const EXTENSION_ACTION_CONNECT_ANOTHER: &str = "extension.action.connect_another";
 pub const EXTENSION_ACTION_CONNECT_IDENTITY: &str = "extension.action.connect_identity";

@@ -707,6 +707,7 @@ export const I18N_KEYS = {
   ExistingBackupIcloudInviteHint: 'existing_backup.icloud_invite_hint',
   ExistingBackupPick: 'existing_backup.pick',
   ExistingBackupPickHint: 'existing_backup.pick_hint',
+  ExistingBackupShowKeyringDetails: 'existing_backup.show_keyring_details',
   ExistingBackupUnconfirmed: 'existing_backup.unconfirmed',
   ExtensionActionConnectAnother: 'extension.action.connect_another',
   ExtensionActionConnectIdentity: 'extension.action.connect_identity',
