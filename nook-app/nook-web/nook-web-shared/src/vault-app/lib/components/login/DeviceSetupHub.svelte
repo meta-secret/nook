@@ -6,6 +6,7 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
+  import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import GuidedCloudDock from './GuidedCloudDock.svelte'
@@ -426,6 +427,7 @@
           <p class="cloud-benefit" id="setup-cloud-benefit">
             {vault.t(I18N_KEYS.FirstRunGuideCloudBenefit)}
           </p>
+          <OptionDivider {vault} />
           <button
             type="button"
             class="device-setup-secondary open-local"
