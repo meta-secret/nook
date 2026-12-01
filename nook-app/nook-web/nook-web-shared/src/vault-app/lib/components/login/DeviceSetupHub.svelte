@@ -42,11 +42,13 @@
   let returnedToReady = $state(false)
   let configuring = $state<SetupCloudOption | false>(false)
   let connecting = $state(false)
+  let inventoryBusy = $state(false)
   let attempt: FirstCloudConnection | undefined
   let savedForRetry = $state(false)
   let mounted = true
   const backDisabled = $derived(
     connecting ||
+      inventoryBusy ||
       vault.isVerifying ||
       vault.googleOAuthBusy ||
       vault.icloudOAuthBusy,
@@ -404,6 +406,7 @@
             {vault}
             cloudSetup
             cloudVaultName={vaultName}
+            bind:inventoryBusy
             embedded
             hostBack
             syncProviders={vault.syncProviders}

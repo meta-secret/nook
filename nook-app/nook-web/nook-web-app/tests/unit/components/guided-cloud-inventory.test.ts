@@ -13,11 +13,10 @@ import { tick } from 'svelte'
 
 afterEach(() => vi.restoreAllMocks())
 
-function show() {
+function show(draft = ProviderDraftFixture.googleDriveSignedIn()) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
   vault.isAuthenticated = true
-  const draft = ProviderDraftFixture.googleDriveSignedIn()
   vault.stageProviderDraft(draft)
   const onBackup = vi.fn()
   return {
@@ -106,4 +105,52 @@ test('groups real native summaries by identity and offers only its allowed actio
     'askToJoin',
   )
   expect(onBackup).not.toHaveBeenCalled()
+})
+
+test('unavailable repository must be created and read successfully before backup', async () => {
+  const read = vi
+    .spyOn(GuidedCloudInventory.prototype, 'read')
+    .mockResolvedValueOnce({ kind: 'repositoryUnavailable' })
+    .mockResolvedValueOnce({ kind: 'repositoryUnavailable' })
+    .mockResolvedValue({
+      kind: 'loaded',
+      listing: { vaults: [], identities: [] },
+    })
+  const create = vi
+    .spyOn(GuidedCloudInventory.prototype, 'createRepository')
+    .mockResolvedValueOnce({
+      kind: 'failed',
+      failure: 'Repository already exists',
+    })
+    .mockResolvedValue({ kind: 'refresh' })
+  const { view, onBackup } = show(ProviderDraftFixture.githubEntered())
+  const button = await view.findByTestId('guided-inventory-create-repository')
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  await fireEvent.click(button)
+  expect((await view.findByRole('alert')).textContent).toBe(
+    'Repository already exists',
+  )
+  expect(read).toHaveBeenCalledOnce()
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  expect(view.queryByTestId('guided-inventory-create-repository')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+  await fireEvent.click(
+    await view.findByTestId('guided-inventory-create-repository'),
+  )
+  expect(create).toHaveBeenCalledTimes(2)
+  expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
+  expect(view.getByTestId('guided-inventory-backup')).toBeTruthy()
+  expect(onBackup).not.toHaveBeenCalled()
+})
+
+test('unaddressed iCloud offers creation without claiming that its account is empty', async () => {
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'unaddressed',
+  })
+  const { view, onBackup } = show(ProviderDraftFixture.icloudSignedIn())
+  expect(await view.findByTestId('guided-inventory-unaddressed')).toBeTruthy()
+  expect(view.queryByTestId('guided-inventory-empty')).toBeFalsy()
+  expect(onBackup).not.toHaveBeenCalled()
+  await fireEvent.click(view.getByTestId('guided-inventory-backup'))
+  expect(onBackup).toHaveBeenCalledOnce()
 })

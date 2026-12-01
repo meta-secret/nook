@@ -15,6 +15,7 @@
   let {
     cloudSetup = false,
     cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     vault,
     draft,
     isVerifying,
@@ -22,6 +23,7 @@
     onCancelSetup,
     onConnect,
   }: {
+    inventoryBusy?: boolean
     cloudVaultName?: string
     cloudSetup?: boolean
     vault: VaultState
@@ -85,8 +87,7 @@
   })
 </script>
 
-<div class="space-y-4" data-testid="github-token-setup">
-  <div hidden={inspecting}>
+<div class="space-y-4" data-testid="github-token-setup" hidden={inspecting}>
   {#if !cloudSetup && onCancelSetup}
     <div class="provider-setup-heading flex items-center gap-2 text-sm">
       <Cloud class="size-4 shrink-0 text-muted-foreground" />
@@ -195,7 +196,11 @@
     <SetupWizardStep
       plain={cloudSetup}
       stepNumber={2}
-      title={vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
+      title={vault.t(
+        cloudSetup
+          ? I18N_KEYS.CloudInventoryRead
+          : I18N_KEYS.AuthStorageConnectAndSync,
+      )}
       subtitle={githubCredentialsReady
         ? vault.t(I18N_KEYS.ProviderSetupGoogleSyncSubtitle)
         : vault.t(I18N_KEYS.LoginWizardAvailableAfterConnect)}
@@ -211,9 +216,14 @@
         <Button
           type="button"
           class="device-setup-primary sm:min-w-[180px]"
-          data-testid={cloudSetup ? "guided-inventory-read" : "connect-provider-btn"}
+          data-testid={cloudSetup
+            ? 'guided-inventory-read'
+            : 'connect-provider-btn'}
           disabled={!githubCredentialsReady || isVerifying || isInitializing}
-          onclick={() => { if (cloudSetup) inspecting = true; else void onConnect() }}
+          onclick={() => {
+            if (cloudSetup) inspecting = true
+            else void onConnect()
+          }}
         >
           {#if isInitializing}
             <RefreshCw class="size-4 animate-spin" />
@@ -223,14 +233,25 @@
             {vault.t(I18N_KEYS.AuthStorageSyncConnecting)}
           {:else}
             <ShieldCheck class="size-4" />
-            {vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
+            {vault.t(
+              cloudSetup
+                ? I18N_KEYS.CloudInventoryRead
+                : I18N_KEYS.AuthStorageConnectAndSync,
+            )}
           {/if}
         </Button>
       </div>
     </SetupWizardStep>
   </div>
-  </div>
-  {#if inspecting}
-    <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing} onBackup={onConnect} onEdit={() => (inspecting = false)} />
-  {/if}
 </div>
+{#if inspecting}
+  <GuidedCloudInventory
+    {vault}
+    vaultName={cloudVaultName}
+    bind:inventoryBusy
+    {draft}
+    busy={isVerifying || isInitializing}
+    onBackup={onConnect}
+    onEdit={() => (inspecting = false)}
+  />
+{/if}
