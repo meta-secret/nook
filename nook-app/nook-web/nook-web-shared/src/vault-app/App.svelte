@@ -463,6 +463,7 @@
     Boolean(routeCoordinator.sentinelInvitationRequest.trim())}
   accessGateProps={{
     vault,
+    setupRoute: routeCoordinator.setupRoute,
     showAccessGate:
       vault.deviceProtectionReady ||
       showLoginWithoutPasskey ||

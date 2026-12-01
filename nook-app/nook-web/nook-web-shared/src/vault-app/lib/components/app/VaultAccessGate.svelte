@@ -42,6 +42,7 @@
 
   let {
     vault,
+    setupRoute = false,
     showAccessGate,
     existingVaultNeedsDeviceUnlock,
     showPasskeyOverlay,
@@ -64,6 +65,7 @@
     onFinishExtensionConnect = () => {},
   }: {
     vault: VaultState
+    setupRoute?: boolean
     showAccessGate: boolean
     existingVaultNeedsDeviceUnlock: boolean
     showPasskeyOverlay: boolean
@@ -95,6 +97,7 @@
 
   // Keep the returning screen when backup recovery or a pasted invitation
   // takes the place of the login chooser.
+  let guidedLockVisible = $state(false)
   let returning = $state(false)
   const appVersion = '0.1.0'
 
@@ -185,6 +188,8 @@
     {:else if vault.providersLoaded || existingVaultNeedsDeviceUnlock || sentinelInvitationOpen() || identityTransitionPending() || (vault.hasManager && !vault.isInitializing)}
       <LoginGate
         bind:returning
+        {setupRoute}
+        onLockScreen={(shown) => (guidedLockVisible = shown)}
         {vault}
         appKind={APP_KIND}
         loginSetup={vault.loginSetup}
@@ -219,8 +224,8 @@
       {vault}
       lastSync={vault.lastSync}
       isSyncing={vault.isSyncActivityVisible}
-      successMsg={vault.successMsg}
-      errorMsg={showFirstRunProtect ? '' : vault.errorMsg}
+      successMsg={guidedLockVisible ? '' : vault.successMsg}
+      errorMsg={showFirstRunProtect || guidedLockVisible ? '' : vault.errorMsg}
       {appVersion}
       label="Nook"
       showSyncStatus={false}
