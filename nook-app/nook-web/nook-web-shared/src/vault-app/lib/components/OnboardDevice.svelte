@@ -196,8 +196,7 @@
     if (generationFailed && !passphrase.trim())
       return I18N_KEYS.AddDevicePassphraseGenerationFailed
     // The receiver accepts a single line; visual wrapping never changes it.
-    if (/[\r\n]/.test(passphrase))
-      return I18N_KEYS.AddDevicePassphraseOneLine
+    if (/[\r\n]/.test(passphrase)) return I18N_KEYS.AddDevicePassphraseOneLine
     if (!setupLabel) return ''
     if (invitedMounts.length === 0)
       return I18N_KEYS.ErrorsCloudSyncProviderRequired
@@ -236,7 +235,7 @@
     generationFailed
       ? I18N_KEYS.AddDevicePassphraseGenerationFailed
       : missingRequirement !== I18N_KEYS.OnboardDeviceSharedIdentityRequired &&
-        missingRequirement,
+          missingRequirement,
   )
   function providerDetail(provider: StorageProvider): string {
     const detailRequest: Parameters<typeof localizedProviderStorageDetail>[0] =
@@ -504,8 +503,7 @@
                 autocomplete="off"
                 spellcheck="false"
                 disabled={isBusy || isGenerating}
-                data-testid="onboard-passphrase-input"
-              ></textarea>
+                data-testid="onboard-passphrase-input"></textarea>
             </div>
             <button
               type="button"
