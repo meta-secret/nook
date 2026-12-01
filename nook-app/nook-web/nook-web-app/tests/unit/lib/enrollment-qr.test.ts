@@ -2,6 +2,15 @@ import { describe, expect, test } from 'vitest'
 import { EnrollmentQrPresentation, enrollmentQrSize } from '$lib/enrollment/qr'
 
 describe('EnrollmentQrPresentation', () => {
+  test('draws the three finder patterns with four clear modules around a signed invite', () => {
+    const symbol = EnrollmentQrPresentation.inviteSymbol('short test link')
+    // Version 1 has 21 modules across; the margin adds eight.
+    expect(symbol.size).toBe(29)
+    expect(symbol.path.startsWith('M4 4h7v1h-7z')).toBe(true)
+    expect(symbol.path).toContain('M18 4h7v1h-7z')
+    expect(symbol.path).toContain('M4 24h7v1h-7z')
+  })
+
   test('configures a styled enrollment QR with quartile correction', () => {
     const link = 'https://nook.example/#enroll=abc123'
     const options = new EnrollmentQrPresentation({

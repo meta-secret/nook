@@ -276,14 +276,30 @@
   .next-device {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
   }
   .step-number {
-    font: 600 0.8rem var(--font-mono, monospace);
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 1px solid var(--setup-dim, var(--muted-foreground));
+    border-radius: 50%;
+    font: 400 0.8rem var(--font-mono, monospace);
     font-variant-numeric: tabular-nums;
+  }
+  .step-number::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 100%;
+    top: 50%;
+    width: 0.75rem;
+    border-top: 1px solid var(--setup-dim, var(--muted-foreground));
   }
   .next-device :global(svg) {
     flex: none;
+    margin-inline: 0.75rem 0.5rem;
   }
   .next-device p {
     display: flex;

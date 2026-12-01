@@ -13,11 +13,11 @@ beforeAll(async () => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-function receipt() {
+function receipt(code = 'e'.repeat(3000)) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(enLocale)
   const issued = {
-    code: 'e'.repeat(3000),
+    code,
     passphrase: 'original invitation phrase',
     providerIds: ['chosen-cloud'],
     accounts: [
@@ -43,19 +43,33 @@ function linkField(view: ReturnType<typeof receipt>['view']): HTMLInputElement {
 }
 
 describe('issued invitation', () => {
+  test('shows the scan instruction and one square symbol for a fitting link', () => {
+    const { view } = receipt('example-invite')
+    const qr = view.getByRole('img', { name: enLocale.add_device.qr_label })
+    expect(qr.querySelector('svg')?.getAttribute('shape-rendering')).toBe(
+      'crispEdges',
+    )
+    expect(view.getByTestId('onboard-handoff-method').textContent).toContain(
+      enLocale.add_device.open_scan,
+    )
+    expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
+  })
+
   test('copies the full URL for a link too long for a QR code', async () => {
     const writeText = vi.fn().mockResolvedValueOnce(true)
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
     const { view, issued } = receipt()
-    expect(
-      view.getByText(enLocale.add_device.open_title).textContent,
-    ).toContain('04')
+    expect(view.getByTestId('onboard-handoff-method').textContent).toContain(
+      '04',
+    )
     expect(view.getByRole('heading', { name: enLocale.join.link_label })).toBe(
       document.activeElement,
     )
     expect(view.getByText(/recipient@example\.test/).textContent).toContain(
       'Google Drive',
     )
+    expect(view.getByText(enLocale.add_device.open_title)).toBeTruthy()
+    expect(view.queryByText(enLocale.add_device.open_scan)).toBeFalsy()
     expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
     expect(view.getByTestId('onboard-qr-too-long')).toBeTruthy()
     const field = linkField(view)

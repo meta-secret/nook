@@ -140,10 +140,11 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    phrase or enter their own. After issuance the named panel stays in place and
    summarizes the signed recipient and opens the invite-link row for copying the one-time passphrase and sharing the link.
    Once Nook issues the URL, step three reads
-   **Link ready**. The user can scan its QR code on the other device or
-   copy the URL. A URL too long for a QR code still supports copying. If
-   clipboard access fails, the user can select the URL manually. The
-   one-time passphrase appears separately. The handoff points to step 04 on the second device. The linked-device count advances
+   **Link ready**. The step 04 handoff shows a full-width square QR with a
+   four-module white margin. The other device can scan it or open the join URL.
+   Copy and reveal controls sit below the code. For a longer URL the handoff
+   offers just the link. If clipboard access fails, the user can select the URL
+   manually. The one-time passphrase appears separately. The linked-device count advances
    when the other device joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
