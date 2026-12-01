@@ -194,7 +194,7 @@ describe('add a device', () => {
     expect(issue).not.toHaveBeenCalled()
   })
 
-  test('uses a fresh four-word phrase for each suggestion and preserves a manual phrase through issuance', async () => {
+  test('suggests four hyphen-separated words each time and preserves a manual phrase through issuance', async () => {
     const { vault, view } = renderFlow('member', true)
     const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
     const issue = vi
@@ -211,7 +211,7 @@ describe('add a device', () => {
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     const editor = phraseEditor()
     const first = editor.value
-    const fourWords = /^[a-z]+(?: [a-z]+){3}$/
+    const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
     expect(fourWords.test(first)).toBe(true)
     expect(editor.getAttribute('wrap')).toBe('soft')
     await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
