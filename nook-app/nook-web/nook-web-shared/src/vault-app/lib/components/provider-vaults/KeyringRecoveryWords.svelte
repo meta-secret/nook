@@ -6,6 +6,7 @@ choosing another way returns to the list and joins nothing.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import { IdentityRunKind } from './identity-plan.svelte'
   import { Lock } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import RecoveryWordsForm from '$lib/components/recovery-passphrase/RecoveryWordsForm.svelte'
@@ -23,8 +24,10 @@ choosing another way returns to the list and joins nothing.
     vault,
     join,
     connect,
+    guided = false,
   }: {
     vault: VaultState
+    guided?: boolean
     join: IdentityJoinIntent
     /** Connects the sync provider once the words let this browser in;
      * true when it connected. */
@@ -32,6 +35,22 @@ choosing another way returns to the list and joins nothing.
   } = $props()
 
   let working = $state(false)
+  function setWorking(active: boolean): void {
+    working = active
+    if (!guided) return
+    const running = vault.identityControl.recoveryDecision
+    if (active) {
+      vault.identityControl.recoveryDecision = {
+        kind: IdentityRunKind.Running,
+        pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+      }
+    } else if (running.kind === IdentityRunKind.Running &&
+               running.pick.identityId === join.identityId &&
+               running.pick.decision === 'recoverWithPassphrase') {
+      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+    }
+  }
+
   const leave: RecoveryWordsLeave = {
     kind: RecoveryWordsLeaveKind.Beside,
     onLeave: () => {
@@ -65,5 +84,5 @@ choosing another way returns to the list and joins nothing.
       {join.label}
     </p>
   </div>
-  <RecoveryWordsForm {vault} {join} {connect} {leave} bind:working />
+  <RecoveryWordsForm {vault} {join} {connect} {leave} bind:working={() => working, setWorking} />
 </section>

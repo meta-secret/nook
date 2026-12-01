@@ -4,6 +4,7 @@
 
   import {
     configured_vault_application,
+    DeviceProtectionStatus,
     VaultApplication,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
@@ -103,19 +104,24 @@
   let returning = $state(false)
   const appVersion = '0.1.0'
 
-  function exitsToChooser(): boolean {
-    return APP_KIND !== VaultApplication.Sentinel &&
-      !vault.isAuthenticated && !vault.localVaultPresent && vault.localVaults.length === 0 &&
-      !(vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready && vault.identityDirectory.view.identities.length > 0)
+  function directChooserOrigin(): boolean | undefined {
+    if (returning) return true
+    if (APP_KIND === VaultApplication.Sentinel || vault.isAuthenticated ||
+        vault.localVaultPresent || vault.localVaults.length) return false
+    if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
+      return vault.identityDirectory.view.identities.length === 0
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return true
+    // A protected browser with an unread directory may hold a vaultless identity.
+    return undefined
   }
 
-  // Protection can change the local directory. Keep the invitation's original
-  // destination across the new protection session.
+  // Keep the invite's origin when new protection reloads the local directory.
   let inviteExit = $state.raw<{ code: string; chooser: boolean }>()
   $effect.pre(() => {
     if (!vault.enrollmentFromUrlPending) inviteExit = undefined
     else if (!vault.isInitializing && inviteExit?.code !== vault.prefillEnrollmentCode) {
-      inviteExit = { code: vault.prefillEnrollmentCode, chooser: returning || exitsToChooser() }
+      const chooser = directChooserOrigin()
+      if (chooser !== undefined) inviteExit = { code: vault.prefillEnrollmentCode, chooser }
     }
   })
   function returnFromInvite(): Promise<void> {
@@ -178,7 +184,7 @@
           <JoinThisDevice
             {vault}
             fromLink
-            {...(inviteExit?.chooser ?? (returning || exitsToChooser())) ? { onBack: returnFromInvite } : {}}
+            {...(inviteExit?.chooser ?? directChooserOrigin()) ? { onBack: returnFromInvite } : {}}
             code={vault.prefillEnrollmentCode}
             isVerifying={vault.isVerifying}
             {onUseEnrollmentCode}
