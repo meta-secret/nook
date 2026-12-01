@@ -57,7 +57,9 @@
     connecting ||
       inventoryBusy ||
       vault.isVerifying ||
-      vault.googleOAuthBusy ||
+      (configuring &&
+        configuring.brand === SetupCloudBrand.Drive &&
+        vault.googleOAuthBusy) ||
       vault.icloudOAuthBusy,
   )
   $effect(() => onCloudDockChange?.(Boolean(configuring)))
@@ -124,8 +126,20 @@
 
   function syncCloudIntent(): void {
     const next = WorkspaceLocation.current(WorkspaceRoute.Setup).cloudPicker
-    if (cloudIntent && !next && !hasSyncedCloud && !backDisabled) {
-      if (configuring) cancelSetup()
+    const leavingConsent =
+      configuring &&
+      configuring.brand === SetupCloudBrand.Drive &&
+      vault.googleOAuthBusy &&
+      !inventoryBusy &&
+      !connecting &&
+      !vault.isVerifying
+    if (
+      cloudIntent &&
+      !next &&
+      !hasSyncedCloud &&
+      (!backDisabled || leavingConsent)
+    ) {
+      if (configuring) closeSetup()
       revisiting = false
       returnedToReady = true
       void focusAfterRender('setup-start-cloud')
@@ -197,7 +211,10 @@
   }
 
   function cancelSetup(): void {
-    if (backDisabled) return
+    if (!backDisabled) closeSetup()
+  }
+
+  function closeSetup(): void {
     if (configuring && configuring.brand === SetupCloudBrand.Drive)
       drive.leave()
     vault.cancelProviderSetup()

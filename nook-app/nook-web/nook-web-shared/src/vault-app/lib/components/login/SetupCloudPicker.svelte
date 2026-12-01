@@ -156,6 +156,11 @@
         service.brand === SetupCloudBrand.Drive &&
         !service.mounts.length &&
         drive?.preparing}
+      {@const awaitingConsent =
+        service.brand === SetupCloudBrand.Drive &&
+        !service.mounts.length &&
+        vault.googleOAuthBusy}
+      {@const busy = Boolean(preparing || awaitingConsent)}
       {@const label = vault.t(service.label)}
       {@const action: CloudActionLabel = { cloud: label, current }}
       <button
@@ -166,10 +171,10 @@
         aria-label={service.mounts.length === 1 ? useLabel(action) : label}
         {...current ? { 'aria-current': 'true' } : {}}
         {...multiple ? { 'aria-expanded': expanded === service.brand } : {}}
-        aria-busy={Boolean(preparing)}
-        aria-disabled={Boolean(preparing)}
+        aria-busy={busy}
+        aria-disabled={busy}
         onkeydown={closeAccounts}
-        onclick={() => !preparing && choose(service)}
+        onclick={() => !busy && choose(service)}
       >
         <span class="mark">
           <SetupCloudMark brand={service.brand} />
@@ -180,8 +185,12 @@
         <span
           >{service.brand === SetupCloudBrand.S3
             ? vault.t(I18N_KEYS.FirstRunGuideS3Brand)
-            : label}{#if preparing}<span class="block text-xs"
-              >{vault.t(I18N_KEYS.CommonLoading)}</span
+            : label}{#if busy}<span class="block text-xs"
+              >{vault.t(
+                preparing
+                  ? I18N_KEYS.CommonLoading
+                  : I18N_KEYS.ProviderSetupGoogleSigningIn,
+              )}</span
             >{/if}</span
         >
       </button>

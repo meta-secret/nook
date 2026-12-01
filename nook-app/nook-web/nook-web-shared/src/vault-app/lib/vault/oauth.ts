@@ -309,14 +309,17 @@ export class VaultOAuthActions {
   rememberDriveSignIn(): () => boolean {
     const state = this.state;
     const signIn = ProviderDraftReads.driveSignIn(state.providerDraft);
-    if (signIn.kind !== DraftDriveSignInKind.SignedIn) return () => false;
+    if (signIn.kind !== DraftDriveSignInKind.SignedIn ||
+        signIn.access.account.state !== "email") return () => false;
     const epoch = state.sessionEpoch;
     const store = state.activeVault;
-    const snapshot = state.identityControl.snapshot;
+    const identity = state.identityControl.snapshot;
+    if (!identity) return () => false;
+    const identityId = identity.identityId;
     return () => {
       const current = state.identityControl.snapshot;
-      if (!state.isAuthenticated || !snapshot || !current ||
-          current.identityId !== snapshot.identityId ||
+      if (!state.isAuthenticated || !current ||
+          current.identityId !== identityId ||
           state.sessionEpoch !== epoch || state.activeVault !== store ||
           !googleOAuthSession.isDriveAccessCurrent(signIn.access)) return false;
       const grant: Parameters<typeof apply_google_drive_sign_in>[0] = {
