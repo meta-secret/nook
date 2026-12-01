@@ -3,7 +3,12 @@ import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { tick } from 'svelte'
 import { DeviceProtectionStatus } from '$app-wasm'
-import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
+import { ok } from 'neverthrow'
+import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
+import {
+  EnrollmentCloudAccess,
+  EnrollmentPresentation,
+} from '$lib/components/join/enrollment-presentation'
 import {
   IdentityDirectoryLoadKind,
   IdentityDirectorySelectionKind,
@@ -189,6 +194,52 @@ describe('vault access gate', () => {
       }
     },
   )
+
+  test('a terminal signed response focuses the unavailable heading after the admission form is replaced', async () => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(enLocale)
+    vault.isInitializing = false
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.enrollmentFromUrlPending = true
+    vault.prefillEnrollmentCode = 'fixture-envelope'
+    const valid = vi
+      .spyOn(EnrollmentPresentation, 'valid')
+      .mockReturnValue(true)
+    const inspect = vi
+      .spyOn(EnrollmentPresentation, 'open')
+      .mockReturnValue(
+        ok([
+          {
+            kind: ProviderSetupKinds.S3,
+            access: EnrollmentCloudAccess.Included,
+          },
+        ]),
+      )
+    try {
+      const view = gate(vault, true)
+      const redeem = vi.fn(async () => {
+        vault.prefillEnrollmentCode = ''
+        vault.errorMsg = enLocale.join.invite_expired
+      })
+      await view.rerender({ onUseEnrollmentCode: redeem })
+      await fireEvent.input(view.getByTestId('enrollment-password-input'), {
+        target: { value: 'fixture words' },
+      })
+      await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+      await view.findByTestId('receiver-connect-cloud')
+      await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          view.getByRole('heading', { name: enLocale.receiver.unavailable }),
+        ),
+      )
+      expect(redeem).toHaveBeenCalledOnce()
+      expect(view.queryByTestId('receiver-save-offline')).toBeFalsy()
+    } finally {
+      valid.mockRestore()
+      inspect.mockRestore()
+    }
+  })
 
   test('a fresh direct invite returns to the existing-vault chooser after device protection', async () => {
     const vault = VaultStateTestFixture.create()
