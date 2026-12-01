@@ -1,14 +1,24 @@
+<script module lang="ts">
+  import { DeviceProtectionStatus } from '$app-wasm'
+
+  export function offersFirstRunPasskeyChoices(
+    status: DeviceProtectionStatus,
+  ): boolean {
+    return status === DeviceProtectionStatus.Missing
+  }
+</script>
+
 <script lang="ts">
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     ArrowDown,
+    ChevronDown,
     KeyRound,
     Plus,
     ShieldCheck,
     TriangleAlert,
   } from '@lucide/svelte'
-  import { tick, untrack } from 'svelte'
-  import { DeviceProtectionStatus } from '$app-wasm'
+  import { tick, untrack, type Snippet } from 'svelte'
   import * as deviceProtectionActions from '$lib/vault/device-protection.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -35,6 +45,7 @@
     creationOnly,
     initializeSession,
     recoveryAppId,
+    firstRunContext,
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -44,6 +55,7 @@
     creationOnly: boolean
     initializeSession: boolean
     recoveryAppId: string
+    firstRunContext?: Snippet
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -55,7 +67,7 @@
   const authenticateFirst = $derived(
     frame === DeviceProtectionGateFrame.FirstRun &&
       !creationOnly &&
-      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing,
+      offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
   )
   const primaryClass = $derived(
     onboarding ? 'device-setup-primary w-full' : 'w-full',
@@ -63,6 +75,7 @@
   let existingChoice = $state<HTMLButtonElement>()
   let chooseCreation = $state<HTMLButtonElement>()
   let enrollmentForm = $state<HTMLFormElement>()
+  const enrollmentId = $props.id()
   let enrolling = $state(false)
   let passkeyLabel = $state('')
   let setupWorkflow = $state(
@@ -409,9 +422,35 @@
             </div>
           {/snippet}
           {#if onboarding}
+            {#if authenticateFirst}
+              <div class:setup-dock-row={!!firstRunContext}>
+                {@render firstRunContext?.()}
+                {@render reusePasskey()}
+              </div>
+              <button
+                type="button"
+                bind:this={chooseCreation}
+                class="device-setup-secondary enroll-disclosure"
+                {...enrolling ? { 'aria-controls': enrollmentId } : {}}
+                aria-expanded={enrolling}
+                disabled={vault.isVerifying}
+                data-testid="device-protection-create-new-choice"
+                onclick={() => void toggleEnrollment(!enrolling)}
+              >
+                <span
+                  >{vault.t(
+                    I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
+                  )}<span class="sr-only">
+                    · {vault.t(I18N_KEYS.DeviceProtectionOptions)}</span
+                  ></span
+                >
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            {/if}
             {#if enrolling || creationOnly}
               <form
                 bind:this={enrollmentForm}
+                id={enrollmentId}
                 class="grid gap-4"
                 aria-label={vault.t(
                   I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
@@ -425,14 +464,16 @@
                 {@render enrollmentFields()}
                 <button
                   type="submit"
-                  class={primaryClass}
+                  class={authenticateFirst
+                    ? 'device-setup-secondary enroll-submit'
+                    : primaryClass}
                   disabled={vault.isVerifying}
                   data-testid="device-protection-setup-btn"
                   >{vault.t(
                     I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
                   )}</button
                 >
-                {#if !creationOnly}<button
+                {#if !creationOnly && !authenticateFirst}<button
                     type="button"
                     class="device-setup-secondary"
                     disabled={vault.isVerifying}
@@ -441,14 +482,11 @@
                     >{vault.t(I18N_KEYS.CommonCancel)}</button
                   >{/if}
               </form>
-            {:else}
-              {#if authenticateFirst}{@render reusePasskey()}{/if}
+            {:else if !authenticateFirst}
               <button
                 type="button"
                 bind:this={chooseCreation}
-                class={authenticateFirst
-                  ? 'device-setup-secondary'
-                  : primaryClass}
+                class={primaryClass}
                 disabled={vault.isVerifying}
                 data-testid="device-protection-create-new-choice"
                 onclick={() => void toggleEnrollment(true)}
@@ -456,7 +494,7 @@
                   I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
                 )}</button
               >
-              {#if !authenticateFirst}{@render reusePasskey()}{/if}
+              {@render reusePasskey()}
             {/if}
             {#if vault.isVerifying}
               <p
@@ -563,3 +601,24 @@
     {/if}
   </CardContent>
 </Card>
+
+<style>
+  .device-setup-secondary.enroll-disclosure,
+  .device-setup-secondary.enroll-submit {
+    width: 100%;
+    padding-inline: 0.8rem;
+    border: 1px solid var(--setup-rule);
+    text-decoration: none;
+  }
+  .device-setup-secondary.enroll-disclosure {
+    justify-content: space-between;
+    margin-top: 0.25rem;
+  }
+  .enroll-disclosure[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .device-setup-secondary.enroll-submit {
+    color: var(--setup-ink);
+    border-color: var(--setup-dim);
+  }
+</style>

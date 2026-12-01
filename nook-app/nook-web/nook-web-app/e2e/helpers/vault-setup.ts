@@ -94,7 +94,10 @@ export async function startFirstRun(page: Page): Promise<void> {
 /** Expose the enrollment fields in either the guided form or a standalone gate. */
 export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) {
+  if (
+    (await createChoice.isVisible()) &&
+    (await createChoice.getAttribute('aria-expanded')) !== 'true'
+  ) {
     await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   }
   await expect(
@@ -114,7 +117,10 @@ export async function revealDeviceProtectionCreateWorkflow(page: Page) {
  * unlocks it. */
 export async function answerPasskeyPrompt(page: Page): Promise<void> {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) {
+  if (
+    (await createChoice.isVisible()) &&
+    (await createChoice.getAttribute('aria-expanded')) !== 'true'
+  ) {
     await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   }
   const setupBtn = page.getByTestId('device-protection-setup-btn')

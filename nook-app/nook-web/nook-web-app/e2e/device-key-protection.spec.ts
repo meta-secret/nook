@@ -308,10 +308,7 @@ test.describe('passkey device-key protection', () => {
       name: 'Authenticate',
       exact: true,
     })
-    const create = dock.getByRole('button', {
-      name: 'Create passkey',
-      exact: true,
-    })
+    const create = dock.getByTestId('device-protection-create-new-choice')
     await page.keyboard.press('Shift+Tab')
     await expect(back).toBeFocused()
     await page.keyboard.press('Tab')
@@ -325,7 +322,9 @@ test.describe('passkey device-key protection', () => {
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await create.press('Enter')
     await expect(dock.getByRole('radio', { checked: true })).toBeFocused()
-    await dock.getByTestId('device-protection-cancel-enrollment').press('Enter')
+    await expect(existing).toBeEnabled()
+    await expect(create).toHaveAttribute('aria-expanded', 'true')
+    await create.press('Enter')
     await expect(create).toBeFocused()
     await back.press('Enter')
     await expect(
@@ -966,9 +965,7 @@ test.describe('passkey device-key protection', () => {
       ),
     ).toBe(false)
     await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
-    await page
-      .getByRole('button', { name: 'Create passkey', exact: true })
-      .click()
+    await page.getByTestId('device-protection-create-new-choice').click()
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',

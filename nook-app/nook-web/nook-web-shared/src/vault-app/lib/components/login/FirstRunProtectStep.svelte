@@ -3,7 +3,9 @@
   import SetupProtectionPurpose from './SetupProtectionPurpose.svelte'
   import { focusHeadingOnEntry } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
+  import DeviceProtectionGate, {
+    offersFirstRunPasskeyChoices,
+  } from '$lib/components/DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -17,7 +19,19 @@
     /** Return to the first screen; nothing was made yet. */
     onBack: () => void
   } = $props()
+  const showPasskeyChoices = $derived(
+    offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
+  )
 </script>
+
+{#snippet context()}
+  <div class="setup-dock-context">
+    <h2 id="protect-device-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
+      {vault.t(I18N_KEYS.FirstRunProtectTitle)}
+    </h2>
+    <SetupProtectionPurpose {vault} showPasskeyDiagram />
+  </div>
+{/snippet}
 
 <DeviceSetupGuide {vault} step={1}>
   {#snippet navigation()}
@@ -29,24 +43,17 @@
     />
   {/snippet}
   <section
-    class="setup-dock-row"
+    class:setup-dock-row={!showPasskeyChoices}
+    class="w-full"
     aria-labelledby="protect-device-heading"
     data-testid="first-run-protect-step"
   >
-    <div class="setup-dock-context">
-      <h2
-        id="protect-device-heading"
-        tabindex="-1"
-        {@attach focusHeadingOnEntry}
-      >
-        {vault.t(I18N_KEYS.FirstRunProtectTitle)}
-      </h2>
-      <SetupProtectionPurpose {vault} showPasskeyDiagram />
-    </div>
-    <div class="setup-dock-controls">
+    {#if !showPasskeyChoices}{@render context()}{/if}
+    <div class:setup-dock-controls={!showPasskeyChoices}>
       <DeviceProtectionGate
         {vault}
         frame={DeviceProtectionGateFrame.FirstRun}
+        firstRunContext={context}
         creationOnly={false}
         initializeSession={true}
         recoveryAppId={vault.deviceId}
