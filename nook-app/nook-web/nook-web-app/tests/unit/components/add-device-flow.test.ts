@@ -194,7 +194,7 @@ describe('add a device', () => {
     expect(issue).not.toHaveBeenCalled()
   })
 
-  test('uses a fresh five-word phrase for each suggestion and preserves a manual phrase through issuance', async () => {
+  test('uses a fresh four-word phrase for each suggestion and preserves a manual phrase through issuance', async () => {
     const { vault, view } = renderFlow('member', true)
     const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
     const issue = vi
@@ -211,12 +211,12 @@ describe('add a device', () => {
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     const editor = phraseEditor()
     const first = editor.value
-    const fiveWords = /^[a-z]+(?: [a-z]+){4}$/
-    expect(fiveWords.test(first)).toBe(true)
+    const fourWords = /^[a-z]+(?: [a-z]+){3}$/
+    expect(fourWords.test(first)).toBe(true)
     expect(editor.getAttribute('wrap')).toBe('soft')
     await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
     const second = editor.value
-    expect(fiveWords.test(second) && second !== first).toBe(true)
+    expect(fourWords.test(second) && second !== first).toBe(true)
     await fireEvent.input(editor, { target: { value: 'two\nlines' } })
     await fireEvent.keyDown(editor, { key: 'Enter' })
     expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
@@ -233,7 +233,7 @@ describe('add a device', () => {
     expect(confirmed.textContent === manual).toBe(true)
     await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
     const next = phraseEditor().value
-    expect(fiveWords.test(next) && next !== first && next !== second).toBe(true)
+    expect(fourWords.test(next) && next !== first && next !== second).toBe(true)
     expect(suggest).toHaveBeenCalledTimes(3)
   })
 

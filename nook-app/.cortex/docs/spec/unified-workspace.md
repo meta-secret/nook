@@ -136,7 +136,7 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    keyring. For shared storage, the user chooses the account their other device
    will use, even when only one account is eligible. For Google Drive the picker
    opens on arrival. Selecting a writable account reveals a randomly generated
-   five-word passphrase and **Generate invite link**. Users may regenerate the
+   four-word passphrase and **Generate invite link**. Users may regenerate the
    phrase or enter their own. After issuance the named panel stays in place and
    shows the signed recipient, one-time passphrase, and shareable link together.
    Once Nook issues the URL, step three reads
