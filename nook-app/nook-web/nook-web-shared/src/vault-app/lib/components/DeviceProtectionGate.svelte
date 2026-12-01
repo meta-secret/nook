@@ -24,6 +24,7 @@
   import { Button } from '$lib/components/ui/button'
   import DeviceProtectionPinForm from './DeviceProtectionPinForm.svelte'
   import type { DeviceProtectionPinEntry } from './device-protection-gate-state'
+  import OptionDivider from './provider-vaults/OptionDivider.svelte'
   import DeviceModeSelect from '$lib/components/DeviceModeSelect.svelte'
   import DeviceRecoveryAction from '$lib/components/DeviceRecoveryAction.svelte'
   import { DeviceRecoveryKind } from './device-recovery'
@@ -427,6 +428,7 @@
                 {@render firstRunContext?.()}
                 {@render reusePasskey()}
               </div>
+              <OptionDivider {vault} />
               <button
                 type="button"
                 bind:this={chooseCreation}
