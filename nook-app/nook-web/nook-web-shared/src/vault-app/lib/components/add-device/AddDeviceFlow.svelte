@@ -367,7 +367,13 @@ Every place that offers "Add a device" opens this.
     {#if vault.errorMsg}
       {@render actions()}
     {:else}
-      <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+      <p role="status">
+        {vault.t(
+          keyringId
+            ? I18N_KEYS.CloudInventoryPreparingInvite
+            : I18N_KEYS.CommonLoading,
+        )}
+      </p>
     {/if}
   {:else if guided}
     <DeviceSetupGuide

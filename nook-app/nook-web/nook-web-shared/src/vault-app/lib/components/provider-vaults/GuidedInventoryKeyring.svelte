@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { ChevronDown, KeyRound, LogIn, RefreshCw, Send } from '@lucide/svelte'
+  import {
+    ChevronDown,
+    KeyRound,
+    LoaderCircle,
+    LogIn,
+    RefreshCw,
+    Send,
+  } from '@lucide/svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
   import { canUseListedKeyring } from '$lib/vault/guided-cloud-inventory'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -58,9 +65,19 @@
       canRequest &&
       (choice.standing.kind === 'unchecked' ||
         choice.standing.kind === 'deviceKeyNotMember')
-    ) &&
-      !usable,
+    ) && !usable,
   )
+
+  let opening = $state(false)
+  async function openKeyring(): Promise<void> {
+    if (opening || disabled) return
+    opening = true
+    try {
+      await onUse(choice)
+    } finally {
+      opening = false
+    }
+  }
 
   function decide(decision: PlannedDecision['decision']): void {
     const pick: PlannedDecision = { choice, decision }
@@ -85,13 +102,26 @@
   <button
     type="button"
     class="device-setup-primary membership"
-    {disabled}
+    disabled={disabled || opening}
+    aria-busy={opening}
     data-testid="setup-identity-continue"
-    onclick={() => void onUse(choice)}
+    onclick={openKeyring}
   >
-    <LogIn size={15} aria-hidden="true" />
-    {vault.t(I18N_KEYS.CloudInventoryAddKeyring)}
+    {#if opening}
+      <LoaderCircle
+        size={15}
+        class="motion-safe:animate-spin"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.CloudInventoryOpeningKeyring)}
+    {:else}
+      <LogIn size={15} aria-hidden="true" />
+      {vault.t(I18N_KEYS.CloudInventoryAddKeyring)}
+    {/if}
   </button>
+  <span class="sr-only" role="status"
+    >{opening ? vault.t(I18N_KEYS.CloudInventoryOpeningKeyring) : ''}</span
+  >
 {/snippet}
 
 {#snippet otherActions()}

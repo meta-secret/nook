@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LoaderCircle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { localizeProviderLabel } from '$lib/auth/providers'
@@ -31,6 +32,23 @@
     return localizeProviderLabel(request)
   })
 
+  const progress = $derived.by(() => {
+    switch (step.phase) {
+      case 'opening':
+        return vault.t(I18N_KEYS.CloudInventoryOpeningKeyring)
+      case 'verifyingPasskey':
+        return vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
+      case 'connecting':
+        return vault.t(I18N_KEYS.CloudInventoryConnectingKeyring)
+      case 'preparing':
+        return vault.t(I18N_KEYS.CloudInventoryPreparingInvite)
+      case 'unlock':
+      case 'failed':
+      case 'ready':
+        return ''
+    }
+  })
+
   function manageAccounts(): void {
     actions.leave()
     vault.openSection(WorkspaceSection.Sync)
@@ -56,7 +74,7 @@
     {#snippet navigation()}
       <SetupDockBack
         label={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
-        disabled={step.phase === 'connecting' || vault.isVerifying}
+        disabled={Boolean(progress) || vault.isVerifying}
         onBack={() => actions.leave()}
         testId="guided-keyring-invite-back"
       />
@@ -88,8 +106,17 @@
             >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</button
           >
         </div>
+      {:else if progress}
+        <p role="status" class="flex items-center gap-2">
+          <LoaderCircle
+            size={16}
+            class="shrink-0 motion-safe:animate-spin"
+            aria-hidden="true"
+          />
+          {progress}
+        </p>
       {:else}
-        <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+        <p role="alert">{vault.t(I18N_KEYS.CloudInventoryReselectKeyring)}</p>
       {/if}
     </div>
   </DeviceSetupGuide>
