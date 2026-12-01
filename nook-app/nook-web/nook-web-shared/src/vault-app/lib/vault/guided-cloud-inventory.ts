@@ -236,13 +236,14 @@ export class GuidedCloudInventory {
       vault.activeVault.kind !== ActiveVaultKind.Open ||
       vault.activeVault.storeId !== summary.storeId
     ) {
+      const origin = window.location.href;
+      const section = vault.workspaceSection;
       const selected: NonNullable<
         Parameters<typeof vault.identityControl.openVault>[1]
       > = {
         source: this.source,
-        current: () => this.current(),
+        current: () => this.current() && window.location.href === origin,
       };
-      const section = vault.workspaceSection;
       const opened = await vault.identityControl.openVault(
         summary.storeId,
         selected,
@@ -252,6 +253,7 @@ export class GuidedCloudInventory {
           ? this.failed(opened.error.translationKey)
           : { kind: "stale" };
       if (
+        window.location.href !== origin ||
         vault.workspaceSection !== section ||
         vault.providerDraft !== this.draft
       )
