@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import type { ReceivedVaultAccess } from "./state/session.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
   NativeVaultStorageFailure,
@@ -113,6 +114,7 @@ export type IdentityInviteIssue = {
 };
 
 export type IdentityMemberRename = {
+  readonly receiver?: ReceivedVaultAccess;
   readonly appId: string;
   readonly label: string;
 };
@@ -544,8 +546,29 @@ export class IdentityControlModel {
     return revoked;
   }
 
-  rename({ appId, label }: IdentityMemberRename) {
-    return this.act((manager) => manager.rename_identity_member(appId, label));
+  rename({ appId, label, receiver }: IdentityMemberRename) {
+    if (!receiver)
+      return this.act((manager) => manager.rename_identity_member(appId, label));
+
+    const epoch = this.vault.sessionEpoch;
+    const request: ScopedIdentityOperation<void> = {
+      expectedIdentityId: receiver.identityId,
+      operation: async (manager) => {
+        const snapshot = await manager.identity_control_snapshot(this.providersSnapshot());
+        if (
+          this.vault.receivedVaultAccess !== receiver ||
+          this.vault.sessionEpoch !== epoch ||
+          !this.vault.deviceProtectionReady ||
+          snapshot.identityId !== receiver.identityId
+        ) throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        // The rename can be durable even when its previous publication failed.
+        // In that case act() only needs to publish the existing signed change.
+        const member = snapshot.members.find((entry) => entry.appId === appId && entry.isCurrentInstallation);
+        if (!member) throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        if (member.label !== label) await manager.rename_identity_member(appId, label);
+      },
+    };
+    return this.act(request);
   }
 
   async renameKeyring({

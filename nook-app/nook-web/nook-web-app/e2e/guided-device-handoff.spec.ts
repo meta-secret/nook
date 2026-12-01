@@ -272,7 +272,7 @@ test('hands the same invitation to a second device and counts it only after join
     await connectInvitedCloud(receiver, save)
     await expect(save).toBeEnabled()
     await expect(receivingSteps.locator('[aria-current="step"]')).toContainText(
-      'Save offline copy',
+      'Sync vault',
     )
     await expect(enter).toHaveCount(0)
     expect((await listLocalVaultEntries(receiver)).length).toBe(0)
@@ -298,7 +298,7 @@ test('hands the same invitation to a second device and counts it only after join
     await save.click()
     await expect(enter).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(receivingSteps.getByRole('listitem').last()).toContainText(
-      'Offline copy saved',
+      'Vault ready',
     )
     const [original] = await listLocalVaultEntries(sender)
     expect(original?.label).toBe(vaultName)

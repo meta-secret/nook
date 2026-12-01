@@ -176,12 +176,13 @@ The sender’s stepper ends at **03**. The receiver shows two milestones.
   An existing member keeps its current grants and device count. Users can
   retry a wrong passphrase or cloud authorization. Rust checks expiry and
   prior use during admission. An unusable invitation needs a new link.
-- **05 · Save offline copy.** A signed grant for a vault on this installation
-  makes it available to save. When several vaults are available the user
-  chooses one. Saving retrieves encrypted records into local storage.
-  **Offline copy saved** requires the selected vault in the device’s local
-  catalog. The user can then open it offline after unlocking.
-  A failed save can retry the same vault. After a reload, the user can
+- **05 · Sync vault.** A signed grant for a vault on this installation
+  lets the user sync that vault to this device. When several vaults are available the user
+  chooses one. The guide shows progress while it saves an edited device name
+  and retrieves the selected vault’s encrypted records into local storage.
+  **Vault ready** requires a completed transfer and the selected vault in
+  the device’s local catalog, or an already-held copy. The user can then open it offline after unlocking.
+  A failed sync can retry the same vault. After a reload, the user can
   unlock the hub to open a granted vault.
 
 ### Recovery

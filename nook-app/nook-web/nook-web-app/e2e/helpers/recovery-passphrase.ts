@@ -96,7 +96,7 @@ export async function openGrantedBackup(
   if (!(await hasCopy())) {
     await expect(
       page.getByTestId('receiver-steps').locator('[aria-current="step"]'),
-    ).toContainText('Save offline copy')
+    ).toContainText('Sync vault')
     await expect(open).toHaveCount(0)
     await expect(save).toBeEnabled()
     await save.click()
@@ -105,7 +105,7 @@ export async function openGrantedBackup(
   await expect.poll(hasCopy).toBe(true)
   await expect(
     page.getByTestId('receiver-steps').getByRole('listitem').last(),
-  ).toContainText('Offline copy saved')
+  ).toContainText('Vault ready')
   await open.click()
   await expect
     .poll(() => openStoreIdOrNone(page), {

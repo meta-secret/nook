@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte'
+  import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import { SvelteSet } from 'svelte/reactivity'
   import { provider_setup_name_key } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -25,7 +26,14 @@
   onMount(() => heading.focus())
   let picked = $state('')
   let editedName = $state<string | false>(false)
-  let working = $state(false)
+  type Transfer = {
+    phase: 'rename' | 'sync' | 'open'
+    label: string
+    name: string
+  }
+  let transfer = $state.raw<Transfer | false>(false)
+  let refreshing = $state(false)
+  const working = $derived(Boolean(transfer) || refreshing)
   let error = $state('')
   const savedIds = new SvelteSet<string>()
   const initiallyHeld = untrack(
@@ -50,7 +58,7 @@
       : [],
   )
   const target = $derived(
-    grants.find((entry) => entry.storeId === picked) || grants[0],
+    picked ? grants.find((entry) => entry.storeId === picked) : grants[0],
   )
   const fromInvite = $derived(
     received.source === ReceiverAccessSource.Invitation,
@@ -64,15 +72,12 @@
     ),
   )
   const receiving = $derived(fromInvite && vault.isInviteBusy)
-  const stage = $derived(
-    receiving
-      ? ReceiverStage.Connect
-      : saved
-      ? ReceiverStage.Saved
-      : member && target && vault.deviceProtectionReady
-        ? ReceiverStage.SaveOffline
-        : ReceiverStage.Connect,
-  )
+  const stage = $derived.by(() => {
+    if (receiving) return ReceiverStage.Connect
+    if (transfer) return transfer.phase === 'open' ? ReceiverStage.Saved : ReceiverStage.SaveOffline
+    if (saved && vault.deviceProtectionReady) return ReceiverStage.Saved
+    return member && target && vault.deviceProtectionReady ? ReceiverStage.SaveOffline : ReceiverStage.Connect
+  })
   const deviceName = $derived(
     editedName === false ? (member && member.label) || '' : editedName,
   )
@@ -122,40 +127,50 @@
     vault.openSection(WorkspaceSection.Identities)
   }
 
-  async function save(): Promise<void> {
-    if (
-      !target ||
-      !member ||
-      working ||
-      vault.identityControl.busy ||
-      !vault.deviceProtectionReady
-    )
-      return
-    const storeId = target.storeId
+  function currentOperation(): () => boolean {
     const receipt = received
-    working = true
+    const epoch = vault.sessionEpoch
+    return () => vault.receivedVaultAccess === receipt &&
+      vault.sessionEpoch === epoch && vault.deviceProtectionReady
+  }
+
+  function clearError(): void {
     error = ''
+    vault.errorMsg = ''
+  }
+
+  async function save(): Promise<void> {
+    if (!target || !member || working || receiving || vault.identityControl.busy ||
+        !vault.deviceProtectionReady) return
+
+    const storeId = target.storeId
+    const appId = member.appId
+    const name = deviceName.trim()
+    const rename = Boolean(name && name !== member.label)
+    const context = { label: label(storeId), name: deviceName }
+    picked = storeId
+    const current = currentOperation()
+    transfer = { ...context, phase: rename ? 'rename' : 'sync' }
+    clearError()
     try {
-      if (
-        editedName &&
-        editedName.trim() &&
-        editedName.trim() !== member.label
-      ) {
-        const name: Parameters<typeof vault.identityControl.rename>[0] = {
-          appId: member.appId,
-          label: editedName.trim(),
+      await PaintOpportunity.next()
+      if (!current()) return
+      if (rename) {
+        const request: Parameters<typeof vault.identityControl.rename>[0] = {
+          appId, label: name, receiver: received,
         }
-        const renamed = await vault.identityControl.rename(name)
+        const renamed = await vault.identityControl.rename(request)
+        if (!current()) return
         if (renamed.isErr()) {
           error = vault.t(renamed.error.translationKey)
           return
         }
+        transfer = { ...context, phase: 'sync' }
+        await PaintOpportunity.next()
+        if (!current()) return
       }
-      if (vault.receivedVaultAccess !== receipt || !vault.deviceProtectionReady)
-        return
       const result = await vault.identityControl.openVault(storeId)
-      if (vault.receivedVaultAccess !== receipt || !vault.deviceProtectionReady)
-        return
+      if (!current()) return
       if (result.isErr()) {
         error = vault.t(result.error.translationKey)
         return
@@ -165,58 +180,62 @@
         return
       }
       savedIds.add(storeId)
+    } catch {
+      if (current()) error = vault.t(I18N_KEYS.ReceiverSaveFailed)
     } finally {
-      working = false
+      transfer = false
     }
     await tick()
-    openButton?.focus()
+    if (current()) openButton?.focus()
   }
 
   async function retry(): Promise<void> {
-    working = true
-    error = ''
+    if (working || !vault.deviceProtectionReady) return
+    const current = currentOperation()
+    refreshing = true
+    clearError()
     try {
-      const refreshed = await vault.identityControl.syncWithMounts(
-        received.identityId,
-      )
-      if (refreshed.isErr()) error = vault.t(refreshed.error.translationKey)
+      const refreshed = await vault.identityControl.syncWithMounts(received.identityId)
+      if (current() && refreshed.isErr()) error = vault.t(refreshed.error.translationKey)
+    } catch {
+      if (current()) error = vault.t(I18N_KEYS.ExistingBackupUnconfirmed)
     } finally {
-      working = false
+      refreshing = false
     }
   }
 
   async function open(): Promise<void> {
-    if (!target || !saved || working) return
+    if (!target || !saved || working || !vault.deviceProtectionReady) return
     const storeId = target.storeId
-    working = true
+    const current = currentOperation()
+    transfer = { phase: 'open', label: label(storeId), name: deviceName }
+    clearError()
     try {
-      if (
-        !vault.isAuthenticated ||
-        vault.activeVault.kind !== ActiveVaultKind.Open ||
-        vault.activeVault.storeId !== storeId
-      ) {
+      await PaintOpportunity.next()
+      if (!current()) return
+      if (!vault.isAuthenticated || vault.activeVault.kind !== ActiveVaultKind.Open ||
+          vault.activeVault.storeId !== storeId) {
         const selected = await vault.chooseLoginVault(storeId)
-        if (
-          !selected ||
-          vault.receivedVaultAccess !== received ||
-          !vault.deviceProtectionReady
-        )
+        if (!current()) return
+        if (!selected) {
+          error = vault.errorMsg || vault.t(I18N_KEYS.ReceiverOpenFailed)
           return
+        }
         vault.useThisBrowser()
         await vault.loadDb()
       }
-      if (
-        vault.receivedVaultAccess !== received ||
-        !vault.isAuthenticated ||
-        vault.errorMsg ||
-        vault.activeVault.kind !== ActiveVaultKind.Open ||
-        vault.activeVault.storeId !== storeId
-      )
+      if (!current()) return
+      if (!vault.isAuthenticated || vault.errorMsg || vault.activeVault.kind !== ActiveVaultKind.Open ||
+          vault.activeVault.storeId !== storeId) {
+        error = vault.errorMsg || vault.t(I18N_KEYS.ReceiverOpenFailed)
         return
+      }
       vault.receivedVaultAccess = false
       vault.openSection(WorkspaceSection.Vault)
+    } catch {
+      if (current()) error = vault.t(I18N_KEYS.ReceiverOpenFailed)
     } finally {
-      working = false
+      transfer = false
     }
   }
 </script>
@@ -241,7 +260,7 @@
             : I18N_KEYS.ReceiverConnectDevice,
       )}
     </h2>
-    {#if !receiving && grants.length > 1}
+    {#if !receiving && !transfer && (grants.length > 1 || (picked && !target && grants.length))}
       <fieldset
         class="grid w-full gap-2"
         disabled={working}
@@ -267,6 +286,19 @@
     {/if}
     {#if receiving}
       <ReceiverConnectionStatus message={vault.t(I18N_KEYS.ReceiverConnecting)} />
+    {:else if transfer}
+      <div class="setup-dock-row">
+        <div class="setup-dock-context">
+          <DeviceSetupVaultCopy {vault} vaultName={transfer.label} {caption} />
+        </div>
+        <div class="setup-dock-controls">
+          {#if transfer.name}<p class="text-sm">{transfer.name}</p>{/if}
+          <ReceiverConnectionStatus testId="receiver-sync-status" message={vault.t(
+            transfer.phase === 'rename' ? I18N_KEYS.ReceiverSavingName :
+            transfer.phase === 'open' ? I18N_KEYS.ReceiverOpening : I18N_KEYS.ReceiverSyncing
+          )} />
+        </div>
+      </div>
     {:else if target && member}
       <div class="setup-dock-row">
         <div class="setup-dock-context">
@@ -313,12 +345,14 @@
                   vault.identityControl.busy ||
                   !vault.deviceProtectionReady}
                 data-testid="receiver-save-offline"
-                >{vault.t(I18N_KEYS.ReceiverSaveOffline)}</button
+                >{vault.t(I18N_KEYS.ReceiverSyncHere)}</button
               >
             </form>
           {/if}
         </div>
       </div>
+    {:else if member && grants.length && !target}
+      <p>{vault.t(I18N_KEYS.ReceiverChooseVault)}</p>
     {:else if vault.isInviteBusy || working}
       <p role="status">{vault.t(I18N_KEYS.JoinSubmitting)}</p>
     {:else}
