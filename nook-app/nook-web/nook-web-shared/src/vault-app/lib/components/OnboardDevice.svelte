@@ -505,7 +505,7 @@
                 spellcheck="false"
                 disabled={isBusy || isGenerating}
                 data-testid="onboard-passphrase-input"
-              />
+              ></textarea>
             </div>
             <button
               type="button"

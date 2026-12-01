@@ -97,6 +97,13 @@ function renderFlow(
   return { vault, view }
 }
 
+function phraseEditor(): HTMLTextAreaElement {
+  const editor = screen.getByRole('textbox')
+  if (!(editor instanceof HTMLTextAreaElement))
+    throw new Error('Missing passphrase editor')
+  return editor
+}
+
 describe('add a device', () => {
   test('says this browser has not joined instead of showing nothing', () => {
     const { vault } = renderFlow('pendingJoin')
@@ -185,6 +192,78 @@ describe('add a device', () => {
     await fireEvent.input(passphrase, { target: { value: 'long enough' } })
     expect(submit.hasAttribute('disabled')).toBe(false)
     expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('uses a fresh five-word phrase for each suggestion and preserves a manual phrase through issuance', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockImplementation(async ({ passphrase }) => {
+        vault.issuedEnrollment = {
+          code: 'test-invite',
+          passphrase,
+          accounts: [],
+          providerIds: [cloudMount().id],
+        }
+        return ok('test-invite')
+      })
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    const editor = phraseEditor()
+    const first = editor.value
+    const fiveWords = /^[a-z]+(?: [a-z]+){4}$/
+    expect(fiveWords.test(first)).toBe(true)
+    expect(editor.getAttribute('wrap')).toBe('soft')
+    await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
+    const second = editor.value
+    expect(fiveWords.test(second) && second !== first).toBe(true)
+    await fireEvent.input(editor, { target: { value: 'two\nlines' } })
+    await fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      true,
+    )
+    expect(view.getByRole('status').textContent).toBe(
+      vault.t(I18N_KEYS.AddDevicePassphraseOneLine),
+    )
+    expect(issue).not.toHaveBeenCalled()
+    const manual = 'M!xed  Case\tLegacy-42'
+    await fireEvent.input(editor, { target: { value: manual } })
+    await fireEvent.keyDown(editor, { key: 'Enter' })
+    const confirmed = await view.findByTestId('onboard-passphrase-display')
+    expect(confirmed.textContent === manual).toBe(true)
+    await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+    const next = phraseEditor().value
+    expect(fiveWords.test(next) && next !== first && next !== second).toBe(true)
+    expect(suggest).toHaveBeenCalledTimes(3)
+  })
+
+  test('offers manual entry after a generation failure and retains a valid phrase if a reroll fails', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const fail = () => {
+      throw new Error('Random source unavailable')
+    }
+    const generate = vi
+      .spyOn(vault.identityControl, 'newPassphrase')
+      .mockImplementationOnce(fail)
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    const editor = phraseEditor()
+    const submit = view.getByTestId('onboard-device-submit')
+    const regenerate = view.getByTestId('onboard-new-passphrase-btn')
+    const failure = vault.t(I18N_KEYS.AddDevicePassphraseGenerationFailed)
+    expect(editor.value.length).toBe(0)
+    expect(submit.matches(':disabled')).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(failure)
+    const manual = 'temporary  Manual-42'
+    await fireEvent.input(editor, { target: { value: manual } })
+    expect(submit.matches(':disabled')).toBe(false)
+    generate.mockImplementationOnce(fail)
+    await fireEvent.click(regenerate)
+    expect(editor.value === manual).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(failure)
+    expect(submit.matches(':disabled')).toBe(false)
+    await fireEvent.click(regenerate)
+    expect(editor.value !== manual && editor.value.length > 0).toBe(true)
+    expect(view.queryByRole('status')).toBeFalsy()
   })
 
   test('requires a current writable account before generating a guided shared invite', async () => {
