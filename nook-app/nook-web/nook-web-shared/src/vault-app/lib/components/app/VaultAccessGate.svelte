@@ -104,24 +104,26 @@
   let returning = $state(false)
   const appVersion = '0.1.0'
 
-  function directChooserOrigin(): boolean | undefined {
-    if (returning) return true
+  type InviteDestination = 'chooser' | 'workspace'
+  function directInviteDestination(): InviteDestination | 'pending' {
+    if (returning) return 'chooser'
     if (APP_KIND === VaultApplication.Sentinel || vault.isAuthenticated ||
-        vault.localVaultPresent || vault.localVaults.length) return false
+        vault.localVaultPresent || vault.localVaults.length) return 'workspace'
     if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
-      return vault.identityDirectory.view.identities.length === 0
-    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return true
+      return vault.identityDirectory.view.identities.length === 0 ? 'chooser' : 'workspace'
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return 'chooser'
     // A protected browser with an unread directory may hold a vaultless identity.
-    return undefined
+    return 'pending'
   }
 
   // Keep the invite's origin when new protection reloads the local directory.
-  let inviteExit = $state.raw<{ code: string; chooser: boolean }>()
+  let inviteExit = $state.raw<false | { code: string; destination: InviteDestination }>(false)
+  const inviteDestination = $derived(inviteExit ? inviteExit.destination : directInviteDestination())
   $effect.pre(() => {
-    if (!vault.enrollmentFromUrlPending) inviteExit = undefined
-    else if (!vault.isInitializing && inviteExit?.code !== vault.prefillEnrollmentCode) {
-      const chooser = directChooserOrigin()
-      if (chooser !== undefined) inviteExit = { code: vault.prefillEnrollmentCode, chooser }
+    if (!vault.enrollmentFromUrlPending) inviteExit = false
+    else if (!vault.isInitializing && (!inviteExit || inviteExit.code !== vault.prefillEnrollmentCode)) {
+      const destination = directInviteDestination()
+      if (destination !== 'pending') inviteExit = { code: vault.prefillEnrollmentCode, destination }
     }
   })
   function returnFromInvite(): Promise<void> {
@@ -184,7 +186,7 @@
           <JoinThisDevice
             {vault}
             fromLink
-            {...(inviteExit?.chooser ?? directChooserOrigin()) ? { onBack: returnFromInvite } : {}}
+            {...inviteDestination === 'chooser' ? { onBack: returnFromInvite } : {}}
             code={vault.prefillEnrollmentCode}
             isVerifying={vault.isVerifying}
             {onUseEnrollmentCode}
