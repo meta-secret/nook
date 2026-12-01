@@ -187,15 +187,6 @@
           class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
           onclick={(event) => event.currentTarget.select()}
         />
-        {#if inline}
-          <a
-            class="device-setup-secondary inline-flex min-h-11 w-fit items-center underline underline-offset-4"
-            data-testid="onboard-open-link"
-            href={enrollmentLink}
-            target="_blank"
-            rel="noopener noreferrer">{vault.t(I18N_KEYS.ReceiverOpenLink)}</a
-          >
-        {/if}
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
       </div>
     </div>
