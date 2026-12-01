@@ -82,6 +82,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
+  @media (max-width: 30rem) {
+    .invite-row[data-state='complete']:has(:global(.phrase-review)) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+  }
   [data-state='complete'] .row-content {
     margin-top: 0;
   }

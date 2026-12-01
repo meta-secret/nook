@@ -52,6 +52,7 @@
   const reviewId = $props.id()
   let revealPhrase = $state(false)
   let phraseCopied = $state(false)
+  let copyRevision = 0
   let field: HTMLInputElement
   let phrase = $state<HTMLSpanElement>()
 
@@ -85,12 +86,14 @@
   async function copyPhrase() {
     const display = phrase
     if (!display?.isConnected) return
+    const revision = ++copyRevision
+    const current = () => display.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(issued.passphrase)
-      if (display.isConnected) phraseCopied = true
+      if (current()) phraseCopied = true
     } catch {
+      if (!current()) return
       phraseCopied = false
-      if (!display.isConnected) return
       const range = document.createRange()
       range.selectNodeContents(display)
       const selection = window.getSelection()
@@ -163,6 +166,7 @@
         aria-controls={reviewId}
         onclick={() => {
           revealPhrase = !revealPhrase
+          copyRevision++
           phraseCopied = false
         }}
       >
