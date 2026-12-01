@@ -2327,7 +2327,7 @@
       "progress": "Setup progress",
       "complete": "Complete",
       "create_offline": "Use your vault offline on this device.",
-      "connect_cloud": "Connect your cloud",
+      "connect_cloud": "Set up cloud sync",
       "cloud_caption": "Choose where to sync",
       "edit_connection": "Review connection",
       "cloud_sync_failed": "Couldn’t finish syncing your vault.",
