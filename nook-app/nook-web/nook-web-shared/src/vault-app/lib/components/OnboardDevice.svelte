@@ -754,7 +754,7 @@
       {/if}
       <InviteRow
         testId="invite-row-link"
-        label={vault.t(I18N_KEYS.JoinLinkLabel)}
+        label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
       />
     </form>
   {/each}
