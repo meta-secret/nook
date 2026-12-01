@@ -686,10 +686,14 @@ mod tests {
             }
             .check()?
             .issue()?;
-            let envelope = CheckedEnrollmentEnvelope::parse(&code)?;
-            assert!(envelope.decrypt(password)?.invite == input.invite);
+            assert!(
+                CheckedEnrollmentEnvelope::parse(&code)?
+                    .decrypt(password)?
+                    .invite
+                    == input.invite
+            );
             assert!(matches!(
-                envelope.decrypt("wrong passphrase"),
+                CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong passphrase"),
                 Err(EnrollmentError::WrongPassword)
             ));
         }
