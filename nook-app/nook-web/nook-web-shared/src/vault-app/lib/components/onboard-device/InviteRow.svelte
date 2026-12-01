@@ -1,0 +1,81 @@
+<script lang="ts">
+  import { onMount, type Snippet } from 'svelte'
+  import { Check } from '@lucide/svelte'
+
+  let {
+    label,
+    testId,
+    active = false,
+    complete = false,
+    focusOnEntry = false,
+    children,
+  }: {
+    label: string
+    testId: string
+    active?: boolean
+    complete?: boolean
+    focusOnEntry?: boolean
+    children?: Snippet
+  } = $props()
+
+  const headingId = $props.id()
+  let heading: HTMLHeadingElement
+  onMount(() => {
+    if (focusOnEntry) heading.focus({ preventScroll: true })
+  })
+</script>
+
+<section
+  class="invite-row"
+  data-testid={testId}
+  data-state={active ? 'active' : complete ? 'complete' : 'pending'}
+  aria-labelledby={headingId}
+  aria-current={active ? 'step' : 'false'}
+>
+  <h3
+    bind:this={heading}
+    id={headingId}
+    tabindex="-1"
+    {...focusOnEntry ? { 'data-testid': 'onboard-receipt-heading' } : {}}
+  >
+    {#if complete}<Check size={15} aria-hidden="true" />{/if}
+    {label}
+  </h3>
+  {#if children}<div class="row-content">{@render children()}</div>{/if}
+</section>
+
+<style>
+  .invite-row {
+    min-width: 0;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--setup-rule, var(--border));
+  }
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  [data-state='pending'] h3 {
+    color: var(--setup-quiet, var(--muted-foreground));
+    font-weight: 400;
+  }
+  .row-content {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    margin-top: 0.5rem;
+  }
+  .invite-row[data-state='complete']:has(.row-content) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+  }
+  [data-state='complete'] .row-content {
+    margin-top: 0;
+  }
+</style>

@@ -17,6 +17,7 @@
   import { tick, untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Ban, Cloud, KeyRound, Plus, QrCode, RefreshCw } from '@lucide/svelte'
+  import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
   import SentinelOnboardingGuidance from '$lib/components/onboard-device/SentinelOnboardingGuidance.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -77,6 +78,7 @@
   let credentials = $state<Record<string, EnrollmentCredentialChoice>>({})
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
+  let openPickers = $state<Record<string, boolean>>({})
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
     try {
@@ -209,26 +211,28 @@
     return ''
   })
 
-  const waitingForDriveAccount = $derived(
-    Boolean(setupLabel) &&
-      invitedMounts.some(
-        (provider) =>
-          provider.provider.type === 'oauth-file' &&
-          provider.provider.preset === 'google-drive' &&
-          awaitsAccount(choiceOf(provider)),
-      ),
+  const sharedMounts = $derived(
+    invitedMounts.filter(
+      (mount) =>
+        InviteProviderChoices.shapeOf(mount).kind ===
+        InviteChoiceShapeKind.SharedAccount,
+    ),
+  )
+  const waitingForRecipient = $derived(
+    sharedMounts.some(
+      (mount) => openPickers[mount.id] || awaitsAccount(choiceOf(mount)),
+    ),
   )
 
   async function newInvite(): Promise<void> {
     onClearCode()
     passphrase = suggestPassphrase()
-    if (setupLabel) {
-      joiners = {}
-      localError = ''
-      await tick()
-      const focus: FocusOptions = { preventScroll: true }
-      heading?.focus(focus)
-    }
+    joiners = {}
+    openPickers = {}
+    localError = ''
+    await tick()
+    const focus: FocusOptions = { preventScroll: true }
+    heading?.focus(focus)
   }
 
   const missingNotice = $derived(
@@ -244,7 +248,8 @@
   }
 
   async function submitOnboard() {
-    if (isBusy || isGenerating || missingRequirement) return
+    if (isBusy || isGenerating || waitingForRecipient || missingRequirement)
+      return
     localError = ''
     onClearCode()
     if (invitedMounts.length === 0) {
@@ -354,18 +359,16 @@
   class:guided-editor={Boolean(setupLabel)}
   data-testid="onboard-device-panel"
 >
-  {#if setupLabel || !issued}
-    <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
-      <h2
-        bind:this={heading}
-        tabindex="-1"
-        data-testid="onboard-settings-heading"
-        class="text-xl font-semibold tracking-tight text-foreground"
-      >
-        {inviteTitle}
-      </h2>
-    </header>
-  {/if}
+  <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
+    <h2
+      bind:this={heading}
+      tabindex="-1"
+      data-testid="onboard-settings-heading"
+      class="text-xl font-semibold tracking-tight text-foreground"
+    >
+      {inviteTitle}
+    </h2>
+  </header>
   {#each issued ? [issued] : [] as receipt (receipt)}
     <IssuedInvite
       {vault}
@@ -377,115 +380,138 @@
     />
   {:else}
     <form
-      class="grid grid-cols-[minmax(0,1fr)] gap-5"
+      class="grid grid-cols-[minmax(0,1fr)]"
       onsubmit={(event) => {
         event.preventDefault()
         void submitOnboard()
       }}
     >
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-        {#if !singleMount}
-          <p class="nk-label">
-            {vault.t(I18N_KEYS.OnboardDeviceInviteProviders)}
-          </p>
-        {/if}
-        <ul
-          class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
-          data-testid="onboard-provider-list"
-        >
-          {#each compatibleMounts as provider (provider.id)}
-            {@const ticked = !excludedIds.includes(provider.id)}
-            {@const shape = InviteProviderChoices.shapeOf(provider)}
-            <li
-              class:guided-mount={Boolean(setupLabel)}
-              class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
-                ? 'border-foreground/50 bg-accent text-foreground'
-                : 'border-border text-muted-foreground'}"
-            >
-              {#if !setupLabel || !singleMount}
-                <div class="flex w-full items-center gap-3">
-                  {#if !singleMount}
-                    <input
-                      type="checkbox"
-                      aria-label={providerLabel(provider)}
-                      class="size-4 shrink-0 accent-foreground"
-                      checked={ticked}
-                      data-testid="onboard-provider-{provider.id}"
-                      disabled={isBusy || isGenerating}
-                      onchange={() => toggleProvider(provider.id)}
-                    />
-                  {/if}
-                  <Cloud class="size-4 shrink-0 opacity-80" />
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate font-medium"
-                      >{providerLabel(provider)}</span
-                    >
-                    {#if !setupLabel}
-                      <span
-                        class="block truncate text-xs text-muted-foreground"
-                        data-testid="onboard-provider-detail-{provider.id}"
-                      >
-                        {providerDetail(provider)}
-                      </span>
+      {#if !setupLabel || !singleMount || !sharedMounts.length}
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+          {#if !singleMount}
+            <p class="nk-label">
+              {vault.t(I18N_KEYS.OnboardDeviceInviteProviders)}
+            </p>
+          {/if}
+          <ul
+            class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
+            data-testid="onboard-provider-list"
+          >
+            {#each compatibleMounts as provider (provider.id)}
+              {@const ticked = !excludedIds.includes(provider.id)}
+              {@const shape = InviteProviderChoices.shapeOf(provider)}
+              <li
+                class:guided-mount={Boolean(setupLabel)}
+                class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
+                  ? 'border-foreground/50 bg-accent text-foreground'
+                  : 'border-border text-muted-foreground'}"
+              >
+                {#if !setupLabel || !singleMount}
+                  <div class="flex w-full items-center gap-3">
+                    {#if !singleMount}
+                      <input
+                        type="checkbox"
+                        aria-label={providerLabel(provider)}
+                        class="size-4 shrink-0 accent-foreground"
+                        checked={ticked}
+                        data-testid="onboard-provider-{provider.id}"
+                        disabled={isBusy || isGenerating}
+                        onchange={() => toggleProvider(provider.id)}
+                      />
                     {/if}
-                  </span>
-                </div>
-              {/if}
-              {#if ticked}
-                {#if shape.kind === InviteChoiceShapeKind.S3Key}
-                  {@const options = InviteProviderChoices.s3Options(
-                    shape.connection,
-                  )}
-                  {@render keyChips(provider, options)}
-                {:else if shape.kind === InviteChoiceShapeKind.GithubToken}
-                  {@render keyChips(
-                    provider,
-                    InviteProviderChoices.githubOptions(),
-                  )}
-                {:else if shape.kind === InviteChoiceShapeKind.SharedAccount}
-                  {@const accounts = SharedProviderAccountsOf.row(provider)}
-                  {#if accounts.kind === SharedProviderAccountsKind.Listed}
-                    <AuthorizedAccountsPanel
-                      {vault}
-                      payload={accounts.payload}
-                      shareTitle={providerLabel(provider)}
-                      guided={Boolean(setupLabel)}
-                      selectable
-                      bind:selection={
-                        () => joinerOf(provider.id),
-                        (picked: SharedJoinerSelection) => {
-                          joiners[provider.id] = picked
-                          localError = ''
-                        }
-                      }
-                      disabled={isBusy || isGenerating}
-                      {onManageAccounts}
-                    />
+                    <Cloud class="size-4 shrink-0 opacity-80" />
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-medium"
+                        >{providerLabel(provider)}</span
+                      >
+                      {#if !setupLabel}
+                        <span
+                          class="block truncate text-xs text-muted-foreground"
+                          data-testid="onboard-provider-detail-{provider.id}"
+                        >
+                          {providerDetail(provider)}
+                        </span>
+                      {/if}
+                    </span>
+                  </div>
+                {/if}
+                {#if ticked}
+                  {#if shape.kind === InviteChoiceShapeKind.S3Key}
+                    {@const options = InviteProviderChoices.s3Options(
+                      shape.connection,
+                    )}
+                    {@render keyChips(provider, options)}
+                  {:else if shape.kind === InviteChoiceShapeKind.GithubToken}
+                    {@render keyChips(
+                      provider,
+                      InviteProviderChoices.githubOptions(),
+                    )}
                   {/if}
                 {/if}
-              {/if}
-            </li>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+      {#if sharedMounts.length}
+        <InviteRow
+          label={vault.t(I18N_KEYS.AddDeviceRecipient)}
+          testId="invite-row-recipient"
+          active={waitingForRecipient}
+          complete={!waitingForRecipient}
+        >
+          {#each sharedMounts as provider (provider.id)}
+            {@const accounts = SharedProviderAccountsOf.row(provider)}
+            {#if accounts.kind === SharedProviderAccountsKind.Listed}
+              {#if sharedMounts.length > 1}<p class="text-sm">
+                  {providerLabel(provider)}
+                </p>{/if}
+              <AuthorizedAccountsPanel
+                {vault}
+                payload={accounts.payload}
+                shareTitle={providerLabel(provider)}
+                guided
+                selectable
+                bind:pickerOpen={
+                  () => openPickers[provider.id] || false,
+                  (open: boolean) => {
+                    openPickers[provider.id] = open
+                  }
+                }
+                bind:selection={
+                  () => joinerOf(provider.id),
+                  (picked: SharedJoinerSelection) => {
+                    joiners[provider.id] = picked
+                    localError = ''
+                  }
+                }
+                disabled={isBusy || isGenerating}
+                {onManageAccounts}
+              />
+            {/if}
           {/each}
-        </ul>
-      </div>
+        </InviteRow>
+      {/if}
 
-      {#if !waitingForDriveAccount}
-        <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-          {#if !setupLabel}
-            <label for="onboard-passphrase" class="nk-label"
-              >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
-            >
-          {/if}
+      {#if waitingForRecipient}
+        <InviteRow
+          label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+          testId="invite-row-passphrase"
+        />
+      {:else}
+        <InviteRow
+          label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+          testId="invite-row-passphrase"
+          active
+        >
+          <label for="onboard-passphrase" class="sr-only"
+            >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+          >
           <div
             class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
             class:phrase-field={Boolean(setupLabel)}
           >
             <div class="min-w-0 flex-1">
-              {#if setupLabel}
-                <label for="onboard-passphrase" class="phrase-label"
-                  >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
-                >
-              {/if}
               <textarea
                 id="onboard-passphrase"
                 rows="3"
@@ -517,61 +543,65 @@
               <RefreshCw class="size-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
 
-        {#if localError}
-          <p
-            role="alert"
-            class="text-xs text-destructive"
-            data-testid="onboard-error"
-          >
-            {localError}
-          </p>
-        {/if}
-
-        <div
-          class={setupLabel
-            ? 'grid justify-items-start gap-2'
-            : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
-          class:guided-submit={Boolean(setupLabel)}
-        >
-          {#if missingNotice}
+          {#if localError}
             <p
-              class="text-sm text-muted-foreground"
-              id="{formId}-missing"
-              role="status"
+              role="alert"
+              class="text-xs text-destructive"
+              data-testid="onboard-error"
             >
-              {vault.t(missingNotice)}
+              {localError}
             </p>
           {/if}
-          <Button
-            type="submit"
-            variant={setupLabel ? 'ghost' : 'default'}
+
+          <div
             class={setupLabel
-              ? 'device-setup-primary'
-              : 'device-setup-primary nk-go h-11 px-5'}
-            disabled={isBusy || isGenerating || Boolean(missingRequirement)}
-            {...missingNotice
-              ? { 'aria-describedby': formId + '-missing' }
-              : {}}
-            data-testid="onboard-device-submit"
+              ? 'grid justify-items-start gap-2'
+              : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
+            class:guided-submit={Boolean(setupLabel)}
           >
-            {#if isGenerating || (!setupLabel && isBusy)}
-              <RefreshCw class="size-4 animate-spin" />
-              {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
-            {:else}
-              <QrCode class="size-4" />
-              {vault.t(
-                setupLabel
-                  ? I18N_KEYS.AddDeviceGenerateInvite
-                  : singleMount
-                    ? I18N_KEYS.FirstRunGuideAddDevice
-                    : I18N_KEYS.IdentityControlOnboardGenerate,
-              )}
+            {#if missingNotice}
+              <p
+                class="text-sm text-muted-foreground"
+                id="{formId}-missing"
+                role="status"
+              >
+                {vault.t(missingNotice)}
+              </p>
             {/if}
-          </Button>
-        </div>
+            <Button
+              type="submit"
+              variant={setupLabel ? 'ghost' : 'default'}
+              class={setupLabel
+                ? 'device-setup-primary'
+                : 'device-setup-primary nk-go h-11 px-5'}
+              disabled={isBusy || isGenerating || Boolean(missingRequirement)}
+              {...missingNotice
+                ? { 'aria-describedby': formId + '-missing' }
+                : {}}
+              data-testid="onboard-device-submit"
+            >
+              {#if isGenerating || (!setupLabel && isBusy)}
+                <RefreshCw class="size-4 animate-spin" />
+                {vault.t(I18N_KEYS.OnboardDeviceGenerating)}
+              {:else}
+                <QrCode class="size-4" />
+                {vault.t(
+                  setupLabel
+                    ? I18N_KEYS.AddDeviceGenerateInvite
+                    : singleMount
+                      ? I18N_KEYS.FirstRunGuideAddDevice
+                      : I18N_KEYS.IdentityControlOnboardGenerate,
+                )}
+              {/if}
+            </Button>
+          </div>
+        </InviteRow>
       {/if}
+      <InviteRow
+        testId="invite-row-link"
+        label={vault.t(I18N_KEYS.JoinLinkLabel)}
+      />
     </form>
 
     {#if isGenerating}
@@ -608,7 +638,7 @@
     gap: 1rem;
   }
   .guided-editor form {
-    row-gap: 1rem;
+    row-gap: 0;
   }
   .phrase-field {
     align-items: stretch;
@@ -618,12 +648,6 @@
   .phrase-field > div {
     align-self: center;
     padding-block: 0.5rem;
-  }
-  .phrase-label {
-    display: block;
-    padding-inline: 0.875rem;
-    color: var(--setup-quiet);
-    font-size: 0.75rem;
   }
   textarea {
     display: block;

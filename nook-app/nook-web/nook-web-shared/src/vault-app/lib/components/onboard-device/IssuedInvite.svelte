@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick, type Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
+  import InviteRow from './InviteRow.svelte'
   import { Check, Copy, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
@@ -40,11 +41,6 @@
   let revealLink = $state(false)
   let copied = $state(false)
   let phraseCopied = $state(false)
-  let heading: HTMLHeadingElement
-  onMount(() => {
-    const focus: FocusOptions = { preventScroll: inline }
-    heading.focus(focus)
-  })
   let field: HTMLInputElement
   let phrase: HTMLSpanElement
 
@@ -90,16 +86,13 @@
 </script>
 
 {#snippet issuedPhrase()}
-  {#if !inline}<p class="text-sm">
-      {vault.t(I18N_KEYS.AddDeviceOpenPassphrase)}
-    </p>{/if}
   <div
     class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
   >
     <div class="min-w-0">
-      {#if inline}<p class="text-xs text-muted-foreground">
-          {vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-        </p>{/if}
+      <p class="text-xs text-muted-foreground">
+        {vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+      </p>
       <span
         bind:this={phrase}
         class="nk-passphrase min-w-0 whitespace-pre-wrap"
@@ -124,136 +117,134 @@
 {/snippet}
 
 <div
-  class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
+  class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
-  {#if inline}
-    {#each issued.accounts as account, index (index)}
-      <div class="issued-account" data-testid="onboard-issued-account">
-        <span>{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</span>
-        <strong>{account.email}</strong>
-      </div>
-    {/each}
-    {@render issuedPhrase()}
+  {#if issued.accounts.length}
+    <InviteRow
+      label={vault.t(I18N_KEYS.AddDeviceRecipient)}
+      testId="invite-row-recipient"
+      complete
+    >
+      {#each issued.accounts as account, index (index)}
+        <div class="issued-account" data-testid="onboard-issued-account">
+          {#if !inline || issued.accounts.length > 1}
+            <span>{accountInstruction(account)}</span>
+          {:else}
+            <strong>{account.email}</strong>
+          {/if}
+        </div>
+      {/each}
+    </InviteRow>
   {/if}
-  <div class="handoff" class:with-qr={fitsQr}>
-    {#if fitsQr}
-      <div class="qr">
-        <EnrollmentQrCode
-          {enrollmentLink}
-          dense
-          label={vault.t(I18N_KEYS.AddDeviceQrLabel)}
-          loadingLabel={vault.t(I18N_KEYS.OnboardDeviceGeneratingQr)}
-        />
-      </div>
-    {/if}
-    <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      <svelte:element
-        this={inline ? 'h3' : 'h2'}
-        bind:this={heading}
-        tabindex="-1"
-        class={inline
-          ? 'font-semibold'
-          : 'text-xl font-semibold tracking-tight'}
-        data-testid="onboard-receipt-heading"
-      >
-        {vault.t(
-          inline
-            ? I18N_KEYS.FirstRunGuideLinkReady
-            : I18N_KEYS.AddDeviceOpenTitle,
-        )}
-      </svelte:element>
-      {#if inline}<p class="text-sm">
-          {vault.t(I18N_KEYS.AddDeviceOpenTitle)}
-        </p>{/if}
-      <p
-        class="text-sm text-muted-foreground"
-        data-testid="onboard-handoff-method"
-      >
-        {#if fitsQr}
-          {vault.t(I18N_KEYS.AddDeviceOpenScan)}
-        {:else}
-          <span data-testid="onboard-qr-too-long"
-            >{vault.t(I18N_KEYS.AddDeviceQrTooLong)}</span
+  <InviteRow
+    label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+    testId="invite-row-passphrase"
+    complete
+  />
+  <InviteRow
+    label={vault.t(I18N_KEYS.JoinLinkLabel)}
+    testId="invite-row-link"
+    active
+    focusOnEntry
+  >
+    {@render issuedPhrase()}
+    <div class="handoff" class:with-qr={fitsQr}>
+      {#if fitsQr}
+        <div class="qr">
+          <EnrollmentQrCode
+            {enrollmentLink}
+            dense
+            label={vault.t(I18N_KEYS.AddDeviceQrLabel)}
+            loadingLabel={vault.t(I18N_KEYS.OnboardDeviceGeneratingQr)}
+          />
+        </div>
+      {/if}
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+        <p class="text-sm">{vault.t(I18N_KEYS.AddDeviceOpenTitle)}</p>
+        <p
+          class="text-sm text-muted-foreground"
+          data-testid="onboard-handoff-method"
+        >
+          {#if fitsQr}
+            {vault.t(I18N_KEYS.AddDeviceOpenScan)}
+          {:else}
+            <span data-testid="onboard-qr-too-long"
+              >{vault.t(I18N_KEYS.AddDeviceQrTooLong)}</span
+            >
+          {/if}
+        </p>
+        <div class="flex flex-wrap items-center gap-x-4">
+          <Button
+            type="button"
+            variant="outline"
+            class="device-setup-primary"
+            data-testid="copy-onboard-link-btn"
+            onclick={copyLink}
           >
-        {/if}
-      </p>
-      <div class="flex flex-wrap items-center gap-x-4">
-        <Button
-          type="button"
-          variant="outline"
-          class="device-setup-primary"
-          data-testid="copy-onboard-link-btn"
-          onclick={copyLink}
+            {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy
+                size={16}
+                aria-hidden="true"
+              />{/if}
+            {vault.t(
+              copied
+                ? I18N_KEYS.OnboardDeviceCopiedLink
+                : I18N_KEYS.OnboardDeviceCopyLink,
+            )}
+          </Button>
+          <button
+            type="button"
+            class="device-setup-secondary min-h-11 text-sm underline underline-offset-4"
+            aria-expanded={revealLink}
+            aria-controls="issued-manual-link"
+            data-testid="onboard-show-link"
+            onclick={() => (revealLink = !revealLink)}
+          >
+            {vault.t(I18N_KEYS.AddDeviceShowLink)}
+          </button>
+        </div>
+        <div
+          class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
+          id="issued-manual-link"
+          hidden={!revealLink}
         >
-          {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy
-              size={16}
-              aria-hidden="true"
-            />{/if}
-          {vault.t(
-            copied
-              ? I18N_KEYS.OnboardDeviceCopiedLink
-              : I18N_KEYS.OnboardDeviceCopyLink,
-          )}
-        </Button>
-        <button
-          type="button"
-          class="device-setup-secondary min-h-11 text-sm underline underline-offset-4"
-          aria-expanded={revealLink}
-          aria-controls="issued-manual-link"
-          data-testid="onboard-show-link"
-          onclick={() => (revealLink = !revealLink)}
-        >
-          {vault.t(I18N_KEYS.AddDeviceShowLink)}
-        </button>
-      </div>
-      <div
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
-        id="issued-manual-link"
-        hidden={!revealLink}
-      >
-        <label for="issued-join-url" class="text-sm"
-          >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</label
-        >
-        <input
-          id="issued-join-url"
-          bind:this={field}
-          type="text"
-          readonly
-          value={enrollmentLink}
-          data-testid="onboarding-link-url"
-          class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
-          onclick={(event) => event.currentTarget.select()}
-        />
-        <p class="text-xs text-muted-foreground">{manualJoin}</p>
+          <label for="issued-join-url" class="text-sm"
+            >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</label
+          >
+          <input
+            id="issued-join-url"
+            bind:this={field}
+            type="text"
+            readonly
+            value={enrollmentLink}
+            data-testid="onboarding-link-url"
+            class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
+            onclick={(event) => event.currentTarget.select()}
+          />
+          <p class="text-xs text-muted-foreground">{manualJoin}</p>
+        </div>
       </div>
     </div>
-  </div>
-  <div class="grid gap-2 border-t border-border pt-4">
-    {#if !inline}{@render issuedPhrase()}{/if}
-    {#if !inline}
-      {#each issued.accounts as account, index (index)}
-        <p class="break-words text-sm">{accountInstruction(account)}</p>
-      {/each}
-    {/if}
-    <p class="text-sm text-muted-foreground">
-      {vault.t(I18N_KEYS.AddDeviceOpenJoin)}
-    </p>
-  </div>
-  <div class="flex flex-wrap items-center gap-3">
-    {@render done()}
-    <Button
-      type="button"
-      variant="outline"
-      data-testid="onboard-clear-code-btn"
-      class="device-setup-secondary"
-      onclick={onNewInvite}
-    >
-      <RefreshCw size={16} aria-hidden="true" />{vault.t(
-        I18N_KEYS.AddDeviceNewInvite,
-      )}
-    </Button>
-  </div>
+    <div class="grid gap-2 border-t border-border pt-4">
+      <p class="text-sm text-muted-foreground">
+        {vault.t(I18N_KEYS.AddDeviceOpenJoin)}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      {@render done()}
+      <Button
+        type="button"
+        variant="outline"
+        data-testid="onboard-clear-code-btn"
+        class="device-setup-secondary"
+        onclick={onNewInvite}
+      >
+        <RefreshCw size={16} aria-hidden="true" />{vault.t(
+          I18N_KEYS.AddDeviceNewInvite,
+        )}
+      </Button>
+    </div>
+  </InviteRow>
   <span hidden aria-hidden="true" data-testid="onboard-link"
     >{enrollmentLink}</span
   >
@@ -264,8 +255,6 @@
     display: grid;
     gap: 0.125rem;
     min-width: 0;
-    border: 1px solid var(--setup-rule);
-    padding: 0.5rem 0.875rem;
     overflow-wrap: anywhere;
   }
   .issued-account span {
