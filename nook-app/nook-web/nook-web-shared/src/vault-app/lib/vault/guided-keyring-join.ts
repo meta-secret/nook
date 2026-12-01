@@ -52,14 +52,17 @@ export class GuidedKeyringJoinActions {
   async request(step: GuidedKeyringJoin): Promise<void> {
     if (!this.current(step) || step.phase !== "request") return;
     const vault = this.vault;
+    const sending: GuidedKeyringJoin = { ...step, phase: "sending" };
+    vault.guidedKeyringJoin = sending;
     vault.dismissError();
-    const joins = new IdentityJoinActions(vault, () => this.current(step));
+    const joins = new IdentityJoinActions(vault, () => this.current(sending));
     const asked =
       step.purpose === IdentityJoinPurpose.Ask
         ? await joins.ask(step.join)
         : await joins.recover(step.join);
-    if (!this.current(step)) return;
+    if (!this.current(sending)) return;
     if (asked.isErr()) {
+      vault.guidedKeyringJoin = step;
       vault.errorMsg = asked.error.message(vault);
       return;
     }
@@ -79,6 +82,7 @@ export class GuidedKeyringJoinActions {
       case IdentityJoinAsked.WaitsForDevice:
         break;
     }
+    vault.guidedKeyringJoin = step;
     vault.errorMsg = vault.t(I18N_KEYS.ErrorsIdentityJoinPasskeyLocked);
   }
 
@@ -127,7 +131,11 @@ export class GuidedKeyringJoinActions {
       vault.errorMsg = vault.t(saved.error.translationKey);
       return false;
     }
-    const loaded = await vault.loadProviders({ ensureLocalRow: false });
+    const providerLoad: Parameters<typeof vault.loadProviders>[0] = {
+      ensureLocalRow: false,
+      current: () => this.current(saving),
+    };
+    const loaded = await vault.loadProviders(providerLoad);
     if (!this.current(saving)) return false;
     await new IdentityDirectoryLoader(vault).reload();
     if (!this.current(saving)) return false;

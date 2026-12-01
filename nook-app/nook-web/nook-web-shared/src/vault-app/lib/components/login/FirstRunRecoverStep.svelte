@@ -4,38 +4,38 @@ passphrases instead of asking its devices. Accepted, this browser's key
 joins the keyring and setup ends on it, as after an approved join.
 -->
 <script lang="ts">
-  import { Lock } from "@lucide/svelte";
-  import { I18N_KEYS } from "../../../../generated/i18n-keys";
-  import RecoveryWordsForm from "$lib/components/recovery-passphrase/RecoveryWordsForm.svelte";
-  import FirstRunBackLink from "./FirstRunBackLink.svelte";
-  import FirstRunMilestone from "./FirstRunMilestone.svelte";
-  import type { VaultState } from "$lib/vault.svelte";
-  import { FirstRunActions } from "$lib/vault/first-run";
-  import type { IdentityJoinIntent } from "$lib/vault/identity-join-wait";
+  import { Lock } from '@lucide/svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import RecoveryWordsForm from '$lib/components/recovery-passphrase/RecoveryWordsForm.svelte'
+  import FirstRunBackLink from './FirstRunBackLink.svelte'
+  import FirstRunMilestone from './FirstRunMilestone.svelte'
+  import type { VaultState } from '$lib/vault.svelte'
+  import { FirstRunActions } from '$lib/vault/first-run'
+  import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
   import {
     RecoveryWordsLeaveKind,
     type RecoveryWordsLeave,
-  } from "$lib/components/recovery-passphrase/recovery-passphrase-state";
+  } from '$lib/components/recovery-passphrase/recovery-passphrase-state'
 
   let {
     vault,
     join,
     continuation,
   }: {
-    vault: VaultState;
-    join: IdentityJoinIntent;
+    vault: VaultState
+    join: IdentityJoinIntent
     continuation?: {
-      connect: () => Promise<boolean>;
-      leave: () => void;
-      current: () => boolean;
-    };
-  } = $props();
+      connect: () => Promise<boolean>
+      leave: () => void
+      current: () => boolean
+    }
+  } = $props()
 
-  const actions = $derived(new FirstRunActions(vault));
-  let working = $state(false);
-  const busy = $derived(working || vault.isVerifying);
+  const actions = $derived(new FirstRunActions(vault))
+  let working = $state(false)
+  const busy = $derived(working || vault.isVerifying)
   // Setup's own Back above the step leaves the words.
-  const leave: RecoveryWordsLeave = { kind: RecoveryWordsLeaveKind.Elsewhere };
+  const leave: RecoveryWordsLeave = { kind: RecoveryWordsLeaveKind.Elsewhere }
 </script>
 
 <section

@@ -173,11 +173,9 @@ adopting the new identity ends the current identity's session midway.
       wait.join.source.kind === "remote"
     ) {
       vault.identityTransitionPending = false;
-      try {
-        await new GuidedKeyringJoinActions(vault).begin(wait);
-      } finally {
-        close();
-      }
+      const sending = new GuidedKeyringJoinActions(vault).begin(wait);
+      close();
+      await sending;
       return;
     }
     const name = wait.kind === IdentityJoinWaitKind.Idle ? confirmedName : "";

@@ -95,5 +95,11 @@ export type GuidedKeyringJoin = {
   readonly deviceId: string;
   readonly purpose: IdentityJoinPurpose;
   readonly phase:
-    "request" | "waiting" | "words" | "admitted" | "saving" | "denied";
+    | "request"
+    | "sending"
+    | "waiting"
+    | "words"
+    | "admitted"
+    | "saving"
+    | "denied";
 };
