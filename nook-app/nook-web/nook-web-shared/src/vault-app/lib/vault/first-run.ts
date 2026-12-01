@@ -4,7 +4,6 @@ import {
   provider_draft_credential_readiness,
   provider_failure_translation_key,
   type NookProviderSource,
-  type LocalFolderHandleId,
   type NookRemoteSource,
   type S3Connection,
   type ProviderDraft,
@@ -60,9 +59,9 @@ import { I18N_KEYS } from "../../../generated/i18n-keys";
 
 /** Where first run lists keyrings from: the signed-in Google account, or an
  * S3 location, which is staged only once it lists. */
-export type FirstRunProviderSource = Exclude<
+export type FirstRunProviderSource = Extract<
   NookRemoteSource,
-  { readonly handleId: LocalFolderHandleId }
+  { kind: "googleDrive" | "s3" }
 >;
 
 export type BackupSelection = {
@@ -372,7 +371,7 @@ export class FirstRunActions {
     }
   }
 
-  private static driveConnection(draft: ProviderDraft): FirstRunConnection {
+  static driveConnection(draft: ProviderDraft): FirstRunConnection {
     const signIn = ProviderDraftReads.driveSignIn(draft);
     switch (signIn.kind) {
       case DraftDriveSignInKind.SignedIn:
