@@ -7,7 +7,11 @@ stays beside the form, where the user acted.
 <script lang="ts">
   import GuidedCloudInventory from './provider-vaults/GuidedCloudInventory.svelte'
   import { Archive, ShieldCheck } from '@lucide/svelte'
-  import { s3_provider_draft, type S3Connection, type ProviderDraft } from '$app-wasm'
+  import {
+    s3_provider_draft,
+    type S3Connection,
+    type ProviderDraft,
+  } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import SetupWizardStep from '$lib/components/SetupWizardStep.svelte'
   import S3ConnectionPanel from '$lib/components/S3ConnectionPanel.svelte'
@@ -16,6 +20,7 @@ stays beside the form, where the user acted.
   let {
     cloudSetup = false,
     cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     vault,
     idPrefix,
     isVerifying,
@@ -24,6 +29,7 @@ stays beside the form, where the user acted.
     onCancelSetup,
     onConnect,
   }: {
+    inventoryBusy?: boolean
     cloudVaultName?: string
     cloudSetup?: boolean
     vault: VaultState
@@ -64,7 +70,7 @@ stays beside the form, where the user acted.
   }
 </script>
 
-<div class="space-y-4" data-testid="s3-setup">
+<div class="space-y-4" data-testid="s3-setup" hidden={Boolean(inspection)}>
   {#if !cloudSetup && onCancelSetup}
     <div class="provider-setup-heading flex items-center gap-2 text-sm">
       <Archive
@@ -85,7 +91,6 @@ stays beside the form, where the user acted.
       </button>
     </div>
   {/if}
-  <div hidden={Boolean(inspection)}>
   <SetupWizardStep
     plain={cloudSetup}
     stepNumber={1}
@@ -97,9 +102,15 @@ stays beside the form, where the user acted.
     <S3ConnectionPanel
       {vault}
       {idPrefix}
-      submitLabel={vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
+      submitLabel={vault.t(
+        cloudSetup
+          ? I18N_KEYS.CloudInventoryRead
+          : I18N_KEYS.AuthStorageConnectAndSync,
+      )}
       submitIcon={ShieldCheck}
-      submitTestId={cloudSetup ? "guided-inventory-read" : "connect-provider-btn"}
+      submitTestId={cloudSetup
+        ? 'guided-inventory-read'
+        : 'connect-provider-btn'}
       {busy}
       busyLabel={vault.t(
         isInitializing
@@ -110,8 +121,15 @@ stays beside the form, where the user acted.
       onConnect={connect}
     />
   </SetupWizardStep>
-  </div>
-  {#if inspection}
-    <GuidedCloudInventory {vault} vaultName={cloudVaultName} draft={inspection} {busy} onBackup={onConnect} onEdit={() => (inspection = false)} />
-  {/if}
 </div>
+{#if inspection}
+  <GuidedCloudInventory
+    {vault}
+    vaultName={cloudVaultName}
+    bind:inventoryBusy
+    draft={inspection}
+    {busy}
+    onBackup={onConnect}
+    onEdit={() => (inspection = false)}
+  />
+{/if}

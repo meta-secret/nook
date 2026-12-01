@@ -34,6 +34,7 @@
     vault,
     draft,
     vaultName = '',
+    inventoryBusy = $bindable(false),
     busy,
     onBackup,
     onEdit,
@@ -41,6 +42,7 @@
     vault: VaultState
     draft: ProviderDraft
     vaultName?: string
+    inventoryBusy?: boolean
     busy: boolean
     onBackup: () => Promise<void> | void
     onEdit?: () => void
@@ -56,7 +58,9 @@
     vault.identityJoin.kind !== IdentityJoinWaitKind.Idle ||
       vault.keyringRecovery.kind !== KeyringRecoveryKind.None,
   )
-  const disabled = $derived(busy || Boolean(working) || waiting)
+  const disabled = $derived(
+    busy || inventoryBusy || Boolean(working) || waiting,
+  )
   const backupLabel = $derived.by(() => {
     const name = vaultName.trim()
     if (!name) return vault.t(I18N_KEYS.CloudInventoryBackup)
@@ -65,6 +69,13 @@
       replacements: { vault: name },
     }
     return vault.t(request)
+  })
+  const locationName = $derived.by(() => {
+    if (draft.type === 'github') return GithubDraftText.repository(draft)
+    if (draft.type !== 's3' || draft.state !== 'ready') return ''
+    return draft.keyPrefix.state === 'prefix'
+      ? draft.bucket + '/' + draft.keyPrefix.value
+      : draft.bucket
   })
   const newShare = $derived(
     result &&
@@ -98,26 +109,36 @@
     return () => {
       generation++
       current.close()
+      inventoryBusy = false
     }
   })
 
   type InventoryOperation = {
     id: string
+    invalidateOnFailure?: boolean
     run: () => Promise<GuidedInventoryAction>
   }
-  async function act({ id, run }: InventoryOperation): Promise<void> {
+  async function act({
+    id,
+    run,
+    invalidateOnFailure,
+  }: InventoryOperation): Promise<void> {
     if (disabled) return
     const version = generation
     const reader = source
     working = id
+    inventoryBusy = true
     failure = ''
     try {
       const outcome = await run()
       if (version !== generation || reader !== source) return
-      if (outcome.kind === 'failed') failure = outcome.failure
-      else if (outcome.kind === 'refresh') await read(reader)
+      if (outcome.kind === 'failed') {
+        if (invalidateOnFailure) result = outcome
+        else failure = outcome.failure
+      } else if (outcome.kind === 'refresh') await read(reader)
     } finally {
       if (version === generation) working = ''
+      if (reader === source) inventoryBusy = false
     }
   }
 
@@ -147,6 +168,7 @@
     if (!result || result.kind !== 'repositoryUnavailable') return
     const operation: InventoryOperation = {
       id: 'repository',
+      invalidateOnFailure: true,
       run: () => source.createRepository(),
     }
     void act(operation)
@@ -154,7 +176,9 @@
   async function check(choice: ProviderIdentityChoice): Promise<void> {
     if (disabled) return
     const version = generation
+    const reader = source
     working = choice.identity.identityId
+    inventoryBusy = true
     failure = ''
     try {
       const checked = await source.check(choice)
@@ -163,6 +187,7 @@
       else checks = [checked.value]
     } finally {
       if (version === generation) working = ''
+      if (reader === source) inventoryBusy = false
     }
   }
   function openVault(row: ProviderVaultSummary): void {
@@ -174,7 +199,9 @@
   }
   const recovery: SetupRecovery = {
     kind: SetupRecoveryKind.Offered,
-    onRecover: (choice) => { void decision('recoverWithPassphrase')(choice) },
+    onRecover: (choice) => {
+      void decision('recoverWithPassphrase')(choice)
+    },
   }
 </script>
 
@@ -228,6 +255,14 @@
       </button>
     {/if}
   </div>
+  {#if locationName}
+    <p
+      class="break-all text-sm text-muted-foreground"
+      data-testid="guided-inventory-location"
+    >
+      {locationName}
+    </p>
+  {/if}
   {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
     <KeyringRecoveryWords
@@ -250,7 +285,6 @@
         : vault.t(I18N_KEYS.CloudInventoryFailed)}
     </p>
   {:else if result.kind === 'repositoryUnavailable' && draft.type === 'github'}
-    <p class="font-medium break-words">{GithubDraftText.repository(draft)}</p>
     <p role="status" data-testid="guided-inventory-repository-unavailable">
       {vault.t(I18N_KEYS.CloudInventoryRepositoryUnavailable)}
     </p>

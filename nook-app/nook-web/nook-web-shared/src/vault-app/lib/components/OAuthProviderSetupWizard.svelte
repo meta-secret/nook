@@ -55,6 +55,7 @@
     driveRecovery = false,
     cloudSetup = false,
     cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     onCreateEmptyDrive = false,
   }: {
     vault: VaultState;
@@ -66,6 +67,7 @@
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
     backupRestore?: BackupRestore | false;
+    inventoryBusy?: boolean
     cloudVaultName?: string
     cloudSetup?: boolean;
     onCreateEmptyDrive?: ((token: string) => Promise<void>) | false;
@@ -313,7 +315,7 @@
     signedIn={oauthSignedIn}
     account={googleAccountText}
     originSupported={!oauthOriginUnsupported}
-    busy={isInitializing || isVerifying || preparingTarget}
+    busy={isInitializing || isVerifying || preparingTarget || inventoryBusy}
   >
     {#if backupRestore && driveSignIn.kind === DraftDriveSignInKind.SignedIn}
       <GoogleDriveVaultInventory
@@ -327,7 +329,7 @@
         {connectButton}
       />
     {:else if cloudSetup}
-      <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} bind:inventoryBusy {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {/if}
     {#if existingFolderNotice}
       <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
@@ -342,7 +344,7 @@
       >
         {icloudAccountText}
       </p>
-      <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} bind:inventoryBusy {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {:else if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
       <p
         class="text-sm text-muted-foreground"

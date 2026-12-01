@@ -76,6 +76,7 @@
     hostBack = false,
     cloudSetup = false,
     cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -91,6 +92,7 @@
     isVerifying: boolean
     isInitializing: boolean
     addProviderOpen?: boolean
+    inventoryBusy?: boolean
     cloudVaultName?: string
     cloudSetup?: boolean
     embedded?: boolean
@@ -231,6 +233,7 @@
           <OAuthProviderSetupWizard
             {cloudSetup}
             {cloudVaultName}
+            bind:inventoryBusy
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -242,6 +245,7 @@
           <GitHubProviderSetupWizard
             {cloudSetup}
             {cloudVaultName}
+            bind:inventoryBusy
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -494,6 +498,7 @@
       <S3ProviderSetupWizard
         {cloudSetup}
         {cloudVaultName}
+        bind:inventoryBusy
         {vault}
         idPrefix="settings"
         {isVerifying}
