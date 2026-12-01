@@ -114,16 +114,18 @@ test('hands the same invitation to a second device and counts it only after join
   expect(shared.getIdentityEventFileCount()).toBe(0)
   expect(shared.getEventFileCount()).toBe(0)
   await guide.getByTestId('guided-inventory-backup').click()
-  const prepare = guide.getByTestId('setup-prepare-invite')
-  await expect(prepare).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const accountPicker = guide.getByTestId('guided-account-picker')
+  await expect(accountPicker).toHaveAttribute('aria-expanded', 'true', {
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await waitForSyncRemoteVaultState(
     shared,
     (snapshot) => snapshot.secretIds.length > 0,
   )
   await expect(guide.getByTestId('onboard-enrollment-result')).toHaveCount(0)
-  await prepare.click()
   const generate = guide.getByTestId('onboard-device-submit')
-  await expect(generate).toBeDisabled()
+  await expect(generate).toHaveCount(0)
+  await expect(guide.getByTestId('onboard-passphrase-input')).toHaveCount(0)
   await expect(steps.nth(1)).toContainText('Google Drive')
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
   await pickOnboardInviteAccount(sender)

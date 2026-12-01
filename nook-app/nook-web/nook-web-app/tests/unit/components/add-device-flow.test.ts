@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
-import { type ComponentProps } from 'svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import {
@@ -15,6 +15,10 @@ import initNookWasm, {
 } from '$app-wasm'
 import { type StorageProvider } from '$lib/auth/providers'
 import { ProviderRowFixture } from '../provider-fixtures'
+import {
+  EnrollmentIssueFailure,
+  EnrollmentIssueRejection,
+} from '$lib/vault/enrollment-issue-failure'
 import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
 import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -206,15 +210,12 @@ describe('add a device', () => {
       }),
     )
     const { view } = renderFlow('member', true, mount)
-    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
-    const submit = view.getByTestId('onboard-device-submit')
     const picker = view.getByTestId('guided-account-picker')
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByRole('radio', { name: owner })).toBeFalsy()
-    await fireEvent.click(picker)
+    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     const radio = await view.findByRole('radio', { name: owner })
     expect(radio.matches(':checked')).toBe(false)
-    expect(submit.hasAttribute('disabled')).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     expect(
       view
         .getByTestId('authorized-account-pick-' + reader)
@@ -224,13 +225,15 @@ describe('add a device', () => {
     await fireEvent.keyDown(radio, { key: 'Escape' })
     expect(document.activeElement).toBe(picker)
     expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(submit.hasAttribute('disabled')).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     await fireEvent.click(picker)
     await fireEvent.click(radio)
     expect(picker.getAttribute('aria-expanded')).toBe('false')
     expect(picker.textContent).toContain(owner)
     expect(document.activeElement).toBe(picker)
-    expect(submit.hasAttribute('disabled')).toBe(false)
+    expect(
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
+    ).toBe(false)
     await fireEvent.click(picker)
     let denyRefresh = () => {}
     list.mockImplementationOnce(
@@ -247,14 +250,117 @@ describe('add a device', () => {
         }),
     )
     await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(submit.hasAttribute('disabled')).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     denyRefresh()
     expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
-    expect(submit.hasAttribute('disabled')).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
     expect(
       (await view.findByRole('radio', { name: owner })).matches(':checked'),
     ).toBe(false)
+  })
+
+  test('the named panel retains its account and passphrase in place when a retry issues a link', async () => {
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    const owner = 'owner@example.test'
+    const writer = 'writer@example.test'
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: owner,
+      }),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+          { accessId: '2', email: writer, role: 'writer', status: 'active' },
+        ],
+      }),
+    )
+    const { vault, view } = renderFlow('member', true, mount)
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockResolvedValueOnce(
+        err(
+          new EnrollmentIssueFailure(EnrollmentIssueRejection.ProviderNotMount),
+        ),
+      )
+    const heading = view.getByTestId('onboard-settings-heading')
+    const panel = view.getByTestId('onboard-device-panel')
+    const picker = view.getByTestId('guided-account-picker')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    await fireEvent.click(await view.findByRole('radio', { name: owner }))
+    const phrase = view.getByTestId('onboard-passphrase-input')
+    await fireEvent.input(phrase, { target: { value: 'example phrase' } })
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    expect(await view.findByTestId('onboard-error')).toBeTruthy()
+    expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
+    await fireEvent.click(picker)
+    await fireEvent.click(view.getByRole('radio', { name: writer }))
+    expect(view.queryByTestId('onboard-error')).toBeFalsy()
+    if (mount.provider.type !== 'oauth-file')
+      throw new Error('Expected an OAuth file mount')
+    vault.identityControl.mounts = [
+      { ...mount, provider: { ...mount.provider } },
+    ]
+    await tick()
+    expect(list).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(picker)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(picker.textContent).toContain(writer)
+    let release = () => {}
+    issue.mockImplementationOnce(async ({ providers, passphrase }) => {
+      expect(providers).toMatchObject([
+        { kind: InviteProviderChoiceKind.Shared, joiner: { email: writer } },
+      ])
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      vault.issuedEnrollment = {
+        code: 'test-invite',
+        passphrase,
+        providerIds: [mount.id],
+        accounts: [{ service: 'google-drive', email: writer }],
+      }
+      return ok('test-invite')
+    })
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    expect(picker.hasAttribute('disabled')).toBe(true)
+    expect(phrase.hasAttribute('disabled')).toBe(true)
+    expect(
+      view.getByTestId('onboard-new-passphrase-btn').hasAttribute('disabled'),
+    ).toBe(true)
+    release()
+    const receipt = await view.findByTestId('onboard-enrollment-result')
+    expect(view.getByTestId('onboard-settings-heading')).toBe(heading)
+    expect(view.getByTestId('onboard-device-panel')).toBe(panel)
+    const account = within(receipt).getByTestId('onboard-issued-account')
+    expect(account.textContent).toContain(writer)
+    const confirmed = within(receipt).getByTestId('onboard-passphrase-display')
+    expect(confirmed.textContent).toBe('example phrase')
+    expect(
+      account.compareDocumentPosition(confirmed) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const ready = within(receipt).getByTestId('onboard-receipt-heading')
+    expect(
+      confirmed.compareDocumentPosition(ready) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(document.activeElement).toBe(ready)
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getAllByText('example phrase')).toHaveLength(1)
+    expect(receipt.querySelector('a[href]')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+    expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
+    expect(await view.findByRole('radio', { name: writer })).toBeTruthy()
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    expect(document.activeElement).toBe(heading)
   })
 
   test('a list without an eligible account explains the required access and exposes account management', async () => {
@@ -283,7 +389,6 @@ describe('add a device', () => {
       }),
     )
     const { view } = renderFlow('member', true, mount)
-    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     expect(
       await view.findByTestId('authorized-accounts-access-needed'),
     ).toBeTruthy()
@@ -294,18 +399,14 @@ describe('add a device', () => {
         .getByRole('radio', { name: /reader@example/ })
         .hasAttribute('disabled'),
     ).toBe(true)
-    expect(
-      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
-    ).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     list.mockResolvedValueOnce(ok({ accounts: [] }))
     await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
     expect(await view.findByTestId('authorized-accounts-empty')).toBeTruthy()
     expect(
       view.getByRole('button', { name: 'Use another account' }),
     ).toBeTruthy()
-    expect(
-      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
-    ).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   })
 
   test('leaving the issuer cannot restore a late invitation receipt', async () => {

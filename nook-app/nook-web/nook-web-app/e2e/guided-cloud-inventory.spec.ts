@@ -197,7 +197,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     })
     expect(writes).toEqual([])
     await backup.click()
-    await expect(guide.getByTestId('setup-prepare-invite')).toBeEnabled({
+    await expect(guide.getByTestId('guided-account-picker')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 4)

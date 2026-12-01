@@ -32,7 +32,7 @@ test.describe('sync fan-out on save', () => {
     await expect(guide.locator('[aria-current="step"]')).toContainText(
       'My other device',
     )
-    await expect(guide.getByTestId('setup-prepare-invite')).toBeEnabled()
+    await expect(guide.getByTestId('guided-account-picker')).toBeEnabled()
   })
 
   test('triggers fan-out sync indicator after saving a secret', async ({
