@@ -6,7 +6,6 @@ import initNookWasm, {
   NookVaultManager,
   s3_provider_draft,
   type CredentialCheckReport,
-  type NookSecretPage,
   type ProviderDraft,
   type ProviderIdentityChoice,
 } from '$app-wasm'
@@ -22,9 +21,6 @@ import { ProviderDraftFixture } from '../provider-fixtures'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { summary } from '../provider-vault-summary-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import { RosterHydrationKind } from '$lib/vault/action-contexts'
-import { ActiveVaultAuthSyncOutcome } from '$lib/vault/local-login'
-import { VaultSessionUnlockOutcome } from '$lib/vault/session'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
 beforeAll(async () => {
@@ -109,8 +105,6 @@ test('an account change discards a pending listing and rejects every selection f
   vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
   pending.resolve({ kind: FirstRunInventoryKind.Loaded, listing })
   expect(await previous).toEqual({ kind: 'stale' })
-  expect(inventory.canOpen(remote)).toBe(false)
-  expect(await inventory.open(remote)).toEqual({ kind: 'stale' })
   expect(await inventory.act(remoteChoice(), 'askToJoin')).toEqual({
     kind: 'stale',
   })
@@ -167,7 +161,7 @@ test('an admitted existing identity is saved beside the original without uploadi
   await inventory.read()
   expect(read).toHaveBeenCalledWith({ kind: 's3', configuration })
   const selected = await inventory.act(remoteChoice(), 'addToBrowser')
-  expect(selected.kind).toBe('opened')
+  expect(selected.kind).toBe('connected')
   expect(save).toHaveBeenCalledWith(
     remote.identity.identityId,
     expect.objectContaining({ draft }),
@@ -176,113 +170,6 @@ test('an admitted existing identity is saved beside the original without uploadi
   expect(vault.providers).toEqual([])
   expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
 })
-
-test('remote Open requires access on the exact listed row and uses only the inspected provider', async () => {
-  const configuration = S3ConnectionFixture.configuration()
-  const { inventory, vault } = setup(s3_provider_draft(configuration))
-  const locked = summary('store_locked', { state: 'locked' })
-  vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
-    kind: FirstRunInventoryKind.Loaded,
-    listing: { identities: [], vaults: [remote, locked] },
-  })
-  const manager = new NookVaultManager()
-  vault.openManager(manager)
-  const opened = vi
-    .spyOn(manager, 'open_listed_vault')
-    .mockRejectedValue(new Error('signed vault access refused'))
-  const other = vi.spyOn(manager, 'connect_identity_vault_by_row')
-  await inventory.read()
-  expect(inventory.canOpen({ ...locked, access: { state: 'granted' } })).toBe(
-    false,
-  )
-  expect(inventory.canOpen(remote)).toBe(true)
-  expect((await inventory.open(remote)).kind).toBe('failed')
-  expect(opened).toHaveBeenCalledWith(
-    { kind: 's3', configuration },
-    remote.storeId,
-    vault.secretPageSize,
-  )
-  expect(other).not.toHaveBeenCalled()
-  expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
-  expect(vault.providers).toEqual([])
-})
-
-test.each(['catalog expanded', 'account changed', 'history moved'])(
-  'a committed remote open retains its actual page when the %s',
-  async (transition) => {
-    const { inventory, vault } = setup(
-      s3_provider_draft(S3ConnectionFixture.configuration()),
-    )
-    window.history.replaceState({}, '', '/app/setup?step=cloud')
-    vault.workspaceSection = WorkspaceSection.Setup
-    vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
-      kind: FirstRunInventoryKind.Loaded,
-      listing,
-    })
-    await inventory.read()
-    const manager = new NookVaultManager()
-    vault.openManager(manager)
-    const download = deferred<NookSecretPage>()
-    const connect = vi
-      .spyOn(manager, 'open_listed_vault')
-      .mockReturnValue(download.promise)
-    const apply = vi.spyOn(vault, 'applyConnectedSecretPage')
-    vi.spyOn(vault, 'refreshLocalVaultCatalog').mockImplementation(async () => {
-      vault.openActiveVault(remote.storeId)
-      inventory.close()
-      return ok(vault.localVaultCatalog)
-    })
-    vi.spyOn(vault, 'syncActiveVaultStoreIdToAuth').mockResolvedValue(
-      ok(ActiveVaultAuthSyncOutcome.Synchronized),
-    )
-    vi.spyOn(vault, 'hydrateMultiDeviceState').mockResolvedValue(
-      ok({
-        kind: RosterHydrationKind.Hydrated,
-        pendingJoinCount: 0,
-        vaultMemberCount: 1,
-      }),
-    )
-    vi.spyOn(vault, 'markVaultUnlocked').mockReturnValue(
-      ok(VaultSessionUnlockOutcome.Unlocked),
-    )
-    vi.spyOn(vault, 'startIdleSessionTracking').mockImplementation(() => {})
-    vi.spyOn(vault, 'startVaultSync').mockImplementation(() => {})
-    const action = inventory.open(remote)
-    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce())
-    if (transition === 'account changed') {
-      vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
-      inventory.close()
-    }
-    if (transition === 'history moved')
-      window.history.replaceState({}, '', '/app/setup')
-    const free = vi.fn()
-    download.resolve({
-      free,
-      [Symbol.dispose]: free,
-      take_items: () => [],
-      limit: 10,
-      offset: 0,
-      total: 0,
-    })
-    const opened = await action
-    expect(apply).toHaveBeenCalledOnce()
-    expect(free).toHaveBeenCalledOnce()
-    expect(vault.activeVault).toEqual({ kind: 'open', storeId: remote.storeId })
-    expect(vault.markVaultUnlocked).toHaveBeenCalledOnce()
-    if (transition === 'account changed') {
-      expect(opened.kind).toBe('stale')
-      expect(vault.providerDraft.type).toBe('github')
-      expect(vault.workspaceSection).toBe(WorkspaceSection.Setup)
-    } else if (transition === 'history moved') {
-      expect(opened.kind).toBe('stale')
-      expect(window.location.search).toBe('')
-      expect(vault.workspaceSection).toBe(WorkspaceSection.Setup)
-    } else {
-      expect(opened.kind).toBe('opened')
-      expect(vault.workspaceSection).toBe(WorkspaceSection.Vault)
-    }
-  },
-)
 
 test('leaving a queued identity choice never starts a passkey or sends a join request for its old location', async () => {
   const { inventory, vault } = setup(ProviderDraftFixture.googleDriveSignedIn())

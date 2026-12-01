@@ -13,7 +13,6 @@
     vault,
     choice,
     repeatedName,
-    hasOpenVault,
     disabled,
     onDecide,
     onCheck,
@@ -21,7 +20,6 @@
   }: {
     vault: VaultState
     repeatedName: boolean
-    hasOpenVault: boolean
     choice: PlannedDecision['choice']
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
@@ -54,23 +52,18 @@
       (continuation.decision === 'addToBrowser' ||
         continuation.decision === 'addWithPasskeyInUse'),
   )
-  const secondaryAdd = $derived(hasOpenVault && adding)
   const recovery = $derived(recoverableWithPassphrase(choice))
   const checkPasskey = $derived(choice.passkey_check === 'Available')
-  const options = $derived(secondaryAdd || recovery || checkPasskey)
+  const options = $derived(recovery || checkPasskey)
   const canRequest = $derived(choice.decisions.includes('askToJoin'))
   const explainStanding = $derived(
-    !(
-      canRequest &&
-      (choice.standing.kind === 'unchecked' ||
-        choice.standing.kind === 'deviceKeyNotMember')
-    ) &&
-      !(
-        hasOpenVault &&
-        (choice.standing.kind === 'thisBrowser' ||
-          choice.standing.kind === 'passkeyInUse' ||
-          choice.standing.kind === 'openedByPasskey')
-      ),
+    choice.setup.kind === 'inUse' ||
+      (!(
+        canRequest &&
+        (choice.standing.kind === 'unchecked' ||
+          choice.standing.kind === 'deviceKeyNotMember')
+      ) &&
+        !adding),
   )
 
   function decide(decision: PlannedDecision['decision']): void {
@@ -106,7 +99,6 @@
 
 {#snippet otherActions()}
   <div class="keyring-actions">
-    {#if secondaryAdd && continuation}{@render continueSetup(continuation)}{/if}
     {#if recovery}
       <button
         type="button"
@@ -161,9 +153,7 @@
     {/if}
     {@render children(explainStanding ? standing : '')}
     <div class="keyring-actions">
-      {#if continuation && !secondaryAdd}{@render continueSetup(
-          continuation,
-        )}{/if}
+      {#if continuation}{@render continueSetup(continuation)}{/if}
       {#if choice.setup.kind === 'waiting'}
         <button
           type="button"
@@ -186,7 +176,7 @@
       {/if}
     </div>
     {#if options}
-      {#if hasOpenVault || canRequest}
+      {#if continuation || canRequest || choice.setup.kind === 'waiting'}
         <details class="keyring-options">
           <summary data-testid="inventory-keyring-options"
             >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
