@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte'
+  import { onMount, tick, type Snippet } from 'svelte'
   import InviteRow from './InviteRow.svelte'
   import {
     Check,
@@ -22,6 +22,7 @@
     vault,
     issued,
     inline = false,
+    scrollOnIssue = false,
     manualJoin,
     done,
     onNewInvite,
@@ -29,6 +30,7 @@
     vault: VaultState
     issued: IssuedEnrollment
     inline?: boolean
+    scrollOnIssue?: boolean
     manualJoin: string
     done: Snippet
     onNewInvite: () => void
@@ -55,6 +57,34 @@
   let copyRevision = 0
   let field: HTMLInputElement
   let phrase = $state<HTMLSpanElement>()
+
+  let handoff: HTMLDivElement
+
+  onMount(() => {
+    if (!scrollOnIssue) return
+    const frame = requestAnimationFrame(() => {
+      const target = handoff.querySelector<HTMLElement>('.qr, .link-actions')
+      if (!target) return
+      const bounds = target.getBoundingClientRect()
+      const gutter = 12
+      const height = window.innerHeight
+      if (
+        !bounds.height ||
+        (bounds.top >= gutter && bounds.bottom <= height - gutter)
+      )
+        return
+      const anchor =
+        bounds.height + 2 * gutter <= height
+          ? target
+          : handoff.firstElementChild
+      const options: ScrollIntoViewOptions = {
+        block: 'nearest',
+        behavior: 'instant',
+      }
+      anchor?.scrollIntoView(options)
+    })
+    return () => cancelAnimationFrame(frame)
+  })
 
   function accountInstruction(account: IssuedEnrollmentAccount): string {
     const service = vault.t(
@@ -188,7 +218,7 @@
     active
     focusOnEntry
   >
-    <div class="handoff">
+    <div class="handoff" bind:this={handoff}>
       <div class="next-device" data-testid="onboard-handoff-method">
         <span class="step-number">04</span>
         <Smartphone size={18} aria-hidden="true" />
@@ -371,6 +401,11 @@
     background: white;
     color-scheme: light;
     forced-color-adjust: none;
+  }
+  .qr,
+  .next-device,
+  .link-actions {
+    scroll-margin-block: 12px;
   }
   .link-actions {
     display: flex;

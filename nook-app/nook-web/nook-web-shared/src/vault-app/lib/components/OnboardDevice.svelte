@@ -135,6 +135,7 @@
 
   let localError = $state('')
   let isGenerating = $state(false)
+  let requestedHere = $state(false)
   const issued = $derived(vault.issuedEnrollment)
   const formId = $props.id()
   let heading = $state<HTMLHeadingElement>()
@@ -299,6 +300,7 @@
 
   async function newInvite(): Promise<void> {
     onClearCode()
+    requestedHere = false
     resetCopy()
     passphrase = suggestPassphrase()
     joiners = {}
@@ -343,6 +345,7 @@
       return
     }
     resetCopy()
+    requestedHere = true
     isGenerating = true
     try {
       const issueRequest: EnrollmentCodeIssueRequest = {
@@ -350,7 +353,10 @@
         passphrase,
       }
       const issued = await onIssueCode(issueRequest)
-      if (issued.isErr()) localError = vault.t(issued.error.translationKey)
+      if (issued.isErr()) {
+        requestedHere = false
+        localError = vault.t(issued.error.translationKey)
+      }
     } finally {
       isGenerating = false
     }
@@ -458,6 +464,7 @@
     <IssuedInvite
       {vault}
       issued={receipt}
+      scrollOnIssue={requestedHere}
       {manualJoin}
       {done}
       inline={Boolean(setupLabel)}
