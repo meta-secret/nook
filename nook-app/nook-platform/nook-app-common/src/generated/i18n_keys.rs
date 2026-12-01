@@ -444,6 +444,8 @@ pub const CLOUD_INVENTORY_EMPTY: &str = "cloud_inventory.empty";
 pub const CLOUD_INVENTORY_FAILED: &str = "cloud_inventory.failed";
 pub const CLOUD_INVENTORY_GRANTED: &str = "cloud_inventory.granted";
 pub const CLOUD_INVENTORY_ICLOUD_SCOPE: &str = "cloud_inventory.icloud_scope";
+pub const CLOUD_INVENTORY_INVITE_NAVIGATION_FAILED: &str =
+    "cloud_inventory.invite_navigation_failed";
 pub const CLOUD_INVENTORY_KEYRING_OPTIONS: &str = "cloud_inventory.keyring_options";
 pub const CLOUD_INVENTORY_LINKED_ONLY: &str = "cloud_inventory.linked_only";
 pub const CLOUD_INVENTORY_LOADING: &str = "cloud_inventory.loading";

@@ -374,6 +374,7 @@ export const I18N_KEYS = {
   CloudInventoryFailed: 'cloud_inventory.failed',
   CloudInventoryGranted: 'cloud_inventory.granted',
   CloudInventoryIcloudScope: 'cloud_inventory.icloud_scope',
+  CloudInventoryInviteNavigationFailed: 'cloud_inventory.invite_navigation_failed',
   CloudInventoryKeyringOptions: 'cloud_inventory.keyring_options',
   CloudInventoryLinkedOnly: 'cloud_inventory.linked_only',
   CloudInventoryLoading: 'cloud_inventory.loading',
