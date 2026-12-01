@@ -20,6 +20,7 @@ use nook_core::{
     WebAuthnCredentialId, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tsify::Tsify;
 use wasm_bindgen::JsError;
 use zeroize::Zeroize;
@@ -109,7 +110,7 @@ impl NookRemoteSource {
                 share_target,
             } => OpenedLocation::ICloud(ICloudLocation {
                 token,
-                share: std::borrow::Cow::Owned(share_target.target()?),
+                share: Cow::Owned(share_target.target()?),
             }),
             Self::GoogleDrive { access_token } => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: access_token,

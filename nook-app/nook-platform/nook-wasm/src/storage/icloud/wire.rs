@@ -147,7 +147,7 @@ pub(super) struct ICloudRecord {
     pub(super) record_name: String,
     pub(super) fields: RecordFields,
 }
-/// Some CloudKit replies carry a provider error in their JSON envelope.
+/// Some `CloudKit` replies carry a provider error in their JSON envelope.
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum ICloudQueryResult {

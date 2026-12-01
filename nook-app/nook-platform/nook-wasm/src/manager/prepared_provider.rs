@@ -1,6 +1,7 @@
 //! The storage a session reads and writes: this browser's own store, or one
 //! sync provider prepared with exactly its own credential and target.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -223,7 +224,7 @@ impl PreparedRemote {
             }),
             RemoteProvider::ICloud(icloud) => OpenedLocation::ICloud(ICloudLocation {
                 token: &icloud.token,
-                share: std::borrow::Cow::Borrowed(&icloud.share),
+                share: Cow::Borrowed(&icloud.share),
             }),
             RemoteProvider::S3(s3) => OpenedLocation::S3(S3VaultListing {
                 storage: S3Storage {
