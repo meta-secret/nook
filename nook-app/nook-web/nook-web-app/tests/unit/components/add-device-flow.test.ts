@@ -219,6 +219,11 @@ describe('add a device', () => {
         .hasAttribute('disabled'),
     ).toBe(true)
     expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
+    await fireEvent.keyDown(radio, { key: 'Escape' })
+    expect(document.activeElement).toBe(picker)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    await fireEvent.click(picker)
     await fireEvent.click(radio)
     expect(picker.getAttribute('aria-expanded')).toBe('false')
     expect(picker.textContent).toContain(owner)
@@ -248,6 +253,59 @@ describe('add a device', () => {
     expect(
       (await view.findByRole('radio', { name: owner })).matches(':checked'),
     ).toBe(false)
+  })
+
+  test('a list without an eligible account explains the required access and exposes account management', async () => {
+    const reader = 'reader@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: reader,
+      }),
+    )
+    const list = vi
+      .spyOn(authorizedAccountsClient, 'list')
+      .mockResolvedValue(
+        ok({
+          accounts: [
+            {
+              accessId: 'read',
+              email: reader,
+              role: 'reader',
+              status: 'active',
+            },
+          ],
+        }),
+      )
+    const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(
+      await view.findByTestId('authorized-accounts-access-needed'),
+    ).toBeTruthy()
+    const field = view.getByTestId('guided-account-picker')
+    expect(field.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      view
+        .getByRole('radio', { name: /reader@example/ })
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    expect(
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
+    ).toBe(true)
+    list.mockResolvedValueOnce(ok({ accounts: [] }))
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(await view.findByTestId('authorized-accounts-empty')).toBeTruthy()
+    expect(
+      view.getByRole('button', { name: 'Use another account' }),
+    ).toBeTruthy()
+    expect(
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
+    ).toBe(true)
   })
 
   test('leaving the issuer cannot restore a late invitation receipt', async () => {

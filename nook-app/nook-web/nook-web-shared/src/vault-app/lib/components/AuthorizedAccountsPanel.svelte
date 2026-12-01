@@ -72,28 +72,27 @@ for a device invite; accounts are managed on the Sync page it links to.
   let listedTarget = ''
   let pickerOpen = $state(false)
   let browsingRadios = false
-  let picker: HTMLFieldSetElement
-  let trigger: HTMLButtonElement
+  let picker = $state<HTMLFieldSetElement>()
+  let trigger = $state<HTMLButtonElement>()
 
   function closePicker(event: KeyboardEvent): void {
     if (!pickerOpen || event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
     pickerOpen = false
-    trigger.focus()
+    trigger?.focus()
   }
 
-  function choiceKey(event: KeyboardEvent, account: AuthorizedAccount): void {
+  function confirmsAccount(event: KeyboardEvent): boolean {
     browsingRadios = event.key.startsWith('Arrow')
     closePicker(event)
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      pick(account)
-    }
+    if (event.key !== 'Enter' && event.key !== ' ') return false
+    event.preventDefault()
+    return true
   }
 
   function dismissOutside(target: Event['target']): void {
-    if (pickerOpen && target instanceof Node && !picker.contains(target))
+    if (pickerOpen && target instanceof Node && !picker?.contains(target))
       pickerOpen = false
   }
 
@@ -168,6 +167,7 @@ for a device invite; accounts are managed on the Sync page it links to.
         kind: PanelStateKind.Failed,
         message: vault.t(access.error.translationKey),
       }
+      if (guided) pickerOpen = true
       return
     }
     const listed = await authorizedAccountsClient.list(access.value)
@@ -177,12 +177,14 @@ for a device invite; accounts are managed on the Sync page it links to.
         kind: PanelStateKind.Failed,
         message: vault.t(listed.error.translationKey),
       }
+      if (guided) pickerOpen = true
       return
     }
     const refresh: AccountListRefresh = { listed, access: access.value }
     if (guided) selection = previous
     listedTarget = target
     settle(refresh)
+    if (guided && !listed.value.accounts.some(invitable)) pickerOpen = true
   }
 
   async function addAccount() {
@@ -264,7 +266,7 @@ for a device invite; accounts are managed on the Sync page it links to.
   }
 
   function pick(account: AuthorizedAccount) {
-    if (panel.kind !== PanelStateKind.Ready) return
+    if (panel.kind !== PanelStateKind.Ready || disabled) return
     const choice: Parameters<typeof authorizedAccountsClient.inviteAccount>[0] =
       { accounts: panel.accounts, email: account.email }
     const picked = authorizedAccountsClient.inviteAccount(choice)
@@ -276,7 +278,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     selection = SharedJoinerSelections.selected(picked.value)
     if (guided && !browsingRadios) {
       pickerOpen = false
-      trigger.focus()
+      trigger?.focus()
     }
   }
 
@@ -291,7 +293,7 @@ for a device invite; accounts are managed on the Sync page it links to.
 </script>
 
 <svelte:window
-  onpointerdown={(event) => {
+  onpointerdown={(event: PointerEvent) => {
     browsingRadios = false
     dismissOutside(event.target)
   }}
@@ -340,8 +342,12 @@ for a device invite; accounts are managed on the Sync page it links to.
           {panel.message}
         </p>
       {:else if !accounts.length}
-        <p data-testid="authorized-accounts-empty">
+        <p role="status" data-testid="authorized-accounts-empty">
           {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
+        </p>
+      {:else if !accounts.some(invitable)}
+        <p role="status" data-testid="authorized-accounts-access-needed">
+          {vault.t(I18N_KEYS.AddDeviceAccountAccessNeeded)}
         </p>
       {/if}
       <div id={fieldId} class="account-options" hidden={!pickerOpen}>
@@ -358,7 +364,9 @@ for a device invite; accounts are managed on the Sync page it links to.
                     selection.email === account.email}
                   disabled={!allowed || disabled}
                   data-testid="authorized-account-pick-{account.email}"
-                  onkeydown={(event) => choiceKey(event, account)}
+                  onkeydown={(event) => {
+                    if (confirmsAccount(event)) pick(account)
+                  }}
                   onchange={() => pick(account)}
                 />
                 <span>{account.email}</span>
