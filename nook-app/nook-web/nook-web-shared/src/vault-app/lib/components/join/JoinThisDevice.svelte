@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
+  import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { normalize_enrollment_code, type GoogleDriveAccess } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -48,7 +50,11 @@
   let clouds = $state.raw<readonly EnrollmentCloud[]>([])
   let keyEntries = $state<InviteKeyEntry[]>([])
   const direct = $derived(fromLink || Boolean(code))
-  const busy = $derived(isVerifying || vault.isInviteBusy)
+  let opening = $state(false)
+  let mounted = true
+  let phraseInput = $state<HTMLInputElement>()
+  let linkField = $state<HTMLInputElement>()
+  const busy = $derived(opening || isVerifying || vault.isInviteBusy)
   const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
     direct ? code : normalize_enrollment_code(linkInput.trim()),
@@ -70,6 +76,7 @@
   })
 
   onDestroy(() => {
+    mounted = false
     if (!vault.receivedVaultAccess) {
       vault.enrollmentJoinRevision += 1
       vault.inviteKeyRequest = InviteKeyRequests.NONE
@@ -84,29 +91,53 @@
 
   async function unlock(event: SubmitEvent): Promise<void> {
     event.preventDefault()
+    if (busy) return
     attempted = true
-    if (!valid) return
+    if (!valid) {
+      await tick()
+      if (mounted) linkField?.focus()
+      return
+    }
+    const envelope = joinCode
     if (!direct) {
-      vault.prefillEnrollmentCode = joinCode
+      vault.prefillEnrollmentCode = envelope
       vault.enrollmentFromUrlPending = true
+      await tick()
+      if (vault.enrollmentFromUrlPending && vault.prefillEnrollmentCode === envelope &&
+          document.activeElement === document.body) {
+        const nextControl = vault.deviceProtectionReady ? 'join-passphrase-input' : 'join-protect-device'
+        document.getElementById(nextControl)?.focus()
+      }
       return
     }
     if (!vault.deviceProtectionReady || !passphrase.trim()) return
-    const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
-      code: joinCode,
-      password: passphrase,
-      providers: vault.providers,
-    }
-    const details = EnrollmentPresentation.open(request)
-    if (details.isErr()) {
-      localError = vault.t(details.error.translationKey)
-      return
-    }
-    vault.errorMsg = ''
+    const epoch = vault.sessionEpoch
+    const revision = vault.enrollmentJoinRevision
+    const current = () => mounted && vault.sessionEpoch === epoch &&
+      vault.enrollmentJoinRevision === revision && vault.deviceProtectionReady && joinCode === envelope
     localError = ''
-    clouds = details.value
+    opening = true
+    try {
+      await PaintOpportunity.next()
+      if (!current()) return
+      const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
+        code: envelope,
+        password: passphrase,
+        providers: vault.providers,
+      }
+      const details = EnrollmentPresentation.open(request)
+      if (details.isErr()) localError = vault.t(details.error.translationKey)
+      else {
+        vault.errorMsg = ''
+        clouds = details.value
+      }
+    } finally {
+      opening = false
+    }
     await tick()
-    cloudRegion?.focus()
+    if (!current()) return
+    if (localError) phraseInput?.focus()
+    else cloudRegion?.focus()
   }
 
   async function connect(drive?: GoogleDriveAccess): Promise<void> {
@@ -210,6 +241,7 @@
                 offerProtection = true
                 void focusAfterRender('receiver-join-protection')
               }}
+              id="join-protect-device"
               data-testid="receiver-protect-device"
               >{vault.t(I18N_KEYS.FirstRunProtectTitle)}</button
             >
@@ -257,6 +289,11 @@
               type="password"
               class="device-setup-input"
               bind:value={passphrase}
+              bind:this={phraseInput}
+              readonly={opening}
+              aria-invalid={Boolean(localError)}
+              {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
+              oninput={() => (localError = '')}
               autocomplete="one-time-code"
               data-testid="enrollment-password-input"
             />
@@ -268,6 +305,10 @@
               id="join-link-input"
               class="device-setup-input"
               bind:value={linkInput}
+              bind:this={linkField}
+              aria-invalid={attempted && !valid}
+              {...attempted && !valid ? { 'aria-describedby': 'join-unavailable-hint' } : {}}
+              oninput={() => (attempted = false)}
               autocomplete="off"
               data-testid="enrollment-code-input"
             />
@@ -275,7 +316,7 @@
           <button
             class="device-setup-primary"
             type="submit"
-            disabled={isVerifying ||
+            disabled={busy ||
               !joinCode ||
               (direct && valid && !passphrase.trim())}
             data-testid="submit-enrollment-code-btn"
@@ -286,7 +327,10 @@
                 : I18N_KEYS.ReceiverOpenLink,
             )}
           </button>
-          {#if localError}<p role="alert" data-testid="vault-error">
+          {#if opening}
+            <ReceiverConnectionStatus message={vault.t(I18N_KEYS.LoginUnlocking)} testId="receiver-unlock-status" />
+          {/if}
+          {#if localError}<p id="join-phrase-error" role="alert" data-testid="vault-error">
               {localError}
             </p>{/if}
         </div>
