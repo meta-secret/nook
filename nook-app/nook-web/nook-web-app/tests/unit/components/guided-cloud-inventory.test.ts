@@ -73,7 +73,10 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('button', {
-      name: 'Create my keyring in this cloud Travel documents',
+      name:
+        en.cloud_inventory.set_up_keyring +
+        ' ' +
+        en.cloud_inventory.local_vault.replace('{vault}', 'Travel documents'),
     }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
@@ -450,7 +453,10 @@ test('unaddressed iCloud offers creation without claiming that its account is em
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('button', {
-      name: ru.cloud_inventory.create_icloud_share + ' Путешествия',
+      name:
+        ru.cloud_inventory.create_icloud_share +
+        ' ' +
+        ru.cloud_inventory.local_vault.replace('{vault}', 'Путешествия'),
     }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
@@ -512,18 +518,23 @@ test.each([en, ru])(
       snapshot: { ...active, identityId: row.identity.identityId },
     }
     await tick()
-    expect(action.textContent?.trim()).toBe(
-      locale.cloud_inventory.sync_keyring_named.replace(
-        '{vault}',
-        'Travel documents',
-      ),
+    expect(
+      view.getByRole('button', {
+        name: locale.cloud_inventory.sync_keyring_named.replace(
+          '{vault}',
+          'Travel documents',
+        ),
+      }),
+    ).toBeTruthy()
+    expect(action.textContent).not.toContain(
+      locale.cloud_inventory.set_up_keyring,
     )
     await view.rerender({ vaultName: '  ' })
-    expect(action.textContent?.trim()).toBe(locale.cloud_inventory.sync_keyring)
+    const unnamed = view.getByRole('button', {
+      name: locale.cloud_inventory.sync_keyring,
+    })
     expect(onBackup).not.toHaveBeenCalled()
-    await fireEvent.click(
-      view.getByRole('button', { name: locale.cloud_inventory.sync_keyring }),
-    )
+    await fireEvent.click(unnamed)
     expect(onBackup).toHaveBeenCalledOnce()
   },
 )
@@ -593,3 +604,66 @@ test.each([en, ru])(
     expect(use).toHaveBeenCalledTimes(2)
   },
 )
+
+test('a legacy vault reference can connect the local keyring without claiming an existing keyring log', async () => {
+  const row = summary('store_othervault1', { state: 'locked' })
+  row.identity.log = { state: 'absent' }
+  const read = vi
+    .spyOn(GuidedCloudInventory.prototype, 'read')
+    .mockResolvedValue({
+      kind: 'loaded',
+      listing: { identities: [], vaults: [row] },
+    })
+  const { vault, view, onBackup } = show()
+  vault.identityControl.view = {
+    kind: IdentityControlViewKind.Ready,
+    snapshot: {
+      identityId: row.identity.identityId,
+      identityLabel: 'Personal',
+      standing: 'member',
+      members: [],
+      devices: [],
+      deviceCount: 1,
+      extensionOnThisDevice: 'notJoined',
+      joinRequests: [],
+      vaults: [],
+      mounts: [],
+      recoveryPassphrases: [],
+    },
+  }
+  const action = await view.findByTestId('guided-inventory-backup')
+  expect(action.textContent).toContain(en.cloud_inventory.connect_keyring)
+  expect(action.textContent).not.toContain(
+    en.cloud_inventory.sync_keyring_named.replace(
+      '{vault}',
+      'Travel documents',
+    ),
+  )
+  expect(action.textContent).not.toContain(en.cloud_inventory.set_up_keyring)
+  expect(onBackup).not.toHaveBeenCalled()
+  await fireEvent.click(action)
+  expect(onBackup).toHaveBeenCalledOnce()
+  const keyring = joinedSummary(row.identity.identityId, 'keyInUse')
+  read.mockResolvedValue({
+    kind: 'loaded',
+    listing: {
+      identities: [
+        {
+          identity: keyring.identity,
+          details: { devices: { state: 'Unavailable' }, vaults: [] },
+        },
+      ],
+      vaults: [row],
+    },
+  })
+  await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+  expect(
+    await view.findByRole('button', {
+      name: en.cloud_inventory.sync_keyring_named.replace(
+        '{vault}',
+        'Travel documents',
+      ),
+    }),
+  ).toBeTruthy()
+  expect(onBackup).toHaveBeenCalledOnce()
+})

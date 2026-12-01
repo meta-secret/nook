@@ -145,7 +145,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     const backup = inventory.getByTestId('guided-inventory-backup')
     await expect(backup).toBeEnabled()
     await expect(backup).toHaveAccessibleName(
-      'Create my keyring in this cloud Local notebook',
+      'Create my keyring in this cloud Local vault · Local notebook',
     )
     expect(writes).toEqual([])
     expect(
