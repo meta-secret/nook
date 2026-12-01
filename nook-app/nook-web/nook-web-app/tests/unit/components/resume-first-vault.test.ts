@@ -135,6 +135,11 @@ test('a returning device can finish the vault it stopped short of creating', asy
   expect(
     progress.getByRole('listitem', { current: 'step' }).textContent,
   ).toContain('Create vault')
+  vault.isInitializing = false
+  await fireEvent.click(view.getByTestId('setup-local-back'))
+  expect(view.getByTestId('setup-local-review-title')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('setup-local-continue'))
+  expect(document.activeElement).toBe(view.getByTestId('setup-resume-vault'))
   await fireEvent.click(view.getByTestId('setup-resume-vault'))
   expect(vault.firstRun).toBe(FirstRunStage.Vault)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()

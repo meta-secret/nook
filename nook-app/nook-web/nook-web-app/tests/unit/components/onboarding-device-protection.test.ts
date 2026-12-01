@@ -86,6 +86,18 @@ test.each([en, ru])(
     vault.isInitializing = false
     vault.errorMsg = ''
     const naming = render(FirstRunVaultStep, { vault })
+    await fireEvent.input(naming.getByRole('textbox'), {
+      target: { value: 'My unfinished name' },
+    })
+    await fireEvent.click(naming.getByTestId('setup-local-back'))
+    expect(naming.getByTestId('setup-local-review-title').textContent).toBe(
+      locale.first_run.protection_ready,
+    )
+    expect(naming.queryByTestId('device-protection-gate')).toBeFalsy()
+    await fireEvent.click(naming.getByTestId('setup-local-continue'))
+    expect(document.activeElement).toBe(
+      naming.getByDisplayValue('My unfinished name'),
+    )
     const namedProgress = naming.getByRole('list', {
       name: locale.first_run.guide.local_access,
     })

@@ -2,7 +2,11 @@ import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { err, ok } from 'neverthrow'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
+import {
+  NookDriveRootOrigin,
+  NookLocalVaultUnlockState,
+  type StorageProvider,
+} from '$app-wasm'
 import {
   GoogleOAuthInitializationOutcome,
   GoogleAccountIdentityKind,
@@ -65,6 +69,7 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
   vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
   vault.isAuthenticated = true
+  vault.openActiveVault('store_local')
   vault.providersLoaded = true
   vault.providers = mounts
   vi.spyOn(vault, 'syncProviders', 'get').mockImplementation(
@@ -312,13 +317,79 @@ test.each(['leave', 'joined'])(
   },
 )
 
-test('signed physical device membership completes the setup', () => {
+test('Back reviews the saved vault and renames only its original store after an edit', async () => {
+  const { vault, view } = show([])
+  vault.localVaults = [
+    {
+      storeId: 'store_local',
+      label: 'Work',
+      lastUnlockedAt: '',
+      unlockState: NookLocalVaultUnlockState.Unlocked,
+      display_label: () => 'Work',
+      free: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    },
+  ]
+  const rename = vi
+    .spyOn(vault, 'renameLocalVault')
+    .mockImplementationOnce(async () => {
+      vault.errorMsg = 'Rename failed'
+    })
+    .mockImplementationOnce(async () => {
+      vault.dismissError()
+    })
+  const back = () => fireEvent.click(view.getByTestId('setup-local-back'))
+  const next = () => fireEvent.click(view.getByTestId('setup-local-continue'))
+  await back()
+  expect(view.getByDisplayValue('Work')).toBeTruthy()
+  await next()
+  expect(rename).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
+  await back()
+  await fireEvent.input(view.getByRole('textbox'), {
+    target: { value: 'Edited name' },
+  })
+  await back()
+  expect(view.getByTestId('setup-local-review-title').textContent).toBe(
+    en.first_run.protection_ready,
+  )
+  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
+  await next()
+  expect(view.getByDisplayValue('Edited name')).toBeTruthy()
+  await next()
+  expect(view.getByDisplayValue('Edited name')).toBeTruthy()
+  expect(vault.errorMsg).toBe('Rename failed')
+  await next()
+  expect(rename).toHaveBeenCalledTimes(2)
+  expect(rename.mock.calls.map(([request]) => request)).toEqual([
+    { storeId: 'store_local', label: 'Edited name' },
+    { storeId: 'store_local', label: 'Edited name' },
+  ])
+  expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
+})
+
+test('a synced picker without a current mount can return to the active vault', async () => {
+  const { view, onOpenVault } = show([drive, s3])
+  const back = within(view.getByTestId('setup-navigation')).getByTestId(
+    'setup-back-to-vault',
+  )
+  await fireEvent.click(back)
+  expect(onOpenVault).toHaveBeenCalledOnce()
+  expect(view.queryByTestId('add-device-page')).toBeFalsy()
+})
+
+test('signed physical device membership completes the setup', async () => {
   const { view } = show([drive], 2)
   expect(view.getByRole('heading', { name: 'Setup complete' })).toBeTruthy()
   expect(view.getAllByTestId('setup-open-vault')).toHaveLength(1)
   expect(view.getByTestId('setup-device-count').textContent).toContain(
     '2 devices',
   )
+  expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('setup-back-to-cloud'))
+  expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('setup-back-to-invite'))
+  expect(view.getByRole('heading', { name: 'Setup complete' })).toBeTruthy()
   expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
 })
 
