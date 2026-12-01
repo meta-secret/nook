@@ -348,6 +348,9 @@
     background: var(--setup-signal);
   }
   @media (max-width: 540px) {
+    .vault-actions :global(.setup-vault-action) {
+      padding-inline: 0.375rem;
+    }
     .receiving .actions > :global(form) {
       flex-basis: auto;
     }
