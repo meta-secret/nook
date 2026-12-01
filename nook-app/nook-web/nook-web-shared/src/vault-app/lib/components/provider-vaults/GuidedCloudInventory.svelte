@@ -3,7 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
-  import { RefreshCw } from '@lucide/svelte'
+  import { Plus, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -20,6 +20,7 @@
     type IdentityChoicesRequest,
     type PlannedDecision,
   } from './identity-plan.svelte'
+  import OptionDivider from './OptionDivider.svelte'
   import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
   import IdentityJoinKeyGate from './IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
@@ -59,15 +60,6 @@
   const disabled = $derived(
     busy || inventoryBusy || Boolean(working) || waiting,
   )
-  const backupLabel = $derived.by(() => {
-    const name = vaultName.trim()
-    if (!name) return vault.t(I18N_KEYS.CloudInventoryBackup)
-    const request: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.CloudInventoryBackupNamed,
-      replacements: { vault: name },
-    }
-    return vault.t(request)
-  })
   const locationName = $derived.by(() => {
     if (draft.type === 'github') return GithubDraftText.repository(draft)
     if (draft.type !== 's3' || draft.state !== 'ready') return ''
@@ -91,6 +83,35 @@
     return identityChoices(request)
   })
 
+  const listed = $derived(choices && choices.isOk() ? choices.value : [])
+  const currentKeyringListed = $derived.by(() => {
+    const snapshot = vault.identityControl.snapshot
+    return (
+      snapshot &&
+      listed.some(({ identity }) => identity.identityId === snapshot.identityId)
+    )
+  })
+  const settingUpKeyring = $derived(
+    !newShare &&
+      !currentKeyringListed &&
+      (listed.length === 0 || Boolean(vault.identityControl.snapshot)),
+  )
+  const backupLabel = $derived.by(() => {
+    const name = vaultName.trim()
+    if (!name)
+      return vault.t(
+        currentKeyringListed
+          ? I18N_KEYS.CloudInventorySyncKeyring
+          : I18N_KEYS.CloudInventoryBackup,
+      )
+    const request: Parameters<typeof vault.t>[0] = {
+      key: currentKeyringListed
+        ? I18N_KEYS.CloudInventorySyncKeyringNamed
+        : I18N_KEYS.CloudInventoryBackupNamed,
+      replacements: { vault: name },
+    }
+    return vault.t(request)
+  })
   const repeatedNames = $derived.by(() => {
     const seen = new SvelteSet<string>()
     const repeated = new SvelteSet<string>()
@@ -244,9 +265,13 @@
       class="text-xl font-semibold tracking-tight"
       tabindex="-1"
     >
-      {vault.t(I18N_KEYS.CloudInventoryTitle)}
-      {#if choices && choices.isOk() && choices.value.length}
-        <span class="inventory-count">{choices.value.length}</span>
+      {vault.t(
+        listed.length && !connectionPending && !waiting
+          ? I18N_KEYS.CloudInventoryChooseKeyring
+          : I18N_KEYS.CloudInventoryTitle,
+      )}
+      {#if listed.length && !connectionPending && !waiting}
+        <span class="inventory-count">{listed.length}</span>
       {/if}
     </h3>
     {#if result && result.kind !== 'unaddressed' && !waiting && !connectionPending}
@@ -340,16 +365,31 @@
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
-    {@const populated = choices && choices.isOk() && choices.value.length > 0}
+    {#if listed.length}<OptionDivider {vault} />{/if}
     <button
       type="button"
-      class={populated
-        ? 'device-setup-secondary backup-beside'
-        : 'device-setup-primary'}
+      class:local-keyring-path={listed.length > 0}
+      class={listed.length
+        ? 'sync-action device-setup-secondary'
+        : 'sync-action device-setup-primary'}
       data-testid="guided-inventory-backup"
       {disabled}
-      onclick={() => void onBackup()}>{backupLabel}</button
+      onclick={() => void onBackup()}
     >
+      {#if settingUpKeyring || newShare}
+        <Plus size={18} aria-hidden="true" class="shrink-0" />
+      {:else}
+        <RefreshCw size={18} aria-hidden="true" class="shrink-0" />
+      {/if}
+      <span class="min-w-0">
+        {#if settingUpKeyring}
+          <strong>{vault.t(I18N_KEYS.CloudInventorySetUpKeyring)}</strong>
+          <span class="block text-sm font-normal">{backupLabel}</span>
+        {:else}
+          {backupLabel}
+        {/if}
+      </span>
+    </button>
   {/if}
   {#if onEdit && !waiting}<button
       type="button"
@@ -389,9 +429,18 @@
     }
   }
 
-  .guided-cloud-inventory button.backup-beside {
-    justify-self: start;
-    padding-inline: 0.85rem;
+  .sync-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    overflow-wrap: anywhere;
+  }
+  .guided-cloud-inventory button.local-keyring-path {
+    justify-content: start;
+    padding: 0.65rem 0.85rem;
+    text-align: start;
+    color: var(--setup-ink);
     border: 1px solid var(--setup-rule);
     text-decoration: none;
   }
