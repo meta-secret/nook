@@ -2377,7 +2377,7 @@
   "cloud_inventory": {
     "backup_named": "Back up {vault}",
     "title": "Keyrings",
-    "read": "Find vaults",
+    "read": "Browse storage",
     "loading": "Looking for keyrings and vaults…",
     "empty": "No keyrings or vaults were found here.",
     "backup": "Back up this vault",
