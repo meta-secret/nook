@@ -8,6 +8,15 @@ import initNookWasm, {
   type IdentityControlSnapshot,
   type StorageProvider,
 } from '$app-wasm'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import {
+  IdentitySwitch,
+  IdentitySwitchOutcome,
+} from '$lib/components/identities/identity-switch'
+import {
+  DeviceProtectionActionOutcome,
+  DeviceProtectionActions,
+} from '$lib/vault/device-protection.svelte'
 import { WorkspaceLocation } from '$lib/app/workspace-route'
 import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
 import { saveCurrentKeyringCloud } from '$lib/vault/guided-keyring-cloud'
@@ -187,4 +196,98 @@ test('an additional selected cloud is sealed once and retry preserves the origin
   expect(retry).toBe(added)
   expect(read().providers.map((row) => row.id)).toEqual([sibling.id, added])
   expect(read().providers[0]).toEqual(sibling)
+})
+
+function selectedMember(
+  switchIdentity = false,
+): Parameters<GuidedKeyringInviteActions['begin']>[0] {
+  const configuration = S3ConnectionFixture.configuration()
+  return {
+    identityId: member.identityId,
+    label: member.identityLabel,
+    switchIdentity,
+    cloud: {
+      draft: s3_provider_draft(configuration),
+      source: { kind: 's3', configuration },
+    },
+  }
+}
+
+test('a refused invitation URL leaves a retryable saved mount and changes route exactly once on Retry', async () => {
+  const { actions, vault, persist, publish } = keyring()
+  vault.translations = JSON.stringify(en)
+  window.history.replaceState({}, '', '/setup?step=cloud')
+  const navigation = vi
+    .spyOn(window.history, 'pushState')
+    .mockImplementationOnce(() => {
+      throw new Error('Simulated browser history refusal')
+    })
+  await actions.begin(selectedMember())
+  expect(vault.guidedKeyringInvite).toMatchObject({
+    phase: 'failed',
+    cloud: false,
+    mountId: savedCloud.id,
+    failure: en.cloud_inventory.invite_navigation_failed,
+  })
+  expect(window.location.search).toBe('?step=cloud')
+  expect(publish).not.toHaveBeenCalled()
+  expect(persist).toHaveBeenCalledOnce()
+  await actions.retry()
+  expect(vault.guidedKeyringInvite).toMatchObject({
+    phase: 'ready',
+    mountId: savedCloud.id,
+  })
+  expect(navigation).toHaveBeenCalledTimes(2)
+  expect(publish).toHaveBeenCalledOnce()
+  expect(persist).toHaveBeenCalledOnce()
+})
+
+test('the initial requested ceremony remains pending only while the real assertion runs, and dismissal leaves an explicit unlock', async () => {
+  const { actions, vault, persist } = keyring()
+  vi.spyOn(IdentitySwitch.prototype, 'select').mockImplementation(
+    async (_id, transition) => {
+      transition?.selected()
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+      return IdentitySwitchOutcome.Locked
+    },
+  )
+  let dismiss: () => void = () => {
+    throw new Error('Assertion did not start')
+  }
+  const assertion = new Promise<void>((resolve) => {
+    dismiss = resolve
+  })
+  const unlock = vi
+    .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
+    .mockImplementation(async () => {
+      await assertion
+      return DeviceProtectionActionOutcome.PasskeyNotAllowed
+    })
+  const requested = actions.begin(selectedMember(true))
+  expect(vault.guidedKeyringInvite).toMatchObject({ phase: 'opening' })
+  await vi.waitFor(() =>
+    expect(vault.guidedKeyringInvite).toMatchObject({
+      phase: 'verifyingPasskey',
+    }),
+  )
+  expect(unlock).toHaveBeenCalledOnce()
+  dismiss()
+  await requested
+  expect(vault.guidedKeyringInvite).toMatchObject({ phase: 'unlock' })
+  await actions.restore()
+  expect(unlock).toHaveBeenCalledOnce()
+  expect(persist).not.toHaveBeenCalled()
+})
+
+test('a rejected handoff never leaves the general access gate pending or clears someone else’s transition', async () => {
+  const { actions, vault } = keyring()
+  vi.spyOn(IdentitySwitch.prototype, 'select').mockRejectedValue(
+    new Error('internal test diagnostics'),
+  )
+  for (const pending of [false, true]) {
+    vault.identityTransitionPending = pending
+    await actions.begin(selectedMember(true))
+    expect(vault.guidedKeyringInvite).toMatchObject({ phase: 'failed' })
+    expect(vault.identityTransitionPending).toBe(pending)
+  }
 })

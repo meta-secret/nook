@@ -293,6 +293,10 @@ export class GuidedCloudInventory {
       };
       await new GuidedKeyringInviteActions(vault).begin(handoff);
       return { kind: "connected" };
+    } catch {
+      return current()
+        ? this.failed(I18N_KEYS.ExtensionCompanionUseIdentityFailed)
+        : { kind: "stale" };
     } finally {
       this.using = false;
     }
