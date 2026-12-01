@@ -96,22 +96,20 @@
       !currentKeyringListed &&
       (listed.length === 0 || Boolean(vault.identityControl.snapshot)),
   )
-  const backupLabel = $derived.by(() => {
+  const localActionLabel = $derived.by(() => {
+    if (newShare) return vault.t(I18N_KEYS.CloudInventoryCreateIcloudShare)
+    if (settingUpKeyring) return vault.t(I18N_KEYS.CloudInventorySetUpKeyring)
+    if (!currentKeyringListed)
+      return vault.t(I18N_KEYS.CloudInventoryConnectLocal)
     const name = vaultName.trim()
-    if (!name)
-      return vault.t(
-        currentKeyringListed
-          ? I18N_KEYS.CloudInventorySyncKeyring
-          : I18N_KEYS.CloudInventoryBackup,
-      )
+    if (!name) return vault.t(I18N_KEYS.CloudInventorySyncKeyring)
     const request: Parameters<typeof vault.t>[0] = {
-      key: currentKeyringListed
-        ? I18N_KEYS.CloudInventorySyncKeyringNamed
-        : I18N_KEYS.CloudInventoryBackupNamed,
+      key: I18N_KEYS.CloudInventorySyncKeyringNamed,
       replacements: { vault: name },
     }
     return vault.t(request)
   })
+
   const repeatedNames = $derived.by(() => {
     const seen = new SvelteSet<string>()
     const repeated = new SvelteSet<string>()
@@ -382,13 +380,9 @@
         <RefreshCw size={18} aria-hidden="true" class="shrink-0" />
       {/if}
       <span class="min-w-0">
-        {#if settingUpKeyring}
-          <strong>{vault.t(I18N_KEYS.CloudInventorySetUpKeyring)}</strong>
-          {#if vaultName.trim()}<span class="block text-sm font-normal"
-              >{vaultName.trim()}</span
-            >{/if}
-        {:else}
-          {backupLabel}
+        <strong>{localActionLabel}</strong>
+        {#if !currentKeyringListed && vaultName.trim()}
+          <span class="block text-sm font-normal">{vaultName.trim()}</span>
         {/if}
       </span>
     </button>
