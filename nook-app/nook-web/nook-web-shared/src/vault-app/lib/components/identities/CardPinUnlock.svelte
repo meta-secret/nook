@@ -19,11 +19,13 @@ PIN and this browser's PIN recovery show here too.
   let {
     vault,
     isVerifying,
+    guided = false,
     onUnlock,
     onCancel,
   }: {
     vault: VaultState;
     isVerifying: boolean;
+    guided?: boolean;
     onUnlock: (pin: string) => void | Promise<void>;
     onCancel: () => void;
   } = $props();
@@ -47,7 +49,7 @@ PIN and this browser's PIN recovery show here too.
   }
 </script>
 
-<form class="grid gap-2" data-testid="card-pin-unlock" onsubmit={submit}>
+<form class:guided class="grid gap-2" data-testid="card-pin-unlock" onsubmit={submit}>
   <label class="text-xs font-medium text-foreground" for="card-pin-input">
     {vault.t(I18N_KEYS.DeviceProtectionPinLabel)}
   </label>
@@ -64,14 +66,15 @@ PIN and this browser's PIN recovery show here too.
     <Button
       type="submit"
       size="sm"
-      class="h-9"
+      variant={guided ? "ghost" : "default"}
+      class={guided ? "device-setup-primary" : "h-9"}
       disabled={isVerifying || !pin}
       data-testid="card-pin-submit"
     >
       {#if isVerifying}
         <RefreshCw class="size-3.5 animate-spin" />
       {/if}
-      {vault.t(I18N_KEYS.DeviceProtectionPinUnlockAction)}
+      {vault.t(guided && isVerifying ? I18N_KEYS.LoginUnlocking : I18N_KEYS.DeviceProtectionPinUnlockAction)}
     </Button>
   </div>
   <button
@@ -99,3 +102,9 @@ PIN and this browser's PIN recovery show here too.
     />
   {/if}
 </form>
+
+<style>
+  .guided input { min-height: 44px; }
+  .guided > button { min-height: 44px; }
+  .guided :global(.device-setup-primary) { width: auto; }
+</style>

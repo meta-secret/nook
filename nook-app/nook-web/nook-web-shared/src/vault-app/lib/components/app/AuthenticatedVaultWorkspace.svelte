@@ -610,7 +610,7 @@ band, the scrolling page and the status line.
               type="button"
               class="setup-vault-action"
               data-testid="setup-lock-vault"
-              onclick={lockIdentity}>{vault.t(I18N_KEYS.WorkspaceLock)}</button
+              onclick={() => vault.lockIdentity()}>{vault.t(I18N_KEYS.WorkspaceLock)}</button
             >
           {/snippet}
         </DeviceSetupHub>

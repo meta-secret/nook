@@ -1,0 +1,182 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { RefreshCw } from '@lucide/svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
+  import VaultPictogram from './VaultPictogram.svelte'
+  import { PictogramKind } from './pictogram-kind'
+  import { focusAfterRender, focusHeadingOnEntry } from './focus-after-render'
+  import './device-setup-layout.css'
+
+  let {
+    vault,
+    isVerifying,
+    isInitializing,
+    pinProtected,
+    pinOpen,
+    onUnlock,
+    onUnlockPin,
+    onCancelPin,
+    onVisibility,
+  }: {
+    vault: VaultState
+    isVerifying: boolean
+    isInitializing: boolean
+    pinProtected: boolean
+    pinOpen: boolean
+    onUnlock: () => Promise<void>
+    onUnlockPin: (pin: string) => Promise<void>
+    onCancelPin: () => void
+    onVisibility?: (visible: boolean) => void
+  } = $props()
+
+  let pending = $state(false)
+  let attempted = $state(false)
+  const busy = $derived(isVerifying || pending)
+
+  onMount(() => {
+    onVisibility?.(true)
+    return () => onVisibility?.(false)
+  })
+  async function unlock(): Promise<void> {
+    if (busy || isInitializing) return
+    attempted = true
+    vault.dismissError()
+    pending = true
+    try {
+      await onUnlock()
+    } finally {
+      pending = false
+    }
+    if (pinOpen) await focusAfterRender('card-pin-input')
+  }
+  async function cancelPin(): Promise<void> {
+    attempted = false
+    vault.dismissError()
+    onCancelPin()
+    await focusAfterRender('setup-unlock-device')
+  }
+</script>
+
+<section
+  class="locked device-setup-layout"
+  data-testid="setup-locked-device"
+  aria-labelledby="setup-locked-heading"
+>
+  <header>
+    <VaultPictogram kind={PictogramKind.Device} />
+    <div>
+      <h1 id="setup-locked-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
+        {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
+      </h1>
+      {#if !vault.deviceProtectionReady}
+        <p>
+          {vault.t(
+            pinProtected
+              ? I18N_KEYS.FirstRunUnlockDevicePin
+              : I18N_KEYS.FirstRunUnlockDevicePasskey,
+          )}
+        </p>
+      {/if}
+    </div>
+  </header>
+  <div class="controls">
+    {#if vault.sessionExpiredByIdle}
+      <p role="status" data-testid="login-session-expired">
+        {vault.t(I18N_KEYS.SessionExpiredIdle)}
+      </p>
+    {/if}
+    {#if pinOpen}
+      <CardPinUnlock
+        {vault}
+        guided
+        {isVerifying}
+        onUnlock={onUnlockPin}
+        onCancel={cancelPin}
+      />
+    {:else}
+      <button
+        type="button"
+        class="device-setup-primary"
+        id="setup-unlock-device"
+        data-testid="setup-unlock-device"
+        disabled={busy || isInitializing}
+        onclick={unlock}
+      >
+        {#if busy}<RefreshCw
+            class="size-4 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />{/if}
+        {vault.t(busy ? I18N_KEYS.LoginUnlocking : I18N_KEYS.LoginUnlockBtn)}
+      </button>
+      {#if attempted && !busy && vault.errorMsg}
+        <p role="alert" class="failure" data-testid="setup-unlock-error">
+          {vault.errorMsg}
+        </p>
+      {/if}
+    {/if}
+  </div>
+</section>
+
+<style>
+  .locked {
+    width: min(100%, var(--setup-max-width));
+    margin-inline: auto;
+    padding-block: clamp(1.5rem, 5vw, 3.5rem) 0.5rem;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: clamp(1rem, 3vw, 1.5rem);
+  }
+  header :global(svg) {
+    flex: none;
+    color: var(--setup-quiet);
+  }
+  h1 {
+    color: var(--setup-ink);
+    font-size: clamp(1.6rem, 4vw, 2.25rem);
+    letter-spacing: -0.045em;
+    line-height: 1.15;
+  }
+  h1:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 4px;
+  }
+  p {
+    font-size: 0.9375rem;
+    color: var(--setup-quiet);
+    line-height: 1.45;
+  }
+  header p {
+    margin-top: 0.375rem;
+  }
+  .controls {
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--setup-rule);
+    display: grid;
+    gap: 0.75rem;
+  }
+  .controls > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    justify-self: start;
+    min-width: 8rem;
+  }
+  .controls > button:disabled {
+    opacity: 0.6;
+  }
+  .failure {
+    color: var(--destructive);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 540px) {
+    .controls > button {
+      width: 100%;
+    }
+  }
+</style>

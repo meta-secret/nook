@@ -39,6 +39,7 @@ export class VaultAppRouteCoordinator {
   >({
     kind: LegalRouteKind.Application,
   });
+  setupRoute = $state(false);
   logsPage = $state(false);
   appLogsPage = $state(false);
   extensionConnectRoute = $state(false);
@@ -99,6 +100,9 @@ export class VaultAppRouteCoordinator {
       this.request.supportsExtension &&
       connectionBrowser.isExtensionConnectPath(window.location.pathname);
     const workspaceRoute = new WorkspacePath(window.location.pathname).route;
+    this.setupRoute =
+      workspaceRoute.kind === WorkspaceRouteLookupKind.Workspace &&
+      workspaceRoute.route === WorkspaceRoute.Setup;
     const leavesSentinelChooser =
       this.legalPageState.kind !== LegalRouteKind.Application ||
       this.logsPage ||

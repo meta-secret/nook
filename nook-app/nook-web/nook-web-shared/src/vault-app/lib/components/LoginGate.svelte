@@ -25,7 +25,8 @@
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
   import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
-  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
+  import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
+  import { GuidedSetupCatalog } from '$lib/components/login/guided-setup-catalog'
   import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
   import ExtensionRequestPanel from '$lib/components/identities/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -37,7 +38,6 @@
   } from '$lib/app/route-state'
   import {
     DeviceProtectionStatus,
-    NookIdentityLocalAccessKind,
     type NookIdentityHealth,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
@@ -103,6 +103,8 @@
   let {
     vault,
     appKind,
+    setupRoute = false,
+    onLockScreen,
     loginSetup,
     isVerifying,
     isInitializing,
@@ -133,6 +135,8 @@
   }: {
     vault: VaultState
     appKind: VaultApplication
+    setupRoute?: boolean
+    onLockScreen?: (visible: boolean) => void
     loginSetup: LoginSetup
     isVerifying: boolean
     isInitializing: boolean
@@ -513,48 +517,22 @@
   const hasKnownLocalVault = $derived(
     vault.localVaultPresent || vault.localVaults.length > 0,
   )
-  const singleLocalIdentity = $derived.by(() => {
-    const directory = vault.identityDirectory
-    if (
-      appKind === VaultApplication.Sentinel ||
-      hasKnownLocalVault ||
-      showQrOnboarding ||
-      showSetup ||
-      addProviderOpen ||
-      vault.keyringRecoveryOpen ||
-      newVaultOpen ||
-      vault.workspaceSection !== WorkspaceSection.Setup ||
-      vault.identityPage !== WorkspaceSection.Identities ||
-      extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested ||
-      directory.kind !== IdentityDirectoryLoadKind.Ready
-    )
-      return ''
-    const [identity] = directory.view.identities
-    return directory.view.identities.length === 1 &&
-      identity?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
-      identity.vaults.length === 0
-      ? identity.identityId
-      : ''
-  })
-  // The directory records local vault access. A newly enrolled browser also
-  // owns the remote vaults in its signed log, before it downloads any of them.
-  const confirmedFirstVault = $derived.by(() => {
-    const snapshot = vault.identityControl.snapshot
-    return (
-      vault.deviceProtectionReady &&
-      Boolean(singleLocalIdentity) &&
-      snapshot !== false &&
-      snapshot.identityId === singleLocalIdentity &&
-      snapshot.standing === 'member' &&
-      snapshot.vaults.length === 0
-    )
-  })
-  const awaitingUnlock = $derived(
-    Boolean(singleLocalIdentity) &&
-      (pinProtected ||
-        vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey),
+  const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
+  const standaloneSetup = $derived(
+    appKind !== VaultApplication.Sentinel && (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
+    !showQrOnboarding && !showSetup && !addProviderOpen && !vault.keyringRecoveryOpen && !newVaultOpen &&
+    !sentinelInvitationRequest && !sentinelParticipantResponsePending && !sentinelOnboardingPackage &&
+    vault.identityPage === WorkspaceSection.Identities && extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
   )
-  const resumingFirstVault = $derived(confirmedFirstVault || awaitingUnlock)
+  const confirmedFirstVault = $derived(standaloneSetup && setupCatalog.firstVaultConfirmed)
+  const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
+  const guidedUnlock = $derived(standaloneSetup && (Boolean(guidedStore) || Boolean(setupCatalog.unfinishedIdentity)) &&
+    (pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey || (Boolean(guidedStore) && vault.deviceProtectionReady)))
+  async function unlockStandalone(): Promise<void> {
+    if (!guidedStore) return resumeLocalSetup()
+    const destination: UnlockDestination = { storeId: guidedStore, page: { kind: UnlockPageKind.Route, route: WorkspaceRoute.Setup } }
+    await unlockTo(destination)
+  }
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
       vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
@@ -963,35 +941,18 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
-  {:else if resumingFirstVault}
-    {#if confirmedFirstVault}
-      <DeviceSetupGuide {vault} step={1}>
-        <DeviceSetupVaultCopy {vault} />
-        <Button
-          disabled={isVerifying || isInitializing}
-          data-testid="setup-resume-vault"
-          onclick={resumeLocalSetup}
-        >
-          {vault.t(I18N_KEYS.FirstRunVaultCreate)}
-        </Button>
-      </DeviceSetupGuide>
-    {:else}
-      <div
-        class="mx-auto grid w-full max-w-[44rem] justify-items-start gap-2 py-4"
-      >
-        {#if pinPrompt.kind === PinPromptKind.FirstVault}
-          {@render cardPinUnlock()}
-        {:else}
-          <Button
-            disabled={isVerifying || isInitializing}
-            data-testid="setup-unlock-device"
-            onclick={resumeLocalSetup}
-          >
-            {vault.t(I18N_KEYS.LoginUnlockBtn)}
-          </Button>
-        {/if}
-      </div>
-    {/if}
+  {:else if confirmedFirstVault}
+    <DeviceSetupGuide {vault} step={1}>
+      <DeviceSetupVaultCopy {vault} />
+      <Button disabled={isVerifying || isInitializing} data-testid="setup-resume-vault" onclick={resumeLocalSetup}>
+        {vault.t(I18N_KEYS.FirstRunVaultCreate)}
+      </Button>
+    </DeviceSetupGuide>
+  {:else if guidedUnlock}
+    <GuidedDeviceUnlock {vault} {isVerifying} {isInitializing} {pinProtected} onUnlock={unlockStandalone}
+      pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
+      onUnlockPin={unlockWithPin} onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
+      {...onLockScreen ? { onVisibility: onLockScreen } : {}} />
   {:else}
     {@render hub()}
   {/if}
