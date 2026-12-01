@@ -18,6 +18,10 @@ type VerifyDrive = {
   readonly invited: string;
   readonly authorization: GoogleOAuthTokens;
 };
+type DriveGrantAuthorization = {
+  readonly account: string;
+  readonly onChecking: () => void;
+};
 type DriveGrantResult = Result<
   GoogleDriveAccess,
   EnrollmentAccountFailure | OAuthFailure
@@ -67,10 +71,10 @@ export class EnrollmentGrantAccounts {
   }
 
   /** The prepared GIS client opens its consent window within this click. */
-  static async authorizeDrive(
-    account: string,
-    onChecking: () => void,
-  ): Promise<DriveGrantResult> {
+  static async authorizeDrive({
+    account,
+    onChecking,
+  }: DriveGrantAuthorization): Promise<DriveGrantResult> {
     const request: Parameters<
       typeof googleOAuthSession.requestGoogleDriveSharedAccess
     >[0] = {

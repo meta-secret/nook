@@ -176,21 +176,33 @@ test('cancellation and a failed saved-account admission permit retry without car
   expect(vault.errorMsg).toBe('')
 })
 
-test('a changed invitation cannot admit a late Google authorization', async () => {
-  const { vault, view, ready, popup, lookup, account, authorization, connect } =
-    receiving()
-  await ready()
-  await fireEvent.click(view.getByTestId('join-google-sign-in'))
-  popup.finish(ok(authorization))
-  await waitFor(() =>
-    expect(view.getByRole('status').textContent).toContain(
-      en.receiver.checking_google,
-    ),
-  )
-  vault.enrollmentJoinRevision += 1
-  lookup.finish(
-    ok({ kind: GoogleAccountIdentityKind.Available, label: account }),
-  )
-  await waitFor(() => expect(view.queryByRole('status')).toBeFalsy())
-  expect(connect).not.toHaveBeenCalled()
-})
+test.each(['invitation', 'credential'])(
+  'a changed %s cannot admit a late Google authorization',
+  async (change) => {
+    const {
+      vault,
+      view,
+      ready,
+      popup,
+      lookup,
+      account,
+      authorization,
+      connect,
+    } = receiving()
+    await ready()
+    await fireEvent.click(view.getByTestId('join-google-sign-in'))
+    popup.finish(ok(authorization))
+    await waitFor(() =>
+      expect(view.getByRole('status').textContent).toContain(
+        en.receiver.checking_google,
+      ),
+    )
+    if (change === 'invitation') vault.enrollmentJoinRevision += 1
+    else await view.rerender({ hasKey: true })
+    lookup.finish(
+      ok({ kind: GoogleAccountIdentityKind.Available, label: account }),
+    )
+    await waitFor(() => expect(view.queryByRole('status')).toBeFalsy())
+    expect(connect).not.toHaveBeenCalled()
+  },
+)

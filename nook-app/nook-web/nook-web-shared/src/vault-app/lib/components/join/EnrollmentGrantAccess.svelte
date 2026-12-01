@@ -126,10 +126,15 @@
 
   function currentAttempt(): () => boolean {
     const choice = cloud
+    const activeGrant = grant
     const epoch = vault.sessionEpoch
     const revision = vault.enrollmentJoinRevision
-    return () => mounted && cloud === choice &&
-      vault.sessionEpoch === epoch && vault.enrollmentJoinRevision === revision
+    return () =>
+      mounted &&
+      cloud === choice &&
+      grant === activeGrant &&
+      vault.sessionEpoch === epoch &&
+      vault.enrollmentJoinRevision === revision
   }
 
   async function connect(access?: GoogleDriveAccess): Promise<void> {
@@ -139,7 +144,8 @@
     phase = 'connect'
     try {
       await onContinue(access)
-      if (current() && vault.errorMsg !== previousError) lastJoinError = vault.errorMsg
+      if (current() && vault.errorMsg !== previousError)
+        lastJoinError = vault.errorMsg
     } catch {
       if (current()) errorKey = I18N_KEYS.ProviderIdentitiesFinishJoinFailed
     } finally {
@@ -157,10 +163,13 @@
     clearAttemptError()
     phase = 'signIn'
     try {
-      const result = await EnrollmentGrantAccounts.authorizeDrive(
-        drive.account,
-        () => { if (current()) phase = 'checkAccount' },
-      )
+      const request: Parameters<typeof EnrollmentGrantAccounts.authorizeDrive>[0] = {
+        account: drive.account,
+        onChecking: () => {
+          if (current()) phase = 'checkAccount'
+        },
+      }
+      const result = await EnrollmentGrantAccounts.authorizeDrive(request)
       if (!current()) return
       if (result.isErr()) {
         const failure = result.error
