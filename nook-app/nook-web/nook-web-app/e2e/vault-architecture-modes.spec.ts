@@ -760,6 +760,8 @@ test.describe('vault architecture modes', () => {
     ).toHaveCount(0)
 
     await openOnboardDevicePanel(page)
+    const settings = page.getByTestId('invite-provider-settings')
+    await settings.click()
     await expect(
       page.getByTestId(`onboard-provider-${SHARED_PROVIDER.id}`),
     ).toBeChecked({
@@ -769,6 +771,7 @@ test.describe('vault architecture modes', () => {
       page.getByTestId(`onboard-provider-${PERSONAL_ONLY_PROVIDER.id}`),
     ).toHaveCount(0)
 
+    await settings.click()
     // The invite names one of the vault folder's accounts. Until one is
     // picked, no link is issued.
     const accounts = page
@@ -782,11 +785,8 @@ test.describe('vault architecture modes', () => {
     await expect(
       accounts.getByTestId(`authorized-account-pick-${SHARED_JOINER_IDENTITY}`),
     ).toHaveCount(0)
-    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
-    await page.getByTestId('onboard-device-submit').click()
-    await expect(page.getByTestId('onboard-error')).toContainText(
-      /choose the account/i,
-    )
+    await expect(page.getByTestId('onboard-passphrase-input')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-device-submit')).toHaveCount(0)
     await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
 
     // The invite only picks: the joiner's account is authorized on the Sync
@@ -805,7 +805,6 @@ test.describe('vault architecture modes', () => {
       ),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openOnboardDevicePanel(page)
-    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     const joinerPick = accounts.getByTestId(
       `authorized-account-pick-${SHARED_JOINER_IDENTITY}`,
     )
@@ -820,7 +819,8 @@ test.describe('vault architecture modes', () => {
       SHARED_JOINER_IDENTITY,
     ])
     await joinerPick.click()
-    await expect(joinerPick).toHaveAttribute('aria-checked', 'true')
+    await expect(joinerPick).toBeChecked()
+    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     await page.getByTestId('onboard-device-submit').click()
 
     // Issuing seals the invite under the passphrase and publishes the identity

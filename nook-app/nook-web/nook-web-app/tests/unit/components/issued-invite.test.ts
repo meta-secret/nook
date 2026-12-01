@@ -48,9 +48,11 @@ describe('issued invitation', () => {
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
     const { view, issued } = receipt()
     expect(
-      view.getByRole('heading', { name: enLocale.add_device.open_title })
-        .textContent,
+      view.getByText(enLocale.add_device.open_title).textContent,
     ).toContain('04')
+    expect(view.getByRole('heading', { name: enLocale.join.link_label })).toBe(
+      document.activeElement,
+    )
     expect(view.getByText(/recipient@example\.test/).textContent).toContain(
       'Google Drive',
     )

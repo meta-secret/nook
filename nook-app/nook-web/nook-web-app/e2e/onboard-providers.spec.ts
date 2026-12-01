@@ -6,6 +6,7 @@ import {
   forceVaultQuiescentForE2e,
   openIdentityPanel,
   openOnboardDevicePanel,
+  pickOnboardInviteAccount,
   seedExtraOauthFileProviders,
   seedOauthFileSyncProvidersWhileUnlocked,
   installOauthFileRemoteForLocalE2e,
@@ -60,9 +61,10 @@ test.describe('identity onboarding provider picker', () => {
   }) => {
     await seedOauthFileSyncProvidersWhileUnlocked(page)
     await openOnboardDevicePanel(page)
-    await expect(page.getByTestId('onboard-provider-list')).toBeVisible({
+    await expect(page.getByTestId('invite-row-recipient')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await pickOnboardInviteAccount(page)
     await expect(page.getByTestId('onboard-device-submit')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
@@ -120,6 +122,7 @@ test.describe('identity onboarding provider picker', () => {
     await waitForLoadedSyncProviders(page, 2)
 
     await openOnboardDevicePanel(page)
+    await page.getByTestId('invite-provider-settings').click()
     const providerList = page.getByTestId('onboard-provider-list')
     await expect(providerList).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
