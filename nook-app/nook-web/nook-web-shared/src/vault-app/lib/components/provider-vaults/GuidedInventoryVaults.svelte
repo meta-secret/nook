@@ -8,17 +8,11 @@
   let {
     vault,
     choice,
-    disabled,
     standing,
-    canOpen,
-    onOpen,
   }: {
     vault: VaultState
     choice: ProviderIdentityChoice
-    disabled: boolean
     standing: string
-    canOpen: (row: ProviderVaultSummary) => boolean
-    onOpen: (row: ProviderVaultSummary) => void
   } = $props()
 
   const linkedOnly = $derived(
@@ -26,16 +20,22 @@
       (link) => !choice.vaults.some((row) => row.storeId === link.store_id),
     ),
   )
+  const mixedAccess = $derived(
+    choice.vaults.some(
+      (row) => row.access.state !== choice.vaults[0]?.access.state,
+    ),
+  )
+
   function access(row: ProviderVaultSummary): string {
     switch (row.access.state) {
       case 'syncs':
-        return vault.t(I18N_KEYS.CloudInventorySyncs)
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventorySyncs) : ''
       case 'granted':
-        return vault.t(I18N_KEYS.CloudInventoryGranted)
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryGranted) : ''
       case 'requested':
         return vault.t(I18N_KEYS.AccessCheckIdentityRequested)
       case 'unchecked':
-        return vault.t(I18N_KEYS.CloudInventoryUnchecked)
+        return mixedAccess ? vault.t(I18N_KEYS.CloudInventoryUnchecked) : ''
       case 'otherIdentityHere': {
         const label: Parameters<typeof vault.t>[0] = {
           key: I18N_KEYS.AccessCheckIdentityOtherHere,
@@ -53,36 +53,22 @@
   {#if choice.vaults.length || linkedOnly.length}
     <ul class="vault-list">
       {#each choice.vaults as row (row.storeId)}
-        {@const opens = canOpen(row)}
-        {@const status = opens ? '' : access(row)}
+        {@const status = access(row)}
         {@const name = row.name.state === 'named' ? row.name.name : row.shortId}
         <li
-          class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-2"
+          class="min-w-0 break-words py-2"
           data-testid="inventory-vault"
           data-store-id={row.storeId}
           data-access={row.access.state}
         >
-          <div class="min-w-0 break-words">
-            <p class="font-medium">
-              {name}
-            </p>
-            {#if status && status !== standing}<p
-                class="text-sm text-muted-foreground"
-              >
-                {status}
-              </p>{/if}
-          </div>
-          {#if opens}
-            <button
-              type="button"
-              class="device-setup-secondary"
-              data-testid="inventory-open-vault"
-              {disabled}
-              onclick={() => onOpen(row)}
-              >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}
-              <span class="sr-only"> · {name}</span></button
+          <p class="font-medium">
+            {name}
+          </p>
+          {#if status && status !== standing}<p
+              class="text-sm text-muted-foreground"
             >
-          {/if}
+              {status}
+            </p>{/if}
         </li>
       {/each}
       {#each linkedOnly as link (link.store_id)}

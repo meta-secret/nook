@@ -3,11 +3,7 @@ import {
   addSecret,
   addRecoveryPassphrase,
   openLoginProviderSetup,
-  openStorageSettings,
   recoverListedKeyringWithWords,
-  waitForVaultOperationsIdle,
-  waitForVaultSyncIdle,
-  unlockSetupWorkspace,
   connectGoogleDriveGenesisDevice,
   createIsolatedContext,
   createLocalVaultOnLogin,
@@ -15,6 +11,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   listLocalVaultEntries,
   openIdentitiesPage,
+  switchToVaultFromIdentities,
   openStoreId,
   openVaultPage,
   revealSecretValue,
@@ -245,7 +242,7 @@ test('keeps a failed account check separate from an empty backup and can retry i
   ).toEqual([localId])
 })
 
-test('opens exactly the signed remote vault selected from the inspected account', async ({
+test('the ordinary keyring workspace opens a granted store through its saved cloud after recovery', async ({
   page,
   browser,
 }) => {
@@ -279,38 +276,8 @@ test('opens exactly the signed remote vault selected from the inspected account'
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id)
     expect(await localIds()).toEqual([first])
 
-    // Disconnect this browser's saved mount so its one offline vault can
-    // select the cloud afresh. The keyring's signed grant for the second store remains.
-    await openStorageSettings(reader)
-    const provider = reader.getByTestId('settings-provider-oauth-file')
-    await expect(provider).toBeVisible()
-    await waitForVaultSyncIdle(reader)
-    await waitForVaultOperationsIdle(reader)
-    reader.once('dialog', (dialog) => dialog.accept())
-    const savedProvider = reader.getByRole('listitem').filter({ has: provider })
-    await savedProvider.locator('[data-testid^="remove-provider-"]').click()
-    await expect(provider).toHaveCount(0)
-    await reader.goto('/setup?step=cloud')
-    await unlockSetupWorkspace(reader)
-    await reader.getByTestId('provider-option-oauth-file').click()
-    const inventory = reader.getByTestId('guided-cloud-inventory')
-    const row = inventory.locator(
-      `[data-testid="inventory-vault"][data-store-id="${second}"]`,
-    )
-    const keyring = inventory
-      .getByTestId('setup-identity')
-      .filter({ has: reader.locator(`[data-store-id="${second}"]`) })
-    await expect(row).toBeHidden()
-    await keyring.getByTestId('inventory-keyring-toggle').press('Enter')
-    await expect(row).toBeVisible()
-    await expect(row).toHaveAttribute('data-access', 'syncs')
-    expect(await localIds()).toEqual([first])
-    const open = row.getByTestId('inventory-open-vault')
-    await expect(open).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    await open.click()
-    await expect(reader.getByTestId('vault-panel')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await openIdentitiesPage(reader)
+    await switchToVaultFromIdentities(reader, second)
     expect(await openStoreId(reader)).toBe(second)
     expect(await revealSecretValue(reader, 'East')).toBe(
       'Remote fixture secret East',

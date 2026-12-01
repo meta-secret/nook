@@ -104,7 +104,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    inventory, where **Change account** remains available. Before writing, Nook
    lists the identities and vaults visible
    in the selected account, repository, bucket or existing share. Access and
-   recovery actions follow the permissions for each listed item. The **Keyrings**
+   recovery actions apply to the selected keyring. Its vaults are listed for
+   reference. Adding an admitted keyring connects that cloud to it, and its
+   vaults can be opened from the ordinary keyring workspace. The **Keyrings**
    list starts collapsed. Each row shows its public three-word identifier; opening
    it reveals vaults, access, and the actions available for that keyring. Browsing
    leaves both the cloud location and the local vault untouched. An iCloud

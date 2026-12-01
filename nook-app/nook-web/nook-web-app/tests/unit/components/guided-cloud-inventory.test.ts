@@ -138,7 +138,7 @@ test('groups real native summaries by identity and offers only its allowed actio
   expect(onBackup).not.toHaveBeenCalled()
 })
 
-test('an openable vault leads the mixed keyring while protected enrollment stays in its options', async () => {
+test('a keyring with granted and locked vaults offers enrollment directly without opening either store', async () => {
   const keyring = joinedSummary('idn_sharedvault', 'keyInUse')
   const granted = { ...keyring, access: { state: 'granted' } as const }
   const locked = { ...keyring, storeId: 'store_othersecret' }
@@ -146,29 +146,20 @@ test('an openable vault leads the mixed keyring while protected enrollment stays
     kind: 'loaded',
     listing: { identities: [], vaults: [granted, locked] },
   })
-  vi.spyOn(GuidedCloudInventory.prototype, 'canOpen').mockImplementation(
-    (row) => row.storeId === granted.storeId,
-  )
-  const open = vi
-    .spyOn(GuidedCloudInventory.prototype, 'open')
-    .mockResolvedValue({ kind: 'opened' })
   const act = vi
     .spyOn(GuidedCloudInventory.prototype, 'act')
     .mockResolvedValue({ kind: 'waiting' })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   expect(view.queryByTestId('provider-identity-standing')).toBeFalsy()
-  expect(view.queryByText(en.cloud_inventory.granted)).toBeFalsy()
+  expect(view.getByText(en.cloud_inventory.granted)).toBeTruthy()
   expect(view.getByText(en.workspace.status_locked)).toBeTruthy()
   expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
-  expect(view.getAllByTestId('inventory-open-vault')).toHaveLength(1)
-  await fireEvent.click(view.getByTestId('inventory-open-vault'))
-  expect(open).toHaveBeenCalledWith(granted)
+  expect(view.getAllByTestId('inventory-vault')).toHaveLength(2)
+  for (const row of view.getAllByTestId('inventory-vault'))
+    expect(within(row).queryByRole('button')).toBeFalsy()
+  expect(view.queryByTestId('inventory-keyring-options')).toBeFalsy()
   expect(act).not.toHaveBeenCalled()
-  const options = view.getByTestId('inventory-keyring-options')
-  expect(options.closest('details')?.open).toBe(false)
-  await fireEvent.click(options)
-  expect(options.closest('details')?.open).toBe(true)
   const enrollment = view.getByRole('button', {
     name: en.cloud_inventory.add_keyring,
   })

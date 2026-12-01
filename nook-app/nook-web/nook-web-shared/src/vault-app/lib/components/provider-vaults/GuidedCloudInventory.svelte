@@ -27,7 +27,6 @@
 
   type ProviderDraft = ConstructorParameters<typeof GuidedCloudInventory>[1]
   type ProviderIdentityChoice = PlannedDecision['choice']
-  type ProviderVaultSummary = ProviderIdentityChoice['vaults'][number]
 
   let {
     vault,
@@ -189,13 +188,6 @@
       if (reader === source) inventoryBusy = false
     }
   }
-  function openVault(row: ProviderVaultSummary): void {
-    const operation: InventoryOperation = {
-      id: row.storeId,
-      run: () => source.open(row),
-    }
-    void act(operation)
-  }
 </script>
 
 <section
@@ -283,7 +275,6 @@
           <GuidedInventoryKeyring
             {vault}
             {choice}
-            hasOpenVault={choice.vaults.some((row) => source.canOpen(row))}
             repeatedName={choice.identity.name.state === 'named' &&
               repeatedNames.has(choice.identity.name.name.trim())}
             {disabled}
@@ -291,14 +282,7 @@
             onCheck={check}
           >
             {#snippet children(standing: string)}
-              <GuidedInventoryVaults
-                {standing}
-                {vault}
-                {choice}
-                {disabled}
-                canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
-                onOpen={openVault}
-              />
+              <GuidedInventoryVaults {standing} {vault} {choice} />
             {/snippet}
           </GuidedInventoryKeyring>
         {/each}

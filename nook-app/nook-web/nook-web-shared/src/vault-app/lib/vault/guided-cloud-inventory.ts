@@ -13,7 +13,6 @@ import {
   type NookRemoteSource,
   type ProviderDraft,
   type ProviderIdentityChoice,
-  type ProviderVaultSummary,
 } from "$app-wasm";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import type { ListedVaults } from "$lib/components/provider-vaults/drive-vault-inventory";
@@ -30,7 +29,6 @@ import {
   type IdentityPlanRun,
 } from "./identity-plan-actions";
 import { ProviderPersistenceActions } from "./provider-persistence.svelte";
-import { ActiveVaultKind } from "./state/provider.svelte";
 import { WorkspaceSection } from "./state/ui.svelte";
 
 type InventoryFailure = { readonly kind: "failed"; readonly failure: string };
@@ -39,7 +37,7 @@ export type GuidedInventoryRead =
   | { readonly kind: "unaddressed" | "repositoryUnavailable" | "stale" }
   | InventoryFailure;
 export type GuidedInventoryAction =
-  | { readonly kind: "refresh" | "opened" | "waiting" | "stale" }
+  | { readonly kind: "refresh" | "connected" | "waiting" | "stale" }
   | InventoryFailure;
 
 /** A read and the actions on its results are tied to the same staged account. */
@@ -217,60 +215,6 @@ export class GuidedCloudInventory {
     return checked.mapErr((failure) => this.vault.t(failure.translationKey));
   }
 
-  canOpen(summary: ProviderVaultSummary): boolean {
-    const row = this.listing?.vaults.find(
-      (vault) => vault.storeId === summary.storeId,
-    );
-    return Boolean(
-      this.current() &&
-      this.vault.isAuthenticated &&
-      row &&
-      (row.access.state === "syncs" || row.access.state === "granted"),
-    );
-  }
-
-  async open(summary: ProviderVaultSummary): Promise<GuidedInventoryAction> {
-    if (!this.source || !this.canOpen(summary)) return { kind: "stale" };
-    const vault = this.vault;
-    if (
-      vault.activeVault.kind !== ActiveVaultKind.Open ||
-      vault.activeVault.storeId !== summary.storeId
-    ) {
-      const origin = window.location.href;
-      const section = vault.workspaceSection;
-      const selected: NonNullable<
-        Parameters<typeof vault.identityControl.openVault>[1]
-      > = {
-        source: this.source,
-        current: () => this.current() && window.location.href === origin,
-      };
-      const opened = await vault.identityControl.openVault(
-        summary.storeId,
-        selected,
-      );
-      if (opened.isErr())
-        return this.current()
-          ? this.failed(opened.error.translationKey)
-          : { kind: "stale" };
-      if (
-        window.location.href !== origin ||
-        vault.workspaceSection !== section ||
-        vault.providerDraft !== this.draft
-      )
-        return { kind: "stale" };
-    }
-    if (
-      !vault.isAuthenticated ||
-      vault.activeVault.kind !== ActiveVaultKind.Open ||
-      vault.activeVault.storeId !== summary.storeId
-    )
-      return this.failed(I18N_KEYS.ErrorsVaultConnectionFailed);
-    vault.cancelProviderSetup();
-    vault.cancelAddProvider();
-    vault.openSection(WorkspaceSection.Vault);
-    return { kind: "opened" };
-  }
-
   async act(
     choice: ProviderIdentityChoice,
     decision: IdentityDecision,
@@ -307,7 +251,7 @@ export class GuidedCloudInventory {
         break;
     }
     const saved = await this.finishRecovery(choice.identity.identityId);
-    if (saved) return { kind: "opened" };
+    if (saved) return { kind: "connected" };
     return this.current()
       ? { kind: "failed", failure: this.vault.errorMsg }
       : { kind: "stale" };
