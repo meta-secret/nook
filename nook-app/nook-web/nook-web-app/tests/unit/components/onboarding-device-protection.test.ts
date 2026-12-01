@@ -1,6 +1,8 @@
-import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
+import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
+import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
 import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
 import {
@@ -37,6 +39,52 @@ function dock(
   })
   return { vault, view, ready }
 }
+
+test.each([en, ru])(
+  'local device setup marks the displayed part without adding another navigation control',
+  async (locale) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(locale)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const protect = render(FirstRunProtectStep, { vault, onBack: vi.fn() })
+    const progress = protect.getByRole('list', {
+      name: locale.first_run.guide.local_access,
+    })
+    const [first, second] = within(progress).getAllByRole('listitem')
+    expect(first.getAttribute('aria-current')).toBe('step')
+    expect(first.textContent).toContain(locale.first_run.guide.protect_device)
+    expect(second.textContent).toContain(locale.first_run.vault_create)
+    expect(second.getAttribute('aria-current')).toBe('false')
+    expect(progress.querySelector('a, button, [tabindex]')).toBeFalsy()
+
+    vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
+    vault.errorMsg = locale.device_protection.not_found_title
+    await waitFor(() => expect(protect.getByRole('alert')).toBeTruthy())
+    expect(first.getAttribute('aria-current')).toBe('step')
+
+    vault.firstRunEmptyDriveToken = 'staged'
+    await waitFor(() =>
+      expect(protect.queryByTestId('local-setup-progress')).toBeFalsy(),
+    )
+    protect.unmount()
+    vault.firstRunEmptyDriveToken = ''
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.isInitializing = false
+    vault.errorMsg = ''
+    const naming = render(FirstRunVaultStep, { vault })
+    const namedProgress = naming.getByRole('list', {
+      name: locale.first_run.guide.local_access,
+    })
+    const [done, current] = within(namedProgress).getAllByRole('listitem')
+    expect(done.getAttribute('aria-current')).toBe('false')
+    expect(done.textContent).toContain(locale.first_run.guide.complete)
+    expect(current.getAttribute('aria-current')).toBe('step')
+    expect(current.textContent).toContain(locale.first_run.vault_create)
+    expect(
+      naming.getByRole('button', { name: locale.first_run.vault_create }),
+    ).toBeTruthy()
+  },
+)
 
 test.each([en, ru])(
   'the sender offers authentication first and can retry without starting enrollment',
