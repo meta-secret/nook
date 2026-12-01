@@ -36,23 +36,29 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   let resolveRead: (result: GuidedInventoryRead) => void = () => {}
   const read = vi
     .spyOn(GuidedCloudInventory.prototype, 'read')
-    .mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveRead = resolve
-      }),
+    .mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve
+        }),
     )
-    .mockResolvedValue({
-      kind: 'loaded',
-      listing: { vaults: [], identities: [] },
-    })
   const { view, onBackup } = show()
-  expect(view.getByTestId('guided-inventory-loading')).toBeTruthy()
+  function expectLoading() {
+    const status = view.getByRole('status')
+    expect(status.textContent?.trim()).toBe(en.cloud_inventory.loading)
+    expect(status.querySelector('[aria-hidden="true"]')).toBeTruthy()
+  }
+  expectLoading()
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
   resolveRead({ kind: 'failed', failure: 'Access denied' })
   expect((await view.findByRole('alert')).textContent).toBe('Access denied')
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+  expectLoading()
+  resolveRead({ kind: 'loaded', listing: { vaults: [], identities: [] } })
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
+  expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   expect(
     view
       .getByTestId('guided-inventory-backup')

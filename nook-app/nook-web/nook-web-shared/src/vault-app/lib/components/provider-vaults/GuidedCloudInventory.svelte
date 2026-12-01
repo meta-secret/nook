@@ -229,6 +229,7 @@
   {:else if !result}
     <p role="status" data-testid="guided-inventory-loading">
       {vault.t(I18N_KEYS.CloudInventoryLoading)}
+      <span class="read-progress" aria-hidden="true"></span>
     </p>
   {:else if result.kind === 'failed' || (choices && choices.isErr())}
     <p
@@ -314,6 +315,34 @@
 </section>
 
 <style>
+  .read-progress {
+    display: block;
+    height: 3px;
+    margin-top: 0.5rem;
+    background: var(--setup-rule);
+  }
+  .read-progress::after {
+    content: '';
+    display: block;
+    width: 25%;
+    height: 100%;
+    background: var(--setup-signal);
+    transform: translateX(150%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .read-progress::after {
+      animation: reading 1.4s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes reading {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+
   .guided-cloud-inventory button.backup-beside {
     justify-self: start;
     padding-inline: 0.85rem;
