@@ -165,9 +165,11 @@ export class ProviderPersistenceActions {
    * serves it too. The identity in use and its providers stay as they are. */
   async saveProviderForAddedIdentity(
     identityId: string,
+    selection?: SelectedProviderSave,
   ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
     const state = this.state;
     const target: ProviderSaveTarget = {
+      ...(selection ? { selection } : {}),
       snapshot: { providers: [], activeVaultStoreId: unselectedVaultScope() },
       providerStoreId: unscopedProviderVault(),
       duplicates: DuplicateHandling.of(true),
@@ -178,6 +180,12 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const snapshot = outcome.snapshot;
       return await state.enqueueStorage(async () => {
+        if (selection && !selection.current())
+          return storageErr(
+            new StorageOperationFailure(
+              StorageOperationFailureKind.GenerationChanged,
+            ),
+          );
         const manager = state.admitManager();
         if (manager.isErr()) return storageErr(manager.error);
         try {
