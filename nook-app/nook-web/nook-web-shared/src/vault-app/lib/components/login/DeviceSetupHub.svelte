@@ -423,12 +423,7 @@
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
   {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
-    <LocalSetupStage
-      {vault}
-      current={3}
-      {vaultName}
-      focusOnReturn="setup-start-cloud"
-    >
+    <LocalSetupStage {vault} current={3} focusOnReturn="setup-start-cloud">
       <div class="setup-dock-row">
         <div class="setup-dock-context">
           <h2>{vaultName}</h2>

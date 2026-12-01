@@ -13,6 +13,8 @@
     isVerifying,
     isInitializing,
     submitLabel,
+    busyLabel = '',
+    disabled = false,
     onboarding = false,
     initialName = '',
     testId = 'login-create-device-vault-btn',
@@ -25,6 +27,8 @@
     isVerifying: boolean
     isInitializing: boolean
     submitLabel: string
+    busyLabel?: string
+    disabled?: boolean
     onboarding?: boolean
     initialName?: string
     testId?: string
@@ -38,7 +42,7 @@
 
   let vaultName = $state(untrack(() => initialName))
 
-  const isBusy = $derived(isVerifying || isInitializing)
+  const isBusy = $derived(isVerifying || isInitializing || disabled)
   const trimmedName = $derived(vaultName.trim())
   const canSubmit = $derived(
     trimmedName.length > 0 && trimmedName.length <= VAULT_NAME_MAX_LENGTH,
@@ -97,7 +101,7 @@
     >
       {#if isVerifying}
         <RefreshCw class="size-4 animate-spin" />
-        {vault.t(I18N_KEYS.LoginCreatingVault)}
+        {busyLabel || vault.t(I18N_KEYS.LoginCreatingVault)}
       {:else if isInitializing}
         <RefreshCw class="size-4 animate-spin" />
         {vault.t(I18N_KEYS.OnboardingLoadingEngine)}
