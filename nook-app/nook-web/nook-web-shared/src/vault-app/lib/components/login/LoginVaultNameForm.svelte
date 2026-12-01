@@ -17,6 +17,7 @@
     initialName = '',
     testId = 'login-create-device-vault-btn',
     hint = VaultNameHint.Shown,
+    onNameChange,
     onCreate,
     beside,
   }: {
@@ -28,6 +29,7 @@
     initialName?: string
     testId?: string
     hint?: VaultNameHint
+    onNameChange?: (name: string) => void
     onCreate: (label: string) => void | Promise<void>
     /** Another answer to the same question, beside the submit button: a
      * quieter control such as Not now. */
@@ -67,6 +69,7 @@
       autocomplete="off"
       data-testid="login-vault-name-input"
       bind:value={vaultName}
+      oninput={(event) => onNameChange?.(event.currentTarget.value)}
       disabled={isBusy}
       onkeydown={(event) => {
         if (event.key === 'Enter') {

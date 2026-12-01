@@ -23,8 +23,7 @@
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
-  import LocalSetupProgress from '$lib/components/login/LocalSetupProgress.svelte'
-  import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
+  import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
@@ -967,13 +966,12 @@
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
   {:else if confirmedFirstVault}
-    <DeviceSetupGuide {vault} step={1}>
-      <LocalSetupProgress {vault} current={2} />
+    <LocalSetupStage {vault} current={2} focusOnReturn="setup-resume-vault">
       <DeviceSetupVaultCopy {vault} />
-      <Button disabled={isVerifying || isInitializing} data-testid="setup-resume-vault" onclick={resumeLocalSetup}>
+      <Button disabled={isVerifying || isInitializing} id="setup-resume-vault" data-testid="setup-resume-vault" onclick={resumeLocalSetup}>
         {vault.t(I18N_KEYS.FirstRunVaultCreate)}
       </Button>
-    </DeviceSetupGuide>
+    </LocalSetupStage>
   {:else if guidedUnlock}
     <GuidedDeviceUnlock
       {vault}

@@ -6,11 +6,13 @@
   let {
     vault,
     current,
+    completedThrough = 0,
     pending = false,
     pendingLabel = '',
   }: {
     vault: VaultState
     current: 1 | 2 | 3
+    completedThrough?: number
     pending?: boolean
     pendingLabel?: string
   } = $props()
@@ -30,7 +32,8 @@
   {#each labels as label, index (index)}
     {@const number = index + 1}
     {@const active = number === current}
-    {@const complete = number < current || current === 3}
+    {@const complete =
+      number <= completedThrough || number < current || current === 3}
     <li aria-current={active ? 'step' : 'false'} class:complete>
       <span class="segment" aria-hidden="true">
         <span class="number">{number}</span>

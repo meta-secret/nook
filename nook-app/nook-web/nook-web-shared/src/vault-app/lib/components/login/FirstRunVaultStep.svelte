@@ -1,23 +1,25 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { focusHeadingOnEntry } from './focus-after-render'
-  import LocalSetupProgress from './LocalSetupProgress.svelte'
-  import DeviceSetupGuide from './DeviceSetupGuide.svelte'
+  import { untrack } from 'svelte'
+  import LocalSetupStage from './LocalSetupStage.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
 
   let { vault }: { vault: VaultState } = $props()
+  let draftName = $state(
+    untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
+  )
 </script>
 
-<DeviceSetupGuide {vault} step={1}>
-  <LocalSetupProgress
-    {vault}
-    current={2}
-    pending={vault.isVerifying}
-    pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
-  />
+<LocalSetupStage
+  {vault}
+  current={2}
+  focusOnReturn="login-vault-name"
+  pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
+>
   <section
     class="setup-dock-row"
     aria-labelledby="name-vault-heading"
@@ -35,7 +37,8 @@
         {vault}
         isVerifying={vault.isVerifying}
         isInitializing={vault.isInitializing}
-        initialName={vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
+        initialName={draftName}
+        onNameChange={(name) => (draftName = name)}
         submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
         hint={VaultNameHint.Hidden}
         onCreate={(name: string) =>
@@ -43,4 +46,4 @@
       />
     </div>
   </section>
-</DeviceSetupGuide>
+</LocalSetupStage>

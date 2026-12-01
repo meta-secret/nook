@@ -14,7 +14,7 @@
   import { generate_id } from '$lib/nook'
   import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
-  import LocalSetupProgress from './LocalSetupProgress.svelte'
+  import LocalSetupStage from './LocalSetupStage.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import { GuidedDriveConsent } from './guided-drive-consent.svelte'
@@ -357,6 +357,15 @@
   />
 {/snippet}
 
+{#snippet completedBack()}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+    testId="setup-back-to-cloud"
+    disabled={backDisabled}
+    onBack={editCloud}
+  />
+{/snippet}
+
 {#snippet openVault()}
   <button
     type="button"
@@ -375,13 +384,22 @@
     <SetupDockBack
       label={vault.t(I18N_KEYS.CommonBack)}
       testId="setup-back-to-ready"
+      disabled={backDisabled}
       onBack={() => showCloudPicker(false)}
     />
   {:else if selected && selected.syncCheckpoint?.state === 'synced'}
     <SetupDockBack
       label={vault.t(I18N_KEYS.CommonBack)}
       testId="setup-back-to-invite"
+      disabled={backDisabled}
       onBack={() => keep(selected)}
+    />
+  {:else}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.WorkspaceBackToVault)}
+      testId="setup-back-to-vault"
+      disabled={backDisabled}
+      onBack={onOpenVault}
     />
   {/if}
 {/snippet}
@@ -393,19 +411,24 @@
 />
 
 <section bind:this={section}>
-  {#if complete && !configuring}
+  {#if complete && !configuring && !revisiting && !cloudIntent}
     <DeviceSetupGuide
       {vault}
       step={3}
       complete
+      navigation={completedBack}
       vaultActions={openVault}
       {deviceCount}
       {selectedCloud}
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
   {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
-    <DeviceSetupGuide {vault} step={1} localReady>
-      <LocalSetupProgress {vault} current={3} />
+    <LocalSetupStage
+      {vault}
+      current={3}
+      {vaultName}
+      focusOnReturn="setup-start-cloud"
+    >
       <div class="setup-dock-row">
         <div class="setup-dock-context">
           <h2>{vaultName}</h2>
@@ -437,16 +460,12 @@
           >
         </div>
       </div>
-    </DeviceSetupGuide>
+    </LocalSetupStage>
   {:else if configuring || revisiting || cloudIntent || !selected || selected.syncCheckpoint?.state !== 'synced'}
     <DeviceSetupGuide
       {vault}
       step={2}
-      {...configuring
-        ? { navigation: cloudBack }
-        : !hasSyncedCloud || selected
-          ? { navigation: pickerBack }
-          : {}}
+      navigation={configuring ? cloudBack : pickerBack}
       deviceCount={configuring ? 0 : deviceCount}
     >
       {#if configuring}
