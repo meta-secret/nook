@@ -370,6 +370,7 @@ Every place that offers "Add a device" opens this.
           : I18N_KEYS.FirstRunGuideBackToVaults,
       )}
       testId="add-device-back"
+      disabled={isBusy}
       {onBack}
     />
     {#if vault.errorMsg}
@@ -402,6 +403,7 @@ Every place that offers "Add a device" opens this.
                 : I18N_KEYS.FirstRunGuideBackToVaults,
             )}
             testId="add-device-back"
+            disabled={isBusy}
             {onBack}
           />
         {/if}
