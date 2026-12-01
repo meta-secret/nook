@@ -2426,6 +2426,10 @@
     "found_hint": "Use your passkey, recovery words, or approval from a connected device to restore access."
   },
   "receiver": {
+    "preparing_google": "Preparing Google sign-in…",
+    "waiting_google": "Waiting for Google sign-in…",
+    "checking_google": "Checking your Google account…",
+    "connecting": "Connecting this device…",
     "connect_device": "Connect this device",
     "other_device": "Other device",
     "neutral_diagram": "This device can sync an encrypted vault copy through your cloud.",
