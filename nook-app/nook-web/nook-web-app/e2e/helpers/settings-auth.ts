@@ -675,7 +675,7 @@ export async function expectSetupLocked(page: Page) {
   await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(page).toHaveURL(/\/setup$/)
   await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
-    /lock/i,
+    'Unlock this device',
   )
   await expect(gate.getByRole('button')).toHaveCount(1)
   const unlock = gate.getByTestId('setup-unlock-device')
