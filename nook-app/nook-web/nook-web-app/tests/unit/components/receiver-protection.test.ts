@@ -96,9 +96,9 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   await tick()
   const revision = vault.enrollmentJoinRevision
   await fireEvent.click(view.getByTestId('join-back'))
-  const freshField = view.getByTestId(
-    'enrollment-password-input',
-  ) as HTMLInputElement
+  const freshField = view.getByTestId('enrollment-password-input')
+  if (!(freshField instanceof HTMLInputElement))
+    throw new Error('Expected a passphrase input')
   await waitFor(() => expect(document.activeElement).toBe(freshField))
   expect(freshField.value).toBe('')
   expect(vault.enrollmentJoinRevision).toBeGreaterThan(revision)
