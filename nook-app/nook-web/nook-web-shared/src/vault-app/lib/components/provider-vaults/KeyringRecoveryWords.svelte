@@ -35,19 +35,17 @@ choosing another way returns to the list and joins nothing.
   } = $props()
 
   let working = $state(false)
-  function setWorking(active: boolean): void {
-    working = active
-    if (!guided) return
-    const running = vault.identityControl.recoveryDecision
-    if (active) {
-      vault.identityControl.recoveryDecision = {
-        kind: IdentityRunKind.Running,
-        pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
-      }
-    } else if (running.kind === IdentityRunKind.Running &&
-               running.pick.identityId === join.identityId &&
-               running.pick.decision === 'recoverWithPassphrase') {
-      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+  function beginRecovery(): () => void {
+    const control = vault.identityControl
+    control.recoveryDecision = {
+      kind: IdentityRunKind.Running,
+      pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+    }
+    const owned = control.recoveryDecision
+    // Admission replaces this form before the async native action returns.
+    return () => {
+      if (control.recoveryDecision === owned)
+        control.recoveryDecision = { kind: IdentityRunKind.Idle }
     }
   }
 
@@ -84,5 +82,5 @@ choosing another way returns to the list and joins nothing.
       {join.label}
     </p>
   </div>
-  <RecoveryWordsForm {vault} {join} {connect} {leave} bind:working={() => working, setWorking} />
+  <RecoveryWordsForm {vault} {join} {connect} {leave} bind:working {...guided ? { beginRecovery } : {}} />
 </section>
