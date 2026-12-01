@@ -454,6 +454,7 @@ export type SessionActionsContext = Pick<VaultRuntimeState, "errorMsg"> &
     | "awaitingJoinApproval"
     | "issuedEnrollment"
     | "receivedVaultAccess"
+    | "guidedKeyringJoin"
     | "enrollmentJoinRevision"
     | "isAuthenticated"
     | "joinEnrollmentPrompt"

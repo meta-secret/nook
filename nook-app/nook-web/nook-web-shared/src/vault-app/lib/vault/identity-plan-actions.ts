@@ -3,6 +3,7 @@ import {
   DeviceProtectionStatus,
   type AddedIdentitySelection,
   type NookIdentityJoinCompletion,
+  type ProviderDraft,
   type NookProviderSource,
   type NookVaultManager,
 } from "$app-wasm";
@@ -112,6 +113,7 @@ export class IdentityPlanFailure {
 
 /** The decisions to run, and the provider their identities live on. */
 export type IdentityPlanRun = {
+  readonly guidedDraft?: ProviderDraft;
   readonly source: NookProviderSource;
   readonly planned: readonly PlannedDecision[];
 };
@@ -360,7 +362,7 @@ export class IdentityJoinActions {
 
   /** Finish a join a device approved: Rust adds the identity under its
    * original id, then the page follows it as after an invite join. */
-  async finish(
+  async admit(
     join: IdentityJoinIntent,
   ): Promise<Result<IdentityPlanOutcomeKind, IdentityPlanFailure>> {
     const call: ManagerCall<NookIdentityJoinCompletion["state"]> = {
@@ -384,6 +386,12 @@ export class IdentityJoinActions {
       case "approved":
         break;
     }
+    return ok(IdentityPlanOutcomeKind.Applied);
+  }
+
+  async finish(join: IdentityJoinIntent): Promise<Result<IdentityPlanOutcomeKind, IdentityPlanFailure>> {
+    const admitted = await this.admit(join);
+    if (admitted.isErr()) return admitted;
     const vault = this.vault;
     await new IdentityDirectoryLoader(vault).reload();
     if (!this.current())
@@ -409,6 +417,7 @@ export class IdentityPlanActions {
   async run({
     source,
     planned,
+    guidedDraft,
   }: IdentityPlanRun): Promise<
     Result<IdentityPlanOutcome, IdentityPlanFailure>
   > {
@@ -418,6 +427,7 @@ export class IdentityPlanActions {
     };
     for (const { choice, decision } of planned) {
       const join: IdentityJoinIntent = {
+        ...(guidedDraft ? {guidedDraft} : {}),
         source,
         identityId: choice.identity.identityId,
         label: names.name(choice),
