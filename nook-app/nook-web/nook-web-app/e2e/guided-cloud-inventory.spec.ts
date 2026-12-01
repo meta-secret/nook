@@ -1,6 +1,13 @@
 import { test, expect, type Page } from './fixtures'
 import {
   addSecret,
+  addRecoveryPassphrase,
+  openLoginProviderSetup,
+  openStorageSettings,
+  recoverListedKeyringWithWords,
+  waitForVaultOperationsIdle,
+  waitForVaultSyncIdle,
+  unlockSetupWorkspace,
   connectGoogleDriveGenesisDevice,
   createIsolatedContext,
   createLocalVaultOnLogin,
@@ -28,9 +35,8 @@ async function keepRemoteSecret(page: Page, label: string) {
   return openStoreId(page)
 }
 
-/** Seed the account through normal settings. All three store IDs and both
- * identity logs come from Nook's signed vault and membership records. */
-async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
+/** Both stores are created and filed under one identity through the ordinary UI. */
+async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   await connectGoogleDriveGenesisDevice(
     page,
     target.pat,
@@ -47,7 +53,12 @@ async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   const second = await keepRemoteSecret(page, 'East')
   await syncKeyringNow(page)
   await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 2)
+  return { first, second }
+}
 
+/** All three store IDs and both identity logs come from signed records. */
+async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
+  const { first, second } = await keepTwoVaults(page, target)
   await connectGoogleDriveGenesisDevice(
     page,
     target.pat,
@@ -236,4 +247,77 @@ test('keeps a failed account check separate from an empty backup and can retry i
   expect(
     (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
   ).toEqual([localId])
+})
+
+test('opens exactly the signed remote vault selected from the inspected account', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000)
+  const target = createSyncTarget(
+    '',
+    'granted-cloud-vault',
+    E2eSyncProviderId.File,
+  )
+  const { first, second } = await keepTwoVaults(page, target)
+  const words = await addRecoveryPassphrase(page)
+  await syncKeyringNow(page)
+  await page.goto('about:blank')
+
+  const context = await createIsolatedContext(browser)
+  try {
+    const reader = await context.newPage()
+    await target.stub.install(reader, { accessToken: target.pat })
+    await reader.goto('/app/')
+    await openLoginProviderSetup(reader)
+    await reader.getByTestId('provider-option-oauth-file').click()
+    await reader.getByTestId('google-sign-in-btn').click()
+    await recoverListedKeyringWithWords(
+      reader,
+      { storeId: first, key: 'North', value: 'Remote fixture secret North' },
+      words,
+    )
+    await disableVaultIdleLock(reader)
+    expect(await openStoreId(reader)).toBe(first)
+    const localIds = async () =>
+      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id)
+    expect(await localIds()).toEqual([first])
+
+    // Disconnect this browser's saved mount so its one offline vault can
+    // select the cloud afresh. The keyring's signed grant for the second store remains.
+    await openStorageSettings(reader)
+    const provider = reader.getByTestId('settings-provider-oauth-file')
+    await expect(provider).toBeVisible()
+    await waitForVaultSyncIdle(reader)
+    await waitForVaultOperationsIdle(reader)
+    reader.once('dialog', (dialog) => dialog.accept())
+    const savedProvider = reader.getByRole('listitem').filter({ has: provider })
+    await savedProvider.locator('[data-testid^="remove-provider-"]').click()
+    await expect(provider).toHaveCount(0)
+    await reader.goto('/setup?step=cloud')
+    await unlockSetupWorkspace(reader)
+    await reader.getByTestId('provider-option-oauth-file').click()
+    const inventory = reader.getByTestId('guided-cloud-inventory')
+    if (!(await inventory.isVisible()))
+      await reader.getByTestId('google-sign-in-btn').click()
+    const row = inventory.locator(
+      `[data-testid="inventory-vault"][data-store-id="${second}"]`,
+    )
+    await expect(row).toBeVisible()
+    await expect(row).toHaveAttribute('data-access', 'syncs')
+    expect(await localIds()).toEqual([first])
+    const open = row.getByTestId('inventory-open-vault')
+    await expect(open).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await open.click()
+    await expect(reader.getByTestId('vault-panel')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    expect(await openStoreId(reader)).toBe(second)
+    expect(await revealSecretValue(reader, 'East')).toBe(
+      'Remote fixture secret East',
+    )
+    expect((await localIds()).sort()).toEqual([first, second].sort())
+  } finally {
+    await context.close()
+  }
 })
