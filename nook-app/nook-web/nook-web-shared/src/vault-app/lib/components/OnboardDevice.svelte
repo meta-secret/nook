@@ -16,7 +16,15 @@
 
   import { tick, untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { Ban, Cloud, KeyRound, Plus, QrCode, RefreshCw } from '@lucide/svelte'
+  import {
+    Ban,
+    ChevronDown,
+    Cloud,
+    KeyRound,
+    Plus,
+    QrCode,
+    RefreshCw,
+  } from '@lucide/svelte'
   import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
   import SentinelOnboardingGuidance from '$lib/components/onboard-device/SentinelOnboardingGuidance.svelte'
@@ -78,6 +86,8 @@
   let credentials = $state<Record<string, EnrollmentCredentialChoice>>({})
   /** The authorized account each Google Drive or iCloud invite names. */
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
+  let settingsOpen = $state(false)
+  let settingsTrigger: HTMLButtonElement
   let openPickers = $state<Record<string, boolean>>({})
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
@@ -199,7 +209,6 @@
       return I18N_KEYS.AddDevicePassphraseGenerationFailed
     // The receiver accepts a single line; visual wrapping never changes it.
     if (/[\r\n]/.test(passphrase)) return I18N_KEYS.AddDevicePassphraseOneLine
-    if (!setupLabel) return ''
     if (invitedMounts.length === 0)
       return I18N_KEYS.ErrorsCloudSyncProviderRequired
     if (invitedMounts.some((provider) => awaitsAccount(choiceOf(provider)))) {
@@ -224,11 +233,40 @@
     ),
   )
 
+  const settingsSummary = $derived.by(() => {
+    if (!singleMount) return invitedMounts.map(providerLabel).join(', ')
+    const [provider] = invitedMounts
+    if (!provider) return ''
+    const shape = InviteProviderChoices.shapeOf(provider)
+    let options: readonly InviteKeyOption[] = []
+    if (shape.kind === InviteChoiceShapeKind.S3Key)
+      options = InviteProviderChoices.s3Options(shape.connection)
+    else if (shape.kind === InviteChoiceShapeKind.GithubToken)
+      options = InviteProviderChoices.githubOptions()
+    const choice = options.find(
+      (option) =>
+        option.value ===
+        InviteProviderChoices.valueOf(credentialOf(provider.id)),
+    )
+    return choice
+      ? [choice.id, vault.t(choice.labelKey)].filter(Boolean).join(' · ')
+      : ''
+  })
+
+  function dismissSettings(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !settingsOpen) return
+    event.stopPropagation()
+    event.preventDefault()
+    settingsOpen = false
+    settingsTrigger.focus()
+  }
+
   async function newInvite(): Promise<void> {
     onClearCode()
     passphrase = suggestPassphrase()
     joiners = {}
     openPickers = {}
+    settingsOpen = false
     localError = ''
     await tick()
     const focus: FocusOptions = { preventScroll: true }
@@ -248,7 +286,13 @@
   }
 
   async function submitOnboard() {
-    if (isBusy || isGenerating || waitingForRecipient || missingRequirement)
+    if (
+      isBusy ||
+      isGenerating ||
+      settingsOpen ||
+      waitingForRecipient ||
+      missingRequirement
+    )
       return
     localError = ''
     onClearCode()
@@ -380,120 +424,151 @@
     />
   {:else}
     <form
+      onkeydown={dismissSettings}
       class="grid grid-cols-[minmax(0,1fr)]"
       onsubmit={(event) => {
         event.preventDefault()
         void submitOnboard()
       }}
     >
-      {#if !setupLabel || !singleMount || !sharedMounts.length}
-        <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-          {#if !singleMount}
-            <p class="nk-label">
-              {vault.t(I18N_KEYS.OnboardDeviceInviteProviders)}
-            </p>
-          {/if}
-          <ul
-            class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
-            data-testid="onboard-provider-list"
+      {#if !singleMount || !sharedMounts.length}
+        <section
+          class="invite-settings"
+          data-testid="invite-row-settings"
+          aria-current={settingsOpen ? 'step' : 'false'}
+          aria-labelledby="{formId}-settings-title"
+        >
+          <button
+            id="{formId}-settings-title"
+            class="settings-trigger"
+            bind:this={settingsTrigger}
+            type="button"
+            aria-expanded={settingsOpen}
+            aria-controls="{formId}-settings"
+            data-testid="invite-provider-settings"
+            disabled={isBusy || isGenerating}
+            onclick={() => (settingsOpen = !settingsOpen)}
+            onkeydown={dismissSettings}
           >
-            {#each compatibleMounts as provider (provider.id)}
-              {@const ticked = !excludedIds.includes(provider.id)}
-              {@const shape = InviteProviderChoices.shapeOf(provider)}
-              <li
-                class:guided-mount={Boolean(setupLabel)}
-                class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
-                  ? 'border-foreground/50 bg-accent text-foreground'
-                  : 'border-border text-muted-foreground'}"
-              >
-                {#if !setupLabel || !singleMount}
-                  <div class="flex w-full items-center gap-3">
-                    {#if !singleMount}
-                      <input
-                        type="checkbox"
-                        aria-label={providerLabel(provider)}
-                        class="size-4 shrink-0 accent-foreground"
-                        checked={ticked}
-                        data-testid="onboard-provider-{provider.id}"
-                        disabled={isBusy || isGenerating}
-                        onchange={() => toggleProvider(provider.id)}
-                      />
-                    {/if}
-                    <Cloud class="size-4 shrink-0 opacity-80" />
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate font-medium"
-                        >{providerLabel(provider)}</span
-                      >
-                      {#if !setupLabel}
-                        <span
-                          class="block truncate text-xs text-muted-foreground"
-                          data-testid="onboard-provider-detail-{provider.id}"
-                        >
-                          {providerDetail(provider)}
-                        </span>
+            <span
+              >{vault.t(
+                singleMount
+                  ? I18N_KEYS.OnboardDeviceInviteKey
+                  : I18N_KEYS.OnboardDeviceInviteProviders,
+              )}</span
+            >
+            {#if settingsSummary}<span class="settings-summary"
+                >{settingsSummary}</span
+              >{/if}
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+          <div id="{formId}-settings" hidden={!settingsOpen}>
+            <ul
+              class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
+              data-testid="onboard-provider-list"
+            >
+              {#each compatibleMounts as provider (provider.id)}
+                {@const ticked = !excludedIds.includes(provider.id)}
+                {@const shape = InviteProviderChoices.shapeOf(provider)}
+                <li
+                  class:guided-mount={Boolean(setupLabel)}
+                  class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
+                    ? 'border-foreground/50 bg-accent text-foreground'
+                    : 'border-border text-muted-foreground'}"
+                >
+                  {#if !setupLabel || !singleMount}
+                    <div class="flex w-full items-center gap-3">
+                      {#if !singleMount}
+                        <input
+                          type="checkbox"
+                          aria-label={providerLabel(provider)}
+                          class="size-4 shrink-0 accent-foreground"
+                          checked={ticked}
+                          data-testid="onboard-provider-{provider.id}"
+                          disabled={isBusy || isGenerating}
+                          onchange={() => toggleProvider(provider.id)}
+                        />
                       {/if}
-                    </span>
-                  </div>
-                {/if}
-                {#if ticked}
-                  {#if shape.kind === InviteChoiceShapeKind.S3Key}
-                    {@const options = InviteProviderChoices.s3Options(
-                      shape.connection,
-                    )}
-                    {@render keyChips(provider, options)}
-                  {:else if shape.kind === InviteChoiceShapeKind.GithubToken}
-                    {@render keyChips(
-                      provider,
-                      InviteProviderChoices.githubOptions(),
-                    )}
+                      <Cloud class="size-4 shrink-0 opacity-80" />
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate font-medium"
+                          >{providerLabel(provider)}</span
+                        >
+                        {#if !setupLabel}
+                          <span
+                            class="block truncate text-xs text-muted-foreground"
+                            data-testid="onboard-provider-detail-{provider.id}"
+                          >
+                            {providerDetail(provider)}
+                          </span>
+                        {/if}
+                      </span>
+                    </div>
                   {/if}
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </div>
+                  {#if ticked}
+                    {#if shape.kind === InviteChoiceShapeKind.S3Key}
+                      {@const options = InviteProviderChoices.s3Options(
+                        shape.connection,
+                      )}
+                      {@render keyChips(provider, options)}
+                    {:else if shape.kind === InviteChoiceShapeKind.GithubToken}
+                      {@render keyChips(
+                        provider,
+                        InviteProviderChoices.githubOptions(),
+                      )}
+                    {/if}
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </section>
       {/if}
       {#if sharedMounts.length}
         <InviteRow
           label={vault.t(I18N_KEYS.AddDeviceRecipient)}
           testId="invite-row-recipient"
-          active={waitingForRecipient}
-          complete={!waitingForRecipient}
+          active={!settingsOpen && waitingForRecipient}
+          complete={!waitingForRecipient
+            ? vault.t(I18N_KEYS.FirstRunGuideComplete)
+            : ''}
         >
-          {#each sharedMounts as provider (provider.id)}
-            {@const accounts = SharedProviderAccountsOf.row(provider)}
-            {#if accounts.kind === SharedProviderAccountsKind.Listed}
-              {#if sharedMounts.length > 1}<p class="text-sm">
-                  {providerLabel(provider)}
-                </p>{/if}
-              <AuthorizedAccountsPanel
-                {vault}
-                payload={accounts.payload}
-                shareTitle={providerLabel(provider)}
-                guided
-                selectable
-                bind:pickerOpen={
-                  () => openPickers[provider.id] || false,
-                  (open: boolean) => {
-                    openPickers[provider.id] = open
+          <div class="recipient-fields" hidden={settingsOpen}>
+            {#each sharedMounts as provider (provider.id)}
+              {@const accounts = SharedProviderAccountsOf.row(provider)}
+              {#if accounts.kind === SharedProviderAccountsKind.Listed}
+                {#if sharedMounts.length > 1}<p class="text-sm">
+                    {providerLabel(provider)}
+                  </p>{/if}
+                <AuthorizedAccountsPanel
+                  {vault}
+                  payload={accounts.payload}
+                  shareTitle={providerLabel(provider)}
+                  guided
+                  selectable
+                  bind:pickerOpen={
+                    () => openPickers[provider.id] || false,
+                    (open: boolean) => {
+                      openPickers[provider.id] = open
+                    }
                   }
-                }
-                bind:selection={
-                  () => joinerOf(provider.id),
-                  (picked: SharedJoinerSelection) => {
-                    joiners[provider.id] = picked
-                    localError = ''
+                  bind:selection={
+                    () => joinerOf(provider.id),
+                    (picked: SharedJoinerSelection) => {
+                      joiners[provider.id] = picked
+                      localError = ''
+                    }
                   }
-                }
-                disabled={isBusy || isGenerating}
-                {onManageAccounts}
-              />
-            {/if}
-          {/each}
+                  disabled={isBusy || isGenerating}
+                  {onManageAccounts}
+                />
+              {/if}
+            {/each}
+          </div>
         </InviteRow>
       {/if}
 
-      {#if waitingForRecipient}
+      {#if waitingForRecipient || settingsOpen}
         <InviteRow
           label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
           testId="invite-row-passphrase"
@@ -634,6 +709,42 @@
 </section>
 
 <style>
+  .invite-settings {
+    min-width: 0;
+  }
+  .settings-trigger {
+    display: flex;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    text-align: start;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .settings-trigger:focus-visible {
+    outline: 2px solid var(--setup-signal, var(--ring));
+    outline-offset: 2px;
+  }
+  .settings-trigger :global(svg) {
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+  .settings-trigger[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .settings-summary {
+    color: var(--setup-quiet, var(--muted-foreground));
+  }
+  .recipient-fields {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  [hidden] {
+    display: none;
+  }
+
   .guided-editor {
     gap: 1rem;
   }

@@ -6,14 +6,14 @@
     label,
     testId,
     active = false,
-    complete = false,
+    complete = '',
     focusOnEntry = false,
     children,
   }: {
     label: string
     testId: string
     active?: boolean
-    complete?: boolean
+    complete?: string
     focusOnEntry?: boolean
     children?: Snippet
   } = $props()
@@ -39,7 +39,7 @@
     {...focusOnEntry ? { 'data-testid': 'onboard-receipt-heading' } : {}}
   >
     {#if complete}<Check size={15} aria-hidden="true" />{/if}
-    {label}
+    {label}{#if complete}<span class="sr-only"> ({complete})</span>{/if}
   </h3>
   {#if children}<div class="row-content">{@render children()}</div>{/if}
 </section>
