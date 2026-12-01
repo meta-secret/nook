@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import type { Snippet } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 import {
@@ -47,6 +48,21 @@ export function identityChoices(
   } catch {
     return err(new IdentityChoicesFailure());
   }
+}
+
+/** Keyrings with the same display name use their public fingerprint to distinguish them. */
+export function repeatedIdentityNames(
+  choices: readonly ProviderIdentityChoice[],
+): ReadonlySet<string> {
+  const seen = new SvelteSet<string>();
+  const repeated = new SvelteSet<string>();
+  for (const { identity } of choices) {
+    if (identity.name.state !== "named") continue;
+    const name = identity.name.name.trim();
+    if (seen.has(name)) repeated.add(name);
+    seen.add(name);
+  }
+  return repeated;
 }
 
 /** One decision picked for one identity. */

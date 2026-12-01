@@ -20,6 +20,7 @@ it. Each available action has a button, in the order Rust supplies.
   import type { VaultState } from '$lib/vault.svelte'
   import {
     IdentityDecisionText,
+    repeatedIdentityNames,
     IdentityRunKind,
     type CompactIdentityCard,
     type IdentityPick,
@@ -30,6 +31,7 @@ it. Each available action has a button, in the order Rust supplies.
   let {
     vault,
     choices,
+    guided = false,
     run,
     disabled,
     checking,
@@ -38,6 +40,7 @@ it. Each available action has a button, in the order Rust supplies.
     compact,
   }: {
     vault: VaultState
+    guided?: boolean
     choices: readonly ProviderIdentityChoice[]
     /** The decision that runs now, if one does. */
     run: IdentityRun
@@ -51,6 +54,8 @@ it. Each available action has a button, in the order Rust supplies.
     onFindPasskey: (choice: ProviderIdentityChoice) => void | Promise<void>
     compact?: CompactIdentityCard
   } = $props()
+
+  const receiverNames = $derived(guided ? repeatedIdentityNames(choices) : false)
 
   const text = $derived(new IdentityDecisionText(vault))
 
@@ -124,13 +129,13 @@ it. Each available action has a button, in the order Rust supplies.
   {#each choices as choice (choice.identity.identityId)}
     {@const standing = choice.standing}
     <section
-      class="nk-frame space-y-3 px-4 py-3"
+      class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
       data-testid="provider-identity"
       data-identity-id={choice.identity.identityId}
       data-store-ids={choice.vaults.map((summary) => summary.storeId).join(' ')}
       data-standing={standing.kind}
     >
-      <IdentityCardHeader {vault} {choice} compact={!!compact} />
+      <IdentityCardHeader {vault} {choice} {receiverNames} compact={!!compact} />
       {#if choice.decisions.length > 0}
         <div
           class="flex flex-wrap items-center gap-2"
@@ -147,7 +152,7 @@ it. Each available action has a button, in the order Rust supplies.
             <Button
               type="button"
               size={compact ? 'default' : 'sm'}
-              variant={index === 0 ? 'default' : 'outline'}
+              variant={index === 0 && !guided ? 'default' : 'outline'}
               class={compact
                 ? 'h-auto min-h-10 flex-auto whitespace-normal'
                 : ''}

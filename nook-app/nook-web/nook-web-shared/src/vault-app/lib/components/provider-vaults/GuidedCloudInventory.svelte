@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { SvelteSet } from 'svelte/reactivity'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { ArrowRight, Plus, RefreshCw } from '@lucide/svelte'
@@ -17,6 +16,7 @@
   } from '$lib/vault/identity-join-wait'
   import {
     identityChoices,
+    repeatedIdentityNames,
     type IdentityChoicesRequest,
     type PlannedDecision,
   } from './identity-plan.svelte'
@@ -134,19 +134,9 @@
     return vault.t(request)
   })
 
-  const repeatedNames = $derived.by(() => {
-    const seen = new SvelteSet<string>()
-    const repeated = new SvelteSet<string>()
-    if (choices && choices.isOk()) {
-      for (const { identity } of choices.value) {
-        if (identity.name.state !== 'named') continue
-        const name = identity.name.name.trim()
-        if (seen.has(name)) repeated.add(name)
-        seen.add(name)
-      }
-    }
-    return repeated
-  })
+  const repeatedNames = $derived(
+    repeatedIdentityNames(choices && choices.isOk() ? choices.value : []),
+  )
 
   async function read(reader: GuidedCloudInventory): Promise<void> {
     const version = ++generation

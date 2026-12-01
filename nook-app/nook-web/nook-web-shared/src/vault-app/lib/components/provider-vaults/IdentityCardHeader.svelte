@@ -17,17 +17,31 @@ it; setup's tag says what this browser's passkey is to the identity instead.
     choice,
     tag = IdentityCardTag.Standing,
     compact = false,
+    receiverNames = false,
   }: {
     vault: VaultState
     choice: ProviderIdentityChoice
     tag?: IdentityCardTag
     compact?: boolean
+    receiverNames?: ReadonlySet<string> | false
   } = $props()
 
   const text = $derived(new IdentityDecisionText(vault))
   const standing = $derived(choice.standing)
   const name = $derived(text.name(choice))
   const words = $derived(choice.identity.words.join('-'))
+
+  const publicId = $derived(words || choice.identity.shortId)
+  // Native device creation uses Personal even when the browser language changes.
+  const idFirst = $derived(
+    receiverNames &&
+      (!name.trim() ||
+        name === publicId ||
+        name === 'Personal' ||
+        name === vault.t(I18N_KEYS.FirstRunNamePlaceholder) ||
+        receiverNames.has(name.trim())),
+  )
+  const secondary = $derived(idFirst ? name.trim() : publicId)
 
   const tagLine = $derived(
     tag === IdentityCardTag.Setup && choice.setup.kind === 'inUse'
@@ -74,18 +88,33 @@ it; setup's tag says what this browser's passkey is to the identity instead.
 </script>
 
 <header class="flex items-start gap-3">
-  <span class="nk-tile nk-tile-sm" aria-hidden="true">
+  <span
+    class={receiverNames ? 'pt-1 text-muted-foreground' : 'nk-tile nk-tile-sm'}
+    aria-hidden="true"
+  >
     <StatusIcon class="size-4" />
   </span>
   <div class="min-w-0 flex-1 space-y-1">
     <div class="flex flex-col items-start gap-1">
       <p
-        class="max-w-full truncate text-sm font-semibold text-foreground"
+        class="max-w-full text-sm font-semibold text-foreground"
+        class:truncate={!receiverNames}
+        class:break-words={Boolean(receiverNames)}
+        class:font-mono={Boolean(idFirst)}
         data-testid="provider-vault-identity"
         title={choice.identity.identityId}
       >
-        {name}
+        {idFirst ? publicId : name}
       </p>
+      {#if receiverNames && secondary && name !== publicId}
+        <p
+          class="text-xs text-muted-foreground break-words max-w-full"
+          class:font-mono={!idFirst}
+          data-testid="receiver-keyring-detail"
+        >
+          {secondary}
+        </p>
+      {/if}
       <span
         class={StatusIcon === CircleCheck
           ? 'text-sm text-success'
@@ -95,9 +124,9 @@ it; setup's tag says what this browser's passkey is to the identity instead.
         {tagLine}
       </span>
     </div>
-    {#if !compact || name !== words}
+    {#if !compact || (!receiverNames && name !== words)}
       <p class="nk-spec" data-testid="provider-identity-facts">
-        {#if name !== words}
+        {#if !receiverNames && name !== words}
           <span>{words}</span>
         {/if}
         {#if !compact}

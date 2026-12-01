@@ -200,3 +200,18 @@
   padding-inline-start: 0.5rem;
   margin-inline-start: calc(-0.5rem - 2px);
 }
+
+
+.device-setup-layout .receiver-keyring {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--setup-rule);
+}
+.device-setup-layout .receiver-keyring button {
+  min-height: 2.75rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
