@@ -163,18 +163,12 @@ export async function protectWithPin(page: Page): Promise<void> {
   const pinInput = page.getByTestId('device-protection-pin-input')
   const createChoice = page.getByTestId('device-protection-create-new-choice')
   const setup = page.getByTestId('device-protection-setup-btn')
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await expect(pinInput.or(createChoice).or(setup).first()).toBeVisible()
-    if (await pinInput.isVisible()) break
-    // Each step replaces its control; wait for that before the next one.
-    const step = (await createChoice.isVisible()) ? createChoice : setup
-    await step.click()
-    await expect
-      .poll(
-        async () => (await pinInput.isVisible()) || !(await step.isVisible()),
-      )
-      .toBe(true)
+  await expect(pinInput.or(createChoice).or(setup).first()).toBeVisible()
+  if (!(await pinInput.isVisible()) && !(await setup.isVisible())) {
+    await createChoice.click()
+    await expect(pinInput.or(setup).first()).toBeVisible()
   }
+  if (!(await pinInput.isVisible())) await setup.click()
   await pinInput.fill(MOCK_AUTH_DEFAULT_PIN)
   await page
     .getByTestId('device-protection-pin-confirm')
