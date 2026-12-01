@@ -127,7 +127,6 @@ export class GuidedKeyringInviteActions {
           step.identityId,
           transition,
         );
-        vault.identityTransitionPending = false;
         if (!current()) return;
         if (activated === IdentitySwitchOutcome.Failed) {
           fail(
@@ -193,7 +192,7 @@ export class GuidedKeyringInviteActions {
         );
         const navigated = location.navigate();
         if (navigated.isErr())
-          return fail(vault.t(navigated.error.translationKey));
+          return fail(vault.t(I18N_KEYS.CloudInventoryInviteNavigationFailed));
         if (
           vault.guidedKeyringInvite !== step ||
           vault.sessionEpoch !== step.epoch ||

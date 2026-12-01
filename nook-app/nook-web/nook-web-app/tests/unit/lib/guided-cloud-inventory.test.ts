@@ -16,6 +16,9 @@ import initNookWasm, {
 import { FirstRunActions, FirstRunInventoryKind } from '$lib/vault/first-run'
 import { identityChoices } from '$lib/components/provider-vaults/identity-plan.svelte'
 import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
+import { IdentityPlanActions } from '$lib/vault/identity-plan-actions'
+import { AccessCheckActions } from '$lib/vault/access-check'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import {
   ProviderPersistenceActions,
@@ -255,4 +258,41 @@ test('Use rechecks the native listing before accepting a displayed member action
   expect(await inventory.use(staleMember)).toEqual({ kind: 'stale' })
   expect(vault.guidedKeyringInvite).toBe(false)
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
+})
+
+test('rejected native admission releases the selected row for a fresh attempt and hides native exception text', async () => {
+  const { inventory, vault } = setup(ProviderDraftFixture.googleDriveSignedIn())
+  vault.translations = JSON.stringify(en)
+  vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
+    kind: FirstRunInventoryKind.Loaded,
+    listing,
+  })
+  const plan = vi
+    .spyOn(IdentityPlanActions.prototype, 'run')
+    .mockRejectedValue(new Error('private diagnostic'))
+  await inventory.read()
+  const choice = remoteChoice()
+  vi.spyOn(AccessCheckActions.prototype, 'checkKeyring').mockResolvedValue(
+    ok({
+      credential: { fingerprint: 'test' },
+      identities: [
+        {
+          identityId: choice.identity.identityId,
+          words: choice.identity.words,
+          name: choice.identity.name,
+          outcome: 'opens',
+          vaults: [],
+        },
+      ],
+    }),
+  )
+  await inventory.check(choice)
+  const failure = {
+    kind: 'failed',
+    failure: en.extension.companion.use_identity_failed,
+  }
+  expect(await inventory.use(choice)).toEqual(failure)
+  expect(await inventory.use(choice)).toEqual(failure)
+  expect(plan).toHaveBeenCalledTimes(2)
+  expect(vault.guidedKeyringInvite).toBe(false)
 })

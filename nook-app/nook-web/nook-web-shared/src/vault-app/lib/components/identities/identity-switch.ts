@@ -51,9 +51,9 @@ export class IdentitySwitch {
       vault.errorMsg = vault.t(activated.error.translationKey);
       return IdentitySwitchOutcome.Failed;
     }
-    // The workspace unmounts as soon as the session closes; keep the
-    // locked screen alive until the new identity's providers are loaded.
-    vault.identityTransitionPending = true;
+    // Ordinary identity cards retain their access gate; the guided handoff
+    // owns its own status surface and must not change another gate's lifetime.
+    if (!transition) vault.identityTransitionPending = true;
     vault.deviceProtectionStatus = DeviceProtectionStatus.Loading;
     const continuing = transition?.current();
     new IdentitySessionTransition(vault).clearPriorIdentity();
@@ -62,15 +62,18 @@ export class IdentitySwitch {
     if (continuing) transition?.selected();
     const manager = vault.admitManager();
     if (manager.isErr()) {
-      vault.identityTransitionPending = false;
+      if (!transition) vault.identityTransitionPending = false;
       vault.errorMsg = vault.t(manager.error.translationKey);
       return IdentitySwitchOutcome.Failed;
     }
+    const epoch = vault.sessionEpoch;
     try {
-      vault.deviceProtectionStatus =
-        await manager.value.device_protection_status();
+      const status = await manager.value.device_protection_status();
+      if (vault.sessionEpoch !== epoch) return IdentitySwitchOutcome.Failed;
+      vault.deviceProtectionStatus = status;
     } catch (failure) {
-      vault.identityTransitionPending = false;
+      if (vault.sessionEpoch !== epoch) return IdentitySwitchOutcome.Failed;
+      if (!transition) vault.identityTransitionPending = false;
       vault.errorMsg = vault.t(
         new NativeVaultStorageFailure(failure).translationKey,
       );
