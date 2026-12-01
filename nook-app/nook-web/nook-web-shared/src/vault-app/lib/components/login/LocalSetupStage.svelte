@@ -133,7 +133,9 @@
             {vault}
             onboarding
             initialName={nameDraft}
-            onNameChange={(value) => (nameDraft = value)}
+            onNameChange={(value: string) => {
+              nameDraft = value
+            }}
             onCreate={confirmName}
             isVerifying={vault.isVerifying}
             isInitializing={vault.isInitializing}

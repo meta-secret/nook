@@ -38,7 +38,9 @@
         isVerifying={vault.isVerifying}
         isInitializing={vault.isInitializing}
         initialName={draftName}
-        onNameChange={(name) => (draftName = name)}
+        onNameChange={(name: string) => {
+          draftName = name
+        }}
         submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
         hint={VaultNameHint.Hidden}
         onCreate={(name: string) =>
