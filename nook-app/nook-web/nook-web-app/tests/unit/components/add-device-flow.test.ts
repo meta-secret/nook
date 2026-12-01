@@ -24,6 +24,8 @@ import {
   type IdentityControlView,
 } from '$lib/vault/identity-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import GuidedKeyringInviteStep from '$lib/components/login/GuidedKeyringInviteStep.svelte'
+import type { GuidedKeyringInvite } from '$lib/vault/guided-keyring-invite'
 import AddDeviceFlow from '../../../../nook-web-shared/src/vault-app/lib/components/add-device/AddDeviceFlow.svelte'
 
 beforeAll(async () => {
@@ -268,20 +270,18 @@ describe('add a device', () => {
         accountHint: reader,
       }),
     )
-    const list = vi
-      .spyOn(authorizedAccountsClient, 'list')
-      .mockResolvedValue(
-        ok({
-          accounts: [
-            {
-              accessId: 'read',
-              email: reader,
-              role: 'reader',
-              status: 'active',
-            },
-          ],
-        }),
-      )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          {
+            accessId: 'read',
+            email: reader,
+            role: 'reader',
+            status: 'active',
+          },
+        ],
+      }),
+    )
     const { view } = renderFlow('member', true, mount)
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     expect(
@@ -382,4 +382,51 @@ describe('add a device', () => {
       'Could not load the identity.',
     )
   })
+})
+
+test('reports the selected keyring operation and leaves failed or invalid scopes actionable', async () => {
+  const vault = VaultStateTestFixture.create()
+  const step: GuidedKeyringInvite = {
+    phase: 'opening',
+    identityId: 'idn_test',
+    label: '',
+    mountId: '',
+    failure: '',
+    epoch: vault.sessionEpoch,
+    origin: window.location.href,
+    cloud: false,
+    switchIdentity: false,
+    restoreOnly: false,
+  }
+  const view = render(GuidedKeyringInviteStep, { vault, step })
+  const phases = [
+    ['opening', I18N_KEYS.CloudInventoryOpeningKeyring],
+    ['verifyingPasskey', I18N_KEYS.DeviceProtectionAuthorizing],
+    ['connecting', I18N_KEYS.CloudInventoryConnectingKeyring],
+    ['preparing', I18N_KEYS.CloudInventoryPreparingInvite],
+  ] as const
+  for (const [phase, key] of phases) {
+    await view.rerender({ step: { ...step, phase } })
+    expect(view.getByRole('status').textContent?.trim()).toBe(vault.t(key))
+    expect(
+      view.getByTestId('guided-keyring-invite-back').hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+  }
+  await view.rerender({
+    step: { ...step, phase: 'failed', failure: 'Cloud unavailable' },
+  })
+  expect(view.getByRole('alert').textContent).toBe('Cloud unavailable')
+  expect(
+    view.getByTestId('guided-keyring-invite-retry').hasAttribute('disabled'),
+  ).toBe(false)
+  await view.rerender({ step: { ...step, phase: 'ready' } })
+  expect(view.queryByRole('status')).toBeFalsy()
+  expect(view.getByRole('alert').textContent).toBe(
+    vault.t(I18N_KEYS.CloudInventoryReselectKeyring),
+  )
+  expect(
+    view.getByTestId('guided-keyring-invite-back').hasAttribute('disabled'),
+  ).toBe(false)
+  expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
 })

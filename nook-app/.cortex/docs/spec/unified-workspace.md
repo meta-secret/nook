@@ -107,7 +107,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    recovery actions apply to the selected keyring. Its vaults are listed for
    reference. **Use this keyring** connects the selected cloud to the locally
    authorized keyring and takes the user to step 03 for that keyring. Generating
-   an invitation is a separate action. A foreign keyring offers **Request to
+   an invitation is a separate action. The chosen row shows **Opening keyring…**
+   until the next screen takes over. That screen reports passkey verification, cloud
+   connection or invitation form preparation while each operation is running. A foreign keyring offers **Request to
    join** when approval is available. The **Choose an existing keyring**
    list starts collapsed. Each row shows its public three-word identifier. Opening
    the row shows its membership action and read-only vault list. A single vault

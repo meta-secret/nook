@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import {
   GuidedCloudInventory,
   type GuidedInventoryRead,
+  type GuidedInventoryAction,
 } from '$lib/vault/guided-cloud-inventory'
 import Inventory from '$lib/components/provider-vaults/GuidedCloudInventory.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -524,5 +525,71 @@ test.each([en, ru])(
       view.getByRole('button', { name: locale.cloud_inventory.sync_keyring }),
     )
     expect(onBackup).toHaveBeenCalledOnce()
+  },
+)
+
+test.each([en, ru])(
+  'only the chosen keyring announces opening and a failed attempt permits retry',
+  async (locale) => {
+    const first = joinedSummary('idn_sharedvault', 'keyInUse')
+    const second = joinedSummary('idn_secondvault', 'keyInUse')
+    vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+      kind: 'loaded',
+      listing: { identities: [], vaults: [first, second] },
+    })
+    let finish: (outcome: GuidedInventoryAction) => void = () => {}
+    const use = vi
+      .spyOn(GuidedCloudInventory.prototype, 'use')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+    const { view, vault } = show()
+    vault.translations = JSON.stringify(locale)
+    const cards = await view.findAllByTestId('setup-identity')
+    const selected = cards.find(
+      (card) => card.dataset.identityId === first.identity.identityId,
+    )
+    const other = cards.find(
+      (card) => card.dataset.identityId === second.identity.identityId,
+    )
+    if (!selected || !other) throw new Error('Expected two keyring choices')
+    for (const card of cards)
+      await fireEvent.click(
+        within(card).getByTestId('inventory-keyring-toggle'),
+      )
+    const action = within(selected).getByRole('button', {
+      name: locale.cloud_inventory.add_keyring,
+    })
+    await fireEvent.click(action)
+    const pending = within(selected).getByRole('button', {
+      name: locale.cloud_inventory.opening_keyring,
+    })
+    expect(pending.hasAttribute('disabled')).toBe(true)
+    expect(pending.getAttribute('aria-busy')).toBe('true')
+    expect(within(selected).getByRole('status').textContent).toBe(
+      locale.cloud_inventory.opening_keyring,
+    )
+    expect(
+      within(other)
+        .getByRole('button', { name: locale.cloud_inventory.add_keyring })
+        .getAttribute('aria-busy'),
+    ).toBe('false')
+    await fireEvent.click(pending)
+    expect(use).toHaveBeenCalledOnce()
+    finish({ kind: 'failed', failure: 'Access could not be confirmed' })
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'Access could not be confirmed',
+    )
+    const retry = within(selected).getByRole('button', {
+      name: locale.cloud_inventory.add_keyring,
+    })
+    expect(retry.hasAttribute('disabled')).toBe(false)
+    expect(retry.getAttribute('aria-busy')).toBe('false')
+    use.mockResolvedValueOnce({ kind: 'waiting' })
+    await fireEvent.click(retry)
+    expect(use).toHaveBeenCalledTimes(2)
   },
 )
