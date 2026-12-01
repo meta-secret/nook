@@ -48,7 +48,6 @@
     manualJoin,
     done,
     setupLabel,
-    selectedCloud,
     onManageAccounts,
     onAddS3Key,
   }: {
@@ -65,7 +64,6 @@
     manualJoin: string
     /** Leaves the flow once the invite is out. */
     setupLabel?: string
-    selectedCloud?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
     onManageAccounts: () => void
@@ -173,19 +171,32 @@
     }
   }
 
+  const inviteTitle = $derived.by(() => {
+    if (!setupLabel) return vault.t(I18N_KEYS.AddDeviceInviteTitle)
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.AddDeviceInviteNamedTitle,
+      replacements: { name: setupLabel },
+    }
+    return vault.t(request)
+  })
+
   const missingRequirement = $derived.by(() => {
     if (!setupLabel) return ''
     if (invitedMounts.length === 0)
-      return vault.t(I18N_KEYS.ErrorsCloudSyncProviderRequired)
+      return I18N_KEYS.ErrorsCloudSyncProviderRequired
     if (invitedMounts.some((provider) => awaitsAccount(choiceOf(provider)))) {
-      return vault.t(I18N_KEYS.OnboardDeviceSharedIdentityRequired)
+      return I18N_KEYS.OnboardDeviceSharedIdentityRequired
     }
     if (!enrollmentPassphraseReady(passphrase)) {
-      return vault.t(I18N_KEYS.IdentityControlErrorPassphraseShort)
+      return I18N_KEYS.IdentityControlErrorPassphraseShort
     }
     return ''
   })
 
+  const missingNotice = $derived(
+    missingRequirement !== I18N_KEYS.OnboardDeviceSharedIdentityRequired &&
+      missingRequirement,
+  )
   function providerDetail(provider: StorageProvider): string {
     const detailRequest: Parameters<typeof localizedProviderStorageDetail>[0] =
       { provider, t: vault.t }
@@ -321,13 +332,8 @@
         data-testid="onboard-settings-heading"
         class="text-xl font-semibold tracking-tight text-foreground"
       >
-        {vault.t(I18N_KEYS.AddDeviceInviteTitle)}
+        {inviteTitle}
       </h2>
-      {#if setupLabel}
-        <p>
-          {setupLabel}{#if singleMount && selectedCloud}{' · '}{selectedCloud}{/if}
-        </p>
-      {/if}
     </header>
 
     <form
@@ -356,7 +362,7 @@
                 ? 'border-foreground/50 bg-accent text-foreground'
                 : 'border-border text-muted-foreground'}"
             >
-              {#if !setupLabel || !singleMount || !selectedCloud}
+              {#if !setupLabel || !singleMount}
                 <div class="flex w-full items-center gap-3">
                   {#if !singleMount}
                     <input
@@ -423,21 +429,31 @@
       </div>
 
       <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-        <label for="onboard-passphrase" class="nk-label">
-          {vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-        </label>
+        {#if !setupLabel}
+          <label for="onboard-passphrase" class="nk-label"
+            >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+          >
+        {/if}
         <div
           class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
+          class:phrase-field={Boolean(setupLabel)}
         >
-          <input
-            id="onboard-passphrase"
-            class="nk-passphrase min-w-0 flex-1 bg-transparent px-4 py-3 outline-none"
-            bind:value={passphrase}
-            autocomplete="off"
-            spellcheck="false"
-            disabled={isBusy || isGenerating}
-            data-testid="onboard-passphrase-input"
-          />
+          <div class="min-w-0 flex-1">
+            {#if setupLabel}
+              <label for="onboard-passphrase" class="phrase-label"
+                >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+              >
+            {/if}
+            <input
+              id="onboard-passphrase"
+              class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
+              bind:value={passphrase}
+              autocomplete="off"
+              spellcheck="false"
+              disabled={isBusy || isGenerating}
+              data-testid="onboard-passphrase-input"
+            />
+          </div>
           <button
             type="button"
             class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
@@ -468,13 +484,13 @@
           : 'flex flex-wrap items-center gap-x-6 gap-y-3'}
         class:guided-submit={Boolean(setupLabel)}
       >
-        {#if missingRequirement}
+        {#if missingNotice}
           <p
             class="text-sm text-muted-foreground"
             id="{formId}-missing"
             role="status"
           >
-            {missingRequirement}
+            {vault.t(missingNotice)}
           </p>
         {/if}
         <Button
@@ -484,9 +500,7 @@
             ? 'device-setup-primary'
             : 'device-setup-primary nk-go h-11 px-5'}
           disabled={isBusy || isGenerating || Boolean(missingRequirement)}
-          {...missingRequirement
-            ? { 'aria-describedby': formId + '-missing' }
-            : {}}
+          {...missingNotice ? { 'aria-describedby': formId + '-missing' } : {}}
           data-testid="onboard-device-submit"
         >
           {#if isGenerating || (!setupLabel && isBusy)}
@@ -536,6 +550,35 @@
 </section>
 
 <style>
+  .guided-editor {
+    gap: 1rem;
+  }
+  .guided-editor form {
+    row-gap: 1rem;
+  }
+  .phrase-field {
+    align-items: stretch;
+    border-color: var(--setup-dim);
+    background: var(--setup-canvas);
+  }
+  .phrase-field > div {
+    align-self: center;
+    padding-block: 0.5rem;
+  }
+  .phrase-label {
+    display: block;
+    padding-inline: 0.875rem;
+    color: var(--setup-quiet);
+    font-size: 0.75rem;
+  }
+  .phrase-field input {
+    padding: 0 0.875rem;
+    line-height: 1.5;
+  }
+  .phrase-field button {
+    min-height: 44px;
+    border-color: var(--setup-rule);
+  }
   .guided-editor form {
     width: 100%;
     min-width: 0;

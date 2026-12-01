@@ -36,6 +36,12 @@ async function pickAccountIn(
   options?: OnboardEnrollmentOptions,
 ) {
   if (!(await panel.isVisible())) return
+  const field = panel.getByTestId('guided-account-picker')
+  if (
+    (await field.isVisible()) &&
+    (await field.getAttribute('aria-expanded')) === 'false'
+  )
+    await field.click()
   const list = panel.getByTestId('authorized-accounts-list')
   const failure = panel
     .getByTestId('authorized-accounts-error')

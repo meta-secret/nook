@@ -14,7 +14,13 @@ for a device invite; accounts are managed on the Sync page it links to.
     type PanelState,
   } from './authorized-accounts-panel-state'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { RefreshCw, UserMinus, UserPlus, Users } from '@lucide/svelte'
+  import {
+    ChevronDown,
+    RefreshCw,
+    UserMinus,
+    UserPlus,
+    Users,
+  } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import type { AuthorizedAccount } from '$app-wasm'
   import type { OAuthFileProvider } from '$lib/auth/providers'
@@ -64,6 +70,32 @@ for a device invite; accounts are managed on the Sync page it links to.
   const fieldId = $props.id()
   let loadRevision = 0
   let listedTarget = ''
+  let pickerOpen = $state(false)
+  let browsingRadios = false
+  let picker: HTMLFieldSetElement
+  let trigger: HTMLButtonElement
+
+  function closePicker(event: KeyboardEvent): void {
+    if (!pickerOpen || event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    pickerOpen = false
+    trigger.focus()
+  }
+
+  function choiceKey(event: KeyboardEvent, account: AuthorizedAccount): void {
+    browsingRadios = event.key.startsWith('Arrow')
+    closePicker(event)
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      pick(account)
+    }
+  }
+
+  function dismissOutside(target: Event['target']): void {
+    if (pickerOpen && target instanceof Node && !picker.contains(target))
+      pickerOpen = false
+  }
 
   const isICloud = $derived(payload.preset === 'icloud')
   const accounts = $derived(
@@ -242,6 +274,10 @@ for a device invite; accounts are managed on the Sync page it links to.
     }
     actionError = ''
     selection = SharedJoinerSelections.selected(picked.value)
+    if (guided && !browsingRadios) {
+      pickerOpen = false
+      trigger.focus()
+    }
   }
 
   // Reload only when the shared target changes, not on every parent render.
@@ -249,52 +285,67 @@ for a device invite; accounts are managed on the Sync page it links to.
 
   $effect(() => {
     void targetKey
+    pickerOpen = false
     untrack(() => void load())
   })
 </script>
 
+<svelte:window
+  onpointerdown={(event) => {
+    browsingRadios = false
+    dismissOutside(event.target)
+  }}
+/>
 <section
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
   data-testid="authorized-accounts"
 >
   {#if guided}
-    <fieldset class="guided-accounts">
-      <legend>{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</legend>
-      {#if panel.kind === PanelStateKind.Ready}
-        <button
-          type="button"
-          class="refresh"
-          aria-label={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
-          title={vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}
-          data-testid="authorized-accounts-refresh"
-          {disabled}
-          onclick={() => void load()}
-        >
-          <RefreshCw size={15} aria-hidden="true" />
-        </button>
-      {/if}
+    <fieldset
+      class="guided-accounts"
+      bind:this={picker}
+      onfocusout={(event) => dismissOutside(event.relatedTarget)}
+    >
+      <legend class="sr-only">{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</legend
+      >
+      <button
+        type="button"
+        class="account-field"
+        data-testid="guided-account-picker"
+        bind:this={trigger}
+        {disabled}
+        aria-expanded={pickerOpen}
+        aria-controls={fieldId}
+        onclick={() => (pickerOpen = !pickerOpen)}
+        onkeydown={closePicker}
+      >
+        <span>
+          {#if selection.kind === SharedJoinerSelectionKind.Selected}
+            <span class="field-label"
+              >{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</span
+            >
+            {selection.email}
+          {:else}
+            {vault.t(I18N_KEYS.AddDeviceChooseAccount)}
+          {/if}
+        </span>
+        <ChevronDown size={17} aria-hidden="true" />
+      </button>
       {#if panel.kind === PanelStateKind.Loading}
         <p role="status" data-testid="authorized-accounts-loading">
           {vault.t(I18N_KEYS.AuthorizedAccountsLoading)}
         </p>
       {:else if panel.kind === PanelStateKind.Failed}
-        <p
-          role="alert"
-          class="text-destructive"
-          data-testid="authorized-accounts-error"
-        >
+        <p role="alert" data-testid="authorized-accounts-error">
           {panel.message}
         </p>
-        <button
-          type="button"
-          class="device-setup-secondary"
-          data-testid="authorized-accounts-refresh"
-          {disabled}
-          onclick={() => void load()}
-          >{vault.t(I18N_KEYS.AuthorizedAccountsRefresh)}</button
-        >
-      {:else}
-        {#if accounts.length}
+      {:else if !accounts.length}
+        <p data-testid="authorized-accounts-empty">
+          {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
+        </p>
+      {/if}
+      <div id={fieldId} class="account-options" hidden={!pickerOpen}>
+        {#if panel.kind === PanelStateKind.Ready && accounts.length}
           <div data-testid="authorized-accounts-list">
             {#each accounts as account (account.accessId)}
               {@const allowed = invitable(account)}
@@ -307,6 +358,7 @@ for a device invite; accounts are managed on the Sync page it links to.
                     selection.email === account.email}
                   disabled={!allowed || disabled}
                   data-testid="authorized-account-pick-{account.email}"
+                  onkeydown={(event) => choiceKey(event, account)}
                   onchange={() => pick(account)}
                 />
                 <span>{account.email}</span>
@@ -314,22 +366,33 @@ for a device invite; accounts are managed on the Sync page it links to.
               </label>
             {/each}
           </div>
-        {:else}
-          <p data-testid="authorized-accounts-empty">
-            {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
-          </p>
         {/if}
-        {#if onManageAccounts}
+        <div class="account-tools">
           <button
             type="button"
             class="device-setup-secondary"
-            {disabled}
-            data-testid="authorized-accounts-manage-link"
-            onclick={onManageAccounts}
-            >{vault.t(I18N_KEYS.AddDeviceAnotherAccount)}</button
+            data-testid="authorized-accounts-refresh"
+            disabled={disabled || panel.kind === PanelStateKind.Loading}
+            onkeydown={closePicker}
+            onclick={() => void load()}
           >
-        {/if}
-      {/if}
+            <RefreshCw size={14} aria-hidden="true" />{vault.t(
+              I18N_KEYS.AuthorizedAccountsRefresh,
+            )}
+          </button>
+          {#if onManageAccounts}
+            <button
+              type="button"
+              class="device-setup-secondary"
+              {disabled}
+              data-testid="authorized-accounts-manage-link"
+              onkeydown={closePicker}
+              onclick={onManageAccounts}
+              >{vault.t(I18N_KEYS.AddDeviceAnotherAccount)}</button
+            >
+          {/if}
+        </div>
+      </div>
     </fieldset>
   {:else}
     <header class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -543,33 +606,55 @@ for a device invite; accounts are managed on the Sync page it links to.
 
 <style>
   .guided-accounts {
-    position: relative;
     min-width: 0;
   }
-  .guided-accounts legend {
-    float: left;
+  .account-field {
+    width: 100%;
+    min-height: 48px;
     display: flex;
     align-items: center;
-    width: 100%;
-    min-height: 44px;
-    padding-inline-end: 44px;
-    font-weight: 550;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0.875rem;
+    background: var(--setup-canvas);
+    border: 1px solid var(--setup-dim);
+    color: var(--setup-ink);
+    text-align: start;
   }
-  .guided-accounts > :not(legend, .refresh) {
-    clear: both;
+  .account-field > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .refresh {
-    position: absolute;
-    inset: 0 0 auto auto;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
+  .account-field :global(svg) {
+    flex: none;
+  }
+  .account-field[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .account-field:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
+  }
+  .field-label {
+    display: block;
+    font-size: 0.75rem;
     color: var(--setup-quiet);
   }
-  .refresh:focus-visible {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: -2px;
+  .account-options {
+    padding: 0.25rem 0.875rem;
+    border: 1px solid var(--setup-dim);
+    border-top: 0;
+  }
+  .account-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  .account-tools button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
   .guided-accounts label {
     display: flex;

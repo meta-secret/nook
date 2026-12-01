@@ -330,9 +330,7 @@ Every place that offers "Add a device" opens this.
         <OnboardDevice
           {vault}
           mounts={invitationMounts}
-          {...guidedMount && guideLabel
-            ? { setupLabel: guideLabel, selectedCloud }
-            : {}}
+          {...guidedMount && guideLabel ? { setupLabel: guideLabel } : {}}
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}

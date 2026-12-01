@@ -124,7 +124,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    Before a compatible cloud connection completes its first sync, the guide shows
    the local-only status. After sync, a count appears when signed membership
    confirms at least two devices.
-3. **Generate join link.** Once Nook issues the URL, step three reads
+3. **Generate join link.** The invitation form names the selected vault or
+   keyring. For shared storage, the user chooses the account their other device
+   will use, even when only one account is eligible. The user can regenerate
+   the one-time passphrase before issuing the link. Once Nook issues the URL, step three reads
    **Link ready**. The user can scan its QR code on the other device or
    copy the URL. A URL too long for a QR code still supports copying. If
    clipboard access fails, the user can select the URL manually. The

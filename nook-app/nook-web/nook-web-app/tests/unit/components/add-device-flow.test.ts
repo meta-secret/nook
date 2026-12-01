@@ -134,7 +134,10 @@ describe('add a device', () => {
       onManageAccounts: vi.fn(),
     })
     expect(view.getByTestId('add-device-stage').dataset.stage).toBe('invite')
-    expect(view.getByTestId('onboard-device-panel').textContent).toContain(
+    expect(
+      view.getByRole('heading', { name: 'Invite a device to Family keyring' }),
+    ).toBeTruthy()
+    expect(view.getByTestId('onboard-device-panel').textContent).not.toContain(
       'Family keyring · GitHub',
     )
     expect(
@@ -203,6 +206,10 @@ describe('add a device', () => {
     const { view } = renderFlow('member', true, mount)
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     const submit = view.getByTestId('onboard-device-submit')
+    const picker = view.getByTestId('guided-account-picker')
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByRole('radio', { name: owner })).toBeFalsy()
+    await fireEvent.click(picker)
     const radio = await view.findByRole('radio', { name: owner })
     expect(radio.matches(':checked')).toBe(false)
     expect(submit.hasAttribute('disabled')).toBe(true)
@@ -213,7 +220,11 @@ describe('add a device', () => {
     ).toBe(true)
     expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
     await fireEvent.click(radio)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(picker.textContent).toContain(owner)
+    expect(document.activeElement).toBe(picker)
     expect(submit.hasAttribute('disabled')).toBe(false)
+    await fireEvent.click(picker)
     let denyRefresh = () => {}
     list.mockImplementationOnce(
       () =>
