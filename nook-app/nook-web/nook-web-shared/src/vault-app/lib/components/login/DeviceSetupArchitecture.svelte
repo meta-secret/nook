@@ -170,6 +170,10 @@
     align-items: center;
     gap: 2px;
   }
+  .caption-header::before {
+    content: '';
+    flex: 0 0 44px;
+  }
   h1 {
     text-wrap: balance;
     text-align: center;
@@ -286,13 +290,19 @@
   .receiving .location-label {
     max-width: min(26vw, 9.5rem);
   }
-  .receiving .source .location-label {
+  .source .location-label {
     justify-self: start;
     text-align: start;
   }
-  .receiving .destination .location-label {
+  .destination .location-label {
     justify-self: end;
     text-align: end;
+  }
+  .source .symbol {
+    justify-items: start;
+  }
+  .destination .symbol {
+    justify-items: end;
   }
   .receiving .source .symbol,
   .additional {
@@ -316,23 +326,19 @@
     align-self: center;
     display: flex;
     align-items: center;
-    /* Each sender connector spans two columns, between the facing icon edges. */
-    margin-inline: calc(25% + var(--left-symbol) / 2 + 4px)
-      calc(25% + var(--right-symbol) / 2 + 4px);
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 4px);
     gap: 2px;
     color: var(--setup-quiet);
   }
   .connector:nth-child(2) {
-    --left-symbol: var(--device-width);
-    --right-symbol: var(--cloud-size);
+    margin-inline: calc(var(--device-width) + 4px) var(--cloud-gap);
     grid-column: 1 / span 2;
   }
   .connector:nth-child(4) {
-    --left-symbol: var(--cloud-size);
-    --right-symbol: var(--destination-width);
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
     grid-column: 2 / span 2;
   }
-  .receiving .connector {
+  .receiving .connector:nth-child(n) {
     margin-inline: 3px;
   }
   .receiving .connector:nth-child(2) {

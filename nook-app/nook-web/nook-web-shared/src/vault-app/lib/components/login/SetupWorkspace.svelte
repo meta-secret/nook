@@ -120,10 +120,6 @@
     margin-inline: auto;
     background: var(--setup-canvas);
   }
-  .guide:not(.receiving) {
-    container-type: inline-size;
-    width: min(100%, var(--setup-diagram-width));
-  }
   .setup-panel {
     margin-top: var(--setup-row-gap);
   }
@@ -187,11 +183,11 @@
   .receiving .step-label {
     max-width: min(42vw, 20ch);
   }
-  .receiving .steps li:first-child .step-label {
+  .steps li:first-child .step-label {
     align-self: start;
     text-align: start;
   }
-  .receiving .steps li:last-child .step-label {
+  .steps li:last-child .step-label {
     align-self: end;
     text-align: end;
   }
@@ -207,7 +203,7 @@
     content: '';
     position: absolute;
     pointer-events: none;
-    inset-inline: calc(100% / 6);
+    inset-inline: var(--source-axis) var(--destination-inset);
     top: calc(var(--marker) / 2 - 7px);
     height: 14px;
     --tick-spacing: 8px;
@@ -253,15 +249,23 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
+  .guide:not(.receiving) .steps li:first-child {
+    --step-axis: var(--source-axis);
+  }
+  .guide:not(.receiving) .steps li:last-child {
+    --step-axis: calc(100% - var(--destination-inset));
+  }
   .steps li :global(.step-pointer) {
     position: absolute;
-    left: 50%;
+    left: var(--step-axis, 50%);
     bottom: calc(100% + 6px);
     transform: translateX(-50%);
     color: var(--setup-quiet);
     pointer-events: none;
   }
   .marker {
+    align-self: start;
+    margin-left: calc(var(--step-axis, 50%) - var(--marker) / 2);
     box-shadow: 0 0 0 6px var(--setup-canvas);
     position: relative;
     display: grid;
@@ -343,8 +347,7 @@
     text-underline-offset: 0.2em;
   }
   .actions {
-    /* The action frame stays narrow; the pointer follows the wider sender scale. */
-    --anchor: calc(50% + (var(--column) - 2) * 100cqw / 3);
+    --anchor: 50%;
     position: relative;
     display: flex;
     flex-wrap: wrap;
@@ -354,6 +357,12 @@
     margin-block: var(--setup-row-gap) 0;
     border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
+  }
+  .guide:not(.receiving):has(.steps li:first-child[aria-current]) .actions {
+    --anchor: var(--source-axis);
+  }
+  .guide:not(.receiving):has(.steps li:last-child[aria-current]) .actions {
+    --anchor: calc(100% - var(--destination-inset));
   }
   .receiving .actions {
     --step-gap: calc((100% - var(--marker)) / 2);

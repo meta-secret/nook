@@ -1,8 +1,6 @@
 .nk-stage,
 .device-setup-layout {
   --setup-max-width: 35rem;
-  /* The outer thirds meet the form edges when the sender frame has room. */
-  --setup-diagram-width: calc(1.5 * var(--setup-max-width));
   --setup-row-gap: 1rem;
 }
 .nk-stage:has(.device-setup-layout) > .app-shell-content {
@@ -27,6 +25,8 @@
   --device-width: calc(11 * var(--dot-pitch));
   --destination-width: calc(31 * var(--dot-pitch));
   --marker: 44px;
+  --source-axis: calc(var(--device-width) / 2);
+  --destination-inset: calc(var(--destination-width) / 2);
   --sender-columns: repeat(3, minmax(0, 1fr));
   --setup-canvas: var(--background);
   --setup-ink: var(--foreground);

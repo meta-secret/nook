@@ -133,7 +133,7 @@
 
 <style>
   .welcome {
-    width: min(100%, var(--setup-diagram-width));
+    width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-bottom: 2rem;
   }
