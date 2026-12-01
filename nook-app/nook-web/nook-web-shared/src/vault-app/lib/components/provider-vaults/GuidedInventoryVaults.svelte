@@ -26,8 +26,10 @@
     const links = new Map(
       choice.details.vaults.map((link) => [link.store_id, link]),
     )
-    for (const storeId of listed.keys()) links.delete(storeId)
-    return { listed: [...listed.values()], linkedOnly: [...links.values()] }
+    const linkedOnly = [...links.values()].filter(
+      (link) => !listed.has(link.store_id),
+    )
+    return { listed: [...listed.values()], linkedOnly }
   })
   const count = $derived(stores.listed.length + stores.linkedOnly.length)
   const mixedAccess = $derived(
