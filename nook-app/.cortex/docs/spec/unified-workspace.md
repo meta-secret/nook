@@ -102,7 +102,9 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    in the selected account, repository, bucket or existing share. Access and
    recovery actions follow the permissions for each listed item. An iCloud
    account without an addressed share can create a new share or open a
-   separately received invitation. **Back up this vault** starts the first upload and sync
+   separately received invitation. When GitHub cannot locate a repository, the user
+   may create a private one and inspect it before backing up. The backup action
+   names the current local vault and starts its first upload and sync
    until both finish; a failed operation can retry the saved connection.
    Returning to the picker keeps successful connections selected. The
    picker’s **Back** returns to the local vault choices before the first sync.
