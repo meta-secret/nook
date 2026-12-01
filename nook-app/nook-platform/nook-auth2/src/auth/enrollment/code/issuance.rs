@@ -676,10 +676,11 @@ mod tests {
             words
                 .iter()
                 .map(|word| word.text())
-                .eq(generated.split(' '))
+                .eq(generated.split('-'))
         );
         for password in [
             generated.as_str(),
+            "acorn orbit harbor pepper",
             "acorn orbit harbor pepper timber",
             "x2JgZ890FEk9tAaNRu1G",
             "My custom invite!",
