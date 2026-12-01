@@ -389,7 +389,9 @@ export class IdentityJoinActions {
     return ok(IdentityPlanOutcomeKind.Applied);
   }
 
-  async finish(join: IdentityJoinIntent): Promise<Result<IdentityPlanOutcomeKind, IdentityPlanFailure>> {
+  async finish(
+    join: IdentityJoinIntent,
+  ): Promise<Result<IdentityPlanOutcomeKind, IdentityPlanFailure>> {
     const admitted = await this.admit(join);
     if (admitted.isErr()) return admitted;
     const vault = this.vault;
@@ -427,7 +429,7 @@ export class IdentityPlanActions {
     };
     for (const { choice, decision } of planned) {
       const join: IdentityJoinIntent = {
-        ...(guidedDraft ? {guidedDraft} : {}),
+        ...(guidedDraft ? { guidedDraft } : {}),
         source,
         identityId: choice.identity.identityId,
         label: names.name(choice),
