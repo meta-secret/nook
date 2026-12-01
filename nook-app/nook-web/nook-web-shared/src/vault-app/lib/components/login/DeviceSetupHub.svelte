@@ -13,6 +13,7 @@
   import { generate_id } from '$lib/nook'
   import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
+  import LocalSetupProgress from './LocalSetupProgress.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import { GuidedDriveConsent } from './guided-drive-consent.svelte'
@@ -403,6 +404,7 @@
     />
   {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
     <DeviceSetupGuide {vault} step={1} localReady>
+      <LocalSetupProgress {vault} current={3} />
       <div class="setup-dock-row">
         <div class="setup-dock-context">
           <h2>{vaultName}</h2>

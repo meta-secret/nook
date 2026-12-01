@@ -12,7 +12,12 @@
 </script>
 
 <DeviceSetupGuide {vault} step={1}>
-  <LocalSetupProgress {vault} creatingVault />
+  <LocalSetupProgress
+    {vault}
+    current={2}
+    pending={vault.isVerifying}
+    pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
+  />
   <section
     class="setup-dock-row"
     aria-labelledby="name-vault-heading"

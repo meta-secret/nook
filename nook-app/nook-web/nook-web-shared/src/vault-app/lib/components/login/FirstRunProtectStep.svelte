@@ -43,7 +43,14 @@
       {onBack}
     />
   {/snippet}
-  {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress {vault} />{/if}
+  {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress
+      {vault}
+      current={1}
+      pending={vault.isVerifying}
+      pendingLabel={showPasskeyChoices
+        ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
+        : ''}
+    />{/if}
   <section
     class:setup-dock-row={!showPasskeyChoices}
     class="w-full"
