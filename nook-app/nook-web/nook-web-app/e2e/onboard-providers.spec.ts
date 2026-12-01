@@ -69,7 +69,7 @@ test.describe('identity onboarding provider picker', () => {
 
     const passphrase = page.getByTestId('onboard-passphrase-input')
     const generated = await passphrase.inputValue()
-    const fourWords = /^[a-z]+(?: [a-z]+){3}$/
+    const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
     expect(fourWords.test(generated)).toBe(true)
     await page.getByTestId('onboard-new-passphrase-btn').click()
     const rerolled = await passphrase.inputValue()
