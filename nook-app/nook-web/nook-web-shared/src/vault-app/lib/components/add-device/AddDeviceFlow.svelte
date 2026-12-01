@@ -20,6 +20,7 @@ Every place that offers "Add a device" opens this.
   import { localizeProviderLabel } from '$lib/auth/providers'
   import { enrollmentBrowser } from '$lib/enrollment/code'
   import type { VaultState } from '$lib/vault.svelte'
+  import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { DeviceJoinMounts } from './device-join-mounts'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
@@ -159,7 +160,12 @@ Every place that offers "Add a device" opens this.
   }
 
   onMount(() => {
-    if (!keyringId) {
+    if (keyringId) {
+      const prepareAction = surface.querySelector<HTMLElement>(
+        '[data-testid="setup-prepare-invite"]',
+      )
+      if (prepareAction) focusHeadingOnEntry(prepareAction)
+    } else {
       void control.followOpenVault().then((refreshed) => {
         if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
       })

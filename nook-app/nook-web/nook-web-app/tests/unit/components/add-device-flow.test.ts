@@ -139,6 +139,9 @@ describe('add a device', () => {
       view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
         ?.textContent,
     ).toContain('03')
+    expect(document.activeElement).toBe(
+      view.getByTestId('setup-prepare-invite'),
+    )
     expect(follow).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
     expect(view.getByTestId('onboard-settings-heading')).toBeTruthy()
