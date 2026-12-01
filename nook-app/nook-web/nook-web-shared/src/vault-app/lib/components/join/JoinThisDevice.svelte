@@ -103,9 +103,14 @@
       vault.prefillEnrollmentCode = envelope
       vault.enrollmentFromUrlPending = true
       await tick()
-      if (vault.enrollmentFromUrlPending && vault.prefillEnrollmentCode === envelope &&
-          document.activeElement === document.body) {
-        const nextControl = vault.deviceProtectionReady ? 'join-passphrase-input' : 'join-protect-device'
+      if (
+        vault.enrollmentFromUrlPending &&
+        vault.prefillEnrollmentCode === envelope &&
+        document.activeElement === document.body
+      ) {
+        const nextControl = vault.deviceProtectionReady
+          ? 'join-passphrase-input'
+          : 'join-protect-device'
         document.getElementById(nextControl)?.focus()
       }
       return
@@ -113,8 +118,12 @@
     if (!vault.deviceProtectionReady || !passphrase.trim()) return
     const epoch = vault.sessionEpoch
     const revision = vault.enrollmentJoinRevision
-    const current = () => mounted && vault.sessionEpoch === epoch &&
-      vault.enrollmentJoinRevision === revision && vault.deviceProtectionReady && joinCode === envelope
+    const current = () =>
+      mounted &&
+      vault.sessionEpoch === epoch &&
+      vault.enrollmentJoinRevision === revision &&
+      vault.deviceProtectionReady &&
+      joinCode === envelope
     localError = ''
     opening = true
     try {
@@ -141,15 +150,25 @@
   }
 
   async function connect(drive?: GoogleDriveAccess): Promise<void> {
-    if (!valid || !vault.deviceProtectionReady || !clouds.length || busy)
-      return
+    if (!valid || !vault.deviceProtectionReady || !clouds.length || busy) return
     const request: EnrollmentCodeUnlock = {
       code: joinCode,
       password: passphrase,
       keys: $state.snapshot(keyEntries),
       ...(drive ? { drive } : {}),
     }
+    const epoch = vault.sessionEpoch
     await onUseEnrollmentCode(request)
+    await tick()
+    if (
+      epoch === vault.sessionEpoch &&
+      vault.enrollmentFromUrlPending &&
+      !vault.prefillEnrollmentCode &&
+      vault.errorMsg &&
+      document.activeElement === document.body
+    ) {
+      document.getElementById('join-unavailable-heading')?.focus()
+    }
   }
 
   function leave(): void {
@@ -257,11 +276,7 @@
         aria-label={vault.t(I18N_KEYS.ReceiverSignInCloud)}
         data-testid="receiver-connect-cloud"
       >
-        <InviteProviderKeys
-          {vault}
-          bind:entries={keyEntries}
-          disabled={busy}
-        />
+        <InviteProviderKeys {vault} bind:entries={keyEntries} disabled={busy} />
         <EnrollmentGrantAccess
           {vault}
           {clouds}
@@ -307,7 +322,9 @@
               bind:value={linkInput}
               bind:this={linkField}
               aria-invalid={attempted && !valid}
-              {...attempted && !valid ? { 'aria-describedby': 'join-unavailable-hint' } : {}}
+              {...attempted && !valid
+                ? { 'aria-describedby': 'join-unavailable-hint' }
+                : {}}
               oninput={() => (attempted = false)}
               autocomplete="off"
               data-testid="enrollment-code-input"
@@ -328,9 +345,16 @@
             )}
           </button>
           {#if opening}
-            <ReceiverConnectionStatus message={vault.t(I18N_KEYS.LoginUnlocking)} testId="receiver-unlock-status" />
+            <ReceiverConnectionStatus
+              message={vault.t(I18N_KEYS.LoginUnlocking)}
+              testId="receiver-unlock-status"
+            />
           {/if}
-          {#if localError}<p id="join-phrase-error" role="alert" data-testid="vault-error">
+          {#if localError}<p
+              id="join-phrase-error"
+              role="alert"
+              data-testid="vault-error"
+            >
               {localError}
             </p>{/if}
         </div>

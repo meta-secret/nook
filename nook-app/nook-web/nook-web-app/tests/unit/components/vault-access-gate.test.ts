@@ -3,6 +3,11 @@ import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { tick } from 'svelte'
 import { DeviceProtectionStatus } from '$app-wasm'
+import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
+import {
+  IdentityDirectoryLoadKind,
+  IdentityDirectorySelectionKind,
+} from '$lib/components/devices-access/identity-directory-view'
 import type { VaultState } from '$lib/vault.svelte'
 import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ruLocale from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
@@ -128,6 +133,60 @@ describe('vault access gate', () => {
       await fireEvent.click(view.getByTestId('first-run-back'))
       expect(view.queryByRole('alert')).toBeFalsy()
       expect(vault.errorMsg).toBe('')
+    },
+  )
+
+  test.each([
+    {
+      protection: DeviceProtectionStatus.Missing,
+      next: 'receiver-protect-device',
+    },
+    {
+      protection: DeviceProtectionStatus.Unlocked,
+      next: 'enrollment-password-input',
+    },
+  ])(
+    'accepted manual invitations focus $next; a malformed link stays in its field',
+    async ({ protection, next }) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(enLocale)
+      vault.isInitializing = false
+      vault.providersLoaded = true
+      vault.deviceProtectionStatus = protection
+      vault.identityDirectory = {
+        kind: IdentityDirectoryLoadKind.Ready,
+        view: {
+          selection: { kind: IdentityDirectorySelectionKind.Empty },
+          identities: [],
+        },
+      }
+      vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
+      const valid = vi
+        .spyOn(EnrollmentPresentation, 'valid')
+        .mockImplementation((code) => code === 'fixture-envelope')
+      try {
+        const view = gate(vault, true)
+        await fireEvent.click(await view.findByTestId('welcome-returning'))
+        await fireEvent.click(view.getByTestId('login-join-identity-btn'))
+        const field = view.getByTestId('enrollment-code-input')
+        await fireEvent.input(field, { target: { value: 'unrecognized' } })
+        await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+        expect(field.getAttribute('aria-invalid')).toBe('true')
+        expect(
+          document.getElementById(field.getAttribute('aria-describedby') ?? '')
+            ?.textContent,
+        ).toBe(enLocale.receiver.unavailable_hint)
+        expect(document.activeElement).toBe(field)
+        await fireEvent.input(field, {
+          target: { value: 'https://localhost/app/#enroll=fixture-envelope' },
+        })
+        await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
+        await waitFor(() =>
+          expect(document.activeElement).toBe(view.getByTestId(next)),
+        )
+      } finally {
+        valid.mockRestore()
+      }
     },
   )
 
