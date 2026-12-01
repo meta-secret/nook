@@ -1,6 +1,9 @@
 import { err, type Result } from "neverthrow";
 import {
   bind_google_drive_folder,
+  create_github_backup_repository,
+  ProviderFailureCode,
+  provider_failure_code,
   draft_storage_args,
   existing_google_drive_vault_folder_id,
   list_remote_vaults,
@@ -33,7 +36,7 @@ import { WorkspaceSection } from "./state/ui.svelte";
 type InventoryFailure = { readonly kind: "failed"; readonly failure: string };
 export type GuidedInventoryRead =
   | { readonly kind: "loaded"; readonly listing: ListedVaults }
-  | { readonly kind: "unaddressed" | "stale" }
+  | { readonly kind: "unaddressed" | "repositoryUnavailable" | "stale" }
   | InventoryFailure;
 export type GuidedInventoryAction =
   | { readonly kind: "refresh" | "opened" | "waiting" | "stale" }
@@ -44,6 +47,8 @@ export class GuidedCloudInventory {
   private readonly draft: ProviderDraft;
   private readonly source: NookRemoteSource | false;
   private listing: ListedVaults | undefined;
+  private readonly access: AccessCheckActions;
+  private repositoryUnavailable = false;
   private closed = false;
   private readGeneration = 0;
 
@@ -51,6 +56,7 @@ export class GuidedCloudInventory {
     private readonly vault: VaultState,
     draft: ProviderDraft,
   ) {
+    this.access = new AccessCheckActions(vault);
     this.draft = draft;
     this.source = this.readSource(draft);
   }
@@ -88,6 +94,7 @@ export class GuidedCloudInventory {
 
   close(): void {
     this.closed = true;
+    this.access.clearKeyring();
   }
 
   private current(): boolean {
@@ -101,6 +108,8 @@ export class GuidedCloudInventory {
   async read(): Promise<GuidedInventoryRead> {
     const generation = ++this.readGeneration;
     const current = () => this.current() && this.readGeneration === generation;
+    this.access.clearKeyring();
+    this.repositoryUnavailable = false;
     this.listing = undefined;
     if (!current()) return { kind: "stale" };
     const source = this.source;
@@ -130,7 +139,7 @@ export class GuidedCloudInventory {
           listing = await list_remote_vaults(source, this.vault.deviceId);
           break;
         case "localFolder":
-          return { kind: "unaddressed" };
+          return this.failed(I18N_KEYS.ErrorsVaultConnectionFailed);
       }
       if (!current()) return { kind: "stale" };
       this.listing = listing;
@@ -139,7 +148,40 @@ export class GuidedCloudInventory {
       if (!current()) return { kind: "stale" };
       const request: Parameters<typeof provider_failure_translation_key>[0] = {
         message: failure instanceof Error ? failure.message : String(failure),
-        operationFailedKey: I18N_KEYS.ErrorsVaultConnectionFailed,
+        operationFailedKey: I18N_KEYS.CloudInventoryFailed,
+      };
+      if (
+        source.kind === "github" &&
+        provider_failure_code(request.message) ===
+          ProviderFailureCode.GitHubRepositoryNotFound
+      ) {
+        this.repositoryUnavailable = true;
+        return { kind: "repositoryUnavailable" };
+      }
+      return this.failed(provider_failure_translation_key(request));
+    }
+  }
+
+  /** Creation is authorized only by a fresh read of this exact repo. A
+   * collision leaves the source unverified until it is read again. */
+  async createRepository(): Promise<GuidedInventoryAction> {
+    const source = this.source;
+    if (
+      !this.current() ||
+      !this.repositoryUnavailable ||
+      !source ||
+      source.kind !== "github"
+    )
+      return { kind: "stale" };
+    this.repositoryUnavailable = false;
+    try {
+      await create_github_backup_repository(source.token, source.repo);
+      return this.current() ? { kind: "refresh" } : { kind: "stale" };
+    } catch (failure) {
+      if (!this.current()) return { kind: "stale" };
+      const request: Parameters<typeof provider_failure_translation_key>[0] = {
+        message: failure instanceof Error ? failure.message : String(failure),
+        operationFailedKey: I18N_KEYS.CloudInventoryFailed,
       };
       return this.failed(provider_failure_translation_key(request));
     }
@@ -168,10 +210,9 @@ export class GuidedCloudInventory {
       kind: "remote",
       source: this.source,
     };
-    const checked = await new AccessCheckActions(this.vault).checkKeyring(
-      source,
-    );
-    if (!this.current())
+    const generation = this.readGeneration;
+    const checked = await this.access.checkKeyring(source);
+    if (!this.current() || generation !== this.readGeneration)
       return err(this.vault.t(I18N_KEYS.AccessCheckPasskeyFailed));
     return checked.mapErr((failure) => this.vault.t(failure.translationKey));
   }
@@ -250,9 +291,10 @@ export class GuidedCloudInventory {
         break;
     }
     const saved = await this.finishRecovery(choice.identity.identityId);
-    return saved
-      ? { kind: "opened" }
-      : { kind: "failed", failure: this.vault.errorMsg };
+    if (saved) return { kind: "opened" };
+    return this.current()
+      ? { kind: "failed", failure: this.vault.errorMsg }
+      : { kind: "stale" };
   }
 
   /** Seal the selected account solely for the identity that Rust admitted. */
