@@ -69,9 +69,11 @@ test.describe('identity onboarding provider picker', () => {
 
     const passphrase = page.getByTestId('onboard-passphrase-input')
     const generated = await passphrase.inputValue()
-    expect(generated).toMatch(/^[A-Za-z0-9]{20}$/)
+    const fiveWords = /^[a-z]+(?: [a-z]+){4}$/
+    expect(fiveWords.test(generated)).toBe(true)
     await page.getByTestId('onboard-new-passphrase-btn').click()
-    await expect(passphrase).not.toHaveValue(generated)
+    const rerolled = await passphrase.inputValue()
+    expect(fiveWords.test(rerolled) && rerolled !== generated).toBe(true)
   })
 
   test('shows file and account hints for multiple oauth-file identity mounts', async ({
