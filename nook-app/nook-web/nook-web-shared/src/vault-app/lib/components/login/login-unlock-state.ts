@@ -1,4 +1,5 @@
 import {
+  DeviceProtectionStatus,
   NookIdentityLocalAccessKind,
   type NookLocalVaultEntry,
 } from "$app-wasm";
@@ -17,6 +18,25 @@ export type LoginVaultEntry =
 /** Destinations that setup can resume without asking the user to choose a vault. */
 export class GuidedSetupCatalog {
   constructor(private readonly vault: VaultState) {}
+
+  get readingProtection(): boolean {
+    const vault = this.vault;
+    return (
+      (vault.localVaultPresent || vault.localVaults.length === 1) &&
+      vault.localVaults.length <= 1 &&
+      (vault.deviceProtectionStatus === DeviceProtectionStatus.Loading ||
+        vault.deviceProtectionStatus === DeviceProtectionStatus.Error)
+    );
+  }
+
+  get protectionReadFailed(): boolean {
+    return (
+      this.readingProtection &&
+      !this.vault.isInitializing &&
+      (this.vault.deviceProtectionStatus === DeviceProtectionStatus.Error ||
+        Boolean(this.vault.errorMsg))
+    );
+  }
 
   get onlyStore(): string {
     const vaults = this.vault.localVaults;
