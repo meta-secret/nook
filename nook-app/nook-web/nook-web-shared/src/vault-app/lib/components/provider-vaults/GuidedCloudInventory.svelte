@@ -345,3 +345,10 @@
       onclick={onEdit}>{vault.t(I18N_KEYS.CloudInventoryLocation)}</button
     >{/if}
 </section>
+
+<style>
+  .guided-cloud-inventory :global(button) {
+    min-height: 44px;
+    white-space: normal;
+  }
+</style>
