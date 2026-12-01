@@ -2193,6 +2193,7 @@
     "invite_title": "Invite another device",
     "invite_named_title": "Invite a device to {name}",
     "choose_account": "Choose an account for the other device",
+    "account_access_needed": "The other device needs an account with edit access.",
     "passphrase_label": "One-time passphrase",
     "regenerate": "Generate another passphrase",
     "open_title": "Continue at step 04 on your second device",
