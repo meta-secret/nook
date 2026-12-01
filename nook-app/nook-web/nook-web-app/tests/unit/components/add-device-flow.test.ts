@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
-import type { ComponentProps } from 'svelte'
+import { createRawSnippet, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import {
@@ -238,6 +238,27 @@ describe('add a device', () => {
     }
     await fireEvent.click(await view.findByTestId('add-device-done'))
     expect(vault.issuedEnrollment).toBe(false)
+  })
+
+  test('a receipt with vault actions has a single route back to the vault', async () => {
+    const { vault, view } = renderFlow('member', true)
+    vault.issuedEnrollment = {
+      code: 'x'.repeat(3000),
+      passphrase: 'one-time phrase',
+      providerIds: [cloudMount().id],
+      accounts: [],
+    }
+    const vaultActions = createRawSnippet(() => ({
+      render: () => '<button>Open vault</button>',
+    }))
+    await view.rerender({ vaultActions })
+    expect(view.getByTestId('onboard-enrollment-result')).toBeTruthy()
+    expect(
+      within(view.getByTestId('setup-vault-footer')).getByRole('button', {
+        name: 'Open vault',
+      }),
+    ).toBeTruthy()
+    expect(view.queryByTestId('add-device-done')).toBeFalsy()
   })
 
   test('shows a failure on the page', () => {
