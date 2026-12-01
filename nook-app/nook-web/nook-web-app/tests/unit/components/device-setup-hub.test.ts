@@ -6,7 +6,10 @@ import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
 import { googleOAuthSession } from '$lib/auth/google/oauth'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import * as oauthOrigin from '$lib/auth/oauth-origin'
-import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
+import {
+  GuidedCloudInventory,
+  type GuidedInventoryAction,
+} from '$lib/vault/guided-cloud-inventory'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
@@ -20,6 +23,7 @@ import {
   ProviderFixtureCredentials,
   ProviderRowFixture,
 } from '../provider-fixtures'
+import { summary } from '../provider-vault-summary-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => {
@@ -389,4 +393,37 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
   expect(sync).not.toHaveBeenCalled()
   finish()
   await waitFor(() => expect(sync).toHaveBeenCalledOnce())
+})
+
+test('the guided cloud cannot change accounts or leave while an inventory decision commits', async () => {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin: 'http://localhost:5173',
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  const record = summary('store_othervault1', { state: 'locked' })
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { vaults: [record], identities: [] },
+  })
+  let finish: (result: GuidedInventoryAction) => void = () => {}
+  vi.spyOn(GuidedCloudInventory.prototype, 'act').mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
+  )
+  const { vault, view } = show([])
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
+  vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+  await fireEvent.click(await view.findByTestId('setup-identity-join'))
+  const back = view.getByTestId('identity-page-back')
+  const switchAccount = view.getByTestId('google-sign-in-btn')
+  expect(back.hasAttribute('disabled')).toBe(true)
+  expect(switchAccount.hasAttribute('disabled')).toBe(true)
+  await fireEvent.keyDown(window, { key: 'Escape' })
+  expect(view.getByTestId('guided-cloud-inventory')).toBeTruthy()
+  finish({ kind: 'refresh' })
+  await waitFor(() => expect(back.hasAttribute('disabled')).toBe(false))
+  expect(switchAccount.hasAttribute('disabled')).toBe(false)
 })
