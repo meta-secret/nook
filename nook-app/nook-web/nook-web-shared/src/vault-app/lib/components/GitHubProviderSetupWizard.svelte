@@ -14,6 +14,7 @@
 
   let {
     cloudSetup = false,
+    cloudVaultName = '',
     vault,
     draft,
     isVerifying,
@@ -21,6 +22,7 @@
     onCancelSetup,
     onConnect,
   }: {
+    cloudVaultName?: string
     cloudSetup?: boolean
     vault: VaultState
     /** The staged GitHub draft this form edits. */
@@ -193,7 +195,7 @@
     <SetupWizardStep
       plain={cloudSetup}
       stepNumber={2}
-      title={vault.t(I18N_KEYS.AuthStorageConnectAndSync)}
+      title={vault.t(cloudSetup ? I18N_KEYS.CloudInventoryRead : I18N_KEYS.AuthStorageConnectAndSync)}
       subtitle={githubCredentialsReady
         ? vault.t(I18N_KEYS.ProviderSetupGoogleSyncSubtitle)
         : vault.t(I18N_KEYS.LoginWizardAvailableAfterConnect)}
@@ -229,6 +231,6 @@
   </div>
   </div>
   {#if inspecting}
-    <GuidedCloudInventory {vault} {draft} busy={isVerifying || isInitializing} onBackup={onConnect} onEdit={() => (inspecting = false)} />
+    <GuidedCloudInventory {vault} vaultName={cloudVaultName} {draft} busy={isVerifying || isInitializing} onBackup={onConnect} onEdit={() => (inspecting = false)} />
   {/if}
 </div>

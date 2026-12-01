@@ -15,6 +15,7 @@ stays beside the form, where the user acted.
 
   let {
     cloudSetup = false,
+    cloudVaultName = '',
     vault,
     idPrefix,
     isVerifying,
@@ -23,6 +24,7 @@ stays beside the form, where the user acted.
     onCancelSetup,
     onConnect,
   }: {
+    cloudVaultName?: string
     cloudSetup?: boolean
     vault: VaultState
     idPrefix: string
@@ -110,6 +112,6 @@ stays beside the form, where the user acted.
   </SetupWizardStep>
   </div>
   {#if inspection}
-    <GuidedCloudInventory {vault} draft={inspection} {busy} onBackup={onConnect} onEdit={() => (inspection = false)} />
+    <GuidedCloudInventory {vault} vaultName={cloudVaultName} draft={inspection} {busy} onBackup={onConnect} onEdit={() => (inspection = false)} />
   {/if}
 </div>

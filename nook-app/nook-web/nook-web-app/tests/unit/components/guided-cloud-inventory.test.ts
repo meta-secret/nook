@@ -1,0 +1,109 @@
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { fireEvent, render, within } from '@testing-library/svelte'
+import { afterEach, expect, test, vi } from 'vitest'
+import {
+  GuidedCloudInventory,
+  type GuidedInventoryRead,
+} from '$lib/vault/guided-cloud-inventory'
+import Inventory from '$lib/components/provider-vaults/GuidedCloudInventory.svelte'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import { ProviderDraftFixture } from '../provider-fixtures'
+import { summary } from '../provider-vault-summary-fixtures'
+import { tick } from 'svelte'
+
+afterEach(() => vi.restoreAllMocks())
+
+function show() {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.isAuthenticated = true
+  const draft = ProviderDraftFixture.googleDriveSignedIn()
+  vault.stageProviderDraft(draft)
+  const onBackup = vi.fn()
+  return {
+    vault,
+    onBackup,
+    view: render(Inventory, {
+      vault,
+      draft,
+      busy: false,
+      vaultName: 'Travel documents',
+      onBackup,
+    }),
+  }
+}
+
+test('failed and pending reads withhold backup; a successful retry enables an explicit write', async () => {
+  let resolveRead: (result: GuidedInventoryRead) => void = () => {}
+  const read = vi
+    .spyOn(GuidedCloudInventory.prototype, 'read')
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRead = resolve
+      }),
+    )
+    .mockResolvedValue({
+      kind: 'loaded',
+      listing: { vaults: [], identities: [] },
+    })
+  const { view, onBackup } = show()
+  expect(view.getByTestId('guided-inventory-loading')).toBeTruthy()
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  resolveRead({ kind: 'failed', failure: 'Access denied' })
+  expect((await view.findByRole('alert')).textContent).toBe('Access denied')
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+  expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(onBackup).not.toHaveBeenCalled()
+  await fireEvent.click(
+    view.getByRole('button', { name: 'Back up Travel documents' }),
+  )
+  expect(onBackup).toHaveBeenCalledOnce()
+})
+
+test('a later account result wins even if the previous account resolves last', async () => {
+  let resolveRead: (result: GuidedInventoryRead) => void = () => {}
+  vi.spyOn(GuidedCloudInventory.prototype, 'read')
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRead = resolve
+      }),
+    )
+    .mockResolvedValue({ kind: 'failed', failure: 'Different account' })
+  const { view, vault } = show()
+  const draft = ProviderDraftFixture.googleDriveSignedIn()
+  vault.stageProviderDraft(draft)
+  await view.rerender({ draft })
+  expect((await view.findByRole('alert')).textContent).toBe('Different account')
+  resolveRead({ kind: 'loaded', listing: { vaults: [], identities: [] } })
+  await tick()
+  expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+  expect(view.getByRole('alert').textContent).toBe('Different account')
+})
+
+test('groups real native summaries by identity and offers only its allowed actions', async () => {
+  const first = summary('store_othervault1', { state: 'locked' })
+  const second = {
+    ...summary('store_othervault2', { state: 'locked' }),
+    name: { state: 'named', name: 'Work' } as const,
+  }
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: 'loaded',
+    listing: { vaults: [first, second], identities: [] },
+  })
+  const plan = vi
+    .spyOn(GuidedCloudInventory.prototype, 'act')
+    .mockResolvedValue({ kind: 'refresh' })
+  const { view, onBackup } = show()
+  const membership = within(await view.findByTestId('setup-identity'))
+  expect(membership.getAllByTestId('inventory-vault')).toHaveLength(2)
+  expect(membership.getByText('Work')).toBeTruthy()
+  expect(membership.queryByTestId('inventory-open-vault')).toBeFalsy()
+  await fireEvent.click(membership.getByTestId('setup-identity-join'))
+  expect(plan).toHaveBeenCalledWith(
+    expect.objectContaining({ identity: first.identity }),
+    'askToJoin',
+  )
+  expect(onBackup).not.toHaveBeenCalled()
+})

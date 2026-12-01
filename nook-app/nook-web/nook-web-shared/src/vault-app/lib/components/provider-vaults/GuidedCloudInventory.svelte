@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { GithubDraftText } from '$lib/components/github-provider-setup-state'
+  import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -31,12 +33,14 @@
   let {
     vault,
     draft,
+    vaultName = '',
     busy,
     onBackup,
     onEdit,
   }: {
     vault: VaultState
     draft: ProviderDraft
+    vaultName?: string
     busy: boolean
     onBackup: () => Promise<void> | void
     onEdit?: () => void
@@ -53,6 +57,21 @@
       vault.keyringRecovery.kind !== KeyringRecoveryKind.None,
   )
   const disabled = $derived(busy || Boolean(working) || waiting)
+  const backupLabel = $derived.by(() => {
+    const name = vaultName.trim()
+    if (!name) return vault.t(I18N_KEYS.CloudInventoryBackup)
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.CloudInventoryBackupNamed,
+      replacements: { vault: name },
+    }
+    return vault.t(request)
+  })
+  const newShare = $derived(
+    result &&
+      result.kind === 'unaddressed' &&
+      draft.type === 'oauth-file' &&
+      draft.preset === 'icloud',
+  )
   const choices = $derived.by(() => {
     if (!result || result.kind !== 'loaded') return false
     const request: IdentityChoicesRequest = {
@@ -82,17 +101,18 @@
     }
   })
 
-  async function act(
-    id: string,
-    operation: () => Promise<GuidedInventoryAction>,
-  ): Promise<void> {
+  type InventoryOperation = {
+    id: string
+    run: () => Promise<GuidedInventoryAction>
+  }
+  async function act({ id, run }: InventoryOperation): Promise<void> {
     if (disabled) return
     const version = generation
     const reader = source
     working = id
     failure = ''
     try {
-      const outcome = await operation()
+      const outcome = await run()
       if (version !== generation || reader !== source) return
       if (outcome.kind === 'failed') failure = outcome.failure
       else if (outcome.kind === 'refresh') await read(reader)
@@ -101,11 +121,35 @@
     }
   }
 
-  function decide(
-    choice: ProviderIdentityChoice,
+  function decide({ choice, decision }: PlannedDecision): Promise<void> {
+    const operation: InventoryOperation = {
+      id: choice.identity.identityId,
+      run: () => source.act(choice, decision),
+    }
+    return act(operation)
+  }
+
+  function continueWith(choice: ProviderIdentityChoice): Promise<void> {
+    if (choice.setup.kind !== 'continue') return Promise.resolve()
+    const picked: PlannedDecision = { choice, decision: choice.setup.decision }
+    return decide(picked)
+  }
+
+  function decision(
     decision: IdentityDecision,
-  ): Promise<void> {
-    return act(choice.identity.identityId, () => source.act(choice, decision))
+  ): (choice: ProviderIdentityChoice) => Promise<void> {
+    return (choice) => {
+      const picked: PlannedDecision = { choice, decision }
+      return decide(picked)
+    }
+  }
+  function createRepository(): void {
+    if (!result || result.kind !== 'repositoryUnavailable') return
+    const operation: InventoryOperation = {
+      id: 'repository',
+      run: () => source.createRepository(),
+    }
+    void act(operation)
   }
   async function check(choice: ProviderIdentityChoice): Promise<void> {
     if (disabled) return
@@ -122,11 +166,15 @@
     }
   }
   function openVault(row: ProviderVaultSummary): void {
-    void act(row.storeId, () => source.open(row))
+    const operation: InventoryOperation = {
+      id: row.storeId,
+      run: () => source.open(row),
+    }
+    void act(operation)
   }
   const recovery: SetupRecovery = {
     kind: SetupRecoveryKind.Offered,
-    onRecover: (choice) => void decide(choice, 'recoverWithPassphrase'),
+    onRecover: (choice) => { void decision('recoverWithPassphrase')(choice) },
   }
 </script>
 
@@ -148,7 +196,7 @@
     {vault}
     {choice}
     {disabled}
-    canOpen={(row) => source.canOpen(row)}
+    canOpen={(row: ProviderVaultSummary) => source.canOpen(row)}
     onOpen={openVault}
   />
 {/snippet}
@@ -159,6 +207,7 @@
 >
   <div class="flex min-w-0 items-center justify-between gap-2">
     <h3
+      {@attach focusHeadingOnEntry}
       id="guided-inventory-title"
       data-testid="guided-inventory-title"
       class="font-semibold"
@@ -200,7 +249,21 @@
         ? result.failure
         : vault.t(I18N_KEYS.CloudInventoryFailed)}
     </p>
-  {:else if result.kind === 'unaddressed'}
+  {:else if result.kind === 'repositoryUnavailable' && draft.type === 'github'}
+    <p class="font-medium break-words">{GithubDraftText.repository(draft)}</p>
+    <p role="status" data-testid="guided-inventory-repository-unavailable">
+      {vault.t(I18N_KEYS.CloudInventoryRepositoryUnavailable)}
+    </p>
+    <button
+      type="button"
+      class="device-setup-primary"
+      data-testid="guided-inventory-create-repository"
+      {disabled}
+      onclick={createRepository}
+    >
+      {vault.t(I18N_KEYS.CloudInventoryCreateRepository)}
+    </button>
+  {:else if newShare}
     <p role="status" data-testid="guided-inventory-unaddressed">
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
     </p>
@@ -213,12 +276,9 @@
         {disabled}
         compact={{ reveal, details }}
         {recovery}
-        onContinue={(choice) =>
-          choice.setup.kind === 'continue'
-            ? decide(choice, choice.setup.decision)
-            : Promise.resolve()}
-        onAskToJoin={(choice) => decide(choice, 'askToJoin')}
-        onCheck={(choice) => decide(choice, 'finishJoining')}
+        onContinue={continueWith}
+        onAskToJoin={decision('askToJoin')}
+        onCheck={decision('finishJoining')}
       />
     {:else}
       <p role="status" data-testid="guided-inventory-empty">
@@ -234,14 +294,13 @@
       {failure}
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
-  {#if !waiting && result && (result.kind === 'unaddressed' || (choices && choices.isOk()))}
+  {#if !waiting && result && (newShare || (choices && choices.isOk()))}
     <button
       type="button"
       class="device-setup-primary"
       data-testid="guided-inventory-backup"
       {disabled}
-      onclick={() => void onBackup()}
-      >{vault.t(I18N_KEYS.CloudInventoryBackup)}</button
+      onclick={() => void onBackup()}>{backupLabel}</button
     >
   {/if}
   {#if onEdit && !waiting}<button
