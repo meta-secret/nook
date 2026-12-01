@@ -183,3 +183,24 @@ test.each([
     expect(open).not.toHaveBeenCalled()
   },
 )
+
+test('keeps an already-held copy in Step 04 until the signed invitation finishes', async () => {
+  const { view, vault, open } = admitted(['work'], [entry('work')])
+  vault.isInviteBusy = true
+  await waitFor(() =>
+    expect(
+      view.getByTestId('receiver-connection-status').textContent,
+    ).toContain(en.receiver.connecting),
+  )
+  expect(
+    view.getByRole('heading', { name: en.receiver.connect_device }),
+  ).toBeTruthy()
+  expect(view.queryByTestId('receiver-device-count')).toBeFalsy()
+  expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
+  vault.isInviteBusy = false
+  await waitFor(() =>
+    expect(view.getByTestId('receiver-open-vault')).toBeTruthy(),
+  )
+  expect(view.queryByTestId('receiver-connection-status')).toBeFalsy()
+  expect(open).not.toHaveBeenCalled()
+})

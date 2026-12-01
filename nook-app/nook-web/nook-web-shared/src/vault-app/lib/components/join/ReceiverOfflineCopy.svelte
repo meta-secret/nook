@@ -65,7 +65,9 @@
   )
   const receiving = $derived(fromInvite && vault.isInviteBusy)
   const stage = $derived(
-    receiving ? ReceiverStage.Connect : saved
+    receiving
+      ? ReceiverStage.Connect
+      : saved
       ? ReceiverStage.Saved
       : member && target && vault.deviceProtectionReady
         ? ReceiverStage.SaveOffline
@@ -232,7 +234,7 @@
   <ReceiverSetupGuide {vault} {stage} {fromInvite} navigation={backControl}>
     <h2 class="sr-only" tabindex="-1" bind:this={heading}>
       {vault.t(
-        saved
+        stage === ReceiverStage.Saved
           ? I18N_KEYS.ReceiverSaved
           : stage === ReceiverStage.SaveOffline
             ? I18N_KEYS.ReceiverSaveOffline
@@ -340,9 +342,9 @@
         {error || vault.errorMsg}
       </p>{/if}
     {#snippet footer()}
-      {#if saved && member && member.label}<span>{member.label} · {cloud}</span
+      {#if stage === ReceiverStage.Saved && member && member.label}<span>{member.label} · {cloud}</span
         >{/if}
-      {#if saved && countLabel}<span
+      {#if stage === ReceiverStage.Saved && countLabel}<span
           role="status"
           data-testid="receiver-device-count">{countLabel}</span
         >{/if}

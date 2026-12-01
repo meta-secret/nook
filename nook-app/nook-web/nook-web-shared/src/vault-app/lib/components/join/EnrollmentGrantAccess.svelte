@@ -79,12 +79,17 @@
   const pending = $derived(phase !== 'idle')
   const status = $derived.by(() => {
     switch (phase) {
-      case 'signIn': return I18N_KEYS.ReceiverWaitingGoogle
-      case 'checkAccount': return I18N_KEYS.ReceiverCheckingGoogle
-      case 'connect': return I18N_KEYS.ReceiverConnecting
+      case 'signIn':
+        return I18N_KEYS.ReceiverWaitingGoogle
+      case 'checkAccount':
+        return I18N_KEYS.ReceiverCheckingGoogle
+      case 'connect':
+        return I18N_KEYS.ReceiverConnecting
       case 'idle':
         if (vault.isInviteBusy) return I18N_KEYS.ReceiverConnecting
-        return drive && !prepared && !errorKey ? I18N_KEYS.ReceiverPreparingGoogle : false
+        return drive && !prepared && !errorKey
+          ? I18N_KEYS.ReceiverPreparingGoogle
+          : false
     }
   })
   let prepared = $state(false)
@@ -111,13 +116,32 @@
     }
   })
 
-  async function connect(access?: GoogleDriveAccess): Promise<void> {
-    phase = 'connect'
+  let lastJoinError = ''
+
+  function clearAttemptError(): void {
     errorKey = ''
+    if (lastJoinError && vault.errorMsg === lastJoinError) vault.errorMsg = ''
+    lastJoinError = ''
+  }
+
+  function currentAttempt(): () => boolean {
+    const choice = cloud
+    const epoch = vault.sessionEpoch
+    const revision = vault.enrollmentJoinRevision
+    return () => mounted && cloud === choice &&
+      vault.sessionEpoch === epoch && vault.enrollmentJoinRevision === revision
+  }
+
+  async function connect(access?: GoogleDriveAccess): Promise<void> {
+    const current = currentAttempt()
+    clearAttemptError()
+    const previousError = vault.errorMsg
+    phase = 'connect'
     try {
       await onContinue(access)
+      if (current() && vault.errorMsg !== previousError) lastJoinError = vault.errorMsg
     } catch {
-      if (mounted) errorKey = I18N_KEYS.ProviderIdentitiesJoinFailed
+      if (current()) errorKey = I18N_KEYS.ProviderIdentitiesFinishJoinFailed
     } finally {
       if (mounted) phase = 'idle'
     }
@@ -129,16 +153,14 @@
 
   async function signIn() {
     if (!drive || !drive.account || !prepared || pending || disabled) return
-    const choice = drive
-    const epoch = vault.sessionEpoch
-    const revision = vault.enrollmentJoinRevision
-    const current = () => mounted && drive === choice && vault.sessionEpoch === epoch && vault.enrollmentJoinRevision === revision
+    const current = currentAttempt()
+    clearAttemptError()
     phase = 'signIn'
-    errorKey = ''
     try {
-      const result = await EnrollmentGrantAccounts.authorizeDrive(drive.account, () => {
-        if (current()) phase = 'checkAccount'
-      })
+      const result = await EnrollmentGrantAccounts.authorizeDrive(
+        drive.account,
+        () => { if (current()) phase = 'checkAccount' },
+      )
       if (!current()) return
       if (result.isErr()) {
         const failure = result.error
