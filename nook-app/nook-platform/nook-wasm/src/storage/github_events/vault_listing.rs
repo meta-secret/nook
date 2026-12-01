@@ -22,7 +22,7 @@ impl GitHubRepository<'_> {
     pub(crate) fn store<'b>(&'b self, placed: &'b PlacedNamespace) -> GitHubEventStore<'b> {
         GitHubEventStore {
             token: self.token,
-            repo: self.repo,
+            repo: self.path(),
             placed,
         }
     }

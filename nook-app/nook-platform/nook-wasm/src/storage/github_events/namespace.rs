@@ -403,10 +403,7 @@ mod fetch_tests {
             FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#),
         ])?;
         let token = WasmFixture::secret("pat")?;
-        let repository = GitHubRepository {
-            token: &token,
-            repo: "owner/repo",
-        };
+        let repository = GitHubRepository::prepared(&token, "owner/repo");
         let placed = repository.namespaces(EventLogNamespaceKind::Vault).await?;
         assert_eq!(
             placed,
