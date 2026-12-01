@@ -1,9 +1,12 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { err, ok } from 'neverthrow'
 import { tick } from 'svelte'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NookDriveRootOrigin, type StorageProvider } from '$app-wasm'
-import { googleOAuthSession } from '$lib/auth/google/oauth'
+import {
+  GoogleOAuthInitializationOutcome,
+  googleOAuthSession,
+} from '$lib/auth/google/oauth'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import * as oauthOrigin from '$lib/auth/oauth-origin'
 import {
@@ -25,6 +28,13 @@ import {
 } from '../provider-fixtures'
 import { summary } from '../provider-vault-summary-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+
+beforeEach(() => {
+  vi.spyOn(
+    googleOAuthSession,
+    'prepareGoogleVaultFolderAuth',
+  ).mockResolvedValue(ok(GoogleOAuthInitializationOutcome.Initialized))
+})
 
 afterEach(() => {
   window.history.replaceState({}, '', '/setup')
@@ -328,12 +338,13 @@ test.each([en, ru])(
     expect(panel.getAllByRole('button')).toEqual([signIn])
     expect(view.queryByTestId('connect-provider-btn')).toBeFalsy()
     expect(view.queryByTestId('google-setup-connection-step')).toBeFalsy()
-    await fireEvent.click(signIn)
     expect(request).toHaveBeenCalledOnce()
     expect((await panel.findByRole('alert')).textContent).toContain(
       locale.join.google_cancelled,
     )
     expect(signIn.hasAttribute('disabled')).toBe(false)
+    await fireEvent.click(signIn)
+    expect(request).toHaveBeenCalledTimes(2)
     await fireEvent.click(view.getByTestId('identity-page-back'))
     expect(document.activeElement).toBe(
       view.getByTestId('provider-option-oauth-file'),
@@ -381,6 +392,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
     kind: 'loaded',
     listing: { vaults: [], identities: [] },
   })
+  vi.spyOn(VaultOAuthActions.prototype, 'signInWithGoogle').mockResolvedValue()
   const { view, vault } = show([])
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
@@ -441,6 +453,7 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
       finish = resolve
     }),
   )
+  vi.spyOn(VaultOAuthActions.prototype, 'signInWithGoogle').mockResolvedValue()
   const { vault, view } = show([])
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))

@@ -82,6 +82,7 @@ interface OAuthOriginRequirement {
 }
 
 interface GoogleTokenApplication {
+  readonly current: () => boolean;
   readonly tokens: GoogleOAuthTokens;
 }
 
@@ -303,12 +304,39 @@ export class VaultOAuthActions {
     return persisted.map(() => OAuthOperationOutcome.SignInSaved);
   }
 
+  /** Reapply only this account's still-current grant to a fresh Drive draft.
+   * The caller retains it for the lifetime of its authenticated vault screen. */
+  rememberDriveSignIn(): () => boolean {
+    const state = this.state;
+    const signIn = ProviderDraftReads.driveSignIn(state.providerDraft);
+    if (signIn.kind !== DraftDriveSignInKind.SignedIn) return () => false;
+    const epoch = state.sessionEpoch;
+    const store = state.activeVault;
+    const snapshot = state.identityControl.snapshot;
+    return () => {
+      const current = state.identityControl.snapshot;
+      if (!state.isAuthenticated || !snapshot || !current ||
+          current.identityId !== snapshot.identityId ||
+          state.sessionEpoch !== epoch || state.activeVault !== store ||
+          !googleOAuthSession.isDriveAccessCurrent(signIn.access)) return false;
+      const grant: Parameters<typeof apply_google_drive_sign_in>[0] = {
+        draft: state.providerDraft,
+        access: signIn.access,
+      };
+      state.stageProviderDraft(apply_google_drive_sign_in(grant));
+      return true;
+    };
+  }
+
   async signInWithGoogle(
     reportFailure: (failure: OAuthFailure) => void = (failure) => {
       this.state.errorMsg = this.state.t(failure.translationKey);
     },
+    current: () => boolean = () => true,
   ): Promise<void> {
     const state = this.state;
+    if (state.googleOAuthBusy || !current()) return;
+    const epoch = state.sessionEpoch;
     if (!googleOAuthSession.isGoogleOAuthConfigured()) {
       reportFailure(new OAuthFailure(OAuthFailureKind.GoogleConfiguration));
       return;
@@ -333,17 +361,19 @@ export class VaultOAuthActions {
       };
       const tokens =
         await googleOAuthSession.requestGoogleAccessToken(tokenRequest);
+      if (!current()) return;
       if (tokens.isErr()) {
         reportFailure(tokens.error);
         return;
       }
       const tokenApplication: GoogleTokenApplication = {
         tokens: tokens.value,
+        current,
       };
       const applied = await this.applyGoogleOAuthTokens(tokenApplication);
-      if (applied.isErr()) reportFailure(applied.error);
+      if (applied.isErr() && current()) reportFailure(applied.error);
     } finally {
-      state.googleOAuthBusy = false;
+      if (state.sessionEpoch === epoch) state.googleOAuthBusy = false;
     }
   }
 
@@ -633,7 +663,7 @@ export class VaultOAuthActions {
   }
 
   private async applyGoogleOAuthTokens({
-    tokens,
+    tokens, current,
   }: GoogleTokenApplication): Promise<
     Result<OAuthOperationOutcome, OAuthFailure>
   > {
@@ -642,6 +672,7 @@ export class VaultOAuthActions {
       typeof googleOAuthSession.fetchGoogleAccountEmail
     >[0] = { accessToken: tokens.accessToken, requireEmail: false };
     const email = await googleOAuthSession.fetchGoogleAccountEmail(lookup);
+    if (!current()) return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
     if (email.isErr()) return err(email.error);
     const accessGrant: Parameters<typeof googleOAuthSession.driveAccess>[0] = {
       tokens,

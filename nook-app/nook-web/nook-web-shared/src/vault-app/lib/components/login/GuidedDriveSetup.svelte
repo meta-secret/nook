@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte'
+  import { getContext, tick, type Snippet } from 'svelte'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
-  import { OAuthFailureKind, type OAuthFailure } from '$lib/auth/oauth-failure'
+  import {
+    GuidedDriveConsent,
+    driveSignInError,
+  } from './guided-drive-consent.svelte'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
   import { VaultOAuthActions } from '$lib/vault/oauth'
   import type { VaultState } from '$lib/vault.svelte'
@@ -35,21 +38,19 @@
     return vault.t(request)
   })
   let error = $state<I18nKey | ''>('')
+  const guide = getContext<GuidedDriveConsent | undefined>(GuidedDriveConsent)
+  const failure = $derived(guide ? guide.error : error)
   let controls: HTMLDivElement
-
-  function reportFailure(failure: OAuthFailure) {
-    if (failure.kind === OAuthFailureKind.GooglePopupBlocked)
-      error = I18N_KEYS.JoinGooglePopupBlocked
-    else if (failure.kind === OAuthFailureKind.GoogleCancelled)
-      error = I18N_KEYS.JoinGoogleCancelled
-    else error = I18N_KEYS.ProviderSetupGoogleSignInRetry
-  }
 
   async function signIn() {
     error = ''
-    await new VaultOAuthActions(vault).signInWithGoogle(reportFailure)
+    if (guide) await guide.signIn()
+    else
+      await new VaultOAuthActions(vault).signInWithGoogle((reason) => {
+        error = driveSignInError(reason)
+      })
     await tick()
-    if (!error && signedIn)
+    if (!failure && signedIn)
       controls
         ?.querySelector<HTMLElement>(
           '[data-testid="guided-inventory-title"], [data-testid="connect-provider-btn"]',
@@ -65,7 +66,7 @@
       ? 'device-setup-secondary disabled:opacity-50'
       : 'device-setup-primary disabled:opacity-50'}
     data-testid="google-sign-in-btn"
-    disabled={busy || vault.googleOAuthBusy || !available}
+    disabled={busy || vault.googleOAuthBusy || guide?.preparing || !available}
     onclick={signIn}
   >
     {vault.t(
@@ -103,13 +104,13 @@
     >
       {vault.t(I18N_KEYS.ProviderSetupGoogleSignInUnavailable)}
     </p>
-  {:else if error}
+  {:else if failure}
     <p
       class="text-sm text-destructive"
       role="alert"
       data-testid="google-oauth-error"
     >
-      {vault.t(error)}
+      {vault.t(failure)}
     </p>
   {/if}
 </div>

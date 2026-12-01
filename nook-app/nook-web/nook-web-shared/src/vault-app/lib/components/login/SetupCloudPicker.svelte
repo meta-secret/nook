@@ -14,8 +14,11 @@
     SetupCloudService,
     type SetupCloudOption,
   } from './setup-cloud-service'
-  import { onMount, tick } from 'svelte'
+  import { getContext, onMount, tick } from 'svelte'
 
+  import { GuidedDriveConsent } from './guided-drive-consent.svelte'
+
+  const drive = getContext<GuidedDriveConsent | undefined>(GuidedDriveConsent)
   let {
     vault,
     mounts,
@@ -119,6 +122,12 @@
 
   let field: HTMLFieldSetElement
   onMount(() => {
+    if (
+      services.some(
+        (s) => s.brand === SetupCloudBrand.Drive && !s.mounts.length,
+      )
+    )
+      void drive?.prepare()
     if (!focusCurrent) return
     const current = field.querySelector<HTMLButtonElement>(
       'button[aria-current="true"]',
@@ -143,6 +152,10 @@
     {#each services as service (service.brand)}
       {@const current = service.mounts.some(isCurrent)}
       {@const multiple = service.mounts.length > 1}
+      {@const preparing =
+        service.brand === SetupCloudBrand.Drive &&
+        !service.mounts.length &&
+        drive?.preparing}
       {@const label = vault.t(service.label)}
       {@const action: CloudActionLabel = { cloud: label, current }}
       <button
@@ -153,8 +166,10 @@
         aria-label={service.mounts.length === 1 ? useLabel(action) : label}
         {...current ? { 'aria-current': 'true' } : {}}
         {...multiple ? { 'aria-expanded': expanded === service.brand } : {}}
+        aria-busy={Boolean(preparing)}
+        aria-disabled={Boolean(preparing)}
         onkeydown={closeAccounts}
-        onclick={() => choose(service)}
+        onclick={() => !preparing && choose(service)}
       >
         <span class="mark">
           <SetupCloudMark brand={service.brand} />
@@ -165,7 +180,9 @@
         <span
           >{service.brand === SetupCloudBrand.S3
             ? vault.t(I18N_KEYS.FirstRunGuideS3Brand)
-            : label}</span
+            : label}{#if preparing}<span class="block text-xs"
+              >{vault.t(I18N_KEYS.CommonLoading)}</span
+            >{/if}</span
         >
       </button>
     {/each}

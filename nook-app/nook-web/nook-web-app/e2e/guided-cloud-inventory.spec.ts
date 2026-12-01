@@ -112,7 +112,6 @@ test('inspects two cloud identities and their vaults before backing up the local
     await reader.getByTestId('vault-start-cloud').click()
     const guide = reader.getByTestId('setup-guide')
     await guide.getByTestId('provider-option-oauth-file').click()
-    await guide.getByTestId('google-sign-in-btn').click()
     const inventory = guide.getByTestId('guided-cloud-inventory')
     const groups = inventory.getByTestId('setup-identity')
     await expect(groups).toHaveCount(2, {
@@ -160,7 +159,6 @@ test('inspects two cloud identities and their vaults before backing up the local
       const joiningLocal = await openStoreId(joining)
       await joining.getByTestId('vault-start-cloud').click()
       await joining.getByTestId('provider-option-oauth-file').click()
-      await joining.getByTestId('google-sign-in-btn').click()
       const chosenId = await separate.getAttribute('data-identity-id')
       expect(chosenId).toBeTruthy()
       const chosen = joining
@@ -191,11 +189,6 @@ test('inspects two cloud identities and their vaults before backing up the local
 
     await reader.getByTestId('vault-start-cloud').click()
     await guide.getByTestId('provider-option-oauth-file').click()
-    const signIn = guide.getByTestId('google-sign-in-btn')
-    await expect(
-      signIn.or(inventory).filter({ visible: true }).first(),
-    ).toBeVisible()
-    if (!(await inventory.isVisible())) await signIn.click()
     await expect(groups).toHaveCount(2, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
@@ -239,7 +232,6 @@ test('keeps a failed account check separate from an empty backup and can retry i
   await page.getByTestId('vault-start-cloud').click()
   const guide = page.getByTestId('setup-guide')
   await guide.getByTestId('provider-option-oauth-file').click()
-  await guide.getByTestId('google-sign-in-btn').click()
   await expect(guide.getByTestId('guided-inventory-error')).toBeVisible()
   await expect(guide.getByTestId('guided-inventory-empty')).toHaveCount(0)
   await expect(guide.getByTestId('guided-inventory-backup')).toHaveCount(0)
@@ -302,8 +294,6 @@ test('opens exactly the signed remote vault selected from the inspected account'
     await unlockSetupWorkspace(reader)
     await reader.getByTestId('provider-option-oauth-file').click()
     const inventory = reader.getByTestId('guided-cloud-inventory')
-    if (!(await inventory.isVisible()))
-      await reader.getByTestId('google-sign-in-btn').click()
     const row = inventory.locator(
       `[data-testid="inventory-vault"][data-store-id="${second}"]`,
     )

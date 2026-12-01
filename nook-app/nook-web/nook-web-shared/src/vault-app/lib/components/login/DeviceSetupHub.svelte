@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte'
+  import { onDestroy, setContext, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import type { ProviderKind, StorageProvider } from '$lib/auth/providers'
@@ -15,10 +15,12 @@
   import { focusAfterRender } from './focus-after-render'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
+  import { GuidedDriveConsent } from './guided-drive-consent.svelte'
   import SetupCloudPicker from './SetupCloudPicker.svelte'
   import {
     SETUP_CLOUD_SERVICES,
     SetupCloudService,
+    SetupCloudBrand,
     type SetupCloudOption,
   } from './setup-cloud-service'
 
@@ -37,6 +39,11 @@
     onManageAccounts: () => void
     onCloudDockChange?: (open: boolean) => void
   } = $props()
+
+  const drive = setContext(
+    GuidedDriveConsent,
+    new GuidedDriveConsent(untrack(() => vault)),
+  )
 
   let revisiting = $state(false)
   let returnedToReady = $state(false)
@@ -162,17 +169,37 @@
   }
 
   function choose(service: SetupCloudOption): void {
+    if (configuring || backDisabled) return
     vault.beginAddProvider()
     vault.beginProviderSetup(service.kind)
     attempt = connection()
     savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
+    if (service.brand === SetupCloudBrand.Drive) {
+      const scope = attempt
+      const epoch = vault.sessionEpoch
+      const identity = vault.identityControl.snapshot
+      const location = window.location.href
+      drive.enter(() => {
+        const current = vault.identityControl.snapshot
+        return (
+          attempt === scope &&
+          scope.current() &&
+          epoch === vault.sessionEpoch &&
+          (!identity ||
+            (current && identity.identityId === current.identityId)) &&
+          window.location.href === location
+        )
+      })
+    }
     void focusAfterRender('setup-cloud-title')
   }
 
   function cancelSetup(): void {
     if (backDisabled) return
+    if (configuring && configuring.brand === SetupCloudBrand.Drive)
+      drive.leave()
     vault.cancelProviderSetup()
     vault.cancelAddProvider()
     attempt = undefined

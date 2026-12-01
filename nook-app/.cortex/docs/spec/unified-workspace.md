@@ -99,7 +99,10 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
 2. **Cloud sync.** The action area pairs the vault with the services that
    can carry its invitations. These can include Google Drive, iCloud,
    GitHub and S3-compatible storage. Selecting a service opens its
-   connection flow. Before writing, Nook lists the identities and vaults visible
+   connection flow. Choosing a new Google Drive connection opens Google sign-in.
+   Returning to Drive with a current grant for this vault opens the account’s
+   inventory, where **Change account** remains available. Before writing, Nook
+   lists the identities and vaults visible
    in the selected account, repository, bucket or existing share. Access and
    recovery actions follow the permissions for each listed item. The **Keyrings**
    list starts collapsed. Each row shows its public three-word identifier; opening
