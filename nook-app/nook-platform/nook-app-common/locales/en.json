@@ -2379,6 +2379,7 @@
     "device_cta": "Add a device"
   },
   "cloud_inventory": {
+    "invite_navigation_failed": "Couldn’t open the invitation form. Try again.",
     "reselect_keyring": "Choose the keyring again to prepare an invitation.",
     "opening_keyring": "Opening keyring…",
     "connecting_keyring": "Connecting the keyring to your cloud…",
