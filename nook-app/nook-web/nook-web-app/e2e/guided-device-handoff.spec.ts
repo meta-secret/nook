@@ -130,13 +130,20 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
   await pickOnboardInviteAccount(sender)
   await expect(generate).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const passphrase = await guide
+    .getByTestId('onboard-passphrase-input')
+    .inputValue()
   await generate.click()
   const result = guide.getByTestId('onboard-enrollment-result')
   await expect(result).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const passphrase = (
-    await result.getByTestId('onboard-passphrase-display').innerText()
-  ).trim()
-  expect(passphrase.length).toBeGreaterThan(0)
+  const showWords = result.getByTestId('onboard-show-passphrase')
+  await expect(showWords).toHaveAttribute('aria-expanded', 'false')
+  await expect(result.getByTestId('onboard-passphrase-display')).toHaveCount(0)
+  await showWords.click()
+  expect(
+    (await result.getByTestId('onboard-passphrase-display').innerText()) ===
+      passphrase,
+  ).toBe(true)
   await expect(steps.nth(2)).toContainText('Link ready')
   await expect(count).toHaveCount(0)
 
@@ -147,6 +154,7 @@ test('hands the same invitation to a second device and counts it only after join
   await chosen.press('Escape')
   await expect(back).toBeFocused()
   await expect(result).toBeVisible()
+  await expect(showWords).toHaveAttribute('aria-expanded', 'false')
 
   const copy = result.getByTestId('copy-onboard-link-btn')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])

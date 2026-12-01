@@ -102,7 +102,35 @@ describe('issued invitation', () => {
     },
   )
 
-  test('keeps the issued code and passphrase together across a remount and clears both on lock', () => {
+  test('reveals and copies the signed passphrase independently of the active link', async () => {
+    const writeText = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
+    const { view, issued } = receipt()
+    const toggle = view.getByTestId('onboard-show-passphrase')
+    expect(view.queryByText(issued.passphrase)).toBeFalsy()
+    await fireEvent.click(toggle)
+    let fail = () => {}
+    writeText.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = () => reject(new Error('clipboard unavailable'))
+      }),
+    )
+    await fireEvent.click(view.getByTestId('onboard-copy-passphrase-btn'))
+    await fireEvent.click(toggle)
+    expect(view.queryByText(issued.passphrase)).toBeFalsy()
+    await fireEvent.click(toggle)
+    const copy = view.getByTestId('onboard-copy-passphrase-btn')
+    await fireEvent.click(copy)
+    expect(writeText).toHaveBeenCalledWith(issued.passphrase)
+    fail()
+    await Promise.resolve()
+    expect(copy.textContent).toContain(enLocale.add_device.copied)
+    expect(
+      view.getByTestId('invite-row-link').getAttribute('aria-current'),
+    ).toBe('step')
+  })
+
+  test('keeps the issued code and passphrase together across a remount and clears both on lock', async () => {
     const { view, issued, vault, props } = receipt()
     vault.issuedEnrollment = issued
     view.unmount()
@@ -111,6 +139,10 @@ describe('issued invitation', () => {
       ...props,
       issued: vault.issuedEnrollment,
     })
+    expect(next.queryByTestId('onboard-passphrase-display')).toBeFalsy()
+    const disclosure = next.getByTestId('onboard-show-passphrase')
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(disclosure)
     expect(next.getByTestId('onboard-passphrase-display').textContent).toBe(
       issued.passphrase,
     )

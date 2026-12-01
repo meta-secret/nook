@@ -38,6 +38,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 const IDENTITY = 'Personal'
@@ -267,12 +268,50 @@ describe('add a device', () => {
     const manual = 'M!xed  Case\tLegacy-42'
     await fireEvent.input(editor, { target: { value: manual } })
     await fireEvent.keyDown(editor, { key: 'Enter' })
-    const confirmed = await view.findByTestId('onboard-passphrase-display')
+    const show = await view.findByTestId('onboard-show-passphrase')
+    expect(view.queryByTestId('onboard-passphrase-display')).toBeFalsy()
+    await fireEvent.click(show)
+    const confirmed = view.getByTestId('onboard-passphrase-display')
     expect(confirmed.textContent === manual).toBe(true)
     await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
     const next = phraseEditor().value
     expect(fourWords.test(next) && next !== first && next !== second).toBe(true)
     expect(suggest).toHaveBeenCalledTimes(3)
+  })
+
+  test('copies the editable draft only on request and discards stale feedback', async () => {
+    const { vault, view } = renderFlow('member')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const writeText = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
+    const editor = phraseEditor()
+    const copy = view.getByTestId('onboard-copy-draft-passphrase')
+    expect(writeText).not.toHaveBeenCalled()
+    await fireEvent.input(editor, { target: { value: 'Manual  Test-42' } })
+    await fireEvent.click(copy)
+    expect(writeText).toHaveBeenCalledWith(editor.value)
+    expect(copy.textContent).toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
+    expect(copy.textContent).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    let release = () => {}
+    writeText.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+    )
+    await fireEvent.click(copy)
+    const same = editor.value
+    await fireEvent.input(editor, { target: { value: 'another manual value' } })
+    await fireEvent.input(editor, { target: { value: same } })
+    release()
+    await tick()
+    expect(copy.textContent).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    writeText.mockRejectedValueOnce(new Error('clipboard unavailable'))
+    await fireEvent.click(copy)
+    expect(document.activeElement).toBe(editor)
+    expect(editor.selectionStart).toBe(0)
+    expect(editor.selectionEnd).toBe(editor.value.length)
+    expect(issue).not.toHaveBeenCalled()
   })
 
   test('offers manual entry after a generation failure and retains a valid phrase if a reroll fails', async () => {
@@ -468,25 +507,26 @@ describe('add a device', () => {
     expect(view.getByTestId('onboard-device-panel')).toBe(panel)
     const account = within(receipt).getByTestId('onboard-issued-account')
     expect(account.textContent).toContain(writer)
-    const confirmed = within(receipt).getByTestId('onboard-passphrase-display')
-    expect(confirmed.textContent).toBe('example phrase')
-    expect(
-      account.compareDocumentPosition(confirmed) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    const ready = within(receipt).getByTestId('onboard-receipt-heading')
     const sharing = within(receipt).getByTestId('invite-row-link')
+    const words = within(receipt).getByTestId('invite-row-passphrase')
     expect(sharing.getAttribute('aria-current')).toBe('step')
-    expect(sharing.contains(confirmed)).toBe(true)
+    expect(document.activeElement).toBe(
+      within(sharing).getByTestId('onboard-receipt-heading'),
+    )
     expect(
-      sharing.contains(view.getByTestId('onboard-copy-passphrase-btn')),
-    ).toBe(true)
-    expect(
-      view
-        .getByTestId('invite-row-passphrase')
-        .querySelector('button,input,textarea'),
+      within(receipt).queryByTestId('onboard-passphrase-display'),
     ).toBeFalsy()
-    expect(document.activeElement).toBe(ready)
+    const show = within(words).getByTestId('onboard-show-passphrase')
+    expect(show.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(show)
+    expect(
+      within(words).getByTestId('onboard-passphrase-display').textContent,
+    ).toBe('example phrase')
+    expect(
+      within(words).getByTestId('onboard-copy-passphrase-btn'),
+    ).toBeTruthy()
+    expect(words.getAttribute('data-state')).toBe('complete')
+    expect(sharing.getAttribute('aria-current')).toBe('step')
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     expect(view.getAllByText('example phrase')).toHaveLength(1)
     expect(receipt.querySelector('a[href]')).toBeFalsy()

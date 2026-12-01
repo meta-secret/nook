@@ -137,14 +137,16 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    keyring. For shared storage, the user chooses the account their other device
    will use, even when only one account is eligible. The recipient, passphrase and invite-link rows show one active section at a time. Storage without a shared account skips the recipient row. Cloud and credential settings can be edited before issuance. Selecting a writable account reveals a randomly generated
    passphrase of four words joined by hyphens and **Generate invite link**. Users may regenerate the
-   phrase or enter their own. After issuance the named panel stays in place and
-   summarizes the signed recipient and opens the invite-link row for copying the one-time passphrase and sharing the link.
+   phrase or enter their own. The user can copy the passphrase for use on the
+   other device and share it separately from the link. Generating the link
+   keeps the panel in place and opens the sharing row. The completed passphrase
+   row conceals its signed value until the user chooses **Show passphrase**.
    Once Nook issues the URL, step three reads
    **Link ready**. The step 04 handoff shows a full-width square QR with a
    four-module white margin. The other device can scan it or open the join URL.
    Copy and reveal controls sit below the code. For a longer URL the handoff
    offers just the link. If clipboard access fails, the user can select the URL
-   manually. The one-time passphrase appears separately. The linked-device count advances
+   manually. The linked-device count advances
    when the other device joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
