@@ -148,7 +148,7 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    when the other device joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
-on direct invitation URLs. The chooser offers **Use invite link** and **Connect through my cloud**.
+on direct invitation URLs. The chooser offers **Use invite link** and **Use cloud or backup folder**.
 Both routes share one action area below stages 04 and 05. Step 04 aligns with **My device**, the receiver. Step 05 aligns with **My cloud**, the source for syncing an authorized vault to this device.
 **Back** returns to first-time setup and restores focus to its entry link.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).

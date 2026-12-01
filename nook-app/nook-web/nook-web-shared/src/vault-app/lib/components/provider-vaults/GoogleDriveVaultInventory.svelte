@@ -446,9 +446,8 @@ Checking which passkey opens an identity decrypts in memory.
         {:else}
           <Lock class="size-3.5 shrink-0" aria-hidden="true" />
           {vault.t(
-            driveRecovery
-              ? I18N_KEYS.FirstRunShowBackupDetails
-              : I18N_KEYS.AccessCheckEntryLink,
+            backupRestore ? I18N_KEYS.ExistingBackupShowKeyringDetails :
+              driveRecovery ? I18N_KEYS.FirstRunShowBackupDetails : I18N_KEYS.AccessCheckEntryLink,
           )}
         {/if}
       </button>
