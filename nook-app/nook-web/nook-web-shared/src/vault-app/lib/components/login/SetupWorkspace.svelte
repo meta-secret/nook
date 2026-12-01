@@ -183,6 +183,7 @@
     text-align: end;
   }
   .marker :global(.badge) {
+    color: var(--setup-ink);
     position: absolute;
     right: -2px;
     bottom: -2px;
