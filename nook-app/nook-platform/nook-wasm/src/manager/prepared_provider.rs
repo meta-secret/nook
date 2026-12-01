@@ -213,17 +213,17 @@ impl PreparedRemote {
     /// The provider as a location the listings, checks and joins read.
     pub(in crate::manager) fn location(&self) -> OpenedLocation<'_> {
         match &self.provider {
-            RemoteProvider::Github(github) => OpenedLocation::Github(GitHubRepository {
-                token: &github.token,
-                repo: github.repository.as_str(),
-            }),
+            RemoteProvider::Github(github) => OpenedLocation::Github(GitHubRepository::prepared(
+                &github.token,
+                github.repository.as_str(),
+            )),
             RemoteProvider::GoogleDrive(drive) => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: &drive.token,
                 root: drive.root.clone(),
             }),
             RemoteProvider::ICloud(icloud) => OpenedLocation::ICloud(ICloudLocation {
                 token: &icloud.token,
-                share: &icloud.share,
+                share: std::borrow::Cow::Borrowed(&icloud.share),
             }),
             RemoteProvider::S3(s3) => OpenedLocation::S3(S3VaultListing {
                 storage: S3Storage {
@@ -251,12 +251,9 @@ impl PreparedRemote {
     ) -> Result<Vec<PlacedNamespace>, NookError> {
         match &self.provider {
             RemoteProvider::Github(github) => {
-                GitHubRepository {
-                    token: &github.token,
-                    repo: github.repository.as_str(),
-                }
-                .namespaces(kind)
-                .await
+                GitHubRepository::prepared(&github.token, github.repository.as_str())
+                    .namespaces(kind)
+                    .await
             }
             RemoteProvider::GoogleDrive(drive) => {
                 DriveNamespace::list_placed(&drive.token, &drive.root, kind).await
@@ -458,10 +455,7 @@ mod tests {
         };
         assert!(matches!(
             github.location(),
-            OpenedLocation::Github(GitHubRepository {
-                repo: "owner/repo",
-                ..
-            })
+            OpenedLocation::Github(repo) if repo.path() == "owner/repo"
         ));
         let PreparedProvider::Remote(drive) = &drive else {
             anyhow::bail!("a Drive fixture is remote");

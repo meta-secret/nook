@@ -4,6 +4,7 @@
 //! vault is observed by its event count. An identity's log is named by its
 //! namespace. Nothing is decrypted.
 
+use std::borrow::Cow;
 use std::future::{self, Future};
 
 use nook_core::{
@@ -19,10 +20,9 @@ use crate::storage::provider_vault_listing::{
 };
 
 /// The namespaces in one `CloudKit` share.
-#[derive(Clone, Copy)]
 pub(crate) struct ICloudLocation<'a> {
     pub(crate) token: &'a ProviderSecretText,
-    pub(crate) share: &'a ICloudSharedTarget,
+    pub(crate) share: Cow<'a, ICloudSharedTarget>,
 }
 
 impl ICloudLocation<'_> {
@@ -30,7 +30,7 @@ impl ICloudLocation<'_> {
     pub(crate) fn store<'b>(&'b self, placed: &'b PlacedNamespace) -> ICloudEventStore<'b> {
         ICloudEventStore {
             web_auth_token: self.token,
-            target: self.share,
+            target: &self.share,
             placed,
         }
     }
@@ -44,7 +44,7 @@ impl ProviderLocation for ICloudLocation<'_> {
         &self,
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<PlacedNamespace>, NookError> {
-        ICloudEventStore::list_icloud_namespaces(self.token, self.share, kind).await
+        ICloudEventStore::list_icloud_namespaces(self.token, &self.share, kind).await
     }
 
     fn placed(namespace: &PlacedNamespace) -> &PlacedNamespace {
