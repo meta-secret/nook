@@ -29,7 +29,8 @@ test.describe('sync fan-out on save', () => {
     await unlockSetupWorkspace(page)
     const guide = page.getByTestId('setup-guide')
     await expect(page).toHaveURL(/\/setup$/)
-    await expect(guide.locator('[aria-current="step"]')).toContainText(
+    const progress = guide.getByRole('list', { name: 'Setup progress' })
+    await expect(progress.locator('li[aria-current="step"]')).toContainText(
       'My other device',
     )
     await expect(guide.getByTestId('guided-account-picker')).toBeEnabled()
