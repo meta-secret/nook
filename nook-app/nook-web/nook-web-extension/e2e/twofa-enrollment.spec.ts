@@ -332,7 +332,7 @@ test.describe('Browser 2FA enrollment', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Landing artwork vault',
     })
@@ -367,7 +367,6 @@ test.describe('Browser 2FA enrollment', () => {
       ).toHaveText('Sign in')
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -375,7 +374,7 @@ test.describe('Browser 2FA enrollment', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Landing login artwork vault',
     })
@@ -417,7 +416,6 @@ test.describe('Browser 2FA enrollment', () => {
       ).toHaveText('Sign in')
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -426,7 +424,7 @@ test.describe('Browser 2FA enrollment', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Enrollment QR cancel vault',
     })
@@ -468,7 +466,6 @@ test.describe('Browser 2FA enrollment', () => {
       ).toEqual([])
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -477,7 +474,7 @@ test.describe('Browser 2FA enrollment', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Enrollment ceremony vault',
     })
@@ -556,7 +553,6 @@ test.describe('Browser 2FA enrollment', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -565,7 +561,7 @@ test.describe('Browser 2FA enrollment', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Enrollment backup vault',
     })
@@ -673,7 +669,6 @@ test.describe('Browser 2FA enrollment', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

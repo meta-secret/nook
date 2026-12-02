@@ -297,7 +297,7 @@ class PilotChecklistScenarios {
       this.request.browserName !== 'chromium',
       'Chrome extensions require Chromium',
     )
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(this.request.testInfo)
     try {
       await saveVaultLogin(
@@ -321,7 +321,6 @@ class PilotChecklistScenarios {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   }
 }
@@ -443,7 +442,7 @@ test.describe('PIN Pilot against mock auth', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo)
     try {
       await saveVaultLogin(
@@ -480,7 +479,6 @@ test.describe('PIN Pilot against mock auth', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -504,7 +502,7 @@ test.describe('PIN Pilot against mock auth', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth 2FA vault',
     })
@@ -559,7 +557,6 @@ test.describe('PIN Pilot against mock auth', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

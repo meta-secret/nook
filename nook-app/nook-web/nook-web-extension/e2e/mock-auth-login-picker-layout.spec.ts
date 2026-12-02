@@ -188,7 +188,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth chooser vault with a long account collection label',
     })
@@ -333,7 +333,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await expect(iframe).toHaveCount(0)
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })
