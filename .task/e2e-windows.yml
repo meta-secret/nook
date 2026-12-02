@@ -24,6 +24,7 @@ tasks:
       - |
         pwsh -NoProfile -Command '$ErrorActionPreference = "Stop";
         $webApp = Get-Location;
+        $env:NOOK_NATIVE_PREVIEW_ASSETS = "1";
         $failed = $false;
         switch ($env:E2E_SUITE) {
           "all" { $suites = @("stable", "unstable", "sync-live", "isolation", "extension", "research") }

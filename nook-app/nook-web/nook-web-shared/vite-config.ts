@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Connect } from "vite";
 import type { Plugin } from "vitest/config";
 import { shellForAlias } from "./shell-alias.ts";
+import { installNativePreviewAssets } from "./native-preview-assets.ts";
 import { vaultAppHeaders } from "./src/vault-app/security-headers.ts";
 import {
   VAULT_WORKSPACE_OUTPUT_ALIASES,
@@ -82,6 +83,7 @@ export function vaultSpaPlugin(options: VaultSpaOptions): Plugin {
     },
     configurePreviewServer(server) {
       installMiddleware(server.middlewares);
+      installNativePreviewAssets(server);
     },
     writeBundle() {
       const outDir = join(process.cwd(), "dist");

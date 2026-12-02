@@ -37,6 +37,8 @@ export function vaultAppContentSecurityPolicy(): string {
   ].join("; ");
 }
 
+export const immutableAssetCacheControl = "public, max-age=31536000, immutable";
+
 export function vaultAppHeaders(): string {
   return `/*
   Content-Security-Policy: ${vaultAppContentSecurityPolicy()}
@@ -51,6 +53,6 @@ export function vaultAppHeaders(): string {
   Cache-Control: no-cache
 
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: ${immutableAssetCacheControl}
 `;
 }

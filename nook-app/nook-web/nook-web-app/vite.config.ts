@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vitest/config'
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { installNativePreviewAssets } from '../nook-web-shared/native-preview-assets.ts'
 import { fileURLToPath } from 'node:url'
 import { loadEnv, type PreviewServer, type ViteDevServer } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
@@ -132,6 +133,7 @@ function spaFallback(appKind: string, outputDirectory: string): Plugin {
     },
     configurePreviewServer(server) {
       routeSpaRequestsToApp(server, appKind)
+      installNativePreviewAssets(server)
     },
     writeBundle() {
       const outDir = join(process.cwd(), outputDirectory)
