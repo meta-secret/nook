@@ -207,8 +207,8 @@ async function waitForFirstVault(
     // Native first-vault creation persists the device keys and encrypted vault.
     // Keep the test deadline while that operation runs, then check its resulting UI.
     await page.waitForFunction(
-      () => window.__nookVault?.isVerifying === false,
-      undefined,
+      (verifying: boolean) => window.__nookVault?.isVerifying === verifying,
+      false,
       { timeout: 0 },
     )
   }
