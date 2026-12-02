@@ -25,7 +25,7 @@ adopting the new identity ends the current identity's session midway.
   import { NewIdentityStage } from "$lib/vault/state/ui.svelte";
   import { untrack } from "svelte";
   import { IdentityJoinWaitKind } from "$lib/vault/identity-join-wait";
-  import { IdentityJoinActions } from "$lib/vault/identity-plan-actions";
+  import { localIdentityAction, IdentityJoinActions } from "$lib/vault/identity-plan-actions";
   import { GuidedKeyringJoinActions } from "$lib/vault/guided-keyring-join";
   import { FirstRunActions } from "$lib/vault/first-run";
 
@@ -140,7 +140,7 @@ adopting the new identity ends the current identity's session midway.
     await cancelPrepared();
     // A join has no name to go back to: leaving its key leaves the join.
     if (vault.identityJoin.kind === IdentityJoinWaitKind.NewKey) {
-      new IdentityJoinActions(vault).cancel();
+      new IdentityJoinActions(localIdentityAction(vault)).cancel();
       close();
       return;
     }
@@ -207,7 +207,7 @@ adopting the new identity ends the current identity's session midway.
         return;
       case IdentityJoinWaitKind.NewKey: {
         // The new key exists: it asks to join, and the flow ends there.
-        const asked = await new IdentityJoinActions(vault).resume(wait);
+        const asked = await new IdentityJoinActions(localIdentityAction(vault)).resume(wait);
         close();
         if (asked.isErr()) vault.errorMsg = asked.error.message(vault);
       }

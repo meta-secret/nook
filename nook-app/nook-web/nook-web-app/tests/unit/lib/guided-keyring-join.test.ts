@@ -171,7 +171,10 @@ test('refused words stay on the same keyring and accepted words save the chosen 
   await actions.begin(wait)
   const scope = step()
   expect(scope.phase).toBe('words')
-  const recovery = new FirstRunRecovery(vault, () => actions.current(scope))
+  const recovery = new FirstRunRecovery({
+    vault,
+    current: () => actions.current(scope),
+  })
   const attempt: Parameters<typeof recovery.recover>[0] = {
     join: wait.join,
     recoveryId: 'recovery-fixture',

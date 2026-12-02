@@ -50,6 +50,7 @@ Checking which passkey opens an identity decrypts in memory.
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
+    localIdentityAction,
     IdentityPlanActions,
     IdentityPlanOutcomeKind,
     type IdentityPlanRun,
@@ -267,7 +268,7 @@ Checking which passkey opens an identity decrypts in memory.
         source: { kind: 'googleDrive', accessToken },
       }
       const run: IdentityPlanRun = { source, planned: [entry] }
-      const ran = await new IdentityPlanActions(vault).run(run)
+      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
       if (
         entry.choice.standing.kind === 'openedByPasskey' &&
         entry.decision === 'addToBrowser' &&
@@ -351,7 +352,7 @@ Checking which passkey opens an identity decrypts in memory.
           source,
           planned: decide(choice),
         }
-        const ran = await new IdentityPlanActions(vault).run(run)
+        const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
         if (
           choice.standing.kind === 'openedByPasskey' &&
           action === FirstRunIdentityAction.Continue &&

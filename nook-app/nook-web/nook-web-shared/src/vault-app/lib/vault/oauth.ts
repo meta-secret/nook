@@ -127,6 +127,11 @@ interface GoogleProviderTokenAdoption {
   readonly tokens: GoogleOAuthTokens;
 }
 
+export type GoogleSignInOptions = {
+  readonly reportFailure?: (failure: OAuthFailure) => void;
+  readonly current?: () => boolean;
+};
+
 /** Owns browser orchestration for one oauth context. */
 export class VaultOAuthActions {
   constructor(private readonly state: VaultState) {}
@@ -339,12 +344,12 @@ export class VaultOAuthActions {
     };
   }
 
-  async signInWithGoogle(
-    reportFailure: (failure: OAuthFailure) => void = (failure) => {
-      this.state.errorMsg = this.state.t(failure.translationKey);
-    },
-    current: () => boolean = () => true,
-  ): Promise<void> {
+  async signInWithGoogle(options?: GoogleSignInOptions): Promise<void> {
+    const current = () => !options?.current || options.current();
+    const reportFailure = (failure: OAuthFailure) => {
+      if (options?.reportFailure) options.reportFailure(failure);
+      else this.state.errorMsg = this.state.t(failure.translationKey);
+    };
     const state = this.state;
     if (state.googleOAuthBusy || !current()) return;
     const epoch = state.sessionEpoch;

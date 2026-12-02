@@ -6,7 +6,7 @@
     driveSignInError,
   } from './guided-drive-consent.svelte'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
-  import { VaultOAuthActions } from '$lib/vault/oauth'
+  import { VaultOAuthActions, type GoogleSignInOptions } from '$lib/vault/oauth'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -47,10 +47,14 @@
   async function signIn() {
     error = false
     if (guide) await guide.signIn()
-    else
-      await new VaultOAuthActions(vault).signInWithGoogle((reason) => {
-        error = driveSignInError(reason)
-      })
+    else {
+      const options: GoogleSignInOptions = {
+        reportFailure: (reason) => {
+          error = driveSignInError(reason)
+        },
+      }
+      await new VaultOAuthActions(vault).signInWithGoogle(options)
+    }
     await tick()
     if (!failure && signedIn)
       controls

@@ -62,12 +62,26 @@ export class ProviderConnectionProgress {
   }
 }
 
+export type FirstCloudConnectionOptions = {
+  readonly mountId: string;
+  readonly current: () => boolean;
+  readonly saved?: boolean;
+};
+
 /** Resuming first sync uses the original mount ID, without retaining account credentials. */
 export class FirstCloudConnection {
-  constructor(
-    readonly mountId: string,
-    readonly current: () => boolean,
-    public saved = false,
-  ) {}
+  readonly mountId: string;
+  readonly current: () => boolean;
+  saved: boolean;
+
+  constructor({
+    mountId,
+    current,
+    saved = false,
+  }: FirstCloudConnectionOptions) {
+    this.mountId = mountId;
+    this.current = current;
+    this.saved = saved;
+  }
   complete = false;
 }

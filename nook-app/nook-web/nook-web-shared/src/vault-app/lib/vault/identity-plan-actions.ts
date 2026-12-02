@@ -111,6 +111,18 @@ export class IdentityPlanFailure {
   }
 }
 
+/** The vault and lifetime of one identity action. Guided actions supply their
+ * route/session guard so late native results cannot affect another selection. */
+export type IdentityActionScope = {
+  readonly vault: VaultState;
+  readonly current: () => boolean;
+};
+
+/** Ordinary identity screens use their vault's storage/session checks. */
+export function localIdentityAction(vault: VaultState): IdentityActionScope {
+  return { vault, current: () => true };
+}
+
 /** The decisions to run, and the provider their identities live on. */
 export type IdentityPlanRun = {
   readonly guidedDraft?: ProviderDraft;
@@ -126,22 +138,19 @@ export type ManagerCall<T> = {
 
 /** Runs identity calls through the session's manager. */
 export class IdentityManagerCalls {
-  constructor(
-    private readonly vault: VaultState,
-    private readonly current: () => boolean = () => true,
-  ) {}
+  constructor(private readonly scope: IdentityActionScope) {}
 
   /** Run one call after any queued storage work, so it reads a settled
    * provider. Any refusal is the call's failure, carrying what Rust said. */
   async run<T>(call: ManagerCall<T>): Promise<Result<T, IdentityPlanFailure>> {
-    const vault = this.vault;
+    const vault = this.scope.vault;
     const ran = await vault.enqueueStorage<T, IdentityPlanFailure>(async () => {
-      if (!this.current()) return err(call.failure);
+      if (!this.scope.current()) return err(call.failure);
       const admitted = vault.admitManager();
       if (admitted.isErr()) return err(call.failure);
       try {
         const result = await call.run(admitted.value);
-        return this.current() ? ok(result) : err(call.failure);
+        return this.scope.current() ? ok(result) : err(call.failure);
       } catch (refusal) {
         return err(
           call.failure.because(
@@ -178,17 +187,14 @@ export enum IdentityJoinAsked {
  * waits on the vault state for that key, so one action is live at a time.
  */
 export class IdentityJoinActions {
-  constructor(
-    private readonly vault: VaultState,
-    private readonly current: () => boolean = () => true,
-  ) {}
+  constructor(private readonly scope: IdentityActionScope) {}
 
   /** Ask with the unlocked key when it is fresh; otherwise say which key
    * the join waits for. */
   async ask(
     join: IdentityJoinIntent,
   ): Promise<Result<IdentityJoinAsked, IdentityPlanFailure>> {
-    if (!this.vault.deviceProtectionReady)
+    if (!this.scope.vault.deviceProtectionReady)
       return ok(IdentityJoinAsked.WaitsForDevice);
     const call: ManagerCall<IdentityJoinAsked> = {
       failure: new IdentityPlanFailure(IdentityPlanFailureKind.Join),
@@ -197,7 +203,7 @@ export class IdentityJoinActions {
           join.identityId,
           join.label,
         );
-        if (!this.current()) {
+        if (!this.scope.current()) {
           if (start === "new-key-staged")
             manager.cancel_local_identity_creation();
           throw new IdentityPlanFailure(IdentityPlanFailureKind.Join);
@@ -211,7 +217,7 @@ export class IdentityJoinActions {
         }
       },
     };
-    return new IdentityManagerCalls(this.vault, this.current).run(call);
+    return new IdentityManagerCalls(this.scope).run(call);
   }
 
   /** Join with a recovery passphrase: when the unlocked key is fresh, the
@@ -220,7 +226,7 @@ export class IdentityJoinActions {
   async recover(
     join: IdentityJoinIntent,
   ): Promise<Result<IdentityJoinAsked, IdentityPlanFailure>> {
-    const vault = this.vault;
+    const vault = this.scope.vault;
     if (!vault.deviceProtectionReady)
       return ok(IdentityJoinAsked.WaitsForDevice);
     const call: ManagerCall<IdentityJoinAsked> = {
@@ -230,7 +236,7 @@ export class IdentityJoinActions {
           join.identityId,
           join.label,
         );
-        if (!this.current()) {
+        if (!this.scope.current()) {
           if (start === "new-key-staged")
             manager.cancel_local_identity_creation();
           throw new IdentityPlanFailure(IdentityPlanFailureKind.Recover);
@@ -243,7 +249,7 @@ export class IdentityJoinActions {
         }
       },
     };
-    const ready = await new IdentityManagerCalls(vault, this.current).run(call);
+    const ready = await new IdentityManagerCalls(this.scope).run(call);
     if (ready.isOk() && ready.value === IdentityJoinAsked.RecoveryWordsNext)
       vault.keyringRecovery = { kind: KeyringRecoveryKind.Words, join };
     return ready;
@@ -251,7 +257,7 @@ export class IdentityJoinActions {
 
   /** Hand the join to the ceremony of the key it waits for. */
   waitFor(wait: WaitingIdentityJoin): void {
-    const vault = this.vault;
+    const vault = this.scope.vault;
     vault.identityJoin = wait;
     switch (wait.kind) {
       case IdentityJoinWaitKind.Device:
@@ -268,7 +274,7 @@ export class IdentityJoinActions {
   async resume(
     wait: WaitingIdentityJoin,
   ): Promise<Result<IdentityJoinAsked, IdentityPlanFailure>> {
-    this.vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
+    this.scope.vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
     const staged = await this.restage(wait);
     if (staged.isErr()) return err(staged.error);
     const asked = await this.joinFor(wait);
@@ -313,7 +319,7 @@ export class IdentityJoinActions {
         ? IdentityPlanFailureKind.Join
         : IdentityPlanFailureKind.Recover,
     );
-    const staged = await this.vault.discoverStagedKeyrings();
+    const staged = await this.scope.vault.discoverStagedKeyrings();
     if (staged.isErr())
       return err(failure.because(staged.error.translationKey));
     // Nothing staged again means the provider is gone: the join cannot be
@@ -340,8 +346,8 @@ export class IdentityJoinActions {
 
   /** Leave a waiting join; a new identity staged for it goes too. */
   cancel(): void {
-    const wait = this.vault.identityJoin;
-    this.vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
+    const wait = this.scope.vault.identityJoin;
+    this.scope.vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
     switch (wait.kind) {
       case IdentityJoinWaitKind.Idle:
       case IdentityJoinWaitKind.Device:
@@ -352,12 +358,14 @@ export class IdentityJoinActions {
   }
 
   private cancelStagedKey(): void {
-    const manager = this.vault.admitManager();
+    const manager = this.scope.vault.admitManager();
     if (manager.isOk()) manager.value.cancel_local_identity_creation();
   }
 
   announce(): void {
-    this.vault.showSuccess(this.vault.t(I18N_KEYS.AccessCheckJoinRequested));
+    this.scope.vault.showSuccess(
+      this.scope.vault.t(I18N_KEYS.AccessCheckJoinRequested),
+    );
   }
 
   /** Finish a join a device approved: Rust adds the identity under its
@@ -371,10 +379,7 @@ export class IdentityJoinActions {
         (await manager.complete_identity_join(join.source, join.identityId))
           .state,
     };
-    const completed = await new IdentityManagerCalls(
-      this.vault,
-      this.current,
-    ).run(call);
+    const completed = await new IdentityManagerCalls(this.scope).run(call);
     if (completed.isErr()) return err(completed.error);
     switch (completed.value) {
       case "pending":
@@ -394,9 +399,9 @@ export class IdentityJoinActions {
   ): Promise<Result<IdentityPlanOutcomeKind, IdentityPlanFailure>> {
     const admitted = await this.admit(join);
     if (admitted.isErr()) return admitted;
-    const vault = this.vault;
+    const vault = this.scope.vault;
     await new IdentityDirectoryLoader(vault).reload();
-    if (!this.current())
+    if (!this.scope.current())
       return err(new IdentityPlanFailure(IdentityPlanFailureKind.FinishJoin));
     const followed = await vault.identityControl.followInviteJoin(join.label);
     if (followed.isErr())
@@ -411,10 +416,7 @@ export class IdentityJoinActions {
  * joining) and fails closed; the first failure stops the plan.
  */
 export class IdentityPlanActions {
-  constructor(
-    private readonly vault: VaultState,
-    private readonly current: () => boolean = () => true,
-  ) {}
+  constructor(private readonly scope: IdentityActionScope) {}
 
   async run({
     source,
@@ -423,7 +425,7 @@ export class IdentityPlanActions {
   }: IdentityPlanRun): Promise<
     Result<IdentityPlanOutcome, IdentityPlanFailure>
   > {
-    const names = new IdentityDecisionText(this.vault);
+    const names = new IdentityDecisionText(this.scope.vault);
     let outcome: IdentityPlanOutcome = {
       kind: IdentityPlanOutcomeKind.Applied,
     };
@@ -460,8 +462,8 @@ export class IdentityPlanActions {
     const applied: IdentityPlanOutcome = {
       kind: IdentityPlanOutcomeKind.Applied,
     };
-    const calls = new IdentityManagerCalls(this.vault, this.current);
-    const joins = new IdentityJoinActions(this.vault, this.current);
+    const calls = new IdentityManagerCalls(this.scope);
+    const joins = new IdentityJoinActions(this.scope);
     switch (decision) {
       case "addToBrowser": {
         const add: ManagerCall<IdentityPlanOutcome> = {
@@ -478,14 +480,14 @@ export class IdentityPlanActions {
                     join.identityId,
                     location.hostname,
                   );
-            if (added.selection === "inUse" && this.current()) {
-              this.vault.deviceId = manager.device_id;
-              this.vault.devicePublicKey = manager.device_public_key;
-              this.vault.deviceProtectionLockedStatus =
+            if (added.selection === "inUse" && this.scope.current()) {
+              this.scope.vault.deviceId = manager.device_id;
+              this.scope.vault.devicePublicKey = manager.device_public_key;
+              this.scope.vault.deviceProtectionLockedStatus =
                 DeviceProtectionStatus.Passkey;
-              this.vault.deviceProtectionStatus =
+              this.scope.vault.deviceProtectionStatus =
                 await manager.device_protection_status();
-              this.vault.sessionExpiredByIdle = false;
+              this.scope.vault.sessionExpiredByIdle = false;
             }
             return IdentityPlanActions.added(added.selection);
           },
@@ -508,7 +510,7 @@ export class IdentityPlanActions {
         };
         const added = await calls.run(add);
         if (added.isOk())
-          await new IdentityDirectoryLoader(this.vault).reload();
+          await new IdentityDirectoryLoader(this.scope.vault).reload();
         return added;
       }
       case "askToJoin": {

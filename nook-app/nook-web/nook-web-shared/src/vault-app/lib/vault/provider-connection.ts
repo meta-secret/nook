@@ -46,6 +46,11 @@ export enum StagedKeyringDiscovery {
 
 type DiscoveryResult = Result<StagedKeyringDiscovery, StorageOperationFailure>;
 
+type GuidedProviderConnection = {
+  readonly attempt: FirstCloudConnection;
+  readonly beforeCheckpoint: () => Promise<boolean>;
+};
+
 /** Owns browser orchestration for one provider connection context. */
 export class ProviderConnectionActions {
   constructor(private readonly state: ProviderActionsContext) {}
@@ -197,10 +202,9 @@ export class ProviderConnectionActions {
     }
   }
 
-  async connectAndSyncStagedProvider(guided?: {
-    readonly attempt: FirstCloudConnection;
-    readonly beforeCheckpoint: () => Promise<boolean>;
-  }): Promise<boolean> {
+  async connectAndSyncStagedProvider(
+    guided?: GuidedProviderConnection,
+  ): Promise<boolean> {
     const attempt = guided?.attempt;
     const current = () => !attempt || attempt.current();
     const state = this.state;

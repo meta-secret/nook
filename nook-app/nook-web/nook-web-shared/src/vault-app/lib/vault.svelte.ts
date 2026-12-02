@@ -427,9 +427,11 @@ export class VaultState extends VaultRuntimeState {
   }
 
   async saveProviderForAddedIdentity(identityId: string) {
-    return new providersActions.ProviderPersistenceActions(
-      this,
-    ).saveProviderForAddedIdentity(identityId);
+    const persistence = new providersActions.ProviderPersistenceActions(this);
+    const request: Parameters<
+      typeof persistence.saveProviderForAddedIdentity
+    >[0] = { identityId };
+    return persistence.saveProviderForAddedIdentity(request);
   }
 
   startVaultSync() {

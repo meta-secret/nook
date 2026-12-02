@@ -70,6 +70,11 @@ type SelectedProviderSave = InvitedSave & {
   readonly newMountId?: string;
 };
 
+type AddedIdentityProviderSave = {
+  readonly identityId: string;
+  readonly selection?: SelectedProviderSave;
+};
+
 type ProviderSaveTarget = {
   readonly selection?: SelectedProviderSave;
   readonly snapshot: AuthProvidersSnapshot;
@@ -163,10 +168,12 @@ export class ProviderPersistenceActions {
   /** Save the provider being set up for an identity added beside the one
    * in use, under that identity's own key here: the sign-in that found it
    * serves it too. The identity in use and its providers stay as they are. */
-  async saveProviderForAddedIdentity(
-    identityId: string,
-    selection?: SelectedProviderSave,
-  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
+  async saveProviderForAddedIdentity({
+    identityId,
+    selection,
+  }: AddedIdentityProviderSave): Promise<
+    Result<ProviderSaveOutcome, StorageOperationFailure>
+  > {
     const state = this.state;
     const target: ProviderSaveTarget = {
       ...(selection ? { selection } : {}),

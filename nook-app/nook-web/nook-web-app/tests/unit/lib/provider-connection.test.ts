@@ -208,7 +208,10 @@ describe('local-folder provider connection', () => {
     vi.spyOn(scenario.state, 'ensureProviderSaved').mockResolvedValue(
       err(duplicate),
     )
-    const attempt = new FirstCloudConnection('new-mount', () => true)
+    const attempt = new FirstCloudConnection({
+      mountId: 'new-mount',
+      current: () => true,
+    })
     const beforeCheckpoint = vi.fn().mockResolvedValue(true)
     const request = { attempt, beforeCheckpoint }
     expect(await scenario.actions.connectAndSyncStagedProvider(request)).toBe(
@@ -228,7 +231,10 @@ describe('local-folder provider connection', () => {
     )
     const provider = localFolderProvider()
     const other = { ...provider, id: 'another-mounted-folder' }
-    const attempt = new FirstCloudConnection(provider.id, () => true)
+    const attempt = new FirstCloudConnection({
+      mountId: provider.id,
+      current: () => true,
+    })
     const save = vi
       .spyOn(scenario.state, 'ensureProviderSaved')
       .mockImplementation(async () => {

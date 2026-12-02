@@ -26,6 +26,7 @@ nothing.
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
+    localIdentityAction,
     IdentityPlanActions,
     IdentityPlanOutcomeKind,
     type IdentityPlanRun,
@@ -119,7 +120,7 @@ nothing.
         source: recoveryProviderSource(vault),
         planned: [entry],
       }
-      const ran = await new IdentityPlanActions(vault).run(run)
+      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
       if (
         entry.decision === 'addToBrowser' &&
         entry.choice.standing.kind === 'openedByPasskey'

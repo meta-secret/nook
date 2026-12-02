@@ -6,6 +6,7 @@ import {
   find_duplicate_sync_provider,
   NookProviderSaveOutcomeState,
   type ProviderSaveRequest,
+  type AuthProvidersSnapshot,
   existing_google_drive_vault_folder_id,
   type NookRemoteSource,
   type ProviderDraft,
@@ -29,6 +30,7 @@ import {
 
 /** The identity admitted by Rust and the connection that listed it. */
 export type AdmittedKeyringCloud = {
+  readonly vault: VaultState;
   readonly identityId: string;
   readonly source: NookRemoteSource;
   readonly draft: ProviderDraft;
@@ -37,30 +39,41 @@ export type AdmittedKeyringCloud = {
 
 /** Seal only this identity's provider, resolving an existing Drive root
  * without creating one. A changed account or session cancels the save. */
-export async function saveAdmittedKeyringCloud(
-  vault: VaultState,
-  { identityId, source, draft, current }: AdmittedKeyringCloud,
-): Promise<Result<ProviderSaveOutcome, VaultStorageFailure>> {
+export async function saveAdmittedKeyringCloud({
+  vault,
+  identityId,
+  source,
+  draft,
+  current,
+}: AdmittedKeyringCloud): Promise<
+  Result<ProviderSaveOutcome, VaultStorageFailure>
+> {
   const changed = () =>
     err(new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged));
   if (!current()) return changed();
   try {
-    draft = await bindListedCloud(draft, source);
+    const listed: ListedCloud = { draft, source };
+    const bound = await bindListedCloud(listed);
     if (!current()) return changed();
     const persistence = new ProviderPersistenceActions(vault);
-    const selected: NonNullable<
-      Parameters<typeof persistence.saveProviderForAddedIdentity>[1]
-    > = { draft, current, existing: false };
-    return await persistence.saveProviderForAddedIdentity(identityId, selected);
+    const request: Parameters<
+      typeof persistence.saveProviderForAddedIdentity
+    >[0] = {
+      identityId,
+      selection: { draft: bound, current, existing: false },
+    };
+    return await persistence.saveProviderForAddedIdentity(request);
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }
 }
 
-async function bindListedCloud(
-  draft: ProviderDraft,
-  source: NookRemoteSource,
-): Promise<ProviderDraft> {
+type ListedCloud = Pick<AdmittedKeyringCloud, "draft" | "source">;
+
+async function bindListedCloud({
+  draft,
+  source,
+}: ListedCloud): Promise<ProviderDraft> {
   if (source.kind !== "googleDrive") return draft;
   const folderId = await existing_google_drive_vault_folder_id(
     source.accessToken,
@@ -73,15 +86,18 @@ async function bindListedCloud(
 }
 
 /** Bind the selected cloud beside every existing mount under the active member's key. */
-export async function saveCurrentKeyringCloud(
-  vault: VaultState,
-  { draft, source, current }: AdmittedKeyringCloud,
-): Promise<Result<string, VaultStorageFailure>> {
+export async function saveCurrentKeyringCloud({
+  vault,
+  draft,
+  source,
+  current,
+}: AdmittedKeyringCloud): Promise<Result<string, VaultStorageFailure>> {
   const changed = () =>
     new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
   try {
     if (!current()) return err(changed());
-    const bound = await bindListedCloud(draft, source);
+    const listed: ListedCloud = { draft, source };
+    const bound = await bindListedCloud(listed);
     if (!current()) return err(changed());
     const request: ProviderSaveRequest = {
       snapshot: { providers: [], activeVaultStoreId: unselectedVaultScope() },
@@ -122,17 +138,22 @@ export async function saveCurrentKeyringCloud(
               (provider) => provider.id === mountId,
             );
             if (!updated) return err(changed());
-            return ok({
+            const updatedSnapshot: AuthProvidersSnapshot = {
               ...snapshot,
               providers: snapshot.providers.map((provider) =>
                 provider.id === mountId ? updated : provider,
               ),
-            });
+            };
+            return ok(updatedSnapshot);
           } finally {
             merged.free();
           }
         }
-        return ok({ ...snapshot, providers: [...snapshot.providers, row] });
+        const addedSnapshot: AuthProvidersSnapshot = {
+          ...snapshot,
+          providers: [...snapshot.providers, row],
+        };
+        return ok(addedSnapshot);
       });
       return saved.map(() => mountId);
     } finally {
