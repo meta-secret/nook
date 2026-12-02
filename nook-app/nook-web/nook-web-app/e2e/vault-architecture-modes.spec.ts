@@ -1,3 +1,5 @@
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
 import ruLocale from '../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { ReplicationType } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test, type Page } from './fixtures'
@@ -5,6 +7,7 @@ import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   addSecret,
+  beginAddSyncProvider,
   expectIdentityMembers,
   attachNookLogsForTest,
   assertVaultReady,
@@ -72,43 +75,6 @@ async function lastMockPrfOutput(page: Page) {
   )
 }
 
-async function assertGroupsDoNotOverlap(page: Page, testIds: string[]) {
-  const boxes = await Promise.all(
-    testIds.map(async (testId) => {
-      const locator = page.getByTestId(testId)
-      await expect(locator).toBeVisible()
-      const box = await locator.boundingBox()
-      if (!box) throw new Error(`${testId} should have a layout box`)
-      return { testId, box }
-    }),
-  )
-  const viewport = page.viewportSize()
-  if (!viewport) throw new Error('The test page must expose a viewport')
-  for (const { testId, box } of boxes) {
-    expect(box.x, `${testId} starts inside viewport`).toBeGreaterThanOrEqual(0)
-    expect(
-      box.x + box.width,
-      `${testId} stays inside viewport width`,
-    ).toBeLessThanOrEqual(viewport.width + 1)
-  }
-  for (let left = 0; left < boxes.length; left += 1) {
-    for (let right = left + 1; right < boxes.length; right += 1) {
-      const a = boxes[left]
-      const b = boxes[right]
-      if (!a) throw new Error(`${testIds[left]} left box was not available.`)
-      if (!b) throw new Error(`${testIds[right]} right box was not available.`)
-      const overlapsX =
-        a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width
-      const overlapsY =
-        a.box.y < b.box.y + b.box.height && b.box.y < a.box.y + a.box.height
-      expect(
-        overlapsX && overlapsY,
-        `${a.testId} should not overlap ${b.testId}`,
-      ).toBe(false)
-    }
-  }
-}
-
 async function continueToPathChooser(page: Page) {
   // Simple and unified apps offer the two vault paths. Sentinel opens its creation chooser.
   await expect(
@@ -140,13 +106,17 @@ async function checkSharedReplicationProviders(page: Page) {
   await expect(page.getByTestId('provider-picker-list')).toBeVisible()
   const github = page.getByTestId('provider-option-github')
   await expect(github).toBeDisabled()
+  await expect(page.getByTestId('provider-option-s3')).toBeDisabled()
   await expect(github).toContainText('selected replication mode')
   await expect(page.getByTestId('provider-option-oauth-file')).toBeEnabled()
-  await expect(page.getByTestId('provider-option-icloud')).toBeEnabled()
+  await expect(page.getByTestId('provider-option-icloud')).toHaveCount(0)
+  await expect(
+    page.getByText(enLocale.existing_backup.icloud_invite_hint),
+  ).toBeVisible()
   await assertGroupsDoNotOverlap(page, [
     'provider-option-github',
     'provider-option-oauth-file',
-    'provider-option-icloud',
+    'provider-option-s3',
   ])
 }
 
@@ -499,7 +469,7 @@ test.describe('vault architecture modes', () => {
     ).toHaveAccessibleDescription('01–03 · First device')
     await expect(
       start.getByRole('button', { name: 'Open an existing vault' }),
-    ).toHaveAccessibleDescription('04–05 · Invite link or backup')
+    ).toHaveAccessibleDescription(enLocale.first_run.second_device_prompt)
     await expect(start).not.toContainText(/keyring/i)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -716,6 +686,15 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     await checkSharedReplicationProviders(page)
+
+    // A fresh receiver needs an existing iCloud share. A sender can create one.
+    await page.goto('/app/')
+    await continueToPathChooser(page)
+    await setLegacyReplicationForProviderTest(page, ReplicationType.Shared)
+    await createLocalVaultOnLogin(page)
+    await beginAddSyncProvider(page)
+    await expect(page.getByTestId('provider-option-icloud')).toBeEnabled()
+    await expect(page.getByTestId('provider-option-github')).toBeDisabled()
   })
 
   test('authorizes the joiner on the vault folder, issues a credential-free invite, and redeems it in a second browser', async ({
@@ -762,6 +741,7 @@ test.describe('vault architecture modes', () => {
     await openOnboardDevicePanel(page)
     const settings = page.getByTestId('invite-provider-settings')
     await settings.click()
+    await expect(settings).toHaveAttribute('aria-expanded', 'true')
     await expect(
       page.getByTestId(`onboard-provider-${SHARED_PROVIDER.id}`),
     ).toBeChecked({
@@ -772,11 +752,16 @@ test.describe('vault architecture modes', () => {
     ).toHaveCount(0)
 
     await settings.click()
+    await expect(settings).toHaveAttribute('aria-expanded', 'false')
     // The invite names one of the vault folder's accounts. Until one is
     // picked, no link is issued.
     const accounts = page
       .getByTestId('onboard-device-panel')
       .getByTestId('authorized-accounts')
+    const accountPicker = accounts.getByTestId('guided-account-picker')
+    await expect(accountPicker).toBeVisible()
+    if ((await accountPicker.getAttribute('aria-expanded')) === 'false')
+      await accountPicker.click()
     await expect(
       accounts.getByTestId(
         `authorized-account-pick-${E2E_GOOGLE_ACCOUNT_EMAIL}`,
