@@ -13,6 +13,7 @@ gate leaves the join and asks nothing.
     type WaitingIdentityJoin,
   } from '$lib/vault/identity-join-wait'
   import {
+    localIdentityAction,
     IdentityJoinActions,
     IdentityJoinAsked,
   } from '$lib/vault/identity-plan-actions'
@@ -32,7 +33,7 @@ gate leaves the join and asks nothing.
   )
 
   async function resume(wait: WaitingIdentityJoin): Promise<void> {
-    const resumed = await new IdentityJoinActions(vault).resume(wait)
+    const resumed = await new IdentityJoinActions(localIdentityAction(vault)).resume(wait)
     if (resumed.isErr()) {
       vault.errorMsg = resumed.error.message(vault)
       return
@@ -64,6 +65,6 @@ gate leaves the join and asks nothing.
 {#if waitsForDevice}
   <PasskeyAuthOverlay
     {vault}
-    onDismiss={() => new IdentityJoinActions(vault).cancel()}
+    onDismiss={() => new IdentityJoinActions(localIdentityAction(vault)).cancel()}
   />
 {/if}

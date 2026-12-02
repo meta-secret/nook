@@ -1,7 +1,8 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { createRawSnippet, tick } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ok } from 'neverthrow'
+import { err, ok } from 'neverthrow'
+import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { VaultOAuthActions, OAuthOperationOutcome } from '$lib/vault/oauth'
 import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
 import { ProviderDraftFixture } from '../provider-fixtures'
@@ -87,7 +88,8 @@ test('holds guided navigation until Apple has prepared its share, then releases 
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
   vault.isVerifying = false
-  const draft = ProviderDraftFixture.icloudSignedIn()
+  vault.stageProviderDraft(ProviderDraftFixture.icloudSignedIn())
+  const draft = vault.providerDraft
   if (draft.type !== 'oauth-file') throw new Error('Expected an iCloud draft')
   const onConnect = vi.fn(() => {
     expect(vault.isVerifying).toBe(false)
@@ -96,13 +98,14 @@ test('holds guided navigation until Apple has prepared its share, then releases 
   const pending = new Promise<void>((resolve) => {
     release = resolve
   })
-  vi.spyOn(
-    VaultOAuthActions.prototype,
-    'createICloudSharedProvider',
-  ).mockImplementation(async () => {
-    await pending
-    return ok(OAuthOperationOutcome.ICloudSharedProviderCreated)
-  })
+  const failure = new OAuthFailure(OAuthFailureKind.SharedCreation)
+  const createShare = vi
+    .spyOn(VaultOAuthActions.prototype, 'createICloudSharedProvider')
+    .mockResolvedValueOnce(err(failure))
+    .mockImplementationOnce(async () => {
+      await pending
+      return ok(OAuthOperationOutcome.ICloudSharedProviderCreated)
+    })
   const view = render(OAuthProviderSetupWizard, {
     vault,
     draft,
@@ -113,9 +116,22 @@ test('holds guided navigation until Apple has prepared its share, then releases 
     onConnect,
   })
   expect(view.queryByTestId('icloud-setup-connection-step')).toBeFalsy()
-  await fireEvent.click(view.getByTestId('connect-provider-btn'))
+  const create = await view.findByRole('button', {
+    name: en.cloud_inventory.create_icloud_share,
+  })
+  expect(createShare).not.toHaveBeenCalled()
+  await fireEvent.click(create)
+  await waitFor(() =>
+    expect(view.getByRole('alert').textContent).toContain(
+      vault.t(failure.translationKey),
+    ),
+  )
+  expect(vault.isVerifying).toBe(false)
+  expect(onConnect).not.toHaveBeenCalled()
+  await fireEvent.click(create)
   expect(vault.isVerifying).toBe(true)
   expect(onConnect).not.toHaveBeenCalled()
+  expect(createShare).toHaveBeenCalledTimes(2)
   release()
   await waitFor(() => expect(onConnect).toHaveBeenCalledOnce())
 })

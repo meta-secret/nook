@@ -20,6 +20,7 @@ import {
   type WaitingIdentityJoin,
 } from '$lib/vault/identity-join-wait'
 import {
+  localIdentityAction,
   IdentityJoinActions,
   IdentityJoinAsked,
   IdentityPlanActions,
@@ -77,6 +78,7 @@ function plan(decision: IdentityDecision): IdentityPlanRun {
 /** A session whose manager answers the join calls, and what they saw. */
 class JoinSession {
   readonly vault: VaultState = VaultStateTestFixture.create()
+  readonly scope = localIdentityAction(this.vault)
   readonly manager = new NookVaultManager()
   readonly requested: string[] = []
   readonly cancelled: string[] = []
@@ -120,7 +122,7 @@ describe('asking to join from an identity plan', () => {
   test('a browser with no protected key hands the join to the device protection gate', async () => {
     const session = new JoinSession('current-key')
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('askToJoin'),
     )
 
@@ -140,7 +142,7 @@ describe('asking to join from an identity plan', () => {
   test('a fresh unlocked key asks at once', async () => {
     const session = new JoinSession('current-key').unlocked()
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('askToJoin'),
     )
 
@@ -155,7 +157,7 @@ describe('asking to join from an identity plan', () => {
   test('a key that belongs to an identity waits for a new identity of its own', async () => {
     const session = new JoinSession('new-key-staged').unlocked()
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('askToJoin'),
     )
 
@@ -176,7 +178,7 @@ describe('asking to join from an identity plan', () => {
     }
     session.vault.identityJoin = wait
 
-    const resumed = await new IdentityJoinActions(session.vault).resume(wait)
+    const resumed = await new IdentityJoinActions(session.scope).resume(wait)
 
     expect(resumed._unsafeUnwrap()).toBe(IdentityJoinAsked.Requested)
     expect(session.requested).toEqual([`remote:${IDENTITY}`])
@@ -192,7 +194,7 @@ describe('asking to join from an identity plan', () => {
     }
     session.vault.identityJoin = wait
 
-    const resumed = await new IdentityJoinActions(session.vault).resume(wait)
+    const resumed = await new IdentityJoinActions(session.scope).resume(wait)
 
     expect(resumed._unsafeUnwrapErr().kind).toBe(IdentityPlanFailureKind.Join)
     expect(session.cancelled).toEqual(['staged'])
@@ -206,7 +208,7 @@ describe('asking to join from an identity plan', () => {
       new Error('already a member'),
     )
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('askToJoin'),
     )
 
@@ -222,7 +224,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
   test('a browser with no protected key makes one before the words', async () => {
     const session = new JoinSession('current-key')
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('recoverWithPassphrase'),
     )
 
@@ -242,7 +244,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
   test('a fresh unlocked key goes to the words, asking no device', async () => {
     const session = new JoinSession('current-key').unlocked()
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('recoverWithPassphrase'),
     )
 
@@ -266,7 +268,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
     }
     session.vault.identityJoin = wait
 
-    const resumed = await new IdentityJoinActions(session.vault).resume(wait)
+    const resumed = await new IdentityJoinActions(session.scope).resume(wait)
 
     expect(resumed._unsafeUnwrap()).toBe(IdentityJoinAsked.RecoveryWordsNext)
     expect(session.vault.keyringRecovery).toEqual({
@@ -293,7 +295,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
       purpose: IdentityJoinPurpose.Recover,
     }
 
-    const resumed = await new IdentityJoinActions(session.vault).resume(wait)
+    const resumed = await new IdentityJoinActions(session.scope).resume(wait)
 
     expect(resumed._unsafeUnwrap()).toBe(IdentityJoinAsked.RecoveryWordsNext)
     expect(staged).toHaveBeenCalledOnce()
@@ -318,7 +320,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
       purpose: IdentityJoinPurpose.Ask,
     }
 
-    const resumed = await new IdentityJoinActions(session.vault).resume(wait)
+    const resumed = await new IdentityJoinActions(session.scope).resume(wait)
 
     expect(resumed.isErr()).toBe(true)
     expect(session.requested).toEqual([])
@@ -327,7 +329,7 @@ describe('recovering a keyring with a passphrase from an identity plan', () => {
   test('a key that belongs to an identity waits for a new identity of its own first', async () => {
     const session = new JoinSession('new-key-staged').unlocked()
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('recoverWithPassphrase'),
     )
 
@@ -355,7 +357,7 @@ describe('adding an identity the passkey in use is a member of', () => {
       .spyOn(IdentityDirectoryLoader.prototype, 'reload')
       .mockResolvedValue()
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('addWithPasskeyInUse'),
     )
 
@@ -380,7 +382,7 @@ describe('finishing a join a device approved', () => {
       .spyOn(session.vault.identityControl, 'followInviteJoin')
       .mockResolvedValue(ok(IdentityActionOutcome.Completed))
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('finishJoining'),
     )
 
@@ -396,7 +398,7 @@ describe('finishing a join a device approved', () => {
   test('a pending or denied join fails closed with its reason', async () => {
     const pending = new JoinSession('current-key').unlocked()
     pending.completes('pending')
-    const waiting = await new IdentityPlanActions(pending.vault).run(
+    const waiting = await new IdentityPlanActions(pending.scope).run(
       plan('finishJoining'),
     )
     expect(waiting._unsafeUnwrapErr().translationKey).toBe(
@@ -405,7 +407,7 @@ describe('finishing a join a device approved', () => {
 
     const denied = new JoinSession('current-key').unlocked()
     denied.completes('denied')
-    const refused = await new IdentityPlanActions(denied.vault).run(
+    const refused = await new IdentityPlanActions(denied.scope).run(
       plan('finishJoining'),
     )
     expect(refused._unsafeUnwrapErr().translationKey).toBe(
@@ -420,7 +422,7 @@ describe('finishing a join a device approved', () => {
       new Error(reason),
     )
 
-    const ran = await new IdentityPlanActions(session.vault).run(
+    const ran = await new IdentityPlanActions(session.scope).run(
       plan('finishJoining'),
     )
 

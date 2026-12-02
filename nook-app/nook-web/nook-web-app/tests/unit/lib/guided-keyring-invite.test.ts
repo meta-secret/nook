@@ -126,14 +126,15 @@ test.each([
 test('selecting a configured cloud keeps its ID, every sibling row, and the local vault selection', async () => {
   const { vault, persist, read } = keyring()
   const configuration = S3ConnectionFixture.configuration()
-  const selected: Parameters<typeof saveCurrentKeyringCloud>[1] = {
+  const selected: Parameters<typeof saveCurrentKeyringCloud>[0] = {
+    vault,
     identityId: member.identityId,
     draft: s3_provider_draft(configuration),
     source: { kind: 's3', configuration },
     current: () => true,
   }
   const before = read()
-  expect((await saveCurrentKeyringCloud(vault, selected))._unsafeUnwrap()).toBe(
+  expect((await saveCurrentKeyringCloud(selected))._unsafeUnwrap()).toBe(
     savedCloud.id,
   )
   expect(read()).toEqual(before)
@@ -181,18 +182,15 @@ test('leaving Step 02 during the native read discards the selected cloud and the
 test('an additional selected cloud is sealed once and retry preserves the original provider row', async () => {
   const { vault, read } = keyring([sibling])
   const configuration = S3ConnectionFixture.configuration()
-  const selection: Parameters<typeof saveCurrentKeyringCloud>[1] = {
+  const selection: Parameters<typeof saveCurrentKeyringCloud>[0] = {
+    vault,
     identityId: member.identityId,
     draft: s3_provider_draft(configuration),
     source: { kind: 's3', configuration },
     current: () => true,
   }
-  const added = (
-    await saveCurrentKeyringCloud(vault, selection)
-  )._unsafeUnwrap()
-  const retry = (
-    await saveCurrentKeyringCloud(vault, selection)
-  )._unsafeUnwrap()
+  const added = (await saveCurrentKeyringCloud(selection))._unsafeUnwrap()
+  const retry = (await saveCurrentKeyringCloud(selection))._unsafeUnwrap()
   expect(retry).toBe(added)
   expect(read().providers.map((row) => row.id)).toEqual([sibling.id, added])
   expect(read().providers[0]).toEqual(sibling)
@@ -245,7 +243,7 @@ test('a refused invitation URL leaves a retryable saved mount and changes route 
 test('the initial requested ceremony remains pending only while the real assertion runs, and dismissal leaves an explicit unlock', async () => {
   const { actions, vault, persist } = keyring()
   vi.spyOn(IdentitySwitch.prototype, 'select').mockImplementation(
-    async (_id, transition) => {
+    async ({ transition }) => {
       transition?.selected()
       vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       return IdentitySwitchOutcome.Locked

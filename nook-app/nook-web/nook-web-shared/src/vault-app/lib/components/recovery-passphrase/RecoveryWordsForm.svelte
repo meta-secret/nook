@@ -17,6 +17,7 @@ sync provider its own way.
     FirstRunRecovery,
     type FirstRunRecoveryAttempt,
   } from '$lib/vault/first-run-recovery'
+  import type { IdentityActionScope } from '$lib/vault/identity-plan-actions'
   import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
   import {
     RecoveryWordsOutcomeKind,
@@ -39,7 +40,7 @@ sync provider its own way.
     join,
     connect,
     leave,
-    current,
+    current = () => true,
     working = $bindable(false),
     beginRecovery,
   }: {
@@ -58,7 +59,10 @@ sync provider its own way.
     beginRecovery?: () => () => void
   } = $props()
 
-  const recovery = $derived(new FirstRunRecovery(vault, current))
+  const recovery = $derived.by(() => {
+    const scope: IdentityActionScope = { vault, current }
+    return new FirstRunRecovery(scope)
+  })
   let list = $state.raw<RecoveryList>({ kind: RecoveryListKind.Loading })
   let typed = $state('')
   let slip = $state<RecoveryWordsSlip>({ kind: RecoveryWordsSlipKind.Clear })

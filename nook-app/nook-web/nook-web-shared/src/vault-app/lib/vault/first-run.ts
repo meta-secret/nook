@@ -34,6 +34,7 @@ import {
   type IdentityJoinIntent,
 } from "$lib/vault/identity-join-wait";
 import {
+  localIdentityAction,
   IdentityJoinActions,
   IdentityJoinAsked,
   IdentityPlanActions,
@@ -581,7 +582,9 @@ export class FirstRunActions {
       source,
       planned: [{ choice, decision: choice.setup.decision }],
     };
-    const ran = await new IdentityPlanActions(vault).run(run);
+    const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(
+      run,
+    );
     if (ran.isErr()) {
       vault.errorMsg = ran.error.message(vault);
       return;
@@ -594,7 +597,9 @@ export class FirstRunActions {
   async askToJoin(identity: FirstRunIdentity): Promise<void> {
     const vault = this.vault;
     const join = this.intent(identity);
-    const asked = await new IdentityJoinActions(vault).ask(join);
+    const asked = await new IdentityJoinActions(localIdentityAction(vault)).ask(
+      join,
+    );
     if (asked.isErr()) {
       vault.errorMsg = asked.error.message(vault);
       return;
@@ -644,7 +649,9 @@ export class FirstRunActions {
     const vault = this.vault;
     const waiting = vault.firstRunJoin;
     if (waiting.kind !== FirstRunJoinKind.Asked) return;
-    const finished = await new IdentityJoinActions(vault).finish(waiting.join);
+    const finished = await new IdentityJoinActions(
+      localIdentityAction(vault),
+    ).finish(waiting.join);
     if (finished.isErr()) {
       vault.errorMsg = finished.error.message(vault);
       return;
