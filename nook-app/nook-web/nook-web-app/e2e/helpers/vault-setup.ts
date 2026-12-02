@@ -202,7 +202,16 @@ async function waitForFirstVault(
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
+  if (await firstVault.isVisible()) {
+    await nameFirstVault(page, vaultName)
+    // Native first-vault creation persists the device keys and encrypted vault.
+    // Keep the test deadline while that operation runs, then check its resulting UI.
+    await page.waitForFunction(
+      () => window.__nookVault?.isVerifying === false,
+      undefined,
+      { timeout: 0 },
+    )
+  }
   await expect(
     readySurface
       .or(page.getByTestId('setup-open-vault'))
