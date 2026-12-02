@@ -5,7 +5,6 @@ import {
   ExtensionPersistenceDatabaseState,
   type ExtensionPersistenceObservation,
   extension_persistence_database_name,
-  extension_persistence_store_names,
   extension_pairing_setup_storage_key,
   matching_extension_persistence_stores,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
@@ -86,6 +85,7 @@ async function observedStoreNames(
   const readStoreNames = async (name: string) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(name)
+      request.onupgradeneeded = () => request.transaction?.abort()
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -188,6 +188,34 @@ export async function readExtensionPersistenceSnapshot(
   return { pairingState, eventLogState, providerState }
 }
 
+async function presentPairingStores(
+  scope: ExtensionExecutionScope,
+): Promise<string[]> {
+  // Opening a database the extension has not created yet would create an
+  // empty one and keep the extension from adding its stores; companion Rust
+  // decides whether the pairing database and store exist.
+  await companionWasmReady
+  const databaseObservation: ExtensionPersistenceObservation = {
+    area: ExtensionPersistenceArea.Pairing,
+    observedNames: await observedDatabaseNames(scope),
+  }
+  if (
+    classify_extension_persistence_databases(databaseObservation) ===
+    ExtensionPersistenceDatabaseState.Absent
+  ) {
+    return []
+  }
+  const storeArgs: IndexedDbSnapshotArgs = {
+    scope,
+    area: ExtensionPersistenceArea.Pairing,
+  }
+  const storeObservation: ExtensionPersistenceObservation = {
+    area: ExtensionPersistenceArea.Pairing,
+    observedNames: await observedStoreNames(storeArgs),
+  }
+  return matching_extension_persistence_stores(storeObservation)
+}
+
 /** Read only the ready receipt for the named vault. No other pairing data
  * leaves the extension origin, and an absent database is never initialized. */
 export async function hasPairingReceipt({
@@ -197,10 +225,9 @@ export async function hasPairingReceipt({
   readonly worker: ExtensionExecutionScope
   readonly vaultName: string
 }) {
-  await companionWasmReady
+  const [storeName] = await presentPairingStores(worker)
+  if (!storeName) return false
   const area = ExtensionPersistenceArea.Pairing
-  const [storeName] = extension_persistence_store_names(area)
-  if (!storeName) throw new Error('Missing companion pairing store')
   const key = {
     databaseName: extension_persistence_database_name(area),
     storeName,
@@ -209,9 +236,6 @@ export async function hasPairingReceipt({
   }
   return worker.evaluate(
     async ({ databaseName, storeName, setupKey, vaultName }) => {
-      const databases = await indexedDB.databases()
-      if (!databases.some((database) => database.name === databaseName))
-        return false
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(databaseName)
         request.onupgradeneeded = () => request.transaction?.abort()
@@ -219,7 +243,6 @@ export async function hasPairingReceipt({
         request.onerror = () => reject(request.error)
       })
       try {
-        if (!database.objectStoreNames.contains(storeName)) return false
         const store = database
           .transaction(storeName, 'readonly')
           .objectStore(storeName)
@@ -254,31 +277,7 @@ export async function hasPairingReceipt({
 export async function readExtensionPairingStorage(
   scope: ExtensionExecutionScope,
 ): Promise<Record<string, unknown>> {
-  // Opening a database the extension has not created yet would create an
-  // empty one and keep the extension from adding its stores; companion Rust
-  // decides whether the pairing database and store exist.
-  await companionWasmReady
-  const databaseObservation: ExtensionPersistenceObservation = {
-    area: ExtensionPersistenceArea.Pairing,
-    observedNames: await observedDatabaseNames(scope),
-  }
-  if (
-    classify_extension_persistence_databases(databaseObservation) ===
-    ExtensionPersistenceDatabaseState.Absent
-  ) {
-    return {}
-  }
-  const storeArgs: IndexedDbSnapshotArgs = {
-    scope,
-    area: ExtensionPersistenceArea.Pairing,
-  }
-  const storeObservation: ExtensionPersistenceObservation = {
-    area: ExtensionPersistenceArea.Pairing,
-    observedNames: await observedStoreNames(storeArgs),
-  }
-  if (matching_extension_persistence_stores(storeObservation).length === 0) {
-    return {}
-  }
+  if ((await presentPairingStores(scope)).length === 0) return {}
   return evaluateExtensionScopeWithoutArgument([
     scope,
     async () => {
