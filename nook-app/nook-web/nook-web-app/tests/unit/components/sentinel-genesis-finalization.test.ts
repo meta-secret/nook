@@ -1,7 +1,7 @@
 import { err, ok, type Result } from 'neverthrow'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { describe, expect, test, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/svelte'
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import {
   SentinelGenesisPhase,
@@ -21,7 +21,7 @@ import {
   SentinelGenesisParticipantResponseOutcome,
 } from '$lib/vault/sentinel-genesis'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import { requireButtonElement } from '../test-dom-helpers'
+import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 
 type GenesisDashboardProps = ComponentProps<typeof SentinelCardStackDashboard> &
   ComponentProps<typeof SentinelTerminalDashboard>
@@ -168,6 +168,78 @@ class GenesisFinalizationFixture {
     expect(this.finalizeAction).not.toHaveBeenCalled()
   }
 }
+
+describe('Sentinel participant admission', () => {
+  for (const surface of [
+    SentinelDashboard.CardStack,
+    SentinelDashboard.Terminal,
+  ]) {
+    test(`${surface} retains the next response arriving during admission`, async () => {
+      const fixture = new GenesisFinalizationFixture()
+      let finish = () => {}
+      const saving = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      const onAddParticipant = vi.fn(async () => {
+        await saving
+        return ok(SentinelGenesisParticipantResponseOutcome.Added)
+      })
+      const props: GenesisDashboardProps = {
+        ...fixture.dashboardProps(),
+        status: SentinelGenesisPhase.CollectingParticipants,
+        participantResponse: 'first response',
+        onAddParticipant,
+      }
+      const card = surface === SentinelDashboard.CardStack
+      const view = card
+        ? render(SentinelCardStackDashboard, props)
+        : render(SentinelTerminalDashboard, props)
+      const response = view.getByTestId('sentinel-genesis-response-input')
+      const add = requireButtonElement(
+        view.getByTestId('sentinel-genesis-add-participant'),
+      )
+      if (card) {
+        await fireEvent.input(
+          view.getByTestId('sentinel-genesis-participant-name'),
+          { target: { value: 'Member B' } },
+        )
+      } else {
+        await fireEvent.input(response, { target: { value: 'first response' } })
+      }
+      await fireEvent.click(add)
+      expect(onAddParticipant).toHaveBeenCalledExactlyOnceWith(
+        card
+          ? { payload: 'first response', participantLabel: 'Member B' }
+          : 'first response',
+      )
+      expect(add.disabled).toBe(true)
+      if (card) {
+        await view.rerender({
+          ...props,
+          participantResponse: 'second response',
+        })
+        const label = requireInputElement(
+          view.getByTestId('sentinel-genesis-participant-name'),
+        )
+        expect(label.value).toBe('')
+        await fireEvent.input(label, { target: { value: 'Member C' } })
+      } else {
+        await fireEvent.input(response, {
+          target: { value: 'second response' },
+        })
+      }
+      finish()
+      await waitFor(() => expect(add.disabled).toBe(false))
+      expect(onAddParticipant).toHaveBeenCalledTimes(1)
+      await fireEvent.click(add)
+      expect(onAddParticipant).toHaveBeenLastCalledWith(
+        card
+          ? { payload: 'second response', participantLabel: 'Member C' }
+          : 'second response',
+      )
+    })
+  }
+})
 
 describe('Sentinel genesis finalization projection', () => {
   test('retains collecting admission state with Finalize disabled', async () => {

@@ -162,6 +162,9 @@ test.describe(
           .getByTestId('sentinel-genesis-participant-name')
           .fill(participantName)
         await deviceA.getByTestId('sentinel-genesis-add-participant').click()
+        await expect(
+          deviceA.getByRole('button').filter({ hasText: participantName }),
+        ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
       }
 
       const [responseB, responseC] = await Promise.all([
