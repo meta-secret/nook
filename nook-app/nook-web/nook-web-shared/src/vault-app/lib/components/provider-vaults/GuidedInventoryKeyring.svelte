@@ -15,7 +15,11 @@
     IdentityDecisionText,
     type PlannedDecision,
   } from './identity-plan.svelte'
-  import { recoverableWithPassphrase, SetupIdentityOffer, setupIdentityOffer } from './setup-identity-offer'
+  import {
+    recoverableWithPassphrase,
+    SetupIdentityOffer,
+    setupIdentityOffer,
+  } from './setup-identity-offer'
 
   let {
     vault,
@@ -49,7 +53,9 @@
       ? { choice, decision: choice.setup.decision }
       : false,
   )
-  const waiting = $derived(setupIdentityOffer(choice) === SetupIdentityOffer.Check)
+  const waiting = $derived(
+    setupIdentityOffer(choice) === SetupIdentityOffer.Check,
+  )
   const standing = $derived(
     choice.setup.kind === 'inUse'
       ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
