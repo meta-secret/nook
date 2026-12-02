@@ -229,6 +229,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
+      const requestedId = await pending.getAttribute('data-identity-id')
+      if (!requestedId)
+        throw new Error('Pending request has no keyring identity')
+
       // The member reads and approves the request. Its success message
       // appears after the approval has reached every mount.
       await openManagePage(page, ManagePage.Devices)
@@ -271,8 +275,13 @@ test.describe('S3-compatible storage as the sync provider', () => {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const finish = listed.locator('[data-decision="finishJoining"]')
-      await finish.click()
+      const approved = listed.and(
+        joiner.locator('[data-standing="joinApproved"]'),
+      )
+      await expect(approved).toHaveAttribute('data-identity-id', requestedId, {
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      await approved.locator('[data-decision="finishJoining"]').click()
       await openRecoveredVaultFromCard(joiner, storeId)
       expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
