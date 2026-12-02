@@ -1,14 +1,6 @@
-<script module lang="ts">
-  import { DeviceProtectionStatus } from '$app-wasm'
-
-  export function offersFirstRunPasskeyChoices(
-    status: DeviceProtectionStatus,
-  ): boolean {
-    return status === DeviceProtectionStatus.Missing
-  }
-</script>
-
 <script lang="ts">
+  import { DeviceProtectionStatus } from '$app-wasm'
+  import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     ArrowDown,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, tick, type Snippet } from 'svelte'
+  import { getContext, hasContext, tick, type Snippet } from 'svelte'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
   import {
     GuidedDriveConsent,
@@ -37,13 +37,15 @@
     }
     return vault.t(request)
   })
-  let error = $state<I18nKey | ''>('')
-  const guide = getContext<GuidedDriveConsent | undefined>(GuidedDriveConsent)
+  let error = $state<I18nKey | false>(false)
+  const guide = hasContext(GuidedDriveConsent)
+    ? getContext<GuidedDriveConsent>(GuidedDriveConsent)
+    : false
   const failure = $derived(guide ? guide.error : error)
   let controls: HTMLDivElement
 
   async function signIn() {
-    error = ''
+    error = false
     if (guide) await guide.signIn()
     else
       await new VaultOAuthActions(vault).signInWithGoogle((reason) => {
@@ -66,7 +68,10 @@
       ? 'device-setup-secondary disabled:opacity-50'
       : 'device-setup-primary disabled:opacity-50'}
     data-testid="google-sign-in-btn"
-    disabled={busy || vault.googleOAuthBusy || guide?.preparing || !available}
+    disabled={busy ||
+      vault.googleOAuthBusy ||
+      (guide && guide.preparing) ||
+      !available}
     onclick={signIn}
   >
     {vault.t(

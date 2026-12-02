@@ -3,9 +3,8 @@
   import SetupProtectionPurpose from './SetupProtectionPurpose.svelte'
   import { focusHeadingOnEntry } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import DeviceProtectionGate, {
-    offersFirstRunPasskeyChoices,
-  } from '$lib/components/DeviceProtectionGate.svelte'
+  import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
+  import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
   import LocalSetupProgress from './LocalSetupProgress.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'

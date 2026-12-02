@@ -14,11 +14,13 @@
     SetupCloudService,
     type SetupCloudOption,
   } from './setup-cloud-service'
-  import { getContext, onMount, tick } from 'svelte'
+  import { getContext, hasContext, onMount, tick } from 'svelte'
 
   import { GuidedDriveConsent } from './guided-drive-consent.svelte'
 
-  const drive = getContext<GuidedDriveConsent | undefined>(GuidedDriveConsent)
+  const drive = hasContext(GuidedDriveConsent)
+    ? getContext<GuidedDriveConsent>(GuidedDriveConsent)
+    : false
   let {
     vault,
     mounts,
@@ -123,11 +125,12 @@
   let field: HTMLFieldSetElement
   onMount(() => {
     if (
+      drive &&
       services.some(
         (s) => s.brand === SetupCloudBrand.Drive && !s.mounts.length,
       )
     )
-      void drive?.prepare()
+      void drive.prepare()
     if (!focusCurrent) return
     const current = field.querySelector<HTMLButtonElement>(
       'button[aria-current="true"]',
@@ -155,7 +158,8 @@
       {@const preparing =
         service.brand === SetupCloudBrand.Drive &&
         !service.mounts.length &&
-        drive?.preparing}
+        drive &&
+        drive.preparing}
       {@const awaitingConsent =
         service.brand === SetupCloudBrand.Drive &&
         !service.mounts.length &&

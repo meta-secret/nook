@@ -12,7 +12,10 @@
   import GuidedCloudDock from './GuidedCloudDock.svelte'
   import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
   import { generate_id } from '$lib/nook'
-  import { FirstCloudConnection } from '$lib/vault/provider-connection-progress'
+  import {
+    FirstCloudConnection,
+    type FirstCloudConnectionOptions,
+  } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
   import LocalSetupStage from './LocalSetupStage.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
@@ -52,7 +55,7 @@
   let configuring = $state<SetupCloudOption | false>(false)
   let connecting = $state(false)
   let inventoryBusy = $state(false)
-  let attempt: FirstCloudConnection | undefined
+  let attempt: FirstCloudConnection | false = false
   let savedForRetry = $state(false)
   let mounted = true
   const backDisabled = $derived(
@@ -172,16 +175,17 @@
 
   function connection(savedMountId?: string): FirstCloudConnection {
     const scope = vault.activeVault
-    return new FirstCloudConnection(
-      savedMountId || generate_id(),
-      () =>
+    const options: FirstCloudConnectionOptions = {
+      mountId: savedMountId || generate_id(),
+      current: () =>
         mounted &&
         vault.isAuthenticated &&
         (scope.kind !== ActiveVaultKind.Open ||
           (vault.activeVault.kind === ActiveVaultKind.Open &&
             vault.activeVault.storeId === scope.storeId)),
-      Boolean(savedMountId),
-    )
+      saved: Boolean(savedMountId),
+    }
+    return new FirstCloudConnection(options)
   }
 
   function choose(service: SetupCloudOption): void {
@@ -221,7 +225,7 @@
       drive.leave()
     vault.cancelProviderSetup()
     vault.cancelAddProvider()
-    attempt = undefined
+    attempt = false
     configuring = false
     revisiting = true
     vault.dismissError()
@@ -283,7 +287,7 @@
       const connected = mounts.find((mount) => mount.id === current.mountId)
       if (current.complete && connected) {
         configuring = false
-        attempt = undefined
+        attempt = false
         keep(connected)
       } else if (!vault.errorMsg)
         vault.errorMsg = vault.t(I18N_KEYS.AuthStorageSyncFailed)
@@ -294,7 +298,7 @@
 
   function retry(): void {
     vault.dismissError()
-    if (attempt?.saved) void connect()
+    if (attempt && attempt.saved) void connect()
     else void focusAfterRender('setup-cloud-title')
   }
 

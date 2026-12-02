@@ -12,6 +12,24 @@ export enum SetupIdentityOffer {
   NoAction = "no-action",
 }
 
+/** The one button Rust's setup action gives a card. */
+export function setupIdentityOffer(
+  choice: ProviderIdentityChoice,
+): SetupIdentityOffer {
+  switch (choice.setup.kind) {
+    case "continue":
+      return SetupIdentityOffer.Continue;
+    case "inUse":
+      return SetupIdentityOffer.NoAction;
+    case "requestToJoin":
+      return SetupIdentityOffer.Join;
+    case "waiting":
+      return SetupIdentityOffer.Check;
+    case "unavailable":
+      return SetupIdentityOffer.NoAction;
+  }
+}
+
 export enum SetupRecoveryKind {
   /** Setup can join a keyring with one of its recovery passphrases. */
   Offered = "offered",

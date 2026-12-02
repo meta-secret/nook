@@ -4,6 +4,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { googleOAuthSession } from '$lib/auth/google/oauth'
   import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+  import { ReceiverConnectionPhase } from './receiver-stage'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { Button } from '$lib/components/ui/button'
   import ICloudEnrollmentAuth from '$lib/components/login/ICloudEnrollmentAuth.svelte'
@@ -74,18 +75,17 @@
     }
     return vault.t(request)
   })
-  type ConnectionPhase = 'idle' | 'signIn' | 'checkAccount' | 'connect'
-  let phase = $state<ConnectionPhase>('idle')
-  const pending = $derived(phase !== 'idle')
+  let phase = $state<ReceiverConnectionPhase>(ReceiverConnectionPhase.Idle)
+  const pending = $derived(phase !== ReceiverConnectionPhase.Idle)
   const status = $derived.by(() => {
     switch (phase) {
-      case 'signIn':
+      case ReceiverConnectionPhase.SignIn:
         return I18N_KEYS.ReceiverWaitingGoogle
-      case 'checkAccount':
+      case ReceiverConnectionPhase.CheckAccount:
         return I18N_KEYS.ReceiverCheckingGoogle
-      case 'connect':
+      case ReceiverConnectionPhase.Connect:
         return I18N_KEYS.ReceiverConnecting
-      case 'idle':
+      case ReceiverConnectionPhase.Idle:
         if (vault.isInviteBusy) return I18N_KEYS.ReceiverConnecting
         return drive && !prepared && !errorKey
           ? I18N_KEYS.ReceiverPreparingGoogle
@@ -141,7 +141,7 @@
     const current = currentAttempt()
     clearAttemptError()
     const previousError = vault.errorMsg
-    phase = 'connect'
+    phase = ReceiverConnectionPhase.Connect
     try {
       await onContinue(access)
       if (current() && vault.errorMsg !== previousError)
@@ -149,7 +149,7 @@
     } catch {
       if (current()) errorKey = I18N_KEYS.ProviderIdentitiesFinishJoinFailed
     } finally {
-      if (mounted) phase = 'idle'
+      if (mounted) phase = ReceiverConnectionPhase.Idle
     }
   }
 
@@ -161,12 +161,12 @@
     if (!drive || !drive.account || !prepared || pending || disabled) return
     const current = currentAttempt()
     clearAttemptError()
-    phase = 'signIn'
+    phase = ReceiverConnectionPhase.SignIn
     try {
       const request: Parameters<typeof EnrollmentGrantAccounts.authorizeDrive>[0] = {
         account: drive.account,
         onChecking: () => {
-          if (current()) phase = 'checkAccount'
+          if (current()) phase = ReceiverConnectionPhase.CheckAccount
         },
       }
       const result = await EnrollmentGrantAccounts.authorizeDrive(request)
@@ -188,7 +188,7 @@
     } catch {
       if (current()) errorKey = I18N_KEYS.ProviderSetupGoogleSignInRetry
     } finally {
-      if (mounted) phase = 'idle'
+      if (mounted) phase = ReceiverConnectionPhase.Idle
     }
   }
 </script>

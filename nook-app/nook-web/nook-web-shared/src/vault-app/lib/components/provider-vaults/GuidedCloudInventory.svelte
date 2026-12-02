@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { SetupDraftForm, SetupDraftViews } from '../setup-draft-view'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { ArrowRight, Plus, RefreshCw } from '@lucide/svelte'
@@ -7,6 +8,8 @@
   import type { VaultState } from '$lib/vault.svelte'
   import {
     GuidedCloudInventory,
+    GuidedInventoryKind,
+    type GuidedCloudInventorySource,
     type GuidedInventoryRead,
     type GuidedInventoryAction,
   } from '$lib/vault/guided-cloud-inventory'
@@ -25,7 +28,7 @@
   import IdentityJoinKeyGate from './IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
 
-  type ProviderDraft = ConstructorParameters<typeof GuidedCloudInventory>[1]
+  type ProviderDraft = GuidedCloudInventorySource['draft']
   type ProviderIdentityChoice = PlannedDecision['choice']
 
   let {
@@ -46,7 +49,8 @@
     onEdit?: () => void
   } = $props()
 
-  const source = $derived(new GuidedCloudInventory(vault, draft))
+  const inventorySource: GuidedCloudInventorySource = $derived({ vault, draft })
+  const source = $derived(new GuidedCloudInventory(inventorySource))
   let result = $state.raw<GuidedInventoryRead | false>(false)
   let checks = $state.raw<IdentityChoicesRequest['checks']>([])
   let failure = $state('')
@@ -60,8 +64,10 @@
   const disabled = $derived(
     busy || inventoryBusy || Boolean(working) || waiting,
   )
+  const setupView = $derived(SetupDraftViews.of(draft))
   const locationName = $derived.by(() => {
-    if (draft.type === 'github') return GithubDraftText.repository(draft)
+    if (setupView.kind === SetupDraftForm.Github)
+      return GithubDraftText.repository(setupView.draft)
     if (draft.type !== 's3' || draft.state !== 'ready') return ''
     return draft.keyPrefix.state === 'prefix'
       ? draft.bucket + '/' + draft.keyPrefix.value
@@ -69,12 +75,12 @@
   })
   const newShare = $derived(
     result &&
-      result.kind === 'unaddressed' &&
+      result.kind === GuidedInventoryKind.Unaddressed &&
       draft.type === 'oauth-file' &&
       draft.preset === 'icloud',
   )
   const choices = $derived.by(() => {
-    if (!result || result.kind !== 'loaded') return false
+    if (!result || result.kind !== GuidedInventoryKind.Loaded) return false
     const request: IdentityChoicesRequest = {
       ...result.listing,
       checks,
@@ -88,7 +94,7 @@
     const active = vault.identityControl.snapshot
     if (!active || active.standing !== 'member')
       return listed.length ? 'unknown' : 'new'
-    if (!result || result.kind !== 'loaded') return 'unknown'
+    if (!result || result.kind !== GuidedInventoryKind.Loaded) return 'unknown'
     // Both a legacy vault and an empty control-log directory can name the
     // keyring. Only a log Rust actually read confirms it already exists here.
     const matches = [
@@ -178,24 +184,25 @@
     try {
       const outcome = await run()
       if (version !== generation || reader !== source) return false
-      if (outcome.kind === 'connectionFailed') {
+      if (outcome.kind === GuidedInventoryKind.ConnectionFailed) {
         connectionPending = true
         failure = outcome.failure
-      } else if (outcome.kind === 'failed') {
+      } else if (outcome.kind === GuidedInventoryKind.Failed) {
         if (invalidateOnFailure) result = outcome
         else failure = outcome.failure
-      } else if (outcome.kind === 'refresh') await read(reader)
-      return outcome.kind === 'connected'
+      } else if (outcome.kind === GuidedInventoryKind.Refresh)
+        await read(reader)
+      return outcome.kind === GuidedInventoryKind.Connected
     } finally {
       if (version === generation) working = ''
       if (reader === source) inventoryBusy = false
     }
   }
 
-  async function decide({ choice, decision }: PlannedDecision): Promise<void> {
+  async function decide(entry: PlannedDecision): Promise<void> {
     const operation: InventoryOperation = {
-      id: choice.identity.identityId,
-      run: () => source.act(choice, decision),
+      id: entry.choice.identity.identityId,
+      run: () => source.act(entry),
     }
     await act(operation)
   }
@@ -229,7 +236,8 @@
   }
 
   function createRepository(): void {
-    if (!result || result.kind !== 'repositoryUnavailable') return
+    if (!result || result.kind !== GuidedInventoryKind.RepositoryUnavailable)
+      return
     const operation: InventoryOperation = {
       id: 'repository',
       invalidateOnFailure: true,
@@ -288,7 +296,7 @@
         <span class="inventory-count">{listed.length}</span>
       {/if}
     </h3>
-    {#if result && result.kind !== 'unaddressed' && !waiting && !connectionPending}
+    {#if result && result.kind !== GuidedInventoryKind.Unaddressed && !waiting && !connectionPending}
       <button
         type="button"
         class="device-setup-secondary"
@@ -321,17 +329,17 @@
       {vault.t(I18N_KEYS.CloudInventoryLoading)}
       <span class="read-progress" aria-hidden="true"></span>
     </p>
-  {:else if result.kind === 'failed' || (choices && choices.isErr())}
+  {:else if result.kind === GuidedInventoryKind.Failed || (choices && choices.isErr())}
     <p
       class="text-destructive"
       role="alert"
       data-testid="guided-inventory-error"
     >
-      {result.kind === 'failed'
+      {result.kind === GuidedInventoryKind.Failed
         ? result.failure
         : vault.t(I18N_KEYS.CloudInventoryFailed)}
     </p>
-  {:else if result.kind === 'repositoryUnavailable' && draft.type === 'github'}
+  {:else if result.kind === GuidedInventoryKind.RepositoryUnavailable && setupView.kind === SetupDraftForm.Github}
     <p role="status" data-testid="guided-inventory-repository-unavailable">
       {vault.t(I18N_KEYS.CloudInventoryRepositoryUnavailable)}
     </p>
