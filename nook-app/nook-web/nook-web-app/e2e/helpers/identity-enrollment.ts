@@ -1,16 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS, UI_TIMEOUT_MS } from './environment'
 import { keepVaultIdleLockDisabled } from './device-enrollment'
-import {
-  clearBrowserVault,
-  disableVaultIdleLock,
-  waitForVaultUnlocked,
-} from './vault-runtime'
-import {
-  ManagePage,
-  openManagePage,
-  openVaultPage,
-} from './workspace-navigation'
+import { disableVaultIdleLock, waitForVaultUnlocked } from './vault-runtime'
+import { ManagePage, openManagePage } from './workspace-navigation'
 import {
   localizeAppLinkForE2e,
   openOnboardDevicePanel,
@@ -188,8 +180,8 @@ export type IdentityJoinThroughCode = {
 
 /**
  * Join a fresh app to the member's identity: issue a code, redeem it on the
- * joiner, which signs itself in, and open the vault on the joiner. The member
- * returns to its vault page.
+ * fresh joiner, which signs itself in and opens its granted vault. The issuing
+ * member verifies the signed roster on its Devices page.
  */
 export async function joinIdentityThroughCode({
   member,
@@ -197,9 +189,10 @@ export async function joinIdentityThroughCode({
   expectedMembers,
 }: IdentityJoinThroughCode): Promise<void> {
   const issued = await issueIdentityEnrollmentCode(member)
-  await joiner.goto('/app/')
-  await clearBrowserVault(joiner)
-  await joiner.goto(localizeAppLinkForE2e(member, issued.link))
+  await Promise.all([
+    joiner.goto(localizeAppLinkForE2e(member, issued.link)),
+    openManagePage(member, ManagePage.Devices),
+  ])
   await waitForVaultInitialized(joiner)
   await expect(joiner.getByTestId('join-this-device')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
@@ -210,5 +203,4 @@ export async function joinIdentityThroughCode({
     openVaultAfterIdentityJoin(joiner),
     expectIdentityMembers(member, expectedMembers),
   ])
-  await openVaultPage(member)
 }
