@@ -142,6 +142,17 @@ export async function openVaultAfterIdentityJoin(page: Page): Promise<void> {
   await expect(save).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await save.click()
   const open = page.getByTestId('receiver-open-vault')
+  const syncing = page.getByTestId('receiver-sync-status')
+  const error = page.getByTestId('receiver-offline-copy').getByRole('alert')
+  await expect(
+    syncing.or(open).or(error).filter({ visible: true }).first(),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // Downloading and persisting a granted vault is a single explicit operation.
+  // Its progress ends at either the saved copy or an error.
+  await expect(syncing).toBeHidden({ timeout: 0 })
+  expect(await error.isVisible(), 'Saving the admitted vault failed').toBe(
+    false,
+  )
   await expect(open).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await open.click()
   await waitForVaultUnlocked(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)

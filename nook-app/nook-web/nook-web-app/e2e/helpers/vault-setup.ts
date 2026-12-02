@@ -157,6 +157,13 @@ export async function nameFirstVault(
   await vaultStep
     .getByTestId('login-create-device-vault-btn')
     .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // Native first-vault creation persists the device keys and encrypted vault.
+  // Keep the test deadline while that operation runs, then check its resulting UI.
+  await page.waitForFunction(
+    (verifying: boolean) => window.__nookVault?.isVerifying === verifying,
+    false,
+    { timeout: 0 },
+  )
 }
 
 /** The protected device already has a durable identity before it saves its
@@ -202,16 +209,7 @@ async function waitForFirstVault(
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await firstVault.isVisible()) {
-    await nameFirstVault(page, vaultName)
-    // Native first-vault creation persists the device keys and encrypted vault.
-    // Keep the test deadline while that operation runs, then check its resulting UI.
-    await page.waitForFunction(
-      (verifying: boolean) => window.__nookVault?.isVerifying === verifying,
-      false,
-      { timeout: 0 },
-    )
-  }
+  if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
   await expect(
     readySurface
       .or(page.getByTestId('setup-open-vault'))
