@@ -1,10 +1,15 @@
 import initNookWasm from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import {
   DeviceProtectionStatus,
   ExtensionSessionRuntimeClosed,
   extensionWasmRuntime,
 } from '../src/lib/nook-wasm'
+
+import { retryClosedExtensionSessionOnce } from '../src/lib/extension-runtime-retry'
+import { ExtensionRuntimeRequestType } from '../src/lib/extension-runtime-request-type'
+import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
+import { ExtensionSessionTransportFailureKind } from '../src/lib/extension-session-document'
 
 beforeAll(async () => {
   await initNookWasm({
@@ -26,7 +31,102 @@ function installSessionResponses(responses: unknown[]): void {
   Object.assign(globalThis, { chrome: { runtime } })
 }
 
+function observeStatusHost(responses: unknown[], hosts: unknown[]) {
+  const runtime = {
+    ContextType: { OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
+    getURL: (path: string) => `chrome-extension://nook/${path}`,
+    getContexts: mock(async () => hosts),
+    sendMessage: mock(
+      (...parameters: [{ type: string }, (response: unknown) => void]) => {
+        parameters[1](responses.shift())
+      },
+    ),
+  }
+  Object.assign(globalThis, { chrome: { runtime } })
+  return runtime
+}
+
 describe('extensionDeviceProtectionStatus', () => {
+  test('rereads only status when the offscreen host disappears after startup', async () => {
+    const runtime = observeStatusHost(
+      [
+        { ok: true },
+        undefined,
+        { ok: true },
+        { ok: true, status: DeviceProtectionStatus.Passkey },
+      ],
+      [],
+    )
+    const read = () => extensionWasmRuntime.extensionDeviceProtectionStatus()
+    expect(await retryClosedExtensionSessionOnce(read)).toBe(
+      DeviceProtectionStatus.Passkey,
+    )
+    expect(runtime.getContexts).toHaveBeenCalledWith({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+      documentUrls: ['chrome-extension://nook/offscreen/session.html'],
+    })
+    expect(
+      runtime.sendMessage.mock.calls.map(([message]) => message.type),
+    ).toEqual([
+      ExtensionRuntimeRequestType.EnsureRuntime,
+      ExtensionSessionMessageType.Status,
+      ExtensionRuntimeRequestType.EnsureRuntime,
+      ExtensionSessionMessageType.Status,
+    ])
+  })
+
+  test('can re-open a missing host after an acknowledged startup transport failure', async () => {
+    const runtime = observeStatusHost(
+      [
+        {
+          ok: false,
+          reason: ExtensionSessionTransportFailureKind.CreationFailed,
+        },
+        { ok: true },
+        { ok: true, status: DeviceProtectionStatus.Passkey },
+      ],
+      [],
+    )
+    const read = () => extensionWasmRuntime.extensionDeviceProtectionStatus()
+    expect(await retryClosedExtensionSessionOnce(read)).toBe(
+      DeviceProtectionStatus.Passkey,
+    )
+    expect(
+      runtime.sendMessage.mock.calls.map(([message]) => message.type),
+    ).toEqual([
+      ExtensionRuntimeRequestType.EnsureRuntime,
+      ExtensionRuntimeRequestType.EnsureRuntime,
+      ExtensionSessionMessageType.Status,
+    ])
+  })
+
+  test('preserves a missing reply from an existing offscreen host', async () => {
+    const runtime = observeStatusHost([{ ok: true }, undefined], [{}])
+    const failure = await retryClosedExtensionSessionOnce(() =>
+      extensionWasmRuntime.extensionDeviceProtectionStatus(),
+    ).catch((failure: unknown) => failure)
+    expect(failure).toEqual(
+      new Error('Extension session returned no response.'),
+    )
+    expect(runtime.sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([
+    { ok: false, error: 'denied' },
+    { ok: true, status: 'malformed' },
+  ])(
+    'does not reopen the host after an explicit or malformed status response',
+    async (response) => {
+      const runtime = observeStatusHost([{ ok: true }, response], [])
+      const failure = await retryClosedExtensionSessionOnce(() =>
+        extensionWasmRuntime.extensionDeviceProtectionStatus(),
+      ).catch((failure: unknown) => failure)
+      expect(failure).toBeInstanceOf(Error)
+      expect(runtime.getContexts).not.toHaveBeenCalled()
+      expect(runtime.sendMessage).toHaveBeenCalledTimes(2)
+    },
+  )
+
   test('identifies a concurrent session close during startup', async () => {
     installSessionResponses([
       { ok: false, reason: 'extension-session-document-closed' },
