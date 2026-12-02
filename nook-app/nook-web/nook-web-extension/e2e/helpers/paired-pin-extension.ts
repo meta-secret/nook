@@ -182,9 +182,23 @@ export async function launchPairedPinExtension(
   const consent = simplePage.getByTestId('extension-connect-consent')
   const chooser = simplePage.getByTestId('login-create-vault-chooser')
   const invalidConnect = simplePage.getByTestId('extension-connect-invalid')
-  await expect(chooser.or(consent).or(invalidConnect)).toBeVisible({
-    timeout: EXTENSION_TIMEOUT_MS,
-  })
+  const startup = simplePage.getByTestId('vault-startup-shell')
+  const entry = chooser.or(consent).or(invalidConnect)
+  await expect(startup.or(entry).filter({ visible: true }).first()).toBeVisible(
+    {
+      timeout: EXTENSION_TIMEOUT_MS,
+    },
+  )
+  if (await startup.isVisible()) {
+    // The startup shell precedes the downloaded application and its WASM.
+    // Let this cold navigation complete within the enclosing test's budget.
+    await startup.and(simplePage.locator('[data-state="loading"]')).waitFor({
+      state: 'hidden',
+      timeout: testInfo.timeout,
+    })
+    await expect(startup).toHaveCount(0)
+  }
+  await expect(entry).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
   if (await invalidConnect.isVisible()) {
     throw new Error(
       `Extension connect request was rejected at ${simplePage.url()}`,
