@@ -69,7 +69,6 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
   test('keeps empty cloud recovery read-only and lists an existing signed keyring by stable ID', async ({
     browser,
   }) => {
-    const createdName = enLocale.first_run.name_placeholder
     const renamedName = 'Shared travel keyring'
 
     // Signing in to an empty backup cannot create an identity or advance to saving.
@@ -79,6 +78,8 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await clearBrowserVault(deviceA)
     await deviceA.reload()
     await openLoginProviderSetup(deviceA)
+    // iCloud shares are opened from a device invitation.
+    await expect(deviceA.getByTestId('provider-option-icloud')).toHaveCount(0)
     await deviceA.getByTestId('provider-option-oauth-file').click()
     await deviceA.getByTestId('google-sign-in-btn').click()
     await expect(deviceA.getByTestId('google-drive-vaults-empty')).toHaveText(
@@ -111,8 +112,18 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     const [vaultA] = await listLocalVaultEntries(deviceA)
     if (!vaultA?.store_id) throw new Error('browser A lists no vault')
 
+    await openIdentityPanel(deviceA)
+    const fingerprint = deviceA
+      .getByTestId('identity-card-words')
+      .locator('span')
+      .last()
+    await expect(fingerprint).toHaveText(/^[a-z]+-[a-z]+-[a-z]+$/)
+    const keyringWords = await fingerprint.innerText()
+    const createdName = await deviceA
+      .getByTestId('identity-card-label')
+      .innerText()
+
     const freshContext = await createIsolatedContext(browser)
-    let keyringWords: string
     try {
       const reader = await freshContext.newPage()
       await installSyncRemote(reader, target)
@@ -130,13 +141,11 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
       await expect(card).toHaveAttribute('data-standing', 'unchecked')
       await expect(card.locator('[data-decision="addToBrowser"]')).toBeVisible()
       await expect(card.getByTestId('provider-vault-identity')).toHaveText(
+        keyringWords,
+      )
+      await expect(card.getByTestId('receiver-keyring-detail')).toHaveText(
         createdName,
       )
-      const words = card
-        .getByTestId('provider-identity-facts')
-        .locator(':scope > span')
-      await expect(words).toHaveText(/^[a-z]+-[a-z]+-[a-z]+$/)
-      keyringWords = await words.innerText()
     } finally {
       await freshContext.close()
     }
