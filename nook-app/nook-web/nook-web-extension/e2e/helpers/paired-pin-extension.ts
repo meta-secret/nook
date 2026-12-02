@@ -159,81 +159,97 @@ export async function launchPairedPinExtension(
       REAL_SIDE_PANEL_BROWSER_ARG,
     ],
   })
-  reportExtensionBrowserErrors(context)
-  // Vault pages need a WebAuthn mock so LoginGate can boot under Chromium e2e.
-  // Extension pages then force-hide PublicKeyCredential to take the PIN path.
-  await context.addInitScript(installMockPasskeyRuntime)
-  await context.addInitScript(installForcePinDeviceProtection)
+  try {
+    reportExtensionBrowserErrors(context)
+    // Vault pages need a WebAuthn mock so LoginGate can boot under Chromium e2e.
+    // Extension pages then force-hide PublicKeyCredential to take the PIN path.
+    await context.addInitScript(installMockPasskeyRuntime)
+    await context.addInitScript(installForcePinDeviceProtection)
 
-  const worker = await getServiceWorker(context)
-  const extensionId = new URL(worker.url()).host
-  const popupPage = await context.newPage()
-  await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
-  await ensurePinProtectedPopup(popupPage, pin)
+    const worker = await getServiceWorker(context)
+    const extensionId = new URL(worker.url()).host
+    const popupPage = await context.newPage()
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
+    await ensurePinProtectedPopup(popupPage, pin)
 
-  const [simplePage] = await Promise.all([
-    context.waitForEvent('page', { timeout: EXTENSION_TIMEOUT_MS }),
-    popupPage.getByTestId('connect-simple-vault-btn').click(),
-  ])
-  await expect(simplePage).toHaveURL((url) =>
-    belongs_to_simple_vault(simpleVaultBaseUrl, url.toString()),
-  )
-
-  const consent = simplePage.getByTestId('extension-connect-consent')
-  const chooser = simplePage.getByTestId('login-create-vault-chooser')
-  const invalidConnect = simplePage.getByTestId('extension-connect-invalid')
-  const startup = simplePage.getByTestId('vault-startup-shell')
-  const entry = chooser.or(consent).or(invalidConnect)
-  await expect(startup.or(entry).filter({ visible: true }).first()).toBeVisible(
-    {
-      timeout: EXTENSION_TIMEOUT_MS,
-    },
-  )
-  if (await startup.isVisible()) {
-    // The startup shell precedes the downloaded application and its WASM.
-    // Let this cold navigation complete within the enclosing test's budget.
-    await startup.and(simplePage.locator('[data-state="loading"]')).waitFor({
-      state: 'hidden',
-      timeout: testInfo.timeout,
-    })
-    await expect(startup).toHaveCount(0)
-  }
-  await expect(entry).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
-  if (await invalidConnect.isVisible()) {
-    throw new Error(
-      `Extension connect request was rejected at ${simplePage.url()}`,
+    const [simplePage] = await Promise.all([
+      context.waitForEvent('page', { timeout: EXTENSION_TIMEOUT_MS }),
+      popupPage.getByTestId('connect-simple-vault-btn').click(),
+    ])
+    await expect(simplePage).toHaveURL((url) =>
+      belongs_to_simple_vault(simpleVaultBaseUrl, url.toString()),
     )
-  }
 
-  if (!(await consent.isVisible())) {
-    await advanceCreateVaultWizardToFinalStep(simplePage)
-    // The website's own passkey makes its key; the extension keeps its PIN.
-    await createWebsiteIdentityForConnect(simplePage, vaultName)
-  }
-  await approveExtensionConnect(simplePage)
-  await waitForExtensionPairingReady(
-    simplePage,
-    async () => {
-      const storage = await readExtensionStorage(context)
-      return storage[setupStorageKey]
-    },
-    vaultName,
-  )
+    const consent = simplePage.getByTestId('extension-connect-consent')
+    const chooser = simplePage.getByTestId('login-create-vault-chooser')
+    const invalidConnect = simplePage.getByTestId('extension-connect-invalid')
+    const startup = simplePage.getByTestId('vault-startup-shell')
+    const entry = chooser.or(consent).or(invalidConnect)
+    await expect(
+      startup.or(entry).filter({ visible: true }).first(),
+    ).toBeVisible({
+      timeout: EXTENSION_TIMEOUT_MS,
+    })
+    if (await startup.isVisible()) {
+      // The startup shell precedes the downloaded application and its WASM.
+      // Let this cold navigation complete within the enclosing test's budget.
+      await startup.and(simplePage.locator('[data-state="loading"]')).waitFor({
+        state: 'hidden',
+        timeout: testInfo.timeout,
+      })
+      await expect(startup).toHaveCount(0)
+    }
+    await expect(entry).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
+    if (await invalidConnect.isVisible()) {
+      throw new Error(
+        `Extension connect request was rejected at ${simplePage.url()}`,
+      )
+    }
 
-  await leaveFirstRunReady(simplePage)
-  // The first vault's setup ends on the identities; callers use the vault.
-  await openVaultPage(simplePage)
-  await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible({
-    timeout: EXTENSION_TIMEOUT_MS,
-  })
-  return {
-    context,
-    userDataDir,
-    extensionId,
-    popupPage,
-    vaultPage: simplePage,
-    simpleVaultBaseUrl,
-    vaultName,
+    if (!(await consent.isVisible())) {
+      await advanceCreateVaultWizardToFinalStep(simplePage)
+      // The website's own passkey makes its key; the extension keeps its PIN.
+      await createWebsiteIdentityForConnect(simplePage, vaultName)
+    }
+    await approveExtensionConnect(simplePage)
+    await waitForExtensionPairingReady(
+      simplePage,
+      async () => {
+        const storage = await readExtensionStorage(context)
+        return storage[setupStorageKey]
+      },
+      vaultName,
+    )
+
+    await leaveFirstRunReady(simplePage)
+    // The first vault's setup ends on the identities; callers use the vault.
+    await openVaultPage(simplePage)
+    await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible({
+      timeout: EXTENSION_TIMEOUT_MS,
+    })
+    return {
+      context,
+      userDataDir,
+      extensionId,
+      popupPage,
+      vaultPage: simplePage,
+      simpleVaultBaseUrl,
+      vaultName,
+    }
+  } catch (failure) {
+    // This context has not been handed to the caller. Retain the visible
+    // pairing state before closing it, without replacing the original error.
+    await Promise.allSettled(
+      context.pages().map(async (page) => {
+        const screenshot = await page.screenshot({ timeout: 5000 })
+        await testInfo.attach('extension-pairing-failure', {
+          body: screenshot,
+          contentType: 'image/png',
+        })
+      }),
+    )
+    await context.close().catch(() => {})
+    throw failure
   }
 }
 

@@ -32,7 +32,7 @@ test.describe('PIN Pilot session lifecycle', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth lock vault',
     })
@@ -110,7 +110,6 @@ test.describe('PIN Pilot session lifecycle', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
