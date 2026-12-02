@@ -1,5 +1,6 @@
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test'
 import { localS3WebServer } from './scripts/local-s3'
+import { windowsFailureTrace } from '../nook-web-shared/config/windows-failure-trace'
 import sharedConfig from './playwright.config'
 
 type WindowsOutputDirectoryConfig = Pick<PlaywrightTestConfig, 'outputDir'>
@@ -20,7 +21,7 @@ class WindowsExtensionConfig {
     use: {
       ...sharedConfig.use,
       channel: 'msedge',
-      trace: 'retain-on-failure',
+      trace: windowsFailureTrace,
       screenshot: 'only-on-failure',
       launchOptions: {},
     },

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { PreviewServer } from "vite";
-import { immutableAssetCacheControl } from "./src/vault-app/security-headers.ts";
+import { immutableAssetCacheControl } from "./src/vault-app/security-headers";
 
 type EncodedWasm = {
   readonly body: Buffer;
@@ -20,7 +20,7 @@ function acceptsGzip(acceptEncoding: string): boolean {
     if (!match) continue;
     const [, coding, quality = "1"] = match;
     const acceptable = Number(quality) > 0;
-    if (coding.toLowerCase() === "gzip") return acceptable;
+    if (coding?.toLowerCase() === "gzip") return acceptable;
     wildcard = acceptable;
   }
   return wildcard;
