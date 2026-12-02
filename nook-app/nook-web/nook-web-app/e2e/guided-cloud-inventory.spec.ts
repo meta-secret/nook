@@ -44,10 +44,21 @@ async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
   await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 1)
   await openIdentitiesPage(page)
   await page.getByTestId('identity-new-vault').click()
-  await page.getByTestId('login-vault-name-input').fill('Reference library')
+  const secondName = 'Reference library'
+  await page.getByTestId('login-vault-name-input').fill(secondName)
   await page.getByTestId('login-create-additional-vault-btn').click()
-  await expect.poll(() => openStoreId(page)).not.toBe(first)
+  await expect
+    .poll(
+      async () => {
+        const open = await openStoreId(page)
+        const entries = await listLocalVaultEntries(page)
+        return entries.find((entry) => entry.store_id === open)?.label
+      },
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe(secondName)
   const second = await keepRemoteSecret(page, 'East')
+  expect(second).not.toBe(first)
   await syncKeyringNow(page)
   await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 2)
   return { first, second }
