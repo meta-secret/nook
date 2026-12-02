@@ -1,7 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import { unlockVaultOnLogin, waitForVaultInitialized } from './settings-auth'
-import { disableVaultIdleLock, waitForStorageChainIdle } from './vault-runtime'
+import {
+  disableVaultIdleLock,
+  waitForStorageChainIdle,
+  waitForVaultAppMount,
+} from './vault-runtime'
 import { openVaultPage, showIdentityCards } from './workspace-navigation'
 
 /** Fresh Simple devices reach their invite and backup from the returning chooser. */
@@ -275,16 +279,14 @@ export async function createLocalVaultOnLogin(
   const readySurface = page.getByTestId(readyTestId)
   const firstVault = page.getByTestId('first-run-vault-step')
   const vaultError = page.getByTestId('vault-error')
-  await expect
-    .poll(
-      async () =>
-        (await passkeyOverlay.isVisible()) ||
-        (await readySurface.isVisible()) ||
-        (await firstVault.isVisible()) ||
-        (await vaultError.isVisible()),
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe(true)
+  await expect(
+    passkeyOverlay
+      .or(readySurface)
+      .or(firstVault)
+      .or(vaultError)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if (await vaultError.isVisible()) {
     throw new Error(
       `Local vault creation failed: ${await vaultError.innerText()}`,
@@ -327,6 +329,7 @@ export async function createLocalVaultOnLogin(
 
 export async function connectLocalVault(page: Page) {
   await page.goto('/app/')
+  await waitForVaultAppMount(page)
   await expect(
     page.getByTestId('vault-panel').or(page.getByTestId('login-gate')),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -360,7 +363,6 @@ export async function connectLocalVault(page: Page) {
     ((await chooser.isVisible()) || (await newVaultRow.isVisible()))
   ) {
     await createLocalVaultOnLogin(page)
-    await disableVaultIdleLock(page)
     return
   }
 

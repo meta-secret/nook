@@ -4,6 +4,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   startFirstRun,
+  waitForVaultAppMount,
 } from './helpers'
 
 declare global {
@@ -150,9 +151,7 @@ test('waits for peer storage work before destructive identity recovery', async (
 
   const peer = await page.context().newPage()
   await peer.goto('/app/')
-  await expect
-    .poll(() => peer.evaluate(() => Boolean(window.__nookVault)))
-    .toBe(true)
+  await waitForVaultAppMount(peer)
   await peer.evaluate(() => {
     const peerVault = window.__nookVault
     if (!peerVault) throw new Error('Vault runtime is not exposed')
