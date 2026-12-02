@@ -258,11 +258,11 @@ class ExtensionWasmRuntime {
     return new Promise<Response>((...[resolve, reject]) => {
       chrome.runtime.sendMessage(
         request.message,
-        (runtimeResponse: unknown) => {
+        (...reply: [] | [unknown]) => {
           const transportError = chrome.runtime.lastError?.message
           if (
             request.message.type === ExtensionSessionMessageType.Status &&
-            (transportError || typeof runtimeResponse === 'undefined')
+            (transportError || reply.length === 0)
           ) {
             const failure = new Error(
               transportError || 'Extension session returned no response.',
@@ -275,7 +275,7 @@ class ExtensionWasmRuntime {
             return
           }
           try {
-            resolve(request.decode(runtimeResponse))
+            resolve(request.decode(reply[0]))
           } catch {
             reject(
               new Error('Extension session returned a malformed response.'),

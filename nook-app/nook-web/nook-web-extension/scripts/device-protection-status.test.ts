@@ -31,14 +31,18 @@ function installSessionResponses(responses: unknown[]): void {
   Object.assign(globalThis, { chrome: { runtime } })
 }
 
-function observeStatusHost(responses: unknown[], hosts: unknown[]) {
+type StatusReply = [] | [unknown]
+
+function observeStatusHost(responses: StatusReply[], hosts: unknown[]) {
   const runtime = {
     ContextType: { OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
     getURL: (path: string) => `chrome-extension://nook/${path}`,
     getContexts: mock(async () => hosts),
     sendMessage: mock(
-      (...parameters: [{ type: string }, (response: unknown) => void]) => {
-        parameters[1](responses.shift())
+      (...parameters: [{ type: string }, (...reply: StatusReply) => void]) => {
+        const reply = responses.shift()
+        if (!reply) throw new Error('Unexpected extension status request')
+        parameters[1](...reply)
       },
     ),
   }
@@ -50,10 +54,10 @@ describe('extensionDeviceProtectionStatus', () => {
   test('rereads only status when the offscreen host disappears after startup', async () => {
     const runtime = observeStatusHost(
       [
-        { ok: true },
-        undefined,
-        { ok: true },
-        { ok: true, status: DeviceProtectionStatus.Passkey },
+        [{ ok: true }],
+        [],
+        [{ ok: true }],
+        [{ ok: true, status: DeviceProtectionStatus.Passkey }],
       ],
       [],
     )
@@ -78,12 +82,14 @@ describe('extensionDeviceProtectionStatus', () => {
   test('can re-open a missing host after an acknowledged startup transport failure', async () => {
     const runtime = observeStatusHost(
       [
-        {
-          ok: false,
-          reason: ExtensionSessionTransportFailureKind.CreationFailed,
-        },
-        { ok: true },
-        { ok: true, status: DeviceProtectionStatus.Passkey },
+        [
+          {
+            ok: false,
+            reason: ExtensionSessionTransportFailureKind.CreationFailed,
+          },
+        ],
+        [{ ok: true }],
+        [{ ok: true, status: DeviceProtectionStatus.Passkey }],
       ],
       [],
     )
@@ -101,7 +107,7 @@ describe('extensionDeviceProtectionStatus', () => {
   })
 
   test('preserves a missing reply from an existing offscreen host', async () => {
-    const runtime = observeStatusHost([{ ok: true }, undefined], [{}])
+    const runtime = observeStatusHost([[{ ok: true }], []], [{}])
     const failure = await retryClosedExtensionSessionOnce(() =>
       extensionWasmRuntime.extensionDeviceProtectionStatus(),
     ).catch((failure: unknown) => failure)
@@ -117,7 +123,7 @@ describe('extensionDeviceProtectionStatus', () => {
   ])(
     'does not reopen the host after an explicit or malformed status response',
     async (response) => {
-      const runtime = observeStatusHost([{ ok: true }, response], [])
+      const runtime = observeStatusHost([[{ ok: true }], [response]], [])
       const failure = await retryClosedExtensionSessionOnce(() =>
         extensionWasmRuntime.extensionDeviceProtectionStatus(),
       ).catch((failure: unknown) => failure)
