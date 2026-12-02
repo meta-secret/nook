@@ -122,8 +122,9 @@ async function checkSharedReplicationProviders(page: Page) {
 }
 
 test.describe('vault architecture modes', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/app/')
+  test.beforeEach(async ({ page }, testInfo) => {
+    // Sentinel has its own origin. The unified site hosts its vault under /app/.
+    await page.goto(testInfo.project.name === 'sentinel-app' ? '/' : '/app/')
     await clearBrowserVault(page)
     await page.reload()
     await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({

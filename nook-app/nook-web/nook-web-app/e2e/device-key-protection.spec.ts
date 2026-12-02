@@ -339,7 +339,7 @@ test.describe('passkey device-key protection', () => {
       await page.addInitScript(() => {
         localStorage.setItem('nook_e2e_manual_passkey', 'true')
       })
-      await page.goto('/app/')
+      await page.goto('/')
 
       await page.getByTestId('get-started-path-sentinel').click()
       await page.getByTestId('sentinel-dashboard-card-stack').click()
@@ -492,7 +492,7 @@ test.describe('passkey device-key protection', () => {
       await page.addInitScript(() => {
         localStorage.setItem('nook_e2e_manual_passkey', 'true')
       })
-      await page.goto('/app/')
+      await page.goto('/')
       await queueSentinelInitiatorKeys(page)
 
       await page.evaluate(() => {

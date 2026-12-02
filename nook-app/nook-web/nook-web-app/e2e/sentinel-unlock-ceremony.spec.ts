@@ -20,7 +20,7 @@ async function openFreshDevice(
   page: Page,
   options?: { manualPasskey?: boolean },
 ) {
-  await page.goto('/app/')
+  await page.goto('/')
   await clearBrowserVault(page)
   if (options?.manualPasskey) {
     await page.evaluate(() => {
