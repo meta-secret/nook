@@ -13,7 +13,6 @@ import {
   openIdentitiesPage,
   switchToVaultFromIdentities,
   openStoreId,
-  openVaultPage,
   revealSecretValue,
   saveApiKeyInVault,
   syncKeyringNow,
@@ -27,7 +26,9 @@ import {
 
 async function keepRemoteSecret(page: Page, label: string) {
   await disableVaultIdleLock(page)
-  await openVaultPage(page)
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await addSecret(page, label, 'Remote fixture secret ' + label)
   return openStoreId(page)
 }
@@ -57,8 +58,16 @@ async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
       { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
     )
     .toBe(secondName)
-  const second = await keepRemoteSecret(page, 'East')
+  const second = await openStoreId(page)
   expect(second).not.toBe(first)
+  await expect(page.getByTestId('login-new-vault-panel')).toBeHidden({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await switchToVaultFromIdentities(page, second)
+  await expect(
+    page.getByRole('heading', { name: secondName, exact: true }),
+  ).toBeVisible()
+  expect(await keepRemoteSecret(page, 'East')).toBe(second)
   await syncKeyringNow(page)
   await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 2)
   return { first, second }
