@@ -86,7 +86,11 @@ function keyring(rows: StorageProvider[] = [savedCloud, sibling]) {
 
 test('restoring a scoped room unlocks only on demand, verifies its mounted member, and performs no writes', async () => {
   const { actions, vault, persist, publish } = keyring()
-  WorkspaceLocation.keyringInvite(member.identityId, savedCloud.id).navigate()
+  const invite: Parameters<typeof WorkspaceLocation.keyringInvite>[0] = {
+    identityId: member.identityId,
+    mountId: savedCloud.id,
+  }
+  WorkspaceLocation.keyringInvite(invite).navigate()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   await actions.restore()
   expect(vault.guidedKeyringInvite).toMatchObject({
@@ -114,7 +118,11 @@ test.each([
   'a URL naming a different keyring or mount cannot publish or issue',
   async (identityId, mountId) => {
     const { actions, vault, persist, publish } = keyring()
-    WorkspaceLocation.keyringInvite(identityId, mountId).navigate()
+    const invite: Parameters<typeof WorkspaceLocation.keyringInvite>[0] = {
+      identityId,
+      mountId,
+    }
+    WorkspaceLocation.keyringInvite(invite).navigate()
     await actions.restore()
     expect(vault.guidedKeyringInvite).toMatchObject({ phase: 'failed' })
     expect(vault.issuedEnrollment).toBe(false)
@@ -245,7 +253,7 @@ test('a refused invitation URL leaves a retryable saved mount and changes route 
 test('the initial requested ceremony remains pending only while the real assertion runs, and dismissal leaves an explicit unlock', async () => {
   const { actions, vault, persist } = keyring()
   vi.spyOn(IdentitySwitch.prototype, 'select').mockImplementation(
-    async (_id, transition) => {
+    async ({ transition }) => {
       transition?.selected()
       vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       return IdentitySwitchOutcome.Locked

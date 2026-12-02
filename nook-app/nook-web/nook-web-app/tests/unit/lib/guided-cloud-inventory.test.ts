@@ -1,3 +1,4 @@
+import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { err, ok, type Result } from 'neverthrow'
 import {
@@ -53,12 +54,22 @@ function setup(draft: ProviderDraft) {
   vault.isAuthenticated = true
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.stageProviderDraft(draft)
-  const inventory = new GuidedCloudInventory(vault, vault.providerDraft)
+  const source: ConstructorParameters<typeof GuidedCloudInventory>[0] = {
+    vault,
+    draft: vault.providerDraft,
+  }
+  const inventory = new GuidedCloudInventory(source)
   return { vault, inventory }
 }
 
 const remote = summary('store_familyvault', { state: 'granted' })
 const listing = { identities: [], vaults: [remote] }
+
+function planned(
+  decision: Parameters<GuidedCloudInventory['act']>[0]['decision'],
+): Parameters<GuidedCloudInventory['act']>[0] {
+  return { choice: remoteChoice(), decision }
+}
 
 function remoteChoice(): ProviderIdentityChoice {
   const result = identityChoices({
@@ -81,7 +92,7 @@ test('a missing Drive root is a verified empty read and creates neither a folder
     'connectGoogleVaultFolder',
   )
   expect(await inventory.read()).toEqual({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [] },
   })
   expect(read).toHaveBeenCalledOnce()
@@ -98,8 +109,12 @@ test('only signed-in iCloud without an addressed share offers its creation route
     expect((await setup(draft).inventory.read()).kind).toBe('failed')
   }
   const { inventory } = setup(ProviderDraftFixture.icloudSignedIn())
-  expect(await inventory.read()).toEqual({ kind: 'unaddressed' })
-  expect(await inventory.createRepository()).toEqual({ kind: 'stale' })
+  expect(await inventory.read()).toEqual({
+    kind: GuidedInventoryKind.Unaddressed,
+  })
+  expect(await inventory.createRepository()).toEqual({
+    kind: GuidedInventoryKind.Stale,
+  })
 })
 
 test('an account change discards a pending listing and rejects every selection from it', async () => {
@@ -111,9 +126,9 @@ test('an account change discards a pending listing and rejects every selection f
   const previous = inventory.read()
   vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
   pending.resolve({ kind: FirstRunInventoryKind.Loaded, listing })
-  expect(await previous).toEqual({ kind: 'stale' })
-  expect(await inventory.act(remoteChoice(), 'askToJoin')).toEqual({
-    kind: 'stale',
+  expect(await previous).toEqual({ kind: GuidedInventoryKind.Stale })
+  expect(await inventory.act(planned('askToJoin'))).toEqual({
+    kind: GuidedInventoryKind.Stale,
   })
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
 })
@@ -172,13 +187,15 @@ test('retry after admission saves only the selected cloud beside the original wi
   const draft = vault.providerDraft
   await inventory.read()
   expect(read).toHaveBeenCalledWith({ kind: 's3', configuration })
-  const selected = await inventory.act(remoteChoice(), 'addToBrowser')
+  const selected = await inventory.act(planned('addToBrowser'))
   expect(selected.kind).toBe('connectionFailed')
   expect(vault.errorMsg).toBe('')
-  expect(await inventory.act(remoteChoice(), 'addToBrowser')).toEqual({
-    kind: 'stale',
+  expect(await inventory.act(planned('addToBrowser'))).toEqual({
+    kind: GuidedInventoryKind.Stale,
   })
-  expect(await inventory.retryConnection()).toEqual({ kind: 'connected' })
+  expect(await inventory.retryConnection()).toEqual({
+    kind: GuidedInventoryKind.Connected,
+  })
   expect(admit).toHaveBeenCalledOnce()
   expect(save).toHaveBeenCalledTimes(2)
   expect(save).toHaveBeenCalledWith(
@@ -216,7 +233,9 @@ test.each(['account', 'session', 'exit'])(
       vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
     if (change === 'session') vault.sessionEpoch++
     if (change === 'exit') inventory.close()
-    expect(await inventory.retryConnection()).toEqual({ kind: 'stale' })
+    expect(await inventory.retryConnection()).toEqual({
+      kind: GuidedInventoryKind.Stale,
+    })
     expect(save).toHaveBeenCalledOnce()
   },
 )
@@ -234,11 +253,11 @@ test('leaving a queued identity choice never starts a passkey or sends a join re
   const ask = vi.spyOn(manager, 'request_identity_join')
   const queued = deferred<Result<boolean, never>>()
   const first = vault.enqueueStorage(() => queued.promise)
-  const second = inventory.act(remoteChoice(), 'addToBrowser')
+  const second = inventory.act(planned('addToBrowser'))
   inventory.close()
   queued.resolve(ok(true))
   await first
-  expect(await second).toEqual({ kind: 'stale' })
+  expect(await second).toEqual({ kind: GuidedInventoryKind.Stale })
   expect(add).not.toHaveBeenCalled()
   expect(ask).not.toHaveBeenCalled()
 })
@@ -255,7 +274,9 @@ test('Use rechecks the native listing before accepting a displayed member action
     standing: { kind: 'thisBrowser' },
     setup: { kind: 'inUse' },
   }
-  expect(await inventory.use(staleMember)).toEqual({ kind: 'stale' })
+  expect(await inventory.use(staleMember)).toEqual({
+    kind: GuidedInventoryKind.Stale,
+  })
   expect(vault.guidedKeyringInvite).toBe(false)
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
 })
@@ -288,7 +309,7 @@ test('rejected native admission releases the selected row for a fresh attempt an
   )
   await inventory.check(choice)
   const failure = {
-    kind: 'failed',
+    kind: GuidedInventoryKind.Failed,
     failure: en.extension.companion.use_identity_failed,
   }
   expect(await inventory.use(choice)).toEqual(failure)

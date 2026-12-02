@@ -61,7 +61,7 @@ import { I18N_KEYS } from "../../../generated/i18n-keys";
  * S3 location, which is staged only once it lists. */
 export type FirstRunProviderSource = Extract<
   NookRemoteSource,
-  { kind: "googleDrive" | "s3" }
+  { accessToken: string } | { configuration: S3Connection }
 >;
 
 export type BackupSelection = {

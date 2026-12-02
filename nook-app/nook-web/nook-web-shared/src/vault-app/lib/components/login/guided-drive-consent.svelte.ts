@@ -5,24 +5,21 @@ import {
   resolveCurrentOAuthOriginSupport,
 } from "$lib/auth/oauth-origin";
 import type { VaultState } from "$lib/vault.svelte";
-import { VaultOAuthActions } from "$lib/vault/oauth";
+import { type GoogleSignInOptions, VaultOAuthActions } from "$lib/vault/oauth";
 import { I18N_KEYS, type I18nKey } from "../../../../generated/i18n-keys";
 
 export function driveSignInError(failure: OAuthFailure): I18nKey {
-  switch (failure.kind) {
-    case OAuthFailureKind.GooglePopupBlocked:
-      return I18N_KEYS.JoinGooglePopupBlocked;
-    case OAuthFailureKind.GoogleCancelled:
-      return I18N_KEYS.JoinGoogleCancelled;
-    default:
-      return I18N_KEYS.ProviderSetupGoogleSignInRetry;
-  }
+  if (failure.kind === OAuthFailureKind.GooglePopupBlocked)
+    return I18N_KEYS.JoinGooglePopupBlocked;
+  if (failure.kind === OAuthFailureKind.GoogleCancelled)
+    return I18N_KEYS.JoinGoogleCancelled;
+  return I18N_KEYS.ProviderSetupGoogleSignInRetry;
 }
 
 /** Shared only by this sender's picker and its Drive dock. Preparing GIS
  * registers the narrow client; requesting a token remains a click action. */
 export class GuidedDriveConsent {
-  error = $state<I18nKey | "">("");
+  error = $state<I18nKey | false>(false);
   preparing = $state(false);
   private ready = false;
   private current: () => boolean = () => false;
@@ -44,7 +41,7 @@ export class GuidedDriveConsent {
     try {
       const result = await googleOAuthSession.prepareGoogleVaultFolderAuth();
       this.ready = result.isOk();
-      this.error = result.isErr() ? driveSignInError(result.error) : "";
+      this.error = result.isErr() ? driveSignInError(result.error) : false;
     } finally {
       this.preparing = false;
     }
@@ -54,7 +51,7 @@ export class GuidedDriveConsent {
     this.current = current;
     if (!this.available) return;
     if (this.resume()) {
-      this.error = "";
+      this.error = false;
       return;
     }
     this.resume = () => false;
@@ -66,7 +63,7 @@ export class GuidedDriveConsent {
     if (this.current())
       this.resume = new VaultOAuthActions(this.vault).rememberDriveSignIn();
     this.current = () => false;
-    this.error = "";
+    this.error = false;
   }
 
   async signIn(): Promise<void> {
@@ -81,12 +78,16 @@ export class GuidedDriveConsent {
       await this.prepare();
       return;
     }
-    this.error = "";
+    this.error = false;
     const active = this.current;
     const draft = this.vault.providerDraft;
     const current = () => active() && this.vault.providerDraft === draft;
-    await new VaultOAuthActions(this.vault).signInWithGoogle((failure) => {
-      if (current()) this.error = driveSignInError(failure);
-    }, current);
+    const options: GoogleSignInOptions = {
+      reportFailure: (failure) => {
+        if (current()) this.error = driveSignInError(failure);
+      },
+      current,
+    };
+    await new VaultOAuthActions(this.vault).signInWithGoogle(options);
   }
 }

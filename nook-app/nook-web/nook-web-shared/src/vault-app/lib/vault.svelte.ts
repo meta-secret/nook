@@ -412,18 +412,17 @@ export class VaultState extends VaultRuntimeState {
   }
 
   async ensureProviderSaved(attempt?: FirstCloudConnection) {
-    return new providersActions.ProviderPersistenceActions(
-      this,
-    ).ensureProviderSaved(
-      attempt
-        ? {
-            draft: this.providerDraft,
-            existing: false,
-            current: attempt.current,
-            newMountId: attempt.mountId,
-          }
-        : undefined,
-    );
+    const persistence = new providersActions.ProviderPersistenceActions(this);
+    if (!attempt) return persistence.ensureProviderSaved();
+    const request: NonNullable<
+      Parameters<typeof persistence.ensureProviderSaved>[0]
+    > = {
+      draft: this.providerDraft,
+      existing: false,
+      current: attempt.current,
+      newMountId: attempt.mountId,
+    };
+    return persistence.ensureProviderSaved(request);
   }
 
   async saveProviderForAddedIdentity(identityId: string) {

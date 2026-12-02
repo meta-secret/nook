@@ -7,7 +7,6 @@ import {
   list_remote_vaults,
   provider_failure_translation_key,
   type CredentialCheckReport,
-  type IdentityDecision,
   type NookRemoteSource,
   type ProviderDraft,
   type ProviderIdentityChoice,
@@ -25,8 +24,10 @@ import {
   IdentityPlanActions,
   IdentityPlanOutcomeKind,
   type IdentityPlanRun,
+  type IdentityActionScope,
 } from "./identity-plan-actions";
 import {
+  type PlannedDecision,
   identityChoices,
   IdentityDecisionText,
 } from "$lib/components/provider-vaults/identity-plan.svelte";
@@ -34,15 +35,47 @@ import { GuidedKeyringInviteActions } from "./guided-keyring-invite";
 import { saveAdmittedKeyringCloud } from "./guided-keyring-cloud";
 import { WorkspaceSection } from "./state/ui.svelte";
 
-type InventoryFailure = { readonly kind: "failed"; readonly failure: string };
+export enum GuidedInventoryKind {
+  Loaded = "loaded",
+  Unaddressed = "unaddressed",
+  RepositoryUnavailable = "repositoryUnavailable",
+  Stale = "stale",
+  Failed = "failed",
+  ConnectionFailed = "connectionFailed",
+  Refresh = "refresh",
+  Connected = "connected",
+  Waiting = "waiting",
+}
+
+type InventoryFailure = {
+  readonly kind: GuidedInventoryKind.Failed;
+  readonly failure: string;
+};
 export type GuidedInventoryRead =
-  | { readonly kind: "loaded"; readonly listing: ListedVaults }
-  | { readonly kind: "unaddressed" | "repositoryUnavailable" | "stale" }
+  | {
+      readonly kind: GuidedInventoryKind.Loaded;
+      readonly listing: ListedVaults;
+    }
+  | {
+      readonly kind:
+        | GuidedInventoryKind.Unaddressed
+        | GuidedInventoryKind.RepositoryUnavailable
+        | GuidedInventoryKind.Stale;
+    }
   | InventoryFailure;
 type PendingConnection = { identityId: string; epoch: number };
 export type GuidedInventoryAction =
-  | { readonly kind: "connectionFailed"; readonly failure: string }
-  | { readonly kind: "refresh" | "connected" | "waiting" | "stale" }
+  | {
+      readonly kind: GuidedInventoryKind.ConnectionFailed;
+      readonly failure: string;
+    }
+  | {
+      readonly kind:
+        | GuidedInventoryKind.Refresh
+        | GuidedInventoryKind.Connected
+        | GuidedInventoryKind.Waiting
+        | GuidedInventoryKind.Stale;
+    }
   | InventoryFailure;
 
 /** Only a native member standing offers the invitation path. */
@@ -60,10 +93,16 @@ export function canUseListedKeyring(choice: ProviderIdentityChoice): boolean {
 }
 
 /** A read and the actions on its results are tied to the same staged account. */
+export type GuidedCloudInventorySource = {
+  vault: VaultState;
+  draft: ProviderDraft;
+};
+
 export class GuidedCloudInventory {
+  private readonly vault: VaultState;
   private readonly draft: ProviderDraft;
   private readonly source: NookRemoteSource | false;
-  private listing: ListedVaults | undefined;
+  private listing: ListedVaults | false = false;
   private readonly access: AccessCheckActions;
   private repositoryUnavailable = false;
   private closed = false;
@@ -73,10 +112,8 @@ export class GuidedCloudInventory {
   private admitted: PendingConnection | false = false;
   private saving = false;
 
-  constructor(
-    private readonly vault: VaultState,
-    draft: ProviderDraft,
-  ) {
+  constructor({ vault, draft }: GuidedCloudInventorySource) {
+    this.vault = vault;
     this.access = new AccessCheckActions(vault);
     this.draft = draft;
     this.source = this.readSource(draft);
@@ -108,7 +145,8 @@ export class GuidedCloudInventory {
         };
       case "s3":
         return { kind: "s3", configuration: connection.connection };
-      default:
+      case "google-drive":
+      case "local":
         return false;
     }
   }
@@ -125,18 +163,18 @@ export class GuidedCloudInventory {
   }
 
   private failed(key: string): InventoryFailure {
-    return { kind: "failed", failure: this.vault.t(key) };
+    return { kind: GuidedInventoryKind.Failed, failure: this.vault.t(key) };
   }
 
   async read(): Promise<GuidedInventoryRead> {
-    if (this.admitted) return { kind: "stale" };
+    if (this.admitted) return { kind: GuidedInventoryKind.Stale };
     const generation = ++this.readGeneration;
     const current = () => this.current() && this.readGeneration === generation;
     this.access.clearKeyring();
     this.checkedReports = [];
     this.repositoryUnavailable = false;
-    this.listing = undefined;
-    if (!current()) return { kind: "stale" };
+    this.listing = false;
+    if (!current()) return { kind: GuidedInventoryKind.Stale };
     const source = this.source;
     if (!source) {
       const draft = this.draft;
@@ -144,7 +182,7 @@ export class GuidedCloudInventory {
         draft.preset === "icloud" &&
         draft.signIn.state === "signedIn" &&
         draft.share.state === "unbound"
-        ? { kind: "unaddressed" }
+        ? { kind: GuidedInventoryKind.Unaddressed }
         : this.failed(I18N_KEYS.ErrorsVaultConnectionFailed);
     }
     try {
@@ -153,7 +191,7 @@ export class GuidedCloudInventory {
         case "googleDrive":
         case "s3": {
           const read = await new FirstRunActions(this.vault).listVaults(source);
-          if (!current()) return { kind: "stale" };
+          if (!current()) return { kind: GuidedInventoryKind.Stale };
           if (read.kind === FirstRunInventoryKind.Failed)
             return this.failed(read.failure);
           listing = read.listing;
@@ -166,11 +204,11 @@ export class GuidedCloudInventory {
         case "localFolder":
           return this.failed(I18N_KEYS.ErrorsVaultConnectionFailed);
       }
-      if (!current()) return { kind: "stale" };
+      if (!current()) return { kind: GuidedInventoryKind.Stale };
       this.listing = listing;
-      return { kind: "loaded", listing };
+      return { kind: GuidedInventoryKind.Loaded, listing };
     } catch (failure) {
-      if (!current()) return { kind: "stale" };
+      if (!current()) return { kind: GuidedInventoryKind.Stale };
       const request: Parameters<typeof provider_failure_translation_key>[0] = {
         message: failure instanceof Error ? failure.message : String(failure),
         operationFailedKey: I18N_KEYS.CloudInventoryFailed,
@@ -181,7 +219,7 @@ export class GuidedCloudInventory {
           ProviderFailureCode.GitHubRepositoryNotFound
       ) {
         this.repositoryUnavailable = true;
-        return { kind: "repositoryUnavailable" };
+        return { kind: GuidedInventoryKind.RepositoryUnavailable };
       }
       return this.failed(provider_failure_translation_key(request));
     }
@@ -197,13 +235,15 @@ export class GuidedCloudInventory {
       !source ||
       source.kind !== "github"
     )
-      return { kind: "stale" };
+      return { kind: GuidedInventoryKind.Stale };
     this.repositoryUnavailable = false;
     try {
       await create_github_backup_repository(source.token, source.repo);
-      return this.current() ? { kind: "refresh" } : { kind: "stale" };
+      return this.current()
+        ? { kind: GuidedInventoryKind.Refresh }
+        : { kind: GuidedInventoryKind.Stale };
     } catch (failure) {
-      if (!this.current()) return { kind: "stale" };
+      if (!this.current()) return { kind: GuidedInventoryKind.Stale };
       const request: Parameters<typeof provider_failure_translation_key>[0] = {
         message: failure instanceof Error ? failure.message : String(failure),
         operationFailedKey: I18N_KEYS.CloudInventoryFailed,
@@ -248,17 +288,19 @@ export class GuidedCloudInventory {
       listing = this.listing,
       source = this.source;
     if (this.using || this.admitted || !source || !listing || !this.current())
-      return { kind: "stale" };
-    const listed = identityChoices({
+      return { kind: GuidedInventoryKind.Stale };
+    const request: Parameters<typeof identityChoices>[0] = {
       ...listing,
       checks: this.checkedReports,
       authenticated: vault.identityInUse,
-    });
+    };
+    const listed = identityChoices(request);
     if (listed.isErr()) return this.failed(listed.error.translationKey);
     const choice = listed.value.find(
       (entry) => entry.identity.identityId === selected.identity.identityId,
     );
-    if (!choice || !canUseListedKeyring(choice)) return { kind: "stale" };
+    if (!choice || !canUseListedKeyring(choice))
+      return { kind: GuidedInventoryKind.Stale };
     const epoch = vault.sessionEpoch,
       generation = this.readGeneration;
     const current = () =>
@@ -273,15 +315,19 @@ export class GuidedCloudInventory {
           source: { kind: "remote", source },
           planned: [{ choice, decision: choice.setup.decision }],
         };
-        const applied = await new IdentityPlanActions(vault, current).run(plan);
-        if (!current()) return { kind: "stale" };
+        const scope: IdentityActionScope = { vault, current };
+        const applied = await new IdentityPlanActions(scope).run(plan);
+        if (!current()) return { kind: GuidedInventoryKind.Stale };
         if (applied.isErr())
-          return { kind: "failed", failure: applied.error.message(vault) };
+          return {
+            kind: GuidedInventoryKind.Failed,
+            failure: applied.error.message(vault),
+          };
         if (
           applied.value.kind !== IdentityPlanOutcomeKind.AddedBeside &&
           applied.value.kind !== IdentityPlanOutcomeKind.Applied
         )
-          return { kind: "stale" };
+          return { kind: GuidedInventoryKind.Stale };
         switchIdentity =
           applied.value.kind === IdentityPlanOutcomeKind.AddedBeside;
       }
@@ -292,49 +338,54 @@ export class GuidedCloudInventory {
         cloud: { source, draft: this.draft },
       };
       await new GuidedKeyringInviteActions(vault).begin(handoff);
-      return { kind: "connected" };
+      return { kind: GuidedInventoryKind.Connected };
     } catch {
       return current()
         ? this.failed(I18N_KEYS.ExtensionCompanionUseIdentityFailed)
-        : { kind: "stale" };
+        : { kind: GuidedInventoryKind.Stale };
     } finally {
       this.using = false;
     }
   }
 
-  async act(
-    choice: ProviderIdentityChoice,
-    decision: IdentityDecision,
-  ): Promise<GuidedInventoryAction> {
+  async act({
+    choice,
+    decision,
+  }: PlannedDecision): Promise<GuidedInventoryAction> {
     if (
       this.admitted ||
       !this.current() ||
       !this.source ||
       !this.listedIdentity(choice.identity.identityId)
     )
-      return { kind: "stale" };
+      return { kind: GuidedInventoryKind.Stale };
     const run: IdentityPlanRun = {
       source: { kind: "remote", source: this.source },
       planned: [{ choice, decision }],
       guidedDraft: this.draft,
     };
-    const acted = await new IdentityPlanActions(this.vault, () =>
-      this.current(),
-    ).run(run);
-    if (!this.current()) return { kind: "stale" };
+    const scope: IdentityActionScope = {
+      vault: this.vault,
+      current: () => this.current(),
+    };
+    const acted = await new IdentityPlanActions(scope).run(run);
+    if (!this.current()) return { kind: GuidedInventoryKind.Stale };
     if (acted.isErr())
-      return { kind: "failed", failure: acted.error.message(this.vault) };
+      return {
+        kind: GuidedInventoryKind.Failed,
+        failure: acted.error.message(this.vault),
+      };
     switch (acted.value.kind) {
       case IdentityPlanOutcomeKind.WaitsForKey:
       case IdentityPlanOutcomeKind.RecoveryWordsNext:
-        return { kind: "waiting" };
+        return { kind: GuidedInventoryKind.Waiting };
       case IdentityPlanOutcomeKind.Applied:
         if (
           decision !== "finishJoining" &&
           decision !== "addToBrowser" &&
           decision !== "addWithPasskeyInUse"
         )
-          return { kind: "refresh" };
+          return { kind: GuidedInventoryKind.Refresh };
         break;
       case IdentityPlanOutcomeKind.AddedBeside:
         break;
@@ -345,7 +396,7 @@ export class GuidedCloudInventory {
   /** Only a completed native admission or accepted recovery reaches this point. */
   async connectAdmitted(identityId: string): Promise<GuidedInventoryAction> {
     if (this.admitted || !this.current() || !this.listedIdentity(identityId))
-      return { kind: "stale" };
+      return { kind: GuidedInventoryKind.Stale };
     this.admitted = { identityId, epoch: this.vault.sessionEpoch };
     return this.retryConnection();
   }
@@ -354,33 +405,35 @@ export class GuidedCloudInventory {
   async retryConnection(): Promise<GuidedInventoryAction> {
     const admission = this.admitted;
     const source = this.source;
-    if (!admission || !source || this.saving) return { kind: "stale" };
+    if (!admission || !source || this.saving)
+      return { kind: GuidedInventoryKind.Stale };
     const vault = this.vault;
     const current = () =>
       this.current() &&
       this.admitted === admission &&
       admission.epoch === vault.sessionEpoch;
-    if (!current()) return { kind: "stale" };
+    if (!current()) return { kind: GuidedInventoryKind.Stale };
     this.saving = true;
     try {
-      const request: Parameters<typeof saveAdmittedKeyringCloud>[1] = {
+      const request: Parameters<typeof saveAdmittedKeyringCloud>[0] = {
+        vault,
         draft: this.draft,
         source,
         identityId: admission.identityId,
         current,
       };
-      const saved = await saveAdmittedKeyringCloud(vault, request);
-      if (!current()) return { kind: "stale" };
+      const saved = await saveAdmittedKeyringCloud(request);
+      if (!current()) return { kind: GuidedInventoryKind.Stale };
       if (saved.isErr())
         return {
-          kind: "connectionFailed",
+          kind: GuidedInventoryKind.ConnectionFailed,
           failure: vault.t(saved.error.translationKey),
         };
       this.admitted = false;
       vault.cancelProviderSetup();
       vault.cancelAddProvider();
       vault.openSection(WorkspaceSection.Identities);
-      return { kind: "connected" };
+      return { kind: GuidedInventoryKind.Connected };
     } finally {
       this.saving = false;
     }

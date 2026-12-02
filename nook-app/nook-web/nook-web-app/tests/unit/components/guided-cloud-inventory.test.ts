@@ -1,3 +1,4 @@
+import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { fireEvent, render, within } from '@testing-library/svelte'
@@ -53,13 +54,16 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   }
   expectLoading()
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
-  resolveRead({ kind: 'failed', failure: 'Access denied' })
+  resolveRead({ kind: GuidedInventoryKind.Failed, failure: 'Access denied' })
   expect((await view.findByRole('alert')).textContent).toBe('Access denied')
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
   expectLoading()
-  resolveRead({ kind: 'loaded', listing: { vaults: [], identities: [] } })
+  resolveRead({
+    kind: GuidedInventoryKind.Loaded,
+    listing: { vaults: [], identities: [] },
+  })
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   expect(
@@ -87,13 +91,19 @@ test('a later account result wins even if the previous account resolves last', a
         resolveRead = resolve
       }),
     )
-    .mockResolvedValue({ kind: 'failed', failure: 'Different account' })
+    .mockResolvedValue({
+      kind: GuidedInventoryKind.Failed,
+      failure: 'Different account',
+    })
   const { view, vault } = show()
   const draft = ProviderDraftFixture.googleDriveSignedIn()
   vault.stageProviderDraft(draft)
   await view.rerender({ draft })
   expect((await view.findByRole('alert')).textContent).toBe('Different account')
-  resolveRead({ kind: 'loaded', listing: { vaults: [], identities: [] } })
+  resolveRead({
+    kind: GuidedInventoryKind.Loaded,
+    listing: { vaults: [], identities: [] },
+  })
   await tick()
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
   expect(view.getByRole('alert').textContent).toBe('Different account')
@@ -108,7 +118,7 @@ test.each([en, ru])(
       name: { state: 'named', name: 'Work' } as const,
     }
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-      kind: 'loaded',
+      kind: GuidedInventoryKind.Loaded,
       listing: {
         vaults: [first, second],
         identities: [
@@ -131,7 +141,7 @@ test.each([en, ru])(
     })
     const plan = vi
       .spyOn(GuidedCloudInventory.prototype, 'act')
-      .mockResolvedValue({ kind: 'refresh' })
+      .mockResolvedValue({ kind: GuidedInventoryKind.Refresh })
     const { view, vault, onBackup } = show()
     vault.translations = JSON.stringify(locale)
     const group = await view.findByTestId('setup-identity')
@@ -198,12 +208,12 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
   const granted = { ...keyring, access: { state: 'granted' } as const }
   const locked = { ...keyring, storeId: 'store_othersecret' }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [granted, locked] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
-    .mockResolvedValue({ kind: 'waiting' })
+    .mockResolvedValue({ kind: GuidedInventoryKind.Waiting })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   expect(view.queryByTestId('provider-identity-standing')).toBeFalsy()
@@ -229,12 +239,12 @@ test('a keyring with granted and locked vaults offers enrollment directly withou
 test('the keyring already in use can continue independently of vault selection', async () => {
   const row = summary('store_activevault', { state: 'syncs' })
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [row] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
-    .mockResolvedValue({ kind: 'connected' })
+    .mockResolvedValue({ kind: GuidedInventoryKind.Connected })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   const action = view.getByRole('button', {
@@ -257,18 +267,18 @@ test('the keyring already in use can continue independently of vault selection',
 test('an admitted keyring offers only the remaining connection retry after a failed save', async () => {
   const row = joinedSummary('idn_sharedvault', 'keyInUse')
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [row] },
   })
   const use = vi
     .spyOn(GuidedCloudInventory.prototype, 'use')
     .mockResolvedValue({
-      kind: 'connectionFailed',
+      kind: GuidedInventoryKind.ConnectionFailed,
       failure: 'Cloud is unavailable',
     })
   const retry = vi
     .spyOn(GuidedCloudInventory.prototype, 'retryConnection')
-    .mockResolvedValue({ kind: 'connected' })
+    .mockResolvedValue({ kind: GuidedInventoryKind.Connected })
   const { view, onBackup } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   await fireEvent.click(
@@ -293,12 +303,12 @@ test('a pending join checks its existing request and never offers a second reque
     access: { state: 'requested' } as const,
   }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [row] },
   })
   const act = vi
     .spyOn(GuidedCloudInventory.prototype, 'act')
-    .mockResolvedValue({ kind: 'refresh' })
+    .mockResolvedValue({ kind: GuidedInventoryKind.Refresh })
   const { view } = show()
   await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
   expect(view.getByTestId('provider-identity-standing').textContent).toBe(
@@ -342,7 +352,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
     words: [],
   }
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: {
       vaults: [first],
       identities: [empty, unique, unnamed].map((identity) => ({
@@ -396,19 +406,19 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
 test('unavailable repository must be created and read successfully before backup', async () => {
   const read = vi
     .spyOn(GuidedCloudInventory.prototype, 'read')
-    .mockResolvedValueOnce({ kind: 'repositoryUnavailable' })
-    .mockResolvedValueOnce({ kind: 'repositoryUnavailable' })
+    .mockResolvedValueOnce({ kind: GuidedInventoryKind.RepositoryUnavailable })
+    .mockResolvedValueOnce({ kind: GuidedInventoryKind.RepositoryUnavailable })
     .mockResolvedValue({
-      kind: 'loaded',
+      kind: GuidedInventoryKind.Loaded,
       listing: { vaults: [], identities: [] },
     })
   const create = vi
     .spyOn(GuidedCloudInventory.prototype, 'createRepository')
     .mockResolvedValueOnce({
-      kind: 'failed',
+      kind: GuidedInventoryKind.Failed,
       failure: 'Repository already exists',
     })
-    .mockResolvedValue({ kind: 'refresh' })
+    .mockResolvedValue({ kind: GuidedInventoryKind.Refresh })
   const { view, onBackup } = show(ProviderDraftFixture.githubEntered())
   const button = await view.findByTestId('guided-inventory-create-repository')
   expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
@@ -431,7 +441,7 @@ test('unavailable repository must be created and read successfully before backup
 
 test('unaddressed iCloud offers creation without claiming that its account is empty', async () => {
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'unaddressed',
+    kind: GuidedInventoryKind.Unaddressed,
   })
   const { view, vault, onBackup } = show(ProviderDraftFixture.icloudSignedIn())
   expect(await view.findByTestId('guided-inventory-unaddressed')).toBeTruthy()
@@ -465,7 +475,7 @@ test.each([en, ru])(
     const row = joinedSummary('idn_sharedvault', 'keyInUse')
     row.identity.name = { state: 'named', name: 'Personal' }
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-      kind: 'loaded',
+      kind: GuidedInventoryKind.Loaded,
       listing: { identities: [], vaults: [row] },
     })
     const { view, vault, onBackup } = show()
@@ -547,7 +557,7 @@ test.each([en, ru])(
     const first = joinedSummary('idn_sharedvault', 'keyInUse')
     const second = joinedSummary('idn_secondvault', 'keyInUse')
     vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-      kind: 'loaded',
+      kind: GuidedInventoryKind.Loaded,
       listing: { identities: [], vaults: [first, second] },
     })
     let finish: (outcome: GuidedInventoryAction) => void = () => {}
@@ -592,7 +602,10 @@ test.each([en, ru])(
     ).toBe('false')
     await fireEvent.click(pending)
     expect(use).toHaveBeenCalledOnce()
-    finish({ kind: 'failed', failure: 'Access could not be confirmed' })
+    finish({
+      kind: GuidedInventoryKind.Failed,
+      failure: 'Access could not be confirmed',
+    })
     expect((await view.findByRole('alert')).textContent).toBe(
       'Access could not be confirmed',
     )
@@ -601,7 +614,7 @@ test.each([en, ru])(
     })
     expect(retry.hasAttribute('disabled')).toBe(false)
     expect(retry.getAttribute('aria-busy')).toBe('false')
-    use.mockResolvedValueOnce({ kind: 'waiting' })
+    use.mockResolvedValueOnce({ kind: GuidedInventoryKind.Waiting })
     await fireEvent.click(retry)
     expect(use).toHaveBeenCalledTimes(2)
   },
@@ -613,7 +626,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
   const read = vi
     .spyOn(GuidedCloudInventory.prototype, 'read')
     .mockResolvedValue({
-      kind: 'loaded',
+      kind: GuidedInventoryKind.Loaded,
       listing: { identities: [], vaults: [row] },
     })
   const { vault, view, onBackup } = show()
@@ -646,7 +659,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
   await fireEvent.click(action)
   expect(onBackup).toHaveBeenCalledOnce()
   read.mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: {
       identities: [
         {
@@ -663,7 +676,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
   ).toContain(en.cloud_inventory.connect_keyring)
   const keyring = joinedSummary(row.identity.identityId, 'keyInUse')
   read.mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: {
       identities: [
         {

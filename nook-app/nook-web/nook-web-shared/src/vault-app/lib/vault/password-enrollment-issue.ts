@@ -68,9 +68,21 @@ type InviteProviderBuild = Result<
   EnrollmentIssueFailure | StorageOperationFailure
 >;
 
+enum VaultPublicationKind {
+  CurrentVault = "currentVault",
+  Keyring = "keyring",
+}
 type VaultPublication =
-  | { kind: "currentVault" }
-  | { kind: "keyring"; identityId: string; current: () => boolean };
+  | { kind: VaultPublicationKind.CurrentVault }
+  | {
+      kind: VaultPublicationKind.Keyring;
+      identityId: string;
+      current: () => boolean;
+    };
+type PublicationTarget = {
+  readonly publication: VaultPublication;
+  readonly provider: StorageProvider;
+};
 type SharedInviteGrant = {
   readonly publication: VaultPublication;
   readonly provider: StorageProvider;
@@ -180,19 +192,24 @@ export class IdentityEnrollmentIssue {
       // The joiner reads the identity log from these mounts, so publish it first.
       if (!current()) return storageErr(expired());
       const published = scope
-        ? await state.identityControl.syncWithMounts(
-            scope.identityId,
-            scope.mountId,
-          )
+        ? await state.identityControl.syncWithMounts(scope)
         : await state.identityControl.syncWithMounts();
       if (published.isErr()) return storageErr(published.error);
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
       for (const source of sources) {
         const publication: VaultPublication = scope
-          ? { kind: "keyring", identityId: scope.identityId, current }
-          : { kind: "currentVault" };
-        const built = await this.inviteProvider(source, publication);
+          ? {
+              kind: VaultPublicationKind.Keyring,
+              identityId: scope.identityId,
+              current,
+            }
+          : { kind: VaultPublicationKind.CurrentVault };
+        const request: InviteProviderSource & PublicationTarget = {
+          ...source,
+          publication,
+        };
+        const built = await this.inviteProvider(request);
         if (built.isErr()) {
           for (const provider of providers) provider.free();
           return storageErr(built.error);
@@ -267,10 +284,11 @@ export class IdentityEnrollmentIssue {
   /** One provider of the invite: a credential-free grant naming the picked
    * account for Google Drive and iCloud, or the provider with the key the
    * inviter chose for it. */
-  private async inviteProvider(
-    { choice, provider }: InviteProviderSource,
-    publication: VaultPublication,
-  ): Promise<InviteProviderBuild> {
+  private async inviteProvider({
+    choice,
+    provider,
+    publication,
+  }: InviteProviderSource & PublicationTarget): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (provider.provider.type) {
       case "local":
@@ -348,7 +366,8 @@ export class IdentityEnrollmentIssue {
     }
     // The normal vault-backed request also publishes its vault's outbox.
     // The keyring-only route has already published its selected identity mount.
-    const flushed = await this.flushOpenVault(provider, publication);
+    const target: PublicationTarget = { provider, publication };
+    const flushed = await this.flushOpenVault(target);
     if (flushed.isErr()) return storageErr(flushed.error);
     try {
       return storageOk(
@@ -363,10 +382,7 @@ export class IdentityEnrollmentIssue {
     }
   }
 
-  private flushOpenVault(
-    provider: StorageProvider,
-    publication: VaultPublication,
-  ) {
+  private flushOpenVault({ provider, publication }: PublicationTarget) {
     const state = this.state;
     const targetArgs: ReturnType<typeof state.providerWasmArgs> =
       state.providerWasmArgs(provider);
@@ -377,7 +393,7 @@ export class IdentityEnrollmentIssue {
         const flush: ProviderEventOutboxFlush = {
           providerType: provider.provider.type,
         };
-        if (publication.kind === "keyring") {
+        if (publication.kind === VaultPublicationKind.Keyring) {
           if (!publication.current())
             return storageErr(
               new StorageOperationFailure(
