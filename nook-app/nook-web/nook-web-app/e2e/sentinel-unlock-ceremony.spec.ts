@@ -1,6 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
-  clearBrowserVault,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   NookAppLogAttachmentName,
@@ -13,6 +12,7 @@ import {
   PROVIDER_CREDENTIAL_KEYS,
   readStringProperty,
   requireRecord,
+  waitForVaultInitialized,
   SENTINEL_APP,
 } from './helpers'
 
@@ -20,14 +20,13 @@ async function openFreshDevice(
   page: Page,
   options?: { manualPasskey?: boolean },
 ) {
-  await page.goto('/')
-  await clearBrowserVault(page)
   if (options?.manualPasskey) {
-    await page.evaluate(() => {
+    await page.addInitScript(() => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
   }
-  await page.reload()
+  await page.goto('/')
+  await waitForVaultInitialized(page)
   await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
@@ -59,9 +58,11 @@ test.describe(
       deviceA = await contextA.newPage()
       deviceB = await contextB.newPage()
       deviceC = await contextC.newPage()
-      await openFreshDevice(deviceA)
-      await openFreshDevice(deviceB, { manualPasskey: true })
-      await openFreshDevice(deviceC, { manualPasskey: true })
+      await Promise.all([
+        openFreshDevice(deviceA),
+        openFreshDevice(deviceB, { manualPasskey: true }),
+        openFreshDevice(deviceC, { manualPasskey: true }),
+      ])
     })
 
     test.afterAll(async () => {
@@ -119,6 +120,7 @@ test.describe(
       await expect(genesisRequest).toBeVisible({ timeout: UI_TIMEOUT_MS })
       const invitationLink = await genesisRequest.inputValue()
       expect(invitationLink).toContain('#sentinel-request=')
+      expect(invitationLink.length).toBeGreaterThan(20)
 
       async function connectParticipant(participantDevice: Page) {
         await participantDevice.goto(
@@ -186,8 +188,6 @@ test.describe(
         deviceA.getByTestId('sentinel-genesis-finalize'),
       ).toBeEnabled()
       await deviceA.getByTestId('sentinel-genesis-finalize').click()
-
-      expect((await genesisRequest.inputValue()).length).toBeGreaterThan(20)
 
       await expect(
         deviceA.getByTestId('sentinel-choose-sync-provider'),
