@@ -264,8 +264,9 @@ export async function revealSecretInRow(
     })
     await revealButton.click()
   }
+  // The pressed state follows the actual vault decryption, which can queue behind sync.
   await expect(revealButton).toHaveAttribute('aria-pressed', 'true', {
-    timeout: UI_TIMEOUT_MS,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
 

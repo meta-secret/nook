@@ -140,8 +140,8 @@ test.describe('file sync provider event log', () => {
 
     const noteTitle = uniqueSecretKey('e2e-repl-note')
     const noteBody = '# Replication proof\n\nSaved on device 1.'
+    // Saving the note publishes it to the mounted backups.
     await addSecureNote(deviceA, noteTitle, noteBody)
-    await flushFileProviders(deviceA)
     await waitForSyncRemoteState(
       commonVault,
       (snapshot) =>
