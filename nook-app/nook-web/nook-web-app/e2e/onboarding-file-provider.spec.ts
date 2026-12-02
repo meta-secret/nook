@@ -510,7 +510,10 @@ test.describe('iCloud provider setup', () => {
       localRequestUrl.protocol = 'http:'
       localRequestUrl.hostname = '127.0.0.1'
       await route.fulfill({
-        response: await route.fetch({ url: localRequestUrl.toString() }),
+        response: await route.fetch({
+          url: localRequestUrl.toString(),
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        }),
       })
     })
     const context = page.context()
@@ -629,7 +632,10 @@ test.describe('iCloud provider setup', () => {
       localRequestUrl.protocol = 'http:'
       localRequestUrl.hostname = '127.0.0.1'
       await route.fulfill({
-        response: await route.fetch({ url: localRequestUrl.toString() }),
+        response: await route.fetch({
+          url: localRequestUrl.toString(),
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        }),
       })
     })
     await page.route('https://api.apple-cloudkit.com/**', (route) =>

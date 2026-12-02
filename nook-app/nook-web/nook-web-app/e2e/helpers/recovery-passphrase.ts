@@ -107,6 +107,9 @@ export async function openGrantedBackup(
     page.getByTestId('receiver-steps').getByRole('listitem').last(),
   ).toContainText('Vault ready')
   await open.click()
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await expect
     .poll(() => openStoreIdOrNone(page), {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -192,9 +195,17 @@ export async function readSecretOfVault(
   kept: KeptVault,
 ): Promise<string> {
   try {
-    await openKeyringVault(device, kept.storeId)
+    // A completed recovery already opened this exact vault on its receiver.
+    // Only navigate through its keyring when opening a different stored grant.
+    if (
+      (await openStoreIdOrNone(device)) !== kept.storeId ||
+      !(await device.getByTestId('vault-panel').isVisible())
+    ) {
+      await openKeyringVault(device, kept.storeId)
+      await openVaultPage(device)
+    }
+    expect(await openStoreIdOrNone(device)).toBe(kept.storeId)
     await disableVaultIdleLock(device)
-    await openVaultPage(device)
     await waitForSecretOnDevice(device, kept.key)
     return await revealSecretValue(device, kept.key)
   } catch (error) {
