@@ -158,16 +158,14 @@ export async function nameFirstVault(
   await vaultStep
     .getByTestId('login-vault-name-input')
     .fill(vaultName, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await vaultStep
-    .getByTestId('login-create-device-vault-btn')
-    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  // Native first-vault creation persists the device keys and encrypted vault.
-  // Keep the test deadline while that operation runs, then check its resulting UI.
-  await page.waitForFunction(
-    (verifying: boolean) => window.__nookVault?.isVerifying === verifying,
-    false,
-    { timeout: 0 },
-  )
+  const submit = vaultStep.getByTestId('login-create-device-vault-btn')
+  await submit.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // The valid form disables Create while its native save runs. Success leaves
+  // the form, while failure re-enables it. The test deadline bounds both paths.
+  await submit.and(page.locator(':disabled')).waitFor({
+    state: 'hidden',
+    timeout: 0,
+  })
 }
 
 /** The protected device already has a durable identity before it saves its
