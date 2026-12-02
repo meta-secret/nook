@@ -20,10 +20,10 @@ import {
 import {
   approveExtensionConnect,
   createWebsiteIdentityForConnect,
-  leaveFirstRunReady,
   waitForExtensionPairingReady,
+  type ExtensionPairingReceipt,
 } from './extension-approval'
-import { readExtensionPairingStorage } from './extension-pairing-storage'
+import { companionWasmReady } from './companion-wasm-ready'
 import { reportExtensionBrowserErrors } from './browser-errors'
 import { REAL_SIDE_PANEL_BROWSER_ARG } from './real-side-panel'
 
@@ -39,7 +39,6 @@ const extensionDir =
 const chromiumExecutablePath = ((v) => (v ? v : ''))(
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim(),
 )
-const setupStorageKey = 'nook:extension-setup'
 const EXTENSION_TIMEOUT_MS = 45_000
 const RUNTIME_RESPONSE_TIMEOUT_MS = 30_000
 
@@ -116,28 +115,13 @@ export async function exerciseConcurrentSessionStatus({
   }, requestCount)
 }
 
-async function readExtensionStorage(context: BrowserContext) {
-  const worker = await getServiceWorker(context)
-  return readExtensionPairingStorage(worker)
-}
-
-async function advanceCreateVaultWizardToFinalStep(page: Page) {
-  const chooser = page.getByTestId('login-create-vault-chooser')
-  await expect(chooser).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
-
-  // First run starts by creating the identity; its name is asked once setup
-  // keeps it on this browser.
-  await expect(page.getByTestId('first-run-create-identity-btn')).toBeEnabled({
-    timeout: EXTENSION_TIMEOUT_MS,
-  })
-}
-
 export async function launchPairedPinExtension(
   testInfo: TestInfo,
   options?: { vaultName?: string; pin?: string },
 ): Promise<PairedPinExtension> {
   const [vaultName = 'Mock auth vault'] = [options?.vaultName]
   const [pin = MOCK_AUTH_DEFAULT_PIN] = [options?.pin]
+  await companionWasmReady
   const { simpleVaultBaseUrl } = resolveExtensionVaultTarget(
     process.env.NOOK_EXTENSION_E2E_SIMPLE_VAULT_URL ||
       process.env.NOOK_EXTENSION_VAULT ||
@@ -199,29 +183,25 @@ export async function launchPairedPinExtension(
       })
       await expect(startup).toHaveCount(0)
     }
-    await expect(entry).toBeVisible({ timeout: EXTENSION_TIMEOUT_MS })
+    await expect(entry.filter({ visible: true }).first()).toBeVisible({
+      timeout: EXTENSION_TIMEOUT_MS,
+    })
     if (await invalidConnect.isVisible()) {
-      throw new Error(
-        `Extension connect request was rejected at ${simplePage.url()}`,
-      )
+      throw new Error('The website refused the extension connect request.')
     }
 
     if (!(await consent.isVisible())) {
-      await advanceCreateVaultWizardToFinalStep(simplePage)
       // The website's own passkey makes its key; the extension keeps its PIN.
       await createWebsiteIdentityForConnect(simplePage, vaultName)
     }
     await approveExtensionConnect(simplePage)
-    await waitForExtensionPairingReady(
-      simplePage,
-      async () => {
-        const storage = await readExtensionStorage(context)
-        return storage[setupStorageKey]
-      },
+    const receipt: ExtensionPairingReceipt = {
+      vaultPage: simplePage,
+      worker,
       vaultName,
-    )
+    }
+    await waitForExtensionPairingReady(receipt)
 
-    await leaveFirstRunReady(simplePage)
     // The first vault's setup ends on the identities; callers use the vault.
     await openVaultPage(simplePage)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible({

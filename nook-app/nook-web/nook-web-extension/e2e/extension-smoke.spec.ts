@@ -1,3 +1,4 @@
+import type { ExtensionPairingReceipt } from './helpers/extension-approval'
 import { chromium, expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -550,14 +551,12 @@ test('keeps the extension in its keyring while the website locks it out and dele
     await createWebsiteIdentityForConnect(simplePage, 'Unpair test vault')
 
     await approveExtensionConnect(simplePage)
-    await waitForExtensionPairingReady(
-      simplePage,
-      async () => {
-        const storage = await readExtensionStorage(context)
-        return storage[setupStorageKey]
-      },
-      'Unpair test vault',
-    )
+    const receipt: ExtensionPairingReceipt = {
+      vaultPage: simplePage,
+      worker: await getServiceWorker(context),
+      vaultName: 'Unpair test vault',
+    }
+    await waitForExtensionPairingReady(receipt)
     await expect(
       simplePage.getByTestId('extension-connect-consent'),
     ).toHaveCount(0)
