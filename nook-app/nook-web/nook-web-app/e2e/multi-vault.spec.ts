@@ -136,13 +136,10 @@ test.describe('multi-vault on one browser profile', () => {
         '[data-testid="vault-admin-name"][data-store-id="' + storeB + '"]',
       ),
     ).toContainText('Vault B')
-    await page
-      .locator(
-        '[data-testid="vault-admin-rename-btn"][data-store-id="' +
-          storeB +
-          '"]',
-      )
-      .click()
+    const renameAction = page.locator(
+      `[data-testid="vault-admin-rename-btn"][data-store-id="${storeB}"]`,
+    )
+    await renameAction.click()
     await page
       .locator(
         '[data-testid="vault-admin-name-input"][data-store-id="' +
@@ -150,13 +147,11 @@ test.describe('multi-vault on one browser profile', () => {
           '"]',
       )
       .fill('Vault Bee')
-    await page
-      .locator(
-        '[data-testid="vault-admin-rename-btn"][data-store-id="' +
-          storeB +
-          '"]',
-      )
-      .click()
+    await renameAction.click()
+    // The registry label is written before the encrypted vault and catalog.
+    await expect(renameAction).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
     await expect
       .poll(async () => {
         const entries = await listLocalVaultEntries(page)
