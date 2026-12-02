@@ -215,6 +215,8 @@ type WasmCatalogRead =
   | { kind: WasmCatalogReadKind.Available; catalog: string }
   | { kind: WasmCatalogReadKind.Unavailable }
 
+const missingRuntimeReply = Symbol('missing extension reply')
+
 type ExtensionRuntimeResponseDecoder<Response> = (response: unknown) => Response
 
 type ExtensionRuntimeMessageRequest<Response> = {
@@ -258,11 +260,11 @@ class ExtensionWasmRuntime {
     return new Promise<Response>((...[resolve, reject]) => {
       chrome.runtime.sendMessage(
         request.message,
-        (...reply: [] | [unknown]) => {
+        (runtimeResponse: unknown = missingRuntimeReply) => {
           const transportError = chrome.runtime.lastError?.message
           if (
             request.message.type === ExtensionSessionMessageType.Status &&
-            (transportError || reply.length === 0)
+            (transportError || runtimeResponse === missingRuntimeReply)
           ) {
             const failure = new Error(
               transportError || 'Extension session returned no response.',
@@ -275,7 +277,7 @@ class ExtensionWasmRuntime {
             return
           }
           try {
-            resolve(request.decode(reply[0]))
+            resolve(request.decode(runtimeResponse))
           } catch {
             reject(
               new Error('Extension session returned a malformed response.'),

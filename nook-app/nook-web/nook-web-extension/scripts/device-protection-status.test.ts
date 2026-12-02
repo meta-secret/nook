@@ -33,7 +33,29 @@ function installSessionResponses(responses: unknown[]): void {
 
 type StatusReply = [] | [unknown]
 
-function observeStatusHost(responses: StatusReply[], hosts: unknown[]) {
+type StatusDelivery = {
+  name: string
+  deliver: (
+    callback: (...reply: StatusReply) => void,
+    reply: StatusReply,
+  ) => void
+}
+
+const callbackArguments: StatusDelivery = {
+  name: 'original callback arguments',
+  deliver: (callback, reply) => callback(...reply),
+}
+
+const callbackPayload: StatusDelivery = {
+  name: 'one callback argument',
+  deliver: (callback, reply) => callback(reply[0]),
+}
+
+function observeStatusHost(
+  responses: StatusReply[],
+  hosts: unknown[],
+  delivery = callbackArguments,
+) {
   const runtime = {
     ContextType: { OFFSCREEN_DOCUMENT: 'OFFSCREEN_DOCUMENT' },
     getURL: (path: string) => `chrome-extension://nook/${path}`,
@@ -42,7 +64,7 @@ function observeStatusHost(responses: StatusReply[], hosts: unknown[]) {
       (...parameters: [{ type: string }, (...reply: StatusReply) => void]) => {
         const reply = responses.shift()
         if (!reply) throw new Error('Unexpected extension status request')
-        parameters[1](...reply)
+        delivery.deliver(parameters[1], reply)
       },
     ),
   }
@@ -51,34 +73,6 @@ function observeStatusHost(responses: StatusReply[], hosts: unknown[]) {
 }
 
 describe('extensionDeviceProtectionStatus', () => {
-  test('rereads only status when the offscreen host disappears after startup', async () => {
-    const runtime = observeStatusHost(
-      [
-        [{ ok: true }],
-        [],
-        [{ ok: true }],
-        [{ ok: true, status: DeviceProtectionStatus.Passkey }],
-      ],
-      [],
-    )
-    const read = () => extensionWasmRuntime.extensionDeviceProtectionStatus()
-    expect(await retryClosedExtensionSessionOnce(read)).toBe(
-      DeviceProtectionStatus.Passkey,
-    )
-    expect(runtime.getContexts).toHaveBeenCalledWith({
-      contextTypes: ['OFFSCREEN_DOCUMENT'],
-      documentUrls: ['chrome-extension://nook/offscreen/session.html'],
-    })
-    expect(
-      runtime.sendMessage.mock.calls.map(([message]) => message.type),
-    ).toEqual([
-      ExtensionRuntimeRequestType.EnsureRuntime,
-      ExtensionSessionMessageType.Status,
-      ExtensionRuntimeRequestType.EnsureRuntime,
-      ExtensionSessionMessageType.Status,
-    ])
-  })
-
   test('can re-open a missing host after an acknowledged startup transport failure', async () => {
     const runtime = observeStatusHost(
       [
@@ -106,18 +100,50 @@ describe('extensionDeviceProtectionStatus', () => {
     ])
   })
 
-  test('preserves a missing reply from an existing offscreen host', async () => {
-    const runtime = observeStatusHost([[{ ok: true }], []], [{}])
-    const failure = await retryClosedExtensionSessionOnce(() =>
-      extensionWasmRuntime.extensionDeviceProtectionStatus(),
-    ).catch((failure: unknown) => failure)
-    expect(failure).toEqual(
-      new Error('Extension session returned no response.'),
-    )
-    expect(runtime.sendMessage).toHaveBeenCalledTimes(2)
-  })
+  for (const delivery of [callbackArguments, callbackPayload]) {
+    test(`rereads only status after host loss with ${delivery.name}`, async () => {
+      const runtime = observeStatusHost(
+        [
+          [{ ok: true }],
+          [],
+          [{ ok: true }],
+          [{ ok: true, status: DeviceProtectionStatus.Passkey }],
+        ],
+        [],
+        delivery,
+      )
+      const read = () => extensionWasmRuntime.extensionDeviceProtectionStatus()
+      expect(await retryClosedExtensionSessionOnce(read)).toBe(
+        DeviceProtectionStatus.Passkey,
+      )
+      expect(runtime.getContexts).toHaveBeenCalledWith({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: ['chrome-extension://nook/offscreen/session.html'],
+      })
+      expect(
+        runtime.sendMessage.mock.calls.map(([message]) => message.type),
+      ).toEqual([
+        ExtensionRuntimeRequestType.EnsureRuntime,
+        ExtensionSessionMessageType.Status,
+        ExtensionRuntimeRequestType.EnsureRuntime,
+        ExtensionSessionMessageType.Status,
+      ])
+    })
+
+    test(`preserves a missing reply from an existing host with ${delivery.name}`, async () => {
+      const runtime = observeStatusHost([[{ ok: true }], []], [{}], delivery)
+      const failure = await retryClosedExtensionSessionOnce(() =>
+        extensionWasmRuntime.extensionDeviceProtectionStatus(),
+      ).catch((failure: unknown) => failure)
+      expect(failure).toEqual(
+        new Error('Extension session returned no response.'),
+      )
+      expect(runtime.sendMessage).toHaveBeenCalledTimes(2)
+    })
+  }
 
   test.each([
+    false,
     { ok: false, error: 'denied' },
     { ok: true, status: 'malformed' },
   ])(
