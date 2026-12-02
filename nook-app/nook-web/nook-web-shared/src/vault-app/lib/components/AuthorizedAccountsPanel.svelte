@@ -73,6 +73,7 @@ for a device invite; accounts are managed on the Sync page it links to.
   let loadRevision = 0
   let listedTarget = ''
   let browsingRadios = false
+  let pointerGesture = false
   let picker = $state<HTMLFieldSetElement>()
   let trigger = $state<HTMLButtonElement>()
 
@@ -296,8 +297,14 @@ for a device invite; accounts are managed on the Sync page it links to.
 </script>
 
 <svelte:window
-  onpointerdown={(event: PointerEvent) => {
+  onpointerdown={() => {
     browsingRadios = false
+    pointerGesture = true
+  }}
+  onpointercancel={() => (pointerGesture = false)}
+  onkeydown={() => (pointerGesture = false)}
+  onclick={(event) => {
+    pointerGesture = false
     dismissOutside(event.target)
   }}
 />
@@ -309,7 +316,11 @@ for a device invite; accounts are managed on the Sync page it links to.
     <fieldset
       class="guided-accounts"
       bind:this={picker}
-      onfocusout={(event) => dismissOutside(event.relatedTarget)}
+      onfocusout={(event) => {
+        // Collapsing a sibling on pointerdown or pointer-driven focusout moves
+        // the intended target before release. Dismiss on the actual click.
+        if (!pointerGesture) dismissOutside(event.relatedTarget)
+      }}
     >
       <legend class="sr-only">{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</legend
       >
