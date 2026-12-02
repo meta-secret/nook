@@ -18,7 +18,6 @@ import {
 } from './github-sync'
 import {
   assertVaultReady,
-  ensureLoginLocalUnlockReady,
   expectLoginGateAfterLoad,
   invokeInitializedVaultProviderReload,
   unlockVaultOnLogin,
@@ -625,9 +624,10 @@ export async function reloadUnlockWithSyncProvider(
   // A one-shot stop can therefore run too early and let the 2.5s e2e timeout
   // lock the vault while provider loading is still in progress.
   await keepVaultIdleLockDisabled(page)
-  await expectLoginGateAfterLoad(page)
-  await ensureLoginLocalUnlockReady(page)
-  await unlockVaultOnLogin(page)
+  const target = vaultYaml.trim()
+    ? { storeId: storeIdOfVaultYaml(vaultYaml) }
+    : {}
+  await unlockVaultOnLogin(page, target)
   await openVaultAfterSyncUnlock(page)
   await forceVaultQuiescentForE2e(page)
   await waitForVaultOperationsIdle(page)

@@ -75,46 +75,75 @@ export function openVaultButton(page: Page): Locator {
     .first()
 }
 
+export type WorkspaceControls = {
+  readonly page: Page
+  readonly selectors: readonly string[]
+}
+
+/** Wait in the browser for the first actionable surface in priority order.
+ * The eventual click still uses Playwright's visibility, stability and input checks. */
+export async function visibleWorkspaceControl({
+  page,
+  selectors,
+}: WorkspaceControls) {
+  const handle = await page.waitForFunction(
+    (ordered) =>
+      ordered.find((selector) =>
+        [...document.querySelectorAll<HTMLElement>(selector)].some(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            getComputedStyle(element).visibility === 'visible' &&
+            !element.matches(':disabled, [aria-disabled="true"]'),
+        ),
+      ) || false,
+    selectors,
+    { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+  )
+  const selector = await handle.jsonValue()
+  await handle.dispose()
+  if (!selector) throw new Error('No visible workspace control')
+  return selector
+}
+
 /** Return to the open vault's secret list from any workspace page. */
 export async function openVaultPage(page: Page): Promise<void> {
-  const vaultPanel = page.getByTestId('vault-panel')
-  const openRow = page.locator(
-    '[data-testid="identity-vault-row"][data-state="open"]',
-  )
-  const collapsedOpenRow = openRow.and(
-    page.locator(':not([aria-expanded="true"])'),
-  )
-  const enter = openVaultButton(page)
-  const pageBack = page.getByTestId('page-bar-back')
-  const vaultPageBar = page.getByTestId('vault-page-bar')
-  const flowBack = page
-    .getByTestId('add-device-back')
-    .or(page.getByTestId('identity-page-back'))
-  // The workspace re-renders as the hub's cards load, so a control seen a
-  // moment ago may be gone; re-read the page and press what is there now.
-  await expect
-    .poll(
-      async () => {
-        if (await vaultPanel.isVisible()) return true
-        // The open vault's row opens its panel, which leads into the vault.
-        if (await pressIfReady(enter)) return false
-        // A connected vault's invitation step returns through its ordinary vaults page.
-        if (await page.getByTestId('setup-back-to-cloud').isVisible()) {
-          if (await pressIfReady(page.getByTestId('header-identities-btn')))
-            return false
-        }
-        if (await pressIfReady(collapsedOpenRow)) return false
-        if (await openRow.isVisible()) return false
-        if (await pressIfReady(flowBack)) return false
-        // The vault page's own back leaves the vault: on it, wait for the
-        // panel that is still rendering instead.
-        if (await vaultPageBar.isVisible()) return false
-        await pressIfReady(pageBack)
-        return false
-      },
-      { timeout: UI_TIMEOUT_MS * 3 },
-    )
-    .toBe(true)
+  const panel = '[data-testid="vault-panel"]'
+  const enter =
+    '[data-testid="vault-panel-open"]:enabled, [data-testid="setup-open-vault"]:enabled'
+  const openRow =
+    '[data-testid="identity-vault-row"][data-state="open"]:not([aria-expanded="true"])'
+  const identities =
+    'body:has([data-testid="setup-back-to-cloud"]) [data-testid="header-identities-btn"]'
+  const flowBack =
+    '[data-testid="add-device-back"], [data-testid="identity-page-back"]'
+  const pageBack =
+    'body:not(:has([data-testid="vault-page-bar"], [data-testid="identities-hub"])) [data-testid="page-bar-back"]'
+  const selectors = [panel, enter, openRow, identities, flowBack, pageBack]
+  const deadline = Date.now() + ENROLLMENT_UNLOCK_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const request: WorkspaceControls = { page, selectors }
+    const control = await visibleWorkspaceControl(request)
+    if (control === panel) return
+    await page
+      .locator(control)
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    if (control === enter) break
+    if (control === openRow) {
+      // Expanding the currently open store exposes its own Open action.
+      await expect(
+        page
+          .locator(enter)
+          .or(page.locator(panel))
+          .filter({ visible: true })
+          .first(),
+      ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    }
+  }
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
 }
 
 /** Wait for the identity cards on the ordinary management page. */
