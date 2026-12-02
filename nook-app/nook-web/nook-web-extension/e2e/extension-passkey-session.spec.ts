@@ -733,7 +733,11 @@ test("approves the extension into an existing local vault's keyring without even
     })
 
     await approveExtensionConnect(connectPage)
-    const receipt: ExtensionPairingReceipt = { vaultPage: connectPage, worker, vaultName }
+    const receipt: ExtensionPairingReceipt = {
+      vaultPage: connectPage,
+      worker,
+      vaultName,
+    }
     await waitForExtensionPairingReady(receipt)
     await expect(
       connectPage.getByTestId('extension-connect-consent'),
