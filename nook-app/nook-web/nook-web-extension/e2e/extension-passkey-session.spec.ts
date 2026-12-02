@@ -1,3 +1,4 @@
+import type { ExtensionPairingReceipt } from './helpers/extension-approval'
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { approveExtensionConnect } from './helpers/extension-approval'
 import {
@@ -21,7 +22,6 @@ import {
   createWebsiteIdentityForConnect,
   registerWebsitePasskeyThroughExtension,
   setupPasskeyExtensionPopup,
-  setupStorageKey,
   simpleVaultBaseUrl,
   startLoginServer,
   stopExtensionServiceWorker,
@@ -203,14 +203,12 @@ test('uses a passkey-backed extension to create, approve, lock, and unlock a Sim
 
     await approveExtensionConnect(simplePage)
     await test.step('admit pairing grant', async () => {
-      await waitForExtensionPairingReady(
-        simplePage,
-        async () => {
-          const storage = await readExtensionStorage(context)
-          return storage[setupStorageKey]
-        },
-        extensionApprovalVaultName,
-      )
+      const receipt: ExtensionPairingReceipt = {
+        vaultPage: simplePage,
+        worker: await getServiceWorker(context),
+        vaultName: extensionApprovalVaultName,
+      }
+      await waitForExtensionPairingReady(receipt)
     })
     const pairedStorage = await readExtensionStorage(context)
     const pairedGrant = Object.entries(pairedStorage).find(([key]) =>
@@ -735,14 +733,8 @@ test("approves the extension into an existing local vault's keyring without even
     })
 
     await approveExtensionConnect(connectPage)
-    await waitForExtensionPairingReady(
-      connectPage,
-      async () => {
-        const storage = await readExtensionStorage(context)
-        return storage[setupStorageKey]
-      },
-      vaultName,
-    )
+    const receipt: ExtensionPairingReceipt = { vaultPage: connectPage, worker, vaultName }
+    await waitForExtensionPairingReady(receipt)
     await expect(
       connectPage.getByTestId('extension-connect-consent'),
     ).toHaveCount(0)

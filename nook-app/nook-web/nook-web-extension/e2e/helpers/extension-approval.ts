@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Worker } from '@playwright/test'
+import { hasPairingReceipt } from './extension-pairing-storage'
 import { nameFirstVault } from '../../../nook-web-app/e2e/helpers/vault-setup'
 
 /**
@@ -18,7 +19,9 @@ export async function createWebsiteIdentityForConnect(
     .getByTestId('first-run-protect-step')
     .or(vaultPage.getByTestId('passkey-auth-overlay'))
   const consent = vaultPage.getByTestId('extension-connect-consent')
-  await expect(protect.or(consent).first()).toBeVisible({ timeout: 30_000 })
+  await expect(
+    protect.or(consent).filter({ visible: true }).first(),
+  ).toBeVisible({ timeout: 30_000 })
   if (!(await consent.isVisible())) {
     const createChoice = vaultPage.getByTestId(
       'device-protection-create-new-choice',
@@ -27,41 +30,43 @@ export async function createWebsiteIdentityForConnect(
     await vaultPage.getByTestId('device-protection-setup-btn').click()
   }
   const vaultStep = vaultPage.getByTestId('first-run-vault-step')
-  await expect(vaultStep.or(consent).first()).toBeVisible({ timeout: 30_000 })
+  await expect(
+    vaultStep.or(consent).filter({ visible: true }).first(),
+  ).toBeVisible({ timeout: 30_000 })
   if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
   await expect(consent).toBeVisible({ timeout: 30_000 })
 }
 
-/**
- * Waits for a delivered approval, then for the extension's ready setup.
- * After the extension takes the grant the consent closes at once and the page
- * moves on (the identities, or the first vault's ready step). A failure keeps
- * the consent open with its alert. The in-consent approved notice remains only
- * for an approval the extension did not take, so it is reported by name. The
- * vault's success toast is not a signal: it lasts five seconds and the first
- * vault's ready step renders no status bar for it. The extension's own ready
- * setup, polled next, proves the delivery.
- */
+export type ExtensionPairingReceipt = {
+  readonly vaultPage: Page
+  readonly worker: Worker
+  readonly vaultName: string
+}
+
+/** Approval has two independent witnesses: the website closes the consent
+ * without an error and the companion persists its named vault receipt. */
 export async function waitForExtensionPairingReady(
-  vaultPage: Page,
-  readSetupState: () => Promise<unknown>,
-  vaultName: string,
+  request: ExtensionPairingReceipt,
 ): Promise<void> {
+  const { vaultPage, vaultName } = request
   const consent = vaultPage.getByTestId('extension-connect-consent')
-  // Identity navigation can already be mounted behind consent. Only the
-  // post-consent workspace can continue to naming or reading the grant.
-  const workspace = vaultPage.locator('body').filter({ hasNot: consent })
-  const vaultStep = workspace.getByTestId('first-run-vault-step')
-  const next = vaultStep
-    .or(workspace.getByTestId('authenticated-shell'))
-    .or(workspace.getByTestId('identities-workspace'))
-    .or(workspace.getByTestId('setup-workspace'))
   const notice = consent
     .getByRole('alert')
     .or(consent.getByTestId('extension-connect-approved'))
     .filter({ visible: true })
     .first()
-  await expect(next.or(notice).filter({ visible: true }).first()).toBeVisible({
+  const delivered = vaultPage.locator(
+    'body:not(:has([data-testid="extension-connect-consent"]))',
+  )
+  const outcome = delivered.or(notice).filter({ visible: true }).first()
+  const progress = consent.getByTestId('extension-connect-progress')
+  await expect(outcome.or(progress).first()).toBeVisible({
+    timeout: APPROVE_READY_TIMEOUT_MS,
+  })
+  // Once the real signer is working, its progress spans grant persistence and
+  // delivery. The outer scenario still bounds that operation.
+  await progress.waitFor({ state: 'hidden', timeout: 0 })
+  await expect(outcome).toBeVisible({
     timeout: APPROVE_READY_TIMEOUT_MS,
   })
   if (await notice.isVisible()) {
@@ -72,14 +77,14 @@ export async function waitForExtensionPairingReady(
       [await notice.innerText(), reason].filter(Boolean).join(' — '),
     )
   }
-  if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
+  if (await vaultPage.getByTestId('first-run-vault-step').isVisible()) {
+    await nameFirstVault(vaultPage, vaultName)
+  }
   await expect
-    .poll(readSetupState, { timeout: APPROVE_READY_TIMEOUT_MS })
-    .toMatchObject({
-      status: 'ready',
-      selectedVaultName: vaultName,
-      eventCount: expect.any(Number),
+    .poll(() => hasPairingReceipt(request), {
+      timeout: APPROVE_READY_TIMEOUT_MS,
     })
+    .toBe(true)
 }
 
 /**

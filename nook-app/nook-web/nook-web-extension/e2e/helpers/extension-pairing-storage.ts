@@ -5,6 +5,8 @@ import {
   ExtensionPersistenceDatabaseState,
   type ExtensionPersistenceObservation,
   extension_persistence_database_name,
+  extension_persistence_store_names,
+  extension_pairing_setup_storage_key,
   matching_extension_persistence_stores,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 
@@ -184,6 +186,69 @@ export async function readExtensionPersistenceSnapshot(
     readDatabaseSnapshot(providerArgs),
   ])
   return { pairingState, eventLogState, providerState }
+}
+
+/** Read only the ready receipt for the named vault. No other pairing data
+ * leaves the extension origin, and an absent database is never initialized. */
+export async function hasPairingReceipt({
+  worker,
+  vaultName,
+}: {
+  readonly worker: ExtensionExecutionScope
+  readonly vaultName: string
+}) {
+  await companionWasmReady
+  const area = ExtensionPersistenceArea.Pairing
+  const [storeName] = extension_persistence_store_names(area)
+  if (!storeName) throw new Error('Missing companion pairing store')
+  const key = {
+    databaseName: extension_persistence_database_name(area),
+    storeName,
+    setupKey: extension_pairing_setup_storage_key(),
+    vaultName,
+  }
+  return worker.evaluate(
+    async ({ databaseName, storeName, setupKey, vaultName }) => {
+      const databases = await indexedDB.databases()
+      if (!databases.some((database) => database.name === databaseName))
+        return false
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName)
+        request.onupgradeneeded = () => request.transaction?.abort()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      try {
+        if (!database.objectStoreNames.contains(storeName)) return false
+        const store = database
+          .transaction(storeName, 'readonly')
+          .objectStore(storeName)
+        return await new Promise<boolean>((resolve, reject) => {
+          const request = store.get(setupKey)
+          request.onsuccess = () => {
+            const record: unknown = request.result
+            resolve(
+              typeof record === 'object' &&
+                !!record &&
+                'status' in record &&
+                record.status === 'ready' &&
+                'selectedVaultName' in record &&
+                record.selectedVaultName === vaultName &&
+                'selectedVaultStoreId' in record &&
+                typeof record.selectedVaultStoreId === 'string' &&
+                record.selectedVaultStoreId.length > 0 &&
+                'eventCount' in record &&
+                typeof record.eventCount === 'number',
+            )
+          }
+          request.onerror = () => reject(request.error)
+        })
+      } finally {
+        database.close()
+      }
+    },
+    key,
+  )
 }
 
 export async function readExtensionPairingStorage(
