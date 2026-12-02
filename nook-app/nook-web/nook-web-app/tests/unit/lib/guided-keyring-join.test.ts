@@ -105,10 +105,12 @@ test('only an approved signed answer connects the selected cloud, and retry only
   expect(step().phase).toBe('admitted')
   await actions.save(step())
   expect(save).toHaveBeenCalledTimes(2)
-  expect(save).toHaveBeenCalledWith({
-    identityId: wait.join.identityId,
-    selection: expect.objectContaining({ draft: wait.join.guidedDraft, existing: false }),
-  })
+  for (const [request] of save.mock.calls) {
+    expect(request).toMatchObject({
+      identityId: wait.join.identityId,
+      selection: { draft: wait.join.guidedDraft, existing: false },
+    })
+  }
   expect(admission).toHaveBeenCalledTimes(2)
   expect(request).toHaveBeenCalledOnce()
   expect(vault.guidedKeyringJoin).toBe(false)
