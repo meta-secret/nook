@@ -869,7 +869,8 @@ async function openNamecheapFixture(
   pathname: string,
 ): Promise<Page> {
   const page = await context.newPage()
-  await page.route('**/*', async (route) => {
+  // The extension's own packaged resources stay local to Chromium.
+  await page.route(/^https?:\/\//, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     if (url.origin !== namecheapOrigin || request.method() !== 'GET') {
