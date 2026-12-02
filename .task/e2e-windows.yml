@@ -35,30 +35,49 @@ tasks:
           "research" { $suites = @("research") }
           default { throw "Unsupported Windows suite: $env:E2E_SUITE" }
         };
-        foreach ($suite in $suites) {
-          Set-Location $webApp;
-          if ($suite -eq "sync-live") { $env:NOOK_E2E_SKIP_GITHUB_CLEANUP = "0" }
-          else { $env:NOOK_E2E_SKIP_GITHUB_CLEANUP = "1" };
-          $arguments = @("x", "--no-install", "playwright", "test");
-          switch ($suite) {
-            "stable" { $arguments += @("--config=playwright.windows.config.ts", "--project=stable") }
-            "unstable" { $arguments += @("--config=playwright.windows.config.ts", "--project=unstable") }
-            "sync-live" { $arguments += @("--config=playwright.windows.config.ts", "--project=sync-live") }
-            "isolation" { $arguments += "--config=playwright.isolation.windows.config.ts" }
-            "extension" { Set-Location ../nook-web-extension; $arguments += "--config=playwright.windows.config.ts" }
-            "research" { Set-Location ../nook-web-research; $arguments += "--config=playwright.windows.config.ts" }
+        $fixture = $null;
+        try {
+          if ($suites -contains "unstable" -or $suites -contains "extension") {
+            $fixture = [System.IO.Directory]::CreateTempSubdirectory("nook-edge-s3-");
+            $archive = Join-Path $fixture.FullName "windows_amd64.zip";
+            Invoke-WebRequest -Uri "https://github.com/seaweedfs/seaweedfs/releases/download/4.48/windows_amd64.zip" -OutFile $archive;
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "fe90c04c0620ad1a1c756f86cd5e1443773f56a446688077a4bb5ec04c3cc874") {
+              throw "SeaweedFS 4.48 Windows archive checksum mismatch"
+            };
+            Expand-Archive -LiteralPath $archive -DestinationPath $fixture.FullName;
+            $env:NOOK_E2E_S3_EXE = Join-Path $fixture.FullName "weed.exe"
           };
-          if (!(Test-Path dist/index.html) -and $suite -ne "extension") { throw "Matching Linux production artifact is required for $suite" };
-          if ($env:E2E_SPEC) { $arguments += $env:E2E_SPEC };
-          $env:PLAYWRIGHT_HTML_OUTPUT_DIR = "playwright-report/$suite";
-          $env:PLAYWRIGHT_JSON_OUTPUT_NAME = "test-results/$suite.json";
-          $env:PLAYWRIGHT_OUTPUT_DIR = "test-results/$suite";
-          if ($suite -eq "extension") {
-            $env:NOOK_EXTENSION_VAULT = "http://127.0.0.1:5174/";
-            if (!$env:RUNNER_TEMP) { throw "RUNNER_TEMP is required for short native extension profile paths" };
-            $env:PLAYWRIGHT_OUTPUT_DIR = Join-Path $env:RUNNER_TEMP "nook-extension-results"
+          foreach ($suite in $suites) {
+            Set-Location $webApp;
+            $env:E2E_SUITE = $suite;
+            if ($suite -in @("unstable", "extension")) {
+              $env:NOOK_E2E_S3_DATA = (New-Item -ItemType Directory -Path (Join-Path $fixture.FullName $suite)).FullName
+            };
+            if ($suite -eq "sync-live") { $env:NOOK_E2E_SKIP_GITHUB_CLEANUP = "0" }
+            else { $env:NOOK_E2E_SKIP_GITHUB_CLEANUP = "1" };
+            $arguments = @("x", "--no-install", "playwright", "test");
+            switch ($suite) {
+              "stable" { $arguments += @("--config=playwright.windows.config.ts", "--project=stable") }
+              "unstable" { $arguments += @("--config=playwright.windows.config.ts", "--project=unstable") }
+              "sync-live" { $arguments += @("--config=playwright.windows.config.ts", "--project=sync-live") }
+              "isolation" { $arguments += "--config=playwright.isolation.windows.config.ts" }
+              "extension" { Set-Location ../nook-web-extension; $arguments += "--config=playwright.windows.config.ts" }
+              "research" { Set-Location ../nook-web-research; $arguments += "--config=playwright.windows.config.ts" }
+            };
+            if (!(Test-Path dist/index.html) -and $suite -ne "extension") { throw "Matching Linux production artifact is required for $suite" };
+            if ($env:E2E_SPEC) { $arguments += $env:E2E_SPEC };
+            $env:PLAYWRIGHT_HTML_OUTPUT_DIR = "playwright-report/$suite";
+            $env:PLAYWRIGHT_JSON_OUTPUT_NAME = "test-results/$suite.json";
+            $env:PLAYWRIGHT_OUTPUT_DIR = "test-results/$suite";
+            if ($suite -eq "extension") {
+              $env:NOOK_EXTENSION_VAULT = "http://127.0.0.1:5174/";
+              if (!$env:RUNNER_TEMP) { throw "RUNNER_TEMP is required for short native extension profile paths" };
+              $env:PLAYWRIGHT_OUTPUT_DIR = Join-Path $env:RUNNER_TEMP "nook-extension-results"
+            };
+            & bun @arguments;
+            if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Output "Windows Edge suite failed: $suite" };
           };
-          & bun @arguments;
-          if ($LASTEXITCODE -ne 0) { $failed = $true; Write-Output "Windows Edge suite failed: $suite" };
+        } finally {
+          if ($fixture) { Remove-Item -LiteralPath $fixture.FullName -Recurse -Force }
         };
         if ($failed) { exit 1 }'
