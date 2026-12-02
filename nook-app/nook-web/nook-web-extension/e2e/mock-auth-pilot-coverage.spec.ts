@@ -5,6 +5,9 @@ import {
   saveVaultLogin,
   unlockExtensionPopupPin,
 } from './helpers/paired-pin-extension'
+import { getServiceWorker } from './helpers/extension-smoke-runtime'
+import { SidePanelPageNeedMessageType } from '../src/lib/side-panel-page-need'
+import { SitePageNeed } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { MOCK_AUTH_SECOND_TOTP_SECRET, startMockAuthServer } from './mock-auth'
 import { MockAuthProviderScenarios } from './mock-auth-provider-scenarios'
 import { NamedLoginScenario } from './login-form-named-properties'
@@ -135,14 +138,15 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         },
       )
 
-      await expectPilotNamecheapShellSuccess({
-        context: paired.context,
-        url: `${mockAuth.origin}/login-with-hidden-header`,
-      })
-      await expectPilotNamecheapDirectRouteSuccess({
-        context: paired.context,
-        url: `${mockAuth.origin}/myaccount/login/`,
-      })
+      await saveVaultLogin(
+        paired.vaultPage,
+        namecheapOrigin,
+        'alice@nook.test',
+        'extension-fill-password',
+      )
+      const namecheap = { context: paired.context, mockOrigin: mockAuth.origin }
+      await expectPilotNamecheapShellSuccess(namecheap)
+      await expectPilotNamecheapDirectRouteSuccess(namecheap)
 
       // Facebook: aria-hidden ancestor must not block CSS-visible email/pass.
       await expectPilotPlainSuccess(
@@ -853,17 +857,70 @@ async function expectPilotPlainSuccess(
   await page.close()
 }
 
+const namecheapOrigin = 'https://namecheap.com'
+
 type NamecheapPilotRequest = {
   readonly context: BrowserContext
-  readonly url: string
+  readonly mockOrigin: string
 }
 
-async function expectPilotNamecheapShellSuccess({
-  context,
-  url,
-}: NamecheapPilotRequest): Promise<void> {
+async function openNamecheapFixture(
+  { context, mockOrigin }: NamecheapPilotRequest,
+  pathname: string,
+): Promise<Page> {
   const page = await context.newPage()
-  await page.goto(url)
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.origin !== namecheapOrigin || request.method() !== 'GET') {
+      await route.abort()
+      return
+    }
+    const localResponse = await page.request.get(
+      `${mockOrigin}${url.pathname}${url.search}`,
+      { maxRedirects: 0 },
+    )
+    await route.fulfill({ response: localResponse })
+  })
+  await page.goto(`${namecheapOrigin}${pathname}`)
+  await expect(page.getByTestId('mock-auth-scenario')).toHaveText(
+    'hidden-header-login',
+  )
+  return page
+}
+
+async function expectPilotNamecheapShellSuccess(
+  request: NamecheapPilotRequest,
+): Promise<void> {
+  const page = await openNamecheapFixture(request, '/login-with-hidden-header')
+  await expect(page.locator('#main-password')).toBeVisible()
+  await expect(page.locator('#header-password')).toHaveCount(0)
+  // The real content script must be able to classify the populated login form
+  // before its missing widget can prove that the drawer gate suppressed it.
+  const worker = await getServiceWorker(request.context)
+  const target = {
+    url: page.url(),
+    origin: namecheapOrigin,
+    type: SidePanelPageNeedMessageType.Query,
+  }
+  await expect
+    .poll(() =>
+      worker.evaluate(async (target) => {
+        const [tab] = await chrome.tabs.query({ url: target.url })
+        if (typeof tab?.id !== 'number') return false
+        try {
+          const classification: unknown = await chrome.tabs.sendMessage(
+            tab.id,
+            { type: target.type, payload: { origin: target.origin } },
+            { frameId: 0 },
+          )
+          return classification
+        } catch {
+          return false
+        }
+      }, target),
+    )
+    .toEqual({ kind: 'needed', need: SitePageNeed.Credentials })
   const widget = page.locator('#nook-auth-widget')
   await expect(widget).toHaveCount(0)
   await page.locator('#header-sign-in').click()
@@ -892,12 +949,10 @@ async function expectPilotNamecheapShellSuccess({
   await page.close()
 }
 
-async function expectPilotNamecheapDirectRouteSuccess({
-  context,
-  url,
-}: NamecheapPilotRequest): Promise<void> {
-  const page = await context.newPage()
-  await page.goto(url)
+async function expectPilotNamecheapDirectRouteSuccess(
+  request: NamecheapPilotRequest,
+): Promise<void> {
+  const page = await openNamecheapFixture(request, '/myaccount/login/')
   const widget = page.locator('#nook-auth-widget')
   await expect(widget.getByText('Ready to sign in')).toBeVisible()
   await page.close()
