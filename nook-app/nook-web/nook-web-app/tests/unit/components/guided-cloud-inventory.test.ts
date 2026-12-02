@@ -195,10 +195,9 @@ test.each([en, ru])(
         name: locale.cloud_inventory.request_join,
       }),
     )
-    expect(plan).toHaveBeenCalledWith(
-      expect.objectContaining({ identity: first.identity }),
-      'askToJoin',
-    )
+    expect(plan.mock.calls).toMatchObject([
+      [{ choice: { identity: first.identity }, decision: 'askToJoin' }],
+    ])
     expect(onBackup).not.toHaveBeenCalled()
   },
 )
@@ -320,10 +319,9 @@ test('a pending join checks its existing request and never offers a second reque
   await fireEvent.click(
     view.getByRole('button', { name: en.cloud_inventory.check_join }),
   )
-  expect(act).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: row.identity }),
-    'finishJoining',
-  )
+  expect(act.mock.calls).toMatchObject([
+    [{ choice: { identity: row.identity }, decision: 'finishJoining' }],
+  ])
 })
 
 test('duplicate, unique and unnamed keyrings use distinct readable headings without repeating identifiers', async () => {
