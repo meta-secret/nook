@@ -41,7 +41,8 @@ tasks:
             $fixture = [System.IO.Directory]::CreateTempSubdirectory("nook-edge-s3-");
             $archive = Join-Path $fixture.FullName "windows_amd64.zip";
             Invoke-WebRequest -Uri "https://github.com/seaweedfs/seaweedfs/releases/download/4.48/windows_amd64.zip" -OutFile $archive;
-            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "fe90c04c0620ad1a1c756f86cd5e1443773f56a446688077a4bb5ec04c3cc874") {
+            $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash;
+            if ($archiveHash -ne "fe90c04c0620ad1a1c756f86cd5e1443773f56a446688077a4bb5ec04c3cc874") {
               throw "SeaweedFS 4.48 Windows archive checksum mismatch"
             };
             Expand-Archive -LiteralPath $archive -DestinationPath $fixture.FullName;
