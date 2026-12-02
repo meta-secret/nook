@@ -380,6 +380,9 @@ describe('add a device', () => {
     ).toBe(true)
     expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
     const outside = view.getByTestId('onboard-settings-heading')
+    // The navigation click can still be bubbling when this form first mounts.
+    await fireEvent.click(outside)
+    expect(picker.getAttribute('aria-expanded')).toBe('true')
     await fireEvent.pointerDown(outside)
     await fireEvent.focusOut(radio, { relatedTarget: outside })
     expect(picker.getAttribute('aria-expanded')).toBe('true')

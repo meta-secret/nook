@@ -299,11 +299,13 @@ for a device invite; accounts are managed on the Sync page it links to.
 <svelte:window
   onpointerdown={() => {
     browsingRadios = false
-    pointerGesture = true
+    pointerGesture = pickerOpen
   }}
   onpointercancel={() => (pointerGesture = false)}
   onkeydown={() => (pointerGesture = false)}
-  onclick={(event) => {
+  onclick={(event: MouseEvent) => {
+    // A click that opens this screen started before its picker existed.
+    if (!pointerGesture) return
     pointerGesture = false
     dismissOutside(event.target)
   }}
