@@ -17,7 +17,10 @@ import { openVaultPage } from './workspace-navigation'
 // The split app downloads and compiles its WASM engine before mounting. On
 // cold hosted Edge profiles the transfer alone can take over 50 seconds.
 export async function waitForVaultAppMount(page: Page): Promise<void> {
-  const mounted = page.getByTestId('app-shell-content')
+  // The JSON export mounts a standalone document instead of the workspace.
+  const mounted = page
+    .getByTestId('app-shell-content')
+    .or(page.locator('main.app-logs-api-page'))
   const unavailable = page.locator(
     '[data-testid="vault-startup-shell"][data-state="unavailable"]',
   )

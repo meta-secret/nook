@@ -22,7 +22,10 @@ export async function submitPasswordManagerImport(
 ): Promise<Locator> {
   const result = page.getByTestId(`${providerId}-import-result`)
   const error = page.getByTestId(`${providerId}-import-error`)
-  await page.getByTestId(`${providerId}-import-submit`).click()
+  // The import updates this panel in place. Its result is the completion signal.
+  await page
+    .getByTestId(`${providerId}-import-submit`)
+    .click({ noWaitAfter: true })
   await expect(result.or(error)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })

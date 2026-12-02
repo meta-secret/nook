@@ -1,8 +1,8 @@
 import { expect, test } from './fixtures'
 import {
-  clearBrowserVault,
   connectLocalVault,
   mockBip39Wordlist,
+  submitPasswordManagerImport,
   openPasswordManagerImport,
   storedZip,
   openVaultPage,
@@ -10,10 +10,7 @@ import {
 
 test.describe('local vault Apple / Safari imports', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/app/')
     await mockBip39Wordlist(page)
-    await clearBrowserVault(page)
-    await page.reload()
     await connectLocalVault(page)
   })
 
@@ -38,10 +35,8 @@ test.describe('local vault Apple / Safari imports', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('apple-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('apple-passwords-import-result'),
-    ).toContainText('Imported 2 items')
+    const result = await submitPasswordManagerImport(page, 'apple-passwords')
+    await expect(result).toContainText('Imported 2 items')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
@@ -57,13 +52,9 @@ test.describe('local vault Apple / Safari imports', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('apple-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('apple-passwords-import-result'),
-    ).toContainText('Imported 0 items')
-    await expect(
-      page.getByTestId('apple-passwords-import-result'),
-    ).toContainText('2 duplicates')
+    const duplicate = await submitPasswordManagerImport(page, 'apple-passwords')
+    await expect(duplicate).toContainText('Imported 0 items')
+    await expect(duplicate).toContainText('2 duplicates')
   })
 
   test('imports Safari browsing-data ZIP passwords', async ({ page }) => {
@@ -90,10 +81,8 @@ test.describe('local vault Apple / Safari imports', () => {
       mimeType: 'application/zip',
       buffer: exportZip,
     })
-    await page.getByTestId('apple-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('apple-passwords-import-result'),
-    ).toContainText('Imported 1 items')
+    const result = await submitPasswordManagerImport(page, 'apple-passwords')
+    await expect(result).toContainText('Imported 1 items')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(

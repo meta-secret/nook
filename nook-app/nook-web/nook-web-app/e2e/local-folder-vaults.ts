@@ -95,8 +95,6 @@ export async function connectLocalFolderProviderFromSettings(page: Page) {
 export async function backUpTwoVaultsToOneFolder(
   page: Page,
 ): Promise<{ sharedFolder: LocalFolderRecord[]; latestStoreId: string }> {
-  await clearBrowserVault(page)
-  await page.reload()
   await connectLocalVault(page)
   await connectLocalFolderProviderFromSettings(page)
   await openVaultPage(page)
@@ -110,7 +108,6 @@ export async function backUpTwoVaultsToOneFolder(
   await waitForFilingIdentityLogs(page)
 
   await clearBrowserVault(page)
-  await page.reload()
   await connectLocalVault(page)
   await connectLocalFolderProviderFromSettings(page)
   await openVaultPage(page)
