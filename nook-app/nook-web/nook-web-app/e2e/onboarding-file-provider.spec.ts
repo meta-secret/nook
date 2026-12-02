@@ -17,7 +17,8 @@ import {
   invokeInitializedVaultProviderReload,
   localizeAppLinkForE2e,
   listLocalVaultEntries,
-  openLoginProviderSetup,
+  createFirstRunKey,
+  nameFirstVault,
   openOnboardDevicePanel,
   openStorageSettings,
   revealSecretValue,
@@ -367,6 +368,13 @@ test.describe('Google Drive authorized accounts', () => {
   })
 })
 
+async function openFirstRunICloud(page: Page): Promise<void> {
+  await createFirstRunKey(page)
+  await nameFirstVault(page, 'iCloud vault')
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-icloud').click()
+}
+
 test.describe('iCloud provider setup', () => {
   test('always offers the CloudKit share step', async ({ page }) => {
     await page.addInitScript(() => {
@@ -386,7 +394,10 @@ test.describe('iCloud provider setup', () => {
     await clearBrowserVault(page)
     await page.reload()
 
-    await openLoginProviderSetup(page)
+    await createLocalVaultOnLogin(page, 'iCloud vault')
+    await openStorageSettings(page)
+    await expandSettingsSection(page, 'storage')
+    await beginAddSyncProvider(page)
     await page.getByTestId('provider-option-icloud').click()
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
@@ -570,8 +581,7 @@ test.describe('iCloud provider setup', () => {
     await clearBrowserVault(page)
     await page.reload()
 
-    await openLoginProviderSetup(page)
-    await page.getByTestId('provider-option-icloud').click()
+    await openFirstRunICloud(page)
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
@@ -657,8 +667,7 @@ test.describe('iCloud provider setup', () => {
     await clearBrowserVault(page)
     await page.reload()
 
-    await openLoginProviderSetup(page)
-    await page.getByTestId('provider-option-icloud').click()
+    await openFirstRunICloud(page)
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
@@ -667,9 +676,16 @@ test.describe('iCloud provider setup', () => {
     await page.getByTestId('mock-cloudkit-sign-in').click()
 
     const signInControl = page.getByTestId('icloud-sign-in-btn')
-    await expect(page.getByTestId('icloud-oauth-error')).toBeVisible()
+    const error = page.getByTestId('guided-cloud-error')
+    await expect(error).toBeVisible()
+    await expect(error).toHaveText(enLocale.provider_setup.icloud_sign_in_failed)
+    await page.getByTestId('guided-cloud-retry').click()
+    await expect(error).toHaveCount(0)
+    await expect(signInControl).toBeVisible()
     await expect(signInControl.locator('div.absolute.inset-0')).toHaveCount(0)
     await expect(signInControl).not.toHaveClass(/opacity-60/)
+    await page.getByTestId('mock-cloudkit-sign-in').click()
+    await expect(error).toHaveText(enLocale.provider_setup.icloud_sign_in_failed)
   })
 })
 

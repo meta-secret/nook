@@ -132,6 +132,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     // Add key on the invite page opens the Sync page with that provider's
     // Add key form; the spare is saved beside the key in use.
     await openOnboardDevicePanel(page)
+    await page.getByTestId('invite-provider-settings').click()
     await page.locator('[data-testid^="onboard-add-key-"]').click()
     const form = page.getByTestId('s3-add-key-form')
     await expect(form).toBeVisible({ timeout: UI_TIMEOUT_MS })
