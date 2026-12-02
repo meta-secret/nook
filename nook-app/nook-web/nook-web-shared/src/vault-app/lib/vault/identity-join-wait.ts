@@ -87,6 +87,16 @@ export type FirstRunJoin =
     };
 
 /** A guided cloud choice adopted by a fresh, unlocked device key. */
+export enum GuidedKeyringJoinPhase {
+  Request = "request",
+  Sending = "sending",
+  Waiting = "waiting",
+  Words = "words",
+  Admitted = "admitted",
+  Saving = "saving",
+  Denied = "denied",
+}
+
 export type GuidedKeyringJoin = {
   readonly join: IdentityJoinIntent;
   readonly source: NookRemoteSource;
@@ -94,12 +104,5 @@ export type GuidedKeyringJoin = {
   readonly epoch: number;
   readonly deviceId: string;
   readonly purpose: IdentityJoinPurpose;
-  readonly phase:
-    | "request"
-    | "sending"
-    | "waiting"
-    | "words"
-    | "admitted"
-    | "saving"
-    | "denied";
+  readonly phase: GuidedKeyringJoinPhase;
 };

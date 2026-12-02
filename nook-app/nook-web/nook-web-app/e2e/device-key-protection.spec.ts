@@ -196,14 +196,13 @@ async function readActiveIdentityKeyringEntry(
   ) {
     throw new Error(`Unknown identity directory selection kind: ${kind}`)
   }
-  const selectedIdentityId =
-    'identityId' in selectionRecord
-      ? readStringProperty(
-          selectionRecord,
-          'identityId',
-          'identity directory selection',
-        )
-      : undefined
+  if (kind === IdentityDirectorySelectionKind.Empty)
+    throw new Error('No local identity keyring entry is selected.')
+  const selectedIdentityId = readStringProperty(
+    selectionRecord,
+    'identityId',
+    'identity directory selection',
+  )
 
   const keyringRecord = requireRecord(parseJson(rawKeyring), 'identity keyring')
   const entriesValue = keyringRecord.entries
@@ -248,7 +247,7 @@ async function readActiveIdentityKeyringEntry(
   )
   if (!entry) {
     throw new Error(
-      `Selected local identity keyring entry is missing: ${selectedIdentityId ?? kind}`,
+      `Selected local identity keyring entry is missing: ${selectedIdentityId}`,
     )
   }
   return entry

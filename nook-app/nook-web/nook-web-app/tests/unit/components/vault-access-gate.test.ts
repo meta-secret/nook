@@ -177,10 +177,11 @@ describe('vault access gate', () => {
         await fireEvent.input(field, { target: { value: 'unrecognized' } })
         await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
         expect(field.getAttribute('aria-invalid')).toBe('true')
-        expect(
-          document.getElementById(field.getAttribute('aria-describedby') ?? '')
-            ?.textContent,
-        ).toBe(enLocale.receiver.unavailable_hint)
+        const described = field.getAttribute('aria-describedby')
+        if (!described) throw new Error('Invalid link lacks a description')
+        expect(document.getElementById(described)?.textContent).toBe(
+          enLocale.receiver.unavailable_hint,
+        )
         expect(document.activeElement).toBe(field)
         await fireEvent.input(field, {
           target: { value: 'https://localhost/app/#enroll=fixture-envelope' },
@@ -205,16 +206,14 @@ describe('vault access gate', () => {
     const valid = vi
       .spyOn(EnrollmentPresentation, 'valid')
       .mockReturnValue(true)
-    const inspect = vi
-      .spyOn(EnrollmentPresentation, 'open')
-      .mockReturnValue(
-        ok([
-          {
-            kind: ProviderSetupKinds.S3,
-            access: EnrollmentCloudAccess.Included,
-          },
-        ]),
-      )
+    const inspect = vi.spyOn(EnrollmentPresentation, 'open').mockReturnValue(
+      ok([
+        {
+          kind: ProviderSetupKinds.S3,
+          access: EnrollmentCloudAccess.Included,
+        },
+      ]),
+    )
     try {
       const view = gate(vault, true)
       const redeem = vi.fn(async () => {

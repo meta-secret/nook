@@ -88,6 +88,10 @@ export enum IdentityActionOutcome {
 type IdentityManagerOperation<T> = (manager: NookVaultManager) => Promise<T>;
 
 type IdentitySelection = string | false;
+export type SelectedIdentityMount = {
+  readonly identityId: string;
+  readonly mountId: string;
+};
 
 type ScopedIdentityOperation<T> = {
   readonly operation: IdentityManagerOperation<T>;
@@ -365,9 +369,11 @@ export class IdentityControlModel {
 
   /** Record new mounts, then union the identity log with every mount. */
   async syncWithMounts(
-    expectedIdentityId: IdentitySelection = false,
-    mountId?: string,
+    selection?: IdentitySelection | SelectedIdentityMount,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
+    const expectedIdentityId =
+      typeof selection === "object" ? selection.identityId : selection || false;
+    const mountId = typeof selection === "object" && selection.mountId;
     const providers = this.providersSnapshot();
     const request: ScopedIdentityOperation<StorageProvider[]> = {
       expectedIdentityId,
@@ -514,7 +520,7 @@ export class IdentityControlModel {
       if (reconciled.isErr()) return err(reconciled.error);
     }
     const request: ScopedIdentityOperation<string> = {
-      expectedIdentityId: guided?.identityId ?? false,
+      expectedIdentityId: guided ? guided.identityId : false,
       operation: async (manager) => {
         if (guided && !guided.current())
           throw new VaultStorageFailure(
@@ -525,10 +531,7 @@ export class IdentityControlModel {
     };
     const issued = await this.withManager(request);
     if (issued.isErr()) return err(issued.error);
-    const synced = await this.syncWithMounts(
-      guided?.identityId,
-      guided?.mountId,
-    );
+    const synced = await this.syncWithMounts(guided || false);
     if (synced.isErr()) return err(synced.error);
     log.info("identity invite issued");
     return ok(issued.value);
@@ -548,7 +551,9 @@ export class IdentityControlModel {
 
   rename({ appId, label, receiver }: IdentityMemberRename) {
     if (!receiver)
-      return this.act((manager) => manager.rename_identity_member(appId, label));
+      return this.act((manager) =>
+        manager.rename_identity_member(appId, label),
+      );
 
     const epoch = this.vault.sessionEpoch;
     const request: ScopedIdentityOperation<void> = {
@@ -563,15 +568,20 @@ export class IdentityControlModel {
           !this.vault.deviceProtectionReady ||
           snapshot.identityId !== receiver.identityId
         )
-          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
         // The rename can be durable even when its previous publication failed.
         // In that case act() only needs to publish the existing signed change.
         const member = snapshot.members.find(
           (entry) => entry.appId === appId && entry.isCurrentInstallation,
         );
         if (!member)
-          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
-        if (member.label !== label) await manager.rename_identity_member(appId, label);
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
+        if (member.label !== label)
+          await manager.rename_identity_member(appId, label);
       },
     };
     return this.act(request);

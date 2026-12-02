@@ -1,3 +1,4 @@
+import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { err, ok } from 'neverthrow'
 import { tick } from 'svelte'
@@ -552,7 +553,7 @@ test('returning to Drive reuses only the current account grant, leaving folder b
     }),
   )
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { identities: [], vaults: [] },
   })
   const { view, vault } = show([])
@@ -617,7 +618,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
   })
   vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { vaults: [], identities: [] },
   })
   vi.spyOn(VaultOAuthActions.prototype, 'signInWithGoogle').mockResolvedValue()
@@ -672,7 +673,7 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
   vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
   const record = summary('store_othervault1', { state: 'locked' })
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
-    kind: 'loaded',
+    kind: GuidedInventoryKind.Loaded,
     listing: { vaults: [record], identities: [] },
   })
   let finish: (result: GuidedInventoryAction) => void = () => {}
@@ -693,7 +694,7 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
   expect(switchAccount.hasAttribute('disabled')).toBe(true)
   await fireEvent.keyDown(window, { key: 'Escape' })
   expect(view.getByTestId('guided-cloud-inventory')).toBeTruthy()
-  finish({ kind: 'refresh' })
+  finish({ kind: GuidedInventoryKind.Refresh })
   await waitFor(() => expect(back.hasAttribute('disabled')).toBe(false))
   expect(switchAccount.hasAttribute('disabled')).toBe(false)
 })

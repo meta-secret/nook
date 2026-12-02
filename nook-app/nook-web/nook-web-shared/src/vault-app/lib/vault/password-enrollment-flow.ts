@@ -1,5 +1,5 @@
 import { PaintOpportunity } from "$lib/runtime/paint-opportunity";
-import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
+import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
 import {
   NativeVaultStorageFailure,
   VaultStorageFailure,
@@ -760,7 +760,11 @@ export class PasswordEnrollmentActions {
             state.errorMsg = state.t(savedOthers.error.translationKey);
             return;
           }
-          state.receivedVaultAccess = { source: ReceiverAccessSource.Invitation, identityId, cloud };
+          state.receivedVaultAccess = {
+            source: ReceiverAccessSource.Invitation,
+            identityId,
+            cloud,
+          };
           state.inviteKeyRequest = InviteKeyRequests.NONE;
           state.joinEnrollmentPrompt = JoinEnrollmentState.None;
           state.loginEnrollmentCode = "";

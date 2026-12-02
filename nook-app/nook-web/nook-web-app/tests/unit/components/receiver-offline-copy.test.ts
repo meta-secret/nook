@@ -157,7 +157,9 @@ test('zero grants never offer a local save', () => {
 
 test('keeps a recovered backup neutral and advances only for an actionable granted vault', () => {
   const { view } = admitted(['work'], [], ReceiverAccessSource.Backup)
-  expect(view.getByRole('figure', { name: en.receiver.neutral_diagram })).toBeTruthy()
+  expect(
+    view.getByRole('figure', { name: en.receiver.neutral_diagram }),
+  ).toBeTruthy()
   expect(view.queryByText(en.receiver.invite_sender)).toBeFalsy()
   expect(
     view.getByTestId('receiver-steps').querySelector('[aria-current=step]')

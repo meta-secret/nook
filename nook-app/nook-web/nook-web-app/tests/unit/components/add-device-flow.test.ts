@@ -1,3 +1,4 @@
+import { GuidedKeyringInvitePhase } from '$lib/vault/guided-keyring-invite'
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -662,7 +663,7 @@ describe('add a device', () => {
 test('reports the selected keyring operation and leaves failed or invalid scopes actionable', async () => {
   const vault = VaultStateTestFixture.create()
   const step: GuidedKeyringInvite = {
-    phase: 'opening',
+    phase: GuidedKeyringInvitePhase.Opening,
     identityId: 'idn_test',
     label: '',
     mountId: '',
@@ -675,10 +676,19 @@ test('reports the selected keyring operation and leaves failed or invalid scopes
   }
   const view = render(GuidedKeyringInviteStep, { vault, step })
   const phases = [
-    ['opening', I18N_KEYS.CloudInventoryOpeningKeyring],
-    ['verifyingPasskey', I18N_KEYS.DeviceProtectionAuthorizing],
-    ['connecting', I18N_KEYS.CloudInventoryConnectingKeyring],
-    ['preparing', I18N_KEYS.CloudInventoryPreparingInvite],
+    [GuidedKeyringInvitePhase.Opening, I18N_KEYS.CloudInventoryOpeningKeyring],
+    [
+      GuidedKeyringInvitePhase.VerifyingPasskey,
+      I18N_KEYS.DeviceProtectionAuthorizing,
+    ],
+    [
+      GuidedKeyringInvitePhase.Connecting,
+      I18N_KEYS.CloudInventoryConnectingKeyring,
+    ],
+    [
+      GuidedKeyringInvitePhase.Preparing,
+      I18N_KEYS.CloudInventoryPreparingInvite,
+    ],
   ] as const
   for (const [phase, key] of phases) {
     await view.rerender({ step: { ...step, phase } })
@@ -689,13 +699,19 @@ test('reports the selected keyring operation and leaves failed or invalid scopes
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   }
   await view.rerender({
-    step: { ...step, phase: 'failed', failure: 'Cloud unavailable' },
+    step: {
+      ...step,
+      phase: GuidedKeyringInvitePhase.Failed,
+      failure: 'Cloud unavailable',
+    },
   })
   expect(view.getByRole('alert').textContent).toBe('Cloud unavailable')
   expect(
     view.getByTestId('guided-keyring-invite-retry').hasAttribute('disabled'),
   ).toBe(false)
-  await view.rerender({ step: { ...step, phase: 'ready' } })
+  await view.rerender({
+    step: { ...step, phase: GuidedKeyringInvitePhase.Ready },
+  })
   expect(view.queryByRole('status')).toBeFalsy()
   expect(view.getByRole('alert').textContent).toBe(
     vault.t(I18N_KEYS.CloudInventoryReselectKeyring),
