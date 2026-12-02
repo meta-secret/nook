@@ -47,47 +47,39 @@ export async function waitForExtensionPairingReady(
   readSetupState: () => Promise<unknown>,
   vaultName: string,
 ): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        if (
-          await vaultPage.getByTestId('extension-connect-approved').isVisible()
-        ) {
-          return 'approved-not-delivered'
-        }
-        const consentOpen = await vaultPage
-          .getByTestId('extension-connect-consent')
-          .isVisible()
-        const alerts = vaultPage.getByRole('alert')
-        const alertTexts = await alerts.allTextContents()
-        if (!consentOpen && alertTexts.length === 0) return 'approved'
-        const alertText = ((...[v = 'pending']) => v)(alertTexts.at(-1))
-        if (alertTexts.length === 0) return alertText
-        const rejectionReason = ((...[v = '']) => v)(
-          await alerts
-            .last()
-            .getAttribute('data-extension-pairing-rejection-reason'),
-        )
-        return rejectionReason ? `${alertText} [${rejectionReason}]` : alertText
-      },
-      { timeout: 15_000 },
-    )
-    .toBe('approved')
-
-  const vaultStep = vaultPage.getByTestId('first-run-vault-step')
-  await expect(
-    vaultStep
-      .or(vaultPage.getByTestId('authenticated-shell'))
-      .or(vaultPage.getByTestId('identities-workspace'))
-      .or(vaultPage.getByTestId('setup-workspace'))
-      .first(),
-  ).toBeVisible({ timeout: 30_000 })
-  if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
-  await expect.poll(readSetupState).toMatchObject({
-    status: 'ready',
-    selectedVaultName: vaultName,
-    eventCount: expect.any(Number),
+  const consent = vaultPage.getByTestId('extension-connect-consent')
+  // Identity navigation can already be mounted behind consent. Only the
+  // post-consent workspace can continue to naming or reading the grant.
+  const workspace = vaultPage.locator('body').filter({ hasNot: consent })
+  const vaultStep = workspace.getByTestId('first-run-vault-step')
+  const next = vaultStep
+    .or(workspace.getByTestId('authenticated-shell'))
+    .or(workspace.getByTestId('identities-workspace'))
+    .or(workspace.getByTestId('setup-workspace'))
+  const notice = consent
+    .getByRole('alert')
+    .or(consent.getByTestId('extension-connect-approved'))
+    .filter({ visible: true })
+    .first()
+  await expect(next.or(notice).filter({ visible: true }).first()).toBeVisible({
+    timeout: APPROVE_READY_TIMEOUT_MS,
   })
+  if (await notice.isVisible()) {
+    const reason = await notice.getAttribute(
+      'data-extension-pairing-rejection-reason',
+    )
+    throw new Error(
+      [await notice.innerText(), reason].filter(Boolean).join(' — '),
+    )
+  }
+  if (await vaultStep.isVisible()) await nameFirstVault(vaultPage, vaultName)
+  await expect
+    .poll(readSetupState, { timeout: APPROVE_READY_TIMEOUT_MS })
+    .toMatchObject({
+      status: 'ready',
+      selectedVaultName: vaultName,
+      eventCount: expect.any(Number),
+    })
 }
 
 /**
@@ -116,6 +108,7 @@ const APPROVE_READY_TIMEOUT_MS = 45_000
 /** Approve the extension's connect request once the consent can continue. */
 export async function approveExtensionConnect(vaultPage: Page): Promise<void> {
   const approve = vaultPage.getByTestId('approve-extension-device-btn')
-  await expect(approve).toBeEnabled({ timeout: APPROVE_READY_TIMEOUT_MS })
-  await approve.click()
+  // A real click waits for the button to be enabled, stationary and under
+  // the pointer after scrolling, all within the same consent deadline.
+  await approve.click({ timeout: APPROVE_READY_TIMEOUT_MS })
 }
