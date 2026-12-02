@@ -8,6 +8,7 @@ import {
   flushNookLogPersistQueue,
   mockBip39Wordlist,
   openPasswordManagerImport,
+  submitPasswordManagerImport,
   readPersistedAppLogs,
   revealSecretInRow,
   storedZip,
@@ -245,10 +246,8 @@ test.describe('local vault', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('chrome-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('Imported 1 logins')
+    const result = await submitPasswordManagerImport(page, 'chrome-passwords')
+    await expect(result).toContainText('Imported 1 logins')
 
     await openVaultPage(page)
     const loginGroup = page.getByTestId('vault-group-login')
@@ -260,13 +259,15 @@ test.describe('local vault', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('chrome-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('Imported 0 logins')
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('1 duplicates')
+    const duplicate = await submitPasswordManagerImport(
+      page,
+      'chrome-passwords',
+    )
+    await expect(duplicate).toContainText('Imported 0 logins')
+    await expect(duplicate).toContainText('1 duplicates')
+    await openVaultPage(page)
+    await expect(loginGroup.getByTestId('secret-row')).toHaveCount(1)
+    await expect(loginGroup).toContainText('chrome-alice')
   })
 
   test('imports Bitwarden logins and secure notes from JSON', async ({
