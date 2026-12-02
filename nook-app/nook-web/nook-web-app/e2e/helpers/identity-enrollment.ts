@@ -4,7 +4,6 @@ import { keepVaultIdleLockDisabled } from './device-enrollment'
 import {
   clearBrowserVault,
   disableVaultIdleLock,
-  waitForVaultOperationsIdle,
   waitForVaultUnlocked,
 } from './vault-runtime'
 import {
@@ -134,17 +133,14 @@ export async function expectIdentityMembers(
 ): Promise<void> {
   await openManagePage(page, ManagePage.Devices)
   const rows = page.getByTestId('vault-member-row')
-  await expect
-    .poll(
-      async () => {
-        if ((await rows.count()) === expectedMembers) return true
-        await page.getByTestId('identity-sync-now-btn').click()
-        await waitForVaultOperationsIdle(page)
-        return (await rows.count()) === expectedMembers
-      },
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe(true)
+  if ((await rows.count()) !== expectedMembers) {
+    await page.getByTestId('identity-sync-now-btn').click({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+  }
+  await expect(rows).toHaveCount(expectedMembers, {
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
 }
 
 /** Save the granted vault locally, then open that copy. */
@@ -209,7 +205,10 @@ export async function joinIdentityThroughCode({
     timeout: UI_TIMEOUT_MS,
   })
   await redeemIdentityEnrollmentCode(joiner, issued.passphrase)
-  await openVaultAfterIdentityJoin(joiner)
-  await expectIdentityMembers(member, expectedMembers)
+  // Redemption has published the membership. Each browser now reads its own view.
+  await Promise.all([
+    openVaultAfterIdentityJoin(joiner),
+    expectIdentityMembers(member, expectedMembers),
+  ])
   await openVaultPage(member)
 }
