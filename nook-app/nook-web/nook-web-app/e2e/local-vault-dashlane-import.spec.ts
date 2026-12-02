@@ -1,7 +1,8 @@
-import { expect, test } from './fixtures'
+import { expect, test, type Page } from './fixtures'
 import {
   clearBrowserVault,
   connectLocalVault,
+  ENROLLMENT_UNLOCK_TIMEOUT_MS,
   mockBip39Wordlist,
   openPasswordManagerImport,
   storedZip,
@@ -9,6 +10,17 @@ import {
   openVaultSection,
   VaultSection,
 } from './helpers'
+
+async function importDashlane(page: Page) {
+  const result = page.getByTestId('dashlane-import-result')
+  const error = page.getByTestId('dashlane-import-error')
+  await page.getByTestId('dashlane-import-submit').click()
+  await expect(result.or(error)).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await expect(error).toHaveCount(0)
+  return result
+}
 
 test.describe('local vault Dashlane import', () => {
   test.beforeEach(async ({ page }) => {
@@ -43,10 +55,8 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 2 records',
-    )
+    const result = await importDashlane(page)
+    await expect(result).toContainText('Imported 2 records')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
@@ -62,13 +72,17 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 0 records',
-    )
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      '2 duplicates',
-    )
+    const duplicate = await importDashlane(page)
+    await expect(duplicate).toContainText('Imported 0 records')
+    await expect(duplicate).toContainText('2 duplicates')
+    await openVaultPage(page)
+    for (const kind of ['login', 'authenticator']) {
+      const rows = page
+        .getByTestId('vault-group-' + kind)
+        .getByTestId('secret-row')
+      await expect(rows).toHaveCount(1)
+      await expect(rows).toContainText('dash-alice')
+    }
   })
 
   test('imports Dashlane notes and credit cards from ZIP', async ({ page }) => {
@@ -94,13 +108,9 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'application/zip',
       buffer: exportZip,
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 3 records',
-    )
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      '1 unsupported',
-    )
+    const result = await importDashlane(page)
+    await expect(result).toContainText('Imported 3 records')
+    await expect(result).toContainText('1 unsupported')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText('bob')
