@@ -198,10 +198,11 @@ test('retry after admission saves only the selected cloud beside the original wi
   })
   expect(admit).toHaveBeenCalledOnce()
   expect(save).toHaveBeenCalledTimes(2)
-  expect(save).toHaveBeenCalledWith(
-    remote.identity.identityId,
-    expect.objectContaining({ draft }),
-  )
+  const expectedSave = {
+    identityId: remote.identity.identityId,
+    selection: { draft },
+  }
+  expect(save.mock.calls).toMatchObject([[expectedSave], [expectedSave]])
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
   expect(vault.providers).toEqual([])
   expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
