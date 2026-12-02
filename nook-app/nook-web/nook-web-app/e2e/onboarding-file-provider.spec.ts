@@ -678,14 +678,18 @@ test.describe('iCloud provider setup', () => {
     const signInControl = page.getByTestId('icloud-sign-in-btn')
     const error = page.getByTestId('guided-cloud-error')
     await expect(error).toBeVisible()
-    await expect(error).toHaveText(enLocale.provider_setup.icloud_sign_in_failed)
+    await expect(error).toHaveText(
+      enLocale.provider_setup.icloud_sign_in_failed,
+    )
     await page.getByTestId('guided-cloud-retry').click()
     await expect(error).toHaveCount(0)
     await expect(signInControl).toBeVisible()
     await expect(signInControl.locator('div.absolute.inset-0')).toHaveCount(0)
     await expect(signInControl).not.toHaveClass(/opacity-60/)
     await page.getByTestId('mock-cloudkit-sign-in').click()
-    await expect(error).toHaveText(enLocale.provider_setup.icloud_sign_in_failed)
+    await expect(error).toHaveText(
+      enLocale.provider_setup.icloud_sign_in_failed,
+    )
   })
 })
 
