@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-import type { Locator, Route } from '@playwright/test'
-import { expect, test } from './fixtures'
+import type { BrowserContext, Locator, Route } from '@playwright/test'
+import { expect, test as base } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
@@ -30,6 +30,21 @@ import {
   waitForVaultInitialized,
 } from './helpers'
 
+const test = base.extend<{ newReceiver: () => Promise<BrowserContext> }>({
+  newReceiver: async ({ browser }, use) => {
+    const contexts: BrowserContext[] = []
+    try {
+      await use(async () => {
+        const context = await createIsolatedContext(browser)
+        contexts.push(context)
+        return context
+      })
+    } finally {
+      await Promise.all(contexts.map((context) => context.close()))
+    }
+  },
+})
+
 // Scan the QR as a phone would see it on a high-density display.
 test.use({ deviceScaleFactor: 3 })
 
@@ -55,7 +70,7 @@ async function expectScannableInvitation(
 test('hands the same invitation to a second device and counts it only after joining', async ({
   page: sender,
   context,
-  browser,
+  newReceiver,
 }, testInfo) => {
   test.setTimeout(180_000)
   const drive = {
@@ -197,8 +212,8 @@ test('hands the same invitation to a second device and counts it only after join
   expect((await manual.inputValue()) === invitation).toBe(true)
   await expect(count).toHaveCount(0)
 
-  const recipient = await createIsolatedContext(browser)
-  try {
+  const recipient = await newReceiver()
+  await test.step('Join the invited device', async () => {
     expect(
       (await recipient.storageState({ indexedDB: true })).origins.length,
     ).toBe(0)
@@ -352,8 +367,8 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(sender.getByTestId('identities-hub')).toBeVisible()
     await expect(guide).toHaveCount(0)
 
-    const replayContext = await createIsolatedContext(browser)
-    try {
+    const replayContext = await newReceiver()
+    await test.step('Reject a redeemed invitation', async () => {
       const replay = await replayContext.newPage()
       await shared.install(replay, drive)
       await replay.goto(localizeAppLinkForE2e(sender, invitation))
@@ -369,12 +384,8 @@ test('hands the same invitation to a second device and counts it only after join
       expect((await listLocalVaultEntries(replay)).length).toBe(0)
       await expect(sender.getByTestId('identities-hub')).toBeVisible()
       await expect(guide).toHaveCount(0)
-    } finally {
-      await replayContext.close()
-    }
-  } finally {
-    await recipient.close()
-  }
+    })
+  })
 })
 
 test('an invalid invite stays on step 04 in either language on a narrow screen', async ({

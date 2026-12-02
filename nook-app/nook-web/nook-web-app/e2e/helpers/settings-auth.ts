@@ -1,3 +1,4 @@
+import type { StorageProvider } from '$app-wasm'
 import { expect, type Page } from '@playwright/test'
 import { deviceProtectionButtonReady } from './device-protection-readiness'
 import type { ProviderLoadOptions } from '$lib/vault/providers.svelte'
@@ -154,6 +155,29 @@ export async function openStorageSettings(page: Page) {
   })
 }
 
+type FirstCloudSync = {
+  readonly page: Page
+  readonly type: StorageProvider['provider']['type']
+}
+
+async function waitForFirstCloudSync({ page, type }: FirstCloudSync) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (kind) =>
+            window.__nookVault?.syncProviders.some(
+              (row) =>
+                row.provider.type === kind &&
+                row.syncCheckpoint.state === 'synced',
+            ),
+          type,
+        ),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe(true)
+}
+
 /** Add and connect a GitHub sync provider from vault settings (vault must be unlocked). */
 export async function connectGithubSyncProviderFromSettings(
   page: Page,
@@ -170,7 +194,8 @@ export async function connectGithubSyncProviderFromSettings(
   await page.getByTestId('github-repo-input').fill(repoName)
   await page.getByTestId('github-pat-input').fill(pat)
   await page.getByTestId('connect-provider-btn').click()
-  await waitForVaultOperationsIdle(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)
+  const connection: FirstCloudSync = { page, type: 'github' }
+  await waitForFirstCloudSync(connection)
 }
 
 export const SETTINGS_SECTION_TEST_IDS = {
@@ -229,7 +254,8 @@ export async function connectGoogleDriveSyncProviderFromSettings(
   await waitForGoogleOAuthSignedIn(page)
   // Connect & sync opens or creates the account's one Nook root folder.
   await page.getByTestId('connect-provider-btn').click()
-  await waitForVaultOperationsIdle(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)
+  const connection: FirstCloudSync = { page, type: 'oauth-file' }
+  await waitForFirstCloudSync(connection)
 }
 
 /** An open vault session shows the vault shell, the hub, an identity page,
