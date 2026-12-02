@@ -107,23 +107,35 @@
 
   function directInviteDestination(): InviteDestination {
     if (returning) return InviteDestination.Chooser
-    if (APP_KIND === VaultApplication.Sentinel || vault.isAuthenticated ||
-        vault.localVaultPresent || vault.localVaults.length) return InviteDestination.Workspace
+    if (
+      APP_KIND === VaultApplication.Sentinel ||
+      vault.isAuthenticated ||
+      vault.localVaultPresent ||
+      vault.localVaults.length
+    ) return InviteDestination.Workspace
     if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
-      return vault.identityDirectory.view.identities.length === 0 ? InviteDestination.Chooser : InviteDestination.Workspace
-    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return InviteDestination.Chooser
+      return vault.identityDirectory.view.identities.length === 0
+        ? InviteDestination.Chooser
+        : InviteDestination.Workspace
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing)
+      return InviteDestination.Chooser
     // A protected browser with an unread directory may hold a vaultless identity.
     return InviteDestination.Pending
   }
 
   // Keep the invite's origin when new protection reloads the local directory.
-  let inviteExit = $state.raw<false | { code: string; destination: Exclude<InviteDestination, InviteDestination.Pending> }>(false)
+  type InviteExit = {
+    code: string
+    destination: Exclude<InviteDestination, InviteDestination.Pending>
+  }
+  let inviteExit = $state.raw<InviteExit | false>(false)
   const inviteDestination = $derived(inviteExit ? inviteExit.destination : directInviteDestination())
   $effect.pre(() => {
     if (!vault.enrollmentFromUrlPending) inviteExit = false
     else if (!vault.isInitializing && (!inviteExit || inviteExit.code !== vault.prefillEnrollmentCode)) {
       const destination = directInviteDestination()
-      if (destination !== InviteDestination.Pending) inviteExit = { code: vault.prefillEnrollmentCode, destination }
+      if (destination !== InviteDestination.Pending)
+        inviteExit = { code: vault.prefillEnrollmentCode, destination }
     }
   })
   function returnFromInvite(): Promise<void> {
