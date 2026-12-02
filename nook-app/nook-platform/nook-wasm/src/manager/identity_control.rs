@@ -503,7 +503,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn listed_vault_opens_an_identity_grant_before_individual_enrollment() -> anyhow::Result<()> {
+    async fn listed_vault_opens_an_identity_grant_before_individual_enrollment()
+    -> anyhow::Result<()> {
         use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
         use nook_core::{PlacedNamespace, StoreId, VaultEvent};
 

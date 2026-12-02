@@ -308,6 +308,7 @@ mod browser_tests {
         }
         .encode()?;
         use nook_core::ProviderFailureCode;
+        use wasm_bindgen::JsCast;
         for (failure, expected) in [
             (
                 vec![FetchRoute::failing("GET", REPO, 404)],
@@ -334,7 +335,7 @@ mod browser_tests {
             let Err(error) = list_remote_vaults(&source, "").await else {
                 anyhow::bail!("an unreadable repository or tree cannot be reported empty");
             };
-            let message = js_sys::Error::from(wasm_bindgen::JsValue::from(error)).message();
+            let message = js_sys::Error::unchecked_from_js(error.into()).message();
             assert_eq!(
                 ProviderFailureCode::classify(&String::from(message)),
                 expected
