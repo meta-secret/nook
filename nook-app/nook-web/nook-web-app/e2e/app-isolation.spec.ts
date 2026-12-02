@@ -4,7 +4,8 @@ import {
   createLocalVaultOnLogin,
   openReturningVaultRoutes,
   UI_TIMEOUT_MS,
-  waitForVaultInitialized,
+  waitForVaultAppMount,
+  ENROLLMENT_UNLOCK_TIMEOUT_MS,
 } from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 
@@ -22,9 +23,9 @@ type RejectedPairingRuntime = {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await waitForVaultInitialized(page)
+  await waitForVaultAppMount(page)
   await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({
-    timeout: UI_TIMEOUT_MS,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await expect(page.getByTestId('migrate-legacy-vaults-link')).toHaveCount(0)
 })
@@ -130,11 +131,11 @@ test('keeps extension routing and local session behavior app-specific', async ({
   await extensionContext.addInitScript(installMockPasskeyRuntime)
   const extensionPage = await extensionContext.newPage()
   await extensionPage.goto(new URL(page.url()).origin)
-  await waitForVaultInitialized(extensionPage)
+  await waitForVaultAppMount(extensionPage)
   await expect(
     extensionPage.getByTestId('login-create-vault-chooser'),
   ).toBeVisible({
-    timeout: UI_TIMEOUT_MS,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await createLocalVaultOnLogin(extensionPage, 'Isolated extension device')
   await expect(extensionPage.getByTestId('vault-panel')).toBeVisible()

@@ -9,6 +9,7 @@ import {
   keepVaultIdleLockDisabled,
   openStoreId,
   waitForVaultOperationsIdle,
+  waitForVaultAppMount,
   parseJson,
   SENTINEL_APP,
   requireRecord,
@@ -51,7 +52,8 @@ async function createSentinelParticipantResponse(
 ): Promise<{ context: BrowserContext; responseLink: string }> {
   const context = await createIsolatedContext(browser)
   await context.addInitScript(() => {
-    localStorage.setItem('nook_e2e_manual_passkey', 'true')
+    if (location.protocol === 'http:' || location.protocol === 'https:')
+      localStorage.setItem('nook_e2e_manual_passkey', 'true')
   })
   const participant = await context.newPage()
   const invitation = new URL(invitationLink)
@@ -60,6 +62,7 @@ async function createSentinelParticipantResponse(
     localAppUrl,
   ).toString()
   await participant.goto(participantUrl)
+  await waitForVaultAppMount(participant)
   await expect(
     participant.getByTestId('sentinel-genesis-participant-step'),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -340,6 +343,7 @@ test.describe('passkey device-key protection', () => {
         localStorage.setItem('nook_e2e_manual_passkey', 'true')
       })
       await page.goto('/')
+      await waitForVaultAppMount(page)
 
       await page.getByTestId('get-started-path-sentinel').click()
       await page.getByTestId('sentinel-dashboard-card-stack').click()
@@ -493,6 +497,7 @@ test.describe('passkey device-key protection', () => {
         localStorage.setItem('nook_e2e_manual_passkey', 'true')
       })
       await page.goto('/')
+      await waitForVaultAppMount(page)
       await queueSentinelInitiatorKeys(page)
 
       await page.evaluate(() => {
