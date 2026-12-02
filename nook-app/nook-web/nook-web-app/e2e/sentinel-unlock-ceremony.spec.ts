@@ -109,7 +109,7 @@ test.describe(
             localStorage.setItem('nook_e2e_manual_passkey', 'true')
         })
         await participantDevice.goto(
-          localizeAppLinkForE2e(participantDevice, invitationLink),
+          localizeAppLinkForE2e(deviceA, invitationLink),
         )
         await waitForVaultAppMount(participantDevice)
         await expect(
@@ -151,10 +151,9 @@ test.describe(
       }
 
       async function addParticipant(
-        participantDevice: Page,
+        responseLink: string,
         participantName: string,
       ) {
-        const responseLink = await connectParticipant(participantDevice)
         await deviceA.goto(localizeAppLinkForE2e(deviceA, responseLink))
         await expect(
           deviceA.getByTestId('sentinel-genesis-authentication-ready'),
@@ -165,8 +164,12 @@ test.describe(
         await deviceA.getByTestId('sentinel-genesis-add-participant').click()
       }
 
-      await addParticipant(deviceB, 'Member device B')
-      await addParticipant(deviceC, 'Member device C')
+      const [responseB, responseC] = await Promise.all([
+        connectParticipant(deviceB),
+        connectParticipant(deviceC),
+      ])
+      await addParticipant(responseB, 'Member device B')
+      await addParticipant(responseC, 'Member device C')
       await expect(
         deviceA.getByTestId('sentinel-genesis-participant-count'),
       ).toHaveCount(0)
