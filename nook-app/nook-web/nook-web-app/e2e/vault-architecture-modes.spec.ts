@@ -27,6 +27,7 @@ import {
   openReturningVaultRoutes,
   openOnboardDevicePanel,
   showIssuedEnrollmentLink,
+  pickOnboardInviteAccount,
   openStorageSettings,
   revealSecretValue,
   seedGithubSyncProvidersWhileUnlocked,
@@ -790,12 +791,6 @@ test.describe('vault architecture modes', () => {
       ),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openOnboardDevicePanel(page)
-    const joinerPick = accounts.getByTestId(
-      `authorized-account-pick-${SHARED_JOINER_IDENTITY}`,
-    )
-    await expect(joinerPick).toBeEnabled({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
     const [sharedFolder] = driveStub.getSharedFolders()
     if (!sharedFolder) throw new Error('shared Drive folder was not available.')
     expect(sharedFolder.id).toBe(e2eDriveFolderId(SHARED_PROVIDER.fileName))
@@ -803,8 +798,9 @@ test.describe('vault architecture modes', () => {
       E2E_GOOGLE_ACCOUNT_EMAIL,
       SHARED_JOINER_IDENTITY,
     ])
-    await joinerPick.click()
-    await expect(joinerPick).toBeChecked()
+    await pickOnboardInviteAccount(page, {
+      inviteAccount: SHARED_JOINER_IDENTITY,
+    })
     await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     await page.getByTestId('onboard-device-submit').click()
 
