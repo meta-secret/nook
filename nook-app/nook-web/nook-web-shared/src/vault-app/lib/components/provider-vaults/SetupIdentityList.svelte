@@ -17,6 +17,7 @@ once: there is no plan to apply.
   import { repeatedIdentityNames, type CompactIdentityCard } from '$lib/components/provider-vaults/identity-plan.svelte'
   import {
     SetupIdentityOffer,
+    setupIdentityOffer,
     SetupRecoveryKind,
     recoverableWithPassphrase,
     type SetupRecovery,
@@ -56,27 +57,12 @@ once: there is no plan to apply.
 
   const busy = $derived(disabled || working !== '' || vault.isVerifying)
 
-  /** The one button Rust's setup action gives a card. */
-  function offer(choice: ProviderIdentityChoice): SetupIdentityOffer {
-    switch (choice.setup.kind) {
-      case 'continue':
-        return SetupIdentityOffer.Continue
-      case 'inUse':
-        return SetupIdentityOffer.NoAction
-      case 'requestToJoin':
-        return SetupIdentityOffer.Join
-      case 'waiting':
-        return SetupIdentityOffer.Check
-      case 'unavailable':
-        return SetupIdentityOffer.NoAction
-    }
-  }
 </script>
 
 <div class="space-y-3" data-testid="setup-identity-list">
   {#each choices as choice (choice.identity.identityId)}
     {@const running = working === choice.identity.identityId}
-    {@const offered = offer(choice)}
+    {@const offered = setupIdentityOffer(choice)}
     <section
       class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
       data-testid="setup-identity"

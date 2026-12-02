@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import type { GuidedKeyringJoin } from '$lib/vault/identity-join-wait'
+  import { GuidedKeyringJoinPhase, type GuidedKeyringJoin } from '$lib/vault/identity-join-wait'
   import { GuidedKeyringJoinActions } from '$lib/vault/guided-keyring-join'
   import { Button } from '$lib/components/ui/button'
   import FirstRunJoinStep from './FirstRunJoinStep.svelte'
@@ -17,8 +17,8 @@
     if (working) return
     working = true
     try {
-      if (step.phase === 'request') await actions.request(step)
-      else if (step.phase === 'admitted') await actions.save(step)
+      if (step.phase === GuidedKeyringJoinPhase.Request) await actions.request(step)
+      else if (step.phase === GuidedKeyringJoinPhase.Admitted) await actions.save(step)
     } finally {
       working = false
     }
@@ -35,7 +35,7 @@
 </script>
 
 <svelte:window onpopstate={dismiss} />
-{#if step.phase === 'waiting'}
+{#if step.phase === GuidedKeyringJoinPhase.Waiting}
   <FirstRunJoinStep
     {vault}
     continuation={{
@@ -44,7 +44,7 @@
       leave: () => actions.leave(),
     }}
   />
-{:else if step.phase === 'words'}
+{:else if step.phase === GuidedKeyringJoinPhase.Words}
   <FirstRunRecoverStep
     {vault}
     join={step.join}
@@ -63,15 +63,15 @@
       {vault}
       testId="first-run-join-back"
       onBack={() => actions.leave()}
-      disabled={working || step.phase === 'saving' || step.phase === 'sending'}
+      disabled={working || step.phase === GuidedKeyringJoinPhase.Saving || step.phase === GuidedKeyringJoinPhase.Sending}
     />
     <h1 class="text-2xl font-semibold">{step.join.label}</h1>
-    {#if step.phase === 'sending'}
+    {#if step.phase === GuidedKeyringJoinPhase.Sending}
       <p role="status">{vault.t(I18N_KEYS.CommonConnecting)}</p>
-    {:else if step.phase === 'admitted' || step.phase === 'saving'}
+    {:else if step.phase === GuidedKeyringJoinPhase.Admitted || step.phase === GuidedKeyringJoinPhase.Saving}
       <p role="status">{vault.t(I18N_KEYS.CloudInventoryAdmitted)}</p>
     {/if}
-    {#if step.phase === 'admitted' || step.phase === 'request'}
+    {#if step.phase === GuidedKeyringJoinPhase.Admitted || step.phase === GuidedKeyringJoinPhase.Request}
       <Button
         type="button"
         disabled={working}
@@ -79,7 +79,7 @@
         data-testid="guided-keyring-retry"
       >
         {vault.t(
-          step.phase === 'admitted'
+          step.phase === GuidedKeyringJoinPhase.Admitted
             ? I18N_KEYS.CloudInventoryRetryConnection
             : I18N_KEYS.DevicesAccessTryAgain,
         )}

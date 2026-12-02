@@ -47,7 +47,7 @@ joins the keyring and setup ends on it, as after an approved join.
       {vault}
       testId="first-run-recover-back"
       disabled={busy}
-      onBack={continuation?.leave ?? (() => actions.backFromKeyring())}
+      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
     />
     <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunKeyringChosen)} />
   </div>
@@ -78,7 +78,7 @@ joins the keyring and setup ends on it, as after an approved join.
   <RecoveryWordsForm
     {vault}
     {join}
-    connect={continuation?.connect ?? (() => actions.connectProvider())}
+    connect={continuation ? continuation.connect : () => actions.connectProvider()}
     {...continuation ? { current: continuation.current } : {}}
     {leave}
     bind:working

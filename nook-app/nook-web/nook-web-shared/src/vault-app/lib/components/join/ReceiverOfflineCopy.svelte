@@ -15,7 +15,7 @@
   import SetupDockBack from '../login/SetupDockBack.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
-  import { ReceiverStage } from './receiver-stage'
+  import { ReceiverStage, ReceiverTransferPhase } from './receiver-stage'
 
   let {
     vault,
@@ -28,7 +28,7 @@
   let picked = $state('')
   let editedName = $state<string | false>(false)
   type Transfer = {
-    phase: 'rename' | 'sync' | 'open'
+    phase: ReceiverTransferPhase
     label: string
     name: string
   }
@@ -76,7 +76,7 @@
   const stage = $derived.by(() => {
     if (receiving) return ReceiverStage.Connect
     if (transfer)
-      return transfer.phase === 'open'
+      return transfer.phase === ReceiverTransferPhase.Open
         ? ReceiverStage.Saved
         : ReceiverStage.SaveOffline
     if (saved && vault.deviceProtectionReady) return ReceiverStage.Saved
@@ -161,15 +161,19 @@
     }
   }
 
-  async function focusRestored(button: 'open' | 'sync'): Promise<void> {
+  async function focusRestored(
+    button: ReceiverTransferPhase.Open | ReceiverTransferPhase.Sync,
+  ): Promise<void> {
     await tick()
     if (
       document.activeElement === document.body ||
       document.activeElement === heading
-    )
-      (button === 'open' ? openButton : syncButton)?.focus({
-        preventScroll: true,
-      })
+    ) {
+      const options: FocusOptions = { preventScroll: true }
+      const target =
+        button === ReceiverTransferPhase.Open ? openButton : syncButton
+      target?.focus(options)
+    }
   }
 
   function clearError(): void {
@@ -195,7 +199,10 @@
     const context = { label: label(storeId), name: deviceName }
     picked = storeId
     const current = currentOperation(storeId)
-    transfer = { ...context, phase: rename ? 'rename' : 'sync' }
+    transfer = {
+      ...context,
+      phase: rename ? ReceiverTransferPhase.Rename : ReceiverTransferPhase.Sync,
+    }
     clearError()
     try {
       await PaintOpportunity.next()
@@ -212,7 +219,7 @@
           error = vault.t(renamed.error.translationKey)
           return
         }
-        transfer = { ...context, phase: 'sync' }
+        transfer = { ...context, phase: ReceiverTransferPhase.Sync }
         await PaintOpportunity.next()
         if (!current()) return
       }
@@ -232,7 +239,11 @@
     } finally {
       transfer = false
       if (current(true))
-        await focusRestored(savedIds.has(storeId) ? 'open' : 'sync')
+        await focusRestored(
+          savedIds.has(storeId)
+            ? ReceiverTransferPhase.Open
+            : ReceiverTransferPhase.Sync,
+        )
     }
   }
 
@@ -258,7 +269,11 @@
     if (!target || !saved || working || !vault.deviceProtectionReady) return
     const storeId = target.storeId
     const current = currentOperation(storeId)
-    transfer = { phase: 'open', label: label(storeId), name: deviceName }
+    transfer = {
+      phase: ReceiverTransferPhase.Open,
+      label: label(storeId),
+      name: deviceName,
+    }
     clearError()
     try {
       await PaintOpportunity.next()
@@ -296,7 +311,7 @@
       if (current(true)) error = vault.t(I18N_KEYS.ReceiverOpenFailed)
     } finally {
       transfer = false
-      if (current(true)) await focusRestored('open')
+      if (current(true)) await focusRestored(ReceiverTransferPhase.Open)
     }
   }
 </script>
@@ -359,9 +374,9 @@
           <ReceiverConnectionStatus
             testId="receiver-sync-status"
             message={vault.t(
-              transfer.phase === 'rename'
+              transfer.phase === ReceiverTransferPhase.Rename
                 ? I18N_KEYS.ReceiverSavingName
-                : transfer.phase === 'open'
+                : transfer.phase === ReceiverTransferPhase.Open
                   ? I18N_KEYS.ReceiverOpening
                   : I18N_KEYS.ReceiverSyncing,
             )}

@@ -15,7 +15,7 @@
     IdentityDecisionText,
     type PlannedDecision,
   } from './identity-plan.svelte'
-  import { recoverableWithPassphrase } from './setup-identity-offer'
+  import { recoverableWithPassphrase, SetupIdentityOffer, setupIdentityOffer } from './setup-identity-offer'
 
   let {
     vault,
@@ -49,6 +49,7 @@
       ? { choice, decision: choice.setup.decision }
       : false,
   )
+  const waiting = $derived(setupIdentityOffer(choice) === SetupIdentityOffer.Check)
   const standing = $derived(
     choice.setup.kind === 'inUse'
       ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
@@ -198,7 +199,7 @@
           {text.decision(pick)}
         </button>
       {/if}
-      {#if choice.setup.kind === 'waiting'}
+      {#if waiting}
         <button
           type="button"
           class="device-setup-primary membership"
@@ -224,7 +225,7 @@
       {/if}
     </GuidedInventoryVaults>
     {#if options}
-      {#if continuation || canRequest || choice.setup.kind === 'waiting'}
+      {#if continuation || canRequest || waiting}
         <details class="keyring-options">
           <summary data-testid="inventory-keyring-options"
             >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary

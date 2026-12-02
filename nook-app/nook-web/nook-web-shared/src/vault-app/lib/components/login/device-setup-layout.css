@@ -41,7 +41,8 @@
 .device-setup-layout.receiving {
   --receiver-device: max(var(--marker), var(--device-width));
   --receiver-cloud: max(var(--marker), calc(17 * var(--dot-pitch)));
-  --receiver-columns: var(--receiver-device) minmax(0, 1fr) var(--receiver-cloud);
+  --receiver-columns: var(--receiver-device) minmax(0, 1fr)
+    var(--receiver-cloud);
 }
 @media (max-width: 540px) {
   .device-setup-layout {
@@ -154,7 +155,7 @@
   text-decoration: none;
 }
 .device-setup-layout summary.device-setup-secondary::after {
-  content: '';
+  content: "";
   width: 0.4rem;
   height: 0.4rem;
   border: solid currentColor;
@@ -200,7 +201,6 @@
   padding-inline-start: 0.5rem;
   margin-inline-start: calc(-0.5rem - 2px);
 }
-
 
 .device-setup-layout .receiver-keyring {
   display: grid;

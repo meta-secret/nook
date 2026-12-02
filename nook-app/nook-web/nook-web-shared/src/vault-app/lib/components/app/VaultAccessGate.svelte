@@ -11,6 +11,7 @@
   import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import { onDestroy, untrack } from 'svelte'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
+  import { InviteDestination } from '$lib/components/join/receiver-stage'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
@@ -104,26 +105,25 @@
   let returning = $state(false)
   const appVersion = '0.1.0'
 
-  type InviteDestination = 'chooser' | 'workspace'
-  function directInviteDestination(): InviteDestination | 'pending' {
-    if (returning) return 'chooser'
+  function directInviteDestination(): InviteDestination {
+    if (returning) return InviteDestination.Chooser
     if (APP_KIND === VaultApplication.Sentinel || vault.isAuthenticated ||
-        vault.localVaultPresent || vault.localVaults.length) return 'workspace'
+        vault.localVaultPresent || vault.localVaults.length) return InviteDestination.Workspace
     if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
-      return vault.identityDirectory.view.identities.length === 0 ? 'chooser' : 'workspace'
-    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return 'chooser'
+      return vault.identityDirectory.view.identities.length === 0 ? InviteDestination.Chooser : InviteDestination.Workspace
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing) return InviteDestination.Chooser
     // A protected browser with an unread directory may hold a vaultless identity.
-    return 'pending'
+    return InviteDestination.Pending
   }
 
   // Keep the invite's origin when new protection reloads the local directory.
-  let inviteExit = $state.raw<false | { code: string; destination: InviteDestination }>(false)
+  let inviteExit = $state.raw<false | { code: string; destination: Exclude<InviteDestination, InviteDestination.Pending> }>(false)
   const inviteDestination = $derived(inviteExit ? inviteExit.destination : directInviteDestination())
   $effect.pre(() => {
     if (!vault.enrollmentFromUrlPending) inviteExit = false
     else if (!vault.isInitializing && (!inviteExit || inviteExit.code !== vault.prefillEnrollmentCode)) {
       const destination = directInviteDestination()
-      if (destination !== 'pending') inviteExit = { code: vault.prefillEnrollmentCode, destination }
+      if (destination !== InviteDestination.Pending) inviteExit = { code: vault.prefillEnrollmentCode, destination }
     }
   })
   function returnFromInvite(): Promise<void> {
@@ -186,7 +186,7 @@
           <JoinThisDevice
             {vault}
             fromLink
-            {...inviteDestination === 'chooser' ? { onBack: returnFromInvite } : {}}
+            {...inviteDestination === InviteDestination.Chooser ? { onBack: returnFromInvite } : {}}
             code={vault.prefillEnrollmentCode}
             isVerifying={vault.isVerifying}
             {onUseEnrollmentCode}

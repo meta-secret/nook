@@ -3,7 +3,11 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { localizeProviderLabel } from '$lib/auth/providers'
-  import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
+  import {
+    GuidedKeyringInviteActions,
+    GuidedKeyringInvitePhase,
+  } from '$lib/vault/guided-keyring-invite'
+  import { IdentityStandingPresentation } from '../identity-control/identity-standing'
   import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import AddDeviceFlow from '../add-device/AddDeviceFlow.svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
@@ -20,6 +24,13 @@
   } = $props()
   const actions = $derived(new GuidedKeyringInviteActions(vault))
   const snapshot = $derived(vault.identityControl.snapshot)
+  const activeMember = $derived(
+    snapshot &&
+      snapshot.identityId === step.identityId &&
+      new IdentityStandingPresentation(snapshot).isMember()
+      ? snapshot
+      : false,
+  )
   const mount = $derived(
     vault.identityControl.mounts.find((row) => row.id === step.mountId),
   )
@@ -34,17 +45,17 @@
 
   const progress = $derived.by(() => {
     switch (step.phase) {
-      case 'opening':
+      case GuidedKeyringInvitePhase.Opening:
         return vault.t(I18N_KEYS.CloudInventoryOpeningKeyring)
-      case 'verifyingPasskey':
+      case GuidedKeyringInvitePhase.VerifyingPasskey:
         return vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
-      case 'connecting':
+      case GuidedKeyringInvitePhase.Connecting:
         return vault.t(I18N_KEYS.CloudInventoryConnectingKeyring)
-      case 'preparing':
+      case GuidedKeyringInvitePhase.Preparing:
         return vault.t(I18N_KEYS.CloudInventoryPreparingInvite)
-      case 'unlock':
-      case 'failed':
-      case 'ready':
+      case GuidedKeyringInvitePhase.Unlock:
+      case GuidedKeyringInvitePhase.Failed:
+      case GuidedKeyringInvitePhase.Ready:
         return ''
     }
   })
@@ -55,15 +66,15 @@
   }
 </script>
 
-{#if step.phase === 'ready' && vault.deviceProtectionReady && snapshot && snapshot.identityId === step.identityId && snapshot.standing === 'member' && mount}
+{#if step.phase === GuidedKeyringInvitePhase.Ready && vault.deviceProtectionReady && activeMember && mount}
   {#key step.identityId + ':' + step.mountId}
     <AddDeviceFlow
       {vault}
-      identityName={snapshot.identityLabel || step.label}
+      identityName={activeMember.identityLabel || step.label}
       keyringId={step.identityId}
       preferredMountId={mount.id}
       {selectedCloud}
-      deviceCount={snapshot.deviceCount}
+      deviceCount={activeMember.deviceCount}
       onBack={() => actions.leave()}
       onOpenSync={manageAccounts}
       onManageAccounts={manageAccounts}
@@ -80,7 +91,7 @@
       />
     {/snippet}
     <div class="setup-dock-row" data-testid="guided-keyring-invite-preparation">
-      {#if step.phase === 'unlock'}
+      {#if step.phase === GuidedKeyringInvitePhase.Unlock}
         <div class="setup-dock-context">
           <h2>{vault.t(I18N_KEYS.FirstRunUnlockDevice)}</h2>
         </div>
@@ -95,7 +106,7 @@
             onProtectionReady={() => void actions.retry()}
           />
         </div>
-      {:else if step.phase === 'failed'}
+      {:else if step.phase === GuidedKeyringInvitePhase.Failed}
         <p role="alert">{step.failure}</p>
         <div class="setup-dock-controls">
           <button

@@ -56,7 +56,7 @@ here to compare. There is no polling: Check again reads the answer.
       {vault}
       testId="first-run-join-back"
       disabled={checking || vault.isVerifying}
-      onBack={continuation?.leave ?? (() => actions.backFromKeyring())}
+      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
     />
     {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
       <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
