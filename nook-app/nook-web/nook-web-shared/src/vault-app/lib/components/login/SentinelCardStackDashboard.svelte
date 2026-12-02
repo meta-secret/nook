@@ -149,6 +149,8 @@
       incomingResponse !== loadedParticipantResponse &&
       status === SentinelGenesisPhase.CollectingParticipants
     ) {
+      if (response.trim() && response.trim() !== incomingResponse)
+        participantLabel = "";
       response = incomingResponse;
       loadedParticipantResponse = incomingResponse;
       participantInputError = "";
@@ -226,8 +228,12 @@
         vault.errorMsg = vault.t(added.error.translationKey);
         return;
       }
-      response = "";
-      participantLabel = "";
+      // A second response link can arrive while the first admission is saving.
+      if (response.trim() === payload) {
+        response = "";
+        if (participantLabel.trim() === request.participantLabel)
+          participantLabel = "";
+      }
       participantInputError = "";
       selected = participants.length;
     } finally {

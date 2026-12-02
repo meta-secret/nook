@@ -196,15 +196,16 @@
   }
 
   async function addParticipant() {
-    if (!response.trim() || isBusy || actionBusy) return;
+    const payload = response.trim();
+    if (!payload || isBusy || actionBusy) return;
     actionBusy = true;
     try {
-      const added = await onAddParticipant(response.trim());
+      const added = await onAddParticipant(payload);
       if (added.isErr()) {
         vault.errorMsg = vault.t(added.error.translationKey);
         return;
       }
-      response = "";
+      if (response.trim() === payload) response = "";
     } finally {
       actionBusy = false;
     }
