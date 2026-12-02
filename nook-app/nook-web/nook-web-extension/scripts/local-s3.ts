@@ -60,21 +60,28 @@ type PlaywrightWebServers = Extract<
 export const localS3WebServer = (
   isCi: boolean,
 ): PlaywrightWebServers[number] => {
-  // The shell expands `$d` to the directory `mktemp -d` made.
-  const scratchDir = '"$d"'
+  // The native Windows Task creates a private directory for each suite.
+  const windows = process.platform === 'win32'
+  const scratchDir = windows ? '"%NOOK_E2E_S3_DATA%"' : '"$d"'
+  const launch = windows
+    ? '"%NOOK_E2E_S3_EXE%"'
+    : 'd="$(mktemp -d)" && exec weed'
   const channel = resolveExtensionChannel()
   return {
     name: 'local-s3',
-    // `exec` lets Playwright's graceful shutdown wait for weed itself.
-    command: `d="$(mktemp -d)" && exec weed ${weedArguments(`-logdir=${scratchDir}`, scratchDir, channel).join(' ')}`,
+    // Playwright owns the fixture process tree and waits for its bucket.
+    command: `${launch} ${weedArguments(`-logdir=${scratchDir}`, scratchDir, channel).join(' ')}`,
     cwd: extensionRoot,
     // 404 until weed has created the bucket: the fixture's anonymous
     // identity may list only this empty prefix.
     url: `${LOCAL_S3_ENDPOINT}/${LOCAL_S3_BUCKET}?list-type=2&prefix=ready-probe%2F`,
     reuseExistingServer: !isCi,
     timeout: isCi ? 120_000 : 30_000,
-    // weed mini waits up to 10 s for its admin component before stopping.
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 },
+    // POSIX shutdown allows weed mini to stop its admin component. Windows
+    // lets Playwright terminate the native process tree.
+    ...(windows
+      ? {}
+      : { gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 } }),
   }
 }
 
