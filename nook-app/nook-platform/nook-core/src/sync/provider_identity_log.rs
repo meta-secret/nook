@@ -162,6 +162,9 @@ pub struct ProviderIdentityLogEvents {
 /// One listed identity with its public facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedIdentityLog {
+    /// An approved membership can also be a founder's synced passkey.
+    /// Reserve an applicant only when its signed request is in the log.
+    pub approved_request: bool,
     pub identity_id: IdentityId,
     pub log: ProviderIdentityLog,
     pub(crate) public_name: IdentityPublicName,
@@ -179,6 +182,7 @@ impl ProviderIdentityLogEvents {
         } = self;
         if events.is_empty() {
             return Ok(ListedIdentityLog {
+                approved_request: false,
                 identity_id,
                 log: ProviderIdentityLog::Absent,
                 public_name: IdentityPublicName::Unpublished,
@@ -211,7 +215,18 @@ impl ProviderIdentityLogEvents {
             ListingIdentity::NoIdentityInUse => (false, ProviderIdentityJoin::NotAsked),
             ListingIdentity::InUse(key) => key.standing_in(&state),
         };
+        let approved_request = match this_browser {
+            ListingIdentity::InUse(key) if join == ProviderIdentityJoin::Approved => {
+                log.ordered_applicable_events()?.iter().any(|(_, event)| {
+                    matches!(event.body.operations.as_slice(),
+                        [crate::IdentityControlOperation::MemberJoinRequested { member }]
+                            if member.app_id == key.app_id && event.is_self_signed_join_request())
+                })
+            }
+            _ => false,
+        };
         Ok(ListedIdentityLog {
+            approved_request,
             identity_id,
             log: ProviderIdentityLog::Read {
                 devices: ProviderLogCount::of(devices.len()),
@@ -523,6 +538,21 @@ mod tests {
         assert_eq!(
             join_of(&asked.log, &key)?,
             (false, ProviderIdentityJoin::Approved)
+        );
+
+        assert!(
+            provider_events(&asked.log)?
+                .read(&ListingIdentity::InUse(key.clone()))?
+                .approved_request
+        );
+        let founder_key = ListingAppKey {
+            app_id: asked.founder.app.app_id().clone(),
+            ..key.clone()
+        };
+        assert!(
+            !provider_events(&asked.log)?
+                .read(&ListingIdentity::InUse(founder_key))?
+                .approved_request
         );
 
         // The same member key whose identity here already has a log or

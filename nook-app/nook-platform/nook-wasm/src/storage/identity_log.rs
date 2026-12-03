@@ -192,11 +192,8 @@ impl NookDatabase {
         }
         let rexie = NookDatabase::open_nook_database().await?;
         let stores: &[&str] = match &admission {
-            IdentityLogAdmission::Append
-            | IdentityLogAdmission::Create(IdentityLogOrigin::Unnamed) => &[STORE_EVENTS],
-            IdentityLogAdmission::Create(IdentityLogOrigin::ExplicitName { .. }) => {
-                &[STORE_EVENTS, "vault"]
-            }
+            IdentityLogAdmission::Append => &[STORE_EVENTS],
+            IdentityLogAdmission::Create(_) => &[STORE_EVENTS, "vault"],
         };
         let transaction = rexie
             .transaction(stores, TransactionMode::ReadWrite)
@@ -213,11 +210,20 @@ impl NookDatabase {
                     "This keyring already has a control log.".to_owned(),
                 ));
             }
+            let vault = transaction.store("vault").map_err(|error| {
+                NookError::IndexedDb(format!("Identity directory store error: {error:?}"))
+            })?;
+            let directory = Self::load_directory_for_write(&vault).await?;
+            if directory
+                .identities()
+                .iter()
+                .any(|record| &record.identity_id == identity_id && record.has_reserved_join())
+            {
+                return Err(NookError::Database(
+                    "The applicant key is reserved for a pending join.".to_owned(),
+                ));
+            }
             if let IdentityLogOrigin::ExplicitName { app_key, label } = origin {
-                let vault = transaction.store("vault").map_err(|error| {
-                    NookError::IndexedDb(format!("Identity directory store error: {error:?}"))
-                })?;
-                let directory = Self::load_directory_for_write(&vault).await?;
                 let fresh_id = directory
                     .fresh_identity_for_naming(&FreshIdentityNaming {
                         app_key,

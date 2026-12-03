@@ -67,6 +67,24 @@ pub struct FreshIdentityNaming<'a> {
 }
 
 impl IdentityRecord {
+    /// Keep this provisional key available to complete an outstanding join.
+    pub fn reserve_join(&mut self, target: &IdentityId) {
+        if self.identity_id != *target && !self.reserved_joins.contains(target) {
+            self.reserved_joins.push(target.clone());
+        }
+    }
+
+    /// A verified denial releases only its own target. Absence from a
+    /// provider listing cannot prove that another provider denied a request.
+    pub fn release_denied_join(&mut self, target: &IdentityId) {
+        self.reserved_joins.retain(|id| id != target);
+    }
+
+    #[must_use]
+    pub fn has_reserved_join(&self) -> bool {
+        !self.reserved_joins.is_empty()
+    }
+
     /// Nothing ties this local identity to an identity yet, so its key can
     /// still take an approved identity's id. A provider listing asks the same
     /// question before it offers to finish a join.
@@ -150,7 +168,7 @@ impl IdentityDirectory {
             return Err(MultiDeviceError::IdentityLabelEmpty);
         }
         let local = self.local_identity_for_app_key(request.app_key)?;
-        if !local.is_fresh_local_identity(request.local_log) {
+        if local.has_reserved_join() || !local.is_fresh_local_identity(request.local_log) {
             return Err(MultiDeviceError::IdentityAlreadyInUse {
                 identity_id: local.identity_id.to_string(),
             });
@@ -178,8 +196,9 @@ impl IdentityDirectory {
 mod tests {
     use super::*;
     use crate::{
-        DeviceSigningPublicKey, IdentityCreation, IdentityMember, IdentityPublicName,
-        MemberLabelState, ReplicatedIdentityMembership, ReplicatedVaultGrant, StoreId, VaultKeys,
+        DeviceSigningPublicKey, IdentityCreation, IdentityDirectoryRejection, IdentityMember,
+        IdentityPublicName, MemberLabelState, ReplicatedIdentityMembership, ReplicatedVaultGrant,
+        StoreId, VaultKeys,
     };
 
     /// A browser with one local identity per app key it protects.
@@ -471,6 +490,41 @@ mod tests {
             .find(|record| &record.identity_id == identity_id)
             .map(|record| record.label.clone())
             .ok_or_else(|| anyhow::anyhow!("no identity {identity_id}"))
+    }
+
+    #[test]
+    fn pending_keys_remain_adoptable_but_cannot_found_a_keyring() -> anyhow::Result<()> {
+        let key = AppKey::generate()?;
+        let (installation, local) = Installation::new().protect(&key)?;
+        let first = IdentityId::generate()?;
+        let second = IdentityId::generate()?;
+        let mut record = installation.directory.selected()?.clone();
+        let original = serde_json::to_string(&record)?;
+        assert!(!original.contains("reserved_joins"));
+        record = serde_json::from_str(&original)?;
+        record.reserve_join(&first);
+        record.reserve_join(&first);
+        record.reserve_join(&second);
+        record = serde_json::from_str(&serde_json::to_string(&record)?)?;
+        record.release_denied_join(&second);
+        let directory = installation
+            .directory
+            .replace_selected(record.clone())
+            .map_err(IdentityDirectoryRejection::into_cause)?;
+        assert!(named(directory.clone(), &key, "Mine", LocalIdentityLog::Empty).is_err());
+        assert_eq!(
+            directory.invitation_binding(&IdentityInvitationBindingRequest {
+                app_key: &key,
+                invited: &first,
+                local_log: LocalIdentityLog::Empty,
+            })?,
+            IdentityInvitationBinding::Adopt {
+                local_identity_id: local
+            }
+        );
+        record.release_denied_join(&first);
+        assert_eq!(serde_json::to_string(&record)?, original);
+        Ok(())
     }
 
     #[test]

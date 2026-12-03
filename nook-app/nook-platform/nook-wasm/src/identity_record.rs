@@ -169,6 +169,7 @@ enum NookIdentitySnapshotLoadValue {
 #[derive(Clone)]
 pub struct NookIdentitySnapshot {
     setup_state: NookIdentitySetupState,
+    pending_join: bool,
     identity_id: String,
     label: String,
     control_epoch: u64,
@@ -214,6 +215,7 @@ impl NookIdentitySnapshot {
             .unwrap_or_default();
         Self {
             setup_state: NookIdentitySetupState::Established,
+            pending_join: record.has_reserved_join(),
             identity_id: record.identity_id.as_str().to_owned(),
             label: record.label.clone(),
             control_epoch: record.control_epoch.into(),
@@ -255,6 +257,12 @@ impl NookIdentitySnapshot {
 
 #[wasm_bindgen]
 impl NookIdentitySnapshot {
+    /// The local key is being kept available for an outstanding request.
+    #[wasm_bindgen(getter, js_name = pendingJoin)]
+    pub fn pending_join(&self) -> bool {
+        self.pending_join
+    }
+
     #[wasm_bindgen(getter, js_name = setupState)]
     pub fn setup_state(&self) -> NookIdentitySetupState {
         self.setup_state

@@ -296,6 +296,7 @@ impl IdentityDirectory {
                     identity_id: record.identity_id.to_string(),
                 });
             }
+            record.reserved_joins.clear();
             record.identity_id = request.replicated_identity_id.clone();
             record.control_epoch = record.control_epoch.next();
             match request.label {

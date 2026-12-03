@@ -283,6 +283,7 @@ pub(crate) trait ProviderLocation {
         let held = BrowserHeldVaults::load(session_app_id).await?;
         let (observations, identity_logs) =
             try_join(self.observations(), self.identity_logs(&held.identity)).await?;
+        super::identity_record::JoinReservation::reconcile(&held.identity, &identity_logs).await?;
         let unheld = held.unheld(&observations);
         let inspected = self
             .inspect_vaults(VaultInspection {

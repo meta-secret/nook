@@ -103,7 +103,7 @@ impl<'a> ProtectedIdentityPublication<'a> {
     pub(crate) async fn save_new(
         mut self,
         signer: MemberSigner<'_>,
-        scope: NewIdentityScope,
+        scope: NewIdentityScope<'_>,
     ) -> Result<ProtectedLocalIdentitySave, NookError> {
         IdentityTransitionAdmission { store: self.store }
             .check()
@@ -115,6 +115,17 @@ impl<'a> ProtectedIdentityPublication<'a> {
         .await?;
         // Recheck under the same write transaction as publication: a second
         // tab may have finished setup while the authenticator was open.
+        if let NewIdentityScope::BesideApplicant(applicant) = scope {
+            let selected = self
+                .directory
+                .selected()
+                .map_err(NookDatabase::map_domain_error)?;
+            if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
+                return Err(NookError::Database(
+                    "The pending applicant changed during setup.".to_owned(),
+                ));
+            }
+        }
         if matches!(scope, NewIdentityScope::FirstInvitedDevice)
             && (!self.directory.identities().is_empty() || !keyring.entries().is_empty())
         {

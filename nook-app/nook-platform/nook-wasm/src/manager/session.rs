@@ -256,6 +256,10 @@ pub(in crate::manager) enum LocalIdentityCreation {
     #[default]
     ExistingIdentity,
     Creating(String),
+    BesideApplicant {
+        label: String,
+        applicant: nook_core::AppId,
+    },
 }
 
 #[derive(Default)]
