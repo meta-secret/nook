@@ -741,6 +741,66 @@ mod tests {
     }
 
     #[test]
+    fn repeated_join_removes_only_the_joined_keyrings_existing_grants() -> anyhow::Result<()> {
+        let identity = Identity::with_two_vaults()?;
+        let member = &identity.founder;
+        let state = identity.state()?;
+        let browser = Browser::with_identity_in_use_and(member)?;
+        let IdentityJoinCompletionPlan::Join(binding) = browser.completion(member, &state)? else {
+            anyhow::bail!("the founder should be admitted");
+        };
+        let Some((owned, _)) = identity.vaults.first() else {
+            anyhow::bail!("missing vault")
+        };
+        let mut membership = ReplicatedMembershipRequest {
+            app_key: &member.app,
+            state: &state,
+        }
+        .project()?;
+        membership.removed_vaults = vec![
+            browser.in_use_vault.clone(),
+            owned.clone(),
+            StoreId::generate()?,
+        ];
+        assert!(
+            membership
+                .locally_owned_removals(&browser.directory, &state.identity_id)
+                .is_empty()
+        );
+        let joined = browser.join(member, &state, &binding)?;
+        assert_eq!(
+            membership.locally_owned_removals(&joined.directory, &state.identity_id),
+            vec![owned.clone()]
+        );
+        let after =
+            joined
+                .directory
+                .apply_replicated_membership(&ReplicatedIdentityMembership {
+                    identity_id: &state.identity_id,
+                    app_key: &member.app,
+                    members: membership.members.clone(),
+                    revoked: membership.revoked.clone(),
+                    own_grants: membership.own_grants.clone(),
+                    public_name: &state.public_name,
+                    removed_vaults: membership.removed_vaults.clone(),
+                })?;
+        assert!(
+            membership
+                .locally_owned_removals(&after, &state.identity_id)
+                .is_empty()
+        );
+        assert!(
+            after
+                .open_vault_dek(IdentityVaultKeyOpening {
+                    app_key: &joined.in_use_key,
+                    store_id: joined.in_use_vault
+                })
+                .is_ok()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn discovery_adopts_only_the_active_members_own_signer() -> anyhow::Result<()> {
         let identity = Identity::with_two_vaults()?;
         let state = identity.state()?;

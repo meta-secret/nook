@@ -640,7 +640,7 @@ impl NookDatabase {
 
 impl NookDatabase {
     /// A vault's encrypted snapshot, search catalog and event log here.
-    async fn delete_local_vault_data(store_id: &str) -> Result<(), NookError> {
+    pub(super) fn local_vault_cache_keys(store_id: &str) -> Vec<String> {
         let mut keys = vec![
             NookDatabase::vault_blob_key(store_id),
             NookDatabase::secret_search_key(store_id),
@@ -650,6 +650,11 @@ impl NookDatabase {
                 SecretSearchBucketKeyRequest { store_id, bucket },
             ));
         }
+        keys
+    }
+
+    async fn delete_local_vault_data(store_id: &str) -> Result<(), NookError> {
+        let keys = Self::local_vault_cache_keys(store_id);
         let key_refs = keys.iter().map(String::as_str).collect::<Vec<_>>();
         NookDatabase::idb_delete_keys(&key_refs).await?;
         NookDatabase::clear_local_event_store(store_id).await

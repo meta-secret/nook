@@ -5,6 +5,7 @@ pub(crate) use nook_core::LocalIdentityProtection;
 pub(crate) use nook_core::MemberLabelState;
 
 use super::identity_log::IdentityLogRead;
+use super::indexed_db::MembershipTransaction;
 #[cfg(test)]
 pub(crate) use crate::IdbPutStringRequest;
 pub(crate) use crate::NookDatabase;
@@ -34,8 +35,8 @@ mod recovery;
 pub(crate) mod simple_genesis;
 pub(crate) use genesis_cleanup::SimpleGenesisCompletion;
 pub(crate) use keyring::{
-    KeyringDbRebindLocalIdentity, KeyringDbSaveAddedPasskeyIdentity, LocalIdentitySigner,
-    MemberSigner, ProtectedLocalIdentitySave,
+    ApprovedIdentityJoin, KeyringDbRebindLocalIdentity, KeyringDbSaveAddedPasskeyIdentity,
+    LocalIdentitySigner, MemberSigner, ProtectedLocalIdentitySave,
 };
 
 /// Named values required by `NookDatabase::local_keyring_entry_for_app_id_from_store`.
@@ -255,23 +256,18 @@ impl NookDatabase {
             membership,
         } = request;
         let rexie = Self::open_nook_database().await?;
-        let transaction = rexie
-            .transaction(&["vault", "events"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Identity mirror error: {error:?}")))?;
-        let vault = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Identity mirror directory store error: {error:?}"))
-        })?;
-        let events = transaction.store("events").map_err(|error| {
-            NookError::IndexedDb(format!("Identity mirror event store error: {error:?}"))
-        })?;
+        let transaction = MembershipTransaction::new(&rexie)?;
+        let vault = &transaction.vault;
+        let events = &transaction.events;
         let log = Self::load_identity_log_from_store(IdentityLogRead {
-            store: &events,
+            store: events,
             identity_id,
         })
         .await?;
         let latest = IdentityControlState::project(&log)?;
-        let directory = Self::load_directory_for_write(&vault)
-            .await?
+        let directory = Self::load_directory_for_write(vault).await?;
+        let removed = membership.locally_owned_removals(&directory, identity_id);
+        let directory = directory
             .apply_replicated_membership(&ReplicatedIdentityMembership {
                 identity_id,
                 app_key,
@@ -282,15 +278,13 @@ impl NookDatabase {
                 removed_vaults: membership.removed_vaults,
             })
             .map_err(|rejected| Self::map_domain_error(rejected.into_cause()))?;
-        Self::write_identity_directory(IdentityDbWriteIdentityDirectory {
-            store: &vault,
+        let publication = Self::write_identity_directory(IdentityDbWriteIdentityDirectory {
+            store: vault,
             directory: &directory,
         })
-        .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Identity mirror completion error: {error:?}"))
-        })?;
-        Ok(())
+        .await
+        .map(|()| removed);
+        transaction.finish(publication).await
     }
 }
 

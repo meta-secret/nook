@@ -165,12 +165,7 @@ impl NookVaultManager {
             app_key,
             membership: projection,
         })
-        .await?;
-        // A vault deleted from the identity everywhere leaves this browser too.
-        for store_id in &state.removed_vaults {
-            NookDatabase::forget_vault_removed_from_identity(store_id.as_str()).await?;
-        }
-        Ok(())
+        .await
     }
 
     /// Union one identity log with the prepared provider's identity namespace.
