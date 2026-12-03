@@ -579,7 +579,7 @@ mod browser_tests {
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
         let identity_id = IdentityId::generate()?;
-        let request = EventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
+        let request = EventId::from_sha256_hex(&"a".repeat(64))?;
         JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(&request)]).await?;
         let directory = NookDatabase::load_identity_directory().await?;
         let keyring = NookDatabase::load_keyring().await?;
