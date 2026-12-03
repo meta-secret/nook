@@ -6,6 +6,8 @@ import {
   unlockInviteForCloud,
   clearBrowserVault,
   submitFirstRunS3Connection,
+  inspectS3InGuidedSetup,
+  switchToVaultFromIdentities,
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
   createFirstRunKey,
@@ -257,26 +259,39 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
-      // Reopen recovery to read the approval, then open the granted vault.
+      // Resume the original applicant and read its approval from the same S3 location.
       await joiner.goto('/app/')
-      // A pending request did not create a local keyring. Return through
-      // the same cloud discovery route to collect the approved membership.
-      await openLoginProviderSetup(joiner)
-      await connectS3OnRecoveryScreen(joiner, {
+      const resume = joiner.getByTestId('resume-keyring-setup')
+      await expect(resume).toBeEnabled({
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      await resume.click()
+      await inspectS3InGuidedSetup(joiner, {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const approved = listed.and(
-        joiner.locator('[data-standing="joinApproved"]'),
-      )
+      const approved = joiner.getByTestId('setup-identity')
       await expect(approved).toHaveAttribute('data-identity-id', requestedId, {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await approved.locator('[data-decision="finishJoining"]').click()
-      await openVaultAfterIdentityJoin(joiner)
+      await expect(approved).toHaveAttribute('data-setup', 'continue')
+      await approved.getByTestId('inventory-keyring-toggle').click()
+      await expect(approved.getByTestId('setup-identity-join')).toHaveCount(0)
+      await approved.getByTestId('setup-identity-continue').click()
+      await expect(joiner.getByTestId('invite-row-link')).toBeVisible({
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      await joiner.getByTestId('add-device-back').click()
+      await expect(joiner.getByTestId('identity-card')).toHaveAttribute(
+        'data-identity-id',
+        requestedId,
+        { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+      )
+      await switchToVaultFromIdentities(joiner, storeId)
       expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
+      await expectIdentityMembers(joiner, 2)
     } finally {
       await joinerContext.close()
     }
