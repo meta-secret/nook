@@ -29,14 +29,19 @@ test.describe('sync provider settings', () => {
     const syncStatus = page.getByTestId(
       `sync-status-${E2E_OAUTH_ONBOARD_PROVIDER.id}`,
     )
-    // The saved provider row can appear while verification is still running.
-    await expect(syncNow).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-    await syncNow.click()
+    // The saved row can be enabled briefly before the initial upload moves it.
+    const progress = page.getByTestId('provider-connection-progress')
+    const syncWait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+    await expect(progress).toBeHidden(syncWait)
+    await expect(syncNow).toBeEnabled(syncWait)
+    await syncNow.click(syncWait)
     const connection: Parameters<typeof waitForFirstCloudSync>[0] = {
       page,
       type: 'oauth-file',
     }
     await waitForFirstCloudSync(connection)
+    // A prior upload may already have set the checkpoint. Wait for our click too.
+    await expect(syncNow).toHaveAttribute('aria-busy', 'false', syncWait)
     await expect(syncStatus).toHaveText(/^Last synced\s+.*\d/i)
   })
 })
