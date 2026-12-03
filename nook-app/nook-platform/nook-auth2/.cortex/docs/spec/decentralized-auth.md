@@ -10,7 +10,7 @@ app-key membership, a local identity keyring, and per-store DEKs as defined in
 
 - **Vault keys:** Use `secrets_key` to encrypt user secrets and `members_key` to
   encrypt member catalog entries.
-- **Device distribution:** Per-device X25519 identities distribute both keys
+- **Device distribution:** Hybrid age identities distribute both keys
   through event-sourced auth metadata.
 - **Provider authority:** The immutable event log under
   `meta-secret-nook/{identity_id}/{store_id}/events/` is the source of truth.
@@ -121,8 +121,9 @@ Before provider credential or device-key work, follow this ceremony:
 3. Let TypeScript perform only the browser platform call and extract its PRF
    result.
 4. Pass the 32-byte PRF output to WASM.
-5. Let Rust use a versioned fixed PRF input and derive the X25519 age identity
-   from the PRF output plus passkey `userHandle` with HKDF-SHA256.
+5. Let Rust use a versioned fixed PRF input and derive the 32-byte seed for
+   the hybrid age identity from the PRF output and passkey `userHandle` with
+   HKDF-SHA256.
 
 WebAuthn identity fields have bounded meaning:
 

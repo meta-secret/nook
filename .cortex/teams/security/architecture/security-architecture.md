@@ -41,7 +41,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
   - `members_key` protects membership catalog material.
   - Identity-owned envelopes distribute current keys to authorized apps.
 - **App encryption identity**
-  - Uses an age X25519 identity for recipient-key envelopes.
+  - Uses a hybrid age identity (ML-KEM-768 + X25519) to open recipient envelopes.
   - The private identity is passkey-derived, passkey-wrapped, or PIN-wrapped
     according to the stored protection record.
 - **Event-signing identity**
@@ -114,7 +114,7 @@ the stronger local evidence.
 
 ## Key hierarchy and separation
 
-1. An app owns an age X25519 encryption identity and a separate Ed25519 event
+1. An app owns a hybrid age encryption identity and a separate Ed25519 event
    signer.
 2. An identity owns vault key envelopes for authorized apps.
 3. A vault uses separate `secrets_key` and `members_key` values.
@@ -141,7 +141,7 @@ for the full ownership model.
   - New records use the repository's programmatic work factor because the
     input is random key material, not a human password.
 - **Per-app key distribution**
-  - Uses age X25519 recipient envelopes.
+  - Uses hybrid age recipient envelopes.
 - **Local app-key protection**
   - Passkey-derived mode uses WebAuthn PRF output and HKDF-SHA256.
   - The same PRF output derives the member's Ed25519 event signer under its

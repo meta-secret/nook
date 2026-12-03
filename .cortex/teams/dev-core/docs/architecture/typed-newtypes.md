@@ -47,10 +47,10 @@ This document owns the existing Nook value inventory and compiler-lint rollout.
   - **Wire / meaning:** 64-hex vault symmetric key
 - **`DevicePublicKey`**
   - **Module:** `vault_wire`
-  - **Wire / meaning:** age X25519 recipient string
+  - **Wire / meaning:** Hybrid age recipient string starting with `age1pq1`
 - **`DeviceIdentitySecret`**
   - **Module:** `vault_wire`
-  - **Wire / meaning:** age X25519 identity secret
+  - **Wire / meaning:** 32-byte age seed encoded as a Bech32 identity starting with `AGE-SECRET-KEY-PQ-1`
 - **`AgeArmoredCiphertext`**
   - **Module:** `vault_wire`
   - **Wire / meaning:** age armor block

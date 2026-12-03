@@ -263,7 +263,7 @@ secrets:
 
 - **Database Name:** `nook_db`, version `1`, store `vault`
 - **Records:**
-  - `device_identity_wrapped` — versioned AES-256-GCM-wrapped age X25519 identity plus WebAuthn PRF or PIN metadata (never synced).
+  - `device_identity_wrapped` — versioned AES-256-GCM-wrapped hybrid age identity plus WebAuthn PRF or PIN metadata (never synced).
   - `device_identity_secret` — legacy plaintext record, deleted after successful passkey migration.
   - `device_id` — short fingerprint for UI.
   - `vault:{store_id}` — local projection cache for one vault.

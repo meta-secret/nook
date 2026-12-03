@@ -275,7 +275,7 @@ TypeScript owns browser integration:
   - Keep crypto out of TypeScript. See [architecture/packages.md](../../../../.cortex/docs/architecture/packages.md).
 - **Current storage mapping:** Existing code names the device key a “device
   identity.” Do not mint another key for provider storage.
-  - Reuse this browser's **age X25519 device key**: `device_id` /
+  - Reuse this browser's **hybrid age device key**: `device_id` /
     `device_identity_wrapped` in the `nook_db` `vault` store.
   - This is the same identity that unwraps `auth:` envelopes.
   - Authorize it first with the saved passkey's WebAuthn PRF result, or the local
@@ -892,7 +892,7 @@ provider sync path.
 ## 6. Security notes
 
 - Provider credentials (GitHub PAT, OAuth access tokens, S3 secret
-  access key) are **sealed with the device's age X25519 key** (in Rust/WASM)
+  access key) are **sealed with the device's hybrid age key** (in Rust/WASM)
   before hitting IndexedDB. They are never stored as plaintext. A raw
   `nook_auth` dump exposes age-armored ciphertext, not tokens.
 - The device secret is itself wrapped at rest in `nook_db.device_identity_wrapped`

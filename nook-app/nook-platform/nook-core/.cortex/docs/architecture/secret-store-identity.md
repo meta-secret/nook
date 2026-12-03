@@ -36,7 +36,7 @@ Nook uses **typed string prefixes** so ids are self-describing in YAML and logs:
   - **Example:** `secret_k9Qx2mNp4Rt`
 - **`key_`**
   - **YAML field:** `auth[].pk_id`, `members[].pk_id`
-  - **Meaning:** Device auth key (SHA-256 of X25519 public key)
+  - **Meaning:** Device auth key (SHA-256 of the canonical hybrid age recipient string)
   - **Example:** `key_1f9ed892…2609439`
 
 Random suffix tokens use `generate_id()` — 11 chars, base64url. Auth keys append the full 64-hex digest after `key_`.

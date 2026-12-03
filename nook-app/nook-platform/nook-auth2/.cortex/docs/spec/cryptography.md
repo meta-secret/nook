@@ -10,7 +10,12 @@ a manifest is not evidence that every feature uses that crate.
 
 ## Primary mechanisms
 
-- **age X25519 recipient encryption**
+- **Hybrid age recipient encryption (ML-KEM-768 + X25519)**
+  - `age::pq::Identity` encodes a 32-byte seed as a Bech32 secret starting
+    with `AGE-SECRET-KEY-PQ-1`. Its public recipient starts with `age1pq1`
+    and spans 1,959 characters.
+  - App and recovery members use only hybrid age keys. Nook cannot migrate
+    X25519-only keys or decrypt envelopes addressed to those keys.
   - **Implemented purpose:** Per-app vault-key envelopes and enrollment material
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/multi_device/`
 - **age scrypt encryption**
@@ -60,7 +65,7 @@ a manifest is not evidence that every feature uses that crate.
 - **Passkey-derived app identity**
   - Record version: `3`.
   - Input: 32-byte WebAuthn PRF output and bounded user handle.
-  - KDF: HKDF-SHA256 with a versioned domain-separation context.
+  - KDF: HKDF-SHA256 with `nook/passkey-derived-age-pq/v1` as the info field.
 - **Passkey-derived member signer**
   - Input: the same PRF output and user handle as the app identity.
   - KDF: HKDF-SHA256 with its own versioned domain-separation context,
@@ -69,7 +74,8 @@ a manifest is not evidence that every feature uses that crate.
     app key in the local keyring.
 - **Passkey-wrapped local app identity**
   - Record version: `4`.
-  - KDF: HKDF-SHA256 with a random 32-byte salt.
+  - KDF: HKDF-SHA256 with a random 32-byte salt and
+    `nook/passkey-wrapped-local-age-pq/v1` as the info field.
   - Cipher: AES-256-GCM with a 12-byte random nonce.
   - Additional authenticated data binds versioned record metadata.
 - **Vault secret encryption**
@@ -80,8 +86,8 @@ a manifest is not evidence that every feature uses that crate.
   - Cipher: an age file whose only recipient is age scrypt, work factor
     `log_n = 18`, armored.
   - Passphrase: the generated words, lowercase, one space apart.
-  - Plaintext: the recovery member's age X25519 secret and its 32-byte Ed25519
-    signing seed.
+  - Plaintext: the recovery member's hybrid age identity secret and its
+    32-byte Ed25519 signing seed.
   - Unsealing caps the work factor at `18`; words that do not open the seal
     fail closed with a typed error.
   - Evidence: `nook-app/nook-platform/nook-auth2/src/auth/recovery_passphrase/seal.rs`.
@@ -104,7 +110,7 @@ parameters are not the production defaults.
   - Also keys privacy-preserving secret fingerprints.
 - `members_key`
   - Symmetric vault key for protected membership catalog entries.
-- App age X25519 identity
+- Hybrid age app identity
   - Opens app-addressed vault-key envelopes.
   - Private material is protected by passkey or PIN mode.
 - App Ed25519 signing identity

@@ -216,7 +216,7 @@ Nook operates on three primary data flows: multi-device vault unlock, incrementa
   - **Format:** YAML `joins:` list
   - **Location:** Transient device join wire
 - **Local identity keyring**
-  - **Format:** Wrapped X25519 app keys and sealed signer seeds
+  - **Format:** Wrapped hybrid age app keys (ML-KEM-768 + X25519) and sealed signer seeds
   - **Location:** IndexedDB `local_identity_keyring_v1`
 - **Identity directory**
   - **Format:** Public membership and local selection

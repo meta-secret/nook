@@ -88,7 +88,7 @@ The [identity control log](../../../nook-event-log/.cortex/docs/architecture/ide
 owns:
 
 - a stable identity id;
-- app-key members (`app_id`, X25519 encryption public key, Ed25519 signing
+- app-key members (`app_id`, hybrid age recipient, Ed25519 signing
   public key, label), one-time invites, and revocations;
 - zero or more labelled recovery passphrases: members on no device whose
   private keys are sealed under generated words;
@@ -137,10 +137,10 @@ Each app key belongs to exactly one identity; a directory that breaks this is
 rejected when it is read. A valid directory remains usable without decoding a
 malformed or future pending-genesis marker.
 
-Each identity member stores its X25519 encryption public key and Ed25519 event
-signing public key. A member whose signing key is unavailable cannot enter a
-new signed Simple-vault genesis roster until the local signer supplies that
-public key.
+Each identity member stores its hybrid age recipient (ML-KEM-768 + X25519)
+and Ed25519 event signing public key. A member whose signing key is unavailable
+cannot enter a new signed Simple-vault genesis roster until the local signer
+supplies that public key.
 
 Destructive device recovery retires only the explicitly targeted local app key
 whose protection became inaccessible.
@@ -392,8 +392,8 @@ none of their own.
 
 1. A member adds it on **Keys**: a label and a strength, `standard` (four
    words, the default) or `high` (five words).
-   - WASM generates the recovery member's X25519 and Ed25519 keys and the
-     words, from the Orchard Street Long List.
+   - WASM generates a hybrid age identity and an Ed25519 signing key for the
+     recovery member. It draws the words from the Orchard Street Long List.
    - The words are shown once. Only after they are typed back does the member
      append `recovery-key-added` with the keys sealed under the words (age
      scrypt, work factor 18) and every vault's current DEK wrapped to it.
