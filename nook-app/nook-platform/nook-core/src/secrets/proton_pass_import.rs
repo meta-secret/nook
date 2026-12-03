@@ -11,7 +11,7 @@ use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
 use protected::PreparedExport;
-pub use protected::ProtonPassDecryptor;
+pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
 use std::{fmt, str};
 use thiserror::Error;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;

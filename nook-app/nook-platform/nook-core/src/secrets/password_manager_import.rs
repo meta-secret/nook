@@ -12,7 +12,7 @@ use keepass::{Database, DatabaseKey};
 use thiserror::Error;
 
 #[cfg(test)]
-mod tests;
+mod database_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasswordManagerSource {
@@ -22,6 +22,13 @@ pub enum PasswordManagerSource {
 
 pub struct PasswordManagerExport<'a> {
     pub source: PasswordManagerSource,
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: borrows the original KDBX database or provider CSV bytes"
+        )
+    )]
     pub bytes: &'a [u8],
     pub password: &'a str,
 }
@@ -57,6 +64,13 @@ impl PasswordManagerExport<'_> {
 
     /// Initial file admission before a browser reads the entire file.
     /// The compression mode is checked separately once the header is available.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: checks the original export file prefix and byte length before reading"
+        )
+    )]
     pub fn check_file_size(prefix: &[u8], size: usize) -> Result<(), ErrorKind> {
         if prefix.len() < size.min(Self::PREFIX_LENGTH) {
             return Err(ErrorKind::Invalid);

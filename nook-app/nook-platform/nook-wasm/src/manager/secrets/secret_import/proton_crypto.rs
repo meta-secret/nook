@@ -1,7 +1,9 @@
 //! The core reader admits the packet envelope before this browser operation.
 //! Only authenticated bytes return to the core JSON parser.
 use js_sys::Uint8Array;
-use nook_core::{ProtonPassDecryptor, ProtonPassImportError};
+use nook_core::{
+    ProtonPassDecryptor, ProtonPassImportError, ProtonPassMessage, ProtonPassPlaintext,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -46,17 +48,17 @@ extern "C" {
 impl ProtonPassDecryptor for ProtonPassCrypto {
     async fn decrypt(
         &self,
-        encrypted: &[u8],
+        encrypted: ProtonPassMessage<'_>,
         password: &str,
-    ) -> Result<Zeroizing<Vec<u8>>, ProtonPassImportError> {
+    ) -> Result<ProtonPassPlaintext, ProtonPassImportError> {
         let bytes = decrypt_proton_export(
-            Uint8Array::from(encrypted),
+            Uint8Array::from(encrypted.as_bytes()),
             Uint8Array::from(password.as_bytes()),
         )
         .await
         .map_err(|_| ProtonPassImportError::InvalidPassword)?;
         let plaintext = Zeroizing::new(bytes.to_vec());
         bytes.fill(0, 0, bytes.length());
-        Ok(plaintext)
+        Ok(ProtonPassPlaintext::from_bytes(plaintext))
     }
 }

@@ -13,21 +13,48 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::str;
 use zeroize::Zeroizing;
 
-/// Cryptographic boundary for an admitted binary `OpenPGP` message. Implementors
-/// must authenticate the entire payload and return only verified literal data.
-pub trait ProtonPassDecryptor {
+/// A binary message admitted by the export packet parser.
+pub struct ProtonPassMessage<'a>(&'a [u8]);
+
+impl<'a> ProtonPassMessage<'a> {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
             raw_numeric_public_api,
-            reason = "serialization boundary: binary OpenPGP packets and authenticated JSON bytes"
+            reason = "serialization boundary: exposes admitted OpenPGP packets to the decryption adapter"
         )
     )]
+    #[must_use]
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.0
+    }
+}
+
+/// An adapter's transient plaintext. Core still checks its size and parses the JSON.
+pub struct ProtonPassPlaintext(Zeroizing<Vec<u8>>);
+
+impl ProtonPassPlaintext {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: receives zeroizing JSON bytes from the decryption adapter"
+        )
+    )]
+    #[must_use]
+    pub fn from_bytes(bytes: Zeroizing<Vec<u8>>) -> Self {
+        Self(bytes)
+    }
+}
+
+/// Cryptographic boundary for an admitted binary `OpenPGP` message. Implementors
+/// must authenticate the entire payload and return only verified literal data.
+pub trait ProtonPassDecryptor {
     fn decrypt(
         &self,
-        encrypted: &[u8],
+        encrypted: ProtonPassMessage<'_>,
         password: &str,
-    ) -> impl Future<Output = Result<Zeroizing<Vec<u8>>, Error>>;
+    ) -> impl Future<Output = Result<ProtonPassPlaintext, Error>>;
 }
 
 pub(super) enum PreparedExport {
@@ -143,8 +170,8 @@ impl PreparedExport {
             Self::Plain(plan) => return Ok(plan),
             Self::Encrypted(bytes) => bytes,
         };
-        let json = crypto
-            .decrypt(&encrypted, password)
+        let ProtonPassPlaintext(json) = crypto
+            .decrypt(ProtonPassMessage(&encrypted), password)
             .await
             .map_err(|_| Error::InvalidPassword)?;
         if u64::try_from(json.len()).unwrap_or(u64::MAX) > MAX_EXPORT_DATA_BYTES {
@@ -160,7 +187,9 @@ impl PreparedExport {
 #[cfg(test)]
 mod tests {
     use super::super::{ProtonPassImportInput, tests::ProtonPassZipFixture};
-    use super::{Error, PreparedExport, ProtonPassDecryptor};
+    use super::{
+        Error, PreparedExport, ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext,
+    };
     use crate::SecretValue;
     use anyhow::Context as _;
     use std::{
@@ -181,10 +210,13 @@ mod tests {
     impl ProtonPassDecryptor for CryptoProbe {
         fn decrypt(
             &self,
-            encrypted: &[u8],
+            encrypted: ProtonPassMessage<'_>,
             password: &str,
-        ) -> impl Future<Output = Result<Zeroizing<Vec<u8>>, Error>> {
-            ready(self.authenticate(encrypted, password))
+        ) -> impl Future<Output = Result<ProtonPassPlaintext, Error>> {
+            ready(
+                self.authenticate(encrypted.as_bytes(), password)
+                    .map(ProtonPassPlaintext::from_bytes),
+            )
         }
     }
     impl CryptoProbe {

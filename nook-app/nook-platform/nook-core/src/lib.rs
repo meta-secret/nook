@@ -203,6 +203,7 @@ pub use personal_data::{
 };
 pub use proton_pass_import::{
     ProtonPassDecryptor, ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan,
+    ProtonPassMessage, ProtonPassPlaintext,
 };
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
