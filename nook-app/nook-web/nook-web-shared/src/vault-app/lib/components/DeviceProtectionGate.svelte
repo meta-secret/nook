@@ -93,10 +93,20 @@
       vault.deviceProtectionStatus === DeviceProtectionStatus.PinSetup,
   )
 
+  type ProtectionAction =
+    () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>
+  type ProtectionAttempt = {
+    action: ProtectionAction
+    retryChoice: HTMLButtonElement | undefined
+  }
+
   async function completeProtectionAction(
-    action: () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>,
-    retryChoice = existingChoice,
+    attempt: ProtectionAction | ProtectionAttempt,
   ): Promise<void> {
+    const { action, retryChoice } =
+      typeof attempt === 'function'
+        ? { action: attempt, retryChoice: existingChoice }
+        : attempt
     const previousStatus = vault.deviceProtectionStatus
     onBeforeProtectionAction()
     try {
@@ -161,13 +171,14 @@
   }
 
   function addInvitedDevice(): Promise<void> {
-    return completeProtectionAction(
-      () =>
+    const attempt: ProtectionAttempt = {
+      action: () =>
         new deviceProtectionActions.DeviceProtectionActions(
           vault,
         ).setupInvitedDeviceWithPasskey(),
-      addDeviceChoice,
-    )
+      retryChoice: addDeviceChoice,
+    }
+    return completeProtectionAction(attempt)
   }
 
   function useExisting(): Promise<void> {
