@@ -1708,6 +1708,7 @@ pub const IDENTITY_PROTECTION_RISK_LOCAL: &str = "identity_protection.risk_local
 pub const IDENTITY_PROTECTION_RISK_ONE_DEVICE: &str = "identity_protection.risk_one_device";
 pub const IDENTITY_PROTECTION_ROW_PROGRESS: &str = "identity_protection.row_progress";
 pub const IDENTITY_PROTECTION_ROW_TITLE: &str = "identity_protection.row_title";
+pub const IMPORT_FEEDBACK_SKIPPED_PASSKEYS: &str = "import_feedback.skipped_passkeys";
 pub const JOIN_DIAGRAM_LABEL: &str = "join.diagram_label";
 pub const JOIN_GOOGLE_CANCELLED: &str = "join.google_cancelled";
 pub const JOIN_GOOGLE_POPUP_BLOCKED: &str = "join.google_popup_blocked";

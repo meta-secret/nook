@@ -1468,6 +1468,7 @@ export const I18N_KEYS = {
   IdentityProtectionRiskOneDevice: 'identity_protection.risk_one_device',
   IdentityProtectionRowProgress: 'identity_protection.row_progress',
   IdentityProtectionRowTitle: 'identity_protection.row_title',
+  ImportFeedbackSkippedPasskeys: 'import_feedback.skipped_passkeys',
   JoinDiagramLabel: 'join.diagram_label',
   JoinGoogleCancelled: 'join.google_cancelled',
   JoinGooglePopupBlocked: 'join.google_popup_blocked',

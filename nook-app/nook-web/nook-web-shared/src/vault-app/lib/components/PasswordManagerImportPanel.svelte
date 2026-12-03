@@ -4,6 +4,7 @@
   import { Archive, FileSpreadsheet, Upload } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { Card, CardContent } from '$lib/components/ui/card'
+  import PasswordImportReport from './PasswordImportReport.svelte'
   import ImportProgress from '$lib/components/ImportProgress.svelte'
   import {
     BinaryVaultFileImport,
@@ -186,39 +187,13 @@
         </p>
       {/if}
 
-      {#if result.kind === PasswordImportOutcomeKind.Completed}
-        <div
-          class="rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-foreground"
-          data-testid={`${providerId}-import-result`}
-        >
-          <p class="font-medium">
-            {(() => {
-              const translationRequest: Parameters<typeof workflow.vault.t>[0] =
-                {
-                  key: messages.resultImported,
-                  replacements: {
-                    count: String(result.result.imported),
-                  },
-                }
-              return workflow.vault.t(translationRequest)
-            })()}
-          </p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {(() => {
-              const translationRequest2: Parameters<
-                typeof workflow.vault.t
-              >[0] = {
-                key: messages.resultSkipped,
-                replacements: {
-                  unsupported: String(result.result.skippedUnsupported),
-                  duplicates: String(result.result.skippedDuplicates),
-                },
-              }
-              return workflow.vault.t(translationRequest2)
-            })()}
-          </p>
-        </div>
-      {/if}
+      <PasswordImportReport
+        vault={workflow.vault}
+        importedKey={messages.resultImported}
+        skippedKey={messages.resultSkipped}
+        testId={`${providerId}-import-result`}
+        result={result.kind === PasswordImportOutcomeKind.Completed ? result.result : false}
+      />
     </CardContent>
   </Card>
 </div>
