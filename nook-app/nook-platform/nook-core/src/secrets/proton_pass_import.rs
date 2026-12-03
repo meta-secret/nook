@@ -32,6 +32,8 @@ pub enum ProtonPassImportError {
 pub struct ProtonPassImportPlan {
     pub items: Vec<SecretValue>,
     pub source_count: crate::SecretImportSourceRecordCount,
+    /// Subset of unsupported records that were nested passkeys.
+    pub skipped_passkeys: crate::SecretImportUnsupportedRecordCount,
     pub skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
 }
 
@@ -195,7 +197,8 @@ pub(super) mod tests {
         )
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        assert_eq!(usize::from(plan.skipped_passkeys), 1);
         assert_eq!(plan.items.len(), 3);
         assert_eq!(
             *plan
@@ -216,7 +219,6 @@ pub(super) mod tests {
                     "\n- url[2]: https://gist.github.com",
                     "\n- field.PIN: 1234",
                     "\n- field.Backup OTP: otpauth://backup",
-                    "\n- passkeys_skipped: 1",
                     "\n- attachments_skipped: 1"
                 )
                 .to_owned(),

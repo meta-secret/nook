@@ -5,6 +5,7 @@
 )]
 //! Decoded Proton Pass vaults and ordered item metadata conversion.
 mod identity;
+mod passkeys;
 #[derive(Debug, PartialEq, Eq)]
 enum ExportFieldExclusion {
     EmptyText,
@@ -19,7 +20,7 @@ use identity::ProtonPassIdentityContent;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Number;
-use std::{collections::BTreeMap, str};
+use std::{collections::BTreeMap, mem, str};
 #[derive(Debug, Deserialize)]
 pub(super) struct ProtonPassExport {
     vaults: BTreeMap<String, ProtonPassVault>,
@@ -82,7 +83,7 @@ struct ProtonPassContent {
     #[serde(default)]
     totp_uri: String,
     #[serde(default)]
-    passkeys: Vec<IgnoredAny>,
+    passkeys: passkeys::ProtonPasskeys,
     #[serde(default)]
     cardholder_name: String,
     #[serde(default)]
@@ -231,12 +232,6 @@ impl ProtonPassVaultItem<'_> {
                     Some((name, value))
                 }),
         );
-        if !content.passkeys.is_empty() {
-            metadata.push((
-                "passkeys_skipped".to_owned(),
-                content.passkeys.len().to_string(),
-            ));
-        }
         if !item.files.is_empty() {
             metadata.push((
                 "attachments_skipped".to_owned(),
@@ -369,16 +364,26 @@ impl ProtonPassExport {
     pub(super) fn plan(self) -> ProtonPassImportPlan {
         let mut source_count = 0;
         let mut skipped_unsupported = 0;
+        let mut skipped_passkeys = 0;
         let mut items = Vec::new();
         for vault in self.vaults.into_values() {
             source_count += vault.items.len();
             for item in vault.items {
-                let item = ProtonPassVaultItem {
+                let mut item = ProtonPassVaultItem {
                     item,
                     vault_name: &vault.name,
                 };
                 let disposition = match item.item.data.item_type.as_str() {
-                    "login" => ImportItemDisposition::Imported(item.login()),
+                    "login" => {
+                        let keys = mem::take(&mut item.item.data.content.passkeys);
+                        let converted = keys.convert();
+                        skipped_passkeys += converted.skipped;
+                        if converted.keep_login(&item.item.data) {
+                            items.push(item.login());
+                        }
+                        items.extend(converted.records);
+                        continue;
+                    }
                     "note" => ImportItemDisposition::Imported(item.note()),
                     "creditCard" => item.credit_card(),
                     "identity" => item.identity(),
@@ -390,7 +395,8 @@ impl ProtonPassExport {
         ProtonPassImportPlan {
             items,
             source_count: source_count.into(),
-            skipped_unsupported: skipped_unsupported.into(),
+            skipped_unsupported: (skipped_unsupported + skipped_passkeys).into(),
+            skipped_passkeys: skipped_passkeys.into(),
         }
     }
 }
