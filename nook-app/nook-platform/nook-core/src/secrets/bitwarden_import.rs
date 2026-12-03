@@ -77,6 +77,8 @@ pub struct BitwardenImportPlan {
     pub items: Vec<SecretValue>,
     pub source_count: crate::SecretImportSourceRecordCount,
     pub skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
+    /// Included in `skipped_unsupported`, once per rejected credential.
+    pub skipped_passkeys: crate::SecretImportUnsupportedRecordCount,
 }
 
 /// Original input and password remain borrowed until planning finishes.

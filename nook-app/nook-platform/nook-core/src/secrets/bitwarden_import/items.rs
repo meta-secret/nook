@@ -5,15 +5,18 @@
 )]
 //! Bitwarden plaintext items, nullable text and ordered metadata conversion.
 mod identity;
+mod passkeys;
 use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
 use super::{BitwardenImportError, BitwardenImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
 use identity::BitwardenIdentityPayload;
+use passkeys::BitwardenPasskeys;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::fmt;
+use std::mem;
 use std::ops::Deref;
 #[derive(Debug, Default)]
 struct BitwardenText(String);
@@ -126,6 +129,8 @@ struct BitwardenLogin {
     totp: BitwardenText,
     #[serde(default)]
     uris: Vec<BitwardenUri>,
+    #[serde(default, rename = "fido2Credentials")]
+    passkeys: BitwardenPasskeys,
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,17 +173,44 @@ impl BitwardenItems {
         let source_count = self.items.len();
         let mut converted = Vec::new();
         let mut skipped_unsupported = 0;
-        for item in self.items {
-            skipped_unsupported += item.convert().append(&mut converted);
+        let mut skipped_passkeys = 0;
+        for mut item in self.items {
+            let credentials = item.take_passkeys();
+            skipped_passkeys += credentials.skipped;
+            if credentials.keep_login {
+                skipped_unsupported += item.convert().append(&mut converted);
+            }
+            converted.extend(credentials.records);
         }
+        skipped_unsupported += skipped_passkeys;
         BitwardenImportPlan {
             items: converted,
             source_count: source_count.into(),
             skipped_unsupported: skipped_unsupported.into(),
+            skipped_passkeys: skipped_passkeys.into(),
         }
     }
 }
 impl BitwardenItem {
+    fn take_passkeys(&mut self) -> passkeys::ConvertedCredentials {
+        let (1, BitwardenLoginPayload::Login(login)) = (self.item_type, &mut self.login) else {
+            return passkeys::ConvertedCredentials::default();
+        };
+        let mut credentials = mem::take(&mut login.passkeys).convert(&login.username);
+        // A provider may repeat the passkey's account and site on an
+        // otherwise empty login. Preserve independent user-entered data.
+        credentials.keep_login = credentials.records.is_empty() && credentials.skipped == 0
+            || !login.password.is_empty()
+            || !login.totp.trim().is_empty()
+            || login.uris.iter().filter(|entry| !entry.uri.trim().is_empty()).nth(1).is_some()
+            || !self.notes.trim().is_empty()
+            || self.fields.iter().any(|field| !field.value.trim().is_empty())
+            || !login.username.trim().is_empty() && !credentials.records.iter().any(|value| {
+                matches!(value, SecretValue::Passkey(key) if key.user_name == login.username.0)
+            });
+        credentials
+    }
+
     fn login(self) -> ImportItemDisposition {
         let BitwardenLoginPayload::Login(login) = self.login else {
             return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
