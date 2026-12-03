@@ -307,11 +307,12 @@ describe('vault access gate', () => {
       const submit = step.getByRole('button', {
         name: locale.first_run.vault_create,
       })
-      expect(step.getByDisplayValue('Citadel')).toBe(field)
-      expect(field.getAttribute('placeholder')).toContain('Citadel')
+      expect(step.getByDisplayValue('citadel')).toBe(field)
+      expect(field.getAttribute('placeholder')).toContain('citadel')
       await fireEvent.input(field, { target: { value: '  ' } })
       expect(submit.matches(':disabled')).toBe(true)
       await fireEvent.input(field, { target: { value: 'Family' } })
+      expect(step.getByDisplayValue('Family')).toBe(field)
       expect(submit.matches(':disabled')).toBe(false)
     },
   )
