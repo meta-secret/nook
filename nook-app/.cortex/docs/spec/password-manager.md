@@ -73,9 +73,9 @@ flowchart TD
    - The user enters a key (label) and value.
    - Rust validates non-empty label (trimmed) and non-empty value.
    - Clicking **Save Secret** inserts into the in-memory session, encrypts **only the changed record**, updates the armored cache, serializes to YAML, and writes to storage.
-   - Passkeys are not created through this generic form. The versioned `passkey`
-     payload is reserved for the authenticated extension WebAuthn provider flow;
-     Rust rejects attempts to construct one from ordinary form fields. See
+   - Website passkeys enter the vault through the authenticated extension
+     WebAuthn flow or an explicit import from a supported manager. Rust
+     rejects attempts to construct one from ordinary form fields. See
      [passkey-manager.md](../../../nook-web/nook-web-extension/.cortex/docs/architecture/passkey-manager.md).
    - The type picker still lists Passkey so users can discover that creation
      starts from a website's WebAuthn request through the paired extension. It
@@ -89,7 +89,8 @@ flowchart TD
 7. **Deleting Secrets:**
    - Removes the record from session and armored cache, re-serializes YAML, and saves — no full-vault re-encryption.
 8. **Importing from password managers:**
-   - The user selects a plaintext Bitwarden JSON export in the browser.
+   - The user selects a plaintext or password-protected Bitwarden JSON
+     export. Account-restricted exports are unsupported.
    - Rust parses the export and maps:
      - Bitwarden login items → Nook logins
      - Bitwarden secure-note items → Nook secure notes
@@ -159,7 +160,21 @@ flowchart TD
    - Rust maps login, note, credit-card, and identity items.
    - Rust preserves supported vault, state, pin, TOTP, alternate URL/email, and custom-field metadata in encrypted item notes.
    - Encrypted PGP exports require prior decryption.
-   - Aliases, passkeys, attachments, and other unsupported types are skipped.
+   - Aliases, attachments, and other unsupported types are skipped.
+   - Only the Bitwarden and Proton Pass formats above support website
+     passkey migration. Rust validates each discoverable ES256 (P-256)
+     passkey and imports it as a separate encrypted vault item. Importing
+     a website passkey leaves Nook’s device protection unchanged.
+     Proton Pass support covers version 1 MessagePack entries and
+     excludes credentials with HMAC or PRF data.
+   - Incomplete, malformed or unsupported passkeys count once each in
+     `skippedUnsupported`. The `skippedPasskeys` count is a subset of
+     that total. A skipped passkey does not discard a valid login or
+     supported TOTP data. A passkey alone creates no empty login.
+   - Repeat imports match passkeys by relying party and credential ID.
+     Matching credentials retain the highest signature counter and
+     local labels. Conflicting keys or user handles cannot overwrite
+     the existing passkey.
    - Provider-neutral reconciliation is computed in Rust with two HMAC-SHA-256 tags keyed by the active vault `secrets_key`:
      - an item-identity tag that excludes the password and provider metadata
      - a secret-version tag that includes the password or other secret value and is bound to that identity

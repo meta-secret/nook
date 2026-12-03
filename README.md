@@ -124,18 +124,24 @@ instructions; see [Deployments](#deployments).
 
 | Source                           | Format                                   | What imports                                  |
 | -------------------------------- | ---------------------------------------- | --------------------------------------------- |
-| Bitwarden                        | JSON (plaintext or password-protected)   | Logins, secure notes, credit cards            |
+| Bitwarden                        | JSON (plaintext or password-protected)   | Logins, passkeys, secure notes, credit cards  |
 | LastPass                         | Unencrypted generic CSV                  | Logins, secure notes                          |
 | Keeper                           | Unencrypted CSV                          | Logins, secure notes                          |
 | 1Password                        | Unencrypted 1PUX                         | Logins, passwords, secure notes, credit cards |
 | Apple Passwords                  | Unencrypted CSV                          | Website logins, TOTP                          |
 | Chrome / Chromium / Brave / Edge | Unencrypted password CSV                 | Website logins                                |
-| Proton Pass                      | Unencrypted ZIP or decrypted `data.json` | Logins, secure notes, credit cards            |
+| Proton Pass                      | Unencrypted ZIP or decrypted `data.json` | Logins, passkeys, secure notes, credit cards  |
 | Google Authenticator             | Migration QR codes (camera or images)    | TOTP accounts                                 |
 
-Unsupported item types and attachments are skipped. Account-restricted Bitwarden
-exports are not portable. PGP-encrypted Proton Pass exports must be decrypted
-first.
+Only Bitwarden and Proton Pass imports support website passkeys. Nook
+imports complete, discoverable ES256 (P-256) passkeys as separate vault
+items. Proton Pass entries that require HMAC or PRF support are skipped.
+The import summary includes skipped passkeys in the unsupported total.
+Keep access to your original manager until you’ve verified sign-in.
+
+Nook skips unsupported item types and attachments. Account-restricted
+Bitwarden exports are not portable. PGP-encrypted Proton Pass exports must
+be decrypted first.
 
 Overlapping records reconcile with vault-keyed item-identity and secret-version
 HMAC fingerprints. Matching secret versions enrich the existing item; differing
