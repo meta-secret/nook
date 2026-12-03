@@ -226,8 +226,11 @@ test.describe('Google Drive authorized accounts', () => {
     await waitForVaultOperationsIdle(owner, ENROLLMENT_UNLOCK_TIMEOUT_MS)
     await assertVaultReady(owner)
 
-    // Adding the provider returns to the page it started from; the Sync page
-    // lists each provider's authorized accounts on its card.
+    // Wait for the return to the keyring overview before reopening Sync.
+    // The provider form can still be visible when the first sync goes idle.
+    await expect(
+      owner.getByTestId('identity-panel-provider-oauth-file'),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openStorageSettings(owner)
     const accounts = owner.getByTestId('authorized-accounts')
     await expect(
