@@ -103,7 +103,7 @@ declare_lint_pass! {
 
 #[allow(
     clippy::no_mangle_with_rust_abi,
-    reason = "Dylint 6.3.1 requires this Rust ABI loader entry point"
+    reason = "Dylint requires this Rust ABI loader entry point"
 )]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -116,19 +116,22 @@ declare_lint_pass! {
 pub fn register_lints(session: &Session, lint_store: &mut LintStore) {
     dylint_linting::init_config(session);
     lint_store.register_lints(&[RAW_NUMERIC_PUBLIC_API, INVALID_RAW_NUMERIC_API_SUPPRESSION]);
-    lint_store.register_late_pass(|_| Box::new(DomainApi));
+    lint_store.register_late_lint_pass(Box::new(|_| Box::new(DomainApi)));
     lint_store.register_lints(&[
         function_ownership::UNOWNED_FUNCTION,
         function_ownership::INVALID_UNOWNED_FUNCTION_SUPPRESSION,
     ]);
-    lint_store.register_late_pass(|_| Box::new(function_ownership::FunctionOwnership));
+    lint_store.register_late_lint_pass(Box::new(|_| {
+        Box::new(function_ownership::FunctionOwnership)
+    }));
     lint_store.register_lints(&[
         trusted_value_declarations::VALIDATED_ID_TRANSPARENT_DESERIALIZE,
         trusted_value_declarations::SECRET_PLAINTEXT_FORMATTING,
         trusted_value_declarations::PUBLIC_UNCHECKED_SECRET_CONSTRUCTOR,
     ]);
-    lint_store
-        .register_late_pass(|_| Box::new(trusted_value_declarations::TrustedValueDeclarations));
+    lint_store.register_late_lint_pass(Box::new(|_| {
+        Box::new(trusted_value_declarations::TrustedValueDeclarations)
+    }));
 }
 
 impl<'tcx> LateLintPass<'tcx> for DomainApi {
@@ -184,7 +187,7 @@ impl<'tcx> LateLintPass<'tcx> for DomainApi {
                 item.kind,
                 ItemKind::Struct(..)
                     | ItemKind::Enum(..)
-                    | ItemKind::Trait(..)
+                    | ItemKind::Trait { .. }
                     | ItemKind::TyAlias(..)
             )
             && definition_surface_contains_raw(
@@ -217,12 +220,17 @@ impl<'tcx> LateLintPass<'tcx> for DomainApi {
             emit_api_diagnostic(cx, item.span, "reachable external crate reexport");
         }
         if let ItemKind::Impl(implementation) = &item.kind
-            && (local_type_is_reachable(cx, cx.tcx.type_of(item.owner_id).instantiate_identity())
-                || (CanonicalNumericConversion {
-                    cx,
-                    impl_id: item.owner_id.def_id.to_def_id(),
-                })
-                .canonical())
+            && (local_type_is_reachable(
+                cx,
+                cx.tcx
+                    .type_of(item.owner_id)
+                    .instantiate_identity()
+                    .skip_normalization(),
+            ) || (CanonicalNumericConversion {
+                cx,
+                impl_id: item.owner_id.def_id.to_def_id(),
+            })
+            .canonical())
             && (ImplementationSurface {
                 cx,
                 impl_id: item.owner_id.def_id,
@@ -348,7 +356,11 @@ impl<'tcx> LateLintPass<'tcx> for DomainApi {
             return;
         }
 
-        let field_ty = cx.tcx.type_of(field.def_id).instantiate_identity();
+        let field_ty = cx
+            .tcx
+            .type_of(field.def_id)
+            .instantiate_identity()
+            .skip_normalization();
         let mut visitor = RawNumericHirVisitor(cx, false);
         visitor.visit_ty_unambig(field.ty);
         if contains_raw_numeric(cx, field_ty) || visitor.1 {
@@ -378,7 +390,10 @@ fn is_struct_or_enum_field(cx: &LateContext<'_>, hir_id: HirId) -> bool {
 }
 
 fn contains_raw_numeric<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
-    let Ok(normalized) = cx.tcx.try_normalize_erasing_regions(cx.typing_env(), ty) else {
+    let Ok(normalized) = cx
+        .tcx
+        .try_normalize_erasing_regions(cx.typing_env(), ty::Unnormalized::new(ty))
+    else {
         return unresolved_type_contains_raw(cx, ty);
     };
     let raw_args = |args: ty::GenericArgsRef<'tcx>| {
@@ -388,7 +403,8 @@ fn contains_raw_numeric<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
 
     match normalized.kind() {
         ty::Int(_) | ty::Uint(_) | ty::Float(_) => true,
-        ty::Adt(_, arguments) | ty::FnDef(_, arguments) => raw_args(arguments),
+        ty::Adt(_, arguments) => raw_args(arguments),
+        ty::FnDef(_, arguments) => raw_args(arguments.skip_binder()),
         ty::Array(element, _)
         | ty::Slice(element)
         | ty::RawPtr(element, _)
@@ -413,7 +429,7 @@ fn contains_raw_numeric<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
                     ty::ExistentialPredicate::AutoTrait(_) => false,
                 })
         }
-        ty::Alias(alias) => {
+        ty::Alias(_, alias) => {
             raw_args(alias.args) || alias_bounds_contain_raw(cx, alias, &mut Vec::new())
         }
         _ => false,
@@ -431,9 +447,8 @@ fn unresolved_type_contains_raw_inner<'tcx>(
 ) -> bool {
     match ty.kind() {
         ty::Int(_) | ty::Uint(_) | ty::Float(_) => true,
-        ty::Adt(_, arguments) | ty::FnDef(_, arguments) => {
-            unresolved_args_contain_raw(cx, arguments, stack)
-        }
+        ty::FnDef(_, arguments) => unresolved_args_contain_raw(cx, arguments.skip_binder(), stack),
+        ty::Adt(_, arguments) => unresolved_args_contain_raw(cx, arguments, stack),
         ty::Array(element, _)
         | ty::Slice(element)
         | ty::RawPtr(element, _)
@@ -460,7 +475,7 @@ fn unresolved_type_contains_raw_inner<'tcx>(
                     ty::ExistentialPredicate::AutoTrait(_) => false,
                 })
         }
-        ty::Alias(alias) => {
+        ty::Alias(_, alias) => {
             unresolved_args_contain_raw(cx, alias.args, stack)
                 || alias_bounds_contain_raw(cx, alias, stack)
         }
@@ -482,15 +497,21 @@ fn alias_bounds_contain_raw<'tcx>(
     alias: &ty::AliasTy<'tcx>,
     stack: &mut Vec<DefId>,
 ) -> bool {
-    let def_id = alias.kind.def_id();
+    let def_id = match alias.kind {
+        ty::AliasTyKind::Projection { def_id }
+        | ty::AliasTyKind::Inherent { def_id }
+        | ty::AliasTyKind::Opaque { def_id }
+        | ty::AliasTyKind::Free { def_id } => def_id,
+    };
     if stack.contains(&def_id) {
         return false;
     }
     stack.push(def_id);
     let found = cx
         .tcx
-        .explicit_item_bounds(alias.kind.def_id())
+        .explicit_item_bounds(def_id)
         .iter_instantiated_copied(cx.tcx, alias.args)
+        .map(ty::Unnormalized::skip_normalization)
         .any(|(clause, _)| clause_contains_raw(cx, clause, stack));
     stack.pop();
     found
@@ -548,8 +569,9 @@ fn named_trait_contains_raw<'tcx>(
     stack.push(def_id);
     let found = cx
         .tcx
-        .explicit_implied_predicates_of(def_id)
+        .explicit_implied_clauses_of(def_id)
         .iter_instantiated_copied(cx.tcx, args)
+        .map(ty::Unnormalized::skip_normalization)
         .any(|(clause, _)| clause_contains_raw(cx, clause, stack));
     stack.pop();
     found
@@ -573,15 +595,21 @@ fn instantiated_definition_surface_contains_raw<'tcx>(
     let defaults = cx.tcx.generics_of(def_id).own_params.iter().any(|param| {
         !matches!(param.kind, ty::GenericParamDefKind::Const { .. })
             && param.default_value(cx.tcx).is_some_and(|value| {
-                contains_raw_numeric(cx, value.instantiate(cx.tcx, args).expect_ty())
+                contains_raw_numeric(
+                    cx,
+                    value
+                        .instantiate(cx.tcx, args)
+                        .skip_normalization()
+                        .expect_ty(),
+                )
             })
     });
     defaults
         || cx
             .tcx
-            .explicit_predicates_of(def_id)
+            .explicit_clauses_of(def_id)
             .instantiate_own(cx.tcx, args)
-            .any(|(clause, _)| clause_contains_raw(cx, clause, stack))
+            .any(|(clause, _)| clause_contains_raw(cx, clause.skip_normalization(), stack))
         || (cx.tcx.def_kind(def_id) == DefKind::Trait
             && cx
                 .tcx
@@ -603,9 +631,16 @@ fn associated_type_surface_contains_raw(
             .tcx
             .explicit_item_bounds(def_id)
             .iter_identity_copied()
+            .map(ty::Unnormalized::skip_normalization)
             .any(|(clause, _)| clause_contains_raw(cx, clause, stack))
         || (cx.tcx.defaultness(def_id).has_value()
-            && contains_raw_numeric(cx, cx.tcx.type_of(def_id).instantiate_identity()))
+            && contains_raw_numeric(
+                cx,
+                cx.tcx
+                    .type_of(def_id)
+                    .instantiate_identity()
+                    .skip_normalization(),
+            ))
 }
 
 fn callable_surface_contains_raw(cx: &LateContext<'_>, def_id: DefId) -> bool {
@@ -645,7 +680,10 @@ fn external_surface_contains_raw(
                     cx.tcx.visibility(field.did).is_public()
                         && contains_raw_numeric(
                             cx,
-                            cx.tcx.type_of(field.did).instantiate_identity(),
+                            cx.tcx
+                                .type_of(field.did)
+                                .instantiate_identity()
+                                .skip_normalization(),
                         )
                 })
                 || cx.tcx.inherent_impls(def_id).iter().any(|impl_id| {
@@ -674,7 +712,13 @@ fn external_surface_contains_raw(
         }
         DefKind::TyAlias => {
             definition_surface_contains_raw(cx, def_id, &mut Vec::new())
-                || contains_raw_numeric(cx, cx.tcx.type_of(def_id).instantiate_identity())
+                || contains_raw_numeric(
+                    cx,
+                    cx.tcx
+                        .type_of(def_id)
+                        .instantiate_identity()
+                        .skip_normalization(),
+                )
         }
         DefKind::Mod => cx.tcx.module_children(def_id).iter().any(|child| {
             child.vis.is_public()
@@ -707,9 +751,14 @@ impl<'tcx> Visitor<'tcx> for RawNumericHirVisitor<'_, 'tcx> {
         let raw = match hir_ty.kind {
             HirTyKind::Path(QPath::Resolved(_, path)) => match path.res {
                 Res::PrimTy(PrimTy::Int(_) | PrimTy::Uint(_) | PrimTy::Float(_)) => true,
-                Res::Def(DefKind::TyAlias, id) => {
-                    contains_raw_numeric(self.0, self.0.tcx.type_of(id).instantiate_identity())
-                }
+                Res::Def(DefKind::TyAlias, id) => contains_raw_numeric(
+                    self.0,
+                    self.0
+                        .tcx
+                        .type_of(id)
+                        .instantiate_identity()
+                        .skip_normalization(),
+                ),
                 _ => false,
             },
             _ => false,
@@ -782,7 +831,7 @@ impl CanonicalNumericConversion<'_, '_> {
         let Some(trait_ref) = cx.tcx.impl_opt_trait_ref(impl_id) else {
             return false;
         };
-        let trait_ref = trait_ref.instantiate_identity();
+        let trait_ref = trait_ref.instantiate_identity().skip_normalization();
         if !cx.tcx.is_diagnostic_item(sym::From, trait_ref.def_id) {
             return false;
         }

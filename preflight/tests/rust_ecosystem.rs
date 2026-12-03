@@ -451,7 +451,7 @@ fn rust_ecosystem_dockerfiles_keep_split_toolchain_ownership() -> anyhow::Result
         "CARGO_DENY_SHA256=",
         "CARGO_AUDIT_SHA256=",
         "CARGO_FUZZ_SHA256=",
-        "DYLINT_NIGHTLY=nightly-2026-04-16",
+        "DYLINT_NIGHTLY=nightly-2026-08-20",
         "cargo install cargo-dylint dylint-link",
         "COPY nook-app/nook-platform/ nook-app/nook-platform/",
         "cargo fuzz run",

@@ -54,7 +54,8 @@ impl InheritedTraitSurface<'_, '_> {
             .cx
             .tcx
             .impl_trait_ref(self.impl_id)
-            .instantiate_identity();
+            .instantiate_identity()
+            .skip_normalization();
         self.cx
             .tcx
             .provided_trait_methods(self.trait_id)
@@ -95,7 +96,7 @@ impl<'tcx> NumericNewtype<'_, 'tcx> {
         if field.vis.is_public() {
             return NumericNewtypePrimitive::NotNumericNewtype;
         }
-        let field_ty = field.ty(self.cx.tcx, arguments);
+        let field_ty = field.ty(self.cx.tcx, arguments).skip_normalization();
         match field_ty.kind() {
             ty::Int(_) | ty::Uint(_) | ty::Float(_) => NumericNewtypePrimitive::Numeric(field_ty),
             _ => NumericNewtypePrimitive::NotNumericNewtype,
