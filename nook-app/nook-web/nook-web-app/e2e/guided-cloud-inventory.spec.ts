@@ -343,9 +343,12 @@ test('discovers a signed keyring before creation and adopts it without a second 
   await page.getByTestId('provider-option-oauth-file').click()
   await expect(page.getByTestId('guided-inventory-empty')).toBeVisible()
   await page.getByTestId('guided-inventory-backup').click()
-  await expect(page.getByTestId('login-vault-name-input')).toHaveValue(
-    'citadel',
-  )
+  const draft = page.getByTestId('login-vault-name-input')
+  await expect(draft).toHaveValue('citadel')
+  await draft.fill('Cloud library')
+  await page.getByTestId('identity-page-back').click()
+  await page.getByTestId('guided-inventory-backup').click()
+  await expect(draft).toHaveValue('Cloud library')
   expect(await listLocalVaultEntries(page)).toHaveLength(0)
   expect(target.stub.getSharedFolders()).toHaveLength(0)
   expect(target.stub.getIdentityEventFileCount()).toBe(0)
@@ -355,7 +358,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
   await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
   const [original] = await listLocalVaultEntries(page)
   if (!original?.store_id) throw new Error('Missing cloud vault after creation')
-  expect(original.label).toBe('citadel')
+  expect(original.label).toBe('Cloud library')
 
   const context = await createIsolatedContext(browser)
   try {
@@ -484,3 +487,96 @@ test('requests access from a new passkey without creating a local vault', async 
     await other.close()
   }
 })
+
+async function interruptCloudCreation(page: Page, request: RegExp) {
+  const target = createSyncTarget(
+    '',
+    'interrupted-discovery',
+    E2eSyncProviderId.File,
+  )
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await keepVaultIdleLockDisabled(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-oauth-file').click()
+  let interrupted = 0
+  await page.route(request, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    interrupted++
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: 503, message: 'Temporary Drive outage' } },
+    })
+  })
+  await createFirstCloudVault(page, 'Local survivor')
+  await expect(page.getByTestId('guided-cloud-error')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  expect(interrupted).toBeGreaterThan(0)
+  await expect(page.getByTestId('guided-account-picker')).toHaveCount(0)
+  return target.stub
+}
+
+test('a Drive folder failure preserves the name and creates nothing until retry', async ({
+  page,
+}) => {
+  const folders = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files/
+  const drive = await interruptCloudCreation(page, folders)
+  expect(await listLocalVaultEntries(page)).toHaveLength(0)
+  expect(drive.getSharedFolders()).toHaveLength(0)
+  await page.unroute(folders)
+  await page.getByTestId('guided-cloud-retry').click()
+  await expect(page.getByTestId('login-vault-name-input')).toHaveValue(
+    'Local survivor',
+  )
+  await page.getByTestId('guided-create-cloud-vault').click()
+  await expect(page.getByTestId('guided-account-picker')).toBeEnabled({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  expect(await listLocalVaultEntries(page)).toHaveLength(1)
+  expect(drive.getSharedFolders()).toHaveLength(1)
+})
+
+for (const resume of ['retry', 'reload']) {
+  test(
+    'keeps the committed vault through first upload failure and ' + resume,
+    async ({ page }) => {
+      const upload = /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files/
+      const drive = await interruptCloudCreation(page, upload)
+      const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+      const local = await listLocalVaultEntries(page)
+      expect(local).toHaveLength(1)
+      expect(local[0]?.label).toBe('Local survivor')
+      expect(drive.getIdentityEventFileCount()).toBe(0)
+      expect(drive.getEventFileCount()).toBe(0)
+      if (resume === 'retry') {
+        await page.unroute(upload)
+        await page.getByTestId('guided-cloud-retry').click()
+      } else {
+        await disableLoginAutoUnlock(page)
+        await page.reload()
+        await (await expectSetupLocked(page)).click()
+        const mount = page.getByTestId('provider-option-oauth-file')
+        await expect(mount).toBeEnabled(timeout)
+        await expect(page.getByTestId('guided-account-picker')).toHaveCount(0)
+        await expect(
+          page
+            .getByRole('list', { name: 'Setup progress' })
+            .locator('[aria-current="step"]'),
+        ).toContainText('Cloud sync')
+        await page.unroute(upload)
+        await mount.click()
+      }
+      await expect(page.getByTestId('guided-account-picker')).toBeEnabled(
+        timeout,
+      )
+      expect(drive.getIdentityEventFileCount()).toBeGreaterThan(0)
+      expect(drive.getEventFileCount()).toBeGreaterThan(0)
+      expect(drive.getSharedFolders()).toHaveLength(1)
+      expect(
+        (await listLocalVaultEntries(page)).map((e) => e.store_id),
+      ).toEqual(local.map((e) => e.store_id))
+    },
+  )
+}

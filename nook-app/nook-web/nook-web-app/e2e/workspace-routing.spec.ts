@@ -6,7 +6,6 @@ import {
   connectLocalVault,
   createFirstRunKey,
   disableVaultIdleLock,
-  nameFirstVault,
   readLocalVaultYamlFromIdb,
   revealSecretValue,
   saveApiKeyInVault,
@@ -51,7 +50,13 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('identities-hub')).toHaveCount(0)
     await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
     await open.click()
-    await nameFirstVault(page, name)
+    const draft = guide.getByTestId('login-vault-name-input')
+    await draft.fill(name)
+    await guide.getByTestId('setup-local-back').click()
+    await expect(startCloud).toBeEnabled()
+    await open.click()
+    await expect(draft).toHaveValue(name)
+    await guide.getByTestId('login-create-device-vault-btn').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
     const secret = { label: 'Offline access', value: 'synthetic-local-value' }
