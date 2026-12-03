@@ -173,14 +173,16 @@ flowchart TD
      supported TOTP data. A passkey alone creates no empty login.
    - Repeat imports match passkeys by relying party and credential ID.
      Matching credentials retain the highest signature counter and
-     local labels. Conflicting keys or user handles cannot overwrite
-     the existing passkey.
+     local labels. If the keys or user handles conflict for the same
+     relying party and credential ID, Nook aborts the entire import
+     before committing any changes. This applies both within the export
+     and when a record conflicts with a passkey in the vault.
    - Provider-neutral reconciliation is computed in Rust with two HMAC-SHA-256 tags keyed by the active vault `secrets_key`:
      - an item-identity tag that excludes the password and provider metadata
      - a secret-version tag that includes the password or other secret value and is bound to that identity
-   - When both tags match, Nook enriches the existing item with missing notes and provider fields instead of creating a duplicate.
-   - When only identity matches, the differing password/secret version is imported as another item.
-   - Nook does not silently overwrite either value.
+   - For items other than passkeys, matching both tags adds missing notes
+     and provider fields to the existing item. When only the identity
+     matches, Nook keeps the different secret versions as separate items.
    - The event log requires both non-empty opaque tags beside every secret ciphertext.
    - Tags reveal equality only inside that vault.
    - Tags avoid repeatedly decrypting unrelated records.

@@ -143,9 +143,9 @@ Nook skips unsupported item types and attachments. Account-restricted
 Bitwarden exports are not portable. PGP-encrypted Proton Pass exports must
 be decrypted first.
 
-Overlapping records reconcile with vault-keyed item-identity and secret-version
-HMAC fingerprints. Matching secret versions enrich the existing item; differing
-passwords stay as separate items instead of being overwritten.
+Nook keeps different passwords for the same login as separate items.
+If two passkeys for the same site share a credential ID but have different
+keys or user handles, Nook stops the entire import before saving any changes.
 
 ## How it works
 
