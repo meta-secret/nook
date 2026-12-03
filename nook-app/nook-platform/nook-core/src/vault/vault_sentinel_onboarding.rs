@@ -185,14 +185,10 @@ mod tests {
         let encoded = serde_json::to_string(&package)?;
         assert!(!encoded.contains("member-secret-token"));
         let compact = package.encode()?;
-        assert!(
-            compact.len() < 2_900,
-            "compact package was {} bytes",
-            compact.len()
-        );
-        let package = SentinelOnboardingPackage::decode(&compact)?;
+        let decoded = SentinelOnboardingPackage::decode(&compact)?;
+        assert_eq!(decoded, package);
         let accepted = SentinelOnboardingRecipient {
-            package: &package,
+            package: &decoded,
             identity: &fixture.member,
         }
         .accept()?;

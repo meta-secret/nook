@@ -200,7 +200,7 @@ mod tests {
         assert_eq!(identity, same);
         assert_ne!(identity, different_user);
         assert_ne!(identity, different_prf);
-        assert!(identity.as_str().starts_with("AGE-SECRET-KEY-"));
+        assert!(identity.as_str().starts_with("AGE-SECRET-KEY-PQ-1"));
         Ok(())
     }
 

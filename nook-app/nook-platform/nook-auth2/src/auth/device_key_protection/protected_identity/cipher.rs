@@ -463,17 +463,17 @@ mod tests {
     }
 
     #[test]
-    fn age_identity_encoding_preserves_legacy_known_answer() -> anyhow::Result<()> {
+    fn age_identity_encoding_matches_the_age_pq_test_vector() -> anyhow::Result<()> {
         let secret_bytes = [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-            24, 25, 26, 27, 28, 29, 30, 31,
+            49, 189, 169, 15, 191, 159, 204, 221, 229, 207, 192, 237, 90, 3, 120, 197, 234, 103,
+            234, 25, 61, 121, 56, 176, 59, 140, 93, 171, 185, 166, 125, 227,
         ];
         assert_eq!(
             (DeviceIdentitySecretEncoding {
                 bytes: &secret_bytes
             })
             .encode()?,
-            "AGE-SECRET-KEY-1QQQSYQCYQ5RQWZQFPG9SCRGWPUGPZYSNZS23V9CCRYDPK8QARC0SWRYDWG"
+            "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR"
         );
         Ok(())
     }

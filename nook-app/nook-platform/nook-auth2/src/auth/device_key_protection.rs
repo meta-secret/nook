@@ -3,7 +3,7 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Passkey and PIN protection for browser X25519 device identities.
+//! Passkey and PIN protection for browser age PQ device identities.
 //!
 //! Browser `navigator.credentials` calls stay in the presentation layer. This
 //! module accepts the 32-byte PRF output and derives a deterministic age
@@ -109,13 +109,13 @@ const KDF_NAME: &str = "hkdf-sha256";
 const PIN_KDF_NAME: &str = "pbkdf2-sha256";
 const CIPHER_NAME: &str = "aes-256-gcm";
 const DETERMINISTIC_PRF_INPUT_CONTEXT: &[u8] = b"nook/passkey-device-prf-input/v1";
-const DETERMINISTIC_IDENTITY_HKDF_INFO: &[u8] = b"nook/passkey-derived-age-x25519/v1";
+const DETERMINISTIC_IDENTITY_HKDF_INFO: &[u8] = b"nook/passkey-derived-age-pq/v1";
 /// The member's event signer, from the same PRF output as the app key.
 const DETERMINISTIC_SIGNER_HKDF_INFO: &[u8] = b"nook/passkey-derived-ed25519-signer/v1";
-const PASSKEY_WRAPPING_HKDF_INFO: &[u8] = b"nook/passkey-wrapped-local-age-x25519/v1";
+const PASSKEY_WRAPPING_HKDF_INFO: &[u8] = b"nook/passkey-wrapped-local-age-pq/v1";
 const PASSKEY_WRAPPED_AAD_CONTEXT: &[u8] = b"nook/device-identity-passkey-wrapped-local/v1";
 const PIN_AAD_CONTEXT: &[u8] = b"nook/device-identity-pin-record/v2";
-const AGE_SECRET_KEY_PREFIX: &str = "age-secret-key-";
+const AGE_SECRET_KEY_PREFIX: &str = "age-secret-key-pq-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceKeyProtectionSetup {

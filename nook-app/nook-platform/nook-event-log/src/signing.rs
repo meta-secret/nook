@@ -1,4 +1,4 @@
-//! Ed25519 signing identity for vault events (separate from X25519 encryption keys).
+//! Ed25519 signing identity for vault events (separate from age PQ encryption keys).
 
 use crate::canonical::Ed25519Signature;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 const SIGNING_SEED_LEN: usize = 32;
 
-/// Device signing material persisted beside the X25519 identity in `IndexedDB`.
+/// Device signing material persisted beside the age PQ identity in `IndexedDB`.
 #[derive(Debug, Clone)]
 pub struct SigningIdentity {
     signing_key: SigningKey,

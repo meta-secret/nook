@@ -12,6 +12,9 @@ impl SentinelOnboardingPackage {
 
         let json = serde_json::to_vec(package)
             .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+        if json.len() as u64 > MAX_DECOMPRESSED_PACKAGE_BYTES {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        }
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
         encoder
             .write_all(&json)
@@ -19,7 +22,11 @@ impl SentinelOnboardingPackage {
         let compressed = encoder
             .finish()
             .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
-        Ok(Engine::encode(&URL_SAFE_NO_PAD, compressed))
+        let encoded = Engine::encode(&URL_SAFE_NO_PAD, compressed);
+        if encoded.len() > MAX_ENCODED_PACKAGE_BYTES {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        }
+        Ok(encoded)
     }
     pub fn decode(encoded: &str) -> Result<Self, MultiDeviceError> {
         let encoded = encoded.trim();
@@ -48,6 +55,29 @@ mod tests {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use flate2::{Compression, write::DeflateEncoder};
     use std::io::Write;
+
+    #[test]
+    fn sender_rejects_packages_the_receiver_cannot_admit() -> anyhow::Result<()> {
+        use super::super::tests::OnboardingFixture;
+        let fixture = OnboardingFixture::new()?;
+        let mut package = fixture.package()?;
+        package.provider_snapshot = fixture
+            .member
+            .public_key()
+            .seal_bytes(&vec![0; super::MAX_ENCODED_PACKAGE_BYTES])?;
+        assert!(matches!(
+            package.encode(),
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        ));
+        let mut package = fixture.package()?;
+        package.delivery.signature = "x".repeat(usize::try_from(MAX_DECOMPRESSED_PACKAGE_BYTES)?);
+        assert!(matches!(
+            package.encode(),
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        ));
+        Ok(())
+    }
+
     #[test]
     fn oversized_onboarding_payload_is_rejected_before_deserialization() -> anyhow::Result<()> {
         let oversized_len = usize::try_from(MAX_DECOMPRESSED_PACKAGE_BYTES + 1)?;
