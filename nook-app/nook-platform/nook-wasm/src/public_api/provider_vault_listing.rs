@@ -4,7 +4,6 @@
 //! here holds to see whether a member granted this device access. Nothing is
 //! decrypted: a vault is named only from this browser's own vault registry,
 //! and any other vault's name stays sealed under its key.
-use super::wasm_bindgen;
 use crate::DriveStorageClient;
 use crate::TypedOutput;
 use crate::storage::provider_vault_listing::{DriveVaultListing, ProviderLocation};
@@ -12,6 +11,7 @@ use nook_core::{DriveEventParent, DriveVaultFolderSelection, ProviderVaultListin
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// What the signed-in Google account's Nook root holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]

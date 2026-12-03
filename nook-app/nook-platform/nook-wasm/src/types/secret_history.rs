@@ -1,5 +1,5 @@
-use super::wasm_bindgen;
 use nook_core::{SecretHistory, SecretHistoryDevice, SecretRevision};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether the item's origin names the device that created it.
 #[wasm_bindgen]

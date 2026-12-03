@@ -3,7 +3,6 @@
 use crate::secret_api::NookSecretRecord;
 use crate::{NookError, NookSecretListItem, NookVaultManager};
 use gloo_utils::window;
-use wasm_bindgen::prelude::wasm_bindgen;
 
 mod access;
 mod authentication;

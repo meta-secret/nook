@@ -1,10 +1,9 @@
-use super::{
-    NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember, wasm_bindgen,
-};
+use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
 use nook_core::SecretFormFields;
 use serde::de::DeserializeOwned;
 use std::mem;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 pub struct NookSecretPage {

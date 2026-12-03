@@ -1,5 +1,5 @@
-use super::wasm_bindgen;
 use nook_core::{ResolvedPasskeyDetails, SecretId};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether an optional passkey name adds information to the detail panel.
 #[wasm_bindgen]

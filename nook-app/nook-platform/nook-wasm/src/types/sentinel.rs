@@ -1,8 +1,8 @@
-use super::{NookVaultArchitecture, wasm_bindgen};
+use super::NookVaultArchitecture;
 use crate::NookError;
 use nook_core::{MultiDeviceError, SentinelGenesisPhase, SentinelUnlockReadiness};
 use std::mem;
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 pub struct NookSentinelUnlockSessionStatus {

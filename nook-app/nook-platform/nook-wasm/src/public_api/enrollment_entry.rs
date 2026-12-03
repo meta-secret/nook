@@ -1,7 +1,7 @@
-use super::wasm_bindgen;
 use crate::NookDecryptedEnrollmentPayload;
 use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Generate a suggested passphrase for one new device invitation.
 #[wasm_bindgen]

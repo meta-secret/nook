@@ -1,5 +1,6 @@
-use super::{NookError, wasm_bindgen};
+use super::NookError;
 use std::collections::BTreeMap;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone)]

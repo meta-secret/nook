@@ -1,6 +1,4 @@
-use super::{
-    NookError, NookJoinRequest, NookSecretRecord, NookVaultManager, NookVaultMember, wasm_bindgen,
-};
+use super::{NookError, NookJoinRequest, NookSecretRecord, NookVaultManager, NookVaultMember};
 use crate::TypedOutput;
 use nook_core::OnboardingType;
 use nook_core::{
@@ -9,7 +7,7 @@ use nook_core::{
     PersonalEnrollmentProviderData, ProviderDraft, ProviderKind, ProviderSecretText,
     SharedEnrollmentProvider, SharedEnrollmentProviderData,
 };
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone)]

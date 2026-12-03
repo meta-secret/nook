@@ -1,5 +1,5 @@
 use super::types::{NookOtpauthPreview, NookTotpCode};
-use super::{NookError, NookSecretFormFields, types, wasm_bindgen};
+use super::{NookError, NookSecretFormFields, types};
 use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
 use nook_core::SecretFormFields;
@@ -7,6 +7,7 @@ use nook_core::{
     AuthenticatorSecret, BackupCodeAttachMode, PersonalFillRecordType, SecretCategory,
     SecretListItemData, SecretType, SecretTypeFilter, ValidationError,
 };
+use wasm_bindgen::prelude::wasm_bindgen;
 
 mod secret_record;
 

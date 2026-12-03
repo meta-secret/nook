@@ -1,10 +1,11 @@
-use super::{NookProviderSelection, wasm_bindgen};
+use super::NookProviderSelection;
 use crate::{NookEnrollmentProvider, NookProviderReplicationCapability, NookVaultArchitecture};
 use crate::{TypedInput, TypedOutput};
 use nook_core::{EnrollmentAudience, ProviderEnrollmentRequest, SharedEnrollmentAudience};
 use nook_core::{ICloudShareRole, ICloudSharedTarget, ProviderDraft, VaultArchitecture};
 use nook_core::{ProviderSelectionPolicy, ProviderSelectionRequest};
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// A Google sign-in applied to the draft being set up.
 #[wasm_bindgen]

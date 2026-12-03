@@ -1,7 +1,7 @@
-use super::wasm_bindgen;
 use nook_core::{
     Bip39MnemonicWordCount, Bip39WordSequence, Bip39WordSuggestions, SeedPhraseSecret,
 };
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

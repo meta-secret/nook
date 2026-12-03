@@ -1,6 +1,5 @@
-use super::wasm_bindgen;
 use nook_core::{ManualProviderSync, VaultLastSync};
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 

@@ -5,14 +5,13 @@
 )]
 
 use super::session::SessionCatalogAvailability;
-use super::{
-    NookError, NookVaultManager, SearchCatalogRestore, SearchCatalogState, Zeroize, wasm_bindgen,
-};
+use super::{NookError, NookVaultManager, SearchCatalogRestore, SearchCatalogState, Zeroize};
 use crate::storage::indexed_db::SecretSearchBucketMutation;
 use crate::{NookDatabase, SaveSecretSearchCatalogBucketsRequest};
 use nook_core::{
     AgeArmoredCiphertext, SearchCatalogBucketPayload, SecretSearchCatalog, SymmetricKey,
 };
+use wasm_bindgen::prelude::wasm_bindgen;
 
 pub(super) mod extension_hint;
 

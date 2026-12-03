@@ -4,7 +4,6 @@
 //! are read, the checked key is tried against them in memory, and
 //! the result says which vaults it opens by name. Nothing is stored, imported, or
 //! written, and the passkey's re-derived app key is dropped afterwards.
-use super::wasm_bindgen;
 use crate::storage::github_events::GitHubRepository;
 use crate::storage::icloud::ICloudLocation;
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
@@ -23,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use tsify::Tsify;
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
 /// Where a check reads identity logs and vaults from.

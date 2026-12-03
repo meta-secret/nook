@@ -1,10 +1,9 @@
-use super::wasm_bindgen;
 use crate::TypedOutput;
 use nook_core::{
     ManagerStoreScopeRef, ProviderJoinerIdentity, ProviderSyncRevision, ProviderSyncRevisionRef,
     SentinelConfiguration, SharedReplication, TotpDigits, VaultArchitecture, VaultType,
 };
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

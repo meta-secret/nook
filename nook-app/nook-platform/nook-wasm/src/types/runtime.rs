@@ -1,9 +1,9 @@
-use super::{wasm_bindgen, window};
+use super::window;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;
 use nook_core::SupportedAppLocale;
 use nook_core::{ClientRunMode, RuntimeConfigValue, VaultRuntimePolicy};
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[tsify::declare]
 pub type NookAppLocale = nook_core::SupportedAppLocale;

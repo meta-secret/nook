@@ -3,13 +3,13 @@
 //! Google Drive and iCloud providers are always shared. These exports open or
 //! create the Drive vault folder and manage its authorized accounts; the account
 //! lists themselves are the providers' own sharing state.
-use super::wasm_bindgen;
 use crate::DriveStorageClient;
 use crate::DriveStorageClientShareFolderWithEmail;
 use crate::NookGoogleDriveFolder;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AuthorizedAccountList, JoinerAccountCheck};
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 impl DriveStorageClient<'_> {
     async fn authorized_accounts(

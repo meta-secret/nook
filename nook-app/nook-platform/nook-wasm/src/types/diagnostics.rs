@@ -1,6 +1,6 @@
-use super::{NookError, wasm_bindgen};
+use super::NookError;
 use nook_core::DiagnosticEpoch;
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 /// How far an identity is protected against loss.
 #[wasm_bindgen]
