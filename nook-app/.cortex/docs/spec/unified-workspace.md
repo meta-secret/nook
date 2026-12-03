@@ -35,13 +35,15 @@ manager imports keep "identities" for their person and address items.
 
 ## Identities hub
 
-- The hub shows the active keyring. **Switch keyring** expands a list
-  in place. Each option shows its status and three-word identifier.
-  Matching names also show a short ID. Choosing a keyring closes the list.
-- Selecting another local keyring starts its unlock flow. The active card
-  stays in place until the switch succeeds. Switching opens no vault.
-  Selecting **Other installation** previews that card without changing
-  the active session. Select the active keyring to leave the preview.
+- The hub shows one keyring card. **Switch keyring** on the card
+  expands a list with status and three-word identifiers. On small screens
+  the chevron keeps the same accessible name. An ID distinguishes
+  keyrings when the words are missing or two names and identifiers match.
+  Choosing a keyring closes the list. Escape closes it and returns focus
+  to the button.
+- Selecting another local keyring starts its unlock flow. Selecting
+  **Other installation** previews that card without changing the
+  active session. Select the active keyring to leave the preview.
 - The selected card groups its vaults and actions under the name, status,
   and three-word identifier. The badge on the monogram shows the key kind.
 - Status is projected from the identity directory: **Unlocked** (the current
@@ -60,10 +62,11 @@ manager imports keep "identities" for their person and address items.
   opening from their rows (which starts key recovery). Local vaults no card lists, or every local vault when the
   identity directory cannot be read, are listed on their own so they always
   open.
-- **New vault** adds a vault to the active keyring. **Create keyring**
-  starts the [new identity flow](#new-identity). **Join keyring** opens
-  [recovery](#recovery) for an existing keyring. **Check access** checks which
-  identity a passkey opens.
+- **New vault** adds a vault to the active keyring. Even with one
+  keyring, **Switch keyring** offers **Create keyring** for a
+  [new identity](#new-identity) and **Join keyring** for
+  [recovery](#recovery). **Check access** checks which identity a
+  passkey opens.
 - A browser extension asking to connect is answered beside the current
   identity's card, never on a page of its own. While locked, that panel
   unlocks the identity; once unlocked, the approval itself (the extension
@@ -93,8 +96,9 @@ actions. **Set up Nook** starts at 01. **Connect another device** opens
 the invite and recovery choices at 04. Each path shows its own progress.
 
 1. **Set up my device.** Authenticate with an existing Nook passkey or
-   create one. The protected device key is ready, but the user has yet to
-   choose a keyring or create a vault.
+   create one. The progress indicator moves from **Protect device** to
+   **Choose storage**. The device key is ready. No vault or keyring has
+   been created yet.
    - **Set up cloud sync** continues to 02 without asking for a vault name.
    - **Use this device only** asks for a vault name. Keep **citadel** or
      enter another name. Creating the vault opens it locally. The user can
