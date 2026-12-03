@@ -134,7 +134,7 @@
     align-items: center;
     margin-block: 0.5rem 0.75rem;
   }
-  .step-navigation:has(:global(.setup-skip)) {
+  .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
   }
   .step-navigation :global(.setup-skip) {
@@ -163,17 +163,17 @@
     opacity: 0.55;
   }
   @media (width < 36rem) {
-    .step-navigation:has(:global(.setup-skip)) {
+    .step-navigation:has(:global(.setup-skip:not(:only-child))) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: stretch;
     }
-    .step-navigation:has(:global(.setup-skip)) :global(button) {
+    .step-navigation:has(:global(.setup-skip:not(:only-child))) :global(button) {
       width: 100%;
       padding: 0.375rem;
       overflow-wrap: anywhere;
     }
-    .step-navigation:has(:global(.setup-skip)) :global(svg) {
+    .step-navigation:has(:global(.setup-skip:not(:only-child))) :global(svg) {
       flex-shrink: 0;
     }
   }

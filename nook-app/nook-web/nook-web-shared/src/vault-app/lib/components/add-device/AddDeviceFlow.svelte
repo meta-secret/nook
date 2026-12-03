@@ -104,6 +104,7 @@ Every place that offers "Add a device" opens this.
     return new PairingProgress(facts)
   })
   const stage = $derived(progress.stage)
+  const showSkip = $derived(skipLabel && stage === PairingStage.Invite)
   const steps = $derived([
     vault.t(I18N_KEYS.AddDeviceProgressCloud),
     vault.t(I18N_KEYS.AddDeviceProgressInvite),
@@ -398,7 +399,7 @@ Every place that offers "Add a device" opens this.
       {#snippet navigation()}
         {#if onBackToCloud}
           {@render cloudBack()}
-        {:else}
+        {:else if !showSkip}
           <SetupDockBack
             label={vault.t(
               keyringId
@@ -410,7 +411,7 @@ Every place that offers "Add a device" opens this.
             {onBack}
           />
         {/if}
-        {#if skipLabel && stage === PairingStage.Invite}
+        {#if showSkip}
           <button
             type="button"
             class="device-setup-secondary setup-skip"

@@ -779,7 +779,7 @@ test('skipping an adopted keyring invitation leaves setup for the dashboard', as
   expect(skip.textContent).toContain(
     vault.t(I18N_KEYS.AddDeviceSkipToDashboard),
   )
-  expect(view.getByTestId('add-device-back')).toBeTruthy()
+  expect(view.queryByTestId('add-device-back')).toBeFalsy()
   try {
     await fireEvent.click(skip)
     expect(vault.guidedKeyringInvite).toBe(false)
