@@ -125,6 +125,10 @@ flowchart TD
      gzip compression or 16 MiB without it. KDBX imports include logins, secure
      notes and supported TOTP URLs. They skip attachments, custom fields,
      history, deleted items and passkeys.
+   - KDBX files with legacy binary attachments in XML metadata or public
+     plugin data are unsupported. The importer limits AES-KDF to 1–10,000,000
+     rounds. Argon2d and Argon2id allow 1–32 passes, 1–16 lanes and up to
+     128 MiB of memory. Memory multiplied by passes cannot exceed 1 GiB.
    - The user can alternatively select an unencrypted 1Password 1PUX archive.
    - Rust validates the bounded ZIP archive and format metadata.
    - Rust reads `export.data` in memory without extracting attachments.
