@@ -181,6 +181,7 @@ describe('vault connection', () => {
 
       expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith({
         providerId: 'joiner-provider',
+        initialConnection: 'import',
         visibility: ProviderSyncVisibility.Quiet,
         failureHandling: ProviderSyncFailureHandling.Capture,
       })
