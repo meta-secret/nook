@@ -101,6 +101,7 @@ impl NookVaultManager {
     /// app key: once the key is a member, its local identity takes the
     /// identity's id and the membership and DEK grants are kept here.
     pub(super) async fn complete_join_from_log(
+        &mut self,
         join: IdentityJoinLog<'_>,
     ) -> Result<NookIdentityJoinCompletion, NookError> {
         let IdentityJoinLog {
@@ -114,6 +115,7 @@ impl NookVaultManager {
             .map_err(|rejection| rejection.cause)?;
         let state = IdentityControlState::project(&log)?;
         let plan = IdentityJoinCompletion {
+            signer: &self.ensure_signing_identity().await?,
             directory: &NookDatabase::load_identity_directory().await?,
             app_key,
             state: &state,
@@ -270,13 +272,14 @@ impl NookVaultManager {
             )
             .into());
         }
-        let completion = Self::complete_join_from_log(IdentityJoinLog {
-            identity_id: &identity_id,
-            app_key: &app_key,
-            events: &events,
-            label: nook_core::AdoptedIdentityLabel::Kept,
-        })
-        .await?;
+        let completion = self
+            .complete_join_from_log(IdentityJoinLog {
+                identity_id: &identity_id,
+                app_key: &app_key,
+                events: &events,
+                label: nook_core::AdoptedIdentityLabel::Kept,
+            })
+            .await?;
         Ok(completion.encode()?)
     }
 
@@ -308,13 +311,14 @@ impl NookVaultManager {
             label: &member_label,
         })
         .await?;
-        match Self::complete_join_from_log(IdentityJoinLog {
-            identity_id: &identity_id,
-            app_key: &app_key,
-            events: &events,
-            label: nook_core::AdoptedIdentityLabel::Kept,
-        })
-        .await?
+        match self
+            .complete_join_from_log(IdentityJoinLog {
+                identity_id: &identity_id,
+                app_key: &app_key,
+                events: &events,
+                label: nook_core::AdoptedIdentityLabel::Kept,
+            })
+            .await?
         {
             NookIdentityJoinCompletion::Approved => Ok(()),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => {

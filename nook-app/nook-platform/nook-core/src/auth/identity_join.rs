@@ -20,7 +20,7 @@ use nook_auth2::{
 };
 use nook_event_log::{
     EventError, IdentityApprovalRequest, IdentityControlOperation, IdentityControlState,
-    IdentityMemberAddition, IdentityMemberKeys, IdentityNaming, MemberDevice,
+    IdentityMemberAddition, IdentityMemberKeys, IdentityNaming, MemberDevice, SigningIdentity,
 };
 
 use super::identity_control::ReplicatedIdentityStanding;
@@ -195,6 +195,8 @@ pub struct IdentityJoinCompletion<'a> {
     pub directory: &'a IdentityDirectory,
     /// The app key that asked; its fresh local identity holds it.
     pub app_key: &'a AppKey,
+    /// The local signer must match the approved member before rebinding.
+    pub signer: &'a SigningIdentity,
     /// The identity's log, as the provider holds it now.
     pub state: &'a IdentityControlState,
     /// The control log of the app key's current local identity.
@@ -220,14 +222,26 @@ impl IdentityJoinCompletion<'_> {
         match IdentityJoinProgress::of(self.state, self.app_key.app_id()) {
             IdentityJoinProgress::Pending => Ok(IdentityJoinCompletionPlan::Pending),
             IdentityJoinProgress::Denied => Ok(IdentityJoinCompletionPlan::Denied),
-            IdentityJoinProgress::Approved => Ok(IdentityJoinCompletionPlan::Join(
-                self.directory
-                    .invitation_binding(&IdentityInvitationBindingRequest {
-                        app_key: self.app_key,
-                        invited: &self.state.identity_id,
-                        local_log: self.local_log,
-                    })?,
-            )),
+            IdentityJoinProgress::Approved => {
+                let member = self
+                    .state
+                    .member(self.app_key.app_id())
+                    .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
+                if member.keys.signing_public_key != self.signer.public_key() {
+                    return Err(MultiDeviceError::PasskeySignerNotListed {
+                        identity_id: self.state.identity_id.to_string(),
+                    }
+                    .into());
+                }
+                Ok(IdentityJoinCompletionPlan::Join(
+                    self.directory
+                        .invitation_binding(&IdentityInvitationBindingRequest {
+                            app_key: self.app_key,
+                            invited: &self.state.identity_id,
+                            local_log: self.local_log,
+                        })?,
+                ))
+            }
             IdentityJoinProgress::Revoked => Err(EventError::IdentityControlInvalid(
                 "this app key was removed from the identity".to_owned(),
             )
@@ -470,6 +484,7 @@ mod tests {
             Ok(IdentityJoinCompletion {
                 directory: &self.directory,
                 app_key: &asking.app,
+                signer: &asking.signer,
                 state,
                 local_log: LocalIdentityLog::Empty,
             }
@@ -721,6 +736,33 @@ mod tests {
             .project()?
             .own_grants
             .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_adopts_only_the_active_members_own_signer() -> anyhow::Result<()> {
+        let identity = Identity::with_two_vaults()?;
+        let state = identity.state()?;
+        let member = &identity.founder;
+        let browser = Browser::with_identity_in_use_and(member)?;
+        let wrong = SigningIdentity::generate()?.0;
+        let plan = IdentityJoinCompletion {
+            directory: &browser.directory,
+            app_key: &member.app,
+            signer: &wrong,
+            state: &state,
+            local_log: LocalIdentityLog::Empty,
+        };
+        assert!(plan.plan().is_err());
+        let IdentityJoinCompletionPlan::Join(binding) = browser.completion(member, &state)? else {
+            anyhow::bail!("an active key should finish setup without a request");
+        };
+        assert_eq!(
+            binding,
+            IdentityInvitationBinding::Adopt {
+                local_identity_id: browser.asking_local.clone()
+            }
         );
         Ok(())
     }

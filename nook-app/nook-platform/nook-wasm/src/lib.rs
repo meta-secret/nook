@@ -136,9 +136,9 @@ pub use device_access::*;
 pub use extension_consent::*;
 pub use identity_record::{
     NookIdentityDirectorySelectionKind, NookIdentityDirectorySnapshot,
-    NookIdentityDirectorySnapshotRequest, NookIdentitySnapshot, NookIdentitySnapshotKind,
-    NookIdentitySnapshotLoad, load_identity_directory_snapshot, load_identity_snapshot,
-    select_identity,
+    NookIdentityDirectorySnapshotRequest, NookIdentitySetupState, NookIdentitySnapshot,
+    NookIdentitySnapshotKind, NookIdentitySnapshotLoad, load_identity_directory_snapshot,
+    load_identity_snapshot, select_identity,
 };
 pub use logger::{NookLogEntries, log_count, log_dump_page};
 pub use manager::{

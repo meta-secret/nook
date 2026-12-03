@@ -309,13 +309,14 @@ impl NookVaultManager {
         // The keyring's own name replaces the one this device picked. A
         // device that already is a member writes nothing and joins from the
         // log as it stands.
-        match Self::complete_join_from_log(IdentityJoinLog {
-            identity_id: &identity_id,
-            app_key: &app_key,
-            events: &events,
-            label: recovered.adopted_label(),
-        })
-        .await?
+        match self
+            .complete_join_from_log(IdentityJoinLog {
+                identity_id: &identity_id,
+                app_key: &app_key,
+                events: &events,
+                label: recovered.adopted_label(),
+            })
+            .await?
         {
             NookIdentityJoinCompletion::Approved => Ok(NookRecoveryWordsCheck::Accepted.encode()?),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => Err(
