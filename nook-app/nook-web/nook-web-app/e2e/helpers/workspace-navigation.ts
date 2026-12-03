@@ -231,6 +231,8 @@ export async function openIdentityPanel(page: Page): Promise<void> {
   const toggle = page
     .getByTestId('identity-card')
     .getByTestId('identity-overview-toggle')
+  // The hub shell appears before its keyring and cloud mounts finish loading.
+  await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click()
   }

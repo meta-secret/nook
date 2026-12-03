@@ -133,7 +133,11 @@ test.describe('identity onboarding provider picker', () => {
     await waitForLoadedSyncProviders(page, 2)
 
     await openOnboardDevicePanel(page)
-    await page.getByTestId('invite-provider-settings').click()
+    const settings = page.getByTestId('invite-provider-settings')
+    await expect(settings).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await settings.click()
     const providerList = page.getByTestId('onboard-provider-list')
     await expect(providerList).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -160,6 +164,10 @@ test.describe('identity onboarding provider picker', () => {
     // Every provider is in the invite until it is left out.
     await expect(work).toBeChecked()
     await expect(personal).toBeChecked()
+    // Loading the sharing lists can briefly disable the entire provider group.
+    await expect(personal).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
     await personal.click()
     await expect(personal).not.toBeChecked()
     await expect(work).toBeChecked()

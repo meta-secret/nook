@@ -737,6 +737,9 @@ test.describe('vault architecture modes', () => {
 
     await openOnboardDevicePanel(page)
     const settings = page.getByTestId('invite-provider-settings')
+    await expect(settings).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
     await settings.click()
     await expect(settings).toHaveAttribute('aria-expanded', 'true')
     await expect(

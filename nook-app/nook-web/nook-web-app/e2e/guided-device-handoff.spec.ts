@@ -93,6 +93,7 @@ async function expectWorkspaceDevices(
 ): Promise<void> {
   await openIdentitiesPage(page)
   const toggle = page.getByTestId('identity-protection-toggle')
+  await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
   await toggle.click()
   const protection = page.getByTestId('identity-protection')
