@@ -174,6 +174,44 @@ describe('Sentinel participant admission', () => {
     SentinelDashboard.CardStack,
     SentinelDashboard.Terminal,
   ]) {
+    test(`${surface} copies the selected oversized delivery in full`, async () => {
+      const fixture = new GenesisFinalizationFixture()
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal('navigator', {
+        languages: ['en'],
+        clipboard: { writeText },
+      })
+      try {
+        const props: GenesisDashboardProps = {
+          ...fixture.dashboardProps(),
+          status: SentinelGenesisPhase.DeliveringShares,
+          deliveries: ['first', 'second'].map((deviceId) => ({
+            deviceId,
+            fingerprint: deviceId,
+            payload: deviceId.repeat(700),
+            free: vi.fn(),
+            [Symbol.dispose]() {
+              this.free()
+            },
+          })),
+        }
+        const view =
+          surface === SentinelDashboard.CardStack
+            ? render(SentinelCardStackDashboard, props)
+            : render(SentinelTerminalDashboard, props)
+        const buttons = view.getAllByTestId('sentinel-genesis-copy-delivery')
+        expect(buttons).toHaveLength(2)
+        const [first, second] = buttons
+        if (!first || !second) throw new Error('Missing delivery copy buttons')
+        await fireEvent.click(second)
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('second'.repeat(700))
+        expect(second.textContent).toContain(I18N_KEYS.CommonCopied)
+        expect(first.textContent).toContain(I18N_KEYS.CommonCopy)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
     test(`${surface} retains the next response arriving during admission`, async () => {
       const fixture = new GenesisFinalizationFixture()
       let finish = () => {}

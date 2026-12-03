@@ -9,6 +9,7 @@
     ShieldCheck,
   } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
+  import SentinelDeliveryCopy from "./SentinelDeliveryCopy.svelte";
   import EnrollmentQrCode from "$lib/components/EnrollmentQrCode.svelte";
   import {
     SentinelRequestClipboard as RequestClipboard,
@@ -971,6 +972,7 @@
                     readonly
                     data-testid="sentinel-genesis-delivery-output"
                     value={delivery.payload}></textarea>
+                  <SentinelDeliveryCopy {vault} payload={delivery.payload} />
                 </div>
               </div>
             {/each}
