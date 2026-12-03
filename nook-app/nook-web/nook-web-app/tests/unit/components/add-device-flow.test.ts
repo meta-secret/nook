@@ -545,7 +545,10 @@ describe('add a device', () => {
     expect(account.textContent).toContain(writer)
     const sharing = within(receipt).getByTestId('invite-row-link')
     expectProgress('link')
-    expect(within(sharing).getByRole('heading').textContent).toBe(preview)
+    expect(preview).toBe(vault.t(I18N_KEYS.AddDeviceSharingPreview))
+    expect(within(sharing).getByRole('heading').textContent).toBe(
+      vault.t(I18N_KEYS.AddDeviceOpenTitle),
+    )
     expect(sharing.querySelector('.marker')?.textContent).toBe('3')
     const words = within(receipt).getByTestId('invite-row-passphrase')
     expect(sharing.getAttribute('aria-current')).toBe('step')

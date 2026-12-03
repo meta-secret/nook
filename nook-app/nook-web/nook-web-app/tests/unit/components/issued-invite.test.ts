@@ -49,7 +49,10 @@ describe('issued invitation', () => {
     expect(qr.querySelector('svg')?.getAttribute('shape-rendering')).toBe(
       'crispEdges',
     )
-    expect(view.getByTestId('onboard-handoff-method').textContent).toContain(
+    expect(
+      view.getByRole('heading', { name: enLocale.add_device.open_title }),
+    ).toBe(document.activeElement)
+    expect(view.getByTestId('onboard-handoff-method').textContent?.trim()).toBe(
       enLocale.add_device.open_scan,
     )
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
@@ -76,11 +79,11 @@ describe('issued invitation', () => {
     const writeText = vi.fn().mockResolvedValueOnce(true)
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
     const { view, issued } = receipt()
-    expect(view.getByTestId('onboard-handoff-method').textContent).toContain(
-      '04',
+    expect(view.getByTestId('onboard-handoff-method').textContent?.trim()).toBe(
+      enLocale.add_device.qr_too_long,
     )
     expect(
-      view.getByRole('heading', { name: enLocale.add_device.sharing_preview }),
+      view.getByRole('heading', { name: enLocale.add_device.open_title }),
     ).toBe(document.activeElement)
     expect(view.getByText(/recipient@example\.test/).textContent).toContain(
       'Google Drive',

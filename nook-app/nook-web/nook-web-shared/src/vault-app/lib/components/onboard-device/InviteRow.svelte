@@ -52,16 +52,17 @@
 <style>
   .invite-row {
     --marker-size: 1.375rem;
-    --inset: calc(var(--marker-size) + 0.75rem);
+    --invite-inset: calc(var(--marker-size) + 0.75rem);
     --rule: var(--setup-rule, var(--border));
     --ink: var(--setup-ink, var(--foreground));
     --quiet: var(--setup-quiet, var(--muted-foreground));
     position: relative;
+    scroll-margin-block-start: 12px;
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
-    padding-inline-start: var(--inset);
+    padding-inline-start: var(--invite-inset);
   }
   .invite-row:not(:last-child) {
     padding-block-end: 1.25rem;
@@ -105,6 +106,13 @@
     font-weight: 600;
     color: var(--ink);
   }
+  h3:focus {
+    outline: none;
+  }
+  .invite-row:has(> h3:focus-visible) .marker {
+    outline: 1px solid var(--quiet);
+    outline-offset: 2px;
+  }
   [data-state='pending'] h3 {
     color: var(--quiet);
     font-weight: 400;
@@ -120,6 +128,7 @@
     margin-block-start: 0.25rem;
   }
   .invite-row:last-child .row-content {
-    margin-inline-start: calc(-1 * var(--inset));
+    margin-inline-start: calc(-1 * var(--invite-inset));
+    margin-block-start: 0.2rem;
   }
 </style>

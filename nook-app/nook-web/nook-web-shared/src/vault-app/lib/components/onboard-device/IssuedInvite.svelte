@@ -2,9 +2,11 @@
   import { onMount, tick, type Snippet } from 'svelte'
   import InviteRow from './InviteRow.svelte'
   import {
+    ArrowRight,
     Check,
     ChevronDown,
     Copy,
+    Monitor,
     RefreshCw,
     Smartphone,
   } from '@lucide/svelte'
@@ -66,23 +68,29 @@
     const frame = requestAnimationFrame(() => {
       const target = handoff.querySelector<HTMLElement>('.qr, .link-actions')
       if (!target) return
+      const step = handoff.closest('li')
+      if (!step) return
       const bounds = target.getBoundingClientRect()
+      if (!bounds.height) return
+      const top = step.getBoundingClientRect().top
       const gutter = 12
       const height = window.innerHeight
+      const available = height - 2 * gutter
+      const fitsTogether = bounds.bottom - top <= available
+      const showHeading =
+        bounds.height > available || (fitsTogether && top < gutter)
       if (
-        !bounds.height ||
-        (bounds.top >= gutter && bounds.bottom <= height - gutter)
+        !showHeading &&
+        bounds.top >= gutter &&
+        bounds.bottom <= height - gutter
       )
         return
-      const anchor =
-        bounds.height + 2 * gutter <= height
-          ? target
-          : handoff.firstElementChild
       const options: ScrollIntoViewOptions = {
-        block: 'nearest',
+        block: showHeading ? 'start' : 'nearest',
         behavior: 'instant',
       }
-      anchor?.scrollIntoView(options)
+      if (showHeading) step.scrollIntoView(options)
+      else target.scrollIntoView(options)
     })
     return () => cancelAnimationFrame(frame)
   })
@@ -218,25 +226,27 @@
   </InviteRow>
   <InviteRow
     step={phraseStep + 1}
-    label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
+    label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
     testId="invite-row-link"
     active
     focusOnEntry
   >
     <div class="handoff" bind:this={handoff}>
       <div class="next-device" data-testid="onboard-handoff-method">
-        <span class="step-number">04</span>
-        <Smartphone size={18} aria-hidden="true" />
         <p>
-          <strong>{vault.t(I18N_KEYS.AddDeviceOpenTitle)}</strong>
           {#if symbol}
-            <span>{vault.t(I18N_KEYS.AddDeviceOpenScan)}</span>
+            {vault.t(I18N_KEYS.AddDeviceOpenScan)}
           {:else}
             <span data-testid="onboard-qr-too-long"
               >{vault.t(I18N_KEYS.AddDeviceQrTooLong)}</span
             >
           {/if}
         </p>
+        <span class="device-cue" aria-hidden="true">
+          <Monitor size={17} />
+          <ArrowRight size={13} />
+          <Smartphone size={16} />
+        </span>
       </div>
       {#if symbol}
         <div
@@ -362,41 +372,22 @@
   .next-device {
     display: flex;
     align-items: center;
-  }
-  .step-number {
-    position: relative;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border: 1px solid var(--setup-dim, var(--muted-foreground));
-    border-radius: 50%;
-    font: 400 0.8rem var(--font-mono, monospace);
-    font-variant-numeric: tabular-nums;
-  }
-  .step-number::after {
-    content: '';
-    position: absolute;
-    inset-inline-start: 100%;
-    top: 50%;
-    width: 0.75rem;
-    border-top: 1px solid var(--setup-dim, var(--muted-foreground));
-  }
-  .next-device :global(svg) {
-    flex: none;
-    margin-inline: 0.75rem 0.5rem;
-  }
-  .next-device p {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.125rem 0.45rem;
-    min-width: 0;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-inline-start: var(--invite-inset);
     font-size: 0.875rem;
-  }
-  .next-device p span {
     color: var(--setup-quiet, var(--muted-foreground));
+  }
+  .device-cue {
+    display: none;
+  }
+  @media (min-width: 48rem) {
+    .device-cue {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      color: var(--setup-dim, var(--muted-foreground));
+    }
   }
   .qr,
   .qr svg {
