@@ -40,6 +40,7 @@ function renderReturningDevice(
         {
           identityId,
           setupState,
+          pendingJoin: false,
           localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
           words: [],
           label: 'Personal',
@@ -140,6 +141,7 @@ test('setup resumes only the selected pending key beside an established keyring'
           ...current,
           identityId: 'idn_other',
           setupState: NookIdentitySetupState.Established,
+          pendingJoin: false,
         },
         current,
       ],

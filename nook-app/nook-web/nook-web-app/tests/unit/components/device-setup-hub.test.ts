@@ -765,6 +765,16 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
         vault.isAuthenticated = true
         return true
       })
+    if (provider === 'oauth-file') {
+      bind.mockImplementationOnce(async () => {
+        vault.stageProviderDraft(ProviderDraftFixture.googleDriveConnected())
+        return ok({ name: 'Nook', origin: NookDriveRootOrigin.Existing })
+      })
+      create.mockImplementationOnce(async () => {
+        vault.errorMsg = en.first_run.name_failed
+        return false
+      })
+    }
     const sync = vi
       .spyOn(vault, 'connectAndSyncStagedProvider')
       .mockResolvedValue()
@@ -845,6 +855,15 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
       target: { value: 'Shared' },
     })
     await fireEvent.click(view.getByTestId('guided-create-cloud-vault'))
+    if (provider === 'oauth-file') {
+      await fireEvent.click(await view.findByTestId('guided-cloud-retry'))
+      expect(view.getByTestId('login-vault-name-input')).toHaveProperty(
+        'value',
+        'Shared',
+      )
+      expect(sync).not.toHaveBeenCalled()
+      await fireEvent.click(view.getByTestId('guided-create-cloud-vault'))
+    }
     await waitFor(() => expect(sync).toHaveBeenCalledOnce())
     expect(bind).toHaveBeenCalledTimes(provider === 'oauth-file' ? 1 : 0)
     expect(share).toHaveBeenCalledTimes(provider === 'icloud' ? 1 : 0)
@@ -856,7 +875,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
       expect(view.getByTestId('guided-cloud-provider').textContent).toContain(
         'Shared',
       )
-      expect(create).toHaveBeenCalledOnce()
+      expect(create).toHaveBeenCalledTimes(2)
     }
   },
 )

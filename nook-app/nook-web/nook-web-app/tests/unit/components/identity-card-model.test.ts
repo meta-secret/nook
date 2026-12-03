@@ -49,6 +49,7 @@ const personal: IdentityDirectoryEntry = {
   words: ['amber', 'falcon', 'tide'],
   label: 'Personal',
   setupState: NookIdentitySetupState.Established,
+  pendingJoin: false,
   localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
   members: [
     member('browser', DeviceAccessProtectionKind.PasskeyStandard),
@@ -65,6 +66,7 @@ const work: IdentityDirectoryEntry = {
   words: [],
   label: 'Work',
   setupState: NookIdentitySetupState.Established,
+  pendingJoin: false,
   localAccess: NookIdentityLocalAccessKind.ThisBrowser,
   members: [member('laptop', DeviceAccessProtectionKind.PinOrPassphrase)],
   vaults: [vaultAccess('store_w', 'Acme')],
@@ -75,6 +77,7 @@ const elsewhere: IdentityDirectoryEntry = {
   words: [],
   label: 'Family',
   setupState: NookIdentitySetupState.Established,
+  pendingJoin: false,
   localAccess: NookIdentityLocalAccessKind.OtherInstallation,
   members: [],
   vaults: [],
@@ -362,6 +365,7 @@ describe('IdentityCardProjection vault ownership', () => {
         {
           ...personal,
           setupState: NookIdentitySetupState.Established,
+          pendingJoin: false,
           localAccess: NookIdentityLocalAccessKind.OtherInstallation,
         },
       ],
@@ -395,6 +399,7 @@ describe('IdentityCardProjection current identity vaults', () => {
       words: [],
       label: 'Travel test',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [member('browser', DeviceAccessProtectionKind.PinOrPassphrase)],
       vaults: [vaultAccess('store_t', 'Trip')],
@@ -402,6 +407,7 @@ describe('IdentityCardProjection current identity vaults', () => {
     const storedPersonal: IdentityDirectoryEntry = {
       ...personal,
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.ThisBrowser,
     }
     const twoIdentities: IdentityCardSource = {

@@ -220,6 +220,7 @@ test('recovery beside a local identity does not offer first-run creation', async
           words: ['ripple', 'canvas', 'orbit'],
           label: 'Personal',
           setupState: NookIdentitySetupState.Established,
+          pendingJoin: false,
           localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
           members: [],
           vaults: [],

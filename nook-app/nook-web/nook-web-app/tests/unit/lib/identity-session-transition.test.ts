@@ -139,6 +139,7 @@ function switchingWorkspace() {
         label: 'Previous',
         localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
         setupState: NookIdentitySetupState.Established,
+        pendingJoin: false,
         vaults: [],
         members: [],
       },

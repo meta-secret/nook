@@ -1,3 +1,4 @@
+import { NookIdentitySetupState } from '$app-wasm'
 import { describe, expect, test, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
@@ -24,6 +25,7 @@ function card(status: IdentityCardStatus): IdentityCardView {
     monogram: 'P',
     hue: 285,
     fingerprint: [],
+    setupState: NookIdentitySetupState.Established,
     keyCount: 1,
     keyKind: IdentityKeyKind.Passkey,
     status,

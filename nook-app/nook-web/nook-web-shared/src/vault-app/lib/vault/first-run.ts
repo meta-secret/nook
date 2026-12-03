@@ -1,3 +1,4 @@
+import { FirstRunKeyring } from "./first-run-keyring.svelte";
 import { err, ok, type Result } from "neverthrow";
 import {
   list_s3_vaults,
@@ -197,7 +198,11 @@ export enum ProviderFolderBinding {
  * vault. Rust decides each identity's one setup action; this class runs it.
  */
 export class FirstRunActions {
-  constructor(private readonly vault: VaultState) {}
+  readonly keyring: FirstRunKeyring;
+
+  constructor(private readonly vault: VaultState) {
+    this.keyring = new FirstRunKeyring(vault);
+  }
 
   /** Only a browser without a local keyring can use the first-run creation path. */
   canCreateFromEmptyDrive(): boolean {
@@ -347,6 +352,7 @@ export class FirstRunActions {
     if (setup.kind !== LoginSetupKind.Active) return false;
     const adding = vault.addProviderOpen;
     const draft = vault.providerDraft;
+    if (!label.trim() || !(await this.keyring.prepare())) return false;
     const device = vault.deviceId;
     const epoch = vault.sessionEpoch;
     const created = await this.createFreshVault(label);
@@ -598,6 +604,7 @@ export class FirstRunActions {
     if (!label) return;
     const localOnly = vault.firstRun === FirstRunStage.LocalVault;
     if (localOnly) {
+      if (!(await this.keyring.prepare())) return;
       if (!(await this.createFreshVault(label))) return;
     } else {
       await vault.createLocalVaultWithDeviceKeys(label);

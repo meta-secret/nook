@@ -153,6 +153,7 @@ describe('identity key inventory', () => {
       words: [],
       label: 'Personal',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -214,6 +215,7 @@ describe('identity key inventory', () => {
       words: [],
       label: 'Work',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -250,6 +252,7 @@ describe('identity key inventory', () => {
       words: [],
       label: 'Work',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -291,6 +294,7 @@ describe('identity key inventory', () => {
       words: [],
       label: 'Work',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -326,6 +330,7 @@ describe('identity key inventory', () => {
       words: [],
       label: 'Personal',
       setupState: NookIdentitySetupState.Established,
+      pendingJoin: false,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {

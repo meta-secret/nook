@@ -87,6 +87,7 @@ export class IdentityCards {
     if (
       entries.length === 1 &&
       entries[0]?.setupState === NookIdentitySetupState.Provisional &&
+      !entries[0].pendingJoin &&
       this.vault.deviceProtectionReady &&
       !this.vault.localVaults.length
     )
@@ -98,7 +99,11 @@ export class IdentityCards {
         case NookIdentitySetupState.Provisional:
           return {
             ...entry,
-            label: this.vault.t(I18N_KEYS.WorkspacePendingSetup),
+            label: this.vault.t(
+              entry.pendingJoin
+                ? I18N_KEYS.WorkspacePendingJoin
+                : I18N_KEYS.WorkspacePendingSetup,
+            ),
           };
       }
     });

@@ -55,6 +55,7 @@ export type IdentityDirectoryEntry = {
   readonly label: string;
   readonly localAccess: NookIdentityLocalAccessKind;
   readonly setupState: NookIdentitySetupState;
+  readonly pendingJoin: boolean;
   readonly members: readonly IdentityMemberView[];
   readonly vaults: readonly VaultAccessView[];
 };
@@ -317,6 +318,7 @@ class NativeDirectoryIdentity {
         label: identity.label,
         localAccess: identity.localAccess,
         setupState: identity.setupState,
+        pendingJoin: identity.pendingJoin,
         members: members.value,
         vaults: vaults.value,
       };
