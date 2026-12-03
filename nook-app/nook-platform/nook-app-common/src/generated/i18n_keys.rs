@@ -2387,6 +2387,7 @@ pub const RECEIVER_SAVE_FAILED: &str = "receiver.save_failed";
 pub const RECEIVER_SAVE_OFFLINE: &str = "receiver.save_offline";
 pub const RECEIVER_SAVED: &str = "receiver.saved";
 pub const RECEIVER_SAVING_NAME: &str = "receiver.saving_name";
+pub const RECEIVER_SETUP_DEVICE: &str = "receiver.setup_device";
 pub const RECEIVER_SIGN_IN_CLOUD: &str = "receiver.sign_in_cloud";
 pub const RECEIVER_SYNC_HERE: &str = "receiver.sync_here";
 pub const RECEIVER_SYNCING: &str = "receiver.syncing";

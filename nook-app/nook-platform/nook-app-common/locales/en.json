@@ -2432,6 +2432,7 @@
     "found_hint": "Use your passkey, recovery words, or approval from a connected device to restore access."
   },
   "receiver": {
+    "setup_device": "Set up this device",
     "preparing_google": "Preparing Google sign-in…",
     "waiting_google": "Waiting for Google sign-in…",
     "checking_google": "Checking your Google account…",

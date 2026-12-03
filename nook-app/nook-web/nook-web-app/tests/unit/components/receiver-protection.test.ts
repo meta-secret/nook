@@ -14,12 +14,13 @@ import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 
 afterEach(() => vi.restoreAllMocks())
 
-function receiving() {
+function receiving(locale = en) {
   const vault = VaultStateTestFixture.create()
-  vault.translations = JSON.stringify(en)
+  vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
   vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
   vi.spyOn(EnrollmentPresentation, 'valid').mockReturnValue(true)
@@ -40,6 +41,30 @@ function receiving() {
   })
   return { vault, view, decrypt, use }
 }
+
+test.each([en, ru])(
+  'an invitation names this device before and during setup',
+  async (locale) => {
+    const { vault, view } = receiving(locale)
+    const name = locale.receiver.setup_device
+    expect(
+      view.getByRole('heading', { name: locale.add_device.receiver_opened }),
+    ).toBeTruthy()
+    expect(
+      view.getByText(locale.first_run.guide.protect_pin_purpose),
+    ).toBeTruthy()
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    await tick()
+    expect(view.getByText(locale.first_run.guide.protect_purpose)).toBeTruthy()
+    await fireEvent.click(view.getByRole('button', { name }))
+    expect(view.getByRole('heading', { name })).toBeTruthy()
+    expect(view.getByText(locale.first_run.guide.protect_purpose)).toBeTruthy()
+    expect(view.getByRole('group', { name })).toBe(document.activeElement)
+    expect(
+      view.queryByRole('heading', { name: locale.first_run.protect_title }),
+    ).toBeFalsy()
+  },
+)
 
 test('cancelled protection holds no invitation phrase or authorization to replay on a subsequent unlock', async () => {
   const { vault, view, decrypt, use } = receiving()

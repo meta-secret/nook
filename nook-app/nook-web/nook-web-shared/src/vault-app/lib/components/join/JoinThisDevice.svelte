@@ -223,7 +223,7 @@
           <h2 id="join-route-heading" tabindex="-1">
             {vault.t(
               offerProtection
-                ? I18N_KEYS.FirstRunProtectTitle
+                ? I18N_KEYS.ReceiverSetupDevice
                 : I18N_KEYS.AddDeviceReceiverOpened,
             )}
           </h2>
@@ -234,7 +234,7 @@
             <div
               id="receiver-join-protection"
               role="group"
-              aria-label={vault.t(I18N_KEYS.FirstRunProtectTitle)}
+              aria-label={vault.t(I18N_KEYS.ReceiverSetupDevice)}
               tabindex="-1"
             >
               <DeviceProtectionGate
@@ -262,7 +262,7 @@
               }}
               id="join-protect-device"
               data-testid="receiver-protect-device"
-              >{vault.t(I18N_KEYS.FirstRunProtectTitle)}</button
+              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</button
             >
           {/if}
         </div>

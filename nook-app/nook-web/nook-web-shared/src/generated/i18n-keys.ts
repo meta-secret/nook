@@ -2035,6 +2035,7 @@ export const I18N_KEYS = {
   ReceiverSaveOffline: 'receiver.save_offline',
   ReceiverSaved: 'receiver.saved',
   ReceiverSavingName: 'receiver.saving_name',
+  ReceiverSetupDevice: 'receiver.setup_device',
   ReceiverSignInCloud: 'receiver.sign_in_cloud',
   ReceiverSyncHere: 'receiver.sync_here',
   ReceiverSyncing: 'receiver.syncing',
