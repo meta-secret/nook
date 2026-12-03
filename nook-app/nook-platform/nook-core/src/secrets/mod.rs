@@ -15,6 +15,7 @@ pub(crate) mod keeper_import;
 pub(crate) mod lastpass_import;
 pub(crate) mod onepassword_import;
 pub(crate) mod passkey_authenticator;
+pub(crate) mod passkey_import;
 pub(crate) mod password;
 pub(crate) mod personal_data;
 pub(crate) mod popular_login_sites;

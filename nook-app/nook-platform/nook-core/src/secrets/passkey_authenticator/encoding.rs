@@ -60,9 +60,9 @@ impl ClientData<'_> {
         serde_json::to_vec(&self).map_err(|_| PasskeyAuthenticatorError::Serialization)
     }
 }
-pub(super) struct CoseEncodedPoint<'a>(pub(super) &'a Sec1Point);
+pub(in crate::secrets) struct CoseEncodedPoint<'a>(pub(in crate::secrets) &'a Sec1Point);
 impl CoseEncodedPoint<'_> {
-    pub(super) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
+    pub(in crate::secrets) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
         let encoded_point = self.0;
         let x = encoded_point
             .x()
