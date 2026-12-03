@@ -91,6 +91,7 @@
   let settingsOpen = $state(false)
   let settingsTrigger = $state<HTMLButtonElement>()
   let openPickers = $state<Record<string, boolean>>({})
+  let editingPhrase = $state(false)
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
     try {
@@ -98,6 +99,7 @@
       generationFailed = false
       return phrase
     } catch {
+      editingPhrase = true
       generationFailed = true
       return previous
     }
@@ -260,7 +262,7 @@
         InviteChoiceShapeKind.SharedAccount,
     ),
   )
-  const phraseStep = $derived(sharedMounts.length ? 2 : 1)
+  const linkStep = $derived(sharedMounts.length ? 2 : 1)
   const waitingForRecipient = $derived(
     sharedMounts.some(
       (mount) => openPickers[mount.id] || awaitsAccount(choiceOf(mount)),
@@ -303,6 +305,7 @@
     onClearCode()
     requestedHere = false
     resetCopy()
+    editingPhrase = false
     passphrase = suggestPassphrase()
     joiners = {}
     openPickers = {}
@@ -579,10 +582,11 @@
             step={1}
             label={vault.t(I18N_KEYS.AddDeviceRecipient)}
             testId="invite-row-recipient"
-            active={!settingsOpen && waitingForRecipient}
-            complete={!waitingForRecipient
-              ? vault.t(I18N_KEYS.FirstRunGuideComplete)
-              : ''}
+            state={!waitingForRecipient
+              ? { complete: vault.t(I18N_KEYS.FirstRunGuideComplete) }
+              : settingsOpen
+                ? 'pending'
+                : 'active'}
           >
             <div class="recipient-fields" hidden={settingsOpen}>
               {#each sharedMounts as provider (provider.id)}
@@ -621,96 +625,17 @@
 
         {#if waitingForRecipient || settingsOpen}
           <InviteRow
-            label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-            step={phraseStep}
-            testId="invite-row-passphrase"
+            label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
+            step={linkStep}
+            testId="invite-row-link"
           />
         {:else}
           <InviteRow
-            label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-            step={phraseStep}
-            testId="invite-row-passphrase"
-            active
+            label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
+            step={linkStep}
+            testId="invite-row-link"
+            state="active"
           >
-            <label for="onboard-passphrase" class="sr-only"
-              >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
-            >
-            <div
-              class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
-              class:phrase-field={Boolean(setupLabel)}
-            >
-              <div class="min-w-0 flex-1">
-                <textarea
-                  id="onboard-passphrase"
-                  rows="3"
-                  wrap="soft"
-                  autocapitalize="none"
-                  onkeydown={(event) => {
-                    if (event.key === 'Enter' && !event.isComposing) {
-                      event.preventDefault()
-                      event.currentTarget.form?.requestSubmit()
-                    }
-                  }}
-                  class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
-                  oninput={() => {
-                    generationFailed = false
-                    resetCopy()
-                  }}
-                  bind:this={phraseEditor}
-                  bind:value={passphrase}
-                  aria-describedby="{formId}-phrase-guidance"
-                  autocomplete="off"
-                  spellcheck="false"
-                  disabled={isBusy || isGenerating}
-                  data-testid="onboard-passphrase-input"></textarea>
-              </div>
-              <button
-                type="button"
-                class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-                disabled={isBusy || isGenerating}
-                data-testid="onboard-new-passphrase-btn"
-                aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-                title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
-                onclick={() => {
-                  resetCopy()
-                  passphrase = suggestPassphrase(passphrase)
-                }}
-              >
-                <RefreshCw class="size-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div class="phrase-help">
-              <p
-                id="{formId}-phrase-guidance"
-                data-testid="onboard-passphrase-guidance"
-              >
-                {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
-              </p>
-              <button
-                type="button"
-                class="device-setup-secondary inline-flex min-h-11 items-center gap-2"
-                data-testid="onboard-copy-draft-passphrase"
-                disabled={isBusy || isGenerating || !passphrase}
-                aria-label={vault.t(
-                  draftCopied
-                    ? I18N_KEYS.AddDeviceCopied
-                    : I18N_KEYS.AddDeviceCopyPassphrase,
-                )}
-                onclick={copyDraft}
-              >
-                {#if draftCopied}<Check
-                    size={15}
-                    aria-hidden="true"
-                  />{:else}<Copy size={15} aria-hidden="true" />{/if}
-                {vault.t(
-                  draftCopied
-                    ? I18N_KEYS.AddDeviceCopied
-                    : I18N_KEYS.AddDeviceCopy,
-                )}
-              </button>
-            </div>
-
             {#if localError}
               <p
                 role="alert"
@@ -762,12 +687,111 @@
                 {/if}
               </Button>
             </div>
+            <div class="customize">
+              <button
+                type="button"
+                class="device-setup-secondary"
+                data-testid="onboard-customize-passphrase"
+                aria-expanded={editingPhrase}
+                aria-controls="{formId}-customize"
+                disabled={isBusy || isGenerating}
+                onclick={() => {
+                  resetCopy()
+                  editingPhrase = !editingPhrase
+                }}
+              >
+                {vault.t(I18N_KEYS.AddDeviceCustomizePassphrase)}
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
+              <div id="{formId}-customize" hidden={!editingPhrase}>
+                {#if editingPhrase}
+                  <label for="onboard-passphrase" class="sr-only"
+                    >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
+                  >
+                  <div
+                    class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
+                    class:phrase-field={Boolean(setupLabel)}
+                  >
+                    <div class="min-w-0 flex-1">
+                      <textarea
+                        id="onboard-passphrase"
+                        rows="3"
+                        wrap="soft"
+                        autocapitalize="none"
+                        onkeydown={(event) => {
+                          if (event.key === 'Enter' && !event.isComposing) {
+                            event.preventDefault()
+                            event.currentTarget.form?.requestSubmit()
+                          }
+                        }}
+                        class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
+                        oninput={() => {
+                          generationFailed = false
+                          resetCopy()
+                        }}
+                        bind:this={phraseEditor}
+                        bind:value={passphrase}
+                        aria-describedby="{formId}-phrase-guidance"
+                        autocomplete="off"
+                        spellcheck="false"
+                        disabled={isBusy || isGenerating}
+                        data-testid="onboard-passphrase-input"></textarea>
+                    </div>
+                    <button
+                      type="button"
+                      class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                      disabled={isBusy || isGenerating}
+                      data-testid="onboard-new-passphrase-btn"
+                      aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
+                      title={vault.t(I18N_KEYS.AddDeviceRegenerate)}
+                      onclick={() => {
+                        resetCopy()
+                        passphrase = suggestPassphrase(passphrase)
+                      }}
+                    >
+                      <RefreshCw class="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div class="phrase-help">
+                    <p
+                      id="{formId}-phrase-guidance"
+                      data-testid="onboard-passphrase-guidance"
+                    >
+                      {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
+                    </p>
+                    <button
+                      type="button"
+                      class="device-setup-secondary inline-flex min-h-11 items-center gap-2"
+                      data-testid="onboard-copy-draft-passphrase"
+                      disabled={isBusy || isGenerating || !passphrase}
+                      aria-label={vault.t(
+                        draftCopied
+                          ? I18N_KEYS.AddDeviceCopied
+                          : I18N_KEYS.AddDeviceCopyPassphrase,
+                      )}
+                      onclick={copyDraft}
+                    >
+                      {#if draftCopied}<Check
+                          size={15}
+                          aria-hidden="true"
+                        />{:else}<Copy size={15} aria-hidden="true" />{/if}
+                      {vault.t(
+                        draftCopied
+                          ? I18N_KEYS.AddDeviceCopied
+                          : I18N_KEYS.AddDeviceCopy,
+                      )}
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            </div>
           </InviteRow>
         {/if}
         <InviteRow
-          step={phraseStep + 1}
-          testId="invite-row-link"
-          label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
+          step={linkStep + 1}
+          testId="invite-row-passphrase"
+          label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
         />
       </ol>
     </form>
@@ -830,6 +854,17 @@
   }
   .guided-editor form {
     row-gap: 0;
+  }
+  .customize > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    color: var(--setup-quiet, var(--muted-foreground));
+    font-size: 0.8125rem;
+  }
+  .customize > button[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
   }
   .phrase-help {
     display: flex;

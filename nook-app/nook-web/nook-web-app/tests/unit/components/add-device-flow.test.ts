@@ -180,14 +180,14 @@ describe('add a device', () => {
     const settings = view.getByTestId('invite-provider-settings')
     const steps = view.getByTestId('onboard-device-panel')
     expect(steps.querySelector('[aria-current="step"]')).toBe(
-      view.getByTestId('invite-row-passphrase'),
+      view.getByTestId('invite-row-link'),
     )
+    expect(
+      view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
+    ).toBe('1')
     expect(
       view.getByTestId('invite-row-passphrase').querySelector('.marker')
         ?.textContent,
-    ).toBe('1')
-    expect(
-      view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
     ).toBe('2')
     expect(settings.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(settings)
@@ -199,6 +199,7 @@ describe('add a device', () => {
     expect(otherToken.matches(':checked')).toBe(true)
     await fireEvent.keyDown(otherToken, { key: 'Escape' })
     expect(document.activeElement).toBe(settings)
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const passphrase = view.getByTestId('onboard-passphrase-input')
     const submit = view.getByTestId('onboard-device-submit')
     await fireEvent.input(passphrase, { target: { value: '  short ' } })
@@ -226,6 +227,7 @@ describe('add a device', () => {
     expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
     const submit = view.getByTestId('onboard-device-submit')
     expect(submit.matches(':disabled')).toBe(true)
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     await fireEvent.keyDown(view.getByRole('textbox'), { key: 'Enter' })
     await fireEvent.click(settings)
     await fireEvent.click(
@@ -245,6 +247,38 @@ describe('add a device', () => {
     )
   })
 
+  test('issues the generated phrase without opening customization and displays it after the link', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockImplementation(async ({ passphrase }) => {
+        vault.issuedEnrollment = {
+          code: 'test-invite',
+          passphrase,
+          accounts: [],
+          providerIds: [cloudMount().id],
+        }
+        return ok('test-invite')
+      })
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(
+      view
+        .getByTestId('onboard-customize-passphrase')
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getByTestId('invite-row-link').nextElementSibling).toBe(
+      view.getByTestId('invite-row-passphrase'),
+    )
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    const phrase = await view.findByTestId('onboard-passphrase-display')
+    expect(phrase.textContent).toMatch(/^[a-z]+(?:-[a-z]+){3}$/)
+    expect(phrase.textContent).toBe(issue.mock.calls[0]?.[0].passphrase)
+    expect(view.getByTestId('invite-row-link').nextElementSibling).toBe(
+      view.getByTestId('invite-row-passphrase'),
+    )
+  })
+
   test('suggests four hyphen-separated words each time and preserves a manual phrase through issuance', async () => {
     const { vault, view } = renderFlow('member', true)
     const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
@@ -260,6 +294,7 @@ describe('add a device', () => {
         return ok('test-invite')
       })
     await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const editor = phraseEditor()
     const first = editor.value
     const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
@@ -280,12 +315,10 @@ describe('add a device', () => {
     const manual = 'M!xed  Case\tLegacy-42'
     await fireEvent.input(editor, { target: { value: manual } })
     await fireEvent.keyDown(editor, { key: 'Enter' })
-    const show = await view.findByTestId('onboard-show-passphrase')
-    expect(view.queryByTestId('onboard-passphrase-display')).toBeFalsy()
-    await fireEvent.click(show)
-    const confirmed = view.getByTestId('onboard-passphrase-display')
+    const confirmed = await view.findByTestId('onboard-passphrase-display')
     expect(confirmed.textContent === manual).toBe(true)
     await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const next = phraseEditor().value
     expect(fourWords.test(next) && next !== first && next !== second).toBe(true)
     expect(suggest).toHaveBeenCalledTimes(3)
@@ -296,6 +329,7 @@ describe('add a device', () => {
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const writeText = vi.fn().mockResolvedValue(true)
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const editor = phraseEditor()
     const copy = view.getByTestId('onboard-copy-draft-passphrase')
     expect(writeText).not.toHaveBeenCalled()
@@ -323,6 +357,15 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(editor)
     expect(editor.selectionStart).toBe(0)
     expect(editor.selectionEnd).toBe(editor.value.length)
+    await fireEvent.click(copy)
+    expect(copy.textContent).toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    const toggle = view.getByTestId('onboard-customize-passphrase')
+    await fireEvent.click(toggle)
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    await fireEvent.click(toggle)
+    expect(
+      view.getByTestId('onboard-copy-draft-passphrase').textContent,
+    ).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
     expect(issue).not.toHaveBeenCalled()
   })
 
@@ -486,8 +529,9 @@ describe('add a device', () => {
     const picker = view.getByTestId('guided-account-picker')
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     await fireEvent.click(await view.findByRole('radio', { name: owner }))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const phrase = view.getByTestId('onboard-passphrase-input')
-    expectProgress('passphrase')
+    expectProgress('link')
     await fireEvent.input(phrase, { target: { value: 'example phrase' } })
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
@@ -549,25 +593,21 @@ describe('add a device', () => {
     expect(within(sharing).getByRole('heading').textContent).toBe(
       vault.t(I18N_KEYS.AddDeviceOpenTitle),
     )
-    expect(sharing.querySelector('.marker')?.textContent).toBe('3')
+    expect(sharing.querySelector('.marker')?.textContent).toBe('2')
     const words = within(receipt).getByTestId('invite-row-passphrase')
     expect(sharing.getAttribute('aria-current')).toBe('step')
     expect(document.activeElement).toBe(
       within(sharing).getByTestId('onboard-receipt-heading'),
     )
-    expect(
-      within(receipt).queryByTestId('onboard-passphrase-display'),
-    ).toBeFalsy()
-    const show = within(words).getByTestId('onboard-show-passphrase')
-    expect(show.getAttribute('aria-expanded')).toBe('false')
-    await fireEvent.click(show)
+    expect(sharing.nextElementSibling).toBe(words)
+    expect(words.querySelector('.marker')?.textContent).toBe('3')
     expect(
       within(words).getByTestId('onboard-passphrase-display').textContent,
     ).toBe('example phrase')
     expect(
       within(words).getByTestId('onboard-copy-passphrase-btn'),
     ).toBeTruthy()
-    expect(words.getAttribute('data-state')).toBe('complete')
+    expect(words.getAttribute('data-state')).toBe('ready')
     expect(sharing.getAttribute('aria-current')).toBe('step')
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     expect(view.getAllByText('example phrase')).toHaveLength(1)

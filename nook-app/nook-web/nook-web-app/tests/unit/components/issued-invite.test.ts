@@ -58,7 +58,7 @@ describe('issued invitation', () => {
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
   })
 
-  test('keeps the link as the second step when no recipient is required', async () => {
+  test('keeps the link as the first step when no recipient is required', async () => {
     const { view, props, issued } = receipt('example-invite')
     await view.rerender({ ...props, issued: { ...issued, accounts: [] } })
     const progress = view.getByRole('list', {
@@ -67,12 +67,12 @@ describe('issued invitation', () => {
     expect(progress.children).toHaveLength(2)
     expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
     expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
-      'complete',
+      'ready',
     )
     expect(progress.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
     expect(
       view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
-    ).toBe('2')
+    ).toBe('1')
   })
 
   test('copies the full URL for a link too long for a QR code', async () => {
@@ -122,32 +122,52 @@ describe('issued invitation', () => {
     },
   )
 
-  test('reveals and copies the signed passphrase independently of the active link', async () => {
+  test('the newest copy action owns feedback even if a previous attempt fails later', async () => {
     const writeText = vi.fn().mockResolvedValue(true)
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
     const { view, issued } = receipt()
-    const toggle = view.getByTestId('onboard-show-passphrase')
-    expect(view.queryByText(issued.passphrase)).toBeFalsy()
-    await fireEvent.click(toggle)
+    const copy = view.getByTestId('onboard-copy-passphrase-btn')
+    const link = view.getByTestId('copy-onboard-link-btn')
+    expect(view.getByText(issued.passphrase)).toBeTruthy()
+    expect(
+      view.getByText(enLocale.identity_control.onboard_passphrase_hint),
+    ).toBeTruthy()
     let fail = () => {}
     writeText.mockReturnValueOnce(
       new Promise<void>((_, reject) => {
         fail = () => reject(new Error('clipboard unavailable'))
       }),
     )
-    await fireEvent.click(view.getByTestId('onboard-copy-passphrase-btn'))
-    await fireEvent.click(toggle)
-    expect(view.queryByText(issued.passphrase)).toBeFalsy()
-    await fireEvent.click(toggle)
-    const copy = view.getByTestId('onboard-copy-passphrase-btn')
+    await fireEvent.click(link)
     await fireEvent.click(copy)
-    expect(writeText).toHaveBeenCalledWith(issued.passphrase)
+    expect(writeText).toHaveBeenLastCalledWith(issued.passphrase)
     fail()
     await Promise.resolve()
+    expect(
+      view.getByTestId('onboard-show-link').getAttribute('aria-expanded'),
+    ).toBe('false')
     expect(copy.textContent).toContain(enLocale.add_device.copied)
+    await fireEvent.click(link)
+    expect(copy.textContent).toContain(enLocale.add_device.copy)
+    expect(link.textContent).toContain(enLocale.onboard_device.copied_link)
+    await fireEvent.click(copy)
+    expect(link.textContent).toContain(enLocale.onboard_device.copy_link)
     expect(
       view.getByTestId('invite-row-link').getAttribute('aria-current'),
     ).toBe('step')
+  })
+
+  test('selects only the visible phrase if copying the phrase fails', async () => {
+    vi.stubGlobal('navigator', {
+      languages: ['en'],
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    })
+    const { view, issued } = receipt()
+    await fireEvent.click(view.getByTestId('onboard-copy-passphrase-btn'))
+    expect(window.getSelection()?.toString()).toBe(issued.passphrase)
+    expect(
+      view.getByTestId('onboard-show-link').getAttribute('aria-expanded'),
+    ).toBe('false')
   })
 
   test('keeps the issued code and passphrase together across a remount and clears both on lock', async () => {
@@ -159,10 +179,6 @@ describe('issued invitation', () => {
       ...props,
       issued: vault.issuedEnrollment,
     })
-    expect(next.queryByTestId('onboard-passphrase-display')).toBeFalsy()
-    const disclosure = next.getByTestId('onboard-show-passphrase')
-    expect(disclosure.getAttribute('aria-expanded')).toBe('false')
-    await fireEvent.click(disclosure)
     expect(next.getByTestId('onboard-passphrase-display').textContent).toBe(
       issued.passphrase,
     )

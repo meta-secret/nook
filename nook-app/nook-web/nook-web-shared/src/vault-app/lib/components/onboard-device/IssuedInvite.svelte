@@ -4,7 +4,6 @@
   import {
     ArrowRight,
     Check,
-    ChevronDown,
     Copy,
     Monitor,
     RefreshCw,
@@ -38,7 +37,7 @@
     onNewInvite: () => void
   } = $props()
 
-  const phraseStep = $derived(issued.accounts.length ? 2 : 1)
+  const linkStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
     const request: Parameters<typeof enrollmentBrowser.buildEnrollmentLink>[0] =
       {
@@ -53,10 +52,7 @@
       : false,
   )
   let revealLink = $state(false)
-  let copied = $state(false)
-  const reviewId = $props.id()
-  let revealPhrase = $state(false)
-  let phraseCopied = $state(false)
+  let copied = $state<'link' | 'phrase' | 'none'>('none')
   let copyRevision = 0
   let field: HTMLInputElement
   let phrase = $state<HTMLSpanElement>()
@@ -109,14 +105,17 @@
   }
 
   async function copyLink() {
+    const revision = ++copyRevision
+    copied = 'none'
+    const current = () => field?.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(enrollmentLink)
-      copied = true
+      if (current()) copied = 'link'
     } catch {
-      copied = false
+      if (!current()) return
       revealLink = true
       await tick()
-      if (!field?.isConnected) return
+      if (!current()) return
       field.focus()
       field.select()
     }
@@ -126,13 +125,13 @@
     const display = phrase
     if (!display?.isConnected) return
     const revision = ++copyRevision
+    copied = 'none'
     const current = () => display.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(issued.passphrase)
-      if (current()) phraseCopied = true
+      if (current()) copied = 'phrase'
     } catch {
       if (!current()) return
-      phraseCopied = false
       const range = document.createRange()
       range.selectNodeContents(display)
       const selection = window.getSelection()
@@ -157,14 +156,21 @@
       type="button"
       class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
       data-testid="onboard-copy-passphrase-btn"
+      aria-label={vault.t(
+        copied === 'phrase'
+          ? I18N_KEYS.AddDeviceCopied
+          : I18N_KEYS.AddDeviceCopyPassphrase,
+      )}
       onclick={copyPhrase}
     >
-      {#if phraseCopied}<Check size={15} aria-hidden="true" />{:else}<Copy
+      {#if copied === 'phrase'}<Check
           size={15}
           aria-hidden="true"
-        />{/if}
+        />{:else}<Copy size={15} aria-hidden="true" />{/if}
       {vault.t(
-        phraseCopied ? I18N_KEYS.AddDeviceCopied : I18N_KEYS.AddDeviceCopy,
+        copied === 'phrase'
+          ? I18N_KEYS.AddDeviceCopied
+          : I18N_KEYS.AddDeviceCopy,
       )}
     </button>
   </div>
@@ -180,7 +186,7 @@
       label={vault.t(I18N_KEYS.AddDeviceRecipient)}
       step={1}
       testId="invite-row-recipient"
-      complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
+      state={{ complete: vault.t(I18N_KEYS.FirstRunGuideComplete) }}
     >
       {#each issued.accounts as account, index (index)}
         <div class="issued-account" data-testid="onboard-issued-account">
@@ -194,41 +200,11 @@
     </InviteRow>
   {/if}
   <InviteRow
-    label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-    step={phraseStep}
-    testId="invite-row-passphrase"
-    complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
-  >
-    <div class="phrase-review">
-      <button
-        type="button"
-        class="device-setup-secondary review-toggle"
-        data-testid="onboard-show-passphrase"
-        aria-expanded={revealPhrase}
-        aria-controls={reviewId}
-        onclick={() => {
-          revealPhrase = !revealPhrase
-          copyRevision++
-          phraseCopied = false
-        }}
-      >
-        {vault.t(
-          revealPhrase
-            ? I18N_KEYS.AddDeviceHidePassphrase
-            : I18N_KEYS.AddDeviceShowPassphrase,
-        )}
-        <ChevronDown size={15} aria-hidden="true" />
-      </button>
-      <div id={reviewId} hidden={!revealPhrase}>
-        {#if revealPhrase}{@render issuedPhrase()}{/if}
-      </div>
-    </div>
-  </InviteRow>
-  <InviteRow
-    step={phraseStep + 1}
+    step={linkStep}
     label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
     testId="invite-row-link"
-    active
+    state="active"
+    handoff
     focusOnEntry
   >
     <div class="handoff" bind:this={handoff}>
@@ -273,12 +249,12 @@
           data-testid="copy-onboard-link-btn"
           onclick={copyLink}
         >
-          {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy
+          {#if copied === 'link'}<Check
               size={16}
               aria-hidden="true"
-            />{/if}
+            />{:else}<Copy size={16} aria-hidden="true" />{/if}
           {vault.t(
-            copied
+            copied === 'link'
               ? I18N_KEYS.OnboardDeviceCopiedLink
               : I18N_KEYS.OnboardDeviceCopyLink,
           )}
@@ -315,6 +291,17 @@
         <p class="text-xs text-muted-foreground">{manualJoin}</p>
       </div>
     </div>
+  </InviteRow>
+  <InviteRow
+    step={linkStep + 1}
+    label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+    testId="invite-row-passphrase"
+    state="ready"
+  >
+    <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
+      {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
+    </p>
+    {@render issuedPhrase()}
     <div class="flex flex-wrap items-center gap-3">
       {@render done()}
       <Button
@@ -333,22 +320,10 @@
 </ol>
 
 <style>
-  .phrase-review {
-    min-width: 0;
-  }
-  .review-toggle {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    gap: 0.375rem;
-    text-align: start;
-    font-size: 0.8125rem;
-  }
-  .review-toggle :global(svg) {
-    flex: none;
-  }
-  .review-toggle[aria-expanded='true'] :global(svg) {
-    transform: rotate(180deg);
+  .phrase-instruction {
+    margin-inline-start: var(--invite-inset);
+    font-size: 0.875rem;
+    color: var(--setup-quiet, var(--muted-foreground));
   }
   .issued-account {
     display: grid;

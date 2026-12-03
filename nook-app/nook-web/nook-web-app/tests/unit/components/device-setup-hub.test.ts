@@ -292,11 +292,8 @@ test.each(['leave', 'joined'])(
     }
     vault.issuedEnrollment = issued
     await tick()
-    await fireEvent.click(view.getByTestId('onboard-show-passphrase'))
     await fireEvent.click(view.getByTestId('setup-back-to-cloud'))
     await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
-    expect(view.queryByTestId('onboard-passphrase-display')).toBeFalsy()
-    await fireEvent.click(view.getByTestId('onboard-show-passphrase'))
     expect(view.getByTestId('onboard-passphrase-display').textContent).toBe(
       issued.passphrase,
     )

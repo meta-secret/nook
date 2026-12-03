@@ -6,16 +6,16 @@
     step,
     label,
     testId,
-    active = false,
-    complete = '',
+    state = 'pending',
+    handoff = false,
     focusOnEntry = false,
     children,
   }: {
     step: number
     label: string
     testId: string
-    active?: boolean
-    complete?: string
+    state?: 'pending' | 'active' | 'ready' | { complete: string }
+    handoff?: boolean
     focusOnEntry?: boolean
     children?: Snippet
   } = $props()
@@ -30,13 +30,17 @@
 
 <li
   class="invite-row"
+  class:handoff
   data-testid={testId}
-  data-state={active ? 'active' : complete ? 'complete' : 'pending'}
+  data-state={typeof state === 'string' ? state : 'complete'}
   aria-labelledby={headingId}
-  aria-current={active ? 'step' : 'false'}
+  aria-current={state === 'active' ? 'step' : 'false'}
 >
   <span class="marker" aria-hidden="true">
-    {#if complete}<Check size={14} strokeWidth={2.25} />{:else}{step}{/if}
+    {#if typeof state !== 'string'}<Check
+        size={14}
+        strokeWidth={2.25}
+      />{:else}{step}{/if}
   </span>
   <h3
     bind:this={heading}
@@ -44,7 +48,9 @@
     tabindex="-1"
     {...focusOnEntry ? { 'data-testid': 'onboard-receipt-heading' } : {}}
   >
-    {label}{#if complete}<span class="sr-only"> ({complete})</span>{/if}
+    {label}{#if typeof state !== 'string'}<span class="sr-only">
+        ({state.complete})</span
+      >{/if}
   </h3>
   {#if children}<div class="row-content">{@render children()}</div>{/if}
 </li>
@@ -67,7 +73,7 @@
   .invite-row:not(:last-child) {
     padding-block-end: 1.25rem;
   }
-  .invite-row:not(:last-child)::before {
+  .invite-row:not(:last-child, .handoff)::before {
     content: '';
     position: absolute;
     inset-inline-start: calc(var(--marker-size) / 2 - 0.5px);
@@ -127,6 +133,7 @@
   [data-state='complete'] .row-content {
     margin-block-start: 0.25rem;
   }
+  .invite-row.handoff .row-content,
   .invite-row:last-child .row-content {
     margin-inline-start: calc(-1 * var(--invite-inset));
     margin-block-start: 0.2rem;
