@@ -3,6 +3,7 @@ import {
   DeviceAccessIdentityState,
   DeviceAccessProtectionKind,
   NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
   PasskeyKeeperKind,
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -151,6 +152,7 @@ describe('identity key inventory', () => {
       identityId: 'identity_personal',
       words: [],
       label: 'Personal',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -211,6 +213,7 @@ describe('identity key inventory', () => {
       identityId: 'identity_work',
       words: [],
       label: 'Work',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -246,6 +249,7 @@ describe('identity key inventory', () => {
       identityId: 'identity_work',
       words: [],
       label: 'Work',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -286,6 +290,7 @@ describe('identity key inventory', () => {
       identityId: 'identity_work',
       words: [],
       label: 'Work',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -320,6 +325,7 @@ describe('identity key inventory', () => {
       identityId: 'identity_personal',
       words: [],
       label: 'Personal',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [
         {

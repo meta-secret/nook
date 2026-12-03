@@ -1,9 +1,4 @@
-<!--
-Identities hub: the main page of the unified UI. It lists every identity on
-this browser with the vaults it opens. While locked, the selected vault's
-unlock panel opens inside its identity card; setup flows (create, connect,
-join) sit between the hero and the cards.
--->
+<!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import {
@@ -20,6 +15,8 @@ join) sit between the hero and the cards.
   import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import { Button } from '$lib/components/ui/button'
   import IdentitiesHero from './IdentitiesHero.svelte'
+  import { focusAfterRender } from '../login/focus-after-render'
+  import IdentitySwitcher from './IdentitySwitcher.svelte'
   import IdentityCard from './IdentityCard.svelte'
   import IdentityDraftCard from './IdentityDraftCard.svelte'
   import UnlockedIdentityOverview from '$lib/components/identity-control/UnlockedIdentityOverview.svelte'
@@ -41,6 +38,7 @@ join) sit between the hero and the cards.
     type NookIdentityNextStep,
   } from '$app-wasm'
   import {
+    IdentityCardStatus,
     IdentityVaultRowState,
     VaultSetupHostKind,
     type VaultSetupHost,
@@ -149,7 +147,7 @@ join) sit between the hero and the cards.
     loader.state.kind === IdentityDirectoryLoadKind.Ready,
   )
 
-  /** The card that holds the vault being unlocked; it is shown first. */
+  /** The active unlock ceremony stays on the card that owns its vault. */
   const unlockingIdentityId = $derived.by(() => {
     if (!selectedStoreId || !cardsReady) return ''
     for (const card of projection.cards) {
@@ -235,21 +233,55 @@ join) sit between the hero and the cards.
     setupHost.kind === VaultSetupHostKind.Card ? setupHost.identityId : '',
   )
   const setupShown = $derived(Boolean(setupIdentityId) && setupOpen)
-  const featuredIdentityId = $derived(
-    (setupShown ? setupIdentityId : '') || selectedIdentityId,
-  )
-  const cards = $derived(
-    featuredIdentityId
-      ? [
-          ...projection.cards.filter(
-            (card) => card.identityId === featuredIdentityId,
-          ),
-          ...projection.cards.filter(
-            (card) => card.identityId !== featuredIdentityId,
-          ),
-        ]
-      : projection.cards,
-  )
+
+  const cards = $derived(projection.cards)
+  const switcherId = $props.id()
+  let preview = $state<IdentityCardView>()
+  const displayed = $derived.by(() => {
+    if (setupShown) {
+      const host = cards.find((card) => card.identityId === setupIdentityId)
+      if (host) return host
+    }
+    if (unlockPanel && unlockingIdentityId)
+      return cards.find((card) => card.identityId === unlockingIdentityId)
+    if (preview && !identityPrompt && !requestPanel && !accessPanel) {
+      const remote = cards.find(
+        (card) =>
+          card.identityId === preview?.identityId &&
+          card.status === IdentityCardStatus.Elsewhere,
+      )
+      if (remote) return remote
+    }
+    return (
+      cards.find((card) => card.current) ||
+      cards.find((card) => card.identityId === selectedIdentityId) ||
+      cards.find((card) => card.status === IdentityCardStatus.Inactive) ||
+      cards[0]
+    )
+  })
+
+  function chooseCard(card: IdentityCardView): void {
+    switch (card.status) {
+      case IdentityCardStatus.Elsewhere:
+        setupOpen = false
+        onClosePanels()
+        preview = card
+        void focusAfterRender(switcherId)
+        return
+      case IdentityCardStatus.Inactive:
+        preview = undefined
+        setupOpen = false
+        onClosePanels()
+        onUseIdentity(targetFor(card.identityId))
+        return
+      case IdentityCardStatus.Locked:
+      case IdentityCardStatus.Unlocked:
+        preview = undefined
+        void focusAfterRender(switcherId)
+        return
+    }
+  }
+
   /** A browser with no identity: first-run screens (name, restore) stand
    * alone, without the hub's hero or cards. */
   const firstRun = $derived(
@@ -305,6 +337,59 @@ join) sit between the hero and the cards.
       ),
   )
 </script>
+
+{#snippet keyringActions(dismiss: () => void)}
+  <div class="flex min-w-0 flex-wrap items-center gap-2">
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
+      data-testid="access-check-open-btn"
+      aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        new VaultWorkspaceActions(vault).openAccessCheck()
+      }}
+    >
+      <ShieldCheck class="size-4" aria-hidden="true" />
+      <span class="min-w-0">{vault.t(I18N_KEYS.AccessCheckOpen)}</span>
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
+      data-testid="identity-recover"
+      title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        onRecoverIdentity()
+      }}
+    >
+      <CloudDownload class="size-4" aria-hidden="true" />
+      {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      class="h-auto min-h-10 max-w-full whitespace-normal"
+      data-testid="identity-new"
+      title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        onNewIdentity()
+      }}
+    >
+      <Plus class="size-4" aria-hidden="true" />
+      {vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+    </Button>
+  </div>
+{/snippet}
 
 {#snippet unlockedIdentityOverview()}
   {#if currentHealth}
@@ -375,47 +460,44 @@ join) sit between the hero and the cards.
   {#if showCards && !vaultPicker && strayVaults.length > 0}
     <div class="nk-frame-sheet min-w-0" data-testid="identity-stray-vaults">
       <ul class="p-2">
-          {#each strayVaults as stray (stray.storeId)}
-            <li>
-              <button
-                type="button"
-                class="nk-vault-row"
-                data-testid="identity-vault-row"
-                data-store-id={stray.storeId}
-                data-state="available"
-                {...stray.storeId === selectedStoreId
-                  ? { 'aria-pressed': 'true' }
-                  : {}}
-                disabled={busy}
-                onclick={() => onOpenVault(stray.storeId)}
-              >
-                <span class="nk-vault-icon" aria-hidden="true">
-                  <FolderKey class="size-4" />
-                </span>
-                <span class="truncate text-[0.9375rem] font-medium">
-                  {stray.label || vault.t(I18N_KEYS.WorkspaceVaultFallback)}
-                </span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-        {#if strayRecovery !== DeviceRecoveryKind.None}
-          <div
-            class="grid gap-3 px-4 pb-4"
-            data-testid="identity-stray-recovery"
-          >
-            {#if vault.errorMsg}
-              <p class="text-sm text-pretty text-destructive" role="alert">
-                {vault.errorMsg}
-              </p>
-            {/if}
-            <DeviceRecoveryAction
-              {vault}
-              kind={strayRecovery}
-              recoveryAppId={vault.deviceId}
-            />
-          </div>
-        {/if}
+        {#each strayVaults as stray (stray.storeId)}
+          <li>
+            <button
+              type="button"
+              class="nk-vault-row"
+              data-testid="identity-vault-row"
+              data-store-id={stray.storeId}
+              data-state="available"
+              {...stray.storeId === selectedStoreId
+                ? { 'aria-pressed': 'true' }
+                : {}}
+              disabled={busy}
+              onclick={() => onOpenVault(stray.storeId)}
+            >
+              <span class="nk-vault-icon" aria-hidden="true">
+                <FolderKey class="size-4" />
+              </span>
+              <span class="truncate text-[0.9375rem] font-medium">
+                {stray.label || vault.t(I18N_KEYS.WorkspaceVaultFallback)}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if strayRecovery !== DeviceRecoveryKind.None}
+        <div class="grid gap-3 px-4 pb-4" data-testid="identity-stray-recovery">
+          {#if vault.errorMsg}
+            <p class="text-sm text-pretty text-destructive" role="alert">
+              {vault.errorMsg}
+            </p>
+          {/if}
+          <DeviceRecoveryAction
+            {vault}
+            kind={strayRecovery}
+            recoveryAppId={vault.deviceId}
+          />
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -443,140 +525,104 @@ join) sit between the hero and the cards.
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
-      <div class="flex items-center gap-3">
-        <h2 class="nk-subpanel-head flex-1">
-          {vault.t(I18N_KEYS.WorkspaceCardsLabel)}
-        </h2>
-        <!-- Which keyring a passkey opens: a question
-             about these keyrings, so it sits with them, quieter than New. -->
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          class="shrink-0 text-muted-foreground"
-          data-testid="access-check-open-btn"
-          aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
-          disabled={busy}
-          onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
-        >
-          <ShieldCheck class="size-4" aria-hidden="true" />
-          <span class="hidden sm:inline"
-            >{vault.t(I18N_KEYS.AccessCheckOpen)}</span
-          >
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          class="shrink-0 text-muted-foreground"
-          data-testid="identity-recover"
-          aria-label={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
-          title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
-          disabled={busy}
-          onclick={onRecoverIdentity}
-        >
-          <CloudDownload class="size-4" aria-hidden="true" />
-          <span class="hidden sm:inline"
-            >{vault.t(I18N_KEYS.WorkspaceRecoverIdentityTitle)}</span
-          >
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          class="shrink-0"
-          data-testid="identity-new"
-          title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
-          disabled={busy}
-          onclick={onNewIdentity}
-        >
-          <Plus class="size-4" aria-hidden="true" />
-          {vault.t(I18N_KEYS.WorkspaceNewIdentityTitle)}
-        </Button>
-      </div>
-      <!-- Cards keep one regular width; as many sit in a row as the page's
-           own space holds, so a browser side panel narrows the row, not the
-           cards. While a card has a panel open, the others stack under it
-           and the panel spans their rows (nk-identity-cards). -->
+      {#if !displayed}
+        {@render keyringActions(() => {})}
+      {/if}
       <section
         class="nk-identity-cards"
-        style:--nk-card-rows={cards.length}
         aria-label={vault.t(I18N_KEYS.WorkspaceCardsLabel)}
         data-testid="identity-cards"
       >
-        {#each cards as card (card.identityId)}
-          <IdentityCard
-            {vault}
-            {card}
-            {selectedStoreId}
-            {busy}
-            canAddVault={(canAddVault ||
-              (card.identityId === setupIdentityId && !setupShown)) &&
-              card.current}
-            {onOpenVault}
-            onNewVault={card.identityId === setupIdentityId
-              ? () => (setupOpen = true)
-              : onNewVault}
-            onUnlock={(identityId: string) => onUnlock(targetFor(identityId))}
-            {onLock}
-            {...card.current && currentHealth && onManageSection
-              ? {
-                  health: currentHealth,
-                  onProtect: (action: NookIdentityNextStep) => {
-                    const step: ProtectionStepRequest = {
-                      action,
-                      vault,
-                      openSection: (section: WorkspaceSection) => {
-                        const target: IdentitySectionTarget = {
-                          ...targetFor(card.identityId),
-                          section,
-                        }
-                        onManageSection(target)
-                      },
-                    }
-                    takeProtectionStep(step)
-                  },
-                }
-              : {}}
-            overviewOpen={card.current && (overviewOpen || unlockedOverview)}
-            {...overview && overviewOpen && card.current
-              ? { overviewPanel: overview }
-              : unlockedOverview && card.current
-                ? { overviewPanel: unlockedIdentityOverview }
+        {#if displayed}
+          {@const card = displayed}
+          {#key card.identityId}
+            {#snippet switcher()}
+              <IdentitySwitcher
+                {switcherId}
+                {vault}
+                {cards}
+                selected={card}
+                busy={busy || vault.identityTransitionPending}
+                onChoose={chooseCard}
+                actions={keyringActions}
+              />
+            {/snippet}
+            <IdentityCard
+              {switcher}
+              {vault}
+              {card}
+              {selectedStoreId}
+              {busy}
+              canAddVault={(canAddVault ||
+                (card.identityId === setupIdentityId && !setupShown)) &&
+                card.current}
+              {onOpenVault}
+              onNewVault={card.identityId === setupIdentityId
+                ? () => (setupOpen = true)
+                : onNewVault}
+              onUnlock={(identityId: string) => onUnlock(targetFor(identityId))}
+              {onLock}
+              {...card.current && currentHealth && onManageSection
+                ? {
+                    health: currentHealth,
+                    onProtect: (action: NookIdentityNextStep) => {
+                      const step: ProtectionStepRequest = {
+                        action,
+                        vault,
+                        openSection: (section: WorkspaceSection) => {
+                          const target: IdentitySectionTarget = {
+                            ...targetFor(card.identityId),
+                            section,
+                          }
+                          onManageSection(target)
+                        },
+                      }
+                      takeProtectionStep(step)
+                    },
+                  }
                 : {}}
-            {...onManageSection
-              ? {
-                  onManageSection: (section: WorkspaceSection) => {
-                    const target: IdentitySectionTarget = {
-                      ...targetFor(card.identityId),
-                      section,
-                    }
-                    onManageSection(target)
-                  },
-                }
-              : {}}
-            onUseIdentity={(identityId: string) =>
-              onUseIdentity(targetFor(identityId))}
-            {...onSelectVault ? { onSelectVault } : {}}
-            {...onUnlockVault ? { onUnlockVault } : {}}
-            {...onManageVault ? { onManageVault } : {}}
-            onClosePanels={() => {
-              setupOpen = false
-              onClosePanels()
-            }}
-            {...accessPanel && card.current
-              ? { unlockPanel: accessPanel }
-              : vaultSetup && setupShown && card.identityId === setupIdentityId
-                ? { unlockPanel: vaultSetup }
-                : identityPrompt && card.current
-                  ? { unlockPanel: identityPrompt }
-                  : unlockPanel && card.identityId === unlockingIdentityId
-                    ? { unlockPanel }
-                    : {}}
-            {...vaultExtension ? { vaultExtension } : {}}
-            {...requestPanel && card.current ? { requestPanel } : {}}
-          />
-        {/each}
+              overviewOpen={card.current && (overviewOpen || unlockedOverview)}
+              {...overview && overviewOpen && card.current
+                ? { overviewPanel: overview }
+                : unlockedOverview && card.current
+                  ? { overviewPanel: unlockedIdentityOverview }
+                  : {}}
+              {...onManageSection
+                ? {
+                    onManageSection: (section: WorkspaceSection) => {
+                      const target: IdentitySectionTarget = {
+                        ...targetFor(card.identityId),
+                        section,
+                      }
+                      onManageSection(target)
+                    },
+                  }
+                : {}}
+              onUseIdentity={(identityId: string) =>
+                onUseIdentity(targetFor(identityId))}
+              {...onSelectVault ? { onSelectVault } : {}}
+              {...onUnlockVault ? { onUnlockVault } : {}}
+              {...onManageVault ? { onManageVault } : {}}
+              onClosePanels={() => {
+                setupOpen = false
+                onClosePanels()
+              }}
+              {...accessPanel && card.current
+                ? { unlockPanel: accessPanel }
+                : vaultSetup &&
+                    setupShown &&
+                    card.identityId === setupIdentityId
+                  ? { unlockPanel: vaultSetup }
+                  : identityPrompt && card.current
+                    ? { unlockPanel: identityPrompt }
+                    : unlockPanel && card.identityId === unlockingIdentityId
+                      ? { unlockPanel }
+                      : {}}
+              {...vaultExtension ? { vaultExtension } : {}}
+              {...requestPanel && card.current ? { requestPanel } : {}}
+            />
+          {/key}
+        {/if}
       </section>
     {/if}
   {/if}

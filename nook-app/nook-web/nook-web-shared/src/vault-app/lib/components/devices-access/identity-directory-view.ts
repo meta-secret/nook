@@ -13,6 +13,7 @@ import {
   NookIdentityMemberLabelKind,
   type NookIdentityMemberSnapshot,
   type NookIdentitySnapshot,
+  type NookIdentitySetupState,
   type NookPasskeyTimestampEvidence,
   NookPasskeyTimestampEvidenceKind,
   type NookVaultManager,
@@ -53,6 +54,7 @@ export type IdentityDirectoryEntry = {
   readonly words: readonly string[];
   readonly label: string;
   readonly localAccess: NookIdentityLocalAccessKind;
+  readonly setupState: NookIdentitySetupState;
   readonly members: readonly IdentityMemberView[];
   readonly vaults: readonly VaultAccessView[];
 };
@@ -314,6 +316,7 @@ class NativeDirectoryIdentity {
         words: identity.words(),
         label: identity.label,
         localAccess: identity.localAccess,
+        setupState: identity.setupState,
         members: members.value,
         vaults: vaults.value,
       };

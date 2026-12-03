@@ -1,8 +1,19 @@
-import { render } from '@testing-library/svelte'
+import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
-import { NookVaultManager } from '$app-wasm'
+import {
+  IdentityDirectoryLoadKind,
+  IdentityDirectorySelectionKind,
+} from '$lib/components/devices-access/identity-directory-view'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import {
+  DeviceProtectionStatus,
+  NookVaultManager,
+  NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
+  NookLocalVaultUnlockState,
+} from '$app-wasm'
 import {
   IdentityControlViewKind,
   type IdentityControlView,
@@ -55,4 +66,220 @@ describe('identities hub', () => {
 
     expect(reads.mock.calls.length).toBeGreaterThan(settled)
   })
+})
+
+function workspace() {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  const current = {
+    identityId: 'idn_personal_01234567',
+    setupState: NookIdentitySetupState.Established,
+    localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
+    words: ['lake', 'ice', 'star'],
+    label: 'Personal',
+    vaults: [],
+    members: [],
+  }
+  const inactive = {
+    ...current,
+    identityId: 'idn_personal_98765432',
+    words: ['hill', 'pine', 'rain'],
+    setupState: NookIdentitySetupState.Established,
+    localAccess: NookIdentityLocalAccessKind.ThisBrowser,
+  }
+  const remote = {
+    ...current,
+    identityId: 'idn_remote',
+    label: 'Remote',
+    setupState: NookIdentitySetupState.Established,
+    localAccess: NookIdentityLocalAccessKind.OtherInstallation,
+  }
+  vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [inactive, remote, current],
+    },
+  }
+  const props = {
+    vault,
+    onOpenVault: vi.fn(),
+    onNewIdentity: vi.fn(),
+    onRecoverIdentity: vi.fn(),
+    onUseIdentity: vi.fn(),
+  } satisfies ComponentProps<typeof IdentitiesHub>
+  const view = render(IdentitiesHub, props)
+  return { view, props, current, inactive, remote }
+}
+
+test('only the current keyring renders, with distinct choices for matching labels', async () => {
+  const { view, props, current, inactive } = workspace()
+  expect(view.getByTestId('identity-card').dataset.identityId).toBe(
+    current.identityId,
+  )
+  const chooser = view.getByTestId('identity-switcher')
+  await fireEvent.click(chooser)
+  expect(chooser.textContent).toContain(en.workspace.switch_identity)
+  const labels = view
+    .getAllByTestId('identity-switch-option')
+    .map((option) => option.textContent)
+  expect(labels[0]).toContain('lake-ice-star')
+  expect(labels[0]).toContain(en.workspace.status_locked)
+  expect(labels[1]).not.toContain('98765432')
+  expect(labels[1]).toContain('hill-pine-rain')
+  expect(labels[1]).toContain(en.workspace.status_inactive)
+  expect(labels[2]).toContain(en.workspace.status_elsewhere)
+  await fireEvent.click(view.getByRole('button', { name: /hill-pine-rain/ }))
+  expect(props.onUseIdentity).toHaveBeenCalledWith({
+    identityId: inactive.identityId,
+    storeId: '',
+  })
+  expect(props.onOpenVault).not.toHaveBeenCalled()
+  expect(view.getByTestId('identity-card').dataset.identityId).toBe(
+    current.identityId,
+  )
+  expect(chooser.getAttribute('aria-expanded')).toBe('false')
+})
+
+test('a remote preview does not switch the session and can be dismissed', async () => {
+  const { view, props, current, remote } = workspace()
+  const chooser = view.getByTestId('identity-switcher')
+  await fireEvent.click(chooser)
+  await fireEvent.click(view.getByRole('button', { name: /Remote/ }))
+  expect(view.getByTestId('identity-card').dataset.identityId).toBe(
+    remote.identityId,
+  )
+  expect(document.activeElement).toBe(view.getByTestId('identity-switcher'))
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(
+    view.getByRole('button', { name: /Personal.*lake-ice-star/ }),
+  )
+  expect(view.getByTestId('identity-card').dataset.identityId).toBe(
+    current.identityId,
+  )
+  expect(props.onUseIdentity).not.toHaveBeenCalled()
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(view.getByTestId('identity-new'))
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(view.getByTestId('identity-recover'))
+  expect(props.onNewIdentity).toHaveBeenCalledOnce()
+  expect(props.onRecoverIdentity).toHaveBeenCalledOnce()
+})
+
+test('directory failure leaves local vault recovery available', async () => {
+  const { view, props } = workspace()
+  props.vault.localVaults = [
+    {
+      storeId: 'local',
+      label: 'Local vault',
+      lastUnlockedAt: '',
+      unlockState: NookLocalVaultUnlockState.Unlocked,
+      display_label: () => 'Local vault',
+      free: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    },
+  ]
+  props.vault.identityDirectory = { kind: IdentityDirectoryLoadKind.Failed }
+  flushSync()
+  expect(view.queryByTestId('identity-switcher')).toBeFalsy()
+  expect(view.getByRole('alert')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('identity-vault-row'))
+  expect(props.onOpenVault).toHaveBeenCalledWith('local')
+})
+
+test('a pending additional join is available without replacing the current keyring', async () => {
+  const { view, props, current, inactive } = workspace()
+  props.vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [
+        current,
+        { ...inactive, setupState: NookIdentitySetupState.Provisional },
+      ],
+    },
+  }
+  flushSync()
+  const trigger = view.getByTestId('identity-switcher')
+  await fireEvent.click(trigger)
+  expect(view.getAllByTestId('identity-switch-option')).toHaveLength(2)
+  expect(view.getByTestId('identity-card').dataset.identityId).toBe(
+    current.identityId,
+  )
+  await fireEvent.click(view.getByRole('button', { name: /Pending setup/ }))
+  expect(props.onUseIdentity).toHaveBeenCalledWith({
+    identityId: inactive.identityId,
+    storeId: '',
+  })
+})
+
+test('only the first uncommitted key resumes guided setup after unlock', () => {
+  const { view, props, current } = workspace()
+  props.vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [
+        { ...current, setupState: NookIdentitySetupState.Provisional },
+      ],
+    },
+  }
+  flushSync()
+  expect(view.getByTestId('identity-card-label').textContent).toContain(
+    en.workspace.pending_setup,
+  )
+  props.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  flushSync()
+  expect(view.queryByTestId('identity-card')).toBeFalsy()
+})
+
+test('a single keyring retains create and join actions with Escape focus return', async () => {
+  const { view, props, current } = workspace()
+  props.vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [current],
+    },
+  }
+  flushSync()
+  const trigger = view.getByTestId('identity-switcher')
+  await fireEvent.click(trigger)
+  expect(view.queryByTestId('identity-switch-option')).toBeFalsy()
+  const action = view.getByTestId('identity-new')
+  action.focus()
+  await fireEvent.keyDown(action, { key: 'Escape' })
+  expect(document.activeElement).toBe(trigger)
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+})
+
+test('two identical names and fingerprints get distinct short IDs', async () => {
+  const { view, props, current, inactive } = workspace()
+  props.vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [current, { ...inactive, words: current.words }],
+    },
+  }
+  flushSync()
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  const options = view.getAllByTestId('identity-switch-option')
+  expect(options[0]?.textContent).toContain('#01234567')
+  expect(options[1]?.textContent).toContain('#98765432')
 })
