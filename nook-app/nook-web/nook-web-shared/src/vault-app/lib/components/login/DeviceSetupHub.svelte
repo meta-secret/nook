@@ -8,6 +8,14 @@
   import AuthStorage from '$lib/components/AuthStorage.svelte'
   import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
+  import { FirstRunActions } from '$lib/vault/first-run'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import {
+    GuidedCloudCreation,
+    type CloudCreationChoice,
+  } from './guided-cloud-creation'
+  import LoginVaultNameForm from './LoginVaultNameForm.svelte'
+  import { VaultNameHint } from './login-vault-name-form'
   import SetupDockBack from './SetupDockBack.svelte'
   import GuidedCloudDock from './GuidedCloudDock.svelte'
   import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
@@ -36,12 +44,16 @@
     onOpenVault,
     onManageAccounts,
     onCloudDockChange,
+    freshDiscovery = false,
+    onBackToStorage,
   }: {
     vault: VaultState
     vaultName: string
     identityName: string
     onOpenVault: () => void
     onManageAccounts: () => void
+    freshDiscovery?: boolean
+    onBackToStorage?: () => void
     onCloudDockChange?: (open: boolean) => void
   } = $props()
 
@@ -49,6 +61,44 @@
     GuidedDriveConsent,
     new GuidedDriveConsent(untrack(() => vault)),
   )
+
+  let naming = $state.raw<CloudCreationChoice | false>(false)
+  let preparing = $state(false)
+  let firstName = $state('')
+  const discovering = $derived(freshDiscovery && !vault.isAuthenticated)
+  if (untrack(() => freshDiscovery)) {
+    setContext(
+      GuidedCloudCreation,
+      new GuidedCloudCreation((choice) => {
+        if (
+          !discovering ||
+          choice.draft !== vault.providerDraft ||
+          backDisabled
+        )
+          return
+        naming = choice
+        void focusAfterRender('login-vault-name')
+      }),
+    )
+  }
+
+  async function submitName(label: string): Promise<void> {
+    const choice = naming
+    if (
+      !choice ||
+      backDisabled ||
+      !discovering ||
+      choice.draft !== vault.providerDraft
+    )
+      return
+    firstName = label
+    preparing = true
+    try {
+      await choice.prepare()
+    } finally {
+      preparing = false
+    }
+  }
 
   let revisiting = $state(false)
   let returnedToReady = $state(false)
@@ -59,7 +109,8 @@
   let savedForRetry = $state(false)
   let mounted = true
   const backDisabled = $derived(
-    connecting ||
+    preparing ||
+      connecting ||
       inventoryBusy ||
       vault.isVerifying ||
       (configuring &&
@@ -179,7 +230,8 @@
       mountId: savedMountId || generate_id(),
       current: () =>
         mounted &&
-        vault.isAuthenticated &&
+        (vault.isAuthenticated ||
+          (discovering && vault.deviceProtectionReady)) &&
         (scope.kind !== ActiveVaultKind.Open ||
           (vault.activeVault.kind === ActiveVaultKind.Open &&
             vault.activeVault.storeId === scope.storeId)),
@@ -217,10 +269,28 @@
   }
 
   function cancelSetup(): void {
-    if (!backDisabled) closeSetup()
+    if (backDisabled) return
+    if (naming) {
+      naming = false
+      vault.dismissError()
+      void focusAfterRender('guided-inventory-title')
+    } else closeSetup()
+  }
+
+  function leavePicker(): void {
+    if (backDisabled) return
+    if (discovering) onBackToStorage?.()
+    else if (freshDiscovery) finishCreation()
+    else showCloudPicker(false)
+  }
+
+  function finishCreation(): void {
+    vault.firstRun = FirstRunStage.Off
+    vault.openSection(WorkspaceSection.Setup)
   }
 
   function closeSetup(): void {
+    naming = false
     if (configuring && configuring.brand === SetupCloudBrand.Drive)
       drive.leave()
     vault.cancelProviderSetup()
@@ -277,8 +347,20 @@
   }
 
   async function connect(): Promise<void> {
+    if (!attempt || !attempt.current() || connecting || vault.isVerifying)
+      return
+    if (discovering) {
+      // Only the submitted name form may commit the staged key and vault.
+      if (!naming || !preparing || !firstName) return
+      const created = await new FirstRunActions(vault).createCloudVault(
+        firstName,
+      )
+      if (!mounted) return
+      naming = false
+      if (!created) return
+      attempt = connection()
+    }
     const current = attempt
-    if (!current || connecting || vault.isVerifying) return
     connecting = true
     try {
       await vault.connectAndSyncStagedProvider(current)
@@ -289,6 +371,7 @@
         configuring = false
         attempt = false
         keep(connected)
+        if (freshDiscovery) finishCreation()
       } else if (!vault.errorMsg)
         vault.errorMsg = vault.t(I18N_KEYS.AuthStorageSyncFailed)
     } finally {
@@ -317,10 +400,13 @@
       keep(selected)
     } else if (
       !hasSyncedCloud &&
-      (cloudIntent || revisiting || (mounts.length && !returnedToReady))
+      (freshDiscovery ||
+        cloudIntent ||
+        revisiting ||
+        (mounts.length && !returnedToReady))
     ) {
       event.preventDefault()
-      showCloudPicker(false)
+      leavePicker()
     }
   }
 
@@ -354,7 +440,9 @@
 
 {#snippet cloudBack()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.FirstRunGuideBackToCloud)}
+    label={vault.t(
+      naming ? I18N_KEYS.CommonBack : I18N_KEYS.FirstRunGuideBackToCloud,
+    )}
     disabled={backDisabled}
     onBack={cancelSetup}
     testId="identity-page-back"
@@ -389,7 +477,7 @@
       label={vault.t(I18N_KEYS.CommonBack)}
       testId="setup-back-to-ready"
       disabled={backDisabled}
-      onBack={() => showCloudPicker(false)}
+      onBack={leavePicker}
     />
   {:else if selected && selected.syncCheckpoint?.state === 'synced'}
     <SetupDockBack
@@ -426,7 +514,7 @@
       {selectedCloud}
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
-  {:else if !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
+  {:else if !freshDiscovery && !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
     <LocalSetupStage {vault} current={3} focusOnReturn="setup-start-cloud">
       <div class="setup-dock-row">
         <div class="setup-dock-context">
@@ -460,7 +548,7 @@
         </div>
       </div>
     </LocalSetupStage>
-  {:else if configuring || revisiting || cloudIntent || !selected || selected.syncCheckpoint?.state !== 'synced'}
+  {:else if freshDiscovery || configuring || revisiting || cloudIntent || !selected || selected.syncCheckpoint?.state !== 'synced'}
     <DeviceSetupGuide
       {vault}
       step={2}
@@ -470,10 +558,10 @@
       {#if configuring}
         <GuidedCloudDock
           {vault}
-          {vaultName}
+          vaultName={discovering ? '' : firstName || vaultName}
           service={configuring}
           onRetry={retry}
-          busy={connecting}
+          busy={connecting || (preparing && !naming)}
           error={vault.errorMsg === vault.t(I18N_KEYS.AuthStorageSyncFailed)
             ? vault.t(I18N_KEYS.FirstRunGuideCloudSyncFailed)
             : vault.errorMsg}
@@ -481,33 +569,56 @@
             ? ''
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
         >
-          <AuthStorage
-            {vault}
-            cloudSetup
-            cloudVaultName={vaultName}
-            bind:inventoryBusy
-            embedded
-            hostBack
-            syncProviders={vault.syncProviders}
-            manualProviderSync={vault.manualProviderSync}
-            isVerifying={vault.isVerifying}
-            isInitializing={vault.isInitializing}
-            addProviderOpen={vault.addProviderOpen}
-            loginSetup={vault.loginSetup}
-            onReconnect={connect}
-            onBeginSetup={(kind: ProviderKind) =>
-              vault.beginProviderSetup(kind)}
-            onCancelSetup={cancelSetup}
-          />
+          {#if naming}
+            <h3 class="mb-3 text-xl font-semibold tracking-tight">
+              {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
+            </h3>
+            <LoginVaultNameForm
+              onboarding
+              {vault}
+              isVerifying={preparing}
+              isInitializing={vault.isInitializing}
+              initialName={firstName ||
+                vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
+              submitLabel={vault.t(I18N_KEYS.FirstRunGuideCreateCloudVault)}
+              hint={VaultNameHint.Hidden}
+              testId="guided-create-cloud-vault"
+              onCreate={submitName}
+            />
+          {/if}
+          <div hidden={Boolean(naming)}>
+            <AuthStorage
+              {vault}
+              cloudSetup
+              cloudVaultName={vaultName}
+              bind:inventoryBusy
+              embedded
+              hostBack
+              syncProviders={vault.syncProviders}
+              manualProviderSync={vault.manualProviderSync}
+              isVerifying={vault.isVerifying}
+              isInitializing={vault.isInitializing}
+              addProviderOpen={vault.addProviderOpen}
+              loginSetup={vault.loginSetup}
+              onReconnect={connect}
+              onBeginSetup={(kind: ProviderKind) =>
+                vault.beginProviderSetup(kind)}
+              onCancelSetup={cancelSetup}
+            />
+          </div>
         </GuidedCloudDock>
       {:else}
         <div class="cloud-overview" data-testid="setup-cloud-overview">
           <div class="setup-dock-context">
-            <DeviceSetupVaultCopy
-              {vault}
-              {vaultName}
-              caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
-            />
+            {#if discovering}
+              <h2>{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</h2>
+            {:else}
+              <DeviceSetupVaultCopy
+                {vault}
+                {vaultName}
+                caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
+              />
+            {/if}
           </div>
           <div class="setup-dock-controls">
             <SetupCloudPicker
@@ -524,7 +635,7 @@
           </div>
         </div>
       {/if}
-      {#if !hasSyncedCloud}
+      {#if !discovering && !hasSyncedCloud}
         <p class="local-status" role="status" data-testid="setup-local-status">
           {vault.t(I18N_KEYS.FirstRunGuideLocalStatus)}
         </p>

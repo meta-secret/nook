@@ -4,6 +4,7 @@ import { err, ok } from 'neverthrow'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
+  DeviceProtectionStatus,
   NookDriveRootOrigin,
   NookLocalVaultUnlockState,
   type StorageProvider,
@@ -19,7 +20,9 @@ import {
   GuidedCloudInventory,
   type GuidedInventoryAction,
 } from '$lib/vault/guided-cloud-inventory'
-import { VaultOAuthActions } from '$lib/vault/oauth'
+import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import { FirstRunActions } from '$lib/vault/first-run'
+import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
@@ -33,6 +36,7 @@ import {
   ProviderRowFixture,
 } from '../provider-fixtures'
 import { summary } from '../provider-vault-summary-fixtures'
+import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 beforeEach(() => {
@@ -695,3 +699,123 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
   await waitFor(() => expect(back.hasAttribute('disabled')).toBe(false))
   expect(switchAccount.hasAttribute('disabled')).toBe(false)
 })
+
+test.each(['oauth-file', 'github', 's3', 'icloud'])(
+  'fresh %s setup discovers first and connects only after submitting a new vault name',
+  async (provider) => {
+    vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+      supported: true,
+      origin: 'http://localhost:5173',
+    })
+    vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(
+      true,
+    )
+    const read = vi
+      .spyOn(GuidedCloudInventory.prototype, 'read')
+      .mockResolvedValue({
+        kind: GuidedInventoryKind.Loaded,
+        listing: {
+          vaults: [summary('store_familyvault', { state: 'locked' })],
+          identities: [],
+        },
+      })
+    if (provider === 'icloud')
+      read.mockResolvedValue({ kind: GuidedInventoryKind.Unaddressed })
+    vi.spyOn(
+      VaultOAuthActions.prototype,
+      'prepareICloudSignIn',
+    ).mockResolvedValue()
+    const share = vi
+      .spyOn(VaultOAuthActions.prototype, 'createICloudSharedProvider')
+      .mockResolvedValue(ok(OAuthOperationOutcome.ICloudSharedProviderCreated))
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    vault.isInitializing = false
+    vault.firstRun = FirstRunStage.Discover
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    const signin = vi
+      .spyOn(VaultOAuthActions.prototype, 'signInWithGoogle')
+      .mockImplementation(async () => {
+        vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+      })
+    const bind = vi
+      .spyOn(VaultOAuthActions.prototype, 'connectGoogleVaultFolder')
+      .mockResolvedValue(
+        ok({ name: 'Nook', origin: NookDriveRootOrigin.Existing }),
+      )
+    const create = vi
+      .spyOn(FirstRunActions.prototype, 'createCloudVault')
+      .mockImplementation(async () => {
+        vault.isAuthenticated = true
+        return true
+      })
+    const sync = vi
+      .spyOn(vault, 'connectAndSyncStagedProvider')
+      .mockResolvedValue()
+    const onBackToStorage = vi.fn()
+    const view = render(DeviceSetupHub, {
+      vault,
+      vaultName: '',
+      identityName: '',
+      freshDiscovery: true,
+      onOpenVault: vi.fn(),
+      onManageAccounts: vi.fn(),
+      onBackToStorage,
+    })
+    await tick()
+    expect(view.queryByTestId('setup-local-status')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+    expect(onBackToStorage).toHaveBeenCalledOnce()
+    await fireEvent.click(view.getByTestId('provider-option-' + provider))
+    if (provider === 'icloud') {
+      vault.stageProviderDraft(ProviderDraftFixture.icloudSignedIn())
+      await tick()
+    } else if (provider === 'github') {
+      vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
+      await tick()
+    } else if (provider === 's3') {
+      const draft = S3ConnectionFixture.draft()
+      for (const [field, value] of Object.entries({ ...draft })) {
+        const slug = field.replace(
+          /[A-Z]/g,
+          (letter) => '-' + letter.toLowerCase(),
+        )
+        await fireEvent.input(view.getByTestId('s3-' + slug + '-input'), {
+          target: { value },
+        })
+      }
+    }
+    if (provider === 'github' || provider === 's3') {
+      expect(read).not.toHaveBeenCalled()
+      await fireEvent.click(view.getByTestId('guided-inventory-read'))
+    }
+    await view.findByTestId('guided-inventory-backup')
+    expect(signin).toHaveBeenCalledTimes(provider === 'oauth-file' ? 1 : 0)
+    expect(read).toHaveBeenCalledOnce()
+    if (provider === 'icloud')
+      expect(view.getByTestId('guided-inventory-unaddressed')).toBeTruthy()
+    else expect(view.getByTestId('setup-identity-join')).toBeTruthy()
+    expect(view.queryByTestId('inventory-check-access')).toBeFalsy()
+    expect(view.queryByTestId('login-vault-name-input')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('guided-inventory-backup'))
+    expect(view.getByTestId('login-vault-name-input')).toHaveProperty(
+      'value',
+      en.first_run.guide.personal_vault,
+    )
+    await fireEvent.click(view.getByTestId('identity-page-back'))
+    expect(view.queryByTestId('login-vault-name-input')).toBeFalsy()
+    expect(read).toHaveBeenCalledOnce()
+    expect(bind).not.toHaveBeenCalled()
+    expect(share).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('guided-inventory-backup'))
+    await fireEvent.input(view.getByTestId('login-vault-name-input'), {
+      target: { value: 'Shared' },
+    })
+    await fireEvent.click(view.getByTestId('guided-create-cloud-vault'))
+    await waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    expect(bind).toHaveBeenCalledTimes(provider === 'oauth-file' ? 1 : 0)
+    expect(share).toHaveBeenCalledTimes(provider === 'icloud' ? 1 : 0)
+    expect(create).toHaveBeenCalledWith('Shared')
+  },
+)

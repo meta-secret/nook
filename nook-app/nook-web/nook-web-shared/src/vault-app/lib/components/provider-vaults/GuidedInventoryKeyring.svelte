@@ -9,7 +9,6 @@
     Vault,
   } from '@lucide/svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
-  import { canUseListedKeyring } from '$lib/vault/guided-cloud-inventory'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -26,6 +25,9 @@
     vault,
     choice,
     repeatedName,
+    discovering,
+    usable,
+    justRequested,
     disabled,
     onDecide,
     onUse,
@@ -33,6 +35,9 @@
   }: {
     vault: VaultState
     repeatedName: boolean
+    discovering: boolean
+    usable: boolean
+    justRequested: boolean
     choice: PlannedDecision['choice']
     disabled: boolean
     onDecide: (pick: PlannedDecision) => Promise<void>
@@ -67,19 +72,24 @@
       : false,
   )
   const waiting = $derived(
-    setupIdentityOffer(choice) === SetupIdentityOffer.Check,
+    justRequested || setupIdentityOffer(choice) === SetupIdentityOffer.Check,
   )
   const standing = $derived(
-    choice.setup.kind === 'inUse'
-      ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
-      : text.standing(choice),
+    justRequested
+      ? vault.t(I18N_KEYS.AccessCheckIdentityRequested)
+      : choice.setup.kind === 'inUse'
+        ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
+        : text.standing(choice),
   )
 
-  const usable = $derived(canUseListedKeyring(choice))
   const recovery = $derived(recoverableWithPassphrase(choice))
-  const checkPasskey = $derived(choice.passkey_check === 'Available')
+  const checkPasskey = $derived(
+    !discovering && choice.passkey_check === 'Available',
+  )
   const options = $derived(recovery || checkPasskey)
-  const canRequest = $derived(choice.decisions.includes('askToJoin'))
+  const canRequest = $derived(
+    !waiting && choice.decisions.includes('askToJoin'),
+  )
   const explainStanding = $derived(
     !(
       canRequest &&
@@ -199,7 +209,11 @@
     <ChevronDown size={15} class="chevron" aria-hidden="true" />
   </summary>
   <div class="keyring-details">
-    {#if explainStanding}
+    {#if discovering && canRequest}
+      <p class="standing" id={headingId}>
+        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
+      </p>
+    {:else if explainStanding}
       <p
         class="standing"
         id={headingId}
@@ -219,7 +233,7 @@
     <div class="membership-actions">
       {#if usable}
         {@render useKeyring()}
-      {:else if continuation}
+      {:else if continuation && !discovering}
         {@const pick = continuation}
         <button
           type="button"
@@ -249,6 +263,7 @@
           type="button"
           class="device-setup-primary membership"
           {disabled}
+          {...discovering ? { 'aria-describedby': headingId } : {}}
           data-testid="setup-identity-join"
           onclick={() => decide('askToJoin')}
         >

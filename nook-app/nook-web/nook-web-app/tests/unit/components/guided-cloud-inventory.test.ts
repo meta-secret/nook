@@ -8,6 +8,7 @@ import {
   type GuidedInventoryRead,
   type GuidedInventoryAction,
 } from '$lib/vault/guided-cloud-inventory'
+import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import Inventory from '$lib/components/provider-vaults/GuidedCloudInventory.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { ProviderDraftFixture } from '../provider-fixtures'
@@ -732,3 +733,39 @@ test('a legacy vault reference can connect the local keyring without claiming an
   ).toBeTruthy()
   expect(onBackup).toHaveBeenCalledOnce()
 })
+
+test.each(['requested', 'notAsked'] as const)(
+  'fresh setup reserves the current key for a join while the provider reports %s',
+  async (state) => {
+    const row = joinedSummary('idn_waitinghere', state)
+    const read = vi
+      .spyOn(GuidedCloudInventory.prototype, 'read')
+      .mockResolvedValue({
+        kind: GuidedInventoryKind.Loaded,
+        listing: { identities: [], vaults: [row] },
+      })
+    vi.spyOn(GuidedCloudInventory.prototype, 'act').mockResolvedValue({
+      kind: GuidedInventoryKind.Refresh,
+    })
+    const { vault, view } = show()
+    vault.firstRun = FirstRunStage.Discover
+    vault.isAuthenticated = false
+    await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
+    if (state === 'notAsked') {
+      expect(view.getByTestId('guided-inventory-backup')).toBeTruthy()
+      await fireEvent.click(view.getByTestId('setup-identity-join'))
+    }
+    expect(await view.findByTestId('setup-identity-check')).toBeTruthy()
+    expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
+    expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+    read.mockResolvedValue({
+      kind: GuidedInventoryKind.Loaded,
+      listing: {
+        identities: [],
+        vaults: [joinedSummary('idn_waitinghere', 'denied')],
+      },
+    })
+    await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
+    expect(await view.findByTestId('guided-inventory-backup')).toBeTruthy()
+  },
+)

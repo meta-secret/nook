@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { getContext, hasContext, untrack } from 'svelte'
+  import {
+    GuidedCloudCreation,
+    type CloudCreationChoice,
+  } from '../login/guided-cloud-creation'
   import { SetupDraftForm, SetupDraftViews } from '../setup-draft-view'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
@@ -49,8 +53,23 @@
     onEdit?: () => void
   } = $props()
 
+  const creation = hasContext(GuidedCloudCreation)
+    ? getContext<GuidedCloudCreation>(GuidedCloudCreation)
+    : false
+
+  function selectNew(): void {
+    if (disabled || pendingRequest) return
+    if (!discovering) {
+      void onBackup()
+      return
+    }
+    const choice: CloudCreationChoice = { draft, prepare: onBackup }
+    if (creation) creation.begin(choice)
+  }
+
   const inventorySource: GuidedCloudInventorySource = $derived({ vault, draft })
   const source = $derived(new GuidedCloudInventory(inventorySource))
+  const discovering = $derived(source.discovering)
   let result = $state.raw<GuidedInventoryRead | false>(false)
   let checks = $state.raw<IdentityChoicesRequest['checks']>([])
   let failure = $state('')
@@ -84,13 +103,28 @@
     const request: IdentityChoicesRequest = {
       ...result.listing,
       checks,
-      authenticated: vault.identityInUse,
+      authenticated: source.identityInUse,
     }
     return identityChoices(request)
   })
 
   const listed = $derived(choices && choices.isOk() ? choices.value : [])
+  // A provider may briefly return its pre-request listing. Keep this key
+  // available for approval until the request resolves or the source changes.
+  let requestedId = $state('')
+  const pendingRequest = $derived(
+    discovering &&
+      (listed.some((choice) => choice.setup.kind === 'waiting') ||
+        (Boolean(requestedId) &&
+          !listed.some(
+            (choice) =>
+              choice.identity.identityId === requestedId &&
+              (choice.standing.kind === 'joinDenied' ||
+                choice.setup.kind === 'continue'),
+          ))),
+  )
   const localKeyring = $derived.by(() => {
+    if (discovering) return 'new'
     const active = vault.identityControl.snapshot
     if (!active || active.standing !== 'member')
       return listed.length ? 'unknown' : 'new'
@@ -157,6 +191,7 @@
 
   $effect(() => {
     const current = source
+    requestedId = ''
     untrack(() => void read(current))
     return () => {
       generation++
@@ -168,12 +203,14 @@
   type InventoryOperation = {
     id: string
     invalidateOnFailure?: boolean
+    requesting?: boolean
     run: () => Promise<GuidedInventoryAction>
   }
   async function act({
     id,
     run,
     invalidateOnFailure,
+    requesting,
   }: InventoryOperation): Promise<boolean> {
     if (disabled) return false
     const version = generation
@@ -190,8 +227,10 @@
       } else if (outcome.kind === GuidedInventoryKind.Failed) {
         if (invalidateOnFailure) result = outcome
         else failure = outcome.failure
-      } else if (outcome.kind === GuidedInventoryKind.Refresh)
+      } else if (outcome.kind === GuidedInventoryKind.Refresh) {
+        if (discovering && requesting) requestedId = id
         await read(reader)
+      }
       return outcome.kind === GuidedInventoryKind.Connected
     } finally {
       if (version === generation) working = ''
@@ -202,6 +241,7 @@
   async function decide(entry: PlannedDecision): Promise<void> {
     const operation: InventoryOperation = {
       id: entry.choice.identity.identityId,
+      requesting: entry.decision === 'askToJoin',
       run: () => source.act(entry),
     }
     await act(operation)
@@ -363,6 +403,12 @@
           <GuidedInventoryKeyring
             {vault}
             {choice}
+            {discovering}
+            justRequested={pendingRequest &&
+              requestedId === choice.identity.identityId &&
+              choice.setup.kind === 'requestToJoin' &&
+              choice.standing.kind !== 'joinDenied'}
+            usable={source.canUse(choice)}
             repeatedName={choice.identity.name.state === 'named' &&
               repeatedNames.has(choice.identity.name.name.trim())}
             {disabled}
@@ -386,7 +432,7 @@
       {failure}
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
-  {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
+  {#if !pendingRequest && !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
     {#if listed.length}<OptionDivider {vault} />{/if}
     <button
       type="button"
@@ -396,7 +442,7 @@
         : 'sync-action device-setup-primary'}
       data-testid="guided-inventory-backup"
       {disabled}
-      onclick={() => void onBackup()}
+      onclick={selectNew}
     >
       {#if localKeyring === 'new' || newShare}
         <Plus size={18} aria-hidden="true" class="shrink-0" />

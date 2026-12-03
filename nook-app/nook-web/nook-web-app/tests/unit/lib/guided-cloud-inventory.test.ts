@@ -27,9 +27,10 @@ import {
 } from '$lib/vault/provider-persistence.svelte'
 import { ProviderDraftFixture } from '../provider-fixtures'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
-import { summary } from '../provider-vault-summary-fixtures'
+import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
+import { joinedSummary, summary } from '../provider-vault-summary-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
 beforeAll(async () => {
   await initNookWasm()
@@ -317,4 +318,97 @@ test('rejected native admission releases the selected row for a fresh attempt an
   expect(await inventory.use(choice)).toEqual(failure)
   expect(plan).toHaveBeenCalledTimes(2)
   expect(vault.guidedKeyringInvite).toBe(false)
+})
+
+function freshDiscovery() {
+  const vault = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  vault.openManager(manager)
+  VaultStateTestFixture.runStorageImmediately(vault)
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.firstRun = FirstRunStage.Discover
+  vault.stageProviderDraft(
+    s3_provider_draft(S3ConnectionFixture.configuration()),
+  )
+  const source: ConstructorParameters<typeof GuidedCloudInventory>[0] = {
+    vault,
+    draft: vault.providerDraft,
+  }
+  const inventory = new GuidedCloudInventory(source)
+  const handoff = vi
+    .spyOn(GuidedKeyringInviteActions.prototype, 'begin')
+    .mockResolvedValue()
+  const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
+  const alternate = vi.spyOn(manager, 'add_identity_with_passkey_in_use')
+  return { vault, manager, inventory, handoff, create, alternate }
+}
+
+test.each(['member', 'approved'])(
+  'fresh %s adopts the listed keyring directly into invite setup',
+  async (standing) => {
+    const { vault, manager, inventory, handoff, create, alternate } =
+      freshDiscovery()
+    const listed = joinedSummary('idn_sharedvault', 'approved')
+    if (standing === 'member' && listed.identity.log.state === 'read')
+      listed.identity.log.thisBrowser = true
+    const found = { identities: [], vaults: [listed] }
+    vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
+      kind: FirstRunInventoryKind.Loaded,
+      listing: found,
+    })
+    const finish = vi
+      .spyOn(manager, 'complete_identity_join')
+      .mockResolvedValue({ state: 'approved' })
+    await inventory.read()
+    expect(inventory.identityInUse).toBe(false)
+    const choices = identityChoices({
+      ...found,
+      checks: [],
+      authenticated: inventory.identityInUse,
+    })
+    if (choices.isErr() || !choices.value[0]) throw new Error('Expected member')
+    expect(await inventory.use(choices.value[0])).toEqual({
+      kind: GuidedInventoryKind.Connected,
+    })
+    expect(finish).toHaveBeenCalledOnce()
+    expect(handoff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identityId: listed.identity.identityId,
+        switchIdentity: false,
+      }),
+    )
+    expect(vault.firstRun).toBe(FirstRunStage.Off)
+    expect(create).not.toHaveBeenCalled()
+    expect(alternate).not.toHaveBeenCalled()
+  },
+)
+
+test('fresh discovery requests membership with its protected key, then waits without creating a second identity', async () => {
+  const { vault, manager, inventory, handoff, create, alternate } =
+    freshDiscovery()
+  vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
+    kind: FirstRunInventoryKind.Loaded,
+    listing,
+  })
+  vi.spyOn(manager, 'begin_identity_join').mockResolvedValue('current-key')
+  const ask = vi.spyOn(manager, 'request_identity_join').mockResolvedValue({
+    identityId: remote.identity.identityId,
+    appId: 'app_fresh',
+    requestedAt: '2026-10-28T08:00:00Z',
+  })
+  const check = vi.spyOn(manager, 'check_keyring_passkey')
+  await inventory.read()
+  expect((await inventory.check(remoteChoice())).isErr()).toBe(true)
+  expect(check).not.toHaveBeenCalled()
+  expect(await inventory.act(planned('addWithPasskeyInUse'))).toEqual({
+    kind: GuidedInventoryKind.Stale,
+  })
+  expect(await inventory.act(planned('askToJoin'))).toEqual({
+    kind: GuidedInventoryKind.Refresh,
+  })
+  expect(ask).toHaveBeenCalledOnce()
+  expect(vault.firstRun).toBe(FirstRunStage.Discover)
+  expect(handoff).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+  expect(alternate).not.toHaveBeenCalled()
 })
