@@ -10,6 +10,7 @@
     "vault-panel-unlock-sheet.spec.ts",
     "local-vault-apple-safari-imports.spec.ts",
     "local-vault-dashlane-import.spec.ts",
+    "local-vault-encrypted-imports.spec.ts",
     "local-vault-imports.spec.ts",
     "local-vault-keeper-import.spec.ts",
     "local-vault-keepassxc-import.spec.ts",
