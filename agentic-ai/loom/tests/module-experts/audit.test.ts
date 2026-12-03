@@ -376,9 +376,15 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(67);
-    expect(discoveredConsumerPaths).toContain(
+    ).toHaveLength(66);
+    expect(discoveredConsumerPaths).not.toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/FirstRunStorageStep.svelte',
+    );
+    expect(discoveredConsumerPaths).toContain(
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/guided-cloud-creation.ts',
+    );
+    expect(discoveredConsumerPaths).toContain(
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/identity-cards.svelte.ts',
     );
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/App.svelte',
