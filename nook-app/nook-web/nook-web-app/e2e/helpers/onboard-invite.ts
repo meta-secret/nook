@@ -4,6 +4,7 @@ import { assertVaultReady } from './settings-auth'
 import {
   forceVaultQuiescentForE2e,
   waitForVaultOperationsIdle,
+  waitForVaultSyncIdle,
 } from './vault-runtime'
 import { openAddDevice } from './workspace-navigation'
 
@@ -58,6 +59,7 @@ async function pickAccountIn(
   const picker = account
     ? panel.getByTestId(`authorized-account-pick-${account}`)
     : panel.locator('[data-testid^="authorized-account-pick-"]:enabled').first()
+  await expect(picker).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await picker.click()
   await expect(picker).toBeChecked()
 }
@@ -143,4 +145,7 @@ export async function openOnboardDevicePanel(page: Page) {
       .or(page.getByTestId('onboard-no-identity-mount'))
       .first(),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // Returning through the keyring hub starts a sync. Its verification phase
+  // can disable an already-rendered radio between pointer down and change.
+  await waitForVaultSyncIdle(page)
 }

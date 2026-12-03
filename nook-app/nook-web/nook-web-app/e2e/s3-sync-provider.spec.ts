@@ -313,6 +313,19 @@ test.describe('S3-compatible storage as the sync provider', () => {
       keyPrefix: uniqueS3KeyPrefix('protect'),
       identity: LocalS3Identity.DeviceA,
     })
+    // Saving the provider updates the checklist before mount sync finishes.
+    // The final return to the keyring card closes any open overview.
+    await expect(
+      page
+        .getByTestId('app-success')
+        .getByText(
+          enLocale.provider_identities.set_up_here.replace(
+            '{identity}',
+            'Personal',
+          ),
+          { exact: true },
+        ),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     const protection = card.getByTestId('identity-protection-toggle')
     await expect(protection).toContainText('1 of 3 done', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
