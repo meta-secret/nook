@@ -140,7 +140,11 @@ the invite and recovery choices at 04. Each path shows its own progress.
      vault reference without a keyring log offers **Connect my keyring**.
      The device count appears once signed membership confirms at least
      two devices.
-3. **Generate invite link.** The form names the selected vault or keyring.
+3. **Invite another device (optional).** Before choosing a recipient,
+   **Skip and open vault** returns to the open vault. After adopting a
+   keyring, **Skip and go to dashboard** opens the keyring dashboard.
+   Both actions finish setup without issuing an invitation.
+   To invite a device, check the vault or keyring named on the form.
    For shared storage, choose a writable account for the other device, even
    when only one qualifies. Other storage skips the recipient row. Cloud and
    credential settings remain editable until the invitation is issued.
