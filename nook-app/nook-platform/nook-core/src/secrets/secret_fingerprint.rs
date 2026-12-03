@@ -7,10 +7,10 @@
 
 mod canonical;
 mod metadata;
-use crate::{LoginSecret, SecretValue, SecureNoteSecret, SymmetricKey};
+use crate::{LoginSecret, PasskeyCredentialKey, SecretValue, SecureNoteSecret, SymmetricKey};
 use canonical::{FingerprintKind, FingerprintRequest};
 use metadata::{ImportMetadataPolicy, ProviderNotes};
-use nook_auth2::ValidationResult;
+use nook_auth2::{SecretPayloadError, SecretPayloadResult, ValidationResult};
 pub use nook_event_log::SecretFingerprint;
 impl SecretValue {
     /// Compute the logical item identity without its password or provider metadata.
@@ -52,10 +52,53 @@ impl SecretValue {
         .prepare(FingerprintKind::Version)
         .finish()
     }
-    /// Enrich an existing matching version with another provider's fields.
-    /// The caller retains responsibility for deciding that the versions match.
-    #[must_use]
-    pub fn enriched_with(&self, incoming: &Self) -> Self {
+    /// A passkey's counter changes with use. Keep the counter in event versions,
+    /// but group imports by RP and credential ID so the counter can advance.
+    pub fn import_fingerprint(&self, key: &SymmetricKey) -> ValidationResult<SecretFingerprint> {
+        match self {
+            Self::Passkey(_) => self.identity_fingerprint(key),
+            _ => self.fingerprint(key),
+        }
+    }
+
+    /// Merge values with the same import fingerprint, retaining local protection
+    /// flags and labels. A credential ID alone never authorizes changing keys.
+    pub fn reconcile_import(&self, incoming: &Self) -> SecretPayloadResult<Self> {
+        match (self, incoming) {
+            (Self::Passkey(current), Self::Passkey(other)) => {
+                current.validate()?;
+                other.validate()?;
+                let PasskeyCredentialKey::Es256 {
+                    public_key_cose: current_key,
+                    ..
+                } = &current.key;
+                let PasskeyCredentialKey::Es256 {
+                    public_key_cose: other_key,
+                    ..
+                } = &other.key;
+                if current.rp_id != other.rp_id
+                    || current.credential_id != other.credential_id
+                    || current.user_handle != other.user_handle
+                    || current_key != other_key
+                {
+                    return Err(SecretPayloadError::InvalidPasskey {
+                        reason: "Conflicting passkey identity or key material".to_owned(),
+                    });
+                }
+                let mut merged = current.clone();
+                merged.signature_count = current.signature_count.max(other.signature_count);
+                Ok(Self::Passkey(merged))
+            }
+            (Self::Passkey(_), _) | (_, Self::Passkey(_)) => {
+                Err(SecretPayloadError::InvalidPasskey {
+                    reason: "Conflicting passkey record type".to_owned(),
+                })
+            }
+            _ => Ok(self.enriched_with(incoming)),
+        }
+    }
+
+    fn enriched_with(&self, incoming: &Self) -> Self {
         match (self, incoming) {
             (SecretValue::Login(existing), SecretValue::Login(incoming)) => {
                 SecretValue::Login(LoginSecret {
@@ -427,29 +470,35 @@ mod tests {
         Ok(())
     }
 
+    impl FingerprintKeyFixture {
+        fn registered_passkey() -> anyhow::Result<crate::PasskeySecret> {
+            let registration = (PasskeyRegistrationRequest {
+                origin: "https://login.example.com".to_owned(),
+                challenge: Engine::encode(&URL_SAFE_NO_PAD, [7_u8; 32]),
+                relying_party: PasskeyRelyingParty {
+                    id: "example.com".to_owned(),
+                    name: "Example".to_owned(),
+                },
+                user: PasskeyUser {
+                    id: Engine::encode(&URL_SAFE_NO_PAD, [8_u8; 16]),
+                    name: "alice@example.com".to_owned(),
+                    display_name: "Alice".to_owned(),
+                },
+                algorithms: vec![-7],
+                exclude_credentials: Vec::new(),
+                resident_key_required: true,
+                user_verification: crate::PasskeyUserVerification::Required,
+            })
+            .prepare(&[])
+            .and_then(CheckedPasskeyRegistration::generate)?;
+            Ok(registration.credential)
+        }
+    }
+
     #[test]
     fn passkey_identity_is_stable_while_counter_updates_create_new_versions() -> anyhow::Result<()>
     {
-        let registration = (PasskeyRegistrationRequest {
-            origin: "https://login.example.com".to_owned(),
-            challenge: Engine::encode(&URL_SAFE_NO_PAD, [7_u8; 32]),
-            relying_party: PasskeyRelyingParty {
-                id: "example.com".to_owned(),
-                name: "Example".to_owned(),
-            },
-            user: PasskeyUser {
-                id: Engine::encode(&URL_SAFE_NO_PAD, [8_u8; 16]),
-                name: "alice@example.com".to_owned(),
-                display_name: "Alice".to_owned(),
-            },
-            algorithms: vec![-7],
-            exclude_credentials: Vec::new(),
-            resident_key_required: true,
-            user_verification: crate::PasskeyUserVerification::Required,
-        })
-        .prepare(&[])
-        .and_then(CheckedPasskeyRegistration::generate)?;
-        let first = SecretValue::Passkey(registration.credential);
+        let first = SecretValue::Passkey(FingerprintKeyFixture::registered_passkey()?);
         let mut updated = first.clone();
         let SecretValue::Passkey(updated_passkey) = &mut updated else {
             unreachable!();
@@ -463,6 +512,46 @@ mod tests {
         assert_ne!(
             first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
             updated.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+        );
+        let key = (FingerprintKeyFixture { byte: 'a' }).key()?;
+        assert_eq!(
+            first.import_fingerprint(&key)?,
+            updated.import_fingerprint(&key)?
+        );
+        assert_eq!(updated.reconcile_import(&first)?, updated);
+        assert_eq!(first.reconcile_import(&updated)?, updated);
+        Ok(())
+    }
+
+    #[test]
+    fn passkey_import_preserves_local_metadata_and_rejects_conflicting_bindings()
+    -> anyhow::Result<()> {
+        let passkey = FingerprintKeyFixture::registered_passkey()?;
+        let current = SecretValue::Passkey(passkey.clone());
+        let mut incoming = passkey.clone();
+        incoming.user_name = "renamed".to_owned();
+        incoming.backup_state = false;
+        incoming.signature_count = u32::MAX.into();
+        let mut expected = passkey.clone();
+        expected.signature_count = u32::MAX.into();
+        assert_eq!(
+            current.reconcile_import(&SecretValue::Passkey(incoming))?,
+            SecretValue::Passkey(expected)
+        );
+
+        let mut wrong_handle = passkey.clone();
+        wrong_handle.user_handle = URL_SAFE_NO_PAD.encode([9_u8; 16]);
+        assert!(
+            current
+                .reconcile_import(&SecretValue::Passkey(wrong_handle))
+                .is_err()
+        );
+        let mut wrong_key = FingerprintKeyFixture::registered_passkey()?;
+        wrong_key.credential_id = passkey.credential_id;
+        assert!(
+            current
+                .reconcile_import(&SecretValue::Passkey(wrong_key))
+                .is_err()
         );
         Ok(())
     }

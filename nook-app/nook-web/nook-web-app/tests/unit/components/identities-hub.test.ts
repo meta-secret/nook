@@ -16,6 +16,7 @@ import {
   NookLocalVaultUnlockState,
 } from '$app-wasm'
 import {
+  IdentityActionOutcome,
   IdentityControlViewKind,
   type IdentityControlView,
 } from '$lib/vault/identity-control.svelte'
@@ -221,6 +222,50 @@ test('a pending additional join is available without replacing the current keyri
     identityId: inactive.identityId,
     storeId: '',
   })
+})
+
+test('unlocking an adopted keyring restores its remote vaults without opening a vault or creating a log', async () => {
+  const { view, props, current } = workspace()
+  const { vault } = props
+  const control = vault.identityControl
+  const refresh = vi.spyOn(control, 'refresh')
+  vi.spyOn(control, 'readAwayVaultNames').mockResolvedValue()
+  const read = vi
+    .spyOn(control, 'loadSnapshot')
+    .mockImplementation(async () => {
+      control.view = {
+        kind: IdentityControlViewKind.Ready,
+        snapshot: {
+          identityId: current.identityId,
+          identityLabel: current.label,
+          standing: 'member',
+          members: [],
+          devices: [],
+          deviceCount: 1,
+          extensionOnThisDevice: 'notJoined',
+          joinRequests: [],
+          vaults: [
+            {
+              storeId: 'store_remote',
+              grantedToCurrentInstallation: true,
+              membersMissingDek: [],
+            },
+          ],
+          mounts: [],
+          recoveryPassphrases: [],
+        },
+      }
+      return ok(IdentityActionOutcome.Completed)
+    })
+  expect(view.queryByTestId('identity-vault-row')).toBeFalsy()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  expect((await view.findByTestId('identity-vault-row')).dataset.storeId).toBe(
+    'store_remote',
+  )
+  expect(read).toHaveBeenCalledOnce()
+  expect(refresh).not.toHaveBeenCalled()
+  expect(vault.isAuthenticated).toBe(false)
+  expect(props.onOpenVault).not.toHaveBeenCalled()
 })
 
 test('an unlocked applicant can return to cloud discovery without consuming its key', async () => {

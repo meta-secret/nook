@@ -7,7 +7,7 @@ out the new device joins by itself: nothing here waits for it.
 Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
-  import { Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
+  import { ArrowRight, Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
   import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
@@ -39,6 +39,7 @@ Every place that offers "Add a device" opens this.
     onBack,
     onOpenSync,
     onBackToCloud,
+    skipLabel,
     selectedCloud = '',
     deviceCount = 0,
     preferredMountId,
@@ -55,6 +56,8 @@ Every place that offers "Add a device" opens this.
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
     onBackToCloud?: () => void
+    /** Only setup offers an immediate exit to its existing Done destination. */
+    skipLabel?: string
     selectedCloud?: string
     deviceCount?: number
     preferredMountId?: string
@@ -101,6 +104,7 @@ Every place that offers "Add a device" opens this.
     return new PairingProgress(facts)
   })
   const stage = $derived(progress.stage)
+  const showSkip = $derived(skipLabel && stage === PairingStage.Invite)
   const steps = $derived([
     vault.t(I18N_KEYS.AddDeviceProgressCloud),
     vault.t(I18N_KEYS.AddDeviceProgressInvite),
@@ -395,7 +399,7 @@ Every place that offers "Add a device" opens this.
       {#snippet navigation()}
         {#if onBackToCloud}
           {@render cloudBack()}
-        {:else}
+        {:else if !showSkip}
           <SetupDockBack
             label={vault.t(
               keyringId
@@ -406,6 +410,18 @@ Every place that offers "Add a device" opens this.
             disabled={isBusy}
             {onBack}
           />
+        {/if}
+        {#if showSkip}
+          <button
+            type="button"
+            class="device-setup-secondary setup-skip"
+            data-testid="add-device-skip"
+            disabled={isBusy}
+            onclick={() => leave(onBack)}
+          >
+            {skipLabel}
+            <ArrowRight aria-hidden="true" size={15} />
+          </button>
         {/if}
       {/snippet}
       <div class="grid w-full min-w-0 gap-4">

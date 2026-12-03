@@ -36,10 +36,10 @@ export class IdentityCards {
       void vault.identityControl.view;
       void this.loader.reload();
     });
-    // Vaults the unlocked identity's log lists, stored here or not: read
-    // again whenever this browser's vault catalog changes.
+    // After adoption the keyring can be unlocked with no vault open.
+    // Only read the existing log: a provisional key must not create one.
     $effect(() => {
-      if (!vault.isAuthenticated) return;
+      if (!(vault.isAuthenticated || vault.deviceProtectionReady)) return;
       void vault.localVaults.length;
       void untrack(() => vault.identityControl.loadSnapshot());
     });

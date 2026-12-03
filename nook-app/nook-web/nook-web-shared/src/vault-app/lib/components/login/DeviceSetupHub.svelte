@@ -699,6 +699,7 @@
   {:else}
     <AddDeviceFlow
       {vault}
+      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToVault)}
       {vaultName}
       {identityName}
       {deviceCount}

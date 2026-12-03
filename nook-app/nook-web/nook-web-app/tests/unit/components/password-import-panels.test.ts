@@ -12,6 +12,9 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { NookImportResult } from '$app-wasm'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
 import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
 import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'
 import GoogleAuthenticatorImportPanel from '$lib/components/GoogleAuthenticatorImportPanel.svelte'
@@ -67,16 +70,84 @@ vi.spyOn(vault, 't').mockImplementation((request: TranslationRequest) => {
   return values.length > 0 ? `${key} ${values.join(' ')}` : key
 })
 
-function importResult(): SecretOperationResult<NookImportResult> {
+function importResult(
+  skippedPasskeys = 0,
+): SecretOperationResult<NookImportResult> {
   const result = {
     imported: 2,
-    skippedUnsupported: 1,
+    skippedUnsupported: 2,
+    skippedPasskeys,
     skippedDuplicates: 3,
     free: vi.fn(),
     [Symbol.dispose]: vi.fn(),
   } satisfies NookImportResult
   return ok(result)
 }
+
+describe('passkey import feedback', () => {
+  test.each([en, ru])(
+    'explains the skipped subset without double-counting it',
+    async (locale) => {
+      const localized = VaultStateTestFixture.create()
+      localized.translations = JSON.stringify(locale)
+      const view = render(BitwardenImportPanel, {
+        vault: localized,
+        isSaving: false,
+        onImport: async () => importResult(1),
+      })
+      const region = view.getByRole('status')
+      expect(region.getAttribute('aria-atomic')).toBe('true')
+      expect(
+        view.getByText(locale.bitwarden_import.supported_types).textContent,
+      ).toContain('ES256')
+      const input = view.getByTestId('bitwarden-json-file')
+      await fireEvent.change(input, {
+        target: { files: [new File(['{}'], 'synthetic.json')] },
+      })
+      await fireEvent.click(view.getByTestId('bitwarden-import-submit'))
+      const report = await view.findByTestId('bitwarden-import-result')
+      expect(region.contains(report)).toBe(true)
+      expect(report.textContent).toContain(
+        locale.bitwarden_import.result_imported.replace('{count}', '2'),
+      )
+      expect(report.textContent).toContain(
+        locale.bitwarden_import.result_skipped
+          .replace('{unsupported}', '2')
+          .replace('{duplicates}', '3'),
+      )
+      expect(report.textContent).toContain(
+        locale.import_feedback.skipped_passkeys.replace('{count}', '1'),
+      )
+      await fireEvent.change(input, { target: { files: [] } })
+      expect(view.queryByTestId('import-skipped-passkeys')).toBeFalsy()
+    },
+  )
+
+  test('Proton shows passkey skips only when the export contains incompatible passkeys', async () => {
+    const onImport = vi
+      .fn()
+      .mockResolvedValueOnce(importResult(1))
+      .mockResolvedValueOnce(importResult())
+    const view = render(PasswordManagerImportPanel, {
+      ...PASSWORD_IMPORT_PRESETS.ProtonPass,
+      vault,
+      isSaving: false,
+      onImport,
+    })
+    await fireEvent.change(view.getByTestId('proton-pass-export-file'), {
+      target: { files: [new File(['{}'], 'synthetic.json')] },
+    })
+    const submit = view.getByTestId('proton-pass-import-submit')
+    await fireEvent.click(submit)
+    expect(
+      (await view.findByTestId('import-skipped-passkeys')).textContent,
+    ).toContain(I18N_KEYS.ImportFeedbackSkippedPasskeys + ' 1')
+    await fireEvent.click(submit)
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(2))
+    expect(await view.findByTestId('proton-pass-import-result')).toBeTruthy()
+    expect(view.queryByTestId('import-skipped-passkeys')).toBeFalsy()
+  })
+})
 
 describe('CSV password import panels', () => {
   test.each([

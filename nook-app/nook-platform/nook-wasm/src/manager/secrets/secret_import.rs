@@ -210,6 +210,7 @@ impl NookVaultManager {
             SecretImportSource::Bitwarden,
         )
         .await
+        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
     }
 
     /// Import logins and secure notes from a `KeePassXC` CSV export in one signed
@@ -412,6 +413,7 @@ impl NookVaultManager {
             SecretImportSource::ProtonPass,
         )
         .await
+        .map(|result| result.with_skipped_passkeys(plan.skipped_passkeys))
     }
 }
 
@@ -574,18 +576,20 @@ mod secret_import_browser_tests {
     async fn import_wrappers_commit_duplicate_and_empty_plans() -> anyhow::Result<()> {
         let mut manager = ready_manager().await?;
 
-        let bitwarden = r#"{"items":[{"type":1,"name":"Bitwarden","notes":"recovery","login":{"username":"alice","password":"bitwarden-secret","uris":[{"uri":"https://bitwarden.example"}]}}]}"#;
+        let bitwarden = r#"{"items":[{"type":1,"name":"Bitwarden","notes":"recovery","login":{"username":"alice","password":"bitwarden-secret","uris":[{"uri":"https://bitwarden.example"}],"fido2Credentials":[{}]}}]}"#;
         let result = js(manager
             .import_bitwarden_json(bitwarden.to_owned(), String::new())
             .await)?;
         assert_eq!(result.imported(), 1);
-        assert_eq!(result.skipped_unsupported(), 0);
+        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(result.skipped_duplicates(), 0);
         assert_status(&manager, "IMPORT_BITWARDEN");
 
         let chrome = "name,url,username,password,note\nChrome,https://chrome.example,alice,chrome-secret,notes\n";
         let result = js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 1);
+        assert_eq!(result.skipped_passkeys(), 0);
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
         let result = js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 0);
@@ -620,6 +624,13 @@ mod secret_import_browser_tests {
             .await)?;
         assert_eq!(result.imported(), 1);
         assert_status(&manager, "IMPORT_DASHLANE");
+
+        let proton = br#"{"vaults":{"test":{"items":[{"data":{"type":"login","metadata":{"name":"Example"},"content":{"itemUsername":"alice","password":"fixture","passkeys":[{},{}]}}}]}}}"#;
+        let result = js(manager.import_proton_pass(proton.to_vec()).await)?;
+        assert_eq!(result.imported(), 1);
+        assert_eq!(result.skipped_passkeys(), 2);
+        assert_eq!(result.skipped_unsupported(), 2);
+        assert_status(&manager, "IMPORT_PROTON_PASS");
 
         let result = js(manager
             .import_proton_pass(br#"{"vaults":{}}"#.to_vec())

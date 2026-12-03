@@ -16,7 +16,7 @@ use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 mod file_attachment;
 
@@ -139,14 +139,14 @@ impl fmt::Debug for PasskeyPrivateKeyPkcs8 {
 
 impl PasskeyPrivateKeyPkcs8 {
     pub fn parse(encoded: impl Into<String>) -> SecretPayloadResult<Self> {
-        let encoded = encoded.into();
+        let key = Self(encoded.into());
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: "ES256 private key",
-            encoded: &encoded,
+            encoded: key.encoded(),
             minimum: 1,
             maximum: PASSKEY_PRIVATE_KEY_MAX_LEN,
         })?;
-        Ok(Self(encoded))
+        Ok(key)
     }
 
     fn validate(&self) -> SecretPayloadResult<()> {
@@ -425,16 +425,16 @@ impl PasskeySecret {
             minimum,
             maximum,
         } = request;
-        let decoded =
-            URL_SAFE_NO_PAD
-                .decode(encoded)
-                .map_err(|_| SecretPayloadError::InvalidPasskey {
-                    reason: format!("{name} is not canonical base64url"),
-                })?;
+        let decoded = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map(Zeroizing::new)
+            .map_err(|_| SecretPayloadError::InvalidPasskey {
+                reason: format!("{name} is not canonical base64url"),
+            })?;
         if decoded.len() < minimum || decoded.len() > maximum {
             return PasskeySecret::invalid_passkey(format!("{name} has an invalid byte length"));
         }
-        if URL_SAFE_NO_PAD.encode(&decoded) != encoded {
+        if Zeroizing::new(URL_SAFE_NO_PAD.encode(&decoded)).as_str() != encoded {
             return PasskeySecret::invalid_passkey(format!("{name} is not canonical base64url"));
         }
         Ok(())

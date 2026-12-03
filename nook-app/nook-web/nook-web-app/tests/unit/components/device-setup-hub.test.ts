@@ -220,6 +220,30 @@ test('signed members alone do not imply the local vault has synced', () => {
   expect(view.queryByRole('heading', { name: 'Setup complete' })).toBeFalsy()
 })
 
+test.each([en, ru])(
+  'step 03 can open the vault without a recipient, invitation or cloud rewrite',
+  async (locale) => {
+    const { vault, view, onOpenVault } = show([drive], 1, locale)
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
+    const skip = within(view.getByTestId('setup-navigation')).getByRole(
+      'button',
+      { name: locale.add_device.skip_to_vault },
+    )
+    expect(view.getByTestId('setup-back-to-cloud')).toBeTruthy()
+    vault.isInviteBusy = true
+    await tick()
+    expect(skip.hasAttribute('disabled')).toBe(true)
+    vault.isInviteBusy = false
+    await tick()
+    await fireEvent.click(skip)
+    expect(onOpenVault).toHaveBeenCalledOnce()
+    expect(issue).not.toHaveBeenCalled()
+    expect(connect).not.toHaveBeenCalled()
+    expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id])
+  },
+)
+
 test('the current service is focused on return and survives cancelling another service', async () => {
   const { vault, view } = show([drive])
   const save = vi.spyOn(vault, 'connectAndSyncStagedProvider')

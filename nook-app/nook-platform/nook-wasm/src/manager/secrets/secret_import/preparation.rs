@@ -134,17 +134,17 @@ impl<'a> CoalescedSecretImport<'a> {
             HashMap::with_capacity(items.len());
         let mut duplicates = 0;
         for mut value in items {
-            let fingerprint = value.fingerprint(secrets_key)?;
+            let fingerprint = value.import_fingerprint(secrets_key)?;
             if let Some(index) = indexes.get(&fingerprint).copied() {
                 let Some(existing) = coalesced.get_mut(index) else {
                     return Err(NookError::Database(
                         "Secret import coalescing index was invalid.".to_owned(),
                     ));
                 };
-                let enriched = existing.enriched_with(&value);
+                let enriched = existing.reconcile_import(&value);
                 existing.zeroize_plaintext();
                 value.zeroize_plaintext();
-                *existing = enriched;
+                *existing = enriched?;
                 duplicates += 1;
             } else {
                 indexes.insert(fingerprint, coalesced.len());
@@ -171,15 +171,22 @@ impl<'a> CoalescedSecretImport<'a> {
         } = request;
         let identity_fingerprint = value.identity_fingerprint(secrets_key)?;
         let fingerprint = value.fingerprint(secrets_key)?;
-        if let Some((record, _)) =
-            existing_by_identity
-                .get(&identity_fingerprint)
-                .and_then(|records| {
-                    records
-                        .iter()
-                        .find(|(_, existing)| existing == &fingerprint)
-                })
-        {
+        let versions = existing_by_identity
+            .get(&identity_fingerprint)
+            .map_or(&[][..], Vec::as_slice);
+        let matched = match (&value, versions) {
+            (SecretValue::Passkey(_), [only]) => Some(only),
+            (SecretValue::Passkey(_), [_, _, ..]) => {
+                value.zeroize_plaintext();
+                return Err(NookError::Database(
+                    "Multiple live records match the imported passkey.".to_owned(),
+                ));
+            }
+            _ => versions
+                .iter()
+                .find(|(_, existing)| existing == &fingerprint),
+        };
+        if let Some((record, _)) = matched {
             let RecordTypeDeclaration::Secret(secret_type) = record.secret_type else {
                 return Err(NookError::Database(format!(
                     "Secret {} is missing its type.",
@@ -190,10 +197,13 @@ impl<'a> CoalescedSecretImport<'a> {
             let mut plaintext = crypto.decrypt_value(&ciphertext)?;
             let mut existing = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
             plaintext.zeroize_plaintext();
-            let mut enriched = existing.enriched_with(&value);
+            let enriched = existing.reconcile_import(&value);
+            value.zeroize_plaintext();
+            let mut enriched = enriched.inspect_err(|_| existing.zeroize_plaintext())?;
             let outcome = if enriched == existing {
                 ImportItemOutcome::Duplicate
             } else {
+                let fingerprint = enriched.fingerprint(secrets_key)?;
                 let mut yaml = enriched.to_yaml()?;
                 let ciphertext = crypto.encrypt_value(yaml.as_str())?;
                 yaml.zeroize_plaintext();
@@ -216,7 +226,6 @@ impl<'a> CoalescedSecretImport<'a> {
             };
             existing.zeroize_plaintext();
             enriched.zeroize_plaintext();
-            value.zeroize_plaintext();
             return Ok(outcome);
         }
         if !seen_versions.insert(fingerprint.clone()) {
@@ -301,8 +310,9 @@ impl<'a> CoalescedSecretImport<'a> {
 mod tests {
     use super::*;
     use nook_core::{
-        LoginSecret, SecretFingerprint, SecretId, SecureNoteSecret, StoredRecordPayload,
-        StoredSecretRecord, VaultCrypto,
+        LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeySecret, PasskeyUser,
+        PasskeyUserVerification, SecretFingerprint, SecretId, SecureNoteSecret,
+        StoredRecordPayload, StoredSecretRecord, VaultCrypto,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -323,9 +333,12 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Self> {
+            Self::from_value(Self::value("same note\n\n## LastPass\n- group: Personal"))
+        }
+
+        fn from_value(mut value: SecretValue) -> anyhow::Result<Self> {
             let key = SymmetricKey::parse(&"ab".repeat(32))?;
             let crypto = VaultCrypto::new(&key)?;
-            let mut value = Self::value("same note\n\n## LastPass\n- group: Personal");
             let identity = value.identity_fingerprint(&key)?;
             let version = value.fingerprint(&key)?;
             let mut yaml = value.to_yaml()?;
@@ -347,7 +360,14 @@ mod tests {
         }
 
         async fn prepare(&self, note: &str) -> Result<PreparedSecretImport, NookError> {
-            CoalescedSecretImport::new(vec![Self::value(note)], &self.key)?
+            self.prepare_values(vec![Self::value(note)]).await
+        }
+
+        async fn prepare_values(
+            &self,
+            values: Vec<SecretValue>,
+        ) -> Result<PreparedSecretImport, NookError> {
+            CoalescedSecretImport::new(values, &self.key)?
                 .prepare(ImportPreparation {
                     dedup_state: vec![(
                         self.record.clone(),
@@ -359,6 +379,123 @@ mod tests {
                 })
                 .await
         }
+
+        fn passkey() -> anyhow::Result<PasskeySecret> {
+            use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+            let request = PasskeyRegistrationRequest {
+                origin: "https://example.com".to_owned(),
+                challenge: URL_SAFE_NO_PAD.encode([3_u8; 32]),
+                relying_party: PasskeyRelyingParty {
+                    id: "example.com".to_owned(),
+                    name: "Example".to_owned(),
+                },
+                user: PasskeyUser {
+                    id: URL_SAFE_NO_PAD.encode([4_u8; 16]),
+                    name: "alice".to_owned(),
+                    display_name: "Alice".to_owned(),
+                },
+                algorithms: vec![-7],
+                exclude_credentials: Vec::new(),
+                resident_key_required: true,
+                user_verification: PasskeyUserVerification::Required,
+            };
+            Ok(request.prepare(&[])?.generate()?.credential)
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn reimported_passkeys_only_advance_the_existing_counter() -> anyhow::Result<()> {
+        let mut local = ImportFixture::passkey()?;
+        local.signature_count = 4.into();
+        let fixture = ImportFixture::from_value(SecretValue::Passkey(local.clone()))?;
+        let mut stale = local.clone();
+        stale.signature_count = 1.into();
+        let skipped = fixture
+            .prepare_values(vec![SecretValue::Passkey(stale.clone())])
+            .await?;
+        assert_eq!(skipped.skipped_duplicates, 1);
+        assert!(skipped.operations.is_empty());
+
+        let mut newer = local.clone();
+        newer.signature_count = 8.into();
+        newer.backup_state = false;
+        let prepared = fixture
+            .prepare_values(vec![
+                SecretValue::Passkey(newer),
+                SecretValue::Passkey(stale),
+            ])
+            .await?;
+        assert_eq!(prepared.skipped_duplicates, 1);
+        let [VaultOperation::SecretReplaced { old_id, new_secret }] =
+            prepared.operations.as_slice()
+        else {
+            anyhow::bail!("Expected one encrypted counter update");
+        };
+        assert_eq!(old_id, &fixture.record.key);
+        local.signature_count = 8.into();
+        let expected = SecretValue::Passkey(local);
+        assert_eq!(new_secret.fingerprint, expected.fingerprint(&fixture.key)?);
+        assert_eq!(new_secret.identity_fingerprint, fixture.identity);
+        let ciphertext = AgeArmoredCiphertext::parse(new_secret.ciphertext.as_str())?;
+        let mut plaintext = fixture.crypto.decrypt_value(&ciphertext)?;
+        let mut stored = SecretValue::from_yaml_str(new_secret.secret_type, plaintext.as_str())?;
+        plaintext.zeroize_plaintext();
+        assert_eq!(stored, expected);
+        stored.zeroize_plaintext();
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn conflicting_passkey_keys_fail_before_import_commit() -> anyhow::Result<()> {
+        let local = ImportFixture::passkey()?;
+        let mut conflict = ImportFixture::passkey()?;
+        conflict.credential_id.clone_from(&local.credential_id);
+        let local = SecretValue::Passkey(local);
+        let conflict = SecretValue::Passkey(conflict);
+        let fixture = ImportFixture::from_value(local.clone())?;
+        assert!(CoalescedSecretImport::new(vec![local, conflict.clone()], &fixture.key).is_err());
+        assert!(fixture.prepare_values(vec![conflict]).await.is_err());
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn ambiguous_saved_passkeys_never_select_an_arbitrary_record() -> anyhow::Result<()> {
+        let value = SecretValue::Passkey(ImportFixture::passkey()?);
+        let first = ImportFixture::from_value(value.clone())?;
+        let second = ImportFixture::from_value(value.clone())?;
+        let result = CoalescedSecretImport::new(vec![value], &first.key)?
+            .prepare(ImportPreparation {
+                dedup_state: vec![
+                    (first.record, first.identity, first.version),
+                    (second.record, second.identity, second.version),
+                ],
+                crypto: &first.crypto,
+                catalog: ImportSearchCatalog::collecting(),
+            })
+            .await;
+        assert!(matches!(result, Err(NookError::Database(_))));
+        Ok(())
     }
 
     #[wasm_bindgen_test]

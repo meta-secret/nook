@@ -15,6 +15,7 @@
   import type { NookImportResult } from '$lib/nook'
   import { Button } from '$lib/components/ui/button'
   import { Card, CardContent } from '$lib/components/ui/card'
+  import PasswordImportReport from './PasswordImportReport.svelte'
   import ImportProgress from '$lib/components/ImportProgress.svelte'
   import {
     ImportFileSelectionKind,
@@ -182,36 +183,13 @@
         </p>
       {/if}
 
-      {#if result.kind === ImportOutcomeKind.Completed}
-        <div
-          class="rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-foreground"
-          data-testid="bitwarden-import-result"
-        >
-          <p class="font-medium">
-            {(() => {
-              const tArgs: Parameters<typeof vault.t>[0] = {
-                key: I18N_KEYS.BitwardenImportResultImported,
-                replacements: {
-                  count: String(result.result.imported),
-                },
-              }
-              return vault.t(tArgs)
-            })()}
-          </p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {(() => {
-              const tArgs2: Parameters<typeof vault.t>[0] = {
-                key: I18N_KEYS.BitwardenImportResultSkipped,
-                replacements: {
-                  unsupported: String(result.result.skippedUnsupported),
-                  duplicates: String(result.result.skippedDuplicates),
-                },
-              }
-              return vault.t(tArgs2)
-            })()}
-          </p>
-        </div>
-      {/if}
+      <PasswordImportReport
+        {vault}
+        importedKey={I18N_KEYS.BitwardenImportResultImported}
+        skippedKey={I18N_KEYS.BitwardenImportResultSkipped}
+        testId="bitwarden-import-result"
+        result={result.kind === ImportOutcomeKind.Completed ? result.result : false}
+      />
     </CardContent>
   </Card>
 </div>
