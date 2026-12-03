@@ -166,15 +166,28 @@ diagnostic. The diagnostic is also available in storage settings.
 
 ### Join (add this device)
 
-The sender’s stepper ends at **03**. The receiver shows two milestones.
+The sender’s stepper ends at **03**. When an invite opens in a fresh
+browser, **Set up this device** starts step **04**. Choose how to protect
+this installation before entering the invite passphrase.
+
+- **Add as a new device** uses a saved Nook passkey to protect a new,
+  random device key. Joining adds a separate device to the keyring.
+  Clearing browser data deletes that key. The synced passkey alone cannot
+  restore it.
+- **Restore an existing device** uses a synced passkey to recreate a
+  device key previously derived from it. Restoring that member keeps its
+  existing access and device count.
+- **Create passkey** registers a new passkey for this installation.
+
+A configured browser uses its existing device key. The receiver shows
+two milestones.
 
 - **04 · Connect this device.** The receiver diagram describes the invitation source when known. The user protects this device, unlocks the invitation
   with its one-time passphrase, and connects the cloud account or key the
   grant specifies. A malformed link stays at 04 and offers another attempt.
   Backup discovery, passkey or recovery-word verification, and pending access
   requests also belong to 04. Admission comes from the signed identity log.
-  An existing member keeps its current grants and device count. Users can
-  retry a wrong passphrase or cloud authorization. Rust checks expiry and
+  Users can retry a wrong passphrase or cloud authorization. Rust checks expiry and
   prior use during admission. An unusable invitation needs a new link.
 - **05 · Sync vault.** A signed grant for a vault on this installation
   lets the user sync that vault to this device. When several vaults are available the user

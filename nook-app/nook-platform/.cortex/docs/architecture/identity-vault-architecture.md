@@ -341,6 +341,14 @@ genesis.
 
 ### Join an installation to an identity
 
+On a fresh browser, the invite recipient can use one synced passkey in
+two ways. Adding a device wraps a fresh random app key with the passkey
+and creates a distinct installation signer. Clearing browser storage
+loses that key. Restoring a device instead re-derives the member’s app
+key and signer. When both match an active member in the signed log,
+the member keeps its grants and the device count stays unchanged.
+The recipient can also register a new passkey.
+
 1. An identity member issues a one-time invite.
    - It appends `member-invited` with a fresh invite key and a 24-hour expiry,
      and pushes it to every identity mount.
@@ -355,7 +363,7 @@ genesis.
    - The invite key and the DEKs never reach JavaScript.
 3. The joiner syncs the identity log from the mount and finds the invite.
    - It refuses an invite the log does not hold yet, or one past its expiry.
-4. The joiner appends a self-signed `member-joined-by-invite` and pushes it.
+4. A new member appends a self-signed `member-joined-by-invite` and pushes it.
    - The invite key signs the joiner's member keys.
    - Each DEK from the code is wrapped to the joiner's encryption key.
    - The joiner is a member at once. No member approves it.
