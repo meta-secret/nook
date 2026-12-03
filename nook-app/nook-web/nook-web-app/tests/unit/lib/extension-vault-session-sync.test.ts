@@ -81,6 +81,51 @@ test('imports extension events and refreshes the local website vault even withou
   expect(fixture.resource.free).toHaveBeenCalledTimes(1)
 })
 
+test('all native store reads share the storage queue with mutable WASM operations', async () => {
+  const fixture = new ExtensionVaultSessionSyncFixture()
+  let inside = false
+  fixture.state.enqueueStorage = async (operation) => {
+    expect(inside).toBe(false)
+    inside = true
+    try {
+      return await operation()
+    } finally {
+      inside = false
+    }
+  }
+  Object.defineProperty(fixture.manager, 'vaultStoreId', {
+    get() {
+      if (!inside) throw new Error('native manager is still borrowed')
+      return 'store_local'
+    },
+  })
+  await Effect.runPromise(fixture.operation().run())
+  expect(fixture.order).toEqual(['pull', 'merge', 'refresh'])
+})
+
+test('a lock before the queued snapshot prevents even the extension pull', async () => {
+  const fixture = new ExtensionVaultSessionSyncFixture()
+  const pending = fixture.operation().run()
+  fixture.state.sessionEpoch += 1
+  const result = await Effect.runPromise(Effect.result(pending))
+  expect(result._tag).toBe('Failure')
+  expect(fixture.pull).not.toHaveBeenCalled()
+})
+
+test('a lock while the snapshot queue releases prevents a stale pull', async () => {
+  const fixture = new ExtensionVaultSessionSyncFixture()
+  fixture.state.enqueueStorage = async (operation) => {
+    const result = await operation()
+    fixture.state.sessionEpoch += 1
+    return result
+  }
+  const result = await Effect.runPromise(
+    Effect.result(fixture.operation().run()),
+  )
+  expect(result._tag).toBe('Failure')
+  expect(fixture.pull).not.toHaveBeenCalled()
+})
+
 test('rejects a lock that occurs while the extension response is outstanding', async () => {
   const fixture = new ExtensionVaultSessionSyncFixture()
   fixture.pull.mockImplementation(() => {
@@ -104,7 +149,8 @@ test('rejects a lock that occurs while the extension response is outstanding', a
 test('checks the requested store again inside queued import after a vault switch', async () => {
   const fixture = new ExtensionVaultSessionSyncFixture()
   fixture.state.enqueueStorage = (operation) => {
-    fixture.manager.vaultStoreId = 'store_other'
+    if (fixture.pull.mock.calls.length > 0)
+      fixture.manager.vaultStoreId = 'store_other'
     return operation()
   }
   const result = await Effect.runPromise(

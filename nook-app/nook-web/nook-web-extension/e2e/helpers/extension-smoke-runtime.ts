@@ -622,10 +622,9 @@ export async function showKeyringConsent(connectPage: Page): Promise<Locator> {
     .poll(
       async () => {
         if (await consent.isVisible()) return true
-        if (
-          (await unlockKeyring.isVisible()) &&
-          (await unlockKeyring.isEnabled())
-        ) {
+        // Consent can replace the control between any two reads. Click
+        // already waits for an enabled button within this bounded attempt.
+        if (await unlockKeyring.isVisible()) {
           await unlockKeyring.click({ timeout: 2_000 }).catch(() => false)
         }
         return consent.isVisible()

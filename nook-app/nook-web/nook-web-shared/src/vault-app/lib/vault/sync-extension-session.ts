@@ -172,21 +172,65 @@ export class ExtensionVaultSessionSynchronization {
       case InstalledExtensionRuntimeKind.Installed:
         break;
     }
-    const manager = this.request.state.admitManager();
-    return manager.match(
-      (admitted) => {
-        const context: ExtensionVaultSessionContext = {
-          epoch: this.request.state.sessionEpoch,
-          vault_store_id: admitted.vaultStoreId,
-        };
+    // Capture the generation synchronously. Even the store ID getter borrows
+    // the native manager, so read it only once any mutable operation finishes.
+    const { state } = this.request;
+    const epoch = state.sessionEpoch;
+    return this.queued(async () => {
+      if (this.observeSession(epoch) === ExtensionVaultSessionAdmission.Changed)
+        return err(
+          new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+        );
+      return state
+        .admitManager()
+        .map((manager): ExtensionVaultSessionContext => ({
+          epoch,
+          vault_store_id: manager.vaultStoreId,
+        }));
+    }).pipe(
+      Effect.flatMap((context) => {
         const pull: Parameters<ExtensionVaultEventLogChannel["pull"]>[0] = {
           extensionId: installed.extensionRuntimeId,
           vault_store_id: context.vault_store_id,
         };
         const transport: ExtensionVaultSessionPull = { context, pull };
         return this.pull(transport);
-      },
-      (failure) => Effect.fail(failure),
+      }),
+    );
+  }
+
+  private queued<Value>(
+    operation: () => Promise<Result<Value, VaultStorageFailure>>,
+  ): Effect.Effect<Value, VaultStorageFailure> {
+    const epoch = this.request.state.sessionEpoch;
+    const attempt: {
+      readonly try: () => Promise<Result<Value, VaultStorageFailure>>;
+      readonly catch: (
+        cause: ConstructorParameters<typeof NativeVaultStorageFailure>[0],
+      ) => NativeVaultStorageFailure;
+    } = {
+      try: () => this.request.state.enqueueStorage(operation),
+      catch: (cause) => new NativeVaultStorageFailure(cause),
+    };
+    return Effect.tryPromise(attempt).pipe(
+      Effect.flatMap((result) => {
+        // The browser lock may be released asynchronously after the read.
+        if (
+          this.observeSession(epoch) === ExtensionVaultSessionAdmission.Changed
+        )
+          return Effect.fail(
+            new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+          );
+        return result.match(Effect.succeed, Effect.fail);
+      }),
+    );
+  }
+
+  private confirm(
+    context: ExtensionVaultSessionContext,
+  ): Effect.Effect<ExtensionVaultSessionAdmission, VaultStorageFailure> {
+    return this.queued(async () =>
+      this.current(context).map(() => ExtensionVaultSessionAdmission.Current),
     );
   }
 
@@ -239,7 +283,7 @@ export class ExtensionVaultSessionSynchronization {
     context: ExtensionVaultSessionContext,
   ): Result<ExtensionSessionMergeManager, VaultStorageFailure> {
     const state = this.request.state;
-    const admission = this.observeSession(context);
+    const admission = this.observeSession(context.epoch);
     switch (admission) {
       case ExtensionVaultSessionAdmission.Changed:
         return err(
@@ -257,11 +301,9 @@ export class ExtensionVaultSessionSynchronization {
     });
   }
 
-  private observeSession(
-    context: ExtensionVaultSessionContext,
-  ): ExtensionVaultSessionAdmission {
+  private observeSession(epoch: number): ExtensionVaultSessionAdmission {
     const state = this.request.state;
-    switch (state.isAuthenticated && state.sessionEpoch === context.epoch) {
+    switch (state.isAuthenticated && state.sessionEpoch === epoch) {
       case true:
         return ExtensionVaultSessionAdmission.Current;
       case false:
@@ -298,22 +340,10 @@ export class ExtensionVaultSessionSynchronization {
     ExtensionVaultSessionSynchronizationOutcome,
     VaultStorageFailure
   > {
-    const current = this.current(request);
-    yield* current.match(Effect.succeed, Effect.fail);
-    const queued: {
-      readonly try: () => Promise<
-        Result<ExtensionVaultSessionSynchronizationOutcome, VaultStorageFailure>
-      >;
-      readonly catch: (
-        cause: ConstructorParameters<typeof NativeVaultStorageFailure>[0],
-      ) => NativeVaultStorageFailure;
-    } = {
-      try: this.enqueueImport.bind(this, request),
-      catch: (cause) => new NativeVaultStorageFailure(cause),
-    };
-    const merged = yield* Effect.tryPromise(queued);
-    yield* merged.match(Effect.succeed, Effect.fail);
-    yield* this.current(request).match(Effect.succeed, Effect.fail);
+    // Merge rechecks the epoch and store inside the same queue slot. Secret
+    // refresh acquires its own slot, so never hold the queue across it.
+    yield* this.queued(this.mergeQueued.bind(this, request));
+    yield* this.confirm(request);
     const refresh: {
       readonly try: () => ReturnType<
         SessionActionsContext["refreshSecretsFromSession"]
@@ -327,18 +357,8 @@ export class ExtensionVaultSessionSynchronization {
     };
     const refreshed = yield* Effect.tryPromise(refresh);
     yield* refreshed.match(Effect.succeed, Effect.fail);
-    yield* this.current(request).match(Effect.succeed, Effect.fail);
+    yield* this.confirm(request);
     return ExtensionVaultSessionSynchronizationOutcome.Synchronized;
-  }
-
-  private enqueueImport(
-    request: ExtensionVaultSessionImport,
-  ): Promise<
-    Result<ExtensionVaultSessionSynchronizationOutcome, VaultStorageFailure>
-  > {
-    return this.request.state.enqueueStorage(
-      this.mergeQueued.bind(this, request),
-    );
   }
 
   private mergeQueued(
