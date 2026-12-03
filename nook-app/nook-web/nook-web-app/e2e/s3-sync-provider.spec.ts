@@ -281,7 +281,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await expect(joiner.getByTestId('invite-row-link')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await joiner.getByTestId('add-device-back').click()
+      await joiner.getByTestId('add-device-skip').click()
       await expect(joiner.getByTestId('identity-card')).toHaveAttribute(
         'data-identity-id',
         requestedId,

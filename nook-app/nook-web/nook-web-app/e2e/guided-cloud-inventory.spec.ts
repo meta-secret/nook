@@ -327,6 +327,98 @@ function watchDriveWrites(reader: Page) {
   return writes
 }
 
+test('skips the device invite after creating or adopting a cloud keyring', async ({
+  page,
+  browser,
+}) => {
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  const target = createSyncTarget('', 'optional-invite', E2eSyncProviderId.File)
+  const skipInvite = async (device: Page, label: string) => {
+    await expect(device.getByTestId('guided-account-picker')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+      timeout,
+    )
+    await expect(device.getByTestId('onboard-device-submit')).toHaveCount(0)
+    await expect(
+      device.locator('[data-testid^="authorized-account-pick-"]:checked'),
+    ).toHaveCount(0)
+    await expect(device.getByTestId('onboard-enrollment-result')).toHaveCount(0)
+    const skip = device.getByTestId('add-device-skip')
+    await expect(skip).toHaveAccessibleName(label)
+    const writes = watchDriveWrites(device)
+    await skip.click()
+    await expect(skip).toHaveCount(0, timeout)
+    return writes
+  }
+
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-oauth-file').click()
+  await createFirstCloudVault(page, 'Citadel')
+  const createdWrites = await skipInvite(
+    page,
+    enLocale.add_device.skip_to_vault,
+  )
+  await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
+  await expect(page).toHaveURL(/\/vault$/)
+  const storeId = await openStoreId(page)
+  expect(createdWrites).toEqual([])
+  await page.reload()
+  await expect(page.getByTestId('identity-vault-row')).toHaveAttribute(
+    'data-store-id',
+    storeId,
+    timeout,
+  )
+  await expect(page.getByTestId('setup-guide')).toHaveCount(0)
+
+  const context = await createIsolatedContext(browser)
+  try {
+    const reader = await context.newPage()
+    await target.stub.install(reader, { accessToken: target.pat })
+    await syncMockPasskey(page, reader)
+    await page.goto('about:blank')
+    await startFirstRun(reader)
+    await reader.getByTestId('device-protection-use-existing-choice').click()
+    await reader
+      .getByTestId('setup-start-cloud')
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await reader.getByTestId('provider-option-oauth-file').click()
+    const row = reader.getByTestId('setup-identity')
+    await expect(row).toHaveAttribute('data-setup', 'continue', timeout)
+    const chosenId = await row.getAttribute('data-identity-id')
+    ok(chosenId, 'Expected a cloud keyring')
+    await row.getByTestId('inventory-keyring-toggle').click()
+    await row.getByTestId('setup-identity-continue').click()
+    const adoptedWrites = await skipInvite(
+      reader,
+      enLocale.add_device.skip_to_dashboard,
+    )
+    const card = reader.getByTestId('identity-card')
+    await expect(card).toHaveAttribute('data-identity-id', chosenId, timeout)
+    await expect(reader).toHaveURL(/\/identities$/)
+    await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
+    expect(adoptedWrites).toEqual([])
+    await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+      'data-store-id',
+      storeId,
+      timeout,
+    )
+    await reader.reload()
+    await expect(card).toHaveAttribute('data-identity-id', chosenId, timeout)
+    await expect(reader.getByTestId('setup-guide')).toHaveCount(0)
+    await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+      'data-store-id',
+      storeId,
+      timeout,
+    )
+  } finally {
+    await context.close()
+  }
+})
+
 test('discovers a signed keyring before creation and adopts it without a second local keyring', async ({
   page,
   browser,
@@ -400,7 +492,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
       timeout,
     )
     await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
-    await reader.getByTestId('add-device-back').click()
+    await expect(reader.getByTestId('add-device-back')).toHaveCount(0)
+    await reader.getByTestId('add-device-skip').click()
     await expect(reader.getByTestId('identity-card')).toHaveAttribute(
       'data-identity-id',
       chosenId,
@@ -587,7 +680,7 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
       timeout,
     )
-    await reader.getByTestId('add-device-back').click()
+    await reader.getByTestId('add-device-skip').click()
     await expect(card).toHaveAttribute('data-identity-id', requestedId, timeout)
     const vaults = card.getByTestId('identity-vault-row')
     await expect(vaults).toHaveAttribute(
