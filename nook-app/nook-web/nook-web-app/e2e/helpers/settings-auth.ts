@@ -155,7 +155,7 @@ type FirstCloudSync = {
   readonly type: StorageProvider['provider']['type']
 }
 
-async function waitForFirstCloudSync({ page, type }: FirstCloudSync) {
+export async function waitForFirstCloudSync({ page, type }: FirstCloudSync) {
   await expect
     .poll(
       () =>

@@ -5,6 +5,8 @@ import {
   createLocalVaultOnLogin,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   reloadUnlockWithSyncProvider,
+  waitForFirstCloudSync,
+  triggerVaultSyncRefresh,
   uniqueSecretKey,
 } from './helpers'
 
@@ -24,7 +26,14 @@ test.describe('sync fan-out on save', () => {
     await expect(page.getByTestId('vault-sync-out-status')).toContainText(
       '1 sync provider',
     )
-    // The cloud copy survived a reload. The guide now offers the device link.
+    // The seeded provider has never synced. Publish the keyring and vault
+    // before checking that a reload resumes at the invitation step.
+    await triggerVaultSyncRefresh(page)
+    const connection: Parameters<typeof waitForFirstCloudSync>[0] = {
+      page,
+      type: 'oauth-file',
+    }
+    await waitForFirstCloudSync(connection)
     await page.goto('/setup')
     await unlockSetupWorkspace(page)
     const guide = page.getByTestId('setup-guide')

@@ -754,6 +754,8 @@ export class VaultSyncActions {
       } else {
         this.clearDeviceRoster();
       }
+      if (synchronized.value === ProviderSyncOutcome.Synced)
+        state.markSynced(Date.now());
       return synchronized;
     } finally {
       state.isSyncing = false;

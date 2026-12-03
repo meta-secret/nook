@@ -266,6 +266,28 @@ describe('provider synchronization', () => {
     expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ProviderSyncOutcome.Synced,
+    ProviderSyncOutcome.Skipped,
+    ProviderSyncOutcome.FailureCaptured,
+  ])(
+    'manual refresh only advances last sync after a completed sync (%s)',
+    async (outcome) => {
+      const { state } = providerSyncScenario(true)
+      state.openActiveVault('joiner-store')
+      vi.spyOn(state, 'syncProviders', 'get').mockReturnValue(state.providers)
+      vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
+        ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
+      )
+      vi.spyOn(state, 'syncProviderById').mockResolvedValue(ok(outcome))
+      const mark = vi.spyOn(state, 'markSynced')
+      expect(await state.manualSync()).toEqual(ok(outcome))
+      expect(mark).toHaveBeenCalledTimes(
+        outcome === ProviderSyncOutcome.Synced ? 1 : 0,
+      )
+    },
+  )
+
   test('a failed roster refresh leaves the first checkpoint unset', async () => {
     const { state } = providerSyncScenario(true)
     const failure = new VaultStorageFailure(

@@ -3,6 +3,7 @@ import {
   createLocalVaultOnLogin,
   E2E_OAUTH_ONBOARD_PROVIDER,
   reloadUnlockWithSyncProvider,
+  waitForFirstCloudSync,
   UI_TIMEOUT_MS,
   openManagePage,
   ManagePage,
@@ -29,6 +30,11 @@ test.describe('sync provider settings', () => {
     await page
       .getByTestId(`sync-provider-${E2E_OAUTH_ONBOARD_PROVIDER.id}`)
       .click()
+    const connection: Parameters<typeof waitForFirstCloudSync>[0] = {
+      page,
+      type: 'oauth-file',
+    }
+    await waitForFirstCloudSync(connection)
     await expect(syncStatus).toHaveText(/^Last synced\s+.*\d/i)
   })
 })
