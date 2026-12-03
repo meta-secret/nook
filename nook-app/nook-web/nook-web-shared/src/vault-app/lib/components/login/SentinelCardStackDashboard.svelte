@@ -895,6 +895,7 @@
                   <div class="mt-4 grid gap-4 sm:grid-cols-[150px_1fr]">
                     <EnrollmentQrCode
                       enrollmentLink={request}
+                      fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
                       loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
                     />
                     <div class="space-y-3">
@@ -956,6 +957,7 @@
               >
                 <EnrollmentQrCode
                   enrollmentLink={delivery.payload}
+                  fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
                   loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
                   dense
                 />

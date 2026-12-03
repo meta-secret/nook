@@ -2023,6 +2023,7 @@ pub const LOGIN_SENTINEL_ONBOARDING_VAULT_READY_STEP: &str =
     "login.sentinel_onboarding_vault_ready_step";
 pub const LOGIN_SENTINEL_ONBOARDING_VAULT_READY_TITLE: &str =
     "login.sentinel_onboarding_vault_ready_title";
+pub const LOGIN_SENTINEL_QR_TOO_LONG: &str = "login.sentinel_qr_too_long";
 pub const LOGIN_SENTINEL_TERMINAL_DEVICE_INCLUDED: &str = "login.sentinel_terminal_device_included";
 pub const LOGIN_SENTINEL_TERMINAL_DEVICES: &str = "login.sentinel_terminal_devices";
 pub const LOGIN_SENTINEL_TERMINAL_DRAFT_NOTICE: &str = "login.sentinel_terminal_draft_notice";

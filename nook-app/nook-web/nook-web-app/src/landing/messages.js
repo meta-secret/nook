@@ -54,7 +54,7 @@ export const landingMessages = {
     'architecture.eyebrow': 'Architecture manifest / 04 layers',
     'architecture.title': 'A vault architecture with no central keeper.',
     'architecture.identity_detail':
-      'Each authorized device holds its own protected X25519 identity. Plaintext identity material exists only inside an unlocked session.',
+      'Each authorized device holds its own protected hybrid age identity. Plaintext identity material exists only inside an unlocked session.',
     'architecture.keys_detail':
       'Vault keys are wrapped into per-device cryptographic envelopes, so authorized identities can unlock secrets without central authority service.',
     'architecture.sync_detail':
@@ -75,9 +75,9 @@ export const landingMessages = {
     'crypto.webauthn':
       'A user-verifying passkey ceremony produces PRF output in the browser; Nook consumes it in Rust and never persists the output.',
     'crypto.passkey_identity':
-      'Nook derives a deterministic age X25519 device identity from WebAuthn PRF output and the credential user handle.',
+      'Nook derives the hybrid age identity from the WebAuthn PRF output and the credential’s user handle.',
     'crypto.x25519':
-      'Each device public key receives its own encrypted vault-key or recovery-share envelope; only the matching identity can open it.',
+      'Nook combines X25519 and ML-KEM-768 to encrypt a vault key or recovery share for each device. Only the matching identity can open it.',
     'crypto.ed25519':
       'Ed25519 signs canonical vault-event bodies so peers can verify who authorized each immutable event.',
     'crypto.aes':
@@ -97,7 +97,7 @@ export const landingMessages = {
     'crypto.dag':
       'Signed event parents form a causal DAG that lets replicas verify history, detect concurrency, and converge without a central sequencer.',
     'crypto.age':
-      'Nook uses the age format for X25519 recipient envelopes and scrypt-protected ciphertext while keeping the cryptographic operations in Rust.',
+      'Nook uses age in Rust for hybrid device encryption and scrypt-based passphrase protection.',
   },
   ru: {
     'meta.title': 'Nook — Ключи, не аккаунты',
@@ -154,7 +154,7 @@ export const landingMessages = {
     'architecture.eyebrow': 'Манифест архитектуры / 04 слоя',
     'architecture.title': 'Архитектура vault без центрального хранителя.',
     'architecture.identity_detail':
-      'Каждое авторизованное устройство хранит собственную защищённую X25519 identity. Identity material существует в plaintext только внутри разблокированной сессии.',
+      'У каждого авторизованного устройства есть свой защищённый гибридный ключ age. В открытом виде он доступен только во время разблокированного сеанса.',
     'architecture.keys_detail':
       'Vault keys обёрнуты в отдельные cryptographic envelopes для каждого устройства, поэтому авторизованные identities открывают секреты без central authority service.',
     'architecture.sync_detail':
@@ -175,9 +175,9 @@ export const landingMessages = {
     'crypto.webauthn':
       'Passkey ceremony с user verification выдаёт WebAuthn PRF output в браузере; Nook обрабатывает его в Rust и никогда не сохраняет.',
     'crypto.passkey_identity':
-      'Nook детерминированно выводит age X25519 device identity из WebAuthn PRF output и credential user handle.',
+      'Nook получает гибридный ключ age из результата WebAuthn PRF и идентификатора пользователя, связанного с ключом доступа.',
     'crypto.x25519':
-      'Каждый device public key получает собственный зашифрованный vault-key или recovery-share envelope; открыть его может только соответствующая identity.',
+      'Nook сочетает X25519 и ML-KEM-768, чтобы зашифровать ключ хранилища или долю секрета для каждого устройства. Расшифровать их может только устройство с соответствующим ключом.',
     'crypto.ed25519':
       'Ed25519 подписывает canonical vault-event bodies, чтобы peers могли проверить автора каждого immutable event.',
     'crypto.aes':
@@ -197,6 +197,6 @@ export const landingMessages = {
     'crypto.dag':
       'Подписанные event parents образуют causal DAG: replicas проверяют историю, обнаруживают concurrency и сходятся без central sequencer.',
     'crypto.age':
-      'Nook использует формат age для X25519 recipient envelopes и scrypt-protected ciphertext, сохраняя cryptographic operations внутри Rust.',
+      'Nook использует библиотеку age на Rust для гибридного шифрования и защиты с помощью парольной фразы и scrypt.',
   },
 }

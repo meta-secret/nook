@@ -444,6 +444,7 @@
                 <div class="mt-4 grid gap-3 sm:grid-cols-[110px_1fr]">
                   <EnrollmentQrCode
                     enrollmentLink={delivery.payload}
+                    fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
                     loadingLabel={vault.t(
                       I18N_KEYS.LoginSentinelGenesisQrLoading,
                     )}

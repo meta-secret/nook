@@ -1713,6 +1713,7 @@ export const I18N_KEYS = {
   LoginSentinelOnboardingVaultReadyDescription: 'login.sentinel_onboarding_vault_ready_description',
   LoginSentinelOnboardingVaultReadyStep: 'login.sentinel_onboarding_vault_ready_step',
   LoginSentinelOnboardingVaultReadyTitle: 'login.sentinel_onboarding_vault_ready_title',
+  LoginSentinelQrTooLong: 'login.sentinel_qr_too_long',
   LoginSentinelTerminalDeviceIncluded: 'login.sentinel_terminal_device_included',
   LoginSentinelTerminalDevices: 'login.sentinel_terminal_devices',
   LoginSentinelTerminalDraftNotice: 'login.sentinel_terminal_draft_notice',
