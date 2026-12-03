@@ -131,7 +131,9 @@ The directory contains:
 
 - zero or more `IdentityRecord` values. A fresh record can reserve its
   app key for [join requests](provider-identity-decisions.md#ask-to-join).
-  Its optional `reserved_joins` list holds only public target identity IDs.
+  The optional `reserved_joins` list stores only signed join request
+  event IDs. Each ID binds the target identity through the event content.
+  The list stores no separate target IDs or provider information.
   Missing lists default to empty and empty lists are omitted on write.
   This requires no IndexedDB version change.
 - an explicit `Empty` or `Selected(identity_id)` state
