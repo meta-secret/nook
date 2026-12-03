@@ -73,41 +73,51 @@ test.each([enLocale, ruLocale])(
   },
 )
 
-test.each([enLocale, ruLocale])(
-  'opens the chosen return route and restores focus after leaving an invite',
-  async (locale) => {
-    const vault = VaultStateTestFixture.create()
-    vault.translations = JSON.stringify(locale)
-    const props = {
-      vault,
-      isBusy: false,
-      isVerifying: false,
-      onCreate: vi.fn(),
-      onUseEnrollmentCode: vi.fn(),
-      onConnectStorage: vi.fn(),
-    }
-    const view = render(FirstVaultStart, props)
-    const routes = () =>
-      within(view.getByRole('region', { name: locale.first_run.returning }))
-    const invite = () =>
-      routes().getByRole('button', {
-        name: locale.first_run.path_add_device,
-        description: '',
-      })
-    const backup = () =>
-      routes().getByRole('button', {
-        name: locale.first_run.path_recover,
-        description: '',
-      })
+// Each route starts at the welcome screen. Keep role queries scoped to the
+// rendered panel, and read fresh elements only after a navigation replaces it.
+async function openReturning(locale: typeof enLocale) {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(locale)
+  const props = {
+    vault,
+    isBusy: false,
+    isVerifying: false,
+    onCreate: vi.fn(),
+    onUseEnrollmentCode: vi.fn(),
+    onConnectStorage: vi.fn(),
+  }
+  const view = render(FirstVaultStart, props)
+  const welcomeButton = () =>
+    within(view.getByTestId('setup-actions')).getByRole('button', {
+      name: locale.first_run.already_use_nook,
+    })
+  expect(
+    view.queryAllByRole('heading', { name: locale.first_run.returning }),
+  ).toHaveLength(0)
+  await fireEvent.click(welcomeButton())
+  const routes = within(
+    view.getByRole('region', { name: locale.first_run.returning }),
+  )
+  const invite = () =>
+    within(view.getByTestId('receiver-actions')).getByRole('button', {
+      name: locale.first_run.path_add_device,
+      description: '',
+    })
+  const backup = () =>
+    within(view.getByTestId('receiver-actions')).getByRole('button', {
+      name: locale.first_run.path_recover,
+      description: '',
+    })
+  return { view, props, routes, welcomeButton, invite, backup }
+}
 
-    const openReturning = () =>
-      view.getByRole('button', { name: locale.first_run.already_use_nook })
+test.each([enLocale, ruLocale])(
+  'shows device steps and restores welcome focus on Back',
+  async (locale) => {
+    const { view, routes, welcomeButton, invite, backup } =
+      await openReturning(locale)
     expect(
-      view.queryAllByRole('heading', { name: locale.first_run.returning }),
-    ).toHaveLength(0)
-    await fireEvent.click(openReturning())
-    expect(
-      routes().getByRole('heading', {
+      routes.getByRole('heading', {
         level: 1,
         name: locale.first_run.returning,
       }),
@@ -117,8 +127,7 @@ test.each([enLocale, ruLocale])(
     ).toHaveLength(0)
     expect(view.queryAllByTestId('setup-guide')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
-    const back = () =>
-      routes().getByRole('button', { name: locale.first_run.back })
+    const back = routes.getByRole('button', { name: locale.first_run.back })
     const receiver = within(view.getByTestId('receiver-steps'))
     const [connect, save] = receiver.getAllByRole('listitem')
     expect(connect?.textContent).toContain(locale.receiver.connect_device)
@@ -129,10 +138,16 @@ test.each([enLocale, ruLocale])(
     ).toEqual([invite(), backup()])
     expect(
       within(view.getByTestId('setup-navigation')).getByRole('button'),
-    ).toBe(back())
-    await fireEvent.click(back())
-    expect(openReturning()).toBe(document.activeElement)
-    await fireEvent.click(openReturning())
+    ).toBe(back)
+    await fireEvent.click(back)
+    expect(welcomeButton()).toBe(document.activeElement)
+  },
+)
+
+test.each([enLocale, ruLocale])(
+  'restores focus after leaving an invite and escaping the route chooser',
+  async (locale) => {
+    const { view, props, invite, welcomeButton } = await openReturning(locale)
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
     expect(view.getByRole('heading', { name: locale.join.title })).toBe(
@@ -140,14 +155,20 @@ test.each([enLocale, ruLocale])(
     )
     expect(props.onUseEnrollmentCode).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('join-back'))
-    expect(invite()).toBe(document.activeElement)
-    await fireEvent.keyDown(invite(), { key: 'Escape' })
-    expect(openReturning()).toBe(document.activeElement)
-    await fireEvent.click(openReturning())
+    const restoredInvite = invite()
+    expect(restoredInvite).toBe(document.activeElement)
+    await fireEvent.keyDown(restoredInvite, { key: 'Escape' })
+    expect(welcomeButton()).toBe(document.activeElement)
+  },
+)
+
+test.each([enLocale, ruLocale])(
+  'opens recovery once and disables both routes while busy',
+  async (locale) => {
+    const { view, props, invite, backup } = await openReturning(locale)
     await fireEvent.click(backup())
     expect(props.onConnectStorage).toHaveBeenCalledOnce()
     expect(props.onCreate).not.toHaveBeenCalled()
-
     await view.rerender({ ...props, isBusy: true })
     expect(invite().matches(':disabled')).toBe(true)
     expect(backup().matches(':disabled')).toBe(true)
