@@ -201,7 +201,10 @@ pub use personal_data::{
     IdentityDocumentSecret, InternationalAccountFields, InternationalAccountSecret, PersonFields,
     PersonSecret,
 };
-pub use proton_pass_import::{ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan};
+pub use proton_pass_import::{
+    ProtonPassDecryptor, ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan,
+    ProtonPassMessage, ProtonPassPlaintext,
+};
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
     LoginSecret, PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8,
@@ -226,6 +229,10 @@ pub use secret_view::{
     PasskeyKeyAlgorithm, PasskeyPublicKeyFingerprint, SecretFormFields, SecretGroupKey,
     SecretListItem, SecretListItemData, SecureNoteSecretForm, SeedPhraseSecretForm,
     SeedPhraseWordCount, WebsiteHost, WebsiteHostError,
+};
+pub use secrets::password_manager_import::{
+    PasswordManagerExport, PasswordManagerImportError, PasswordManagerImportPlan,
+    PasswordManagerSource,
 };
 pub use vault_sentinel_onboarding::{
     AcceptedSentinelOnboarding, SentinelOnboardingIssuance, SentinelOnboardingPackage,

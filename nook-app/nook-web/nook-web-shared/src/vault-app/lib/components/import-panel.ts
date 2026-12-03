@@ -8,6 +8,7 @@ import type {
 } from "$lib/vault/secret-operation-failure";
 type TextVaultImport = {
   readonly file: File;
+  readonly current: () => boolean;
   readonly isSaving: boolean;
   readonly onImport: (
     text: string,
@@ -16,6 +17,7 @@ type TextVaultImport = {
 
 type BinaryVaultImport = {
   readonly file: File;
+  readonly current: () => boolean;
   readonly isSaving: boolean;
   readonly onImport: (
     bytes: Uint8Array,
@@ -60,6 +62,7 @@ export class TextVaultFileImport {
       };
     }
 
+    if (!this.request.current()) return { kind: ImportAttemptKind.Skipped };
     let result: Awaited<ReturnType<typeof onImport>>;
     try {
       result = await onImport(content);
@@ -89,6 +92,7 @@ export class BinaryVaultFileImport {
       };
     }
     try {
+      if (!this.request.current()) return { kind: ImportAttemptKind.Skipped };
       let result: Awaited<ReturnType<typeof onImport>>;
       try {
         result = await onImport(content);
@@ -106,5 +110,33 @@ export class BinaryVaultFileImport {
     } finally {
       content.fill(0);
     }
+  }
+}
+
+/** Keep the export password in its input only until the user submits it. */
+export class ImportPasswordField {
+  private input: HTMLInputElement | false = false;
+
+  readonly attach = (input: HTMLInputElement) => {
+    this.input = input;
+    return () => {
+      input.value = "";
+      this.input = false;
+    };
+  };
+
+  take(): string {
+    if (!this.input) return "";
+    const password = this.input.value;
+    this.clear();
+    return password;
+  }
+
+  clear(): void {
+    if (this.input) this.input.value = "";
+  }
+
+  focus(): void {
+    if (this.input) this.input.focus();
   }
 }

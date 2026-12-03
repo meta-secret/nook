@@ -1,3 +1,7 @@
+import type {
+  BitwardenVaultImportInput,
+  PasswordFileImportInput,
+} from "./secret-imports.svelte";
 import {
   SecretEditRejection,
   type SecretOperationResult,
@@ -61,6 +65,7 @@ interface SecretMutationTimeoutRequest {
 }
 
 interface PasswordManagerImportExecution {
+  readonly input?: PasswordFileImportInput | BitwardenVaultImportInput;
   readonly importFromManager: (
     manager: NookVaultManager,
   ) => Promise<SecretOperationResult<NookImportResult>>;
@@ -75,20 +80,7 @@ interface SecretCreation {
   readonly data: string;
 }
 
-interface BitwardenVaultImport {
-  readonly json: string;
-  readonly password: string;
-}
-
-interface KeePassXcVaultImport {
-  readonly csv: string;
-}
-
 interface LastPassVaultImport {
-  readonly csv: string;
-}
-
-interface KeeperVaultImport {
   readonly csv: string;
 }
 
@@ -105,10 +97,6 @@ interface ChromePasswordsVaultImport {
 }
 
 interface DashlaneVaultImport {
-  readonly exportBytes: Uint8Array;
-}
-
-interface ProtonPassVaultImport {
   readonly exportBytes: Uint8Array;
 }
 
@@ -174,6 +162,7 @@ export class VaultSecretActions {
   }
 
   private async runPasswordManagerImport({
+    input,
     importFromManager,
     sourceName,
     successKey,
@@ -181,22 +170,50 @@ export class VaultSecretActions {
     SecretOperationResult<NookImportResult>
   > {
     const state = this.state;
-    const prepared = await this.prepareSecretMutation();
-    if (prepared.isErr()) return storageErr(prepared.error);
-    state.isSaving = true;
+    const epoch = state.sessionEpoch;
+    const stale = () =>
+      new StorageOperationFailure(
+        StorageOperationFailureKind.GenerationChanged,
+      );
+    let ownsSaving = false;
+    const importLocally = async () => {
+      try {
+        const prepared = await this.prepareSecretMutation();
+        if (epoch !== state.sessionEpoch) return storageErr(stale());
+        if (prepared.isErr()) return storageErr(prepared.error);
+        ownsSaving = true;
+        state.isSaving = true;
+        return await state.enqueueStorage(async () => {
+          if (epoch !== state.sessionEpoch) return storageErr(stale());
+          const manager = state.admitManager();
+          if (manager.isErr()) return storageErr(manager.error);
+          return importFromManager(manager.value);
+        });
+      } finally {
+        // Do not keep the submitted file and password during network sync.
+        if (input) {
+          input.password = "";
+          if ("exportBytes" in input) input.exportBytes.fill(0);
+          else input.json = "";
+        }
+      }
+    };
     try {
-      const imported = await state.enqueueStorage(async () => {
-        const manager = state.admitManager();
-        if (manager.isErr()) return storageErr(manager.error);
-        return importFromManager(manager.value);
-      });
+      const imported = await importLocally();
       if (imported.isErr()) return storageErr(imported.error);
+      const discard = () => {
+        imported.value.free();
+        return storageErr(stale());
+      };
+      if (epoch !== state.sessionEpoch) return discard();
       const localSaveSync = await state.runFanOutSyncAfterLocalSave();
+      if (epoch !== state.sessionEpoch) return discard();
       if (localSaveSync.isErr()) {
         imported.value.free();
         return storageErr(localSaveSync.error);
       }
       const refreshed = await state.refreshSecretsFromSession();
+      if (epoch !== state.sessionEpoch) return discard();
       if (refreshed.isErr()) {
         imported.value.free();
         return storageErr(refreshed.error);
@@ -209,7 +226,7 @@ export class VaultSecretActions {
       state.showSuccess(state.t(successTranslation));
       return imported;
     } finally {
-      state.isSaving = false;
+      if (ownsSaving) state.isSaving = false;
     }
   }
 
@@ -276,16 +293,18 @@ export class VaultSecretActions {
     }
   }
 
-  async handleBitwardenImport({
-    json,
-    password,
-  }: BitwardenVaultImport): Promise<SecretOperationResult<NookImportResult>> {
+  async handleBitwardenImport(
+    input: BitwardenVaultImportInput,
+  ): Promise<SecretOperationResult<NookImportResult>> {
     const runPasswordManagerImportArgs: Parameters<
       VaultSecretActions["runPasswordManagerImport"]
     >[0] = {
+      input,
       importFromManager: async (manager) => {
         try {
-          return storageOk(await manager.import_bitwarden_json(json, password));
+          return storageOk(
+            await manager.import_bitwarden_json(input.json, input.password),
+          );
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }
@@ -297,15 +316,18 @@ export class VaultSecretActions {
     return this.runPasswordManagerImport(runPasswordManagerImportArgs);
   }
 
-  async handleKeePassXcImport({
-    csv,
-  }: KeePassXcVaultImport): Promise<SecretOperationResult<NookImportResult>> {
+  async handleKeePassXcImport(
+    input: PasswordFileImportInput,
+  ): Promise<SecretOperationResult<NookImportResult>> {
     const runPasswordManagerImportArgs2: Parameters<
       VaultSecretActions["runPasswordManagerImport"]
     >[0] = {
+      input,
       importFromManager: async (manager) => {
         try {
-          return storageOk(await manager.import_keepassxc_csv(csv));
+          return storageOk(
+            await manager.import_keepassxc(input.exportBytes, input.password),
+          );
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }
@@ -337,15 +359,18 @@ export class VaultSecretActions {
     return this.runPasswordManagerImport(runPasswordManagerImportArgs3);
   }
 
-  async handleKeeperImport({
-    csv,
-  }: KeeperVaultImport): Promise<SecretOperationResult<NookImportResult>> {
+  async handleKeeperImport(
+    input: PasswordFileImportInput,
+  ): Promise<SecretOperationResult<NookImportResult>> {
     const runPasswordManagerImportArgs4: Parameters<
       VaultSecretActions["runPasswordManagerImport"]
     >[0] = {
+      input,
       importFromManager: async (manager) => {
         try {
-          return storageOk(await manager.import_keeper_csv(csv));
+          return storageOk(
+            await manager.import_keeper(input.exportBytes, input.password),
+          );
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }
@@ -467,15 +492,18 @@ export class VaultSecretActions {
     return this.runPasswordManagerImport(runPasswordManagerImportArgs9);
   }
 
-  async handleProtonPassImport({
-    exportBytes,
-  }: ProtonPassVaultImport): Promise<SecretOperationResult<NookImportResult>> {
+  async handleProtonPassImport(
+    input: PasswordFileImportInput,
+  ): Promise<SecretOperationResult<NookImportResult>> {
     const runPasswordManagerImportArgs10: Parameters<
       VaultSecretActions["runPasswordManagerImport"]
     >[0] = {
+      input,
       importFromManager: async (manager) => {
         try {
-          return storageOk(await manager.import_proton_pass(exportBytes));
+          return storageOk(
+            await manager.import_proton_pass(input.exportBytes, input.password),
+          );
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }

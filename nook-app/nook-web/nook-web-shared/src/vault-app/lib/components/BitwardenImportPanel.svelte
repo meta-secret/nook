@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { ImportPasswordField } from './import-panel'
+  import { onDestroy, tick } from 'svelte'
   import {
     SecretFailurePresentation,
     type SecretOperationResult,
@@ -45,13 +47,18 @@
   })
   let result = $state<ImportOutcome>({ kind: ImportOutcomeKind.NotRun })
   let error = $state('')
-  let password = $state('')
+  const passwordField = new ImportPasswordField()
+  let mounted = true
+  onDestroy(() => {
+    mounted = false
+  })
   let isImporting = $state(false)
   const busy = $derived(isImporting || isSaving)
 
   function selectFile(event: Event) {
     const input = event.currentTarget
     if (!(input instanceof HTMLInputElement)) return
+    passwordField.clear()
     const file = input.files?.[0]
     selectedFile = file
       ? { kind: ImportFileSelectionKind.Selected, file }
@@ -64,6 +71,7 @@
     if (selectedFile.kind === ImportFileSelectionKind.NotSelected || busy)
       return
     const file = selectedFile.file
+    const epoch = vault.sessionEpoch
     error = ''
     result = { kind: ImportOutcomeKind.NotRun }
     isImporting = true
@@ -72,11 +80,17 @@
       try {
         json = await file.text()
       } catch {
-        error = vault.t(I18N_KEYS.BitwardenImportFailed)
+        error = vault.t(I18N_KEYS.PasswordImportInvalidExport)
         return
       }
-      const onImportArgs: Parameters<typeof onImport>[0] = { json, password }
+      if (!mounted || vault.sessionEpoch !== epoch) return
+      const onImportArgs: Parameters<typeof onImport>[0] = { json, password: passwordField.take() }
+      json = ''
       const imported = await onImport(onImportArgs)
+      if (!mounted || vault.sessionEpoch !== epoch) {
+        if (imported.isOk()) imported.value.free()
+        return
+      }
       if (imported.isErr()) {
         error = new SecretFailurePresentation(vault).message(imported.error)
         return
@@ -85,9 +99,13 @@
         kind: ImportOutcomeKind.Completed,
         result: imported.value,
       }
-      password = ''
     } finally {
+      passwordField.clear()
       isImporting = false
+      if (error && mounted) {
+        await tick()
+        passwordField.focus()
+      }
     }
   }
 </script>
@@ -145,7 +163,7 @@
           autocomplete="off"
           data-testid="bitwarden-export-password"
           disabled={busy}
-          bind:value={password}
+          {@attach passwordField.attach}
           placeholder={vault.t(I18N_KEYS.BitwardenImportPasswordPlaceholder)}
           class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
         />
@@ -177,6 +195,7 @@
       {#if error}
         <p
           class="text-sm text-destructive"
+          role="alert"
           data-testid="bitwarden-import-error"
         >
           {error}

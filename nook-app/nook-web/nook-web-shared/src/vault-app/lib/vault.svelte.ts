@@ -51,6 +51,7 @@ import {
   type BitwardenVaultImportInput,
   type CsvVaultImportInput,
   type OnePasswordVaultImportInput,
+  type PasswordFileImportInput,
   type PasswordsVaultImportInput,
 } from "$lib/vault/secret-imports.svelte";
 import {
@@ -809,8 +810,7 @@ export class VaultState extends VaultRuntimeState {
     return this.secretImportActions.handleBitwardenImport(request);
   }
 
-  async handleKeePassXcImport(csv: string) {
-    const request: CsvVaultImportInput = { csv };
+  async handleKeePassXcImport(request: PasswordFileImportInput) {
     return this.secretImportActions.handleKeePassXcImport(request);
   }
 
@@ -819,8 +819,7 @@ export class VaultState extends VaultRuntimeState {
     return this.secretImportActions.handleLastPassImport(request);
   }
 
-  async handleKeeperImport(csv: string) {
-    const request: CsvVaultImportInput = { csv };
+  async handleKeeperImport(request: PasswordFileImportInput) {
     return this.secretImportActions.handleKeeperImport(request);
   }
 
@@ -851,8 +850,7 @@ export class VaultState extends VaultRuntimeState {
     return this.secretImportActions.handleGoogleAuthenticatorImport(request);
   }
 
-  async handleProtonPassImport(exportBytes: Uint8Array) {
-    const request: PasswordsVaultImportInput = { exportBytes };
+  async handleProtonPassImport(request: PasswordFileImportInput) {
     return this.secretImportActions.handleProtonPassImport(request);
   }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte'
   import { type SecretOperationResult } from '$lib/vault/secret-operation-failure'
+  import type { PasswordFileImportInput } from '$lib/vault/secret-imports.svelte'
   type BitwardenVaultImport = {
     readonly json: string
     readonly password: string
@@ -83,13 +84,13 @@
       args: BitwardenVaultImport,
     ) => Promise<SecretOperationResult<NookImportResult>>
     onImportKeePassXc: (
-      csv: string,
+      request: PasswordFileImportInput,
     ) => Promise<SecretOperationResult<NookImportResult>>
     onImportLastPass: (
       csv: string,
     ) => Promise<SecretOperationResult<NookImportResult>>
     onImportKeeper: (
-      csv: string,
+      request: PasswordFileImportInput,
     ) => Promise<SecretOperationResult<NookImportResult>>
     onImportOnePassword: (
       archive: Uint8Array,
@@ -107,7 +108,7 @@
       migrationUris: AuthenticatorMigrationUriCollection,
     ) => Promise<SecretOperationResult<NookImportResult>>
     onImportProtonPass: (
-      exportBytes: Uint8Array,
+      request: PasswordFileImportInput,
     ) => Promise<SecretOperationResult<NookImportResult>>
     /** Create a vault for this identity; it opens once created. */
     onCreateVault: (label: string) => Promise<void>

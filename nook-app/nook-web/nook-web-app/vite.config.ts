@@ -18,6 +18,7 @@ import {
 import {
   VAULT_WORKSPACE_OUTPUT_ALIASES,
   VAULT_WORKSPACE_SPA_PATHS,
+  privateOpenPgp,
   writeShellAlias,
   type ShellAliasWrite,
 } from '../nook-web-shared/vite-config.ts'
@@ -260,6 +261,7 @@ export default defineConfig(({ mode }) => {
     // self-contained instead of coupling the site bundle to either mount path.
     base: appKind === 'site' ? './' : ((...[v = '/']) => v)(viteBase),
     plugins: [
+      privateOpenPgp,
       tailwindcss(),
       svelte(),
       svelteTesting(),

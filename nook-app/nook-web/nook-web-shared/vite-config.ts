@@ -12,6 +12,19 @@ import {
 
 export { VAULT_WORKSPACE_OUTPUT_ALIASES, VAULT_WORKSPACE_SPA_PATHS };
 
+// OpenPGP.js uses NODE_ENV to log decryption errors even in its minified
+// browser build. Keep only this dependency in production mode during dev.
+export const privateOpenPgp: Plugin = {
+  name: "nook-openpgp-production-mode",
+  apply: "serve",
+  enforce: "pre",
+  config: () => ({ optimizeDeps: { exclude: ["openpgp"] } }),
+  transform: {
+    filter: { id: /\/openpgp\/dist\/openpgp\.min\.mjs(?:\?|$)/ },
+    handler: (code) => code.replaceAll("process.env.NODE_ENV", '"production"'),
+  },
+};
+
 export type VaultSpaOptions = {
   name: string;
   spaPaths: readonly string[];

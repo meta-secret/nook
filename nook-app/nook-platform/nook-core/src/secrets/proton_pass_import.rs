@@ -6,9 +6,12 @@
 //! Proton Pass ZIP/JSON admission into typed plaintext secrets.
 mod archive;
 mod items;
+mod protected;
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+use protected::PreparedExport;
+pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
 use std::{fmt, str};
 use thiserror::Error;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
@@ -16,10 +19,12 @@ const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 pub enum ProtonPassImportError {
     #[error("The Proton Pass export is too large to import safely.")]
     ExportTooLarge,
-    #[error(
-        "This Proton Pass archive is encrypted. Export an unencrypted ZIP, or decrypt data.pgp and import the resulting JSON file."
-    )]
+    #[error("Enter the password for this Proton Pass export.")]
     EncryptedExport,
+    #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
+    InvalidPassword,
+    #[error("This is not a supported encrypted Proton Pass export.")]
+    UnsupportedEncryption,
     #[error("The Proton Pass export is missing Proton Pass/data.json.")]
     MissingDataFile,
     #[error("This is not a valid Proton Pass ZIP or JSON export: {0}")]
@@ -77,20 +82,49 @@ impl<'a> ProtonPassImportInput<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
-    pub fn plan(self) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
-        if self.bytes.len() > MAX_ARCHIVE_BYTES {
+    /// Check the declared file size before the browser allocates a byte buffer.
+    /// The actual byte length is checked independently when planning.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: accepts the original browser file byte length"
+        )
+    )]
+    pub fn check_file_size(size: usize) -> Result<(), ProtonPassImportError> {
+        if size > MAX_ARCHIVE_BYTES {
             return Err(ProtonPassImportError::ExportTooLarge);
         }
-        if self.bytes.starts_with(b"-----BEGIN PGP MESSAGE-----") {
-            return Err(ProtonPassImportError::EncryptedExport);
+        Ok(())
+    }
+
+    pub fn plan(self) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
+        match self.prepare("")? {
+            PreparedExport::Plain(plan) => Ok(plan),
+            PreparedExport::Encrypted(_) => Err(ProtonPassImportError::EncryptedExport),
         }
+    }
+
+    /// Authenticate the export in memory before planning any secret changes.
+    pub async fn plan_with_password(
+        self,
+        password: &str,
+        crypto: &impl ProtonPassDecryptor,
+    ) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
+        self.prepare(password)?.plan(password, crypto).await
+    }
+
+    fn prepare(self, password: &str) -> Result<PreparedExport, ProtonPassImportError> {
+        Self::check_file_size(self.bytes.len())?;
         if self.is_zip() {
-            let archive = ProtonPassArchive::open(self.bytes)?;
-            let json = archive.select_data()?.read()?;
-            return ProtonPassExport::parse(&json).map(ProtonPassExport::plan);
+            let selected = ProtonPassArchive::open(self.bytes)?.select_data()?;
+            return selected.prepare(password);
+        }
+        if self.bytes.starts_with(PreparedExport::HEADER) {
+            return PreparedExport::encrypted(self.bytes, password);
         }
         let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
-        ProtonPassExport::parse(json).map(ProtonPassExport::plan)
+        PreparedExport::plain(json)
     }
     fn is_zip(&self) -> bool {
         self.bytes.starts_with(b"PK\x03\x04")
@@ -263,6 +297,15 @@ pub(super) mod tests {
         assert_eq!(login.username, "legacy-alice");
         assert!(login.notes.contains("- email: alice@example.com"));
         Ok(())
+    }
+
+    #[test]
+    fn file_size_preflight_accepts_the_limit_and_rejects_larger_files() {
+        assert!(ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES).is_ok());
+        assert!(matches!(
+            ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES + 1),
+            Err(ProtonPassImportError::ExportTooLarge)
+        ));
     }
 
     #[test]

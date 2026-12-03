@@ -89,6 +89,9 @@ flowchart TD
 7. **Deleting Secrets:**
    - Removes the record from session and armored cache, re-serializes YAML, and saves — no full-vault re-encryption.
 8. **Importing from password managers:**
+   - For password-protected files, enter the export or database password
+     after choosing the file. Leave the password blank for plain exports.
+     A failed attempt allows a retry with the same file.
    - The user selects a plaintext or password-protected Bitwarden JSON
      export. Account-restricted exports are unsupported.
    - Rust parses the export and maps:
@@ -100,6 +103,7 @@ flowchart TD
    - Personal data imports for every provider follow the
      [personal data import rules](../../../nook-platform/nook-core/.cortex/docs/spec/personal-data-items.md#import).
    - The user can select an unencrypted LastPass generic CSV export.
+     LastPass encrypted files are unsupported.
    - Rust validates the canonical CSV columns.
    - Rust maps normal rows to Nook logins.
    - Rust maps `Address`, `Passport`, `Driver's License`, `Social Security`,
@@ -114,7 +118,17 @@ flowchart TD
    - Rust preserves group and title metadata in encrypted notes.
    - Rust converts valid `otpauth://` TOTP values into authenticator items.
    - Rust keeps other TOTP settings strings in notes.
-   - Native `.kdbx` databases and attachments are out of scope.
+   - Nook reads logins and secure notes from unencrypted Keeper CSV exports.
+   - The Keeper and KeePassXC importers accept KDBX 4.0 and 4.1 databases
+     protected by a password alone. Databases requiring a key file or
+     hardware key are unsupported. The KDBX file limit is 64 KiB with
+     gzip compression or 16 MiB without it. KDBX imports include logins, secure
+     notes and supported TOTP URLs. They skip attachments, custom fields,
+     history, deleted items and passkeys.
+   - KDBX files with legacy binary attachments in XML metadata or public
+     plugin data are unsupported. The importer limits AES-KDF to 1–10,000,000
+     rounds. Argon2d and Argon2id allow 1–64 passes, 1–16 lanes and up to
+     128 MiB of memory. Memory multiplied by passes cannot exceed 1 GiB.
    - The user can alternatively select an unencrypted 1Password 1PUX archive.
    - Rust validates the bounded ZIP archive and format metadata.
    - Rust reads `export.data` in memory without extracting attachments.
@@ -154,12 +168,15 @@ flowchart TD
    - IDs, personal-info name and address rows, and `bank` payment rows map to personal data records.
    - Alternate usernames and categories are preserved under a Dashlane notes section.
    - Wi-Fi, passkeys, attachments, encrypted DASH archives, and Credential Exchange transfers are not imported.
-   - The user can select an unencrypted Proton Pass ZIP export or a decrypted `data.json`.
-   - Rust validates the bounded archive.
-   - Rust reads `Proton Pass/data.json` in memory.
+   - A Proton Pass ZIP must contain exactly one recognized data file.
+     Nook recognizes plain JSON at `Proton Pass/data.json` and encrypted
+     `data.pgp` at the archive root or in a folder. Users can also select
+     the plain JSON or armored PGP file directly. Nook rejects unsupported
+     or unauthenticated PGP messages.
+   - Nook processes Proton exports in memory. The input limit is 128 MiB.
+     The extracted data entry and decrypted JSON each have a 64 MiB limit.
    - Rust maps login, note, credit-card, and identity items.
    - Rust preserves supported vault, state, pin, TOTP, alternate URL/email, and custom-field metadata in encrypted item notes.
-   - Encrypted PGP exports require prior decryption.
    - Aliases, attachments, and other unsupported types are skipped.
    - Only the Bitwarden and Proton Pass formats above support website
      passkey migration. Rust validates each discoverable ES256 (P-256)

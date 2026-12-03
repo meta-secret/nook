@@ -1,0 +1,334 @@
+//! Password-only KDBX and provider-specific CSV imports.
+mod admission;
+mod database;
+
+use super::import_support::MAX_CSV_BYTES;
+use crate::{
+    KeePassXcCsvInput, KeePassXcImportError, KeeperCsvInput, KeeperImportError,
+    SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount, SecretValue,
+};
+use admission::AdmittedDatabase;
+use keepass::{Database, DatabaseKey};
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordManagerSource {
+    Keeper,
+    KeePassXc,
+}
+
+pub struct PasswordManagerExport<'a> {
+    pub source: PasswordManagerSource,
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: borrows the original KDBX database or provider CSV bytes"
+        )
+    )]
+    pub bytes: &'a [u8],
+    pub password: &'a str,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum PasswordManagerImportError {
+    #[error("This database requires a password.")]
+    PasswordRequired,
+    #[error("The password is incorrect or the database is damaged.")]
+    UnlockFailed,
+    #[error("The database exceeds the safe import size.")]
+    TooLarge,
+    #[error("The CSV exceeds the safe import size.")]
+    CsvTooLarge,
+    #[error("The database key derivation cost exceeds the safe import limit.")]
+    CostTooHigh,
+    #[error("Use a password-only KDBX 4.0 or 4.1 database.")]
+    Unsupported,
+    #[error("Invalid password manager export.")]
+    Invalid,
+}
+
+pub struct PasswordManagerImportPlan {
+    pub items: Vec<SecretValue>,
+    pub source_count: SecretImportSourceRecordCount,
+    pub skipped_unsupported: SecretImportUnsupportedRecordCount,
+}
+
+use PasswordManagerImportError as ErrorKind;
+impl PasswordManagerExport<'_> {
+    const DATABASE_MAGIC: [u8; 4] = [0x03, 0xd9, 0xa2, 0x9a];
+    pub const PREFIX_LENGTH: usize = Self::DATABASE_MAGIC.len();
+
+    /// Initial file admission before a browser reads the entire file.
+    /// The compression mode is checked separately once the header is available.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: checks the original export file prefix and byte length before reading"
+        )
+    )]
+    pub fn check_file_size(prefix: &[u8], size: usize) -> Result<(), ErrorKind> {
+        if prefix.len() < size.min(Self::PREFIX_LENGTH) {
+            return Err(ErrorKind::Invalid);
+        }
+        if prefix.starts_with(&Self::DATABASE_MAGIC) {
+            if size > admission::MAX_FILE {
+                return Err(ErrorKind::TooLarge);
+            }
+        } else if size > MAX_CSV_BYTES {
+            return Err(ErrorKind::CsvTooLarge);
+        }
+        Ok(())
+    }
+
+    pub fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
+        Self::check_file_size(self.bytes, self.bytes.len())?;
+        if self.bytes.starts_with(&Self::DATABASE_MAGIC) {
+            return AdmittedDatabase::check(self.bytes)?.open(self.password);
+        }
+        let csv = str::from_utf8(self.bytes).map_err(|_| ErrorKind::Invalid)?;
+        match self.source {
+            PasswordManagerSource::Keeper => {
+                let plan = KeeperCsvInput::new(csv)
+                    .plan()
+                    .map_err(|error| match error {
+                        KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => {
+                            ErrorKind::CsvTooLarge
+                        }
+                        _ => ErrorKind::Invalid,
+                    })?;
+                Ok(PasswordManagerImportPlan {
+                    items: plan.items,
+                    source_count: plan.source_count,
+                    skipped_unsupported: plan.skipped_unsupported,
+                })
+            }
+            PasswordManagerSource::KeePassXc => {
+                let plan = KeePassXcCsvInput::new(csv)
+                    .plan()
+                    .map_err(|error| match error {
+                        KeePassXcImportError::CsvTooLarge
+                        | KeePassXcImportError::TooManyRecords => ErrorKind::CsvTooLarge,
+                        _ => ErrorKind::Invalid,
+                    })?;
+                Ok(PasswordManagerImportPlan {
+                    items: plan.items,
+                    source_count: plan.source_count,
+                    skipped_unsupported: plan.skipped_unsupported,
+                })
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keepass::{config::KdfConfig, db::fields};
+
+    const PASSWORD: &str = "synthetic-migration";
+    struct Fixture;
+    impl Fixture {
+        fn make() -> anyhow::Result<Vec<u8>> {
+            let mut db = Database::new();
+            db.config.kdf_config = KdfConfig::Aes { rounds: 100 };
+            let mut root = db.root_mut();
+            let mut login = root.add_entry();
+            login.set_unprotected(fields::TITLE, "Migration login");
+            login.set_unprotected(fields::USERNAME, "demo-user");
+            login.set_unprotected(fields::URL, "https://example.com");
+            login.set_protected(fields::PASSWORD, "synthetic-login");
+            let mut note = root.add_entry();
+            note.set_unprotected(fields::TITLE, "Migration note");
+            note.set_unprotected(fields::NOTES, "Synthetic note body");
+            let mut encrypted = Vec::new();
+            db.save(&mut encrypted, DatabaseKey::new().with_password(PASSWORD))?;
+            Ok(encrypted)
+        }
+    }
+
+    const FILE: &[u8] = include_bytes!("../../tests/fixtures/password-migration.kdbx");
+    #[test]
+    fn authenticated_logins_and_notes_import_from_either_provider() -> anyhow::Result<()> {
+        for source in [
+            PasswordManagerSource::Keeper,
+            PasswordManagerSource::KeePassXc,
+        ] {
+            for bytes in [FILE, &Fixture::make()?] {
+                let result = PasswordManagerExport {
+                    source,
+                    bytes,
+                    password: PASSWORD,
+                }
+                .plan()?;
+                assert_eq!(usize::from(result.source_count), 2);
+                assert_eq!(usize::from(result.skipped_unsupported), 0);
+                assert!(result.items.iter().any(|entry|matches!(entry,SecretValue::Login(login) if login.password=="synthetic-login" && login.username=="demo-user")));
+                assert!(result.items.iter().any(|entry|matches!(entry,SecretValue::SecureNote(note) if note.title=="Migration note")));
+            }
+        }
+        Ok(())
+    }
+
+    impl Fixture {
+        fn import(bytes: &[u8], password: &str) -> Result<PasswordManagerImportPlan, ErrorKind> {
+            PasswordManagerExport {
+                source: PasswordManagerSource::KeePassXc,
+                bytes,
+                password,
+            }
+            .plan()
+        }
+        fn replace(before: &[u8], after: &[u8]) -> anyhow::Result<Vec<u8>> {
+            let offset = FILE
+                .windows(before.len())
+                .position(|window| window == before)
+                .ok_or_else(|| anyhow::anyhow!("fixture field missing"))?;
+            let mut copy = FILE.to_vec();
+            copy.get_mut(offset..offset + before.len())
+                .ok_or_else(|| anyhow::anyhow!("fixture too short"))?
+                .copy_from_slice(after);
+            Ok(copy)
+        }
+    }
+
+    #[test]
+    fn passwords_and_integrity_fail_closed_without_returning_partial_entries() -> anyhow::Result<()>
+    {
+        assert!(matches!(
+            Fixture::import(FILE, ""),
+            Err(ErrorKind::PasswordRequired)
+        ));
+        assert!(matches!(
+            Fixture::import(FILE, "synthetic-wrong"),
+            Err(ErrorKind::UnlockFailed)
+        ));
+        let mut changed = FILE.to_vec();
+        *changed
+            .get_mut(FILE.len() - 37)
+            .ok_or_else(|| anyhow::anyhow!("empty fixture"))? ^= 1;
+        assert!(matches!(
+            Fixture::import(&changed, PASSWORD),
+            Err(ErrorKind::UnlockFailed)
+        ));
+        let shortened = FILE
+            .get(..FILE.len() - 36)
+            .ok_or_else(|| anyhow::anyhow!("empty fixture"))?;
+        assert!(matches!(
+            Fixture::import(shortened, PASSWORD),
+            Err(ErrorKind::Invalid)
+        ));
+        let mut trailing = FILE.to_vec();
+        trailing.push(0);
+        assert!(matches!(
+            Fixture::import(&trailing, PASSWORD),
+            Err(ErrorKind::Invalid)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn cost_version_and_size_are_admitted_before_password_use() -> anyhow::Result<()> {
+        let expensive = Fixture::replace(&100_u64.to_le_bytes(), &u64::MAX.to_le_bytes())?;
+        assert!(matches!(
+            Fixture::import(&expensive, ""),
+            Err(ErrorKind::CostTooHigh)
+        ));
+        let old = Fixture::replace(&[1, 0, 4, 0, 2, 16], &[1, 0, 3, 0, 2, 16])?;
+        assert!(matches!(
+            Fixture::import(&old, ""),
+            Err(ErrorKind::Unsupported)
+        ));
+        let mut big = FILE.to_vec();
+        big.resize(64 * 1024 + 1, 0);
+        assert!(matches!(
+            Fixture::import(&big, ""),
+            Err(ErrorKind::TooLarge)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn uncompressed_argon_database_skips_recycle_bin_and_reports_unmapped_data()
+    -> anyhow::Result<()> {
+        use keepass::{config::CompressionConfig, db::Value};
+        let mut db = Database::new();
+        db.config.compression_config = CompressionConfig::None;
+        let KdfConfig::Argon2 { version, .. } = db.config.kdf_config else {
+            anyhow::bail!("unexpected upstream default key derivation");
+        };
+        db.config.kdf_config = KdfConfig::Argon2id {
+            iterations: 2,
+            memory: 1024 * 1024,
+            parallelism: 2,
+            version,
+        };
+        let mut root = db.root_mut();
+        let mut entry = root.add_entry();
+        entry.set_unprotected(fields::TITLE, "Example");
+        entry.set_protected(fields::PASSWORD, "  synthetic secret  ");
+        entry.set_protected("Unmapped", "private");
+        entry.add_attachment("synthetic.txt", Value::unprotected(vec![1, 2, 3]));
+        let mut recycled = root.add_group();
+        recycled
+            .add_group()
+            .add_entry()
+            .set_unprotected(fields::TITLE, "Discarded");
+        db.meta.recyclebin_uuid = Some(recycled.id().uuid());
+        let mut bytes = Vec::new();
+        db.save(&mut bytes, DatabaseKey::new().with_password(PASSWORD))?;
+        let result = Fixture::import(&bytes, PASSWORD)?;
+        assert_eq!(usize::from(result.source_count), 1);
+        assert_eq!(usize::from(result.skipped_unsupported), 2);
+        assert!(
+            matches!(result.items.as_slice(), [SecretValue::Login(login)] if login.password=="  synthetic secret  " && !login.notes.contains("private"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn provider_csv_detection_does_not_require_a_password() -> anyhow::Result<()> {
+        for (source, bytes) in [
+            (
+                PasswordManagerSource::Keeper,
+                "Title,Login,Password,Website Address,Notes\nTitle,demo,synthetic,https://example.com,notes\n",
+            ),
+            (
+                PasswordManagerSource::KeePassXc,
+                "Group,Title,Username,Password,URL,Notes\nFolder,Title,demo,synthetic,https://example.com,notes\n",
+            ),
+        ] {
+            let plan = PasswordManagerExport {
+                source,
+                bytes: bytes.as_bytes(),
+                password: "",
+            }
+            .plan()?;
+            assert!(
+                matches!(plan.items.as_slice(),[SecretValue::Login(login)] if login.username=="demo")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn browser_prefix_check_matches_full_file_limits() {
+        assert_eq!(
+            PasswordManagerExport::check_file_size(&[3, 217, 162, 154], 16 * 1024 * 1024 + 1),
+            Err(ErrorKind::TooLarge)
+        );
+        assert_eq!(
+            PasswordManagerExport::check_file_size(b"Name", MAX_CSV_BYTES + 1),
+            Err(ErrorKind::CsvTooLarge)
+        );
+        assert_eq!(
+            PasswordManagerExport::check_file_size(b"Name", MAX_CSV_BYTES),
+            Ok(())
+        );
+        assert_eq!(
+            PasswordManagerExport::check_file_size(&[], MAX_CSV_BYTES),
+            Err(ErrorKind::Invalid)
+        );
+    }
+}

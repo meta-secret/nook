@@ -472,13 +472,14 @@ band, the scrolling page and the status line.
       importRequest: Parameters<VaultAdminProps['onImportBitwarden']>[0],
     ) => vault.handleBitwardenImport(importRequest)}
     onImportKeePassXc={(
-      csv: Parameters<VaultAdminProps['onImportKeePassXc']>[0],
-    ) => vault.handleKeePassXcImport(csv)}
+      request: Parameters<VaultAdminProps['onImportKeePassXc']>[0],
+    ) => vault.handleKeePassXcImport(request)}
     onImportLastPass={(
       csv: Parameters<VaultAdminProps['onImportLastPass']>[0],
     ) => vault.handleLastPassImport(csv)}
-    onImportKeeper={(csv: Parameters<VaultAdminProps['onImportKeeper']>[0]) =>
-      vault.handleKeeperImport(csv)}
+    onImportKeeper={(
+      request: Parameters<VaultAdminProps['onImportKeeper']>[0],
+    ) => vault.handleKeeperImport(request)}
     onImportOnePassword={(
       archive: Parameters<VaultAdminProps['onImportOnePassword']>[0],
     ) => vault.handleOnePasswordImport(archive)}
@@ -497,8 +498,8 @@ band, the scrolling page and the status line.
       >[0],
     ) => vault.handleGoogleAuthenticatorImport(migrationUris)}
     onImportProtonPass={(
-      exportBytes: Parameters<VaultAdminProps['onImportProtonPass']>[0],
-    ) => vault.handleProtonPassImport(exportBytes)}
+      request: Parameters<VaultAdminProps['onImportProtonPass']>[0],
+    ) => vault.handleProtonPassImport(request)}
   />
 {/snippet}
 

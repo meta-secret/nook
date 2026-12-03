@@ -16,6 +16,38 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+impl crate::PasswordManagerImportError {
+    /// Safe, actionable rejection for a CSV or KDBX import.
+    #[must_use]
+    pub const fn translation_key(&self) -> &'static str {
+        match self {
+            Self::PasswordRequired => i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+            Self::UnlockFailed => i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+            Self::TooLarge => i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE,
+            Self::CsvTooLarge => i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+            Self::CostTooHigh => i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH,
+            Self::Unsupported => i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+            Self::Invalid => i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+        }
+    }
+}
+
+impl crate::ProtonPassImportError {
+    /// Discard archive paths, JSON fragments and underlying parser errors.
+    #[must_use]
+    pub const fn translation_key(&self) -> &'static str {
+        match self {
+            Self::EncryptedExport => i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+            Self::InvalidPassword => i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+            Self::ExportTooLarge => i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+            Self::UnsupportedEncryption => i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+            Self::MissingDataFile | Self::InvalidExport(_) | Self::InvalidData(_) => {
+                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT
+            }
+        }
+    }
+}
+
 /// The stable code of a provider failure the web tells apart from others.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +122,20 @@ impl ProviderFailureMessageRequest {
     /// The key of the message this failure shows.
     #[must_use]
     pub fn translation_key(&self) -> &str {
-        ProviderFailureCode::classify(&self.message).translation_key(&self.operation_failed_key)
+        // Only the complete, stable rejection crosses the import boundary.
+        // A parser message containing a key must never become display text.
+        match self.message.as_str() {
+            key @ (i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED
+            | i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD
+            | i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE
+            | i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE
+            | i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH
+            | i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION
+            | i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT) => key,
+            other => {
+                ProviderFailureCode::classify(other).translation_key(&self.operation_failed_key)
+            }
+        }
     }
 }
 
@@ -305,6 +350,73 @@ mod tests {
                 ProviderFailureCode::Unclassified,
                 "{other}"
             );
+        }
+    }
+
+    #[test]
+    fn import_failures_only_accept_complete_safe_keys() {
+        use crate::PasswordManagerImportError as Database;
+        use crate::ProtonPassImportError as Proton;
+
+        let operation_failed = i18n_keys::AUTH_STORAGE_SYNC_FAILED;
+        for (key, expected) in [
+            (
+                Database::PasswordRequired.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+            ),
+            (
+                Database::UnlockFailed.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+            ),
+            (
+                Database::TooLarge.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE,
+            ),
+            (
+                Database::CsvTooLarge.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+            ),
+            (
+                Database::CostTooHigh.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH,
+            ),
+            (
+                Database::Unsupported.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+            ),
+            (
+                Database::Invalid.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+            ),
+            (
+                Proton::EncryptedExport.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+            ),
+            (
+                Proton::InvalidPassword.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+            ),
+            (
+                Proton::ExportTooLarge.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+            ),
+            (
+                Proton::UnsupportedEncryption.translation_key(),
+                i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+            ),
+            (
+                Proton::InvalidExport("fixture".to_owned()).translation_key(),
+                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+            ),
+        ] {
+            assert_eq!(key, expected);
+            let mut request = ProviderFailureMessageRequest {
+                message: key.to_owned(),
+                operation_failed_key: operation_failed.to_owned(),
+            };
+            assert_eq!(request.translation_key(), key);
+            request.message = format!("parser detail: {key}");
+            assert_eq!(request.translation_key(), operation_failed);
         }
     }
 

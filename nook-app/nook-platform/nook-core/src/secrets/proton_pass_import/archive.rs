@@ -4,12 +4,16 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Selected bounded data entry owns its archive and admitted entry index.
-use super::ProtonPassImportError;
+use super::{PreparedExport, ProtonPassImportError};
 use std::io::{Cursor, Read};
 use zeroize::Zeroizing;
 use zip::ZipArchive;
-const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const DATA_FILE: &str = "Proton Pass/data.json";
+enum DataFormat {
+    Json,
+    Pgp,
+}
 pub(super) struct ProtonPassArchive<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
 }
@@ -22,24 +26,26 @@ impl<'a> ProtonPassArchive<'a> {
     pub(super) fn select_data(
         mut self,
     ) -> Result<SelectedProtonPassData<'a>, ProtonPassImportError> {
-        let mut encrypted_data_found = false;
+        let mut selected = None;
         for index in 0..self.archive.len() {
             let file = self
                 .archive
                 .by_index(index)
                 .map_err(ProtonPassImportError::invalid)?;
             let name = file.name().map_err(ProtonPassImportError::invalid)?;
-            if name.ends_with("/data.pgp") || name == "data.pgp" {
-                encrypted_data_found = true;
+            let format = match name.as_ref() {
+                DATA_FILE => DataFormat::Json,
+                "data.pgp" => DataFormat::Pgp,
+                _ if name.ends_with("/data.pgp") => DataFormat::Pgp,
+                _ => continue,
+            };
+            if selected.replace((index, format)).is_some() {
+                return Err(ProtonPassImportError::InvalidExport(
+                    "ambiguous data files".to_owned(),
+                ));
             }
         }
-        let Some(index) = self.archive.index_for_name(DATA_FILE) else {
-            return Err(if encrypted_data_found {
-                ProtonPassImportError::EncryptedExport
-            } else {
-                ProtonPassImportError::MissingDataFile
-            });
-        };
+        let (index, format) = selected.ok_or(ProtonPassImportError::MissingDataFile)?;
         if self
             .archive
             .by_index(index)
@@ -52,6 +58,7 @@ impl<'a> ProtonPassArchive<'a> {
         Ok(SelectedProtonPassData {
             archive: self,
             index,
+            format,
         })
     }
 }
@@ -62,6 +69,7 @@ impl<'a> ProtonPassArchive<'a> {
 pub(super) struct SelectedProtonPassData<'bytes> {
     archive: ProtonPassArchive<'bytes>,
     index: usize,
+    format: DataFormat,
 }
 #[cfg(test)]
 impl<'bytes> SelectedProtonPassData<'bytes> {
@@ -71,7 +79,14 @@ impl<'bytes> SelectedProtonPassData<'bytes> {
 }
 
 impl SelectedProtonPassData<'_> {
-    pub(super) fn read(mut self) -> Result<Zeroizing<String>, ProtonPassImportError> {
+    pub(super) fn prepare(self, password: &str) -> Result<PreparedExport, ProtonPassImportError> {
+        match self.format {
+            DataFormat::Json => PreparedExport::plain(&self.read()?),
+            DataFormat::Pgp => PreparedExport::encrypted(self.read()?.as_bytes(), password),
+        }
+    }
+
+    fn read(mut self) -> Result<Zeroizing<String>, ProtonPassImportError> {
         let mut json = Zeroizing::new(String::new());
         self.archive
             .archive
@@ -96,7 +111,7 @@ mod tests {
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     #[test]
-    fn plain_data_wins_over_encrypted_sibling_in_both_orders() -> anyhow::Result<()> {
+    fn mixed_plain_and_encrypted_data_is_rejected_in_both_orders() -> anyhow::Result<()> {
         for names in [["data.pgp", DATA_FILE], [DATA_FILE, "nested/data.pgp"]] {
             let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
             for name in names {
@@ -108,12 +123,12 @@ mod tests {
                 })?;
             }
             let bytes = writer.finish()?.into_inner();
-            assert!(
-                ProtonPassImportInput::from_bytes(&bytes)
-                    .plan()?
-                    .items
-                    .is_empty()
-            );
+            for password in ["", "nook-synthetic"] {
+                assert!(matches!(
+                    ProtonPassImportInput::from_bytes(&bytes).prepare(password),
+                    Err(ProtonPassImportError::InvalidExport(_))
+                ));
+            }
         }
         Ok(())
     }

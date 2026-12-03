@@ -126,11 +126,13 @@ instructions; see [Deployments](#deployments).
 | -------------------------------- | ---------------------------------------- | --------------------------------------------- |
 | Bitwarden                        | JSON (plaintext or password-protected)   | Logins, passkeys, secure notes, credit cards  |
 | LastPass                         | Unencrypted generic CSV                  | Logins, secure notes                          |
-| Keeper                           | Unencrypted CSV                          | Logins, secure notes                          |
+| Keeper                           | Password-only KDBX 4 or plain CSV        | Logins, secure notes, TOTP from KDBX          |
+| KeePassXC                        | Password-only KDBX 4 or plain CSV        | Logins, secure notes, TOTP                    |
+| Dashlane                         | Unencrypted CSV or ZIP of CSV files      | Logins, secure notes, cards, identities, TOTP |
 | 1Password                        | Unencrypted 1PUX                         | Logins, passwords, secure notes, credit cards |
 | Apple Passwords                  | Unencrypted CSV                          | Website logins, TOTP                          |
 | Chrome / Chromium / Brave / Edge | Unencrypted password CSV                 | Website logins                                |
-| Proton Pass                      | Unencrypted ZIP or decrypted `data.json` | Logins, passkeys, secure notes, credit cards  |
+| Proton Pass                      | Original ZIP, armored PGP or plain JSON  | Logins, passkeys, secure notes, credit cards  |
 | Google Authenticator             | Migration QR codes (camera or images)    | TOTP accounts                                 |
 
 Only Bitwarden and Proton Pass imports support website passkeys. Nook
@@ -139,9 +141,13 @@ items. Proton Pass entries that require HMAC or PRF support are skipped.
 The import summary includes skipped passkeys in the unsupported total.
 Keep access to your original manager until you’ve verified sign-in.
 
-Nook skips unsupported item types and attachments. Account-restricted
-Bitwarden exports are not portable. PGP-encrypted Proton Pass exports must
-be decrypted first.
+For an encrypted file, enter its export or database password in Nook.
+Nook accepts both encrypted and plain ZIP exports from Proton Pass.
+For Keeper or KeePassXC, use a KDBX 4.0 or 4.1 database that opens with
+the password alone. Nook accepts files up to 64 KiB with gzip compression
+or 16 MiB without compression. Key files and hardware keys are unsupported.
+Nook also excludes account-restricted Bitwarden JSON, encrypted LastPass
+files, Dashlane DASH backups and attachments.
 
 Nook keeps different passwords for the same login as separate items.
 If two passkeys for the same site share a credential ID but have different
@@ -699,3 +705,6 @@ git add nook-app/nook-platform/Cargo.lock
 ## License
 
 Nook is available under the [MIT License](LICENSE).
+
+The encrypted Proton Pass importer uses [OpenPGP.js](https://openpgpjs.org/),
+licensed under the [GNU LGPL version 3 or later](https://github.com/openpgpjs/openpgpjs/blob/v6.3.3/LICENSE).

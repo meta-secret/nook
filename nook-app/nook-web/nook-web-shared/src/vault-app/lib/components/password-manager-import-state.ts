@@ -17,6 +17,7 @@ export enum PasswordImportOutcomeKind {
 export enum PasswordImportFormat {
   Text = "text",
   Binary = "binary",
+  PasswordCapable = "password-capable",
 }
 
 export type PasswordImportOutcome =
