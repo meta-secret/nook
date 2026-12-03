@@ -255,10 +255,10 @@ passkey can also make **Use this keyring** available during first run.
   [local directory entry](identity-vault-architecture.md#local-directory-phase)
   that owns the requesting key. A verified pending or approved request
   also reserves the key. A failed upload or an incomplete listing leaves
-  the reservation intact. A signed denial releases only the matching
-  request. A denial for an earlier request cannot release a newer one
-  for the same identity. Successful adoption clears all reservations
-  on the adopted entry.
+  the reservation intact. A denial releases reservations for all of
+  this applicant’s requests in the verified log. An older denial cannot
+  release a newer request absent from that log. Successful adoption
+  clears all reservations on the adopted entry.
 - Creating a keyring while waiting uses a separate protected app key and
   signer. The original entry stays available for approval. The user can
   switch back to it and check the same provider without asking again.
