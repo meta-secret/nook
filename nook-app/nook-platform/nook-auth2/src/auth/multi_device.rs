@@ -14,6 +14,7 @@ mod secret_sharing;
 mod sentinel;
 mod state;
 
+pub(super) use compressed_json::DeflatedJson;
 pub use state::*;
 
 pub use access::{ConnectAccessStatus, DeviceJoinStatus, SelfRosterSync};

@@ -9,7 +9,7 @@ use super::{
     SentinelGenesisParticipantResponse, SentinelGenesisPublicKeyAnnouncement,
     SentinelGenesisRequest,
 };
-use crate::{MultiDeviceError, MultiDeviceResult};
+use crate::{MultiDeviceError, MultiDeviceResult, auth::multi_device::DeflatedJson};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,12 +55,12 @@ impl SentinelGenesisLinkInput<'_> {
             input: request_json,
         })
         .canonical_request()?;
-        Ok(SentinelPublicLink {
+        SentinelPublicLink {
             payload: &canonical,
             base_url,
             kind: SentinelLinkKind::Request,
         }
-        .encode())
+        .encode()
     }
 }
 impl SentinelGenesisLinkInput<'_> {
@@ -80,12 +80,12 @@ impl SentinelGenesisLinkInput<'_> {
             input: response_json,
         })
         .canonical_response()?;
-        Ok(SentinelPublicLink {
+        SentinelPublicLink {
             payload: &canonical,
             base_url,
             kind: SentinelLinkKind::Response,
         }
-        .encode())
+        .encode()
     }
 }
 impl SentinelGenesisLinkInput<'_> {
@@ -146,10 +146,17 @@ impl SentinelGenesisLinkInput<'_> {
         let bytes = URL_SAFE_NO_PAD
             .decode(decoded.as_bytes())
             .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
-        if bytes.len() > MAX_SENTINEL_LINK_PAYLOAD_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        match kind {
+            SentinelLinkKind::Request => String::from_utf8(bytes)
+                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload),
+            SentinelLinkKind::Response => {
+                let json = DeflatedJson::inflate::<MAX_SENTINEL_LINK_PAYLOAD_BYTES>(&bytes)
+                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+                str::from_utf8(&json)
+                    .map(str::to_owned)
+                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+            }
         }
-        String::from_utf8(bytes).map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl<'a> SentinelGenesisLinkInput<'a> {
@@ -178,7 +185,7 @@ impl<'a> SentinelGenesisLinkInput<'a> {
     }
 }
 impl SentinelPublicLink<'_> {
-    fn encode(self) -> String {
+    fn encode(self) -> MultiDeviceResult<String> {
         let Self {
             payload,
             base_url,
@@ -186,8 +193,19 @@ impl SentinelPublicLink<'_> {
         } = self;
         let hash_prefix = kind.hash_prefix();
         let base = base_url.trim();
-        let encoded = URL_SAFE_NO_PAD.encode(payload.as_bytes());
-        format!("{base}{hash_prefix}{encoded}")
+        // Only the participant response carries a post-quantum recipient key.
+        let encoded = match kind {
+            SentinelLinkKind::Request => URL_SAFE_NO_PAD.encode(payload.as_bytes()),
+            SentinelLinkKind::Response => URL_SAFE_NO_PAD.encode(
+                DeflatedJson::compress(payload.as_bytes())
+                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?,
+            ),
+        };
+        let link = format!("{base}{hash_prefix}{encoded}");
+        if link.len() > MAX_SENTINEL_LINK_PAYLOAD_BYTES {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        }
+        Ok(link)
     }
 }
 #[cfg(test)]
@@ -254,7 +272,7 @@ mod tests {
     fn fragment_precedes_query_and_percent_encoded_json_remains_supported() -> anyhow::Result<()> {
         let fixture = ResponseLinkFixture::new()?;
         let json = fixture.json()?;
-        let encoded = URL_SAFE_NO_PAD.encode(json.as_bytes());
+        let encoded = URL_SAFE_NO_PAD.encode(DeflatedJson::compress(json.as_bytes())?);
         let full =
             format!("https://nook.example/?sentinel-response=invalid#sentinel-response={encoded}");
         assert_eq!(
@@ -327,6 +345,38 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn response_link_requires_one_complete_bounded_stream() -> anyhow::Result<()> {
+        let json = ResponseLinkFixture::new()?.json()?;
+        let oversized_base = "a".repeat(MAX_SENTINEL_LINK_PAYLOAD_BYTES);
+        assert!(matches!(
+            (SentinelGenesisLinkInput { input: &json }).response_link(&oversized_base),
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        ));
+        let mut compressed = DeflatedJson::compress(json.as_bytes())?;
+        let mut padded = json.clone();
+        padded.push_str(&" ".repeat(MAX_SENTINEL_LINK_PAYLOAD_BYTES - json.len()));
+        let exact = DeflatedJson::compress(padded.as_bytes())?;
+        let link = format!("#sentinel-response={}", URL_SAFE_NO_PAD.encode(&exact));
+        assert_eq!(
+            (SentinelGenesisLinkInput { input: &link }).canonical_response()?,
+            json
+        );
+        padded.push(' ');
+        let oversized = DeflatedJson::compress(padded.as_bytes())?;
+        let mut trailing = compressed.clone();
+        trailing.push(0);
+        compressed.pop();
+        for bytes in [oversized, compressed, trailing] {
+            let link = format!("#sentinel-response={}", URL_SAFE_NO_PAD.encode(bytes));
+            assert!(matches!(
+                (SentinelGenesisLinkInput { input: &link }).canonical_response(),
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            ));
+        }
+        Ok(())
+    }
+
     struct Fixture;
     impl Fixture {
         fn signing_key() -> anyhow::Result<SigningKey> {
@@ -369,6 +419,11 @@ mod tests {
         })
         .request_link("https://nook.example/app/")?;
         assert!(link.starts_with("https://nook.example/app/#sentinel-request="));
+        assert!(
+            link.len() <= 1_663,
+            "quartile QR request: {} bytes",
+            link.len()
+        );
         assert!(!link.contains(&session.request().session_id.to_string()));
         assert_eq!(
             (SentinelGenesisLinkInput { input: &link }).canonical_request()?,
@@ -446,6 +501,11 @@ mod tests {
         })
         .response_link("https://nook.example/app/")?;
         assert!(link.starts_with("https://nook.example/app/#sentinel-response="));
+        assert!(
+            link.len() <= 2_331,
+            "medium correction QR response: {} bytes",
+            link.len()
+        );
         assert!(!link.contains(&response.signature));
         let normalized = (SentinelGenesisLinkInput { input: &link }).canonical_response()?;
         assert_eq!(normalized, response_json);
