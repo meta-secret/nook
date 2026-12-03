@@ -133,21 +133,21 @@ Choosing a path reveals its progress list. The sender’s list ends at 03.
    Before a compatible cloud connection completes its first sync, the guide shows
    the local-only status. After sync, a count appears when signed membership
    confirms at least two devices.
-3. **Generate join link.** The invitation form names the selected vault or
-   keyring. For shared storage, the user chooses the account their other device
-   will use, even when only one account is eligible. The recipient, passphrase and invite-link rows show one active section at a time. Storage without a shared account skips the recipient row. Cloud and credential settings can be edited before issuance. Selecting a writable account reveals a randomly generated
-   passphrase of four words joined by hyphens and **Generate invite link**. Users may regenerate the
-   phrase or enter their own. The user can copy the passphrase for use on the
-   other device and share it separately from the link. Generating the link
-   keeps the panel in place and opens the sharing row. The completed passphrase
-   row conceals its signed value until the user chooses **Show passphrase**.
-   Once Nook issues the URL, step three reads
-   **Link ready**. The step 04 handoff shows a full-width square QR with a
-   four-module white margin. The other device can scan it or open the join URL.
-   Copy and reveal controls sit below the code. For a longer URL the handoff
-   offers just the link. If clipboard access fails, the user can select the URL
-   manually. The linked-device count advances
-   when the other device joins. The completed setup offers **Open vault**.
+3. **Generate invite link.** The form names the selected vault or keyring.
+   For shared storage, choose a writable account for the other device, even
+   when only one qualifies. Other storage skips the recipient row. Cloud and
+   credential settings remain editable until the invitation is issued.
+   In **QR code or join link**, Nook defaults to four random words joined by
+   hyphens. Optionally, open **Customize passphrase** to regenerate the words
+   or enter a custom phrase. Choose **Generate invite link**.
+   Step three then reads **Link ready**. In the same panel, **Continue on
+   your other device** shows a full-width QR code with a four-module white
+   margin. **Copy join link** and **Show join link** appear below it. If the
+   URL is too long for a QR code, use the link. If copying fails, Nook selects
+   the URL for manual copying. The read-only **One-time passphrase** appears
+   immediately below the link actions with its own **Copy** button. Share it
+   separately from the link. The device count increases when the other device
+   joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
 on direct invitation URLs. The chooser offers **Use invite link** and **Use cloud or backup folder**.
