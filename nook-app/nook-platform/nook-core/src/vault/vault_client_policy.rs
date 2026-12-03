@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable client/session decisions shared by browser and future native hosts.
 //!
 //! Hosts own rendering, timers, storage queues, and browser ceremonies. This

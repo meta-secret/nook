@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed runtime response boundary for authentication workflow snapshots.
 
 use crate::authentication_workflow::{

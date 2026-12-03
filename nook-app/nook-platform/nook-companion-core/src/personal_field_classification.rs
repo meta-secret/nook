@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable personal-data field classification from browser-collected facts.
 //!
 //! The host reports the same structural, non-secret [`PageInputFieldObservation`]

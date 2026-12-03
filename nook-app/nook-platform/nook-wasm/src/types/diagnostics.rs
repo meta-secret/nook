@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::NookError;
 use nook_core::DiagnosticEpoch;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};

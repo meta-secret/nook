@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable credential-fill planning from validated field observations.
 //!
 //! The browser adapter reports only structural, non-secret field facts and

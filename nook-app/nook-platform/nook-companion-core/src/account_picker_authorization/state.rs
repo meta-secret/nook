@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 // Self-contained phase data, also compiled by the lifecycle's contract examples.
 
 use serde::Serialize;

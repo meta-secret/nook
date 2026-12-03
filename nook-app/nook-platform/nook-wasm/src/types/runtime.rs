@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::window;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;

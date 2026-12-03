@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Second-factor route and code-shaped entry evidence for one-time-code inputs.
 //!
 //! Hosts collect the login-context path and the raw `inputmode`, `maxLength`, and `pattern`

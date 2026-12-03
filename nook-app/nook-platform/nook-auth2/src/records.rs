@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed vault row tags and opaque on-disk record shapes.
 //!
 //! User secrets, auth rows, join rows, and member rows all cross the vault YAML

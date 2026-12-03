@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable auth-field role classification from browser-collected identity text.
 //!
 //! DOM query, visibility, and fill stay in the host adapter. This module owns

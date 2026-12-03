@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Rust-owned vault architecture mode taxonomy and compatibility matrix.
 //!
 //! The grouped model deliberately keeps local device protection, vault key

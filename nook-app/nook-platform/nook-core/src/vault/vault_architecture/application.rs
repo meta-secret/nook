@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::{ValidationError, ValidationResult, VaultType, wasm_bindgen};
 use serde::{Deserialize, Serialize};
 

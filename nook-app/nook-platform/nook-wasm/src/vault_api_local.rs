@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::ConfiguredVaultApplication;
 use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;

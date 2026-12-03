@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Product policy for browser OAuth authorized origins.
 //!
 //! Host adapters pass the current origin/hostname; this module decides whether

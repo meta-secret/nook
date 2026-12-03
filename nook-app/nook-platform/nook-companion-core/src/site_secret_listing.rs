@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Rust-owned "This site" listing for the extension side panel.
 //!
 //! Each paired vault reports the site-bound secrets it matched to the active

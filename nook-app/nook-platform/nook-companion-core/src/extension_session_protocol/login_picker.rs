@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Login-picker response decoding at the content-script boundary.
 
 use super::queue::QueueExpiryMilliseconds;

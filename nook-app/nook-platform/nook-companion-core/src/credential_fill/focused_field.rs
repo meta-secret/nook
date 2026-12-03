@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! One live field's credential eligibility, without workflow or submit authority.
 
 use super::{CredentialKind, Plan, field};

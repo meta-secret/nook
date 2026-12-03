@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::NookStorageConnection;
 use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};

@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! What kind of failure stopped a provider operation, safe to log.
 //!
 //! A native provider error message can carry file names or response bodies,

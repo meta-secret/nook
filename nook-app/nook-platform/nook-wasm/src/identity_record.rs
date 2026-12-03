@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed WASM surface for the local identity directory.
 
 use crate::BrowserDeviceAccessSnapshotForSessionWithProtected;

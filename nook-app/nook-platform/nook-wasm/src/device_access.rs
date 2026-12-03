@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Read-only dashboard projection for browser device and vault access metadata.
 
 mod display_text;

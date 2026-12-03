@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::NookVaultManager;
 use crate::AuthProviderDatabase;
 #[cfg(all(test, target_arch = "wasm32"))]

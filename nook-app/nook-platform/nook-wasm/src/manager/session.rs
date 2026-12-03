@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use super::prepared_provider::{PreparedProvider, ProviderCacheRef};
 use crate::ConfiguredVaultApplication;
 use nook_core::{

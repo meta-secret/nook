@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Extension package identity and downloads chosen by the Simple vault target.
 //!
 //! A build and the Simple vault page that offers its package both read the

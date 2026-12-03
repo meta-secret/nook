@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Effect-time admission and opaque storage of an inert prepared candidate.
 
 use super::NookPreparedCompanionPairingActivation;

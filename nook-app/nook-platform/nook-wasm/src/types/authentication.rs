@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::TypedOutput;
 use nook_core::{AuthenticationWorkflowMatch, SecretId, WebsiteLoginSaveDecision};
 use tsify::Tsify;

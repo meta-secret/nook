@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Stable browser-companion vocabulary for authentication workflows.
 
 use serde::{Deserialize, Serialize, Serializer};

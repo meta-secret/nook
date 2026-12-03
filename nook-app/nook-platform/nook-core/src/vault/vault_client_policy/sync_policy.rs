@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::{JoinEnrollmentState, ProviderSyncFreshness, VaultClientPolicy};

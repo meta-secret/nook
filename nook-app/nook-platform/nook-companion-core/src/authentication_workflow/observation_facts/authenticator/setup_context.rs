@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Pre-consent setup recognition uses instructional copy, never QR payloads or keys.
 use super::AuthenticationAuthenticatorSetupObservation;
 use serde::{Deserialize, Serialize};

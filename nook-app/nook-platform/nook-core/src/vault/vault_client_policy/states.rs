@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Independent observations and intents for vault client policy.
 
 use serde::de::Error as _;

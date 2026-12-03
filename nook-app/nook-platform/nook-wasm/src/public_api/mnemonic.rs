@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_core::{
     Bip39MnemonicWordCount, Bip39WordSequence, Bip39WordSuggestions, SeedPhraseSecret,
 };
