@@ -416,10 +416,13 @@ export class VaultOAuthActions {
     draft: ProviderDraft,
   ): Promise<Result<OAuthOperationOutcome, OAuthFailure>> {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     // The share is titled like every provider account's Nook root.
     const target = await iCloudOAuthSession.createICloudSharedVault(
       nook_provider_root_name(),
     );
+    if (state.providerDraft !== draft || state.sessionEpoch !== epoch)
+      return err(new OAuthFailure(OAuthFailureKind.Cancelled));
     if (target.isErr()) return err(target.error);
     try {
       const binding: Parameters<typeof bind_icloud_share>[0] = {
@@ -442,6 +445,7 @@ export class VaultOAuthActions {
     current: () => boolean = () => true,
   ): Promise<Result<GoogleVaultFolderConnection, OAuthFailure>> {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     const draft = state.providerDraft;
     const access = this.driveAccess(draft);
     if (access.isErr()) return err(access.error);
@@ -458,7 +462,11 @@ export class VaultOAuthActions {
       return err(this.driveRootFailure(report));
     }
     try {
-      if (!current())
+      if (
+        !current() ||
+        state.providerDraft !== draft ||
+        state.sessionEpoch !== epoch
+      )
         return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
       const binding: Parameters<typeof bind_google_drive_folder>[0] = {
         draft,

@@ -169,6 +169,17 @@ describe('vault connection', () => {
     expect(scenario.state.errorMsg).toBe('')
   })
 
+  test('unlocking an existing local vault is not an import', async () => {
+    const scenario = connectionScenario(ProviderSyncOutcome.Skipped)
+    scenario.state.localVaultPresent = true
+    await new VaultConnectionActions(scenario.state).loadDb()
+    expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith({
+      providerId: 'joiner-provider',
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Capture,
+    })
+  })
+
   test.each([
     ['a skipped sync', ProviderSyncOutcome.Skipped],
     ['a captured sync failure', ProviderSyncOutcome.FailureCaptured],

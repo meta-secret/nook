@@ -1,4 +1,5 @@
-import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
+import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
+import { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { err, ok, type Result } from "neverthrow";
 import { Effect } from "effect";
 import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
@@ -487,7 +488,49 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /** Sync local event log with one provider. */
-  async syncProviderById(request: ProviderSyncRequest) {
+  async syncProviderById(
+    request: ProviderSyncRequest,
+  ): Promise<syncActions.VaultSynchronizationResult> {
+    // An explicit Sync on an interrupted mount must finish the original
+    // publication. Its final, quiet pull already carries the checkpoint proof.
+    if (
+      !request.initialConnection &&
+      request.visibility === ProviderSyncVisibility.Visible &&
+      this.isAuthenticated &&
+      this.syncProviders.some(
+        (provider) =>
+          provider.id === request.providerId &&
+          provider.provider.type !== "local-folder" &&
+          provider.syncCheckpoint.state === "neverSynced",
+      )
+    ) {
+      if (
+        this.isVerifying ||
+        this.isSaving ||
+        this.isInviteBusy ||
+        this.loginSetup.kind === LoginSetupKind.Active
+      )
+        return ok(ProviderSyncOutcome.Skipped);
+      const epoch = this.sessionEpoch;
+      const options: ConstructorParameters<typeof FirstCloudConnection>[0] = {
+        mountId: request.providerId,
+        saved: true,
+        current: () =>
+          this.sessionEpoch === epoch &&
+          this.isAuthenticated &&
+          this.syncProviders.some(
+            (provider) => provider.id === request.providerId,
+          ),
+      };
+      const attempt = new FirstCloudConnection(options);
+      await this.connectAndSyncStagedProvider(attempt);
+      if (!attempt.current()) return ok(ProviderSyncOutcome.Skipped);
+      return ok(
+        attempt.complete
+          ? ProviderSyncOutcome.Synced
+          : ProviderSyncOutcome.FailureCaptured,
+      );
+    }
     // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
     return new syncActions.ProviderSyncActions(this).syncProviderById({
       ...request,

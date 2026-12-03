@@ -802,6 +802,9 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
       'value',
       en.first_run.guide.personal_vault,
     )
+    await fireEvent.input(view.getByTestId('login-vault-name-input'), {
+      target: { value: 'Team' },
+    })
     await fireEvent.click(view.getByTestId('identity-page-back'))
     expect(view.queryByTestId('login-vault-name-input')).toBeFalsy()
     expect(read).toHaveBeenCalledOnce()
@@ -809,6 +812,19 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
     expect(share).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('guided-inventory-backup'))
+    expect(view.getByTestId('login-vault-name-input')).toHaveProperty(
+      'value',
+      'Team',
+    )
+    if (provider === 'oauth-file') {
+      await fireEvent.click(view.getByTestId('identity-page-back'))
+      await fireEvent.click(view.getByTestId('google-sign-in-btn'))
+      await fireEvent.click(await view.findByTestId('guided-inventory-backup'))
+      expect(view.getByTestId('login-vault-name-input')).toHaveProperty(
+        'value',
+        en.first_run.guide.personal_vault,
+      )
+    }
     await fireEvent.input(view.getByTestId('login-vault-name-input'), {
       target: { value: 'Shared' },
     })
@@ -817,5 +833,14 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
     expect(bind).toHaveBeenCalledTimes(provider === 'oauth-file' ? 1 : 0)
     expect(share).toHaveBeenCalledTimes(provider === 'icloud' ? 1 : 0)
     expect(create).toHaveBeenCalledWith('Shared')
+    if (provider === 'oauth-file') {
+      await fireEvent.click(await view.findByTestId('guided-cloud-retry'))
+      await fireEvent.click(await view.findByTestId('google-sign-in-btn'))
+      expect(signin).toHaveBeenCalledTimes(3)
+      expect(view.getByTestId('guided-cloud-provider').textContent).toContain(
+        'Shared',
+      )
+      expect(create).toHaveBeenCalledOnce()
+    }
   },
 )

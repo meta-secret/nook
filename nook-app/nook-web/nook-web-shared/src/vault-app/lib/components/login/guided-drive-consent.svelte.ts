@@ -47,6 +47,11 @@ export class GuidedDriveConsent {
     }
   }
 
+  /** Local creation establishes a new session without another consent prompt. */
+  updateScope(current: () => boolean): void {
+    this.current = current;
+  }
+
   enter(current: () => boolean): void {
     this.current = current;
     if (!this.available) return;

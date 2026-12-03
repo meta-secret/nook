@@ -146,6 +146,7 @@
 />
 <fieldset
   bind:this={field}
+  disabled={vault.isVerifying}
   class="min-w-0"
   data-testid="provider-picker-list"
   onfocusout={(event) => dismissOutside(event.relatedTarget)}

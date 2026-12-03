@@ -255,6 +255,18 @@
     await act(operation)
   }
 
+  function recoveryScope(): () => boolean {
+    const reader = source
+    const version = generation
+    const epoch = vault.sessionEpoch
+    const account = draft
+    return () =>
+      reader === source &&
+      version === generation &&
+      vault.providerDraft === account &&
+      epoch === vault.sessionEpoch
+  }
+
   function recoveryConnection(identityId: string): () => Promise<boolean> {
     const reader = source
     return () => {
@@ -363,7 +375,8 @@
   {:else if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     {@const join = vault.keyringRecovery.join}
     {@const connect = recoveryConnection(join.identityId)}
-    <KeyringRecoveryWords {vault} {join} {connect} />
+    {@const current = recoveryScope()}
+    <KeyringRecoveryWords {vault} {join} {connect} {current} />
   {:else if !result}
     <p role="status" data-testid="guided-inventory-loading">
       {vault.t(I18N_KEYS.CloudInventoryLoading)}

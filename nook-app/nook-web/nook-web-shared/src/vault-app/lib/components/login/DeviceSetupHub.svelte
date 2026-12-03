@@ -65,7 +65,16 @@
   let naming = $state.raw<CloudCreationChoice | false>(false)
   let preparing = $state(false)
   let firstName = $state('')
+  let nameDraft = $state.raw<
+    { draft: CloudCreationChoice['draft']; label: string } | false
+  >(false)
   const discovering = $derived(freshDiscovery && !vault.isAuthenticated)
+  const displayedName = $derived(discovering ? '' : firstName || vaultName)
+  $effect(() => {
+    if (preparing) return
+    if (nameDraft && nameDraft.draft !== vault.providerDraft) nameDraft = false
+    if (naming && naming.draft !== vault.providerDraft) naming = false
+  })
   if (untrack(() => freshDiscovery)) {
     setContext(
       GuidedCloudCreation,
@@ -225,11 +234,13 @@
   }
 
   function connection(savedMountId?: string): FirstCloudConnection {
+    const epoch = vault.sessionEpoch
     const scope = vault.activeVault
     const options: FirstCloudConnectionOptions = {
       mountId: savedMountId || generate_id(),
       current: () =>
         mounted &&
+        epoch === vault.sessionEpoch &&
         (vault.isAuthenticated ||
           (discovering && vault.deviceProtectionReady)) &&
         (scope.kind !== ActiveVaultKind.Open ||
@@ -240,6 +251,21 @@
     return new FirstCloudConnection(options)
   }
 
+  function driveScope(scope: FirstCloudConnection): () => boolean {
+    const identity = vault.identityControl.snapshot
+    const location = window.location.href
+    return () => {
+      const current = vault.identityControl.snapshot
+      return (
+        attempt === scope &&
+        scope.current() &&
+        (!identity ||
+          (current && identity.identityId === current.identityId)) &&
+        window.location.href === location
+      )
+    }
+  }
+
   function choose(service: SetupCloudOption): void {
     if (configuring || backDisabled) return
     vault.beginAddProvider()
@@ -248,23 +274,8 @@
     savedForRetry = attempt.saved
     serviceTrigger = service.testId
     configuring = service
-    if (service.brand === SetupCloudBrand.Drive) {
-      const scope = attempt
-      const epoch = vault.sessionEpoch
-      const identity = vault.identityControl.snapshot
-      const location = window.location.href
-      drive.enter(() => {
-        const current = vault.identityControl.snapshot
-        return (
-          attempt === scope &&
-          scope.current() &&
-          epoch === vault.sessionEpoch &&
-          (!identity ||
-            (current && identity.identityId === current.identityId)) &&
-          window.location.href === location
-        )
-      })
-    }
+    if (service.brand === SetupCloudBrand.Drive)
+      drive.enter(driveScope(attempt))
     void focusAfterRender('setup-cloud-title')
   }
 
@@ -291,6 +302,8 @@
 
   function closeSetup(): void {
     naming = false
+    nameDraft = false
+    if (discovering) firstName = ''
     if (configuring && configuring.brand === SetupCloudBrand.Drive)
       drive.leave()
     vault.cancelProviderSetup()
@@ -331,6 +344,7 @@
   }
 
   function useMount(mount: StorageProvider): void {
+    if (backDisabled) return
     if (mount.syncCheckpoint?.state === 'synced') {
       keep(mount)
       return
@@ -359,12 +373,14 @@
       naming = false
       if (!created) return
       attempt = connection()
+      if (configuring && configuring.brand === SetupCloudBrand.Drive)
+        drive.updateScope(driveScope(attempt))
     }
     const current = attempt
     connecting = true
     try {
       await vault.connectAndSyncStagedProvider(current)
-      if (!mounted || attempt !== current) return
+      if (attempt !== current || !current.current()) return
       savedForRetry = current.saved
       const connected = mounts.find((mount) => mount.id === current.mountId)
       if (current.complete && connected) {
@@ -558,7 +574,7 @@
       {#if configuring}
         <GuidedCloudDock
           {vault}
-          vaultName={discovering ? '' : firstName || vaultName}
+          vaultName={displayedName}
           service={configuring}
           onRetry={retry}
           busy={connecting || (preparing && !naming)}
@@ -578,8 +594,12 @@
               {vault}
               isVerifying={preparing}
               isInitializing={vault.isInitializing}
-              initialName={firstName ||
-                vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
+              initialName={nameDraft
+                ? nameDraft.label
+                : vault.t(I18N_KEYS.FirstRunGuidePersonalVault)}
+              onNameChange={(label: string) => {
+                if (naming) nameDraft = { draft: naming.draft, label }
+              }}
               submitLabel={vault.t(I18N_KEYS.FirstRunGuideCreateCloudVault)}
               hint={VaultNameHint.Hidden}
               testId="guided-create-cloud-vault"
@@ -590,7 +610,7 @@
             <AuthStorage
               {vault}
               cloudSetup
-              cloudVaultName={vaultName}
+              cloudVaultName={displayedName}
               bind:inventoryBusy
               embedded
               hostBack
@@ -615,7 +635,7 @@
             {:else}
               <DeviceSetupVaultCopy
                 {vault}
-                {vaultName}
+                vaultName={displayedName}
                 caption={vault.t(I18N_KEYS.FirstRunGuideCloudCaption)}
               />
             {/if}

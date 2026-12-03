@@ -131,6 +131,11 @@ export class VaultConnectionActions {
           typeof state.syncProviderById
         >[0] = {
           providerId: syncProvider.id,
+          // Unlock also comes through here. A local vault must finish its
+          // original upload before polling can report a first checkpoint.
+          ...(state.localVaultPresent
+            ? {}
+            : { initialConnection: "import" as const }),
           visibility: ProviderSyncVisibility.Quiet,
           failureHandling: ProviderSyncFailureHandling.Capture,
         };

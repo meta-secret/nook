@@ -1,3 +1,8 @@
+import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
+import { ok } from 'neverthrow'
+import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringRecoveryKind } from '$lib/vault/identity-join-wait'
 import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
@@ -767,5 +772,83 @@ test.each(['requested', 'notAsked'] as const)(
     })
     await fireEvent.click(view.getByTestId('guided-inventory-refresh'))
     expect(await view.findByTestId('guided-inventory-backup')).toBeTruthy()
+  },
+)
+
+test.each(['never', 'words', 'directory'] as const)(
+  'recovery connects only while the original discovery account is active (switched %s)',
+  async (switched) => {
+    const row = joinedSummary('idn_waitinghere', 'notAsked')
+    vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+      kind: GuidedInventoryKind.Loaded,
+      listing: { identities: [], vaults: [row] },
+    })
+    const admitted = vi
+      .spyOn(GuidedCloudInventory.prototype, 'connectAdmitted')
+      .mockResolvedValue({ kind: GuidedInventoryKind.Connected })
+    const { vault, view } = show()
+    const manager = new NookVaultManager()
+    try {
+      vi.spyOn(vault, 'admitManager').mockReturnValue(ok(manager))
+      VaultStateTestFixture.runStorageImmediately(vault)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vault.firstRun = FirstRunStage.Discover
+      vault.isAuthenticated = false
+      await view.findByTestId('inventory-keyring-toggle')
+      vi.spyOn(manager, 'recovery_passphrases_at_source').mockResolvedValue({
+        passphrases: [
+          { id: 'app_recoverysafe', label: 'Safe', strength: 'standard' },
+        ],
+      })
+      vi.spyOn(manager, 'begin_identity_join').mockResolvedValue('current-key')
+      vi.spyOn(manager, 'recover_identity_with_passphrase').mockImplementation(
+        async () => {
+          if (switched === 'words')
+            vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+          return { state: 'accepted' }
+        },
+      )
+      vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockImplementation(
+        async () => {
+          if (switched === 'directory')
+            vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+        },
+      )
+      const follow = vi
+        .spyOn(vault.identityControl, 'followInviteJoin')
+        .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+      vault.keyringRecovery = {
+        kind: KeyringRecoveryKind.Words,
+        join: {
+          identityId: row.identity.identityId,
+          label: 'Test family',
+          guidedDraft: vault.providerDraft,
+          source: {
+            kind: 'remote',
+            source: { kind: 'googleDrive', accessToken: 'fixture' },
+          },
+        },
+      }
+      await fireEvent.input(
+        await view.findByTestId('first-run-recover-words'),
+        { target: { value: 'example words' } },
+      )
+      const submit = view.getByTestId('first-run-recover-submit')
+      await fireEvent.click(submit)
+      if (switched !== 'never') {
+        await vi.waitFor(() =>
+          expect(submit.hasAttribute('disabled')).toBe(false),
+        )
+        expect(follow).not.toHaveBeenCalled()
+        expect(admitted).not.toHaveBeenCalled()
+      } else {
+        await vi.waitFor(() =>
+          expect(admitted).toHaveBeenCalledWith(row.identity.identityId),
+        )
+        expect(follow).toHaveBeenCalledOnce()
+      }
+    } finally {
+      manager.free()
+    }
   },
 )

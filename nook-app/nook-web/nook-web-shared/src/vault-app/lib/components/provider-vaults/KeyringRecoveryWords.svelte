@@ -25,9 +25,11 @@ choosing another way returns to the list and joins nothing.
     join,
     connect,
     guided = false,
+    current = () => true,
   }: {
     vault: VaultState
     guided?: boolean
+    current?: () => boolean
     join: IdentityJoinIntent
     /** Connects the sync provider once the words let this browser in;
      * true when it connected. */
@@ -87,6 +89,7 @@ choosing another way returns to the list and joins nothing.
     {join}
     {connect}
     {leave}
+    {current}
     bind:working
     {...guided ? { beginRecovery } : {}}
   />

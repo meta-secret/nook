@@ -255,10 +255,7 @@ export class ProviderConnectionActions {
           state.errorMsg = state.t(flushed.error.translationKey);
           return false;
         }
-        if (
-          attempt &&
-          flushed.value.kind !== EventOutboxFlushKind.RemoteOutboxFlushed
-        ) {
+        if (flushed.value.kind !== EventOutboxFlushKind.RemoteOutboxFlushed) {
           state.errorMsg = state.t(I18N_KEYS.AuthStorageSyncFailed);
           return false;
         }
@@ -270,6 +267,9 @@ export class ProviderConnectionActions {
       const syncProviderByIdArgs: Parameters<typeof state.syncProviderById>[0] =
         {
           providerId: provider.id,
+          ...(provider.provider.type === "local-folder"
+            ? {}
+            : { initialConnection: "published" as const }),
           visibility: ProviderSyncVisibility.Quiet,
           failureHandling: ProviderSyncFailureHandling.Propagate,
         };

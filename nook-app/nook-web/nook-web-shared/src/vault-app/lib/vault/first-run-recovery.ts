@@ -157,7 +157,9 @@ export class FirstRunRecovery {
       return ok(outcome);
     }
     await new IdentityDirectoryLoader(vault).reload();
+    if (!this.scope.current()) return ok(outcome);
     const loaded = await vault.identityControl.followInviteJoin(join.label);
+    if (!this.scope.current()) return ok(outcome);
     vault.firstRunJoin = { kind: FirstRunJoinKind.None };
     vault.keyringRecovery = { kind: KeyringRecoveryKind.None };
     const connected = await connect();

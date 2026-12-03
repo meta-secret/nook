@@ -183,6 +183,8 @@ type ProviderPersistenceOptions = {
 };
 
 export type ProviderSyncRequest = {
+  /** A pull alone cannot certify that a new mount published its first events. */
+  readonly initialConnection?: "published" | "import";
   readonly providerId: string;
   readonly visibility: ProviderSyncVisibility;
   readonly failureHandling: ProviderSyncFailureHandling;
