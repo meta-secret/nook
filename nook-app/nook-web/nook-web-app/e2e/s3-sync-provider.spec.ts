@@ -8,7 +8,6 @@ import {
   submitFirstRunS3Connection,
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
-  showIdentityCards,
   createFirstRunKey,
   createIsolatedContext,
   E2E_IDENTITY_PASSPHRASE,
@@ -25,14 +24,12 @@ import {
   openOnboardDevicePanel,
   openStoreId,
   openVaultAfterIdentityJoin,
-  openRecoveredVaultFromCard,
   redeemIdentityEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
   uniqueS3KeyPrefix,
   UI_TIMEOUT_MS,
   waitForSecretOnDevice,
-  waitForVaultInitialized,
 } from './helpers'
 import type { S3KeptKeyring } from './helpers'
 import {
@@ -262,15 +259,9 @@ test.describe('S3-compatible storage as the sync provider', () => {
 
       // Reopen recovery to read the approval, then open the granted vault.
       await joiner.goto('/app/')
-      await waitForVaultInitialized(joiner)
-      await showIdentityCards(joiner)
-      const unlock = joiner.getByTestId('identity-unlock')
-      await expect(
-        unlock.or(joiner.getByTestId('identity-switcher')).first(),
-      ).toBeVisible()
-      if (await unlock.isVisible()) await unlock.click()
-      await joiner.getByTestId('identity-switcher').click()
-      await joiner.getByTestId('identity-recover').click()
+      // A pending request did not create a local keyring. Return through
+      // the same cloud discovery route to collect the approved membership.
+      await openLoginProviderSetup(joiner)
       await connectS3OnRecoveryScreen(joiner, {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
@@ -282,7 +273,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       await approved.locator('[data-decision="finishJoining"]').click()
-      await openRecoveredVaultFromCard(joiner, storeId)
+      await openVaultAfterIdentityJoin(joiner)
       expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
