@@ -18,7 +18,6 @@ import {
   localizeAppLinkForE2e,
   listLocalVaultEntries,
   createFirstRunKey,
-  nameFirstVault,
   openOnboardDevicePanel,
   openStorageSettings,
   revealSecretValue,
@@ -379,7 +378,6 @@ async function serveAppOnCloudKitOrigin(page: Page, preview: URL) {
 
 async function openFirstRunICloud(page: Page): Promise<void> {
   await createFirstRunKey(page)
-  await nameFirstVault(page, 'iCloud vault')
   await page.getByTestId('setup-start-cloud').click()
   await page.getByTestId('provider-option-icloud').click()
 }
