@@ -265,10 +265,10 @@ pub struct IdentityRecord {
     pub control_epoch: IdentityControlEpoch,
     pub members: Vec<IdentityMember>,
     pub vault_deks: Vec<IdentityVaultDek>,
-    /// Public target IDs only. A pending applicant must keep its original
+    /// Signed request event IDs only. A pending applicant must keep its original
     /// key until it can adopt the approved identity, even across providers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) reserved_joins: Vec<IdentityId>,
+    pub(crate) reserved_joins: Vec<IdentityVaultEventId>,
 }
 
 impl IdentityRecord {

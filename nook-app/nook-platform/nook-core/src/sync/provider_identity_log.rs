@@ -164,12 +164,32 @@ pub struct ProviderIdentityLogEvents {
 pub struct ListedIdentityLog {
     /// An approved membership can also be a founder's synced passkey.
     /// Reserve an applicant only when its signed request is in the log.
-    pub approved_request: bool,
+    pub request_events: Vec<crate::EventId>,
     pub identity_id: IdentityId,
     pub log: ProviderIdentityLog,
     pub(crate) public_name: IdentityPublicName,
     pub(crate) devices: ProviderKeyringDevices,
     pub(crate) registered_vaults: Vec<StoreId>,
+}
+
+impl ListedIdentityLog {
+    /// Only signed requests contained in this verified snapshot can be
+    /// answered by its denial. An older replica cannot release a retry.
+    pub fn applicant_events(
+        log: &IdentityControlLog,
+        app_id: &AppId,
+    ) -> VaultResult<Vec<crate::EventId>> {
+        Ok(log
+            .ordered_applicable_events()?
+            .into_iter()
+            .filter(|(_, event)| {
+                matches!(event.body.operations.as_slice(),
+                [crate::IdentityControlOperation::MemberJoinRequested { member }]
+                    if &member.app_id == app_id && event.is_self_signed_join_request())
+            })
+            .map(|(id, _)| id.clone())
+            .collect())
+    }
 }
 
 impl ProviderIdentityLogEvents {
@@ -182,7 +202,7 @@ impl ProviderIdentityLogEvents {
         } = self;
         if events.is_empty() {
             return Ok(ListedIdentityLog {
-                approved_request: false,
+                request_events: Vec::new(),
                 identity_id,
                 log: ProviderIdentityLog::Absent,
                 public_name: IdentityPublicName::Unpublished,
@@ -215,18 +235,25 @@ impl ProviderIdentityLogEvents {
             ListingIdentity::NoIdentityInUse => (false, ProviderIdentityJoin::NotAsked),
             ListingIdentity::InUse(key) => key.standing_in(&state),
         };
-        let approved_request = match this_browser {
-            ListingIdentity::InUse(key) if join == ProviderIdentityJoin::Approved => {
-                log.ordered_applicable_events()?.iter().any(|(_, event)| {
-                    matches!(event.body.operations.as_slice(),
-                        [crate::IdentityControlOperation::MemberJoinRequested { member }]
-                            if member.app_id == key.app_id && event.is_self_signed_join_request())
-                })
+        let request_events = match this_browser {
+            ListingIdentity::InUse(key)
+                if matches!(
+                    join,
+                    ProviderIdentityJoin::Approved | ProviderIdentityJoin::Denied
+                ) =>
+            {
+                ListedIdentityLog::applicant_events(&log, &key.app_id)?
             }
-            _ => false,
+            ListingIdentity::InUse(key) if join == ProviderIdentityJoin::Requested => state
+                .pending_joins
+                .iter()
+                .filter(|request| request.member.app_id == key.app_id)
+                .map(|request| request.request_event.clone())
+                .collect(),
+            _ => Vec::new(),
         };
         Ok(ListedIdentityLog {
-            approved_request,
+            request_events,
             identity_id,
             log: ProviderIdentityLog::Read {
                 devices: ProviderLogCount::of(devices.len()),
@@ -526,6 +553,20 @@ mod tests {
             (false, ProviderIdentityJoin::Denied)
         );
 
+        // A delayed denial snapshot can only release the original request.
+        let browser = ListingIdentity::InUse(key.clone());
+        let stale = provider_events(&denied.log)?.read(&browser)?;
+        denied.append(
+            Signer::Asking,
+            IdentityControlOperation::MemberJoinRequested {
+                member: denied.asking.keys(),
+            },
+        )?;
+        let retry = provider_events(&denied.log)?.read(&browser)?;
+        assert_eq!(stale.request_events.len(), 1);
+        assert_eq!(retry.request_events.len(), 1);
+        assert_ne!(stale.request_events, retry.request_events);
+
         // Approved, the key is a device, but this browser has not added the
         // identity under its id yet.
         let approval = asked
@@ -540,19 +581,22 @@ mod tests {
             (false, ProviderIdentityJoin::Approved)
         );
 
-        assert!(
+        assert_eq!(
             provider_events(&asked.log)?
                 .read(&ListingIdentity::InUse(key.clone()))?
-                .approved_request
+                .request_events
+                .len(),
+            1
         );
         let founder_key = ListingAppKey {
             app_id: asked.founder.app.app_id().clone(),
             ..key.clone()
         };
         assert!(
-            !provider_events(&asked.log)?
+            provider_events(&asked.log)?
                 .read(&ListingIdentity::InUse(founder_key))?
-                .approved_request
+                .request_events
+                .is_empty()
         );
 
         // The same member key whose identity here already has a log or

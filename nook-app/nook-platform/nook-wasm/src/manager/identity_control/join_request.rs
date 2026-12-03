@@ -66,7 +66,7 @@ pub enum NookIdentityJoinCompletion {
     Pending,
     /// Approved: the identity is on this browser under its original id.
     Approved,
-    /// Denied: nothing changed.
+    /// Denied: the answered request no longer reserves this key.
     Denied,
 }
 
@@ -125,7 +125,18 @@ impl NookVaultManager {
         .plan()?;
         Ok(match plan {
             IdentityJoinCompletionPlan::Pending => NookIdentityJoinCompletion::Pending,
-            IdentityJoinCompletionPlan::Denied => NookIdentityJoinCompletion::Denied,
+            IdentityJoinCompletionPlan::Denied => {
+                let requests =
+                    nook_core::ListedIdentityLog::applicant_events(&log, app_key.app_id())?;
+                let releases: Vec<_> = requests
+                    .iter()
+                    .map(JoinReservation::ReleaseDenied)
+                    .collect();
+                if !releases.is_empty() {
+                    JoinReservation::publish(app_key.app_id(), &releases).await?;
+                }
+                NookIdentityJoinCompletion::Denied
+            }
             IdentityJoinCompletionPlan::Join(binding) => {
                 ApprovedIdentityJoin {
                     binding,
@@ -218,8 +229,12 @@ impl NookVaultManager {
         }
         .plan()?;
         // A lost provider response does not mean the signed write failed.
-        // Reserve before upload and reuse the same slot on every retry.
-        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(&identity_id)]).await?;
+        // Reserve before upload. Already-pending requests reuse their event ID.
+        let event_id = match &plan {
+            IdentityJoinRequestPlan::Write(write) => &write.event_id,
+            IdentityJoinRequestPlan::AlreadyPending { event_id, .. } => event_id,
+        };
+        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(event_id)]).await?;
         let requested_at = match plan {
             IdentityJoinRequestPlan::Write(write) => {
                 location
@@ -231,7 +246,7 @@ impl NookVaultManager {
                     .await?;
                 write.requested_at
             }
-            IdentityJoinRequestPlan::AlreadyPending { requested_at } => requested_at,
+            IdentityJoinRequestPlan::AlreadyPending { requested_at, .. } => requested_at,
         };
         let requested = NookIdentityJoinRequested {
             identity_id: identity_id.as_str().to_owned(),
@@ -244,8 +259,8 @@ impl NookVaultManager {
     /// Read the identity's log at the source again. Once a device approved
     /// this browser's request, its fresh local identity takes the identity's
     /// original id beside any other identity here, and the log, membership,
-    /// and vault DEKs are stored locally. A pending or denied request changes
-    /// nothing.
+    /// and vault DEKs are stored locally. A denial releases only the signed
+    /// requests covered by this snapshot. Neither outcome grants access.
     #[wasm_bindgen]
     pub async fn complete_identity_join(
         &mut self,
@@ -274,13 +289,6 @@ impl NookVaultManager {
                 label: nook_core::AdoptedIdentityLabel::Kept,
             })
             .await?;
-        if matches!(completion, NookIdentityJoinCompletion::Denied) {
-            JoinReservation::publish(
-                app_key.app_id(),
-                &[JoinReservation::ReleaseDenied(&identity_id)],
-            )
-            .await?;
-        }
         Ok(completion.encode()?)
     }
 
@@ -571,7 +579,8 @@ mod browser_tests {
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
         let identity_id = IdentityId::generate()?;
-        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(&identity_id)]).await?;
+        let request = EventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
+        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(&request)]).await?;
         let directory = NookDatabase::load_identity_directory().await?;
         let keyring = NookDatabase::load_keyring().await?;
         assert_eq!(directory.identities().len(), 2);
@@ -724,11 +733,27 @@ mod browser_tests {
                 .selected()?
                 .has_reserved_join()
         );
-        JoinReservation::publish(
-            applicant.app_id(),
-            &[JoinReservation::ReleaseDenied(&family)],
-        )
-        .await?;
+        let remote = source.decode()?;
+        let events = manager
+            .identity_source(&remote)
+            .await?
+            .identity_events(&family)
+            .await?;
+        let log = IdentityControlLog::new(family.clone())
+            .union_storage_bytes(&events)
+            .map_err(|r| r.cause)?;
+        let requests = nook_core::ListedIdentityLog::applicant_events(&log, applicant.app_id())?;
+        let first = requests
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("missing request"))?;
+        JoinReservation::publish(applicant.app_id(), &[JoinReservation::ReleaseDenied(first)])
+            .await?;
+        assert!(
+            !NookDatabase::load_identity_directory()
+                .await?
+                .selected()?
+                .has_reserved_join()
+        );
         let location = source.decode()?;
         manager
             .identity_source(&location)

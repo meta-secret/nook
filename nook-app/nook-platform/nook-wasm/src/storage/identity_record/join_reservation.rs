@@ -4,31 +4,28 @@
 use super::{IdentityDbWriteIdentityDirectory, MembershipTransaction};
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    AppId, IdentityId, ListedIdentityLog, ListingIdentity, ListingLocalIdentity, LocalIdentityLog,
-    ProviderIdentityJoin, ProviderIdentityLog,
+    AppId, EventId, IdentityVaultEventId, ListedIdentityLog, ListingIdentity, ListingLocalIdentity,
+    LocalIdentityLog, ProviderIdentityJoin, ProviderIdentityLog,
 };
 
 pub(crate) enum JoinReservation<'a> {
-    Hold(&'a IdentityId),
-    ReleaseDenied(&'a IdentityId),
+    Hold(&'a EventId),
+    ReleaseDenied(&'a EventId),
 }
 
 impl<'a> JoinReservation<'a> {
-    fn observed(row: &'a ListedIdentityLog) -> Option<Self> {
-        if row.approved_request {
-            return Some(Self::Hold(&row.identity_id));
-        }
-        match row.log {
+    fn observed(row: &'a ListedIdentityLog) -> impl Iterator<Item = Self> {
+        row.request_events.iter().filter_map(|id| match row.log {
             ProviderIdentityLog::Read {
-                join: ProviderIdentityJoin::Requested,
+                join: ProviderIdentityJoin::Requested | ProviderIdentityJoin::Approved,
                 ..
-            } => Some(Self::Hold(&row.identity_id)),
+            } => Some(Self::Hold(id)),
             ProviderIdentityLog::Read {
                 join: ProviderIdentityJoin::Denied,
                 ..
-            } => Some(Self::ReleaseDenied(&row.identity_id)),
+            } => Some(Self::ReleaseDenied(id)),
             _ => None,
-        }
+        })
     }
 
     pub(crate) async fn reconcile(
@@ -41,7 +38,7 @@ impl<'a> JoinReservation<'a> {
         if key.local != ListingLocalIdentity::Fresh {
             return Ok(());
         }
-        let updates: Vec<_> = logs.iter().filter_map(Self::observed).collect();
+        let updates: Vec<_> = logs.iter().flat_map(Self::observed).collect();
         if !updates.is_empty() {
             Self::publish(&key.app_id, &updates).await?;
         }
@@ -68,8 +65,10 @@ impl<'a> JoinReservation<'a> {
         let mut record = current.clone();
         for update in updates {
             match update {
-                Self::Hold(target) => record.reserve_join(target),
-                Self::ReleaseDenied(target) => record.release_denied_join(target),
+                Self::Hold(id) => record.reserve_join(&IdentityVaultEventId::parse(id.as_str())?),
+                Self::ReleaseDenied(id) => {
+                    record.release_denied_join(&IdentityVaultEventId::parse(id.as_str())?);
+                }
             }
         }
         if record == *current {

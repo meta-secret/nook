@@ -14,7 +14,7 @@
 
 use super::{AppKeyIdentityMembership, IdentityDirectory};
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
-use crate::{AppKey, IdentityId, IdentityRecord};
+use crate::{AppKey, IdentityId, IdentityRecord, IdentityVaultEventId};
 
 /// Whether the local identity already has a replicated control log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,16 +68,16 @@ pub struct FreshIdentityNaming<'a> {
 
 impl IdentityRecord {
     /// Keep this provisional key available to complete an outstanding join.
-    pub fn reserve_join(&mut self, target: &IdentityId) {
-        if self.identity_id != *target && !self.reserved_joins.contains(target) {
-            self.reserved_joins.push(target.clone());
+    pub fn reserve_join(&mut self, event: &IdentityVaultEventId) {
+        if !self.reserved_joins.contains(event) {
+            self.reserved_joins.push(event.clone());
         }
     }
 
-    /// A verified denial releases only its own target. Absence from a
-    /// provider listing cannot prove that another provider denied a request.
-    pub fn release_denied_join(&mut self, target: &IdentityId) {
-        self.reserved_joins.retain(|id| id != target);
+    /// A signed denial of an earlier request to the same keyring cannot
+    /// release the key reserved by a subsequent request.
+    pub fn release_denied_join(&mut self, event: &IdentityVaultEventId) {
+        self.reserved_joins.retain(|id| id != event);
     }
 
     #[must_use]
@@ -496,8 +496,9 @@ mod tests {
     fn pending_keys_remain_adoptable_but_cannot_found_a_keyring() -> anyhow::Result<()> {
         let key = AppKey::generate()?;
         let (installation, local) = Installation::new().protect(&key)?;
-        let first = IdentityId::generate()?;
-        let second = IdentityId::generate()?;
+        let target = IdentityId::generate()?;
+        let first = IdentityVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
+        let second = IdentityVaultEventId::parse(&format!("sha256u:{}", "b".repeat(43)))?;
         let mut record = installation.directory.selected()?.clone();
         let original = serde_json::to_string(&record)?;
         assert!(!original.contains("reserved_joins"));
@@ -506,7 +507,8 @@ mod tests {
         record.reserve_join(&first);
         record.reserve_join(&second);
         record = serde_json::from_str(&serde_json::to_string(&record)?)?;
-        record.release_denied_join(&second);
+        record.release_denied_join(&first);
+        record.release_denied_join(&first);
         let directory = installation
             .directory
             .replace_selected(record.clone())
@@ -515,14 +517,14 @@ mod tests {
         assert_eq!(
             directory.invitation_binding(&IdentityInvitationBindingRequest {
                 app_key: &key,
-                invited: &first,
+                invited: &target,
                 local_log: LocalIdentityLog::Empty,
             })?,
             IdentityInvitationBinding::Adopt {
                 local_identity_id: local
             }
         );
-        record.release_denied_join(&first);
+        record.release_denied_join(&second);
         assert_eq!(serde_json::to_string(&record)?, original);
         Ok(())
     }
