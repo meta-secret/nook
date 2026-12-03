@@ -1,3 +1,7 @@
+import {
+  authorizedAccountsClient,
+  AuthorizedAccountsSource,
+} from '$lib/vault/authorized-accounts'
 import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { err, ok } from 'neverthrow'
@@ -40,6 +44,18 @@ import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 beforeEach(() => {
+  // Entering the invite panel loads its account picker immediately.
+  vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+    ok({
+      source: AuthorizedAccountsSource.GoogleDrive,
+      folderId: 'test-folder',
+      accessToken: 'test-token',
+      accountHint: 'owner@example.test',
+    }),
+  )
+  vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+    ok({ accounts: [] }),
+  )
   vi.spyOn(
     googleOAuthSession,
     'prepareGoogleVaultFolderAuth',
