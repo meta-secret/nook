@@ -31,6 +31,7 @@ nothing.
     IdentityPlanOutcomeKind,
     type IdentityPlanRun,
   } from '$lib/vault/identity-plan-actions'
+  import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
   import { IdentityPages, type AddedKeyring } from '$lib/vault/identity-pages'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -116,8 +117,14 @@ nothing.
       },
     }
     try {
+      // A new key starts its own session. Preserve only the chosen cloud for
+      // the join, since that session no longer has the staged provider.
+      const draft = vault.providerDraft
+      const remote = (entry.decision === 'askToJoin' || entry.decision === 'recoverWithPassphrase')
+        && GuidedCloudInventory.readSource(draft)
       const run: IdentityPlanRun = {
-        source: recoveryProviderSource(vault),
+        source: remote ? { kind: 'remote', source: remote } : recoveryProviderSource(vault),
+        ...(remote ? { guidedDraft: draft } : {}),
         planned: [entry],
       }
       const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)

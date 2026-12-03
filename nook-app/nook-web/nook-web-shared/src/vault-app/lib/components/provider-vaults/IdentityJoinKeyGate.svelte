@@ -63,8 +63,10 @@ gate leaves the join and asks nothing.
 </script>
 
 {#if waitsForDevice}
+  <!-- Resume the selected join. Loading the old session here replaces the provider draft. -->
   <PasskeyAuthOverlay
     {vault}
+    initializeSession={false}
     onDismiss={() => new IdentityJoinActions(localIdentityAction(vault)).cancel()}
   />
 {/if}

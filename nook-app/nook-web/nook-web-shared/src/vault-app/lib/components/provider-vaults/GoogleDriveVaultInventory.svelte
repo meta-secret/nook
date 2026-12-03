@@ -267,7 +267,7 @@ Checking which passkey opens an identity decrypts in memory.
         kind: 'remote',
         source: { kind: 'googleDrive', accessToken },
       }
-      const run: IdentityPlanRun = { source, planned: [entry] }
+      const run: IdentityPlanRun = { source, guidedDraft: vault.providerDraft, planned: [entry] }
       const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
       if (
         entry.choice.standing.kind === 'openedByPasskey' &&
@@ -350,6 +350,7 @@ Checking which passkey opens an identity decrypts in memory.
         }
         const run: IdentityPlanRun = {
           source,
+          guidedDraft: vault.providerDraft,
           planned: decide(choice),
         }
         const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)

@@ -528,6 +528,20 @@ describe('Google Drive provider setup', () => {
     },
   )
 
+  test('asking to join keeps the selected Drive account for the new key', async () => {
+    const target = joinedSummary('idn_strangerabc', 'deviceKeyNotMember', 0)
+    listVaults({ root: 'found', listing: { vaults: [target], identities: [] } })
+    const draft = signedInDrive()
+    const { view, vault } = renderWizard(draft)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    await fireEvent.click(await DecisionButtons.of(view, 'askToJoin'))
+    await vi.waitFor(() =>
+      expect(vault.identityJoin).toMatchObject({
+        join: { source: DRIVE_SOURCE, guidedDraft: draft },
+      }),
+    )
+  })
+
   test('on the recovery screen, finding the passkey offers adding it, and the keyring it adds keeps Drive without opening a vault', async () => {
     const first = summary('store_othervault1', { state: 'unchecked' })
     const second = summary('store_othervault2', { state: 'unchecked' })

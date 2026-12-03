@@ -32,6 +32,7 @@ import {
   RemoteVaultChoices,
   type RemoteVaultChoiceList,
 } from '$lib/vault/state/provider.svelte'
+import { ProviderDraftFixture } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import RemoteVaultChoice from '../../../../nook-web-shared/src/vault-app/lib/components/login/RemoteVaultChoice.svelte'
 
@@ -377,6 +378,50 @@ describe('Recovery vault choice', () => {
     expect(view.getByTestId('passkey-auth-overlay')).toBeTruthy()
     // Nothing is recovered yet: the join asks once a key exists.
     expect(onApplied).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    [ProviderDraftFixture.githubEntered, 'github'],
+    [ProviderDraftFixture.icloudShared, 'iCloud'],
+    [ProviderDraftFixture.s3Ready, 's3'],
+  ] as const)(
+    'keeps the selected provider for an additional key (%s)',
+    async (makeDraft, kind) => {
+      const { view, vault } = renderChoice([choice(strangerVault)])
+      const draft = makeDraft()
+      vault.stageProviderDraft(draft)
+      const ask = view
+        .getAllByTestId('provider-identity-decision')
+        .find((button) => button.dataset.decision === 'askToJoin')
+      if (!ask) throw new Error('no join offered')
+      await fireEvent.click(ask)
+      await vi.waitFor(() =>
+        expect(vault.identityJoin).toMatchObject({
+          join: {
+            source: { kind: 'remote', source: { kind } },
+            guidedDraft: draft,
+          },
+        }),
+      )
+    },
+  )
+
+  test('authorizing a join keeps the selected provider instead of loading the old session', async () => {
+    const { view, vault } = renderChoice([choice(strangerVault)])
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    const unlock = vi
+      .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
+      .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
+    const ask = view
+      .getAllByTestId('provider-identity-decision')
+      .find((button) => button.dataset.decision === 'askToJoin')
+    if (!ask) throw new Error('no join offered')
+    await fireEvent.click(ask)
+    await fireEvent.click(
+      await view.findByTestId('device-protection-unlock-btn'),
+    )
+    expect(unlock).toHaveBeenCalledExactlyOnceWith({ initializeSession: false })
+    expect(vault.identityJoin.kind).toBe(IdentityJoinWaitKind.Device)
   })
 
   test.each([

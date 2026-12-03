@@ -103,10 +103,11 @@ export class GuidedCloudInventory {
     this.vault = vault;
     this.access = new AccessCheckActions(vault);
     this.draft = draft;
-    this.source = this.readSource(draft);
+    this.source = GuidedCloudInventory.readSource(draft);
   }
 
-  private readSource(draft: ProviderDraft): NookRemoteSource | false {
+  /** A named source survives the session change when joining with a new key. */
+  static readSource(draft: ProviderDraft): NookRemoteSource | false {
     if (draft.type === "oauth-file" && draft.preset === "google-drive") {
       const connection = FirstRunActions.driveConnection(draft);
       return (
