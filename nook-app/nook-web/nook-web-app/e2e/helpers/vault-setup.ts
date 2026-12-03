@@ -195,10 +195,16 @@ export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
   await page.evaluate(async () => {
-    const manager = window.__nookVault?.admitManager()
-    if (!manager || manager.isErr())
-      throw new Error('Expected an unlocked device')
-    await manager.value.name_fresh_identity('Personal')
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Vault runtime is not exposed')
+    // The unlocked dashboard can still be reading the identity snapshot.
+    // Queue naming with that read, as first-run setup does.
+    const named = await vault.enqueueStorage(async () => {
+      const manager = vault.admitManager()
+      if (manager.isOk()) await manager.value.name_fresh_identity('Personal')
+      return manager
+    })
+    if (named.isErr()) throw new Error(named.error.translationKey)
   })
   // Reopen as a locked device so the fixture exercises explicit authorization.
   await page.evaluate(() =>
