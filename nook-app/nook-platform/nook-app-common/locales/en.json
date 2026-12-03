@@ -2189,6 +2189,8 @@
     "vaults_hint": "Add a vault or rename one"
   },
   "add_device": {
+    "skip_to_vault": "Skip and open vault",
+    "skip_to_dashboard": "Skip and go to dashboard",
     "passphrase_one_line": "Keep the passphrase on one line.",
     "passphrase_generation_failed": "Couldn’t generate a passphrase. Enter your own or try again.",
     "title": "Add a device",

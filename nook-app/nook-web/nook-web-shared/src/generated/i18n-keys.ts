@@ -87,6 +87,8 @@ export const I18N_KEYS = {
   AddDeviceSharingPreview: 'add_device.sharing_preview',
   AddDeviceShowLink: 'add_device.show_link',
   AddDeviceSingleDevice: 'add_device.single_device',
+  AddDeviceSkipToDashboard: 'add_device.skip_to_dashboard',
+  AddDeviceSkipToVault: 'add_device.skip_to_vault',
   AddDeviceTitle: 'add_device.title',
   AddSecretAddressDesc: 'add_secret.address_desc',
   AddSecretApiKeyWebsiteHint: 'add_secret.api_key_website_hint',

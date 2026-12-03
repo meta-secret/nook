@@ -70,6 +70,7 @@
   {#key step.identityId + ':' + step.mountId}
     <AddDeviceFlow
       {vault}
+      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToDashboard)}
       identityName={activeMember.identityLabel || step.label}
       keyringId={step.identityId}
       preferredMountId={mount.id}

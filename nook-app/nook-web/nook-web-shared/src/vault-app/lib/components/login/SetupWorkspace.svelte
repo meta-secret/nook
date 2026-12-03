@@ -134,6 +134,23 @@
     align-items: center;
     margin-block: 0.5rem 0.75rem;
   }
+  .step-navigation:has(:global(.setup-skip)) {
+    gap: 0.5rem;
+  }
+  .step-navigation :global(.setup-skip) {
+    margin-inline-start: auto;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--setup-dim);
+    text-decoration: none;
+  }
+  .step-navigation :global(.setup-skip:enabled:hover) {
+    background: var(--setup-action);
+    border-color: var(--setup-ink);
+    color: var(--setup-ink);
+  }
+  .step-navigation :global(.setup-skip:disabled) {
+    opacity: 0.55;
+  }
   .step-navigation :global(.setup-dock-back) {
     border: 1px dashed var(--setup-dim);
     padding-inline: 0.875rem;
@@ -144,6 +161,21 @@
   }
   .step-navigation :global(.setup-dock-back:disabled) {
     opacity: 0.55;
+  }
+  @media (width < 36rem) {
+    .step-navigation:has(:global(.setup-skip)) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+    }
+    .step-navigation:has(:global(.setup-skip)) :global(button) {
+      width: 100%;
+      padding: 0.375rem;
+      overflow-wrap: anywhere;
+    }
+    .step-navigation:has(:global(.setup-skip)) :global(svg) {
+      flex-shrink: 0;
+    }
   }
   .setup-panel:has(.step-navigation) + .actions {
     margin-top: 0;

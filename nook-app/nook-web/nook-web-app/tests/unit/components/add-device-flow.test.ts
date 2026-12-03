@@ -90,7 +90,13 @@ function renderFlow(
     vault,
     identityName: IDENTITY,
     vaultName: 'Work vault',
-    ...(guided ? { onBackToCloud: vi.fn(), preferredMountId: mount.id } : {}),
+    ...(guided
+      ? {
+          onBackToCloud: vi.fn(),
+          preferredMountId: mount.id,
+          skipLabel: vault.t(I18N_KEYS.AddDeviceSkipToVault),
+        }
+      : {}),
     onBack: vi.fn(),
     onOpenSync: vi.fn(),
     onManageAccounts: vi.fn(),
@@ -159,6 +165,7 @@ describe('add a device', () => {
       view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
         ?.textContent,
     ).toContain('03')
+    expect(view.queryByTestId('add-device-skip')).toBeFalsy()
     expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
     expect(document.activeElement).toBe(
       view.getByTestId('onboard-settings-heading'),
@@ -715,6 +722,7 @@ describe('add a device', () => {
     }
     expect(await view.findByTestId('onboard-enrollment-result')).toBeTruthy()
     expect(view.getAllByTestId('add-device-done')).toHaveLength(1)
+    expect(view.queryByTestId('add-device-skip')).toBeFalsy()
     expect(view.queryByTestId('setup-open-vault')).toBeFalsy()
   })
 
@@ -739,6 +747,48 @@ describe('add a device', () => {
       'Could not load the identity.',
     )
   })
+})
+
+test('skipping an adopted keyring invitation leaves setup for the dashboard', async () => {
+  const vault = VaultStateTestFixture.create()
+  const mount = cloudMount()
+  const member = snapshot('member')
+  const origin = window.location.href
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.identityControl.view = {
+    kind: IdentityControlViewKind.Ready,
+    snapshot: member,
+  }
+  vault.identityControl.mounts = [mount]
+  const step: GuidedKeyringInvite = {
+    phase: GuidedKeyringInvitePhase.Ready,
+    identityId: member.identityId,
+    label: member.identityLabel,
+    mountId: mount.id,
+    failure: '',
+    epoch: vault.sessionEpoch,
+    origin,
+    cloud: false,
+    switchIdentity: false,
+    restoreOnly: false,
+  }
+  vault.guidedKeyringInvite = step
+  const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+  const view = render(GuidedKeyringInviteStep, { vault, step })
+  const skip = view.getByTestId('add-device-skip')
+  expect(skip.textContent).toContain(
+    vault.t(I18N_KEYS.AddDeviceSkipToDashboard),
+  )
+  expect(view.getByTestId('add-device-back')).toBeTruthy()
+  try {
+    await fireEvent.click(skip)
+    expect(vault.guidedKeyringInvite).toBe(false)
+    expect(window.location.pathname).toBe('/identities')
+    expect(issue).not.toHaveBeenCalled()
+    expect(vault.isAuthenticated).toBe(false)
+  } finally {
+    window.history.replaceState({}, '', origin)
+  }
 })
 
 test('reports the selected keyring operation and leaves failed or invalid scopes actionable', async () => {
