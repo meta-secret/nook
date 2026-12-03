@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
-  nameFirstVault,
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openManagePage,
@@ -47,14 +46,15 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     await devices.step('first device: vault PIN key', async () => {
       await startVaultWithPin(first)
     })
-    await devices.step('first device: local vault', () =>
-      nameFirstVault(vault, 'S3 vault'),
-    )
-    await devices.step('first device: connect S3', () =>
-      connectS3InFirstRun(vault, {
-        keyPrefix: uniqueS3KeyPrefix('two-devices'),
-        identity: LocalS3Identity.DeviceA,
-      }),
+    await devices.step('first device: discover S3 and create the vault', () =>
+      connectS3InFirstRun(
+        vault,
+        {
+          keyPrefix: uniqueS3KeyPrefix('two-devices'),
+          identity: LocalS3Identity.DeviceA,
+        },
+        'S3 vault',
+      ),
     )
     await devices.step('first device: login saved', async () => {
       await openVaultPage(vault)

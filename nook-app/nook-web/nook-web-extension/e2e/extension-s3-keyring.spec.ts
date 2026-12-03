@@ -23,7 +23,6 @@ import {
   connectS3InFirstRun,
   createFirstRunKey,
   createIsolatedContext,
-  nameFirstVault,
   disableVaultIdleLock,
   issueIdentityEnrollmentCode,
   localizeAppLinkForE2e,
@@ -76,16 +75,21 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
     const vaultPage = await context.newPage()
     await vaultPage.goto(simpleVaultBaseUrl)
     await createFirstRunKey(vaultPage)
-    await nameFirstVault(vaultPage, VAULT_NAME)
-    await connectS3InFirstRun(vaultPage, {
-      keyPrefix: uniqueS3KeyPrefix('extension'),
-      identity: LocalS3Identity.DeviceA,
-    })
+    await expect(vaultPage.getByTestId('first-run-vault-step')).toHaveCount(0)
+    await connectS3InFirstRun(
+      vaultPage,
+      {
+        keyPrefix: uniqueS3KeyPrefix('extension'),
+        identity: LocalS3Identity.DeviceA,
+      },
+      VAULT_NAME,
+    )
     await openIdentitiesPage(vaultPage)
     await expect(vaultPage.getByTestId('identity-card-label')).toHaveText(
       'Personal',
       { timeout: EXTENSION_UNLOCK_TIMEOUT_MS },
     )
+    await expect(vaultPage.getByTestId('identity-switcher')).toHaveCount(0)
     await disableVaultIdleLock(vaultPage)
     await openVaultPage(vaultPage)
     await addSecret(

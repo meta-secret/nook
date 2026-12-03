@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
-  nameFirstVault,
   openIdentitiesPage,
   openVaultPage,
   uniqueS3KeyPrefix,
@@ -20,11 +19,14 @@ test('the third setup step opens the same vault on another device', async () => 
   await runScenario(async (devices) => {
     const first = await devices.open('first-device')
     const vault = await startVaultWithPin(first)
-    await nameFirstVault(vault, 'Citadel')
-    await connectS3InFirstRun(vault, {
-      keyPrefix: uniqueS3KeyPrefix('first-run-link'),
-      identity: LocalS3Identity.DeviceA,
-    })
+    await connectS3InFirstRun(
+      vault,
+      {
+        keyPrefix: uniqueS3KeyPrefix('first-run-link'),
+        identity: LocalS3Identity.DeviceA,
+      },
+      'Citadel',
+    )
     await openVaultPage(vault)
     await saveLogin(vault)
     await openIdentitiesPage(vault)

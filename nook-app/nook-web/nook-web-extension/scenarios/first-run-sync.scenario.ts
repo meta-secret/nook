@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { nameFirstVault } from '../../nook-web-app/e2e/helpers'
 import { runScenario, startVaultWithPin } from './steps'
 
-// The offline vault exists before the cloud picker opens.
+// Choosing cloud storage must not create a vault before discovery.
 test('first run at the sync provider step with a PIN key', async () => {
   await runScenario(async (devices) => {
     const browser = await devices.open('this-device')
     const vault = await startVaultWithPin(browser)
-    await nameFirstVault(vault, 'Local vault')
+    await expect(vault.getByTestId('first-run-vault-step')).toHaveCount(0)
     await vault.getByTestId('setup-start-cloud').click()
     await expect(
       vault

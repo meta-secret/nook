@@ -3,7 +3,6 @@ import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
   connectS3OnRecoveryScreen,
-  nameFirstVault,
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openIdentitiesPage,
@@ -88,8 +87,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
     let storeId = ''
     await devices.step('first device: S3 keyring with a login', async () => {
       await startVaultWithPin(first)
-      await nameFirstVault(vault, 'S3 keyring')
-      await connectS3InFirstRun(vault, location)
+      await connectS3InFirstRun(vault, location, 'S3 keyring')
       await openVaultPage(vault)
       await saveLogin(vault)
       storeId = await openStoreId(vault)
