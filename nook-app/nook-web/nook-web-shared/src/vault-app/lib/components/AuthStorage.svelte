@@ -366,7 +366,7 @@
                              vault cannot use it. -->
                         {#if !supportsVaultReplication}
                           <span
-                            class="block text-[11px] text-amber-700 dark:text-amber-300"
+                            class="block text-[11px] text-warning"
                             data-testid="provider-capability-{provider.id}"
                           >
                             {vault.t(providerCapabilityLabelKey(provider))}

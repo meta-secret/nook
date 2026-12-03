@@ -182,7 +182,7 @@
 
   {#if notice.kind === ExtensionConsentWorkflowNoticeKind.Message && !isDeliveredSuccess}
     <p
-      class="rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"
+      class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
       role="alert"
     >
       {vault.t(notice.translationKey)}
@@ -190,7 +190,7 @@
   {:else if notice.kind === ExtensionConsentWorkflowNoticeKind.Rejected}
     {#if notice.rejection.kind === ExtensionConsentRejectionKind.WithReason}
       <p
-        class="rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"
+        class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
         data-extension-pairing-rejection-reason={notice.rejection.reason}
         role="alert"
       >
@@ -198,7 +198,7 @@
       </p>
     {:else}
       <p
-        class="rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"
+        class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
         role="alert"
       >
         {vault.t(notice.translationKey)}

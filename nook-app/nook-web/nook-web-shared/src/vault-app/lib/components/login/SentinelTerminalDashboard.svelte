@@ -214,7 +214,7 @@
 </script>
 
 <div
-  class="min-h-screen bg-[#090b09] p-4 pt-20 font-mono text-[#b7ff95] sm:p-10 sm:pt-24"
+  class="min-h-screen bg-background p-4 pt-20 font-mono text-terminal sm:p-10 sm:pt-24"
   data-testid="sentinel-terminal-dashboard"
   data-sentinel-dashboard-focus
   tabindex="-1"
@@ -233,10 +233,10 @@
     {...status === SentinelGenesisPhase.Inactive
       ? { "data-testid": "sentinel-genesis-policy-step" }
       : {}}
-    class="mx-auto max-w-6xl overflow-hidden rounded-xl border border-[#41613b] bg-[#030503] shadow-[0_0_80px_rgb(93_255_103/0.08)]"
+    class="mx-auto max-w-6xl overflow-hidden rounded-xl border border-border bg-card shadow-[0_0_80px_color-mix(in_srgb,var(--terminal)_8%,transparent)]"
   >
     <header
-      class="flex items-center justify-between border-b border-[#2d4229] bg-[#101510] px-5 py-3 text-xs"
+      class="flex items-center justify-between border-b border-border bg-card px-5 py-3 text-xs"
     >
       <div class="flex gap-2">
         <span class="size-3 rounded-full bg-[#ff5f57]"></span>
@@ -248,9 +248,9 @@
     </header>
 
     <div class="grid min-h-[44rem] lg:grid-cols-[1fr_18rem]">
-      <div class="flex min-w-0 flex-col border-[#22321f] lg:border-r">
+      <div class="flex min-w-0 flex-col border-border lg:border-r">
         <div
-          class="flex items-center gap-3 border-b border-[#22321f] px-6 py-5 text-[#6ca85e]"
+          class="flex items-center gap-3 border-b border-border px-6 py-5 text-muted-foreground"
         >
           <Terminal class="size-5" />
           <span>INTERACTIVE GENESIS / SESSION 0x7F21</span>
@@ -263,13 +263,13 @@
           {#each policyLines as line, index (index)}
             <p
               class:mt-3={line.tone === SentinelTerminalLineTone.Answer}
-              class:text-[#d4ffc7]={line.tone ===
+              class:text-foreground={line.tone ===
                 SentinelTerminalLineTone.Answer}
-              class:text-[#83e273]={line.tone ===
+              class:text-terminal={line.tone ===
                 SentinelTerminalLineTone.Success}
-              class:text-[#d9c365]={line.tone ===
+              class:text-warning={line.tone ===
                 SentinelTerminalLineTone.Accent}
-              class:text-[#6f9f65]={line.tone ===
+              class:text-muted-foreground={line.tone ===
                 SentinelTerminalLineTone.Muted}
               class="whitespace-pre-wrap"
             >
@@ -278,20 +278,20 @@
           {/each}
 
           {#if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Confirm}
-            <div class="mt-7 border border-[#4f7a46] bg-[#081008] p-5">
-              <p class="text-[#d9c365]">REVIEW GENESIS</p>
+            <div class="mt-7 border border-dim bg-background p-5">
+              <p class="text-warning">REVIEW GENESIS</p>
               <p class="mt-3">{name} · {threshold}-of-{participantCount}</p>
-              <p class="text-[#6f9f65]">
+              <p class="text-muted-foreground">
                 {vault.t(I18N_KEYS.LoginSentinelTerminalParticipantOne)}
               </p>
             </div>
           {:else if status !== SentinelGenesisPhase.Inactive && status !== SentinelGenesisPhase.AwaitingCompletionCheck}
             <div
-              class="mt-7 space-y-5 border border-[#4f7a46] bg-[#081008] p-5"
+              class="mt-7 space-y-5 border border-dim bg-background p-5"
               data-testid="sentinel-genesis-ceremony-step"
             >
               <div class="flex items-center justify-between gap-4">
-                <p class="text-[#d9c365]">
+                <p class="text-warning">
                   {vault.t(I18N_KEYS.LoginSentinelGenesisRequestTitle)}
                 </p>
                 <span data-testid="sentinel-genesis-progress">
@@ -299,12 +299,12 @@
                 </span>
               </div>
               <textarea
-                class="min-h-28 w-full border border-[#22321f] bg-[#030503] p-3 text-xs text-[#d4ffc7]"
+                class="min-h-28 w-full border border-border bg-card p-3 text-xs text-foreground"
                 readonly
                 data-testid="sentinel-genesis-request-output"
                 value={request}></textarea>
               <button
-                class="inline-flex items-center gap-2 border border-[#4f7a46] px-4 py-2 text-xs"
+                class="inline-flex items-center gap-2 border border-dim px-4 py-2 text-xs"
                 data-testid="sentinel-genesis-copy-request"
                 onclick={() =>
                   void (() => {
@@ -332,10 +332,10 @@
                   : vault.t(I18N_KEYS.CommonCopy)}
               </button>
               {#if status === SentinelGenesisPhase.CollectingParticipants}
-                <label class="block text-[#83e273]">
+                <label class="block text-terminal">
                   ? {vault.t(I18N_KEYS.LoginSentinelGenesisResponseLabel)} ›
                   <textarea
-                    class="mt-2 min-h-24 w-full border border-[#22321f] bg-[#030503] p-3 text-xs text-[#d4ffc7] outline-none focus:border-[#83e273]"
+                    class="mt-2 min-h-24 w-full border border-border bg-card p-3 text-xs text-foreground outline-none focus:border-terminal"
                     data-testid="sentinel-genesis-response-input"
                     bind:value={response}
                     placeholder={vault.t(
@@ -343,7 +343,7 @@
                     )}></textarea>
                 </label>
                 <button
-                  class="inline-flex items-center gap-2 border border-[#4f7a46] bg-[#11200f] px-5 py-3 text-xs text-[#d4ffc7] disabled:opacity-30"
+                  class="inline-flex items-center gap-2 border border-dim bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-add-participant"
                   disabled={!response.trim() || isBusy || actionBusy}
                   onclick={() => void addParticipant()}
@@ -360,7 +360,7 @@
           <div class="mt-7">
             {#if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Total}
               <p>
-                <span class="text-[#83e273]">?</span>
+                <span class="text-terminal">?</span>
                 {vault.t(I18N_KEYS.LoginSentinelTerminalTotalQuestion)}
               </p>
               <div class="mt-3 flex flex-wrap gap-2">
@@ -371,7 +371,7 @@
                           "data-testid": "sentinel-genesis-participant-count",
                         }
                       : {}}
-                    class={`border px-4 py-2 text-xs ${choice === participantCount ? "border-[#83e273] bg-[#11200f] text-[#d4ffc7]" : "border-[#22321f] text-[#5e8955]"}`}
+                    class={`border px-4 py-2 text-xs ${choice === participantCount ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}`}
                     data-participant-count={choice}
                     onclick={() => chooseTotal(choice)}
                     >❯ {choice}
@@ -381,7 +381,7 @@
               </div>
             {:else if status === SentinelGenesisPhase.Inactive && policyStep === SentinelTerminalPolicyStep.Threshold}
               <p>
-                <span class="text-[#83e273]">?</span>
+                <span class="text-terminal">?</span>
                 {vault.t(I18N_KEYS.LoginSentinelTerminalThresholdQuestion)}
               </p>
               <div class="mt-3 flex flex-wrap gap-2">
@@ -390,7 +390,7 @@
                     {...choice === threshold
                       ? { "data-testid": "sentinel-genesis-threshold" }
                       : {}}
-                    class={`border px-4 py-2 text-xs ${choice === threshold ? "border-[#83e273] bg-[#11200f] text-[#d4ffc7]" : "border-[#22321f] text-[#5e8955]"}`}
+                    class={`border px-4 py-2 text-xs ${choice === threshold ? "border-terminal bg-secondary text-foreground" : "border-border text-muted-foreground"}`}
                     onclick={() => chooseThreshold(choice)}
                     >❯ {choice} of {participantCount}</button
                   >
@@ -399,11 +399,11 @@
             {:else if status === SentinelGenesisPhase.Inactive}
               <div class="flex flex-wrap items-center justify-between gap-4">
                 <p>
-                  <span class="text-[#83e273]">?</span>
+                  <span class="text-terminal">?</span>
                   {vault.t(I18N_KEYS.LoginSentinelTerminalStartQuestion)}
                 </p>
                 <button
-                  class="flex items-center gap-2 border border-[#83e273] bg-[#11200f] px-5 py-3 text-xs text-[#d4ffc7] disabled:opacity-30"
+                  class="flex items-center gap-2 border border-terminal bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
                   data-testid="sentinel-genesis-start"
                   disabled={!policyValid || isBusy || actionBusy}
                   onclick={() => void start()}
@@ -414,7 +414,7 @@
               </div>
             {:else if canFinalize}
               <button
-                class="flex items-center gap-2 border border-[#83e273] bg-[#11200f] px-5 py-3 text-xs text-[#d4ffc7] disabled:opacity-30"
+                class="flex items-center gap-2 border border-terminal bg-secondary px-5 py-3 text-xs text-foreground disabled:opacity-30"
                 data-testid="sentinel-genesis-finalize"
                 disabled={!canFinalize || isBusy || actionBusy}
                 onclick={() => void finalize()}
@@ -431,14 +431,14 @@
 
           {#if status === SentinelGenesisPhase.DeliveringShares || deliveries.length > 0}
             <div
-              class="mt-7 border border-[#83e273] bg-[#0c190b] p-5 text-[#a5f58f]"
+              class="mt-7 border border-terminal bg-secondary p-5 text-terminal"
               data-testid="sentinel-genesis-deliveries"
             >
               <p class="flex items-center gap-2 font-bold">
                 <Check class="size-4" />
                 {vault.t(I18N_KEYS.LoginSentinelGenesisDeliveryTitle)}
               </p>
-              <p class="mt-2 text-xs text-[#6ca85e]">
+              <p class="mt-2 text-xs text-muted-foreground">
                 {vault.t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
               </p>
               {#each memberDeliveries as delivery, index (delivery.deviceId)}
@@ -459,7 +459,7 @@
                       {index + 2}
                     </p>
                     <textarea
-                      class="mt-2 min-h-20 w-full border border-[#22321f] bg-[#030503] p-3 text-xs"
+                      class="mt-2 min-h-20 w-full border border-border bg-card p-3 text-xs"
                       readonly
                       data-testid="sentinel-genesis-delivery-output"
                       value={delivery.payload}></textarea>
@@ -470,13 +470,13 @@
               <p class="mt-5 font-bold">
                 {vault.t(I18N_KEYS.LoginSentinelOnboardingVaultReadyTitle)}
               </p>
-              <p class="mt-2 text-xs text-[#6ca85e]">
+              <p class="mt-2 text-xs text-muted-foreground">
                 {vault.t(
                   I18N_KEYS.LoginSentinelOnboardingVaultReadyDescription,
                 )}
               </p>
               <button
-                class="mt-5 border border-[#83e273] px-5 py-3 text-xs disabled:opacity-30"
+                class="mt-5 border border-terminal px-5 py-3 text-xs disabled:opacity-30"
                 data-testid="sentinel-genesis-delivery-complete"
                 disabled={memberDeliveries.length === 0}
                 onclick={async () => {
@@ -492,29 +492,29 @@
         </div>
       </div>
 
-      <aside class="flex flex-col bg-[#080b08] p-5 text-xs">
-        <p class="text-[#456440]">SESSION STATE</p>
+      <aside class="flex flex-col bg-background p-5 text-xs">
+        <p class="text-muted-foreground">SESSION STATE</p>
         <dl class="mt-5 space-y-4">
           <div>
-            <dt class="text-[#456440]">DRAFT</dt>
-            <dd class="mt-1 break-words text-[#a5f58f]">{name}</dd>
+            <dt class="text-muted-foreground">DRAFT</dt>
+            <dd class="mt-1 break-words text-terminal">{name}</dd>
           </div>
           <div>
-            <dt class="text-[#456440]">POLICY</dt>
-            <dd class="mt-1 text-[#a5f58f]">
+            <dt class="text-muted-foreground">POLICY</dt>
+            <dd class="mt-1 text-terminal">
               {threshold}-OF-{participantCount}
             </dd>
           </div>
           <div>
-            <dt class="text-[#456440]">ROSTER</dt>
-            <dd class="mt-1 text-[#a5f58f]">
+            <dt class="text-muted-foreground">ROSTER</dt>
+            <dd class="mt-1 text-terminal">
               {rosterCount}/{participantCount} VERIFIED
             </dd>
           </div>
           <div>
-            <dt class="text-[#456440]">VAULT</dt>
+            <dt class="text-muted-foreground">VAULT</dt>
             <dd
-              class={`mt-1 ${status === SentinelGenesisPhase.DeliveringShares || status === SentinelGenesisPhase.Complete ? "text-[#83e273]" : "text-[#d9c365]"}`}
+              class={`mt-1 ${status === SentinelGenesisPhase.DeliveringShares || status === SentinelGenesisPhase.Complete ? "text-terminal" : "text-warning"}`}
             >
               {status === SentinelGenesisPhase.DeliveringShares ||
               status === SentinelGenesisPhase.Complete
@@ -523,12 +523,12 @@
             </dd>
           </div>
         </dl>
-        <div class="mt-8 border-t border-[#22321f] pt-5">
-          <p class="text-[#456440]">WORKFLOW</p>
+        <div class="mt-8 border-t border-border pt-5">
+          <p class="text-muted-foreground">WORKFLOW</p>
           <ol class="mt-4 space-y-4">
             {#each ["Name draft", "Set N / K", vault.t(I18N_KEYS.LoginSentinelGenesisCollectTitle), "Seal vault"] as item, index (item)}
               <li
-                class={`flex items-center gap-3 ${index + 1 < workflowStage ? "text-[#83e273]" : index + 1 === workflowStage ? "text-[#d9c365]" : "text-[#385334]"}`}
+                class={`flex items-center gap-3 ${index + 1 < workflowStage ? "text-terminal" : index + 1 === workflowStage ? "text-warning" : "text-muted-foreground"}`}
               >
                 <span
                   class="grid size-5 place-items-center border border-current"
@@ -539,7 +539,7 @@
             {/each}
           </ol>
         </div>
-        <p class="mt-auto pt-8 text-[9px] leading-4 text-[#385334]">
+        <p class="mt-auto pt-8 text-[9px] leading-4 text-muted-foreground">
           {vault.t(I18N_KEYS.LoginSentinelTerminalFooter)}
         </p>
       </aside>

@@ -450,10 +450,10 @@
   class={[
     "animate-in fade-in duration-300",
     sentinelDashboardActive
-      ? "fixed inset-0 z-40 w-full overflow-y-auto bg-[#10141a] text-white"
+      ? "fixed inset-0 z-40 w-full overflow-y-auto bg-background text-foreground"
       : "w-full",
     dashboardIs(SentinelDashboard.Terminal) && sentinelDashboardActive
-      ? "sentinel-terminal bg-[#090b09] font-mono text-[#b7ff95]"
+      ? "sentinel-terminal bg-background font-mono text-terminal"
       : "",
     dashboardIs(SentinelDashboard.CardStack) && sentinelDashboardActive
       ? "sentinel-card-stack"
@@ -538,9 +538,9 @@
           class={[
             "relative",
             sentinelDashboardActive && dashboardIs(SentinelDashboard.CardStack)
-              ? "sentinel-card-stack-panel rounded-none border border-[#657580] border-l-4 border-l-[#6ed9ff] bg-[#242d35] p-6 sm:p-10"
+              ? "sentinel-card-stack-panel rounded-none border border-border border-l-4 border-l-primary bg-card p-6 sm:p-10"
               : sentinelDashboardActive
-                ? "rounded-none border border-[#294323] bg-black/40 p-5 shadow-[0_0_80px_rgb(94_255_112/0.05)] sm:p-8"
+                ? "rounded-none border border-border bg-card p-5 shadow-[0_0_80px_color-mix(in_srgb,var(--terminal)_5%,transparent)] sm:p-8"
                 : "",
           ]}
         >
@@ -595,7 +595,7 @@
                     class={[
                       "mt-0.5 grid size-7 shrink-0 place-items-center font-mono text-xs font-bold",
                       index < stepIndex
-                        ? "bg-emerald-700 text-white"
+                        ? "bg-success text-background"
                         : index === stepIndex
                           ? "bg-foreground text-background"
                           : "bg-muted text-muted-foreground",
@@ -719,7 +719,7 @@
                           </button>
                           <button
                             type="button"
-                            class="group rounded-xl border border-border bg-[#090b09] p-4 text-left text-[#b7ff95] transition hover:border-[#b7ff95]/60 hover:shadow-md disabled:opacity-60"
+                            class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
                             data-testid="sentinel-dashboard-terminal"
                             disabled={isBusy}
                             onclick={() =>
@@ -728,7 +728,7 @@
                               )}
                           >
                             <span
-                              class="mb-4 grid size-10 place-items-center rounded-lg border border-[#b7ff95]/30 bg-[#b7ff95]/10"
+                              class="mb-4 grid size-10 place-items-center rounded-lg border border-terminal/30 bg-terminal/10"
                             >
                               <Terminal class="size-5" />
                             </span>
@@ -738,7 +738,7 @@
                               )}
                             </span>
                             <span
-                              class="mt-1 block font-mono text-xs leading-5 text-[#b7ff95]/60"
+                              class="mt-1 block font-mono text-xs leading-5 text-muted-foreground"
                             >
                               {vault.t(
                                 I18N_KEYS.LoginSentinelDashboardTerminalDescription,
@@ -802,34 +802,15 @@
 
 <style>
   .sentinel-card-stack {
-    --background: #192128;
-    --foreground: #f4f6f7;
-    --card: #242d35;
-    --card-foreground: #f4f6f7;
-    --muted: #303840;
-    --muted-foreground: #aeb8c2;
-    --border: rgb(174 184 194 / 28%);
-    background-image:
-      radial-gradient(circle at 50% -10%, #53606d 0, transparent 42%),
-      radial-gradient(circle at 15% 90%, #25303a 0, transparent 36%);
-  }
-
-  .sentinel-terminal {
-    --background: #0c100c;
-    --foreground: #b7ff95;
-    --card: #090b09;
-    --card-foreground: #b7ff95;
-    --muted: #152014;
-    --muted-foreground: rgb(183 255 149 / 62%);
-    --border: rgb(183 255 149 / 24%);
+    background-image: var(--stack-light);
   }
 
   .sentinel-card-stack-panel {
     box-shadow:
-      12px 12px 0 -1px #192128,
-      12px 12px 0 0 rgb(101 117 128 / 65%),
-      24px 24px 0 -1px #151c22,
-      24px 24px 0 0 rgb(101 117 128 / 35%),
-      0 35px 80px rgb(0 0 0 / 38%);
+      12px 12px 0 -1px var(--background),
+      12px 12px 0 0 var(--border),
+      24px 24px 0 -1px var(--secondary),
+      24px 24px 0 0 color-mix(in srgb, var(--border) 60%, transparent),
+      0 35px 80px var(--pocket-shade);
   }
 </style>

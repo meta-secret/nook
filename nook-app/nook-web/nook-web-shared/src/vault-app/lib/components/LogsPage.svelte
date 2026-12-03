@@ -46,10 +46,10 @@
   const hasNewer = $derived(offset > 0)
 
   const LEVEL_CLASS = new Map<string, string>([
-    [LogLevel.Error, 'text-red-400'],
-    [LogLevel.Warn, 'text-amber-400'],
-    [LogLevel.Info, 'text-sky-400'],
-    [LogLevel.Debug, 'text-emerald-400'],
+    [LogLevel.Error, 'text-destructive'],
+    [LogLevel.Warn, 'text-warning'],
+    [LogLevel.Info, 'text-foreground'],
+    [LogLevel.Debug, 'text-success'],
     [LogLevel.Trace, 'text-muted-foreground'],
   ])
 

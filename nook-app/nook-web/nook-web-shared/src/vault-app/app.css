@@ -12,89 +12,87 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Palette after a blackened blade: light is satin steel, dark is graphite
- * and G10. Neutrals lean cool; anodised titanium is kept for focus and
- * the card's edge glint. Live state is the lit cutting edge (ice
- * blue) and warning is engraving gold. */
+/* Device setup and the workspace share a canvas, quiet labels and action
+ * surfaces. Reserve color for status, charts and provider marks. */
 :root {
-  /* Square like a ground blade: the nk-* primitives cut corners with
-   * clip-path instead of rounding them. */
   --radius: 0;
+  color-scheme: light;
   --background: oklch(0.975 0.003 255);
   --foreground: oklch(0.16 0.008 260);
   --card: oklch(0.995 0.001 255);
-  --card-foreground: oklch(0.16 0.008 260);
-  --popover: oklch(0.995 0.001 255);
-  --popover-foreground: oklch(0.16 0.008 260);
   --primary: oklch(0.2 0.008 260);
-  --primary-foreground: oklch(0.975 0.003 255);
   --secondary: oklch(0.948 0.004 255);
-  --secondary-foreground: oklch(0.19 0.009 260);
-  --muted: oklch(0.948 0.004 255);
   --muted-foreground: oklch(0.47 0.016 258);
-  --accent: oklch(0.935 0.005 255);
-  --accent-foreground: oklch(0.19 0.009 260);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: rgb(204 209 219 / 78%);
-  --input: rgb(184 190 202 / 88%);
-  --ring: oklch(0.5 0.13 272 / 55%);
-  --titanium: oklch(0.5 0.13 272);
-  --steel-hi: oklch(1 0 0);
+  --dim: var(--muted-foreground);
+  --border: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --recess: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --steel-hi: white;
+  --terminal: #286321;
+  --success: #16634e;
+  --warning: #884d09;
+  --destructive: #b52c35;
+  --pocket-shade: color-mix(in srgb, var(--foreground) 14%, transparent);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.975 0.003 255);
-  --sidebar-foreground: oklch(0.16 0.008 260);
-  --sidebar-primary: oklch(0.2 0.008 260);
-  --sidebar-primary-foreground: oklch(0.975 0.003 255);
-  --sidebar-accent: oklch(0.955 0.004 255);
-  --sidebar-accent-foreground: oklch(0.19 0.009 260);
-  --sidebar-border: oklch(0.91 0.006 255);
-  --sidebar-ring: oklch(0.5 0.13 272 / 55%);
-  --success: oklch(0.52 0.06 228);
-  --warning: oklch(0.55 0.09 72);
-  --pocket-shade: oklch(0.16 0.008 260 / 14%);
 }
 
 .dark {
-  --background: oklch(0.14 0.005 260);
-  --foreground: oklch(0.955 0.003 255);
-  --card: oklch(0.18 0.006 260);
-  --card-foreground: oklch(0.955 0.003 255);
-  --popover: oklch(0.18 0.006 260);
-  --popover-foreground: oklch(0.955 0.003 255);
-  --primary: oklch(0.91 0.006 250);
-  --primary-foreground: oklch(0.18 0.006 260);
-  --secondary: oklch(0.25 0.007 260);
-  --secondary-foreground: oklch(0.955 0.003 255);
-  --muted: oklch(0.25 0.007 260);
-  --muted-foreground: oklch(0.7 0.01 258);
-  --accent: oklch(0.25 0.007 260);
-  --accent-foreground: oklch(0.955 0.003 255);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: rgb(180 186 200 / 12%);
-  --input: rgb(180 186 200 / 18%);
-  --ring: oklch(0.66 0.1 275 / 60%);
-  --titanium: oklch(0.64 0.11 275);
-  --steel-hi: oklch(0.98 0.004 250);
+  color-scheme: dark;
+  --background: #292a2b;
+  --foreground: #f2f2ee;
+  --muted-foreground: #c1c3bf;
+  --dim: #979a96;
+  --border: #5d605e;
+  --primary: #e5e7e1;
+  --recess: #232526;
+  --secondary: #343638;
+  --card: var(--secondary);
+  --steel-hi: var(--foreground);
+  --terminal: #b7ff95;
+  --success: #92d5bf;
+  --warning: #efc178;
+  --destructive: #ff9c99;
+  --pocket-shade: rgb(0 0 0 / 45%);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.18 0.006 260);
-  --sidebar-foreground: oklch(0.955 0.003 255);
-  --sidebar-primary: oklch(0.64 0.11 275);
-  --sidebar-primary-foreground: oklch(0.955 0.003 255);
-  --sidebar-accent: oklch(0.25 0.007 260);
-  --sidebar-accent-foreground: oklch(0.955 0.003 255);
-  --sidebar-border: rgb(180 186 200 / 12%);
-  --sidebar-ring: oklch(0.66 0.1 275 / 60%);
-  --success: oklch(0.8 0.05 220);
-  --warning: oklch(0.78 0.08 80);
-  --pocket-shade: rgb(0 0 0 / 45%);
+}
+
+/* Re-evaluate aliases at each theme boundary, including portalled controls. */
+:root,
+.dark {
+  --stack-light:
+    radial-gradient(
+      circle at 50% -10%,
+      color-mix(in srgb, var(--dim) 32%, transparent) 0,
+      transparent 42%
+    ),
+    radial-gradient(circle at 15% 90%, var(--secondary) 0, transparent 36%);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
+  --accent-foreground: var(--foreground);
+  --destructive-foreground: var(--background);
+  --input: var(--border);
+  --ring: var(--primary);
+  --titanium: var(--primary);
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -117,6 +115,9 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-dim: var(--dim);
+  --color-recess: var(--recess);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -134,6 +135,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-success: var(--success);
+  --color-terminal: var(--terminal);
   --color-warning: var(--warning);
 }
 
@@ -365,52 +367,35 @@
   }
 }
 
-/* Force dark theme variables when .dark is active */
-.dark .markdown-body {
-  color-scheme: dark;
-  --focus-outlineColor: #1f6feb;
-  --fgColor-default: #f0f6fc;
-  --fgColor-muted: #9198a1;
-  --fgColor-accent: #4493f8;
-  --fgColor-success: #3fb950;
-  --fgColor-attention: #d29922;
-  --fgColor-danger: #f85149;
-  --fgColor-done: #ab7df8;
-  --bgColor-default: transparent; /* blend into Nook background */
-  --bgColor-muted: #151b23;
-  --bgColor-neutral-muted: #656c7633;
-  --bgColor-attention-muted: #bb800926;
-  --borderColor-default: #3d444d;
-  --borderColor-muted: #3d444db3;
-  --borderColor-neutral-muted: #3d444db3;
-  --borderColor-accent-emphasis: #1f6feb;
-  --borderColor-success-emphasis: #238636;
-  --borderColor-attention-emphasis: #9e6a03;
-  --borderColor-danger-emphasis: #da3633;
-  --borderColor-done-emphasis: #8957e5;
+/* Markdown follows Nook's selected mode even when the OS prefers another. */
+main .markdown-body {
+  color-scheme: inherit;
+  --focus-outlineColor: var(--ring);
+  --fgColor-default: var(--foreground);
+  --fgColor-muted: var(--muted-foreground);
+  --fgColor-accent: var(--primary);
+  --fgColor-success: var(--success);
+  --fgColor-attention: var(--warning);
+  --fgColor-danger: var(--destructive);
+  --fgColor-done: var(--success);
+  --bgColor-default: transparent;
+  --bgColor-muted: var(--muted);
+  --bgColor-neutral-muted: var(--recess);
+  --bgColor-attention-muted: color-mix(
+    in srgb,
+    var(--warning) 12%,
+    transparent
+  );
+  --borderColor-default: var(--border);
+  --borderColor-muted: color-mix(in srgb, var(--border) 70%, transparent);
+  --borderColor-neutral-muted: var(--borderColor-muted);
+  --borderColor-accent-emphasis: var(--primary);
+  --borderColor-success-emphasis: var(--success);
+  --borderColor-attention-emphasis: var(--warning);
+  --borderColor-danger-emphasis: var(--destructive);
+  --borderColor-done-emphasis: var(--success);
 }
 
-/* Force light theme variables when .dark is NOT active */
-main:not(.dark) .markdown-body {
-  color-scheme: light;
-  --focus-outlineColor: #0969da;
-  --fgColor-default: #1f2328;
-  --fgColor-muted: #59636e;
-  --fgColor-accent: #0969da;
-  --fgColor-success: #1a7f37;
-  --fgColor-attention: #9a6700;
-  --fgColor-danger: #d1242f;
-  --fgColor-done: #8250df;
-  --bgColor-default: transparent; /* blend into Nook background */
-  --bgColor-muted: #f6f8fa;
-  --bgColor-neutral-muted: #818b981f;
-  --bgColor-attention-muted: #fff8c5;
-  --borderColor-default: #d1d9e0;
-  --borderColor-muted: #d1d9e0b3;
-  --borderColor-neutral-muted: #d1d9e0b3;
-  --borderColor-accent-emphasis: #0969da;
-  --borderColor-success-emphasis: #1a7f37;
-  --borderColor-attention-emphasis: #9a6700;
-  --borderColor-danger-emphasis: #cf222e;
-  --borderColor-done-emphasis: #8250df;
+main .markdown-body a {
+  text-decoration: underline;
 }

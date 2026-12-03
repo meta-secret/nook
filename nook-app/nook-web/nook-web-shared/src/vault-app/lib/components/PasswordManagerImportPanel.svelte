@@ -188,7 +188,7 @@
 
       {#if result.kind === PasswordImportOutcomeKind.Completed}
         <div
-          class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-foreground"
+          class="rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-foreground"
           data-testid={`${providerId}-import-result`}
         >
           <p class="font-medium">

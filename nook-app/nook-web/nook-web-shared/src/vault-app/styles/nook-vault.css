@@ -98,6 +98,9 @@
     flex: 1 1 16rem;
     max-width: 26rem;
   }
+  .nk-search input::placeholder {
+    color: var(--muted-foreground);
+  }
   .nk-chips {
     display: flex;
     flex-wrap: wrap;

@@ -12,12 +12,7 @@
   padding-inline: 0;
 }
 .nk-stage:has(.device-setup-layout) {
-  --setup-stage-canvas: var(--background);
-  background: var(--setup-stage-canvas);
-}
-.dark .nk-stage:has(.device-setup-layout),
-.nk-stage.dark:has(.device-setup-layout) {
-  --setup-stage-canvas: #292a2b;
+  background: var(--background);
 }
 /* Portrait silhouettes use the same dot pitch on both devices. */
 .device-setup-layout {
@@ -31,10 +26,10 @@
   --setup-canvas: var(--background);
   --setup-ink: var(--foreground);
   --setup-quiet: var(--muted-foreground);
-  --setup-dim: var(--muted-foreground);
-  --setup-rule: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --setup-dim: var(--dim);
+  --setup-rule: var(--border);
   --setup-signal: var(--primary);
-  --setup-shadow: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --setup-shadow: var(--recess);
   --setup-action: var(--secondary);
   color: var(--setup-ink);
 }
@@ -48,16 +43,6 @@
   .device-setup-layout {
     --marker: 32px;
   }
-}
-.dark .device-setup-layout {
-  --setup-canvas: var(--setup-stage-canvas, #292a2b);
-  --setup-ink: #f2f2ee;
-  --setup-quiet: #c1c3bf;
-  --setup-dim: #979a96;
-  --setup-rule: #5d605e;
-  --setup-signal: #e5e7e1;
-  --setup-shadow: #232526;
-  --setup-action: #343638;
 }
 
 .device-setup-layout button.device-setup-primary {
