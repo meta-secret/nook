@@ -22,11 +22,11 @@ impl SentinelOnboardingPackage {
         let compressed = encoder
             .finish()
             .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
-        let encoded = Engine::encode(&URL_SAFE_NO_PAD, compressed);
-        if encoded.len() > MAX_ENCODED_PACKAGE_BYTES {
+        let wire = Engine::encode(&URL_SAFE_NO_PAD, compressed);
+        if wire.len() > MAX_ENCODED_PACKAGE_BYTES {
             return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
         }
-        Ok(encoded)
+        Ok(wire)
     }
     pub fn decode(encoded: &str) -> Result<Self, MultiDeviceError> {
         let encoded = encoded.trim();
