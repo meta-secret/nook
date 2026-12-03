@@ -2,13 +2,21 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
   connectLocalVault,
+  saveApiKeyInVault,
+  openStoreId,
+  revealSecretValue,
+  switchToVaultFromIdentities,
+  listLocalVaultEntries,
+  createIsolatedContext,
   createFirstRunKey,
+  createFirstCloudVault,
   createFirstLocalVault,
   expectSetupLocked,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   installGoogleOAuthMock,
   installPasskeyMock,
   keepIdentityWithoutVault,
+  keepVaultIdleLockDisabled,
   showIdentityCards,
   openIdentitiesPage,
   openVaultRow,
@@ -140,6 +148,8 @@ test.describe('identities hub', () => {
   test('switches between same-name keyrings using their fingerprints and separate keys', async ({
     page,
   }) => {
+    const savedId = await openStoreId(page)
+    await saveApiKeyInVault(page, 'Original note', 'Kept in the original vault')
     await openIdentitiesPage(page)
     const active = page.getByTestId('identity-card')
     const switcher = page.getByTestId('identity-switcher')
@@ -221,6 +231,14 @@ test.describe('identities hub', () => {
     await expect(pinOption).toContainText(enLocale.workspace.status_unlocked)
     await page.keyboard.press('Escape')
     await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+
+    await switcher.click()
+    await passkeyOption.click()
+    await expect(active).toHaveAttribute('data-status', 'unlocked')
+    await switchToVaultFromIdentities(page, savedId)
+    expect(await revealSecretValue(page, 'Original note')).toBe(
+      'Kept in the original vault',
+    )
   })
 
   test('drops a prepared identity when its key step is left', async ({
@@ -350,4 +368,71 @@ test.describe('an identity without a vault', () => {
       overview.getByTestId('identity-panel-provider-oauth-file'),
     ).toBeVisible()
   })
+})
+
+test('requests a second keyring from the switcher while preserving the first vault', async ({
+  page,
+  browser,
+}) => {
+  const target = createSyncTarget('', 'switcher-join', E2eSyncProviderId.File)
+  const context = await createIsolatedContext(browser)
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  try {
+    const owner = await context.newPage()
+    await target.stub.install(owner, { accessToken: target.pat })
+    await owner.goto('/app/')
+    await createFirstRunKey(owner)
+    await owner.getByTestId('setup-start-cloud').click()
+    await owner.getByTestId('provider-option-oauth-file').click()
+    await createFirstCloudVault(owner, 'Other keyring')
+    await expect(owner.getByTestId('guided-account-picker')).toBeEnabled(
+      timeout,
+    )
+    await target.stub.install(page, { accessToken: target.pat })
+    await connectLocalVault(page)
+    await keepVaultIdleLockDisabled(page)
+    const savedId = await openStoreId(page)
+    await saveApiKeyInVault(page, 'Held locally', 'Unrelated local secret')
+    await openIdentitiesPage(page)
+    const card = page.getByTestId('identity-card')
+    const firstId = await card.getAttribute('data-identity-id')
+    if (!firstId) throw new Error('Expected existing keyring')
+    const menu = page.getByTestId('identity-switcher')
+    await menu.click()
+    await expect(page.getByTestId('identity-new')).toHaveAccessibleName(
+      enLocale.workspace.create_identity,
+    )
+    const join = page.getByTestId('identity-recover')
+    await expect(join).toHaveAccessibleName(enLocale.workspace.join_identity)
+    await join.click()
+    await page.getByTestId('provider-option-oauth-file').click()
+    await page.getByTestId('google-sign-in-btn').click()
+    const listed = page.getByTestId('provider-identity')
+    await listed.locator('[data-decision="askToJoin"]').click()
+    await page.getByTestId('device-protection-unlock-btn').click()
+    await expect(page.getByTestId('new-identity-key')).toBeVisible(timeout)
+    await protectWithPin(page)
+    const request = page.getByTestId('first-run-join-step')
+    await expect(request).toBeVisible(timeout)
+    await expect(request.getByTestId('first-run-join-check')).toBeEnabled(
+      timeout,
+    )
+    await request.getByTestId('first-run-join-back').click()
+    await menu.click()
+    const original = page
+      .getByTestId('identity-switch-option')
+      .and(page.locator(`[data-identity-id="${firstId}"]`))
+    await original.click()
+    await expect(card).toHaveAttribute('data-identity-id', firstId, timeout)
+    await expect(card).toHaveAttribute('data-status', 'unlocked', timeout)
+    await switchToVaultFromIdentities(page, savedId)
+    expect(await revealSecretValue(page, 'Held locally')).toBe(
+      'Unrelated local secret',
+    )
+    expect(
+      (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
+    ).toEqual([savedId])
+  } finally {
+    await context.close()
+  }
 })
