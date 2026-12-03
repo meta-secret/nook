@@ -277,6 +277,7 @@
   /** Close what is open beside the card (New vault, keyring recovery,
    * provider setup) when another panel opens there. */
   function closeSidePanels(): void {
+    pinPrompt = { kind: PinPromptKind.Closed }
     newVaultOpen = false
     guidedBackup = false
     backupRestore = false

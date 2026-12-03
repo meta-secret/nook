@@ -12,6 +12,7 @@ import {
 } from '$app-wasm'
 import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
 import type { IdentityVaultView } from '$app-wasm'
+import { LockedIdentitySwitch } from '$lib/components/identities/identity-switch'
 import LoginGate from '$lib/components/LoginGate.svelte'
 import {
   IdentityDirectoryLoadKind,
@@ -150,6 +151,41 @@ test('setup resumes only the selected pending key beside an established keyring'
   await tick()
   expect(view.getByTestId('setup-unlock-device')).toBeTruthy()
   expect(view.queryByTestId('first-run-storage-step')).toBeFalsy()
+})
+
+test('switching keyrings dismisses the previous PIN prompt and its destination', async () => {
+  const { vault, view } = renderReturningDevice([])
+  const change = vi
+    .spyOn(LockedIdentitySwitch.prototype, 'use')
+    .mockResolvedValue()
+  const directory = vault.identityDirectory
+  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+    throw new Error('Missing test directory')
+  const [current] = directory.view.identities
+  if (!current) throw new Error('Missing test keyring')
+  vault.identityDirectory = {
+    ...directory,
+    view: {
+      ...directory.view,
+      identities: [
+        current,
+        {
+          ...current,
+          identityId: 'idn_other',
+          label: 'Other keyring',
+          localAccess: NookIdentityLocalAccessKind.ThisBrowser,
+        },
+      ],
+    },
+  }
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  await tick()
+  await fireEvent.click(view.getByTestId('identity-unlock'))
+  expect(view.getByTestId('card-pin-unlock')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(view.getByRole('button', { name: /Other keyring/ }))
+  expect(change).toHaveBeenCalledWith('idn_other')
+  expect(view.queryByTestId('card-pin-unlock')).toBeFalsy()
 })
 
 test('a receiver sees its granted vault before the first local download', () => {
