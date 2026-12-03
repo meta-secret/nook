@@ -1,6 +1,7 @@
 import { ok, err } from 'neverthrow'
 import { Effect } from 'effect'
 import type { QrCodeReader } from '$lib/qr/qr-code-reader'
+import type { PasswordFileImportInput } from '$lib/vault/secret-imports.svelte'
 import type { SecretOperationResult } from '$lib/vault/secret-operation-failure'
 import {
   VaultStorageFailure,
@@ -9,7 +10,11 @@ import {
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
-import { NookImportResult } from '$app-wasm'
+import {
+  NookImportResult,
+  NookVaultManager,
+  VaultEditDecision,
+} from '$app-wasm'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
@@ -149,22 +154,245 @@ describe('passkey import feedback', () => {
   })
 })
 
-describe('CSV password import panels', () => {
-  test.each([
+describe('password import session ownership', () => {
+  test.each(['before import', 'during import', 'during sync'])(
+    'discards a stale result after switching sessions %s',
+    async (phase) => {
+      const state = VaultStateTestFixture.create()
+      const manager = new NookVaultManager()
+      state.openManager(manager)
+      state.isAuthenticated = true
+      VaultStateTestFixture.runStorageImmediately(state)
+      vi.spyOn(state, 'editRestriction', 'get').mockReturnValue({
+        decision: VaultEditDecision.Allowed,
+      })
+      const result = importResult()._unsafeUnwrap()
+      const input = {
+        exportBytes: new Uint8Array([80, 75]),
+        password: 'synthetic',
+      }
+      const importCall = vi
+        .spyOn(manager, 'import_proton_pass')
+        .mockImplementation(async () => {
+          if (phase === 'during import') state.sessionEpoch++
+          return result
+        })
+      const sync = vi
+        .spyOn(state, 'runFanOutSyncAfterLocalSave')
+        .mockImplementation(async () => {
+          expect(input.password).toBe('')
+          expect(Array.from(input.exportBytes)).toEqual([0, 0])
+          state.sessionEpoch++
+          return ok({ publishedEventRecordCount: 0, outboxFlushes: [] })
+        })
+      const refresh = vi.spyOn(state, 'refreshSecretsFromSession')
+      const success = vi.spyOn(state, 'showSuccess')
+      const pending = state.handleProtonPassImport(input)
+      if (phase === 'before import') state.sessionEpoch++
+      const outcome = await pending
+      expect(outcome.isErr()).toBe(true)
+      expect(state.isSaving).toBe(false)
+      expect(input.password).toBe('')
+      expect(Array.from(input.exportBytes)).toEqual([0, 0])
+      expect(importCall).toHaveBeenCalledTimes(
+        phase === 'before import' ? 0 : 1,
+      )
+      expect(result.free).toHaveBeenCalledTimes(
+        phase === 'before import' ? 0 : 1,
+      )
+      expect(sync).toHaveBeenCalledTimes(phase === 'during sync' ? 1 : 0)
+      expect(refresh).not.toHaveBeenCalled()
+      expect(success).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe('password-capable imports', () => {
+  const cases = [
     {
       preset: PASSWORD_IMPORT_PRESETS.KeePassXc,
-      id: 'keepassxc',
-      fileTestId: 'keepassxc-csv-file',
+      extension: '.kdbx',
+      plain: 'vault.csv',
       resultKey: I18N_KEYS.KeepassxcImportResultImported,
-      accept: '.csv,text/csv,application/csv',
     },
     {
       preset: PASSWORD_IMPORT_PRESETS.Keeper,
-      id: 'keeper',
-      fileTestId: 'keeper-csv-file',
+      extension: '.kdbx',
+      plain: 'vault.csv',
       resultKey: I18N_KEYS.KeeperImportResultImported,
-      accept: '.csv,text/csv,application/csv',
     },
+    {
+      preset: PASSWORD_IMPORT_PRESETS.ProtonPass,
+      extension: '.pgp',
+      plain: 'vault.zip',
+      resultKey: I18N_KEYS.ProtonPassImportResultImported,
+    },
+  ]
+
+  test.each(cases)(
+    '$preset.providerId supports plaintext and clears passwords on change, failed attempts and retry',
+    async ({ preset, extension, plain, resultKey }) => {
+      const id = preset.providerId
+      const attempts: string[] = []
+      const seen: Uint8Array[] = []
+      const onImport = async (input: PasswordFileImportInput) => {
+        attempts.push(input.password)
+        seen.push(input.exportBytes)
+        expect(Array.from(input.exportBytes)).toEqual([80, 75, 3, 4])
+        return attempts.length === 2
+          ? err(
+              new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+            )
+          : importResult()
+      }
+      const view = render(PasswordManagerImportPanel, {
+        ...preset,
+        vault,
+        isSaving: false,
+        onImport,
+      })
+      const picker = requireInputElement(view.getByTestId(preset.fileTestId))
+      expect(picker.accept).toContain(extension)
+      expect(picker.accept).toContain(plain.slice(plain.lastIndexOf('.')))
+      const submit = requireButtonElement(
+        view.getByTestId(id + '-import-submit'),
+      )
+      expect(submit.disabled).toBe(true)
+      expect(view.queryByTestId(id + '-export-password')).toBeFalsy()
+      const choose = (name: string) =>
+        fireEvent.change(picker, {
+          target: { files: [new File([new Uint8Array([80, 75, 3, 4])], name)] },
+        })
+      await choose(plain)
+      const field = requireInputElement(
+        view.getByTestId(id + '-export-password'),
+      )
+      expect(field.type).toBe('password')
+      expect(field.autocomplete).toBe('off')
+      expect(attempts).toEqual([])
+      await fireEvent.click(submit)
+      expect(
+        (await view.findByTestId(id + '-import-result')).textContent,
+      ).toContain(resultKey + ' 2')
+      expect(attempts).toEqual([''])
+      field.value = 'discard on file change'
+      await choose('fixture' + extension)
+      expect(field.value).toBe('')
+      field.value = 'incorrect'
+      await fireEvent.click(submit)
+      expect(field.value).toBe('')
+      expect((await view.findByRole('alert')).textContent).not.toContain(
+        'incorrect',
+      )
+      await waitFor(() => expect(document.activeElement).toBe(field))
+      field.value = ' synthetic spaces '
+      await fireEvent.click(submit)
+      expect(await view.findByTestId(id + '-import-result')).toBeTruthy()
+      expect(field.value).toBe('')
+      expect(attempts).toEqual(['', 'incorrect', ' synthetic spaces '])
+      expect(seen.every((bytes) => bytes.every((byte) => byte === 0))).toBe(
+        true,
+      )
+      field.value = 'discard on close'
+      view.unmount()
+      expect(field.value).toBe('')
+    },
+  )
+
+  test('closing a provider while reading a file discards the bytes before import', async () => {
+    let finishRead!: (data: ArrayBuffer) => void
+    const pendingRead = new Promise<ArrayBuffer>((resolve) => {
+      finishRead = resolve
+    })
+    const file = new File(['synthetic'], 'vault.pgp')
+    vi.spyOn(file, 'arrayBuffer').mockReturnValue(pendingRead)
+    const onImport = vi.fn(async () => importResult())
+    const view = render(PasswordManagerImportPanel, {
+      ...PASSWORD_IMPORT_PRESETS.ProtonPass,
+      vault,
+      isSaving: false,
+      onImport,
+    })
+    await fireEvent.change(view.getByTestId('proton-pass-export-file'), {
+      target: { files: [file] },
+    })
+    const field = requireInputElement(
+      view.getByTestId('proton-pass-export-password'),
+    )
+    field.value = 'synthetic'
+    await fireEvent.click(view.getByTestId('proton-pass-import-submit'))
+    await waitFor(() => expect(file.arrayBuffer).toHaveBeenCalled())
+    view.unmount()
+    expect(field.value).toBe('')
+    const bytes = new Uint8Array([80, 75])
+    finishRead(bytes.buffer)
+    await waitFor(() => expect(Array.from(bytes)).toEqual([0, 0]))
+    expect(onImport).not.toHaveBeenCalled()
+  })
+
+  test.each(cases)(
+    '$preset.providerId rejects oversized files before reading the body',
+    async ({ preset, extension }) => {
+      const file = new File(['synthetic'], 'large' + extension)
+      Object.defineProperty(file, 'size', { value: 2 ** 32 })
+      const read = vi.spyOn(file, 'arrayBuffer')
+      const onImport = vi.fn(async () => importResult())
+      const view = render(PasswordManagerImportPanel, {
+        ...preset,
+        vault,
+        isSaving: false,
+        onImport,
+      })
+      await fireEvent.change(view.getByTestId(preset.fileTestId), {
+        target: { files: [file] },
+      })
+      const field = requireInputElement(
+        view.getByTestId(preset.providerId + '-export-password'),
+      )
+      field.value = 'synthetic'
+      await fireEvent.click(
+        view.getByTestId(preset.providerId + '-import-submit'),
+      )
+      expect((await view.findByRole('alert')).textContent).toContain(
+        I18N_KEYS.PasswordImportExportTooLarge,
+      )
+      expect(read).not.toHaveBeenCalled()
+      expect(onImport).not.toHaveBeenCalled()
+      expect(field.value).toBe('')
+    },
+  )
+
+  test('Bitwarden clears its password on file changes and rejected imports', async () => {
+    const onImport = vi.fn(async () =>
+      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    )
+    const view = render(BitwardenImportPanel, {
+      vault,
+      isSaving: false,
+      onImport,
+    })
+    const field = requireInputElement(
+      view.getByTestId('bitwarden-export-password'),
+    )
+    field.value = 'discard'
+    await fireEvent.change(view.getByTestId('bitwarden-json-file'), {
+      target: { files: [new File(['{}'], 'synthetic.json')] },
+    })
+    expect(field.value).toBe('')
+    field.value = ' synthetic '
+    await fireEvent.click(view.getByTestId('bitwarden-import-submit'))
+    expect(await view.findByRole('alert')).toBeTruthy()
+    expect(onImport).toHaveBeenCalledWith({
+      json: '{}',
+      password: ' synthetic ',
+    })
+    expect(field.value).toBe('')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+})
+
+describe('CSV password import panels', () => {
+  test.each([
     {
       preset: PASSWORD_IMPORT_PRESETS.ChromePasswords,
       id: 'chrome-passwords',
@@ -361,15 +589,6 @@ describe('binary password import panels', () => {
       resultKey: I18N_KEYS.DashlaneImportResultImported,
       accept: '.csv,.zip,text/csv,application/zip,application/x-zip-compressed',
       filename: 'dashlane.zip',
-    },
-    {
-      preset: PASSWORD_IMPORT_PRESETS.ProtonPass,
-      id: 'proton-pass',
-      fileTestId: 'proton-pass-export-file',
-      resultKey: I18N_KEYS.ProtonPassImportResultImported,
-      accept:
-        '.zip,.json,application/zip,application/x-zip-compressed,application/json',
-      filename: 'proton.zip',
     },
     {
       preset: PASSWORD_IMPORT_PRESETS.OnePassword,

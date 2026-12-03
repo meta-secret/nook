@@ -3,8 +3,8 @@ import type { SecretOperationResult } from "$lib/vault/secret-operation-failure"
 import type { VaultSecretActions } from "$lib/vault/secrets";
 
 export interface BitwardenVaultImportInput {
-  readonly json: string;
-  readonly password: string;
+  json: string;
+  password: string;
 }
 
 export interface CsvVaultImportInput {
@@ -17,6 +17,10 @@ export interface OnePasswordVaultImportInput {
 
 export interface PasswordsVaultImportInput {
   readonly exportBytes: Uint8Array;
+}
+
+export interface PasswordFileImportInput extends PasswordsVaultImportInput {
+  password: string;
 }
 
 export interface AuthenticatorMigrationImportInput {
@@ -34,7 +38,7 @@ export class VaultSecretImportActions {
   }
 
   handleKeePassXcImport(
-    request: CsvVaultImportInput,
+    request: PasswordFileImportInput,
   ): Promise<SecretOperationResult<NookImportResult>> {
     return this.actions.handleKeePassXcImport(request);
   }
@@ -46,7 +50,7 @@ export class VaultSecretImportActions {
   }
 
   handleKeeperImport(
-    request: CsvVaultImportInput,
+    request: PasswordFileImportInput,
   ): Promise<SecretOperationResult<NookImportResult>> {
     return this.actions.handleKeeperImport(request);
   }
@@ -82,7 +86,7 @@ export class VaultSecretImportActions {
   }
 
   handleProtonPassImport(
-    request: PasswordsVaultImportInput,
+    request: PasswordFileImportInput,
   ): Promise<SecretOperationResult<NookImportResult>> {
     return this.actions.handleProtonPassImport(request);
   }

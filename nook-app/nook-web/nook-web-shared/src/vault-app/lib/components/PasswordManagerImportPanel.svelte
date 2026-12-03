@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
   import { SecretFailurePresentation } from '$lib/vault/secret-operation-failure'
-  import type { PasswordImportMessageKeys } from '../../../generated/i18n-keys'
+  import { onDestroy, tick } from 'svelte'
+  import { I18N_KEYS, type I18nKey, type PasswordImportMessageKeys } from '../../../generated/i18n-keys'
+  import type { PasswordFileImportInput } from '$lib/vault/secret-imports.svelte'
   import { Archive, FileSpreadsheet, Upload } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { Card, CardContent } from '$lib/components/ui/card'
@@ -8,6 +11,7 @@
   import ImportProgress from '$lib/components/ImportProgress.svelte'
   import {
     BinaryVaultFileImport,
+    ImportPasswordField,
     TextVaultFileImport,
     ImportAttemptKind,
     type ImportPanelProps,
@@ -32,6 +36,11 @@
       | (ImportPanelProps<Uint8Array> & {
           format: PasswordImportFormat.Binary
         })
+      | (ImportPanelProps<PasswordFileImportInput> & {
+          format: PasswordImportFormat.PasswordCapable
+          passwordHint: I18nKey
+          checkSize: (file: File) => void | Promise<void>
+        })
     )
 
   let {
@@ -50,11 +59,17 @@
   })
   let error = $state('')
   let isImporting = $state(false)
+  const passwordField = new ImportPasswordField()
+  let mounted = true
+  onDestroy(() => {
+    mounted = false
+  })
   const busy = $derived(isImporting || workflow.isSaving)
 
   function selectFile(event: Event) {
     const input = event.currentTarget
     if (!(input instanceof HTMLInputElement)) return
+    passwordField.clear()
     const file = input.files?.[0]
     selectedFile = file
       ? { kind: ImportFileSelectionKind.Selected, file }
@@ -63,43 +78,55 @@
     error = ''
   }
 
+  async function readFile(file: File) {
+    const provider = providerId
+    const epoch = workflow.vault.sessionEpoch
+    const current = () => mounted && providerId === provider && workflow.vault.sessionEpoch === epoch
+    if (workflow.format === PasswordImportFormat.Text) {
+      const request: ConstructorParameters<typeof TextVaultFileImport>[0] = {
+        file,
+        current,
+        isSaving: workflow.isSaving,
+        onImport: workflow.onImport,
+      }
+      return new TextVaultFileImport(request).execute()
+    }
+    const source = workflow
+    if (source.format === PasswordImportFormat.PasswordCapable) {
+      try {
+        await source.checkSize(file)
+      } catch (cause) {
+        return { kind: ImportAttemptKind.Failed, error: new NativeVaultStorageFailure(cause) } as const
+      }
+      if (!current()) return { kind: ImportAttemptKind.Skipped } as const
+    }
+    const request: ConstructorParameters<typeof BinaryVaultFileImport>[0] = {
+      file,
+      current,
+      isSaving: source.isSaving,
+      onImport: (exportBytes) => {
+        if (source.format === PasswordImportFormat.Binary)
+          return source.onImport(exportBytes)
+        const input: PasswordFileImportInput = { exportBytes, password: passwordField.take() }
+        return source.onImport(input)
+      },
+    }
+    return new BinaryVaultFileImport(request).execute()
+  }
+
   async function importFile() {
     if (selectedFile.kind === ImportFileSelectionKind.NotSelected || busy)
       return
-    const file = selectedFile.file
     result = { kind: PasswordImportOutcomeKind.NotRun }
     error = ''
     isImporting = true
+    const epoch = workflow.vault.sessionEpoch
     try {
-      if (workflow.format === PasswordImportFormat.Text) {
-        const importRequest: ConstructorParameters<
-          typeof TextVaultFileImport
-        >[0] = {
-          file,
-          isSaving: false,
-          onImport: workflow.onImport,
-        }
-        const imported = await new TextVaultFileImport(importRequest).execute()
-        if (imported.kind === ImportAttemptKind.Completed) {
-          result = {
-            kind: PasswordImportOutcomeKind.Completed,
-            result: imported.result,
-          }
-        } else if (imported.kind === ImportAttemptKind.Failed) {
-          error = new SecretFailurePresentation(workflow.vault).message(
-            imported.error,
-          )
-        }
+      const imported = await readFile(selectedFile.file)
+      if (!mounted || workflow.vault.sessionEpoch !== epoch) {
+        if (imported.kind === ImportAttemptKind.Completed) imported.result.free()
         return
       }
-      const importRequest: ConstructorParameters<
-        typeof BinaryVaultFileImport
-      >[0] = {
-        file,
-        isSaving: false,
-        onImport: workflow.onImport,
-      }
-      const imported = await new BinaryVaultFileImport(importRequest).execute()
       if (imported.kind === ImportAttemptKind.Completed) {
         result = {
           kind: PasswordImportOutcomeKind.Completed,
@@ -111,7 +138,12 @@
         )
       }
     } finally {
+      passwordField.clear()
       isImporting = false
+      if (error && mounted) {
+        await tick()
+        passwordField.focus()
+      }
     }
   }
 </script>
@@ -131,7 +163,7 @@
   <Card class="gap-0 border-border/60 bg-card py-0">
     <CardContent class="space-y-4 p-4 sm:p-5">
       <div class="flex items-start gap-3">
-        {#if workflow.format === PasswordImportFormat.Binary}
+        {#if workflow.format !== PasswordImportFormat.Text}
           <Archive class="mt-0.5 size-5 shrink-0 text-primary" />
         {:else}
           <FileSpreadsheet class="mt-0.5 size-5 shrink-0 text-primary" />
@@ -158,6 +190,23 @@
         />
       </label>
 
+      {#if workflow.format === PasswordImportFormat.PasswordCapable && selectedFile.kind === ImportFileSelectionKind.Selected}
+        <label class="block space-y-1 text-sm font-medium text-foreground">
+          <span>{workflow.vault.t(I18N_KEYS.PasswordImportFilePassword)}</span>
+          <input
+            {@attach passwordField.attach}
+            type="password"
+            autocomplete="off"
+            data-testid={`${providerId}-export-password`}
+            disabled={busy}
+            class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+          />
+          <span class="block text-xs font-normal text-muted-foreground">
+            {workflow.vault.t(workflow.passwordHint)}
+          </span>
+        </label>
+      {/if}
+
       <p class="text-xs text-muted-foreground">
         {workflow.vault.t(messages.supportedTypes)}
       </p>
@@ -182,7 +231,7 @@
       {/if}
 
       {#if error}
-        <p class="text-sm text-destructive" data-testid={`${providerId}-import-error`}>
+        <p role="alert" class="text-sm text-destructive" data-testid={`${providerId}-import-error`}>
           {error}
         </p>
       {/if}
