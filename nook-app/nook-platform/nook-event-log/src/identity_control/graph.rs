@@ -829,6 +829,7 @@ mod tests {
         assert!(fixture.log.issued_invite_now(&invite_id).is_some());
         assert_eq!(fixture.log.invite_claimant(&invite_id), None);
 
+        assert_eq!(fixture.state()?.device_members().count(), 1);
         let joiner = Installation::new()?;
         let vaults = [OpenedVaultDek {
             store_id: &store_id,
@@ -843,9 +844,16 @@ mod tests {
                 vaults: &vaults,
             },
         )?;
-        let inserted = fixture.log.clone().insert(join)?;
+        let inserted = fixture.log.clone().insert(join.clone())?;
         assert_eq!(inserted.status, IdentityEventInsertStatus::Applied);
-        fixture.log = inserted.log;
+        assert_eq!(
+            IdentityControlState::project(&inserted.log)?
+                .device_members()
+                .count(),
+            2
+        );
+        // Replaying the same signed claim on refresh must not add another device.
+        fixture.log = inserted.log.insert(join)?.log;
 
         let state = fixture.state()?;
         assert_eq!(
@@ -854,6 +862,7 @@ mod tests {
         );
         assert!(state.member(joiner.app.app_id()).is_some());
         assert!(state.pending_joins.is_empty());
+        assert_eq!(state.device_members().count(), 2);
         let Some(vault) = state.vault(&store_id) else {
             anyhow::bail!("the vault stays registered");
         };
@@ -871,6 +880,9 @@ mod tests {
         // Now a member, the joiner may act on the identity.
         let (_, status) = fixture.append(&joiner, vec![rename(joiner.app.app_id(), "Phone 2")])?;
         assert_eq!(status, IdentityEventInsertStatus::Applied);
+        let revoke = fixture.state()?.revocation_operation(joiner.app.app_id())?;
+        fixture.append(&fixture.founder(), vec![revoke])?;
+        assert_eq!(fixture.state()?.device_members().count(), 1);
         Ok(())
     }
 

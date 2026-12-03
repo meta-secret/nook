@@ -22,12 +22,13 @@ use crate::KeyringDbKeyringReadString;
 use crate::KeyringDbLoadKeyringForStore;
 use crate::KeyringDbValidateKeyringDirectoryBinding;
 use crate::KeyringDbWriteKeyring;
-use crate::storage::identity_record::{PENDING_SIMPLE_GENESIS_KEY, recovery};
+use crate::storage::identity_record::{NewIdentityScope, PENDING_SIMPLE_GENESIS_KEY, recovery};
 #[cfg(test)]
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::storage::{event_db, indexed_db};
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
+use nook_core::i18n_keys;
 use nook_core::{
     AppKey, IdentityDirectory, IdentityId, IdentitySelection, LocalIdentityKeyring,
     LocalIdentityKeyringEntry, SigningSeedHex, WrappedDeviceIdentity,
@@ -102,6 +103,7 @@ impl<'a> ProtectedIdentityPublication<'a> {
     pub(crate) async fn save_new(
         mut self,
         signer: MemberSigner<'_>,
+        scope: NewIdentityScope,
     ) -> Result<ProtectedLocalIdentitySave, NookError> {
         IdentityTransitionAdmission { store: self.store }
             .check()
@@ -111,6 +113,15 @@ impl<'a> ProtectedIdentityPublication<'a> {
             directory: &self.directory,
         })
         .await?;
+        // Recheck under the same write transaction as publication: a second
+        // tab may have finished setup while the authenticator was open.
+        if matches!(scope, NewIdentityScope::FirstInvitedDevice)
+            && (!self.directory.identities().is_empty() || !keyring.entries().is_empty())
+        {
+            return Err(NookError::Decryption(
+                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+            ));
+        }
         let created = self
             .directory
             .create_identity(IdentityCreation {

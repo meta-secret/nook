@@ -78,7 +78,13 @@ pub(crate) enum ProtectedIdentityTarget {
     /// The identity the app key already belongs to, or the first one here.
     Existing,
     /// A new identity created for it.
-    New,
+    New(NewIdentityScope),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum NewIdentityScope {
+    Additional,
+    FirstInvitedDevice,
 }
 
 /// Named values required by `NookDatabase::save_protected_member`.
@@ -349,7 +355,7 @@ impl NookDatabase {
             record,
             label,
             signer: MemberSigner::Installation,
-            target: ProtectedIdentityTarget::New,
+            target: ProtectedIdentityTarget::New(NewIdentityScope::Additional),
         })
         .await
     }
@@ -368,7 +374,7 @@ impl NookDatabase {
         } = request;
         let context = match target {
             ProtectedIdentityTarget::Existing => "Identity setup",
-            ProtectedIdentityTarget::New => "Identity creation",
+            ProtectedIdentityTarget::New(_) => "Identity creation",
         };
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
@@ -387,7 +393,7 @@ impl NookDatabase {
         };
         let identity = match target {
             ProtectedIdentityTarget::Existing => publication.save_existing(signer).await?,
-            ProtectedIdentityTarget::New => publication.save_new(signer).await?,
+            ProtectedIdentityTarget::New(scope) => publication.save_new(signer, scope).await?,
         };
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("{context} completion error: {error:?}"))

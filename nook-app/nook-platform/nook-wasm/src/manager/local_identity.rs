@@ -22,7 +22,7 @@ const DEFAULT_IDENTITY_LABEL: &str = "Personal";
 use crate::IdbPutStringRequest;
 use crate::IdentityDbSaveProtectedLocalIdentity;
 use crate::storage::identity_record::{
-    IdentityDbSaveProtectedMember, MemberSigner, ProtectedIdentityTarget,
+    IdentityDbSaveProtectedMember, MemberSigner, NewIdentityScope, ProtectedIdentityTarget,
 };
 impl NookVaultManager {
     fn finish_local_identity_activation(&mut self, app_id: &nook_core::AppId) {
@@ -52,21 +52,47 @@ impl NookVaultManager {
     ) -> Result<String, NookError> {
         let pending_label = self.device.pending_local_identity_label.clone();
         let (label, target) = match &pending_label {
-            LocalIdentityCreation::Creating(label) => {
-                (label.as_str(), ProtectedIdentityTarget::New)
-            }
+            LocalIdentityCreation::Creating(label) => (
+                label.as_str(),
+                ProtectedIdentityTarget::New(NewIdentityScope::Additional),
+            ),
             LocalIdentityCreation::ExistingIdentity => {
                 (DEFAULT_IDENTITY_LABEL, ProtectedIdentityTarget::Existing)
             }
         };
-        let saved = NookDatabase::save_protected_member(IdentityDbSaveProtectedMember {
+        self.save_and_adopt_member(IdentityDbSaveProtectedMember {
             app_key: &app_key,
             record,
             label,
             signer,
             target,
         })
+        .await
+    }
+
+    pub(in crate::manager) async fn save_invited_device(
+        &mut self,
+        input: &nook_core::PasskeyRecoveryInput<'_>,
+    ) -> Result<(), NookError> {
+        let material = input.protect_invited_device()?;
+        let app_key = nook_core::AppKey::from_secret_str(material.identity_secret())?;
+        self.save_and_adopt_member(IdentityDbSaveProtectedMember {
+            app_key: &app_key,
+            record: material.record(),
+            label: DEFAULT_IDENTITY_LABEL,
+            signer: MemberSigner::Installation,
+            target: ProtectedIdentityTarget::New(NewIdentityScope::FirstInvitedDevice),
+        })
         .await?;
+        Ok(())
+    }
+
+    async fn save_and_adopt_member(
+        &mut self,
+        request: IdentityDbSaveProtectedMember<'_>,
+    ) -> Result<String, NookError> {
+        let app_key = request.app_key;
+        let saved = NookDatabase::save_protected_member(request).await?;
         if !saved.identity.has_app_id(app_key.app_id()) {
             return Err(NookError::Database(
                 "Persisted local identity does not own its app key".to_owned(),
@@ -74,7 +100,7 @@ impl NookVaultManager {
         }
 
         self.reset_local_identity_session();
-        self.use_unlocked_app_key(&app_key, saved.signing_seed);
+        self.use_unlocked_app_key(app_key, saved.signing_seed);
         self.device.pending_local_identity_label = LocalIdentityCreation::ExistingIdentity;
         Ok(self.device.id.clone())
     }

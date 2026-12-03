@@ -27,6 +27,22 @@ pub struct PasskeyRecoveryInput<'a> {
     pub user_handle: &'a WebAuthnUserHandle,
     pub prf_output: &'a WebAuthnPrfOutput,
 }
+impl PasskeyRecoveryInput<'_> {
+    /// Reuse the authenticator, but give an invited installation its own
+    /// random member key. Only its local wrapper can reopen this identity.
+    pub fn protect_invited_device(
+        &self,
+    ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
+        PasskeyRegistration::new(PasskeyRegistrationInput {
+            credential_id: self.credential_id,
+            user_handle: self.user_handle,
+            prf_input: &WebAuthnPrfInput::deterministic(),
+            mode: PasskeyDeviceProtectionMode::AntiHacker,
+        })
+        .complete(self.prf_output)
+    }
+}
+
 impl WebAuthnPrfInput {
     #[must_use]
     pub fn deterministic() -> Self {
@@ -183,6 +199,41 @@ mod tests {
             }),
             Err(DeviceKeyProtectionError::InvalidField("userHandle"))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_synced_passkey_can_wrap_independent_invited_devices() -> anyhow::Result<()> {
+        let input = PasskeyRecoveryInput {
+            credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
+            user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
+            prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
+        };
+        let existing = PasskeyRecoveryRequest::deterministic().recover(&input)?;
+        let phone = input.protect_invited_device()?;
+        let tablet = input.protect_invited_device()?;
+        assert_ne!(phone.device_id(), tablet.device_id());
+        for invited in [&phone, &tablet] {
+            assert_ne!(invited.device_id(), existing.device_id());
+            assert!(matches!(
+                invited.signer(),
+                PasskeyMemberSigner::Installation
+            ));
+            assert!(matches!(
+                invited.record(),
+                WrappedDeviceIdentity::PasskeyWrappedLocal(_)
+            ));
+            let unlock = |output| {
+                invited.record().unlock_passkey(&PasskeyIdentityUnlock {
+                    stored_device_id: invited.device_id(),
+                    prf_output: output,
+                })
+            };
+            assert_eq!(&unlock(input.prf_output)?, invited.identity_secret());
+            assert!(unlock(&WebAuthnPrfOutput::try_from(vec![11; 32])?).is_err());
+        }
+        let recovered = PasskeyRecoveryRequest::deterministic().recover(&input)?;
+        assert_eq!(recovered.device_id(), existing.device_id());
         Ok(())
     }
 
