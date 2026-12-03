@@ -176,7 +176,7 @@ describe('Sentinel participant admission', () => {
   ]) {
     test(`${surface} copies the selected oversized delivery in full`, async () => {
       const fixture = new GenesisFinalizationFixture()
-      const writeText = vi.fn().mockResolvedValue(undefined)
+      const writeText = vi.fn<Clipboard['writeText']>().mockResolvedValue()
       vi.stubGlobal('navigator', {
         languages: ['en'],
         clipboard: { writeText },

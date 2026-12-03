@@ -85,12 +85,15 @@ export class GuidedSetupCatalog {
     const directory = this.vault.identityDirectory;
     if (directory.kind !== IdentityDirectoryLoadKind.Ready) return false;
     const { selection, identities } = directory.view;
+    if (
+      selection.kind !== IdentityDirectorySelectionKind.Selected &&
+      identities.length !== 1
+    )
+      return false;
     const selected =
       selection.kind === IdentityDirectorySelectionKind.Selected
         ? identities.find((entry) => entry.identityId === selection.identityId)
-        : identities.length === 1
-          ? identities[0]
-          : undefined;
+        : identities[0];
     return (
       selected?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
       selected.setupState === NookIdentitySetupState.Provisional

@@ -62,7 +62,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling when the list is height-limited.) -->
 <ul
   class="vault-list"
-  tabindex={stores.listed.length + stores.linkedOnly.length > 5 ? 0 : undefined}
+  {...stores.listed.length + stores.linkedOnly.length > 5 ? { tabindex: 0 } : {}}
   aria-labelledby={countId}
   data-testid="provider-keyring-vaults"
 >

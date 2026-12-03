@@ -97,7 +97,7 @@
     () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>
   type ProtectionAttempt = {
     action: ProtectionAction
-    retryChoice: HTMLButtonElement | undefined
+    retryChoice?: HTMLButtonElement
   }
 
   async function completeProtectionAction(
@@ -176,7 +176,7 @@
         new deviceProtectionActions.DeviceProtectionActions(
           vault,
         ).setupInvitedDeviceWithPasskey(),
-      retryChoice: addDeviceChoice,
+      ...(addDeviceChoice ? { retryChoice: addDeviceChoice } : {}),
     }
     return completeProtectionAction(attempt)
   }
@@ -405,7 +405,7 @@
                 : 'device-setup-secondary'}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
-              aria-describedby={invited ? enrollmentId + '-restore' : undefined}
+              {...invited ? { 'aria-describedby': enrollmentId + '-restore' } : {}}
               onclick={useExisting}
               >{vault.t(
                 invited

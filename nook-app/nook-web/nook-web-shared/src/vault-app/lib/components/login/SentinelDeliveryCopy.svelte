@@ -7,14 +7,16 @@
 
   let { vault, payload }: { vault: VaultState; payload: string } = $props()
   let copied = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onDestroy(() => clearTimeout(timer))
+  let timer: ReturnType<typeof setTimeout> | false = false
+  onDestroy(() => {
+    if (timer !== false) clearTimeout(timer)
+  })
 
   function copyDelivery() {
     const options: ConstructorParameters<typeof SentinelRequestClipboard>[0] = {
       request: payload,
       onCopied: () => {
-        clearTimeout(timer)
+        if (timer !== false) clearTimeout(timer)
         copied = true
         timer = setTimeout(() => (copied = false), 1500)
       },

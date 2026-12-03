@@ -77,7 +77,12 @@ describe('vault access gate', () => {
     },
   )
 
-  test('local naming survives Back but stays scoped to the current storage choice, key and session', async () => {
+  test.each([
+    { change: 'Back', expected: 'My Draft' },
+    { change: 'another device key', expected: 'citadel' },
+    { change: 'another session', expected: 'citadel' },
+    { change: 'choosing cloud', expected: 'citadel' },
+  ])('local vault name after $change', async ({ change, expected }) => {
     const vault = VaultStateTestFixture.create()
     vault.translations = JSON.stringify(enLocale)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -85,34 +90,20 @@ describe('vault access gate', () => {
     vault.isInitializing = false
     const view = gate(vault, true)
     const local = () => fireEvent.click(view.getByTestId('setup-open-vault'))
-    const back = () => fireEvent.click(view.getByTestId('setup-local-back'))
-    const edit = () =>
-      fireEvent.input(view.getByRole('textbox'), {
-        target: { value: 'My Draft' },
-      })
     await local()
-    await edit()
-    await back()
-    await local()
-    expect(view.getByDisplayValue('My Draft')).toBeTruthy()
-    await back()
-    vault.deviceId = 'different-device'
+    await fireEvent.input(view.getByRole('textbox'), {
+      target: { value: 'My Draft' },
+    })
+    await fireEvent.click(view.getByTestId('setup-local-back'))
+    if (change === 'another device key') vault.deviceId = 'different-device'
+    if (change === 'another session') vault.sessionEpoch += 1
+    if (change === 'choosing cloud') {
+      await fireEvent.click(view.getByTestId('setup-start-cloud'))
+      vault.firstRun = FirstRunStage.Storage
+    }
     await tick()
     await local()
-    expect(view.getByDisplayValue('citadel')).toBeTruthy()
-    await edit()
-    await back()
-    vault.sessionEpoch += 1
-    await tick()
-    await local()
-    expect(view.getByDisplayValue('citadel')).toBeTruthy()
-    await edit()
-    await back()
-    await fireEvent.click(view.getByTestId('setup-start-cloud'))
-    vault.firstRun = FirstRunStage.Storage
-    await tick()
-    await local()
-    expect(view.getByDisplayValue('citadel')).toBeTruthy()
+    expect(view.getByDisplayValue(expected)).toBeTruthy()
   })
 
   test('keeps the first vault form while an unlocked manager is still saving it', () => {

@@ -237,7 +237,7 @@
 
   const cards = $derived(projection.cards)
   const switcherId = $props.id()
-  let preview = $state<IdentityCardView>()
+  let previewId = $state('')
   const displayed = $derived.by(() => {
     if (setupShown) {
       const host = cards.find((card) => card.identityId === setupIdentityId)
@@ -245,10 +245,10 @@
     }
     if (unlockPanel && unlockingIdentityId)
       return cards.find((card) => card.identityId === unlockingIdentityId)
-    if (preview && !identityPrompt && !requestPanel && !accessPanel) {
+    if (previewId && !identityPrompt && !requestPanel && !accessPanel) {
       const remote = cards.find(
         (card) =>
-          card.identityId === preview?.identityId &&
+          card.identityId === previewId &&
           card.status === IdentityCardStatus.Elsewhere,
       )
       if (remote) return remote
@@ -266,18 +266,18 @@
       case IdentityCardStatus.Elsewhere:
         setupOpen = false
         onClosePanels()
-        preview = card
+        previewId = card.identityId
         void focusAfterRender(switcherId)
         return
       case IdentityCardStatus.Inactive:
-        preview = undefined
+        previewId = ''
         setupOpen = false
         onClosePanels()
         onUseIdentity(targetFor(card.identityId))
         return
       case IdentityCardStatus.Locked:
       case IdentityCardStatus.Unlocked:
-        preview = undefined
+        previewId = ''
         void focusAfterRender(switcherId)
         return
     }
