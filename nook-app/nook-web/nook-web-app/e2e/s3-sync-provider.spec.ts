@@ -9,7 +9,6 @@ import {
   connectS3OnRecoveryScreen,
   openLoginProviderSetup,
   showIdentityCards,
-  nameFirstVault,
   createFirstRunKey,
   createIsolatedContext,
   E2E_IDENTITY_PASSPHRASE,
@@ -267,9 +266,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await showIdentityCards(joiner)
       const unlock = joiner.getByTestId('identity-unlock')
       await expect(
-        unlock.or(joiner.getByTestId('identity-recover')).first(),
+        unlock.or(joiner.getByTestId('identity-switcher')).first(),
       ).toBeVisible()
       if (await unlock.isVisible()) await unlock.click()
+      await joiner.getByTestId('identity-switcher').click()
       await joiner.getByTestId('identity-recover').click()
       await connectS3OnRecoveryScreen(joiner, {
         keyPrefix,
@@ -296,7 +296,6 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     await page.goto('/app/')
     await createFirstRunKey(page)
-    await nameFirstVault(page, 'Offline vault')
 
     await submitFirstRunS3Connection(page, {
       keyPrefix: uniqueS3KeyPrefix('refused'),

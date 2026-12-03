@@ -332,7 +332,7 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toBeFocused()
-    await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
+    await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
   })
 
   test(
@@ -649,9 +649,9 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('sentinel-genesis-generated-response'),
     ).toHaveCount(0)
-    // The protection setup made this browser's key and its keyring, which
-    // now waits on its card for a first vault.
-    await expect(page.getByTestId('identity-new-vault')).toBeVisible()
+    // Participant protection alone must not create a personal keyring.
+    await expect(page.getByTestId('first-vault-start')).toBeVisible()
+    await expect(page.getByTestId('identity-card')).toHaveCount(0)
   })
 
   test('derives the device identity and requires passkey authorization after reload', async ({
@@ -931,7 +931,7 @@ test.describe('passkey device-key protection', () => {
     await page
       .getByRole('button', { name: 'Authenticate', exact: true })
       .click()
-    await expect(page.getByTestId('first-run-vault-step')).toBeVisible()
+    await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
   })
 
   test('a cancelled authentication leaves enrollment available on the same screen', async ({
@@ -959,7 +959,7 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('device-protection-create-new-choice'),
     ).toBeEnabled()
-    await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
+    await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
     await expect(
       page.getByTestId('device-protection-pin-setup-btn'),
     ).toBeHidden()
@@ -976,7 +976,7 @@ test.describe('passkey device-key protection', () => {
       ),
     ).toBe(false)
     await page.getByTestId('device-protection-setup-btn').click()
-    await expect(page.getByTestId('first-run-vault-step')).toBeVisible()
+    await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',

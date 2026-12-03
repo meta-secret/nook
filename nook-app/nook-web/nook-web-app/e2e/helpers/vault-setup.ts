@@ -136,14 +136,14 @@ export async function answerPasskeyPrompt(page: Page): Promise<void> {
   }
 }
 
-/** Complete the passkey prompt and reach the vault name form on a fresh browser. */
+/** Protect a fresh browser. Storage and vault creation remain undecided. */
 export async function createFirstRunKey(page: Page): Promise<void> {
   await startFirstRun(page)
   await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await answerPasskeyPrompt(page)
-  await expect(page.getByTestId('first-run-vault-step')).toBeVisible({
+  await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
@@ -168,11 +168,38 @@ export async function nameFirstVault(
   })
 }
 
-/** The protected device already has a durable identity before it saves its
- * first vault. Reopen here to exercise that existing, vaultless identity. */
+export async function createFirstLocalVault(
+  page: Page,
+  vaultName: string,
+): Promise<void> {
+  await page.getByTestId('setup-open-vault').click()
+  await nameFirstVault(page, vaultName)
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Explicitly create in the selected cloud after discovery has completed. */
+export async function createFirstCloudVault(
+  page: Page,
+  vaultName: string,
+): Promise<void> {
+  await page.getByTestId('guided-inventory-backup').click()
+  await page.getByTestId('login-vault-name-input').fill(vaultName)
+  await page.getByTestId('guided-create-cloud-vault').click()
+}
+
+/** A deliberately established vaultless keyring differs from an installation
+ * still choosing storage. Establish it with the normal signed naming command. */
 export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
+  await page.evaluate(async () => {
+    const manager = window.__nookVault?.admitManager()
+    if (!manager || manager.isErr())
+      throw new Error('Expected an unlocked device')
+    await manager.value.name_fresh_identity('Personal')
+  })
   // Reopen as a locked device so the fixture exercises explicit authorization.
   await page.evaluate(() =>
     localStorage.setItem('nook_e2e_manual_passkey', 'true'),
@@ -202,22 +229,15 @@ async function waitForFirstVault(
   readySurface: Locator,
 ): Promise<void> {
   const firstVault = page.getByTestId('first-run-vault-step')
+  const storage = page.getByTestId('first-run-storage-step')
   await expect(
-    firstVault
-      .or(readySurface)
-      .or(page.getByTestId('setup-open-vault'))
-      .filter({ visible: true })
-      .first(),
+    firstVault.or(readySurface).or(storage).filter({ visible: true }).first(),
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
-  await expect(
-    readySurface
-      .or(page.getByTestId('setup-open-vault'))
-      .filter({ visible: true })
-      .first(),
-  ).toBeVisible({
+  if (await storage.isVisible()) await createFirstLocalVault(page, vaultName)
+  else if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
+  await expect(readySurface).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
@@ -281,6 +301,7 @@ export async function createLocalVaultOnLogin(
     passkeyOverlay
       .or(readySurface)
       .or(firstVault)
+      .or(page.getByTestId('first-run-storage-step'))
       .or(vaultError)
       .filter({ visible: true })
       .first(),
@@ -300,7 +321,6 @@ export async function createLocalVaultOnLogin(
   // The vault exists now: keep the 2.5 s e2e idle lock from locking it while
   // the identities page leads into it.
   await disableVaultIdleLock(page)
-  // The first vault's setup ends on the identities; the vault opens there.
   if (readyTestId === 'vault-panel' || readyTestId === 'authenticated-shell')
     await openVaultPage(page)
   await expect(readySurface).toBeVisible({
@@ -426,4 +446,18 @@ export async function fillSeedPhraseGrid(page: Page, words: readonly string[]) {
     }
     await page.getByTestId(`seed-word-${index + 1}`).fill(word)
   }
+}
+
+/** Simulate a synced passkey while preserving independent browser storage. */
+export async function syncMockPasskey(
+  sender: Page,
+  receiver: Page,
+): Promise<void> {
+  await receiver.goto(new URL('/app/', sender.url()).href)
+  const handle = await sender.evaluate(() => window.name)
+  expect(handle.startsWith('nook-e2e-passkey:')).toBe(true)
+  await receiver.evaluate((value) => {
+    window.name = value
+  }, handle)
+  await receiver.reload()
 }

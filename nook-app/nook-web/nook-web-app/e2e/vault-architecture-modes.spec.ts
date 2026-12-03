@@ -467,12 +467,11 @@ test.describe('vault architecture modes', () => {
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
     await expect(
-      start.getByRole('button', { name: 'Create a new vault' }),
-    ).toHaveAccessibleDescription('01–03 · First device')
+      start.getByRole('button', { name: enLocale.first_run.create }),
+    ).toHaveAccessibleDescription(enLocale.first_run.first_device_path)
     await expect(
-      start.getByRole('button', { name: 'Open an existing vault' }),
+      start.getByRole('button', { name: enLocale.first_run.already_use_nook }),
     ).toHaveAccessibleDescription(enLocale.first_run.second_device_prompt)
-    await expect(start).not.toContainText(/keyring/i)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
@@ -494,10 +493,9 @@ test.describe('vault architecture modes', () => {
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toHaveCount(0)
-    await expect(start).not.toContainText(/связк/i)
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toHaveAccessibleName('Создать новый сейф')
+    ).toHaveAccessibleName(ruLocale.first_run.create)
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
@@ -586,28 +584,25 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.
-    await page.getByRole('button', { name: 'Create a new vault' }).click()
+    await page.getByRole('button', { name: enLocale.first_run.create }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
     await answerPasskeyPrompt(page)
+    const storage = page.getByTestId('first-run-storage-step')
+    await expect(storage).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
+    await storage.getByTestId('setup-open-vault').click()
     const vaultStep = page.getByTestId('first-run-vault-step')
-    await expect(vaultStep).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
-    await expect(vaultStep).not.toContainText(/keyring/i)
+    await expect(vaultStep.getByTestId('login-vault-name-input')).toHaveValue(
+      'citadel',
+    )
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    const guide = page.getByTestId('setup-guide')
-    await expect(guide.getByTestId('setup-open-vault')).toBeEnabled()
-    await guide.getByTestId('setup-start-cloud').click()
-    await expect(guide.locator('[aria-current="step"]')).toContainText(
-      'Cloud sync',
-    )
-    await expect(guide.getByTestId('setup-prepare-invite')).toHaveCount(0)
-    await guide.getByTestId('provider-option-oauth-file').click()
-    await expect(page.getByTestId('google-oauth-setup')).toBeVisible()
+    await expect(page.getByTestId('vault-panel')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
   })
 
   test('opens participant response only from an owner invitation URL', async ({

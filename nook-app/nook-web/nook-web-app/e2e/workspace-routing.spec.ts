@@ -27,7 +27,6 @@ test.describe('persistent workspace routing', () => {
     await page.goto('/app/')
     await createFirstRunKey(page)
     const name = 'Local travel vault'
-    await nameFirstVault(page, name)
     const guide = page.getByTestId('setup-guide')
     const open = guide.getByTestId('setup-open-vault')
     const startCloud = guide.getByTestId('setup-start-cloud')
@@ -38,12 +37,12 @@ test.describe('persistent workspace routing', () => {
     await disableVaultIdleLock(page)
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
-    await expect(guide).toContainText(name)
+    await expect(guide.getByTestId('login-vault-name-input')).toHaveCount(0)
     await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
     await expect(startCloud).toHaveAccessibleDescription(
-      /devices you add.*sync encrypted vault changes/,
+      /Find your keyrings or create a new one/,
     )
-    await expect(open).toHaveAccessibleName('Open on this device only')
+    await expect(open).toHaveAccessibleName('Use this device only')
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
     await expect(page.getByTestId('header-lock-vault-btn')).toHaveCount(0)
     await expect(
@@ -52,6 +51,7 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('identities-hub')).toHaveCount(0)
     await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
     await open.click()
+    await nameFirstVault(page, name)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
     const secret = { label: 'Offline access', value: 'synthetic-local-value' }

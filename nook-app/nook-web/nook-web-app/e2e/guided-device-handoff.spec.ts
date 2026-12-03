@@ -7,6 +7,7 @@ import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   saveApiKeyInVault,
+  syncMockPasskey,
   connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
@@ -18,7 +19,8 @@ import {
   keepVaultIdleLockDisabled,
   listLocalVaultEntries,
   localizeAppLinkForE2e,
-  nameFirstVault,
+  createFirstLocalVault,
+  createFirstCloudVault,
   openIdentitiesPage,
   openManagePage,
   openVaultAfterIdentityJoin,
@@ -131,11 +133,7 @@ test('hands the same invitation to a second device and counts it only after join
   ).toBeVisible()
   await help.click()
   await createFirstRunKey(sender)
-  await expect(
-    sender.getByRole('heading', { name: 'Name your vault' }),
-  ).toBeFocused()
   const vaultName = 'Travel vault'
-  await nameFirstVault(sender, vaultName)
   const guide = sender.getByTestId('setup-guide')
   const options = (service: string) =>
     guide.getByTestId('provider-option-' + service)
@@ -145,7 +143,7 @@ test('hands the same invitation to a second device and counts it only after join
   const count = guide.getByTestId('setup-device-count')
   await expect(steps).toHaveCount(3)
   await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
-  await guide.getByTestId('setup-open-vault').click()
+  await createFirstLocalVault(sender, vaultName)
   const secret = {
     label: 'Receiver offline check',
     value: 'e2e-offline-secret',
@@ -468,11 +466,10 @@ async function joinWithSyncedPasskey(
   await sender.goto('/app/')
   await waitForVaultInitialized(sender)
   await createFirstRunKey(sender)
-  await nameFirstVault(sender, 'Travel vault')
   await disableVaultIdleLock(sender)
   await sender.getByTestId('setup-start-cloud').click()
   await sender.getByTestId('provider-option-oauth-file').click()
-  await sender.getByTestId('guided-inventory-backup').click()
+  await createFirstCloudVault(sender, 'Travel vault')
   await expect(sender.getByTestId('guided-account-picker')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -486,13 +483,7 @@ async function joinWithSyncedPasskey(
   // Only the synthetic WebAuthn handle is shared. A reload initializes the
   // mock with it even when the invite only changes the URL fragment.
   await shared.install(receiver, drive)
-  await receiver.goto(new URL('/app/', sender.url()).href)
-  const handle = await sender.evaluate(() => window.name)
-  expect(handle.startsWith('nook-e2e-passkey:')).toBe(true)
-  await receiver.evaluate((value) => {
-    window.name = value
-  }, handle)
-  await receiver.reload()
+  await syncMockPasskey(sender, receiver)
   await receiver.goto(localizeAppLinkForE2e(sender, invitation))
   await receiver.getByTestId('receiver-protect-device').click()
   await choice.click()

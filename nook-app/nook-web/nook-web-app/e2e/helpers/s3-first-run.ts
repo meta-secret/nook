@@ -11,7 +11,7 @@ import {
 import { triggerVaultSyncRefresh } from './github-sync'
 import { addSecret } from './secret-operations'
 import { disableVaultIdleLock, uniqueSecretKey } from './vault-runtime'
-import { createFirstRunKey, nameFirstVault } from './vault-setup'
+import { createFirstRunKey, createFirstCloudVault } from './vault-setup'
 import { openVaultPage } from './workspace-navigation'
 
 /** Where one test keeps its objects in the shared local S3 bucket, and the
@@ -47,13 +47,14 @@ async function fillS3Connection(
   }
 }
 
-/** Add S3 to the offline vault through the cloud step. */
+/** Inspect S3 before creating the first cloud vault. */
 export async function connectS3InFirstRun(
   page: Page,
   location: E2eS3Location,
+  vaultName: string,
 ): Promise<void> {
   await submitFirstRunS3Connection(page, location)
-  await page.getByTestId('guided-inventory-backup').click()
+  await createFirstCloudVault(page, vaultName)
   await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -64,7 +65,7 @@ export async function submitFirstRunS3Connection(
   page: Page,
   location: E2eS3Location,
 ): Promise<void> {
-  await expect(page.getByTestId('setup-local-status')).toBeVisible({
+  await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await page.getByTestId('setup-start-cloud').click()
@@ -128,11 +129,14 @@ export async function keepSecretOnS3(
 ): Promise<S3KeptSecret> {
   await page.goto('/app/')
   await createFirstRunKey(page)
-  await nameFirstVault(page, kept.keyringName)
-  await connectS3InFirstRun(page, {
-    keyPrefix: kept.keyPrefix,
-    identity: LocalS3Identity.DeviceA,
-  })
+  await connectS3InFirstRun(
+    page,
+    {
+      keyPrefix: kept.keyPrefix,
+      identity: LocalS3Identity.DeviceA,
+    },
+    kept.keyringName,
+  )
   await disableVaultIdleLock(page)
   await openVaultPage(page)
   const secret: S3KeptSecret = {

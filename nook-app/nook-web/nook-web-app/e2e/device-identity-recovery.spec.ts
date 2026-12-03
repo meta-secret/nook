@@ -388,7 +388,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
 
       await page.getByTestId('device-protection-create-new-choice').click()
       await page.getByTestId('device-protection-setup-btn').click()
-      await expect(page.getByTestId('first-run-vault-step')).toBeVisible({
+      await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       const originalDevice = await readNativeDeviceId(page)
@@ -402,7 +402,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       })
       await openProtection(page, url)
       await page.getByTestId('device-protection-use-existing-choice').click()
-      await expect(page.getByTestId('first-run-vault-step')).toBeVisible({
+      await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       expect((await readNativeDeviceId(page)) === originalDevice).toBe(true)
@@ -433,7 +433,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
         await expect(
           page.getByTestId('device-protection-pin-setup-btn'),
         ).toBeHidden()
-        await expect(page.getByTestId('first-run-vault-step')).toHaveCount(0)
+        await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
         expect(authenticator.registrations()).toBe(0)
       }
     },

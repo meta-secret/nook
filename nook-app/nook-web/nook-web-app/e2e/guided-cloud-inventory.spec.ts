@@ -1,6 +1,13 @@
 import { test, expect, type Page } from './fixtures'
 import {
   addSecret,
+  createFirstRunKey,
+  createFirstCloudVault,
+  keepVaultIdleLockDisabled,
+  syncMockPasskey,
+  startFirstRun,
+  expectSetupLocked,
+  disableLoginAutoUnlock,
   addRecoveryPassphrase,
   openLoginProviderSetup,
   recoverListedKeyringWithWords,
@@ -115,16 +122,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     }
     await saveApiKeyInVault(reader, note.label, note.value)
 
-    const writes: string[] = []
-    reader.on('request', (request) => {
-      const url = new URL(request.url())
-      if (
-        url.hostname === 'www.googleapis.com' &&
-        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
-      ) {
-        writes.push(request.method() + ' ' + url.pathname)
-      }
-    })
+    const writes = watchDriveWrites(reader)
 
     await reader.getByTestId('vault-start-cloud').click()
     const guide = reader.getByTestId('setup-guide')
@@ -309,5 +307,180 @@ test('the ordinary keyring workspace opens a granted store through its saved clo
     expect((await localIds()).sort()).toEqual([first, second].sort())
   } finally {
     await context.close()
+  }
+})
+
+function watchDriveWrites(reader: Page) {
+  const writes: string[] = []
+  reader.on('request', (request) => {
+    const url = new URL(request.url())
+    if (
+      url.hostname === 'www.googleapis.com' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
+    ) {
+      writes.push(request.method() + ' ' + url.pathname)
+    }
+  })
+
+  return writes
+}
+
+test('discovers a signed keyring before creation and adopts it without a second local keyring', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000)
+  const target = createSyncTarget(
+    '',
+    'guided-cloud-adoption',
+    E2eSyncProviderId.File,
+  )
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await keepVaultIdleLockDisabled(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-oauth-file').click()
+  await expect(page.getByTestId('guided-inventory-empty')).toBeVisible()
+  await page.getByTestId('guided-inventory-backup').click()
+  await expect(page.getByTestId('login-vault-name-input')).toHaveValue(
+    'citadel',
+  )
+  expect(await listLocalVaultEntries(page)).toHaveLength(0)
+  expect(target.stub.getSharedFolders()).toHaveLength(0)
+  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getEventFileCount()).toBe(0)
+  await page.getByTestId('guided-create-cloud-vault').click()
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
+  const [original] = await listLocalVaultEntries(page)
+  if (!original?.store_id) throw new Error('Missing cloud vault after creation')
+  expect(original.label).toBe('citadel')
+
+  const context = await createIsolatedContext(browser)
+  try {
+    const reader = await context.newPage()
+    await target.stub.install(reader, { accessToken: target.pat })
+    await syncMockPasskey(page, reader)
+    await page.goto('about:blank')
+    await startFirstRun(reader)
+    await reader.getByTestId('device-protection-use-existing-choice').click()
+    const storage = reader.getByTestId('first-run-storage-step')
+    await expect(storage).toBeVisible(timeout)
+    const writes = watchDriveWrites(reader)
+    const row = reader.getByTestId('setup-identity')
+    const use = row.getByTestId('setup-identity-continue')
+    const discover = async () => {
+      await reader.getByTestId('setup-start-cloud').click()
+      await reader.getByTestId('provider-option-oauth-file').click()
+      await expect(row).toHaveCount(1, timeout)
+      await row.getByTestId('inventory-keyring-toggle').click()
+      await expect(use).toBeEnabled()
+      expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+      expect(writes).toEqual([])
+    }
+    await discover()
+    const chosenId = await row.getAttribute('data-identity-id')
+    if (!chosenId) throw new Error('Missing cloud keyring ID')
+    await reader.getByTestId('identity-page-back').click()
+    await reader.getByTestId('setup-back-to-ready').click()
+    await expect(storage).toBeVisible()
+    await disableLoginAutoUnlock(reader)
+    await reader.reload()
+    await (await expectSetupLocked(reader)).click()
+    await expect(storage).toBeVisible(timeout)
+    await discover()
+    await use.click()
+    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+      timeout,
+    )
+    await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
+    await reader.getByTestId('add-device-back').click()
+    await expect(reader.getByTestId('identity-card')).toHaveAttribute(
+      'data-identity-id',
+      chosenId,
+      timeout,
+    )
+    const directory = await reader.evaluate(async () => {
+      const manager = window.__nookVault?.admitManager()
+      if (!manager || manager.isErr())
+        throw new Error('Expected an unlocked device')
+      const request = manager.value.identity_directory_snapshot_request()
+      try {
+        const snapshot = await request.resolve()
+        try {
+          return {
+            count: snapshot.length,
+            selected: snapshot.selectedIdentityId,
+          }
+        } finally {
+          snapshot.free()
+        }
+      } finally {
+        request.free()
+      }
+    })
+    expect(directory).toEqual({ count: 1, selected: chosenId })
+    await reader.getByTestId('identity-switcher').click()
+    await expect(reader.getByTestId('identity-recover')).toBeVisible()
+    await expect(reader.getByTestId('identity-switch-option')).toHaveCount(0)
+    await reader.getByTestId('identity-switcher').click()
+    await switchToVaultFromIdentities(reader, original.store_id)
+    expect(
+      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
+    ).toEqual([original.store_id])
+  } finally {
+    await context.close()
+  }
+})
+
+test('requests access from a new passkey without creating a local vault', async ({
+  page,
+  browser,
+}) => {
+  const target = createSyncTarget(
+    '',
+    'guided-request-access',
+    E2eSyncProviderId.File,
+  )
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await keepVaultIdleLockDisabled(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-oauth-file').click()
+  await createFirstCloudVault(page, 'Shared vault')
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
+  await page.goto('about:blank')
+  const other = await createIsolatedContext(browser)
+  try {
+    const reader = await other.newPage()
+    await target.stub.install(reader, { accessToken: target.pat })
+    await reader.goto('/app/')
+    await createFirstRunKey(reader)
+    const writes = watchDriveWrites(reader)
+    await reader.getByTestId('setup-start-cloud').click()
+    await reader.getByTestId('provider-option-oauth-file').click()
+    const row = reader.getByTestId('setup-identity')
+    await expect(row).toHaveAttribute('data-setup', 'requestToJoin', timeout)
+    await row.getByTestId('inventory-keyring-toggle').click()
+    await expect(row.getByTestId('setup-identity-continue')).toHaveCount(0)
+    expect(writes).toEqual([])
+    await row.getByTestId('setup-identity-join').click()
+    await expect(row.getByTestId('setup-identity-check')).toBeEnabled(timeout)
+    expect(writes.length).toBeGreaterThan(0)
+    expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+    await expect(reader.getByTestId('guided-inventory-backup')).toHaveCount(0)
+    await reader.getByTestId('guided-inventory-refresh').click()
+    await expect(row).toHaveCount(1, timeout)
+    await expect(row.getByTestId('setup-identity-join')).toHaveCount(0)
+    await expect(row.getByTestId('setup-identity-check')).toHaveCount(
+      1,
+      timeout,
+    )
+    expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+  } finally {
+    await other.close()
   }
 })
