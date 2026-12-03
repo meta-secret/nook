@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-import type { BrowserContext, Locator, Route } from '@playwright/test'
+import type { BrowserContext, Locator, Page, Route } from '@playwright/test'
 import { expect, test as base } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
@@ -10,20 +10,24 @@ import {
   connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
+  disableLoginAutoUnlock,
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   NOTIFICATION_TIMEOUT_MS,
-  expectIdentityMembers,
+  ManagePage,
   keepVaultIdleLockDisabled,
   listLocalVaultEntries,
   localizeAppLinkForE2e,
   nameFirstVault,
   openIdentitiesPage,
+  openManagePage,
+  openVaultAfterIdentityJoin,
   openReturningVaultRoutes,
   readLocalVaultYamlFromIdb,
   reconnectSyncVault,
   revealSecretValue,
   pickOnboardInviteAccount,
+  showIssuedEnrollmentLink,
   waitForSyncRemoteVaultState,
   unlockInviteForCloud,
   waitForSecretOnDevice,
@@ -65,6 +69,43 @@ async function expectScannableInvitation(
   })
   expect(codes.length).toBe(1)
   expect(codes[0]?.text === invitation).toBe(true)
+}
+
+const linkedDevices = {
+  members: 2,
+  checklist: '2 of 3 done',
+  deviceStep: 'done',
+  risks: 0,
+}
+const restoredDevice = {
+  members: 1,
+  checklist: '1 of 3 done',
+  deviceStep: 'open',
+  risks: 1,
+}
+
+/** Check the workspace before any manual sync can repair a stale checklist. */
+async function expectWorkspaceDevices(
+  page: Page,
+  expected: typeof linkedDevices,
+): Promise<void> {
+  await openIdentitiesPage(page)
+  const toggle = page.getByTestId('identity-protection-toggle')
+  await expect(toggle).toContainText(expected.checklist)
+  await toggle.click()
+  const protection = page.getByTestId('identity-protection')
+  await expect(protection.locator('[data-task="device"]')).toHaveAttribute(
+    'data-state',
+    expected.deviceStep,
+  )
+  await expect(protection.getByTestId('identity-protection-risk')).toHaveCount(
+    expected.risks,
+  )
+  await protection.getByTestId('identity-protection-close').click()
+  await openManagePage(page, ManagePage.Devices)
+  await expect(page.getByTestId('vault-member-row')).toHaveCount(
+    expected.members,
+  )
 }
 
 test('hands the same invitation to a second device and counts it only after joining', async ({
@@ -282,6 +323,9 @@ test('hands the same invitation to a second device and counts it only after join
       receiverGuide.getByTestId('device-protection-create-new-choice'),
     ).toBeEnabled()
     await expect(
+      receiverGuide.getByTestId('receiver-add-new-device'),
+    ).toBeEnabled()
+    await expect(
       receiverGuide.getByTestId('device-protection-use-existing-choice'),
     ).toBeVisible()
     await expect(receiver.getByTestId('passkey-auth-overlay')).toHaveCount(0)
@@ -353,6 +397,7 @@ test('hands the same invitation to a second device and counts it only after join
       .toBe(vaultName)
     await enter.click()
     await waitForSecretOnDevice(receiver, secret.label)
+    await expectWorkspaceDevices(receiver, linkedDevices)
     const encrypted = await readLocalVaultYamlFromIdb(receiver)
     expect(encrypted.length).toBeGreaterThan(0)
     expect(encrypted.includes(secret.value)).toBe(false)
@@ -372,6 +417,7 @@ test('hands the same invitation to a second device and counts it only after join
     expect(
       (await revealSecretValue(receiver, secret.label)) === secret.value,
     ).toBe(true)
+    await expectWorkspaceDevices(receiver, linkedDevices)
     await sender.bringToFront()
     await expect(count).toHaveText('2 devices linked', {
       timeout: NOTIFICATION_TIMEOUT_MS,
@@ -379,7 +425,10 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(steps).toHaveCount(3)
     await expect(steps.nth(2)).toContainText(/joined/i)
     await expect(guide.locator('[aria-current="step"]')).toHaveCount(0)
-    await expectIdentityMembers(sender, 2)
+    await expectWorkspaceDevices(sender, linkedDevices)
+    await sender.reload()
+    await reconnectSyncVault(sender)
+    await expectWorkspaceDevices(sender, linkedDevices)
     await openIdentitiesPage(sender)
     await expect(sender.getByTestId('identities-hub')).toBeVisible()
     await expect(guide).toHaveCount(0)
@@ -403,6 +452,107 @@ test('hands the same invitation to a second device and counts it only after join
       await expect(guide).toHaveCount(0)
     })
   })
+})
+
+async function joinWithSyncedPasskey(
+  sender: Page,
+  receiver: Page,
+  choice: Locator,
+): Promise<void> {
+  const drive = {
+    fileName: 'same-passkey.yaml',
+    accessToken: 'ya29.e2e_same_passkey',
+  }
+  const shared = createLocalE2eGoogleDriveVaultStub('', drive.fileName)
+  await shared.install(sender, drive)
+  await sender.goto('/app/')
+  await waitForVaultInitialized(sender)
+  await createFirstRunKey(sender)
+  await nameFirstVault(sender, 'Travel vault')
+  await disableVaultIdleLock(sender)
+  await sender.getByTestId('setup-start-cloud').click()
+  await sender.getByTestId('provider-option-oauth-file').click()
+  await sender.getByTestId('guided-inventory-backup').click()
+  await expect(sender.getByTestId('guided-account-picker')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await pickOnboardInviteAccount(sender)
+  await sender.getByTestId('onboard-device-submit').click()
+  const invitation = await (await showIssuedEnrollmentLink(sender)).inputValue()
+  const passphrase = await sender
+    .getByTestId('onboard-passphrase-display')
+    .innerText()
+
+  // Only the synthetic WebAuthn handle is shared. A reload initializes the
+  // mock with it even when the invite only changes the URL fragment.
+  await shared.install(receiver, drive)
+  await receiver.goto(new URL('/app/', sender.url()).href)
+  const handle = await sender.evaluate(() => window.name)
+  expect(handle.startsWith('nook-e2e-passkey:')).toBe(true)
+  await receiver.evaluate((value) => {
+    window.name = value
+  }, handle)
+  await receiver.reload()
+  await receiver.goto(localizeAppLinkForE2e(sender, invitation))
+  await receiver.getByTestId('receiver-protect-device').click()
+  await choice.click()
+  await expect(receiver.getByTestId('enrollment-password-input')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await unlockInviteForCloud(receiver, passphrase)
+  await connectInvitedCloud(
+    receiver,
+    receiver.getByTestId('receiver-save-offline'),
+  )
+  await openVaultAfterIdentityJoin(receiver)
+}
+
+async function expectDevicesAcrossReload(
+  page: Page,
+  expected: typeof linkedDevices,
+): Promise<void> {
+  await expectWorkspaceDevices(page, expected)
+  await disableLoginAutoUnlock(page)
+  await page.reload()
+  await expect(page.getByTestId('login-gate')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await reconnectSyncVault(page)
+  await expectWorkspaceDevices(page, expected)
+}
+
+test('a synced passkey can protect a new device without restoring the first device', async ({
+  page: sender,
+  newReceiver,
+}) => {
+  const receiver = await (await newReceiver()).newPage()
+  await joinWithSyncedPasskey(
+    sender,
+    receiver,
+    receiver.getByTestId('receiver-add-new-device'),
+  )
+  await expectDevicesAcrossReload(receiver, linkedDevices)
+  await sender.bringToFront()
+  await expect(sender.getByTestId('setup-device-count')).toHaveText(
+    '2 devices linked',
+    { timeout: NOTIFICATION_TIMEOUT_MS },
+  )
+  await expectDevicesAcrossReload(sender, linkedDevices)
+})
+
+test('restoring the same device with a synced passkey preserves one membership', async ({
+  page: sender,
+  newReceiver,
+}) => {
+  const receiver = await (await newReceiver()).newPage()
+  await joinWithSyncedPasskey(
+    sender,
+    receiver,
+    receiver.getByTestId('device-protection-use-existing-choice'),
+  )
+  await expectDevicesAcrossReload(receiver, restoredDevice)
+  await sender.bringToFront()
+  await expectDevicesAcrossReload(sender, restoredDevice)
 })
 
 test('an invalid invite stays on step 04 in either language on a narrow screen', async ({
