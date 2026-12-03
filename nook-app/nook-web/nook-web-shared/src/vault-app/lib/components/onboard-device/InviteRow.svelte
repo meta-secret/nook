@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte'
+  import { InviteRowState } from './invite-row-state'
   import { Check } from '@lucide/svelte'
 
   let {
     step,
     label,
     testId,
-    state = 'pending',
+    state = InviteRowState.Pending,
     handoff = false,
     focusOnEntry = false,
     children,
@@ -14,7 +15,7 @@
     step: number
     label: string
     testId: string
-    state?: 'pending' | 'active' | 'ready' | { complete: string }
+    state?: InviteRowState | { complete: string }
     handoff?: boolean
     focusOnEntry?: boolean
     children?: Snippet
@@ -34,7 +35,7 @@
   data-testid={testId}
   data-state={typeof state === 'string' ? state : 'complete'}
   aria-labelledby={headingId}
-  aria-current={state === 'active' ? 'step' : 'false'}
+  aria-current={state === InviteRowState.Active ? 'step' : 'false'}
 >
   <span class="marker" aria-hidden="true">
     {#if typeof state !== 'string'}<Check

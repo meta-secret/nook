@@ -123,6 +123,15 @@
                 choice.setup.kind === 'continue'),
           ))),
   )
+  function justRequested(choice: ProviderIdentityChoice): boolean {
+    return (
+      pendingRequest &&
+      requestedId === choice.identity.identityId &&
+      choice.setup.kind === 'requestToJoin' &&
+      choice.standing.kind !== 'joinDenied'
+    )
+  }
+
   const localKeyring = $derived.by(() => {
     if (discovering) return 'new'
     const active = vault.identityControl.snapshot
@@ -417,10 +426,7 @@
             {vault}
             {choice}
             {discovering}
-            justRequested={pendingRequest &&
-              requestedId === choice.identity.identityId &&
-              choice.setup.kind === 'requestToJoin' &&
-              choice.standing.kind !== 'joinDenied'}
+            justRequested={justRequested(choice)}
             usable={source.canUse(choice)}
             repeatedName={choice.identity.name.state === 'named' &&
               repeatedNames.has(choice.identity.name.name.trim())}

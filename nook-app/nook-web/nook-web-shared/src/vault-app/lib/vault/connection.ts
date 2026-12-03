@@ -1,3 +1,4 @@
+import { InitialProviderConnection } from "$lib/vault/action-contexts";
 import { ProviderSyncActions } from "$lib/vault/provider-sync.svelte";
 import { VaultOperationStale } from "$lib/runtime/vault-operation-stale";
 import {
@@ -135,7 +136,7 @@ export class VaultConnectionActions {
           // original upload before polling can report a first checkpoint.
           ...(state.localVaultPresent
             ? {}
-            : { initialConnection: "import" as const }),
+            : { initialConnection: InitialProviderConnection.Import }),
           visibility: ProviderSyncVisibility.Quiet,
           failureHandling: ProviderSyncFailureHandling.Capture,
         };

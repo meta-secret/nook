@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte'
+  import { CopiedInviteField, InviteRowState } from './invite-row-state'
   import InviteRow from './InviteRow.svelte'
   import {
     ArrowRight,
@@ -52,7 +53,7 @@
       : false,
   )
   let revealLink = $state(false)
-  let copied = $state<'link' | 'phrase' | 'none'>('none')
+  let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
   let field: HTMLInputElement
   let phrase = $state<HTMLSpanElement>()
@@ -106,11 +107,11 @@
 
   async function copyLink() {
     const revision = ++copyRevision
-    copied = 'none'
+    copied = CopiedInviteField.None
     const current = () => field?.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(enrollmentLink)
-      if (current()) copied = 'link'
+      if (current()) copied = CopiedInviteField.Link
     } catch {
       if (!current()) return
       revealLink = true
@@ -125,11 +126,11 @@
     const display = phrase
     if (!display?.isConnected) return
     const revision = ++copyRevision
-    copied = 'none'
+    copied = CopiedInviteField.None
     const current = () => display.isConnected && revision === copyRevision
     try {
       await navigator.clipboard.writeText(issued.passphrase)
-      if (current()) copied = 'phrase'
+      if (current()) copied = CopiedInviteField.Phrase
     } catch {
       if (!current()) return
       const range = document.createRange()
@@ -157,18 +158,18 @@
       class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
       data-testid="onboard-copy-passphrase-btn"
       aria-label={vault.t(
-        copied === 'phrase'
+        copied === CopiedInviteField.Phrase
           ? I18N_KEYS.AddDeviceCopied
           : I18N_KEYS.AddDeviceCopyPassphrase,
       )}
       onclick={copyPhrase}
     >
-      {#if copied === 'phrase'}<Check
+      {#if copied === CopiedInviteField.Phrase}<Check
           size={15}
           aria-hidden="true"
         />{:else}<Copy size={15} aria-hidden="true" />{/if}
       {vault.t(
-        copied === 'phrase'
+        copied === CopiedInviteField.Phrase
           ? I18N_KEYS.AddDeviceCopied
           : I18N_KEYS.AddDeviceCopy,
       )}
@@ -203,7 +204,7 @@
     step={linkStep}
     label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
     testId="invite-row-link"
-    state="active"
+    state={InviteRowState.Active}
     handoff
     focusOnEntry
   >
@@ -249,12 +250,12 @@
           data-testid="copy-onboard-link-btn"
           onclick={copyLink}
         >
-          {#if copied === 'link'}<Check
+          {#if copied === CopiedInviteField.Link}<Check
               size={16}
               aria-hidden="true"
             />{:else}<Copy size={16} aria-hidden="true" />{/if}
           {vault.t(
-            copied === 'link'
+            copied === CopiedInviteField.Link
               ? I18N_KEYS.OnboardDeviceCopiedLink
               : I18N_KEYS.OnboardDeviceCopyLink,
           )}
@@ -296,7 +297,7 @@
     step={linkStep + 1}
     label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
     testId="invite-row-passphrase"
-    state="ready"
+    state={InviteRowState.Ready}
   >
     <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
       {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}

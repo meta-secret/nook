@@ -9,6 +9,7 @@ import {
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
 import {
   EventOutboxFlushKind,
+  InitialProviderConnection,
   type ProviderActionsContext,
 } from "$lib/vault/action-contexts";
 import {
@@ -269,7 +270,7 @@ export class ProviderConnectionActions {
           providerId: provider.id,
           ...(provider.provider.type === "local-folder"
             ? {}
-            : { initialConnection: "published" as const }),
+            : { initialConnection: InitialProviderConnection.Published }),
           visibility: ProviderSyncVisibility.Quiet,
           failureHandling: ProviderSyncFailureHandling.Propagate,
         };

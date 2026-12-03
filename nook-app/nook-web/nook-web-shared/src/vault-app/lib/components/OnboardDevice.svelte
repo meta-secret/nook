@@ -27,6 +27,7 @@
     QrCode,
     RefreshCw,
   } from '@lucide/svelte'
+  import { InviteRowState } from './onboard-device/invite-row-state'
   import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
   import SentinelOnboardingGuidance from '$lib/components/onboard-device/SentinelOnboardingGuidance.svelte'
@@ -585,8 +586,8 @@
             state={!waitingForRecipient
               ? { complete: vault.t(I18N_KEYS.FirstRunGuideComplete) }
               : settingsOpen
-                ? 'pending'
-                : 'active'}
+                ? InviteRowState.Pending
+                : InviteRowState.Active}
           >
             <div class="recipient-fields" hidden={settingsOpen}>
               {#each sharedMounts as provider (provider.id)}
@@ -634,7 +635,7 @@
             label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
             step={linkStep}
             testId="invite-row-link"
-            state="active"
+            state={InviteRowState.Active}
           >
             {#if localError}
               <p

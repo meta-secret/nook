@@ -20,6 +20,7 @@ import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
 import {
   OAuthTokenFreshnessKind,
+  InitialProviderConnection,
   RosterHydrationKind,
 } from '$lib/vault/action-contexts'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -192,7 +193,7 @@ describe('vault connection', () => {
 
       expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith({
         providerId: 'joiner-provider',
-        initialConnection: 'import',
+        initialConnection: InitialProviderConnection.Import,
         visibility: ProviderSyncVisibility.Quiet,
         failureHandling: ProviderSyncFailureHandling.Capture,
       })

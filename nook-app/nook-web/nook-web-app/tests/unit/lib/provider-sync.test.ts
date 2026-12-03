@@ -30,6 +30,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { VaultAccessStatus } from '$lib/nook'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import {
+  InitialProviderConnection,
   RosterHydrationKind,
   VaultSyncApplicationKind,
 } from '$lib/vault/action-contexts'
@@ -296,7 +297,7 @@ describe('provider synchronization', () => {
     vi.spyOn(state, 'hydrateMultiDeviceState').mockResolvedValue(err(failure))
     const synchronized = await state.syncProviderById({
       providerId: 'joiner-provider',
-      initialConnection: 'published',
+      initialConnection: InitialProviderConnection.Published,
       visibility: ProviderSyncVisibility.Quiet,
       failureHandling: ProviderSyncFailureHandling.Propagate,
     })
@@ -304,7 +305,10 @@ describe('provider synchronization', () => {
     expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
   })
 
-  test.each(['published', 'import'] as const)(
+  test.each([
+    InitialProviderConnection.Published,
+    InitialProviderConnection.Import,
+  ])(
     'hydrates secrets and records the first %s checkpoint',
     async (initialConnection) => {
       const scenario = providerSyncScenario(true)

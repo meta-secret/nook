@@ -182,9 +182,14 @@ type ProviderPersistenceOptions = {
   readonly providers: readonly StorageProvider[];
 };
 
+export enum InitialProviderConnection {
+  Published = "published",
+  Import = "import",
+}
+
 export type ProviderSyncRequest = {
   /** A pull alone cannot certify that a new mount published its first events. */
-  readonly initialConnection?: "published" | "import";
+  readonly initialConnection?: InitialProviderConnection;
   readonly providerId: string;
   readonly visibility: ProviderSyncVisibility;
   readonly failureHandling: ProviderSyncFailureHandling;
