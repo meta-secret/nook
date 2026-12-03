@@ -1,6 +1,6 @@
 use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
-use nook_core::SecretFormFields;
+use nook_core::{SecretFormFields, SecretImportUnsupportedRecordCount};
 use serde::de::DeserializeOwned;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -87,7 +87,24 @@ impl NookSecretPage {
 pub struct NookImportResult {
     imported: u32,
     skipped_unsupported: u32,
+    skipped_passkeys: u32,
     skipped_duplicates: u32,
+}
+
+impl NookImportResult {
+    #[must_use]
+    pub(crate) fn with_skipped_passkeys(
+        self,
+        skipped_passkeys: SecretImportUnsupportedRecordCount,
+    ) -> Self {
+        // Both counts saturate at the JS boundary. The passkey subset
+        // cannot exceed the projected total, even for oversized plans.
+        let projected = u32::try_from(usize::from(skipped_passkeys)).unwrap_or(u32::MAX);
+        Self {
+            skipped_passkeys: projected.min(self.skipped_unsupported),
+            ..self
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -118,6 +135,20 @@ impl NookImportResult {
         self.skipped_unsupported
     }
 
+    /// Passkeys already included in the unsupported count.
+    #[wasm_bindgen(getter, js_name = skippedPasskeys)]
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects the skipped passkey count as a JavaScript Number"
+        )
+    )]
+    pub fn skipped_passkeys(&self) -> u32 {
+        self.skipped_passkeys
+    }
+
     #[wasm_bindgen(getter, js_name = skippedDuplicates)]
     #[must_use]
     #[cfg_attr(
@@ -139,6 +170,7 @@ impl NookImportResult {
         Self {
             imported: u32::try_from(imported).unwrap_or(u32::MAX),
             skipped_unsupported: u32::try_from(skipped_unsupported).unwrap_or(u32::MAX),
+            skipped_passkeys: 0,
             skipped_duplicates: u32::try_from(skipped_duplicates).unwrap_or(u32::MAX),
         }
     }
@@ -521,9 +553,13 @@ mod tests {
         assert!(page.take_items().is_empty());
 
         let result = NookImportResult::new(2, 1, 3);
+        assert_eq!(result.skipped_passkeys(), 0);
+        let result = result.with_skipped_passkeys(1.into());
         assert_eq!(result.imported(), 2);
         assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(result.skipped_duplicates(), 3);
+        assert_eq!(result.with_skipped_passkeys(2.into()).skipped_passkeys(), 1);
 
         let totp = NookTotpCode::from_core(
             nook_core::TotpCode {
