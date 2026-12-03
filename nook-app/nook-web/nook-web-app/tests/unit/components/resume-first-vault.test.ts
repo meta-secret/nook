@@ -112,7 +112,9 @@ test('leaving protection review and returning resumes the staged device without 
   await fireEvent.click(view.getByTestId('setup-local-back'))
   expect(vault.firstRun).toBe(FirstRunStage.Off)
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
-  await fireEvent.click(await view.findByTestId('first-run-create-identity-btn'))
+  await fireEvent.click(
+    await view.findByTestId('first-run-create-identity-btn'),
+  )
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
