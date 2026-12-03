@@ -36,6 +36,7 @@
     onNewInvite: () => void
   } = $props()
 
+  const phraseStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
     const request: Parameters<typeof enrollmentBrowser.buildEnrollmentLink>[0] =
       {
@@ -161,13 +162,15 @@
   </div>
 {/snippet}
 
-<div
+<ol
+  aria-label={vault.t(I18N_KEYS.AddDeviceInviteTitle)}
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
   {#if issued.accounts.length}
     <InviteRow
       label={vault.t(I18N_KEYS.AddDeviceRecipient)}
+      step={1}
       testId="invite-row-recipient"
       complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
     >
@@ -184,6 +187,7 @@
   {/if}
   <InviteRow
     label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+    step={phraseStep}
     testId="invite-row-passphrase"
     complete={vault.t(I18N_KEYS.FirstRunGuideComplete)}
   >
@@ -213,7 +217,8 @@
     </div>
   </InviteRow>
   <InviteRow
-    label={vault.t(I18N_KEYS.JoinLinkLabel)}
+    step={phraseStep + 1}
+    label={vault.t(I18N_KEYS.AddDeviceSharingPreview)}
     testId="invite-row-link"
     active
     focusOnEntry
@@ -315,7 +320,7 @@
       </Button>
     </div>
   </InviteRow>
-</div>
+</ol>
 
 <style>
   .phrase-review {

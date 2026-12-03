@@ -178,6 +178,17 @@ describe('add a device', () => {
     )
     expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
     const settings = view.getByTestId('invite-provider-settings')
+    const steps = view.getByTestId('onboard-device-panel')
+    expect(steps.querySelector('[aria-current="step"]')).toBe(
+      view.getByTestId('invite-row-passphrase'),
+    )
+    expect(
+      view.getByTestId('invite-row-passphrase').querySelector('.marker')
+        ?.textContent,
+    ).toBe('1')
+    expect(
+      view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
+    ).toBe('2')
     expect(settings.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(settings)
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
@@ -460,10 +471,23 @@ describe('add a device', () => {
       )
     const heading = view.getByTestId('onboard-settings-heading')
     const panel = view.getByTestId('onboard-device-panel')
+    function expectProgress(current: string) {
+      const rows = panel.querySelectorAll('ol > li[data-state]')
+      expect(rows).toHaveLength(3)
+      expect(panel.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+      expect(panel.querySelector('[aria-current="step"]')).toBe(
+        view.getByTestId('invite-row-' + current),
+      )
+    }
+    expectProgress('recipient')
+    const preview = within(view.getByTestId('invite-row-link')).getByRole(
+      'heading',
+    ).textContent
     const picker = view.getByTestId('guided-account-picker')
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     await fireEvent.click(await view.findByRole('radio', { name: owner }))
     const phrase = view.getByTestId('onboard-passphrase-input')
+    expectProgress('passphrase')
     await fireEvent.input(phrase, { target: { value: 'example phrase' } })
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
@@ -520,6 +544,9 @@ describe('add a device', () => {
     const account = within(receipt).getByTestId('onboard-issued-account')
     expect(account.textContent).toContain(writer)
     const sharing = within(receipt).getByTestId('invite-row-link')
+    expectProgress('link')
+    expect(within(sharing).getByRole('heading').textContent).toBe(preview)
+    expect(sharing.querySelector('.marker')?.textContent).toBe('3')
     const words = within(receipt).getByTestId('invite-row-passphrase')
     expect(sharing.getAttribute('aria-current')).toBe('step')
     expect(document.activeElement).toBe(

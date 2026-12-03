@@ -55,6 +55,23 @@ describe('issued invitation', () => {
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
   })
 
+  test('keeps the link as the second step when no recipient is required', async () => {
+    const { view, props, issued } = receipt('example-invite')
+    await view.rerender({ ...props, issued: { ...issued, accounts: [] } })
+    const progress = view.getByRole('list', {
+      name: enLocale.add_device.invite_title,
+    })
+    expect(progress.children).toHaveLength(2)
+    expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
+    expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
+      'complete',
+    )
+    expect(progress.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+    expect(
+      view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
+    ).toBe('2')
+  })
+
   test('copies the full URL for a link too long for a QR code', async () => {
     const writeText = vi.fn().mockResolvedValueOnce(true)
     vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
@@ -62,9 +79,9 @@ describe('issued invitation', () => {
     expect(view.getByTestId('onboard-handoff-method').textContent).toContain(
       '04',
     )
-    expect(view.getByRole('heading', { name: enLocale.join.link_label })).toBe(
-      document.activeElement,
-    )
+    expect(
+      view.getByRole('heading', { name: enLocale.add_device.sharing_preview }),
+    ).toBe(document.activeElement)
     expect(view.getByText(/recipient@example\.test/).textContent).toContain(
       'Google Drive',
     )

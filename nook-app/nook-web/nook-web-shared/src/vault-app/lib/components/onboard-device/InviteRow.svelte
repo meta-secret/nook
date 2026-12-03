@@ -3,6 +3,7 @@
   import { Check } from '@lucide/svelte'
 
   let {
+    step,
     label,
     testId,
     active = false,
@@ -10,6 +11,7 @@
     focusOnEntry = false,
     children,
   }: {
+    step: number
     label: string
     testId: string
     active?: boolean
@@ -26,69 +28,98 @@
   })
 </script>
 
-<section
+<li
   class="invite-row"
   data-testid={testId}
   data-state={active ? 'active' : complete ? 'complete' : 'pending'}
   aria-labelledby={headingId}
   aria-current={active ? 'step' : 'false'}
 >
+  <span class="marker" aria-hidden="true">
+    {#if complete}<Check size={14} strokeWidth={2.25} />{:else}{step}{/if}
+  </span>
   <h3
     bind:this={heading}
     id={headingId}
     tabindex="-1"
     {...focusOnEntry ? { 'data-testid': 'onboard-receipt-heading' } : {}}
   >
-    {#if complete}<Check size={15} aria-hidden="true" />{/if}
     {label}{#if complete}<span class="sr-only"> ({complete})</span>{/if}
   </h3>
   {#if children}<div class="row-content">{@render children()}</div>{/if}
-</section>
+</li>
 
 <style>
   .invite-row {
+    --marker-size: 1.375rem;
+    --inset: calc(var(--marker-size) + 0.75rem);
+    --rule: var(--setup-rule, var(--border));
+    --ink: var(--setup-ink, var(--foreground));
+    --quiet: var(--setup-quiet, var(--muted-foreground));
+    position: relative;
     min-width: 0;
-    padding-block: 0.75rem;
-    border-top: 1px solid var(--setup-rule, var(--border));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    padding-inline-start: var(--inset);
+  }
+  .invite-row:not(:last-child) {
+    padding-block-end: 1.25rem;
+  }
+  .invite-row:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: calc(var(--marker-size) / 2 - 0.5px);
+    inset-block: calc(var(--marker-size) + 0.25rem) 0.25rem;
+    border-inline-start: 1px dashed var(--rule);
+  }
+  .invite-row[data-state='complete']::before {
+    border-inline-start: 1px solid var(--quiet);
+  }
+  .marker {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0;
+    display: grid;
+    place-items: center;
+    width: var(--marker-size);
+    height: var(--marker-size);
+    border: 1px solid var(--rule);
+    border-radius: 50%;
+    font: 0.75rem var(--font-mono, monospace);
+    color: var(--quiet);
+  }
+  [data-state='active'] .marker {
+    color: var(--setup-canvas, var(--background));
+    border-color: var(--ink);
+    background: var(--ink);
+  }
+  [data-state='complete'] .marker {
+    color: var(--ink);
+    border-color: var(--quiet);
   }
   h3 {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
+    min-height: var(--marker-size);
+    line-height: var(--marker-size);
     font-size: 0.9375rem;
     font-weight: 600;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
+    color: var(--ink);
   }
   [data-state='pending'] h3 {
-    color: var(--setup-quiet, var(--muted-foreground));
+    color: var(--quiet);
     font-weight: 400;
   }
   .row-content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
     min-width: 0;
-    margin-top: 0.5rem;
-  }
-  .invite-row[data-state='complete']:has(.row-content) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .invite-row[data-state='complete']:has(
-      :global(.phrase-review [aria-expanded='true'])
-    ) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  @media (max-width: 30rem) {
-    .invite-row[data-state='complete']:has(:global(.phrase-review)) {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0;
-    }
+    margin-block-start: 0.625rem;
   }
   [data-state='complete'] .row-content {
-    margin-top: 0;
+    margin-block-start: 0.25rem;
+  }
+  .invite-row:last-child .row-content {
+    margin-inline-start: calc(-1 * var(--inset));
   }
 </style>
