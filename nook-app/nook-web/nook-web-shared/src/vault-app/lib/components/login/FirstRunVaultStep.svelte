@@ -44,7 +44,7 @@
     </div>
     <div class="setup-dock-controls">
       {#if firstRun.keyring.needsPin}
-        <p>{vault.t(I18N_KEYS.DeviceProtectionPinSetupDescription)}</p>
+        <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
         <DeviceProtectionPinForm
           {vault}
           setup
@@ -82,6 +82,7 @@
         testId="setup-local-back"
         disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
         onBack={() => {
+          vault.dismissError()
           if (firstRun.keyring.needsPin) firstRun.keyring.needsPin = false
           else vault.firstRun = FirstRunStage.Storage
         }}

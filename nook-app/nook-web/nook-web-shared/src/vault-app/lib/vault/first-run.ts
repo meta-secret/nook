@@ -329,6 +329,7 @@ export class FirstRunActions {
       if (
         vault.firstRun !== stage ||
         vault.sessionEpoch !== epoch ||
+        !this.keyring.current() ||
         !vault.deviceProtectionReady
       )
         return false;
@@ -352,15 +353,23 @@ export class FirstRunActions {
     if (setup.kind !== LoginSetupKind.Active) return false;
     const adding = vault.addProviderOpen;
     const draft = vault.providerDraft;
-    if (!label.trim() || !(await this.keyring.prepare())) return false;
+    if (
+      !label.trim() ||
+      !(await this.keyring.prepare()) ||
+      !this.keyring.current()
+    )
+      return false;
     const device = vault.deviceId;
+    const location = window.location.href;
     const epoch = vault.sessionEpoch;
     const created = await this.createFreshVault(label);
     if (
       vault.firstRun !== FirstRunStage.Discover ||
       !vault.deviceProtectionReady ||
       vault.deviceId !== device ||
-      (!created && vault.sessionEpoch !== epoch)
+      window.location.href !== location ||
+      (!created && vault.sessionEpoch !== epoch) ||
+      (vault.providerDraft !== draft && vault.providerDraft.type !== "local")
     )
       return false;
     vault.activateLoginSetup(setup.providerKind);
@@ -604,7 +613,7 @@ export class FirstRunActions {
     if (!label) return;
     const localOnly = vault.firstRun === FirstRunStage.LocalVault;
     if (localOnly) {
-      if (!(await this.keyring.prepare())) return;
+      if (!(await this.keyring.prepare()) || !this.keyring.current()) return;
       if (!(await this.createFreshVault(label))) return;
     } else {
       await vault.createLocalVaultWithDeviceKeys(label);

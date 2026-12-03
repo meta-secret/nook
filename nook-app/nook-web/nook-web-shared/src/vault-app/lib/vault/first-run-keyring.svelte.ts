@@ -20,6 +20,8 @@ import type { VaultState } from "$lib/vault.svelte";
  * Never leave a staged key in the manager while waiting for PIN input. */
 export class FirstRunKeyring {
   needsPin = $state(false);
+  private reloadProviders = false;
+  current = () => false;
   constructor(private readonly vault: VaultState) {}
 
   async prepare(entry?: DeviceProtectionPinEntry): Promise<boolean> {
@@ -47,10 +49,10 @@ export class FirstRunKeyring {
     entry?: DeviceProtectionPinEntry,
   ): Promise<boolean> {
     const vault = this.vault;
-    const epoch = vault.sessionEpoch;
+    let epoch = vault.sessionEpoch;
     const stage = vault.firstRun;
-    const device = vault.deviceId;
-    const draft = vault.providerDraft;
+    let device = vault.deviceId;
+    let draft = vault.providerDraft;
     const locationAtEntry = window.location.href;
     const ownsSession = () =>
       vault.sessionEpoch === epoch &&
@@ -62,6 +64,7 @@ export class FirstRunKeyring {
       vault.firstRun === stage &&
       vault.providerDraft === draft &&
       window.location.href === locationAtEntry;
+    this.current = current;
     const result = await vault.enqueueStorage(async () => {
       if (!current())
         return err(
@@ -117,6 +120,10 @@ export class FirstRunKeyring {
           vault.addProviderOpen = adding;
           vault.stageProviderDraft(draft);
         }
+        epoch = vault.sessionEpoch;
+        device = vault.deviceId;
+        draft = vault.providerDraft;
+        this.reloadProviders = true;
         this.needsPin = false;
         return ok(proceed);
       } catch (failure) {
@@ -129,6 +136,21 @@ export class FirstRunKeyring {
       if (current()) vault.errorMsg = vault.t(result.error.translationKey);
       return false;
     }
-    return result.value;
+    if (!result.value || !current()) return false;
+    if (this.reloadProviders) {
+      const request: Parameters<typeof vault.loadProviders>[0] = {
+        ensureLocalRow: true,
+        selectVault: false,
+        current,
+      };
+      const loaded = await vault.loadProviders(request);
+      if (!current()) return false;
+      if (loaded.isErr()) {
+        vault.errorMsg = vault.t(loaded.error.translationKey);
+        return false;
+      }
+      this.reloadProviders = false;
+    }
+    return current();
   }
 }

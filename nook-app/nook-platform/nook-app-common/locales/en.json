@@ -2045,6 +2045,7 @@
   },
   "workspace": {
     "resume_setup": "Continue setup",
+    "separate_pin_notice": "Set a PIN for the new keyring. Your join request keeps its original PIN.",
     "separate_key_notice": "Confirm your passkey again to keep your join request separate. Clearing this browser’s data will remove the new key from this device.",
     "pending_join": "Pending join",
     "pending_setup": "Pending setup",

@@ -381,12 +381,20 @@
         nameDraft = { draft: vault.providerDraft, label: firstName }
       }
       const created = await firstRun.createCloudVault(firstName)
-      if (!mounted) return
-      if (!created) return
-      naming = false
+      if (
+        !mounted ||
+        (!created &&
+          (!naming ||
+            naming.draft !== vault.providerDraft ||
+            !discovering ||
+            !vault.deviceProtectionReady))
+      )
+        return
       attempt = connection()
       if (configuring && configuring.brand === SetupCloudBrand.Drive)
         drive.updateScope(driveScope(attempt))
+      if (!created) return
+      naming = false
     }
     const current = attempt
     connecting = true
@@ -598,7 +606,7 @@
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
         >
           {#if naming && firstRun.keyring.needsPin}
-            <p>{vault.t(I18N_KEYS.DeviceProtectionPinSetupDescription)}</p>
+            <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
             <DeviceProtectionPinForm
               {vault}
               setup

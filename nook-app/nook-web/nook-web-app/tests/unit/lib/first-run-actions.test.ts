@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { unselectedVaultScope } from '$lib/auth/providers'
 import { ok } from 'neverthrow'
 import initNookWasm, {
   DeviceProtectionStatus,
@@ -292,6 +293,12 @@ describe('first-run setup settles the identity before any vault', () => {
     const cancel = vi
       .spyOn(manager, 'cancel_local_identity_creation')
       .mockImplementation(() => {})
+    const load = vi
+      .spyOn(manager, 'load_auth_providers_with_local_row')
+      .mockResolvedValue({
+        providers: [],
+        activeVaultStoreId: unselectedVaultScope(),
+      })
     const protect = vi
       .spyOn(manager, 'finish_pin_device_protection')
       .mockResolvedValue()
@@ -312,6 +319,8 @@ describe('first-run setup settles the identity before any vault', () => {
     ).toBe(true)
     expect(actions.keyring.needsPin).toBe(false)
     expect(protect).toHaveBeenCalledOnce()
+    expect(load).toHaveBeenCalledOnce()
+    expect(vault.providersLoaded).toBe(true)
     expect(vault.deviceId).toBe('new-device')
     prepare.mockResolvedValue(NookFirstRunIdentityPreparation.Ready)
     await actions.createFirstVault('Travel')

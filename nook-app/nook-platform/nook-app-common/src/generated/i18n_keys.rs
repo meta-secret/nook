@@ -2820,6 +2820,7 @@ pub const WORKSPACE_SECTION_SYNC_DESCRIPTION: &str = "workspace.section_sync_des
 pub const WORKSPACE_SECTION_VAULTS: &str = "workspace.section_vaults";
 pub const WORKSPACE_SECTION_VAULTS_DESCRIPTION: &str = "workspace.section_vaults_description";
 pub const WORKSPACE_SEPARATE_KEY_NOTICE: &str = "workspace.separate_key_notice";
+pub const WORKSPACE_SEPARATE_PIN_NOTICE: &str = "workspace.separate_pin_notice";
 pub const WORKSPACE_STATS_IDENTITIES: &str = "workspace.stats_identities";
 pub const WORKSPACE_STATS_KEYS: &str = "workspace.stats_keys";
 pub const WORKSPACE_STATS_UNLOCKED: &str = "workspace.stats_unlocked";

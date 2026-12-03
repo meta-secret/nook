@@ -771,6 +771,7 @@ test.each(['oauth-file', 'github', 's3', 'icloud'])(
         return ok({ name: 'Nook', origin: NookDriveRootOrigin.Existing })
       })
       create.mockImplementationOnce(async () => {
+        vault.sessionEpoch += 1
         vault.errorMsg = en.first_run.name_failed
         return false
       })

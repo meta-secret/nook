@@ -2462,6 +2462,7 @@ export const I18N_KEYS = {
   WorkspaceSectionVaults: 'workspace.section_vaults',
   WorkspaceSectionVaultsDescription: 'workspace.section_vaults_description',
   WorkspaceSeparateKeyNotice: 'workspace.separate_key_notice',
+  WorkspaceSeparatePinNotice: 'workspace.separate_pin_notice',
   WorkspaceStatsIdentities: 'workspace.stats_identities',
   WorkspaceStatsKeys: 'workspace.stats_keys',
   WorkspaceStatsUnlocked: 'workspace.stats_unlocked',
