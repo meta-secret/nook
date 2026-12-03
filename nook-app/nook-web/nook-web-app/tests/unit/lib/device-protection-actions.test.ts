@@ -4,6 +4,7 @@ import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 const createPasskeyProtection = vi.hoisted(() => vi.fn())
 const authorizePasskeyProtection = vi.hoisted(() => vi.fn())
+const protectInvitedDevice = vi.hoisted(() => vi.fn())
 const recoverPasskeyProtection = vi.hoisted(() => vi.fn())
 
 vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
@@ -14,6 +15,7 @@ vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
     setupDeviceProtection: createPasskeyProtection,
     unlockDeviceProtection: authorizePasskeyProtection,
     recoverDeviceProtectionWithPasskey: recoverPasskeyProtection,
+    setupInvitedDeviceWithPasskey: protectInvitedDevice,
   }
 })
 
@@ -91,6 +93,49 @@ describe('device protection actions', () => {
       ok(PasskeyDeviceProtectionSuccess.Configured),
     )
   })
+
+  test('an invite can protect a new browser key with an existing passkey', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    protectInvitedDevice.mockResolvedValue(
+      ok(PasskeyDeviceProtectionSuccess.Configured),
+    )
+    const outcome = await new DeviceProtectionActions(
+      state,
+    ).setupInvitedDeviceWithPasskey()
+    expect(outcome).toBe(DeviceProtectionActionOutcome.Ready)
+    expect(protectInvitedDevice).toHaveBeenCalledOnce()
+    expect(recoverPasskeyProtection).not.toHaveBeenCalled()
+    expect(createPasskeyProtection).not.toHaveBeenCalled()
+    expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
+    expect(state.isVerifying).toBe(false)
+  })
+
+  test.each([
+    DeviceProtectionStatus.Passkey,
+    DeviceProtectionStatus.Pin,
+    DeviceProtectionStatus.PinSetup,
+    DeviceProtectionStatus.Plaintext,
+    DeviceProtectionStatus.Loading,
+    DeviceProtectionStatus.Error,
+    DeviceProtectionStatus.Unlocked,
+  ])(
+    'new invited keys require an unconfigured browser (%s)',
+    async (status) => {
+      const state = DeviceProtectionTestState.create()
+      state.deviceProtectionStatus = status
+      const outcome = await new DeviceProtectionActions(
+        state,
+      ).setupInvitedDeviceWithPasskey()
+      expect(outcome).toBe(DeviceProtectionActionOutcome.Incomplete)
+      expect(protectInvitedDevice).not.toHaveBeenCalled()
+      expect(
+        state.continueInitializationAfterDeviceUnlock,
+      ).not.toHaveBeenCalled()
+      expect(state.deviceProtectionStatus).toBe(status)
+    },
+  )
 
   test('publishes unlocked state after passkey authorization and initialization', async () => {
     const state = DeviceProtectionTestState.create()

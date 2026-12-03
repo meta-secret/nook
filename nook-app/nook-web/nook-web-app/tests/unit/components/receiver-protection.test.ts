@@ -6,6 +6,10 @@ import { ok, err } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
 import {
+  DeviceProtectionActions,
+  DeviceProtectionActionOutcome,
+} from '$lib/vault/device-protection.svelte'
+import {
   EnrollmentCloudAccess,
   EnrollmentPresentation,
 } from '$lib/components/join/enrollment-presentation'
@@ -65,6 +69,71 @@ test.each([en, ru])(
     ).toBeFalsy()
   },
 )
+
+test.each([en, ru])(
+  'an unconfigured receiver separates a new local key from restoring a device',
+  async (locale) => {
+    const { vault, view, decrypt } = receiving(locale)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const add = vi
+      .spyOn(DeviceProtectionActions.prototype, 'setupInvitedDeviceWithPasskey')
+      .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
+    const restore = vi
+      .spyOn(
+        DeviceProtectionActions.prototype,
+        'recoverDeviceProtectionWithPasskey',
+      )
+      .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
+    await fireEvent.click(view.getByTestId('receiver-protect-device'))
+    const primary = view.getByRole('button', {
+      name: locale.receiver.add_new_device,
+      description: locale.receiver.add_new_device_hint,
+    })
+    const alternative = view.getByRole('button', {
+      name: locale.receiver.restore_device,
+      description: locale.receiver.restore_device_hint,
+    })
+    await fireEvent.click(primary)
+    await waitFor(() => expect(document.activeElement).toBe(primary))
+    expect(add).toHaveBeenCalledOnce()
+    expect(restore).not.toHaveBeenCalled()
+    await fireEvent.click(alternative)
+    expect(restore).toHaveBeenCalledOnce()
+    expect(add).toHaveBeenCalledOnce()
+    await fireEvent.click(
+      view.getByTestId('device-protection-create-new-choice'),
+    )
+    expect(view.getByTestId('device-protection-enrollment-form')).toBeTruthy()
+    expect(decrypt).not.toHaveBeenCalled()
+  },
+)
+
+test.each([DeviceProtectionStatus.Pin, DeviceProtectionStatus.Passkey])(
+  'an existing protected browser cannot replace its device key (%s)',
+  async (status) => {
+    const { vault, view } = receiving()
+    vault.deviceProtectionStatus = status
+    await fireEvent.click(view.getByTestId('receiver-protect-device'))
+    expect(view.queryByTestId('receiver-add-new-device')).toBeFalsy()
+    expect(view.queryByText(en.receiver.restore_device)).toBeFalsy()
+  },
+)
+
+test('a browser unlocked for the invite explains that its existing key will be used', async () => {
+  const { vault, view } = receiving()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+  vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'unlockDeviceProtection',
+  ).mockImplementation(async () => {
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    return DeviceProtectionActionOutcome.Ready
+  })
+  await fireEvent.click(view.getByTestId('receiver-protect-device'))
+  await fireEvent.click(view.getByTestId('device-protection-unlock-btn'))
+  expect(await view.findByText(en.receiver.configured_device_hint)).toBeTruthy()
+  expect(view.getByTestId('enrollment-password-input')).toBeTruthy()
+})
 
 test('cancelled protection holds no invitation phrase or authorization to replay on a subsequent unlock', async () => {
   const { vault, view, decrypt, use } = receiving()

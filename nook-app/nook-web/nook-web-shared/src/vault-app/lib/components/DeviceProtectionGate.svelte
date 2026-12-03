@@ -55,7 +55,13 @@
   } = $props()
   const onboarding = $derived(
     frame === DeviceProtectionGateFrame.Onboarding ||
+      frame === DeviceProtectionGateFrame.Invitation ||
       frame === DeviceProtectionGateFrame.FirstRun,
+  )
+  const invited = $derived(
+    frame === DeviceProtectionGateFrame.Invitation &&
+      !creationOnly &&
+      offersFirstRunPasskeyChoices(vault.deviceProtectionStatus),
   )
   const authenticateFirst = $derived(
     frame === DeviceProtectionGateFrame.FirstRun &&
@@ -66,6 +72,7 @@
     onboarding ? 'device-setup-primary w-full' : 'w-full',
   )
   let existingChoice = $state<HTMLButtonElement>()
+  let addDeviceChoice = $state<HTMLButtonElement>()
   let chooseCreation = $state<HTMLButtonElement>()
   let enrollmentForm = $state<HTMLFormElement>()
   const enrollmentId = $props.id()
@@ -88,6 +95,7 @@
 
   async function completeProtectionAction(
     action: () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>,
+    retryChoice = existingChoice,
   ): Promise<void> {
     const previousStatus = vault.deviceProtectionStatus
     onBeforeProtectionAction()
@@ -115,7 +123,7 @@
           if (onboarding) {
             vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionNotFoundTitle)
             await tick()
-            existingChoice?.focus()
+            retryChoice?.focus()
             break
           }
           if (setupWorkflow !== DeviceProtectionSetupWorkflow.NotFound) {
@@ -150,6 +158,16 @@
       }
       return actions.setupDeviceProtection(request)
     })
+  }
+
+  function addInvitedDevice(): Promise<void> {
+    return completeProtectionAction(
+      () =>
+        new deviceProtectionActions.DeviceProtectionActions(
+          vault,
+        ).setupInvitedDeviceWithPasskey(),
+      addDeviceChoice,
+    )
   }
 
   function useExisting(): Promise<void> {
@@ -376,11 +394,14 @@
                 : 'device-setup-secondary'}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
+              aria-describedby={invited ? enrollmentId + '-restore' : undefined}
               onclick={useExisting}
               >{vault.t(
-                authenticateFirst
-                  ? I18N_KEYS.DeviceProtectionExistingPasskeyAction
-                  : I18N_KEYS.FirstRunGuideUseExistingPasskey,
+                invited
+                  ? I18N_KEYS.ReceiverRestoreDevice
+                  : authenticateFirst
+                    ? I18N_KEYS.DeviceProtectionExistingPasskeyAction
+                    : I18N_KEYS.FirstRunGuideUseExistingPasskey,
               )}</button
             >
           {/snippet}
@@ -415,12 +436,39 @@
             </div>
           {/snippet}
           {#if onboarding}
-            {#if authenticateFirst}
-              <div class:setup-dock-row={!!firstRunContext}>
-                {@render firstRunContext?.()}
+            {#if authenticateFirst || invited}
+              {#if invited}
+                <button
+                  type="button"
+                  bind:this={addDeviceChoice}
+                  class={primaryClass}
+                  aria-describedby={enrollmentId + '-add'}
+                  disabled={vault.isVerifying}
+                  data-testid="receiver-add-new-device"
+                  onclick={addInvitedDevice}
+                  >{vault.t(I18N_KEYS.ReceiverAddNewDevice)}</button
+                >
+                <p
+                  id={enrollmentId + '-add'}
+                  class="text-sm text-muted-foreground"
+                >
+                  {vault.t(I18N_KEYS.ReceiverAddNewDeviceHint)}
+                </p>
+                <OptionDivider {vault} />
                 {@render reusePasskey()}
-              </div>
-              <OptionDivider {vault} />
+                <p
+                  id={enrollmentId + '-restore'}
+                  class="text-sm text-muted-foreground"
+                >
+                  {vault.t(I18N_KEYS.ReceiverRestoreDeviceHint)}
+                </p>
+              {:else}
+                <div class:setup-dock-row={!!firstRunContext}>
+                  {@render firstRunContext?.()}
+                  {@render reusePasskey()}
+                </div>
+                <OptionDivider {vault} />
+              {/if}
               <button
                 type="button"
                 bind:this={chooseCreation}
@@ -467,7 +515,7 @@
                     I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
                   )}</button
                 >
-                {#if !creationOnly && !authenticateFirst}<button
+                {#if !creationOnly && !authenticateFirst && !invited}<button
                     type="button"
                     class="device-setup-secondary"
                     disabled={vault.isVerifying}
@@ -476,7 +524,7 @@
                     >{vault.t(I18N_KEYS.CommonCancel)}</button
                   >{/if}
               </form>
-            {:else if !authenticateFirst}
+            {:else if !authenticateFirst && !invited}
               <button
                 type="button"
                 bind:this={chooseCreation}

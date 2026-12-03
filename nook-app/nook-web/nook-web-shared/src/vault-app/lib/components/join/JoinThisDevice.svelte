@@ -2,7 +2,11 @@
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
-  import { normalize_enrollment_code, type GoogleDriveAccess } from '$app-wasm'
+  import {
+    DeviceProtectionStatus,
+    normalize_enrollment_code,
+    type GoogleDriveAccess,
+  } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
@@ -44,6 +48,7 @@
   let passphrase = $state('')
   let cloudRegion = $state<HTMLElement>()
   let offerProtection = $state(false)
+  let alreadyConfigured = $state(untrack(() => vault.deviceProtectionReady))
   let protectButton = $state<HTMLButtonElement>()
   let localError = $state('')
   let attempted = $state(false)
@@ -239,11 +244,16 @@
             >
               <DeviceProtectionGate
                 {vault}
-                frame={DeviceProtectionGateFrame.Onboarding}
+                frame={DeviceProtectionGateFrame.Invitation}
                 creationOnly={false}
                 initializeSession={true}
                 recoveryAppId={vault.deviceId}
-                onBeforeProtectionAction={() => {}}
+                onBeforeProtectionAction={() => {
+                  alreadyConfigured =
+                    vault.deviceProtectionStatus ===
+                      DeviceProtectionStatus.Passkey ||
+                    vault.deviceProtectionStatus === DeviceProtectionStatus.Pin
+                }}
                 onProtectionReady={() => {
                   offerProtection = false
                   void focusAfterRender('join-passphrase-input')
@@ -293,6 +303,9 @@
               direct ? I18N_KEYS.AddDeviceReceiverOpened : I18N_KEYS.JoinTitle,
             )}
           </h2>
+          {#if direct && alreadyConfigured}
+            <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
+          {/if}
         </div>
         <div class="setup-dock-controls">
           {#if direct}

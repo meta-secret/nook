@@ -12,6 +12,7 @@ import {
   PasskeyFallback,
   recoverDeviceProtectionWithPasskey as recoverExistingPasskeyProtection,
   sanitizedPasskeyCeremonyData,
+  setupInvitedDeviceWithPasskey as protectInvitedDevice,
   setupDeviceProtection as createPasskeyProtection,
   unlockDeviceProtection as authorizePasskeyProtection,
 } from "$lib/auth/passkey-device-protection";
@@ -373,7 +374,19 @@ export class DeviceProtectionActions {
     this.state.errorMsg = this.state.t(failure.translationKey);
   }
 
-  async recoverDeviceProtectionWithPasskey(): Promise<DeviceProtectionActionOutcome> {
+  async setupInvitedDeviceWithPasskey(): Promise<DeviceProtectionActionOutcome> {
+    if (this.state.deviceProtectionStatus !== DeviceProtectionStatus.Missing)
+      return DeviceProtectionActionOutcome.Incomplete;
+    return this.authorizeExistingPasskey(protectInvitedDevice);
+  }
+
+  recoverDeviceProtectionWithPasskey(): Promise<DeviceProtectionActionOutcome> {
+    return this.authorizeExistingPasskey(recoverExistingPasskeyProtection);
+  }
+
+  private async authorizeExistingPasskey(
+    authorize: typeof recoverExistingPasskeyProtection,
+  ): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
     if (!state.hasManager || state.isVerifying)
       return DeviceProtectionActionOutcome.Incomplete;
@@ -390,10 +403,8 @@ export class DeviceProtectionActions {
         > => {
           const manager = state.admitManager();
           if (manager.isErr()) return storageErr(manager.error);
-          const recovery = await recoverExistingPasskeyProtection(
-            manager.value,
-          );
-          return recovery.map(() => DeviceProtectionCeremonyOutcome.Authorized);
+          const authorized = await authorize(manager.value);
+          return authorized.map(() => DeviceProtectionCeremonyOutcome.Authorized);
         },
       );
       if (ceremony.isErr()) {
@@ -420,7 +431,7 @@ export class DeviceProtectionActions {
       }
       return DeviceProtectionActionOutcome.Ready;
     } catch (error) {
-      log.warn("device passkey recovery interrupted");
+      log.warn("device passkey authorization interrupted");
       const failedAuthorization: FailedDeviceAuthorization = {
         deviceIdentityUnlocked,
       };

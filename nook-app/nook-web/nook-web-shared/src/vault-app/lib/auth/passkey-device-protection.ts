@@ -231,6 +231,22 @@ export async function unlockDeviceProtection(
   }
 }
 
+/** An existing passkey protects an independent, browser-local device key. */
+export async function setupInvitedDeviceWithPasskey(
+  manager: NookVaultManager,
+): Promise<Result<PasskeyDeviceProtectionSuccess, PasskeyCeremonyFailure>> {
+  try {
+    await manager.setup_invited_device_with_passkey(location.hostname);
+    return ok(PasskeyDeviceProtectionSuccess.Configured);
+  } catch (failure) {
+    const input: PasskeyCeremonyFailureInput = {
+      action: PasskeyCeremonyAction.Recover,
+      diagnostic: sanitizedPasskeyCeremonyData(failure),
+    };
+    return err(new PasskeyCeremonyFailure(input));
+  }
+}
+
 export async function recoverDeviceProtectionWithPasskey(
   manager: NookVaultManager,
 ): Promise<Result<PasskeyDeviceProtectionSuccess, PasskeyCeremonyFailure>> {

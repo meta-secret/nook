@@ -12,6 +12,8 @@ export enum DeviceProtectionGateFrame {
   Embedded = "embedded",
   /** Compact passkey or PIN controls in the three-layer onboarding guide. */
   Onboarding = "onboarding",
+  /** An invite can add a fresh browser with an existing passkey. */
+  Invitation = "invitation",
   /** First-run protection offers an existing passkey before enrollment. */
   FirstRun = "first-run",
 }
