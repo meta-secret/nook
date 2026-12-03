@@ -92,6 +92,7 @@
     "markdown-it": "15.0.3",
     "mermaid": "^12.2.0",
     "neverthrow": "8.2.0",
+    "openpgp": "6.3.3",
     "qr-code-styling": "1.9.2",
     "qrcode-generator": "1.5.2",
     "tailwind-merge": "3.7.0",

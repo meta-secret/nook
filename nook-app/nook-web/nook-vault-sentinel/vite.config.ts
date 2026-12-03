@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 import {
   VAULT_WORKSPACE_OUTPUT_ALIASES,
   VAULT_WORKSPACE_SPA_PATHS,
+  privateOpenPgp,
   vaultAppAliases,
   vaultSpaPlugin,
   type VaultSpaOptions,
@@ -33,7 +34,7 @@ const sentinelViteConfig: UserConfig = {
     "import.meta.env.VITE_SIMPLE_APP_URL": JSON.stringify(simpleAppUrl),
   },
   publicDir: new URL("../nook-web-app/public", import.meta.url).pathname,
-  plugins: [tailwindcss(), svelte(), sentinelSpa],
+  plugins: [privateOpenPgp, tailwindcss(), svelte(), sentinelSpa],
   resolve: {
     alias: {
       "$lib/extension/connect": new URL(

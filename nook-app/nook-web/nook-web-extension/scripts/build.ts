@@ -173,6 +173,8 @@ async function buildEntrypoint(entrypoint: string, outdir: string) {
     splitting: false,
     naming: '[name].js',
     define: {
+      // Bun otherwise enables OpenPGP.js debug logging in packaged workers.
+      'process.env.NODE_ENV': JSON.stringify('production'),
       ...simpleVaultDefine,
       __NOOK_EXTENSION_DIAGNOSTICS_ENABLED__: JSON.stringify(
         extensionDiagnosticsEnabled,
@@ -293,6 +295,10 @@ await writeFile(
 
 await Promise.all([
   copyStaticFile(join(webRoot, 'public/favicon.png'), 'icons/nook.png'),
+  copyStaticFile(
+    join(webRoot, 'public/openpgp-notices.txt'),
+    'openpgp-notices.txt',
+  ),
   copyStaticFile(
     join(projectRoot, 'src/offscreen/session.html'),
     'offscreen/session.html',
