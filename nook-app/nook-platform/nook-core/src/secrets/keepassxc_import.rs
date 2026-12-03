@@ -176,9 +176,44 @@ impl KeePassXcColumns {
         let username = csv_fields.trimmed(self.username);
         let password = csv_fields.password(self.password);
         let url = csv_fields.trimmed(self.url);
-        let mut notes = csv_fields.trimmed(self.notes);
+        let notes = csv_fields.trimmed(self.notes);
         let totp = csv_fields.optional(self.totp);
 
+        KeePassFields {
+            group,
+            title,
+            username,
+            password,
+            url,
+            notes,
+            totp,
+        }
+        .convert()
+    }
+}
+
+/// Common entry mapping after the CSV or encrypted database has been admitted.
+pub(super) struct KeePassFields {
+    pub(super) group: String,
+    pub(super) title: String,
+    pub(super) username: String,
+    pub(super) password: String,
+    pub(super) url: String,
+    pub(super) notes: String,
+    pub(super) totp: String,
+}
+
+impl KeePassFields {
+    pub(super) fn convert(self) -> Result<(Vec<SecretValue>, usize), KeePassXcImportError> {
+        let Self {
+            group,
+            title,
+            username,
+            password,
+            url,
+            mut notes,
+            totp,
+        } = self;
         if group.is_empty()
             && title.is_empty()
             && username.is_empty()
