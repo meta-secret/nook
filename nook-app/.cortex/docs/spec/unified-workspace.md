@@ -110,12 +110,19 @@ the invite and recovery choices at 04. Each path shows its own progress.
    - **Choose an existing keyring.** Expand a row to inspect the vaults
      under its three-word identifier. **Use this keyring** adopts a
      matching keyring and its grants. **Request to join** asks a member
-     for access when approval is needed. A pending request stays at 02.
-     Neither path creates a spare local vault or keyring.
-   - **Create new keyring** appears separately below **or** when there
-     are existing keyrings. Even with an empty location, creation requires
-     an explicit choice. Name the first vault (default **citadel**) and
-     choose **Create vault & sync**.
+     for access when approval is needed. Neither action creates a vault.
+   - **Create new keyring** stays available below **or** while a request
+     is pending. Name the first vault (default **citadel**) and choose
+     **Create vault & sync**. Confirm the passkey or set a PIN when
+     prompted to protect the separate keyring. **Back** from the name
+     form leaves the request intact. Even an empty location requires
+     explicit creation.
+   - To return later, open **Switch keyring** in the hub and choose
+     **Pending join**. Unlock it, select **Continue setup** and return
+     to the same cloud location. Expand the original keyring. **Check
+     join request** collects approval without sending a new request.
+     If the listing already shows access, choose **Use this keyring**.
+     Both keyrings remain available separately in the switcher.
    - Once the chosen keyring is connected, the guide advances to 03.
      Opening a vault and issuing an invitation are separate actions.
      The selected row shows **Opening keyring…** while the next screen

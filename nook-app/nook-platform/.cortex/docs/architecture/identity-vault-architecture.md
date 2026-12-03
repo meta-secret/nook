@@ -129,8 +129,12 @@ success so extension status cannot claim a usable session for the wrong grant.
 The browser stores the local directory under `identity_directory_v1`.
 The directory contains:
 
-- zero or more `IdentityRecord` values;
-- an explicit `Empty` or `Selected(identity_id)` state; and
+- zero or more `IdentityRecord` values. A fresh record can reserve its
+  app key for [join requests](provider-identity-decisions.md#ask-to-join).
+  Its optional `reserved_joins` list holds only public target identity IDs.
+  Missing lists default to empty and empty lists are omitted on write.
+  This requires no IndexedDB version change.
+- an explicit `Empty` or `Selected(identity_id)` state
 - app IDs retired by destructive local recovery.
 
 Each app key belongs to exactly one identity; a directory that breaks this is
