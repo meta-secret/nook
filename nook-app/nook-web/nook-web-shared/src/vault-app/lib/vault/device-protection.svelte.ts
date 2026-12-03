@@ -404,7 +404,9 @@ export class DeviceProtectionActions {
           const manager = state.admitManager();
           if (manager.isErr()) return storageErr(manager.error);
           const authorized = await authorize(manager.value);
-          return authorized.map(() => DeviceProtectionCeremonyOutcome.Authorized);
+          return authorized.map(
+            () => DeviceProtectionCeremonyOutcome.Authorized,
+          );
         },
       );
       if (ceremony.isErr()) {
