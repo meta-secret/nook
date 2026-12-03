@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Storage-provider capability policy for personal and shared replication.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]

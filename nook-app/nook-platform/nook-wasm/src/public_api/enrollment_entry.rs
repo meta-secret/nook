@@ -1,7 +1,19 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::NookDecryptedEnrollmentPayload;
 use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Generate a suggested passphrase for one new device invitation.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn generate_invite_passphrase() -> Result<String, JsError> {
+    Ok(nook_core::EnrollmentInvite::generate_passphrase()?)
+}
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +141,20 @@ impl NookEnrollmentEntryLabel {
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
+    fn generated_invite_passphrase_is_four_hyphen_separated_words() -> Result<(), JsError> {
+        let phrase = generate_invite_passphrase()?;
+        assert_eq!(phrase.split('-').count(), 4);
+        assert!(
+            phrase
+                .split('-')
+                .all(|word| !word.is_empty()
+                    && word.bytes().all(|letter| letter.is_ascii_lowercase()))
+        );
+        Ok(())
+    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]

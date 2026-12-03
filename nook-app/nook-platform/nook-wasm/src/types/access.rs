@@ -1,8 +1,8 @@
-use super::wasm_bindgen;
 use crate::BrowserPasskeyRequestOptions;
 use crate::passkey_browser;
 use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 use crate::{BrowserPasskeyClient, BrowserPasskeyCreationOptions};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone)]

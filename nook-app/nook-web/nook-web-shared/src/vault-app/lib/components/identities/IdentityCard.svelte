@@ -11,6 +11,7 @@ panel sits inside the card, which then spans the full row.
   import VaultPanel from './VaultPanel.svelte'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
   import {
+    DeviceProtectionStatus,
     NookIdentityNudge,
     NookIdentityProtectionTaskState,
     type NookIdentityHealth,
@@ -26,6 +27,7 @@ panel sits inside the card, which then spans the full row.
     LayoutDashboard,
     LockOpen,
     Plus,
+    RefreshCw,
     ShieldAlert,
     UserRoundCheck,
   } from '@lucide/svelte'
@@ -49,6 +51,7 @@ panel sits inside the card, which then spans the full row.
   let {
     vault,
     card,
+    switcher,
     selectedStoreId = '',
     busy = false,
     canAddVault = false,
@@ -73,6 +76,7 @@ panel sits inside the card, which then spans the full row.
   }: {
     vault: VaultState
     card: IdentityCardView
+    switcher?: Snippet
     selectedStoreId?: string
     busy?: boolean
     canAddVault?: boolean
@@ -288,7 +292,6 @@ panel sits inside the card, which then spans the full row.
       vault.vaultPanelStoreId = ''
     }
   }
-
 </script>
 
 {#snippet panelRow(
@@ -330,10 +333,7 @@ panel sits inside the card, which then spans the full row.
   />
 {/snippet}
 
-<!-- A panel opens beside the card as its own frame: the card keeps the size
-     of a closed card and the panel takes the rest of the row, each as tall as
-     its own content. On wide screens the card list lays both out
-     (nk-identity-cards), so other cards stack under this one. -->
+<!-- Large workspaces put details beside the active card. Narrow views stack them. -->
 <article
   class="min-w-0 {spread
     ? 'col-span-full grid grid-cols-1 items-start gap-1.5 lg:contents'
@@ -364,7 +364,9 @@ panel sits inside the card, which then spans the full row.
     <!-- Name and state on one line; the badge says how the identity unlocks
          (its key count in its title), and its ID, three words, tells keyrings
          apart: every device of a keyring shows the same ones. -->
-    <header class="relative flex items-center gap-3 px-4 py-3.5 sm:px-5">
+    <header
+      class="@container relative flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5"
+    >
       <span class="relative inline-flex flex-none" title={keysLine}>
         <span class="nk-monogram" style:--nk-hue={card.hue} aria-hidden="true">
           {card.monogram}
@@ -377,8 +379,8 @@ panel sits inside the card, which then spans the full row.
           {/if}
         </span>
       </span>
-      <div class="min-w-0 flex-1 pr-4">
-        <div class="flex min-w-0 items-center gap-2">
+      <div class="min-w-0 flex-1 pr-1">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
           <h3
             class="min-w-0 truncate text-base font-semibold tracking-tight text-foreground"
             data-testid="identity-card-label"
@@ -419,6 +421,7 @@ panel sits inside the card, which then spans the full row.
           </p>
         {/if}
       </div>
+      {@render switcher?.()}
     </header>
 
     {#if protection}
@@ -599,7 +602,20 @@ panel sits inside the card, which then spans the full row.
 
     {#if !preview}
       <div class="nk-card-actions">
-        {#if card.status === IdentityCardStatus.Locked}
+        {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
+          <button
+            type="button"
+            data-testid="identity-protection-retry"
+            disabled={busy}
+            onclick={() => void vault.init()}
+          >
+            <RefreshCw
+              class="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {vault.t(I18N_KEYS.DevicesAccessTryAgain)}
+          </button>
+        {:else if card.status === IdentityCardStatus.Locked}
           <button
             type="button"
             data-testid="identity-unlock"

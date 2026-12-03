@@ -8,8 +8,8 @@
 
 use crate::errors::VaultResult;
 use nook_auth2::{
-    AppId, AppKey, AuthKeyId, IdentityMember, IdentityPublicName, MemberLabelState,
-    MultiDeviceResult, ReplicatedVaultGrant, StoreId,
+    AppId, AppKey, AuthKeyId, IdentityDirectory, IdentityId, IdentityMember, IdentityPublicName,
+    MemberLabelState, MultiDeviceResult, ReplicatedVaultGrant, StoreId,
 };
 use nook_event_log::{
     IdentityControlOperation, IdentityControlState, IdentityMemberKeys, IdentityNaming,
@@ -24,6 +24,30 @@ pub struct ReplicatedMembershipProjection {
     pub own_grants: Vec<ReplicatedVaultGrant>,
     /// Vaults deleted from the identity everywhere.
     pub removed_vaults: Vec<StoreId>,
+}
+
+impl ReplicatedMembershipProjection {
+    /// A tombstone can retire local data only when the same keyring held
+    /// the vault here before this update and no other local keyring holds it.
+    #[must_use]
+    pub fn locally_owned_removals(
+        &self,
+        directory: &IdentityDirectory,
+        identity_id: &IdentityId,
+    ) -> Vec<StoreId> {
+        self.removed_vaults
+            .iter()
+            .filter(|id| {
+                let mut owners = directory
+                    .identities()
+                    .iter()
+                    .filter(|record| record.owns_vault(id));
+                matches!(owners.next(), Some(record) if &record.identity_id == identity_id)
+                    && owners.next().is_none()
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 /// Converts one identity projection for one local installation.

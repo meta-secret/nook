@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
-  createKeyringOnS3,
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openManagePage,
+  openIdentitiesPage,
   openStoreId,
   openVaultPage,
   uniqueS3KeyPrefix,
@@ -31,7 +31,7 @@ import {
 // PIN-protected keyring on the local S3 server with a vault and a login,
 // pairs its extension, reopens and unlocks, and issues a one-time invite
 // carrying its S3 key; the second opens the invite, protects its own key
-// with a PIN, joins, opens the vault, and reopens and unlocks too. Every
+// with a PIN, joins, saves its offline vault, and reopens and unlocks too. Every
 // step's console and app logs are audited on both devices; any error fails
 // the scenario. The second device's set-up journey then waits only for its
 // own extension, which it pairs. Both windows stay open, the keyring's
@@ -46,14 +46,15 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     await devices.step('first device: vault PIN key', async () => {
       await startVaultWithPin(first)
     })
-    await devices.step('first device: S3 sync provider', () =>
-      connectS3InFirstRun(vault, {
-        keyPrefix: uniqueS3KeyPrefix('two-devices'),
-        identity: LocalS3Identity.DeviceA,
-      }),
-    )
-    await devices.step('first device: keyring on S3', () =>
-      createKeyringOnS3(vault, 'S3 keyring'),
+    await devices.step('first device: discover S3 and create the vault', () =>
+      connectS3InFirstRun(
+        vault,
+        {
+          keyPrefix: uniqueS3KeyPrefix('two-devices'),
+          identity: LocalS3Identity.DeviceA,
+        },
+        'S3 vault',
+      ),
     )
     await devices.step('first device: login saved', async () => {
       await openVaultPage(vault)
@@ -66,18 +67,11 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       reloadAndUnlockWithPin(vault),
     )
     await devices.step(
-      'first device: set-up journey leads with a second device',
-      () =>
-        expectJourney(vault, {
-          keyringName: 'S3 keyring',
-          progress: '2 of 3 done',
-          steps: [
-            ['copy', 'done'],
-            ['device', 'open'],
-            ['extension', 'done'],
-          ],
-          lead: 'Add a device',
-        }),
+      'first device: setup offers the device link',
+      async () => {
+        await openIdentitiesPage(vault)
+        await expect(vault.getByTestId('setup-prepare-invite')).toBeEnabled()
+      },
     )
     let invite = ''
     await devices.step('first device: invite issued', async () => {
@@ -86,20 +80,21 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
 
     const second = await devices.open('second-device')
     const joiner = await firstPage(second)
-    await devices.step('second device: joined from the invite', () =>
-      joinWithInvite(joiner, invite),
+    await devices.step(
+      'second device: connects S3 and saves the offline vault',
+      () => joinWithInvite(joiner, invite),
     )
     await devices.step('second device: reload and unlock', () =>
       reloadAndUnlockWithPin(joiner),
     )
     await devices.step('first device: keyring counts both devices', () =>
-      expectBothDevicesCounted(vault, 'S3 keyring'),
+      expectBothDevicesCounted(vault, 'Personal'),
     )
     await devices.step(
       'second device: set-up journey waits only for its extension',
       async () => {
         await expectJourney(joiner, {
-          keyringName: 'S3 keyring',
+          keyringName: 'Personal',
           progress: '2 of 3 done',
           steps: [
             ['copy', 'done'],
@@ -124,7 +119,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       pairExtension(second, joiner),
     )
     await devices.step('second device: set-up journey done', () =>
-      expectUnlockedKeyringCountsBothDevices(joiner, 'S3 keyring'),
+      expectUnlockedKeyringCountsBothDevices(joiner, 'Personal'),
     )
     await devices.step('first device: apps grouped by device', async () => {
       await expectDevicesGrouped(vault)
@@ -139,7 +134,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     ] as const) {
       await devices.step(`${name}: reopened, keyring unlocked`, async () => {
         await reopenAndUnlockKeyring(page)
-        await expectUnlockedKeyringCountsBothDevices(page, 'S3 keyring')
+        await expectUnlockedKeyringCountsBothDevices(page, 'Personal')
       })
     }
     let laterStoreId = ''

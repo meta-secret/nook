@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Closed decoder for extension-session status responses.
 
 use serde::{Deserialize, Serialize};

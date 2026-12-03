@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import type { Snippet } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 import {
@@ -49,6 +50,21 @@ export function identityChoices(
   }
 }
 
+/** Keyrings with the same display name use their public fingerprint to distinguish them. */
+export function repeatedIdentityNames(
+  choices: readonly ProviderIdentityChoice[],
+): ReadonlySet<string> {
+  const seen = new SvelteSet<string>();
+  const repeated = new SvelteSet<string>();
+  for (const { identity } of choices) {
+    if (identity.name.state !== "named") continue;
+    const name = identity.name.name.trim();
+    if (seen.has(name)) repeated.add(name);
+    seen.add(name);
+  }
+  return repeated;
+}
+
 /** One decision picked for one identity. */
 export type IdentityPick = {
   readonly identityId: string;
@@ -88,6 +104,44 @@ export class IdentityDecisionText {
         return choice.identity.name.name;
       case "unknown":
         return choice.identity.words.join("-");
+    }
+  }
+
+  /** The native standing for the active device in this keyring. */
+  standing(choice: ProviderIdentityChoice): string {
+    const { standing } = choice;
+    const vault = this.vault;
+    switch (standing.kind) {
+      case "thisBrowser":
+        return vault.t(I18N_KEYS.AccessCheckIdentityThisBrowser);
+      case "otherIdentityHere": {
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.AccessCheckIdentityOtherHere,
+          replacements: { identity: standing.identityLabel },
+        };
+        return vault.t(request);
+      }
+      case "openedByPasskey": {
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.AccessCheckIdentityOpenedBy,
+          replacements: { id: standing.passkey },
+        };
+        return vault.t(request);
+      }
+      case "joinRequested":
+        return vault.t(I18N_KEYS.AccessCheckIdentityRequested);
+      case "joinDenied":
+        return vault.t(I18N_KEYS.AccessCheckIdentityJoinDenied);
+      case "joinApproved":
+        return vault.t(I18N_KEYS.AccessCheckIdentityJoinApproved);
+      case "passkeyInUse":
+        return vault.t(I18N_KEYS.AccessCheckIdentityPasskeyInUse);
+      case "deviceKeyNotMember":
+        return vault.t(I18N_KEYS.FirstRunIdentityNotMember);
+      case "notOpened":
+        return vault.t(I18N_KEYS.AccessCheckIdentityNotOpened);
+      case "unchecked":
+        return vault.t(I18N_KEYS.AccessCheckIdentityUnchecked);
     }
   }
 

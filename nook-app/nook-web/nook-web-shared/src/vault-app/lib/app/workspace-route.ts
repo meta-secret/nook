@@ -5,6 +5,7 @@ import { ApplicationPath } from "$lib/runtime/routes";
 
 export enum WorkspaceRoute {
   Vault = "vault",
+  Setup = "setup",
   Identities = "identities",
   Overview = "overview",
   Keys = "keys",
@@ -29,6 +30,7 @@ export type WorkspaceRouteLookup =
 
 const WORKSPACE_PATHS: Record<WorkspaceRoute, string> = {
   [WorkspaceRoute.Vault]: "/vault",
+  [WorkspaceRoute.Setup]: "/setup",
   [WorkspaceRoute.Identities]: "/identities",
   [WorkspaceRoute.Overview]: "/identity",
   [WorkspaceRoute.Keys]: "/identity/keys",
@@ -76,12 +78,73 @@ export class WorkspaceNavigationFailure {
 }
 
 /** Build a canonical workspace URL while respecting a configured Vite base. */
+export type KeyringInviteLocation = { identityId: string; mountId: string };
 export class WorkspaceLocation {
-  constructor(private readonly request: WorkspaceRoute) {}
-  get path(): string {
-    const route = this.request;
+  private showCloudPicker = false;
+  private invite: { identityId: string; mountId: string } | false = false;
+  static keyringInvite(invite: KeyringInviteLocation): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.Setup);
+    location.invite = invite;
+    return location;
+  }
+  static currentKeyringInvite():
+    { identityId: string; mountId: string } | false {
+    if (!globalThis.window) return false;
+    const route = new WorkspacePath(window.location.pathname).route;
+    if (
+      route.kind !== WorkspaceRouteLookupKind.Workspace ||
+      route.route !== WorkspaceRoute.Setup
+    )
+      return false;
+    const query = new URLSearchParams(window.location.search);
+    const identityId = query.get("keyring");
+    const mountId = query.get("mount");
+    return query.get("step") === "invite" && identityId && mountId
+      ? { identityId, mountId }
+      : false;
+  }
+  constructor(readonly route: WorkspaceRoute) {}
 
-    return new ApplicationRoutePresentation(WORKSPACE_PATHS[route]).appPath();
+  get cloudPicker(): boolean {
+    return this.showCloudPicker;
+  }
+
+  static current(route: WorkspaceRoute): WorkspaceLocation {
+    const invite =
+      route === WorkspaceRoute.Setup &&
+      WorkspaceLocation.currentKeyringInvite();
+    if (invite) return WorkspaceLocation.keyringInvite(invite);
+    const cloudPicker =
+      route === WorkspaceRoute.Setup &&
+      new URLSearchParams(window.location.search).get("step") === "cloud";
+    return cloudPicker
+      ? WorkspaceLocation.cloudSetup
+      : new WorkspaceLocation(route);
+  }
+
+  static get cloudSetup(): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.Setup);
+    location.showCloudPicker = true;
+    return location;
+  }
+  get path(): string {
+    const route = this.route;
+
+    const path = new ApplicationRoutePresentation(
+      WORKSPACE_PATHS[route],
+    ).appPath();
+    if (this.invite) {
+      const values: Record<string, string> = {
+        step: "invite",
+        keyring: this.invite.identityId,
+        mount: this.invite.mountId,
+      };
+      const query = new URLSearchParams(values);
+      return path + "?" + query;
+    }
+    return route === WorkspaceRoute.Setup && this.cloudPicker
+      ? path + "?step=cloud"
+      : path;
   }
   navigate(): Result<WorkspaceNavigationOutcome, WorkspaceNavigationFailure> {
     if (!("window" in globalThis))
@@ -91,7 +154,7 @@ export class WorkspaceLocation {
       const nextUrl = new URL(path, window.location.href);
       if (
         window.location.pathname === nextUrl.pathname &&
-        window.location.search === "" &&
+        window.location.search === nextUrl.search &&
         window.location.hash === ""
       )
         return ok(WorkspaceNavigationOutcome.Unchanged);

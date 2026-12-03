@@ -65,53 +65,104 @@ export async function openVaultSection(
   })
 }
 
-/** Return to the open vault's secret list from any workspace page. */
-export async function openVaultPage(page: Page): Promise<void> {
-  const vaultPanel = page.getByTestId('vault-panel')
-  const openRow = page.locator(
-    '[data-testid="identity-vault-row"][data-state="open"]',
-  )
-  const collapsedOpenRow = openRow.and(
-    page.locator(':not([aria-expanded="true"])'),
-  )
-  const enter = page.getByTestId('vault-panel-open')
-  const pageBack = page.getByTestId('page-bar-back')
-  const vaultPageBar = page.getByTestId('vault-page-bar')
-  const flowBack = page
-    .getByTestId('add-device-back')
-    .or(page.getByTestId('identity-page-back'))
-  // The workspace re-renders as the hub's cards load, so a control seen a
-  // moment ago may be gone; re-read the page and press what is there now.
-  await expect
-    .poll(
-      async () => {
-        if (await vaultPanel.isVisible()) return true
-        // The open vault's row opens its panel, which leads into the vault.
-        if (await pressIfReady(enter)) return false
-        if (await pressIfReady(collapsedOpenRow)) return false
-        if (await openRow.isVisible()) return false
-        if (await pressIfReady(flowBack)) return false
-        // The vault page's own back leaves the vault: on it, wait for the
-        // panel that is still rendering instead.
-        if (await vaultPageBar.isVisible()) return false
-        await pressIfReady(pageBack)
-        return false
-      },
-      { timeout: UI_TIMEOUT_MS * 3 },
-    )
-    .toBe(true)
+/** The storage choice starts vault creation. Only the later setup action opens a vault. */
+export const SETUP_OPEN_EXISTING_VAULT =
+  '[data-testid="setup-open-vault"]:not([data-testid="first-run-storage-step"] *)'
+
+/** Open the current vault from its card or the single-vault setup guide. */
+export function openVaultButton(page: Page): Locator {
+  return page
+    .getByTestId('vault-panel-open')
+    .or(page.locator(SETUP_OPEN_EXISTING_VAULT))
+    .and(page.locator(':enabled'))
+    .filter({ visible: true })
+    .first()
 }
 
-/** Open the identities hub from the header while a vault session is open;
- * a page already showing it, as after a recovery with no vault open yet,
- * stays. */
-export async function openIdentitiesPage(page: Page): Promise<void> {
-  const hub = page.getByTestId('identities-hub')
-  if (await hub.isVisible()) return
-  await page.getByTestId('header-identities-btn').click()
-  await expect(hub).toBeVisible({
+export type WorkspaceControls = {
+  readonly page: Page
+  readonly selectors: readonly string[]
+}
+
+/** Wait in the browser for the first actionable surface in priority order.
+ * The eventual click still uses Playwright's visibility, stability and input checks. */
+export async function visibleWorkspaceControl({
+  page,
+  selectors,
+}: WorkspaceControls) {
+  const handle = await page.waitForFunction(
+    (ordered) =>
+      ordered.find((selector) =>
+        [...document.querySelectorAll<HTMLElement>(selector)].some(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            getComputedStyle(element).visibility === 'visible' &&
+            !element.matches(':disabled, [aria-disabled="true"]'),
+        ),
+      ) || false,
+    selectors,
+    { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+  )
+  const selector = await handle.jsonValue()
+  await handle.dispose()
+  if (!selector) throw new Error('No visible workspace control')
+  return selector
+}
+
+/** Return to the open vault's secret list from any workspace page. */
+export async function openVaultPage(page: Page): Promise<void> {
+  const panel = '[data-testid="vault-panel"]'
+  const enter = `[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
+  const openRow =
+    '[data-testid="identity-vault-row"][data-state="open"]:not([aria-expanded="true"])'
+  const identities =
+    'body:has([data-testid="setup-back-to-cloud"]) [data-testid="header-identities-btn"]'
+  const flowBack =
+    '[data-testid="add-device-back"], [data-testid="identity-page-back"]'
+  const pageBack =
+    'body:not(:has([data-testid="vault-page-bar"], [data-testid="identities-hub"])) [data-testid="page-bar-back"]'
+  const selectors = [panel, enter, openRow, identities, flowBack, pageBack]
+  const deadline = Date.now() + ENROLLMENT_UNLOCK_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const request: WorkspaceControls = { page, selectors }
+    const control = await visibleWorkspaceControl(request)
+    if (control === panel) return
+    await page
+      .locator(control)
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    if (control === enter) break
+    if (control === openRow) {
+      // Expanding the currently open store exposes its own Open action.
+      await expect(
+        page
+          .locator(enter)
+          .or(page.locator(panel))
+          .filter({ visible: true })
+          .first(),
+      ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    }
+  }
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Wait for the keyring workspace to appear. */
+export async function showIdentityCards(page: Page): Promise<void> {
+  await expect(page.getByTestId('identities-hub')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
+}
+
+/** Open the identities page using its workspace navigation. */
+export async function openIdentitiesPage(page: Page): Promise<void> {
+  if (await page.getByTestId('identities-hub').isVisible()) return
+  await page
+    .getByTestId('header-identities-btn')
+    .click({ timeout: UI_TIMEOUT_MS })
+  await showIdentityCards(page)
 }
 
 /** Open the open vault's panel beside its card on the identities page: its
@@ -178,10 +229,10 @@ export async function openIdentityPanel(page: Page): Promise<void> {
     await openIdentitiesPage(page)
   }
   const toggle = page
-    .locator(
-      '[data-testid="identity-card"]:not([data-status="inactive"]) [data-testid="identity-overview-toggle"]',
-    )
-    .first()
+    .getByTestId('identity-card')
+    .getByTestId('identity-overview-toggle')
+  // The hub shell appears before its keyring and cloud mounts finish loading.
+  await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click()
   }

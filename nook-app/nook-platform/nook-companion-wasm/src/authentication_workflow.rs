@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_companion_core::AuthenticationBackupCodesEvidence;
 use nook_companion_core::AuthenticationBackupCodesObservation;
 use nook_companion_core::AuthenticationEnrollmentObservation;

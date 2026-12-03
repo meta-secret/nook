@@ -38,7 +38,7 @@ pub(in crate::manager) enum VaultDiscovery {
     Several,
 }
 impl NookVaultManager {
-    async fn persist_projected_key_epoch(
+    pub(in crate::manager) async fn persist_projected_key_epoch(
         &mut self,
         projection: &nook_core::VaultProjection,
     ) -> Result<(), NookError> {

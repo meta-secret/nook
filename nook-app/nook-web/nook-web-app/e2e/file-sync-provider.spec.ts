@@ -3,12 +3,12 @@ import {
   addSecret,
   assertVaultReady,
   createIsolatedContext,
-  disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   revealSecretValue,
   seedExtraOauthFileProviders,
   invokeInitializedVaultProviderReload,
   joinIdentityThroughCode,
+  openOpenVaultPanel,
   uniqueSecretKey,
   waitForLoadedSyncProviders,
   waitForSecretOnDevice,
@@ -23,7 +23,6 @@ import {
   installSyncRemote,
   installSyncRemoteOnPages,
   waitForSyncRemoteState,
-  type LocalFileSyncE2eTarget,
   type SyncE2eTarget,
 } from './sync-provider'
 
@@ -34,20 +33,15 @@ test.describe('file sync provider event log', () => {
   let contextB: BrowserContext
   let deviceA: Page
   let deviceB: Page
-  let target: LocalFileSyncE2eTarget
 
-  test.beforeAll(async ({ browser }) => {
+  test.beforeEach(async ({ browser }) => {
     contextA = await createIsolatedContext(browser)
     contextB = await createIsolatedContext(browser)
     deviceA = await contextA.newPage()
     deviceB = await contextB.newPage()
-    await disableVaultIdleLock(deviceA)
-    await disableVaultIdleLock(deviceB)
-    target = createSyncTarget('', 'file-sync', E2eSyncProviderId.File)
-    await installSyncRemoteOnPages([deviceA, deviceB], target)
   })
 
-  test.afterAll(async () => {
+  test.afterEach(async () => {
     await deviceA?.close()
     await deviceB?.close()
     await contextA?.close()
@@ -55,6 +49,8 @@ test.describe('file sync provider event log', () => {
   })
 
   test('stores flat YAML events on disk and replicates across browsers', async () => {
+    const target = createSyncTarget('', 'file-sync', E2eSyncProviderId.File)
+    await installSyncRemoteOnPages([deviceA, deviceB], target)
     const stub = target.stub
     if (!stub || !('getRootDir' in stub) || !('getEventFilePaths' in stub)) {
       throw new Error('file sync target did not create a file-backed remote')
@@ -130,18 +126,19 @@ test.describe('file sync provider event log', () => {
       joiner: deviceB,
       expectedMembers: 2,
     })
-    await assertVaultReady(deviceB)
-
-    await addFileBackupProvider(deviceB, vault2Backup, {
-      id: 'e2e-vault2-backup',
-      label: 'File vault2-backup',
-      minProviderCount: 2,
-    })
+    await Promise.all([
+      reopenMemberVault(deviceA),
+      addFileBackupProvider(deviceB, vault2Backup, {
+        id: 'e2e-vault2-backup',
+        label: 'File vault2-backup',
+        minProviderCount: 2,
+      }),
+    ])
 
     const noteTitle = uniqueSecretKey('e2e-repl-note')
     const noteBody = '# Replication proof\n\nSaved on device 1.'
+    // Saving the note publishes it to the mounted backups.
     await addSecureNote(deviceA, noteTitle, noteBody)
-    await flushFileProviders(deviceA)
     await waitForSyncRemoteState(
       commonVault,
       (snapshot) =>
@@ -234,6 +231,15 @@ async function addFileBackupProvider(
   await waitForFileEvents(target, 1)
 }
 
+async function reopenMemberVault(page: Page) {
+  await openOpenVaultPanel(page)
+  await page.getByTestId('vault-panel-open').click()
+  await expect(page.getByTestId('vault-panel')).toBeVisible()
+  // The Devices page syncs the identity roster. Pull the receiver's signed
+  // vault admission separately before the next local save fans out that log.
+  await syncFileProviders(page)
+}
+
 async function addSecureNote(page: Page, title: string, body: string) {
   await assertVaultReady(page)
   await waitForVaultOperationsIdle(page)
@@ -248,11 +254,23 @@ async function addSecureNote(page: Page, title: string, body: string) {
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
-async function flushFileProviders(page: Page) {
+async function syncFileProviders(page: Page) {
+  await waitForVaultSyncIdle(page)
   await page.evaluate(async () => {
     const vault = window.__nookVault
-    await vault?.manualSync?.()
-    await vault?.runFanOutSyncAfterLocalSave?.()
+    if (!vault) throw new Error('File sync requires an initialized vault')
+    const pulled = await vault.manualSync()
+    if (pulled.isErr()) throw new Error(pulled.error.translationKey)
+  })
+}
+
+async function flushFileProviders(page: Page) {
+  await syncFileProviders(page)
+  await page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('File sync requires an initialized vault')
+    const published = await vault.runFanOutSyncAfterLocalSave()
+    if (published.isErr()) throw new Error(published.error.translationKey)
   })
   await waitForVaultOperationsIdle(page)
 }

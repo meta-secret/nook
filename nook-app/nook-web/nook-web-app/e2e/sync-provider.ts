@@ -335,9 +335,11 @@ export async function connectSyncGenesisDevice(
     }
     await page.goto('/app/')
     await expect(genesisReadiness).toBeVisible(genesisReadinessOptions)
-    await clearBrowserVault(page)
-    await page.reload()
-    await expect(genesisReadiness).toBeVisible(genesisReadinessOptions)
+    if (!(await page.getByTestId('first-vault-start').isVisible())) {
+      await clearBrowserVault(page)
+      await page.reload()
+      await expect(genesisReadiness).toBeVisible(genesisReadinessOptions)
+    }
     const chooser = page.getByTestId('login-create-vault-chooser')
     if (await chooser.isVisible()) {
       await createLocalVaultOnLogin(page)

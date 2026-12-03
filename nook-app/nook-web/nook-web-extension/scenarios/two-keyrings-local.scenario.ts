@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  nameFirstIdentityHere,
+  createFirstLocalVault,
   openIdentitiesPage,
   openStoreId,
-  openVaultPage,
 } from '../../nook-web-app/e2e/helpers'
 import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { firstPage } from './dev-browser'
@@ -22,7 +21,16 @@ function keyringCard(page: Page, name: string) {
 async function useKeyring(page: Page, name: string): Promise<void> {
   await openIdentitiesPage(page)
   const card = keyringCard(page, name)
-  await card.getByTestId('identity-use').click()
+  const switcher = page.getByTestId('identity-switcher')
+  await expect(page.getByTestId('identity-card')).toHaveCount(1)
+  await switcher.click()
+  const choices = page.getByTestId('identity-switch-option')
+  await expect(choices).toHaveCount(2)
+  const choice = choices.filter({ hasText: name })
+  await expect(choice).toHaveAttribute('aria-pressed', 'false')
+  await choice.click()
+  await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByTestId('identity-card')).toHaveCount(1)
   await expect(card).toHaveAttribute('data-status', 'locked')
   await card.getByTestId('identity-unlock').click()
   await card.getByTestId('card-pin-input').fill(MOCK_AUTH_DEFAULT_PIN)
@@ -58,13 +66,13 @@ test('two keyrings on one browser each open their own vault', async () => {
     let tripStoreId = ''
     await devices.step('first keyring with a vault', async () => {
       await startVaultWithPin(browser)
-      await nameFirstIdentityHere(page, 'First')
-      await openVaultPage(page)
+      await createFirstLocalVault(page, 'First')
       await saveLogin(page)
       firstStoreId = await openStoreId(page)
     })
     await devices.step('second keyring with its own vault', async () => {
       await openIdentitiesPage(page)
+      await page.getByTestId('identity-switcher').click()
       await page.getByTestId('identity-new').click()
       await page.getByTestId('new-identity-name-input').fill('Work')
       await page.getByTestId('new-identity-continue').click()
@@ -78,8 +86,8 @@ test('two keyrings on one browser each open their own vault', async () => {
     await devices.step(
       'back on the first keyring, its vault opens',
       async () => {
-        await useKeyring(page, 'First')
-        await openVaultFromCard(page, 'First', firstStoreId)
+        await useKeyring(page, 'Personal')
+        await openVaultFromCard(page, 'Personal', firstStoreId)
       },
     )
     await devices.step(

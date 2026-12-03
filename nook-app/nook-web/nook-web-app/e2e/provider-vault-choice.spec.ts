@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   addSecret,
-  answerPasskeyPrompt,
+  connectGoogleDriveVault,
   beginAddSyncProvider,
   clearBrowserVault,
   createIsolatedContext,
@@ -14,7 +14,6 @@ import {
   openLoginProviderSetup,
   openStorageSettings,
   openVaultPage,
-  openVaultRow,
   uniqueSecretKey,
   waitForGoogleOAuthSignedIn,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -67,39 +66,41 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await contextB?.close()
   })
 
-  test('creates on empty Drive recovery and lists the signed keyring by stable ID', async ({
+  test('keeps empty cloud recovery read-only and lists an existing signed keyring by stable ID', async ({
     browser,
   }) => {
-    const createdName = 'Travel keyring'
     const renamedName = 'Shared travel keyring'
 
-    // Browser A starts recovery and creates a keyring on the empty Drive.
+    // Signing in to an empty backup cannot create an identity or advance to saving.
     await installSyncRemote(deviceA, target)
     await installGoogleOAuthMock(deviceA, target.pat)
     await deviceA.goto('/vault')
     await clearBrowserVault(deviceA)
     await deviceA.reload()
     await openLoginProviderSetup(deviceA)
+    // iCloud shares are opened from a device invitation.
+    await expect(deviceA.getByTestId('provider-option-icloud')).toHaveCount(0)
     await deviceA.getByTestId('provider-option-oauth-file').click()
     await deviceA.getByTestId('google-sign-in-btn').click()
-    const createOnDrive = deviceA.getByTestId('google-drive-create-keyring')
-    await expect(createOnDrive).toHaveText(
-      enLocale.provider_vaults.create_keyring,
+    await expect(deviceA.getByTestId('google-drive-vaults-empty')).toHaveText(
+      enLocale.existing_backup.empty,
       { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
     )
-    await createOnDrive.click()
-    await expect(deviceA.getByTestId('first-run-protect-step')).toBeVisible()
-    await answerPasskeyPrompt(deviceA)
-    await expect(deviceA.getByTestId('first-run-name-step')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await expect(deviceA.getByTestId('first-run-storage-step')).toHaveCount(0)
-    await expect(deviceA.getByTestId('first-run-sync-step')).toHaveCount(0)
-    await deviceA.getByTestId('first-run-identity-name-input').fill(createdName)
-    await deviceA.getByTestId('first-run-identity-create-btn').click()
-    await expect(openVaultRow(deviceA)).toContainText(
-      enLocale.workspace.first_identity.vault_label,
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    await expect(
+      deviceA.getByTestId('google-drive-create-keyring'),
+    ).toHaveCount(0)
+    await expect(
+      deviceA.getByTestId('receiver-steps').locator('[aria-current="step"]'),
+    ).toContainText('Connect this device')
+    await expect(deviceA.getByTestId('receiver-save-offline')).toHaveCount(0)
+    expect(await listLocalVaultEntries(deviceA)).toHaveLength(0)
+
+    // Populate the same Drive using explicit sender setup.
+    await connectGoogleDriveVault(
+      deviceA,
+      target.pat,
+      target.repoName,
+      target.stub,
     )
     await disableVaultIdleLock(deviceA)
     await openVaultPage(deviceA)
@@ -111,8 +112,18 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     const [vaultA] = await listLocalVaultEntries(deviceA)
     if (!vaultA?.store_id) throw new Error('browser A lists no vault')
 
+    await openIdentityPanel(deviceA)
+    const fingerprint = deviceA
+      .getByTestId('identity-card-words')
+      .locator('span')
+      .last()
+    await expect(fingerprint).toHaveText(/^[a-z]+-[a-z]+-[a-z]+$/)
+    const keyringWords = await fingerprint.innerText()
+    const createdName = await deviceA
+      .getByTestId('identity-card-label')
+      .innerText()
+
     const freshContext = await createIsolatedContext(browser)
-    let keyringWords: string
     try {
       const reader = await freshContext.newPage()
       await installSyncRemote(reader, target)
@@ -123,20 +134,18 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
       await reader.getByTestId('google-sign-in-btn').click()
       await waitForGoogleOAuthSignedIn(reader)
       const card = reader.getByTestId('provider-identity')
-      await expect(reader.getByTestId('google-setup-sync-step')).toContainText(
-        enLocale.first_run.sync_choose_title,
+      await expect(reader.getByTestId('google-drive-vaults')).toContainText(
+        enLocale.existing_backup.found,
       )
       await expect(reader.getByTestId('connect-provider-btn')).toHaveCount(0)
       await expect(card).toHaveAttribute('data-standing', 'unchecked')
       await expect(card.locator('[data-decision="addToBrowser"]')).toBeVisible()
       await expect(card.getByTestId('provider-vault-identity')).toHaveText(
+        keyringWords,
+      )
+      await expect(card.getByTestId('receiver-keyring-detail')).toHaveText(
         createdName,
       )
-      const words = card
-        .getByTestId('provider-identity-facts')
-        .locator(':scope > span')
-      await expect(words).toHaveText(/^[a-z]+-[a-z]+-[a-z]+$/)
-      keyringWords = await words.innerText()
     } finally {
       await freshContext.close()
     }
@@ -218,7 +227,7 @@ test.describe('an identity another browser keeps in the Nook folder', () => {
     await expect(create).toContainText(
       enLocale.provider_identities.new_identity_detail.replace(
         '{identity}',
-        'Mine',
+        enLocale.first_run.name_placeholder,
       ),
     )
   })

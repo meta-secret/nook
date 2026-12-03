@@ -2,24 +2,28 @@ import { expect, test, type Page } from './fixtures'
 import {
   addS3FromProtection,
   answerPasskeyPromptBeforeJoin,
+  connectInvitedCloud,
+  unlockInviteForCloud,
   clearBrowserVault,
-  connectS3InFirstRun,
+  submitFirstRunS3Connection,
+  connectS3OnRecoveryScreen,
+  openLoginProviderSetup,
   createFirstRunKey,
   createIsolatedContext,
-  disableVaultIdleLock,
   E2E_IDENTITY_PASSPHRASE,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectIdentityMembers,
   joinIdentityThroughCode,
   keepSecretOnS3,
   keepIdentityWithoutVault,
+  unlockVaultlessIdentity,
   localizeAppLinkForE2e,
   ManagePage,
   openIdentityPanel,
   openManagePage,
   openOnboardDevicePanel,
+  openStoreId,
   openVaultAfterIdentityJoin,
-  openVaultPage,
   redeemIdentityEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
@@ -48,11 +52,14 @@ async function issueS3Invite(page: Page, keyChoice: string): Promise<string> {
   await openOnboardDevicePanel(page)
   const clear = page.getByTestId('onboard-clear-code-btn')
   if (await clear.isVisible()) await clear.click()
+  const settings = page.getByTestId('invite-provider-settings')
+  await settings.click()
   const chip = page.getByTestId(`onboard-key-option-${keyChoice}`)
   await chip.click({ timeout: UI_TIMEOUT_MS })
-  await expect(chip).toHaveAttribute('aria-checked', 'true')
-  await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
-  const link = (await page.getByTestId('onboard-link').textContent()) || ''
+  await expect(chip).toBeChecked()
+  await settings.click()
+  const field = await submitOnboardEnrollmentCode(page, E2E_IDENTITY_PASSPHRASE)
+  const link = await field.inputValue()
   expect(link).toContain('#enroll=')
   return localizeAppLinkForE2e(page, link.trim())
 }
@@ -121,6 +128,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     // Add key on the invite page opens the Sync page with that provider's
     // Add key form; the spare is saved beside the key in use.
     await openOnboardDevicePanel(page)
+    await page.getByTestId('invite-provider-settings').click()
     await page.locator('[data-testid^="onboard-add-key-"]').click()
     const form = page.getByTestId('s3-add-key-form')
     await expect(form).toBeVisible({ timeout: UI_TIMEOUT_MS })
@@ -142,13 +150,9 @@ test.describe('S3-compatible storage as the sync provider', () => {
     try {
       const joiner = await keylessContext.newPage()
       await openInviteOnFreshApp(joiner, keylessLink)
-      await joiner
-        .getByTestId('enrollment-password-input')
-        .fill(E2E_IDENTITY_PASSPHRASE)
-      await joiner.getByTestId('submit-enrollment-code-btn').click()
+      await unlockInviteForCloud(joiner, E2E_IDENTITY_PASSPHRASE)
       const keys = joiner.getByTestId('join-provider-keys')
-      await answerPasskeyPromptBeforeJoin(joiner, keys)
-      await expect(keys).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+      await connectInvitedCloud(joiner, keys)
       // The location is named; no key from the invite is on screen.
       await expect(keys.getByTestId('join-provider-key-label')).toContainText(
         'nook-dev',
@@ -160,7 +164,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await keys
         .getByTestId('join-s3-secret-access-key-input')
         .fill(deviceB.secretAccessKey)
-      await redeemIdentityEnrollmentCode(joiner, E2E_IDENTITY_PASSPHRASE)
+      await joiner.getByTestId('submit-enrollment-code-btn').click()
       await openVaultAfterIdentityJoin(joiner)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
@@ -198,29 +202,32 @@ test.describe('S3-compatible storage as the sync provider', () => {
     test.setTimeout(180_000)
     const keyPrefix = uniqueS3KeyPrefix('request')
     const secret = await keepSecretOnS3(page, keptKeyring(keyPrefix))
+    const storeId = await openStoreId(page)
     const joinerContext = await createIsolatedContext(browser)
     try {
       const joiner = await joinerContext.newPage()
       await joiner.goto('/app/')
-      await createFirstRunKey(joiner)
+      await openLoginProviderSetup(joiner)
 
       // Its own key on the same location lists a keyring it is not a
       // member of; asking to join writes the request there.
-      await connectS3InFirstRun(joiner, {
+      await connectS3OnRecoveryScreen(joiner, {
         keyPrefix,
         identity: LocalS3Identity.DeviceB,
       })
-      const listed = joiner.locator(
-        '[data-testid="setup-identity"][data-setup="requestToJoin"]',
+      const listed = joiner.getByTestId('provider-identity')
+      await listed.locator('[data-decision="askToJoin"]').click()
+      const pending = listed.and(
+        joiner.locator('[data-standing="joinRequested"]'),
       )
-      await expect(listed).toBeVisible({
+      await answerPasskeyPromptBeforeJoin(joiner, pending)
+      await expect(pending).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await listed.getByTestId('setup-identity-join').click()
-      const joinStep = joiner.getByTestId('first-run-join-step')
-      await expect(joinStep).toBeVisible({
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-      })
+
+      const requestedId = await pending.getAttribute('data-identity-id')
+      if (!requestedId)
+        throw new Error('Pending request has no keyring identity')
 
       // The member reads and approves the request. Its success message
       // appears after the approval has reached every mount.
@@ -250,14 +257,24 @@ test.describe('S3-compatible storage as the sync provider', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
 
-      // Check again reads the approval; setup then saves S3 and opens the
-      // vault the approval granted.
-      await joiner.getByTestId('first-run-join-check').click()
-      await expect(joinStep).toHaveCount(0, {
+      // Reopen recovery to read the approval, then open the granted vault.
+      await joiner.goto('/app/')
+      // A pending request did not create a local keyring. Return through
+      // the same cloud discovery route to collect the approved membership.
+      await openLoginProviderSetup(joiner)
+      await connectS3OnRecoveryScreen(joiner, {
+        keyPrefix,
+        identity: LocalS3Identity.DeviceB,
+      })
+      const approved = listed.and(
+        joiner.locator('[data-standing="joinApproved"]'),
+      )
+      await expect(approved).toHaveAttribute('data-identity-id', requestedId, {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await disableVaultIdleLock(joiner)
-      await openVaultPage(joiner)
+      await approved.locator('[data-decision="finishJoining"]').click()
+      await openVaultAfterIdentityJoin(joiner)
+      expect(await openStoreId(joiner)).toBe(storeId)
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
     } finally {
@@ -265,24 +282,25 @@ test.describe('S3-compatible storage as the sync provider', () => {
     }
   })
 
-  test('a key with no access to the bucket stays on the form and says what to check', async ({
+  test('a key with no access to the bucket explains the failure and can be edited', async ({
     page,
   }) => {
     await page.goto('/app/')
     await createFirstRunKey(page)
 
-    await connectS3InFirstRun(page, {
+    await submitFirstRunS3Connection(page, {
       keyPrefix: uniqueS3KeyPrefix('refused'),
       identity: LocalS3Identity.NoAccess,
     })
 
-    const alert = page.getByTestId('s3-connection-error')
+    const alert = page.getByTestId('guided-inventory-error')
     await expect(alert).toHaveText(enLocale.errors.s3_key_access_denied, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    // Nothing is staged: the form stays, and no location lists.
-    await expect(page.getByTestId('first-run-s3-setup')).toBeVisible()
-    await expect(page.getByTestId('first-run-s3-location')).toHaveCount(0)
+    await expect(page.getByTestId('guided-inventory-backup')).toHaveCount(0)
+    await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
+    await page.getByTestId('guided-inventory-edit').click()
+    await expect(page.getByTestId('guided-inventory-read')).toBeEnabled()
   })
 
   test('S3 added later from the protection checklist stays listed after a reload and unlock', async ({
@@ -290,11 +308,24 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     // A keyring kept on this browser only, with no vault, then S3 from its
     // card's "Set up this keyring" checklist.
-    const card = await keepIdentityWithoutVault(page, KEYRING_NAME)
+    const card = await keepIdentityWithoutVault(page)
     await addS3FromProtection(page, {
       keyPrefix: uniqueS3KeyPrefix('protect'),
       identity: LocalS3Identity.DeviceA,
     })
+    // Saving the provider updates the checklist before mount sync finishes.
+    // The final return to the keyring card closes any open overview.
+    await expect(
+      page
+        .getByTestId('app-success')
+        .getByText(
+          enLocale.provider_identities.set_up_here.replace(
+            '{identity}',
+            'Personal',
+          ),
+          { exact: true },
+        ),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     const protection = card.getByTestId('identity-protection-toggle')
     await expect(protection).toContainText('1 of 3 done', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -312,13 +343,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.reload()
-    await expect(card).toHaveAttribute('data-status', 'locked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await card.getByTestId('identity-unlock').click()
-    await expect(card).toHaveAttribute('data-status', 'unlocked', {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await unlockVaultlessIdentity(page)
     await expect(protection).toContainText('1 of 3 done')
     await openIdentityPanel(page)
     await expect(s3Row).toBeVisible()

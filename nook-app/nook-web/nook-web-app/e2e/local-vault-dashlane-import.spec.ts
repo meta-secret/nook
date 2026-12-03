@@ -4,6 +4,7 @@ import {
   connectLocalVault,
   mockBip39Wordlist,
   openPasswordManagerImport,
+  submitPasswordManagerImport,
   storedZip,
   openVaultPage,
   openVaultSection,
@@ -43,10 +44,8 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 2 records',
-    )
+    const result = await submitPasswordManagerImport(page, 'dashlane')
+    await expect(result).toContainText('Imported 2 records')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
@@ -62,13 +61,17 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 0 records',
-    )
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      '2 duplicates',
-    )
+    const duplicate = await submitPasswordManagerImport(page, 'dashlane')
+    await expect(duplicate).toContainText('Imported 0 records')
+    await expect(duplicate).toContainText('2 duplicates')
+    await openVaultPage(page)
+    for (const kind of ['login', 'authenticator']) {
+      const rows = page
+        .getByTestId('vault-group-' + kind)
+        .getByTestId('secret-row')
+      await expect(rows).toHaveCount(1)
+      await expect(rows).toContainText('dash-alice')
+    }
   })
 
   test('imports Dashlane notes and credit cards from ZIP', async ({ page }) => {
@@ -94,13 +97,9 @@ test.describe('local vault Dashlane import', () => {
       mimeType: 'application/zip',
       buffer: exportZip,
     })
-    await page.getByTestId('dashlane-import-submit').click()
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      'Imported 3 records',
-    )
-    await expect(page.getByTestId('dashlane-import-result')).toContainText(
-      '1 unsupported',
-    )
+    const result = await submitPasswordManagerImport(page, 'dashlane')
+    await expect(result).toContainText('Imported 3 records')
+    await expect(result).toContainText('1 unsupported')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText('bob')

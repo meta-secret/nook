@@ -223,6 +223,15 @@ mod browser_tests {
         result.map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
+    async fn assert_setup_state(expected: crate::NookIdentitySetupState) -> anyhow::Result<()> {
+        let locked = js(crate::load_identity_directory_snapshot().await)?;
+        assert_eq!(locked.length(), 1);
+        assert_eq!(js(locked.identity(0))?.setup_state(), expected);
+        let selected = js(crate::load_identity_snapshot().await)?;
+        assert_eq!(js(selected.snapshot())?.setup_state(), expected);
+        Ok(())
+    }
+
     async fn identity_label() -> anyhow::Result<String> {
         Ok(NookDatabase::load_identity_directory()
             .await?
@@ -245,6 +254,7 @@ mod browser_tests {
         js(manager
             .finish_pin_device_protection("naming pin".to_owned())
             .await)?;
+        assert_setup_state(crate::NookIdentitySetupState::Provisional).await?;
         // A blank name is refused and changes nothing.
         let before = identity_label().await?;
         assert!(manager.name_fresh_identity("   ".to_owned()).await.is_err());
@@ -252,6 +262,7 @@ mod browser_tests {
 
         // The key's own identity exists here, so it carries the name now.
         js(manager.name_fresh_identity(" Solo ".to_owned()).await)?;
+        assert_setup_state(crate::NookIdentitySetupState::Established).await?;
         assert_eq!(identity_label().await?, "Solo");
         let app_key = manager.unlocked_app_key()?;
         let identity_id = NookVaultManager::current_identity_id(&app_key).await?;

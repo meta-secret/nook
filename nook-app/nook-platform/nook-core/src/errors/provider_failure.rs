@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! What kind of failure stopped a provider operation, safe to log.
 //!
 //! A native provider error message can carry file names or response bodies,
@@ -26,14 +28,28 @@ pub enum ProviderFailureCode {
     VaultFolderHoldsAnotherVault,
     /// Any other failure; its message says what happened.
     Unclassified,
+    /// The joining client rejected the invite after its signed expiry.
+    InviteExpired,
+    /// Another installation has already redeemed this one-time invite.
+    InviteAlreadyUsed,
+    /// The selected repository was not visible to this token.
+    GitHubRepositoryNotFound,
 }
 
 impl ProviderFailureCode {
+    pub const GITHUB_REPOSITORY_NOT_FOUND: &'static str = "GITHUB_REPOSITORY_NOT_FOUND";
+
     /// Classify a caught failure by its message. Each refusal's message is
     /// its translation key, which every export rejects with unchanged.
     #[must_use]
     pub fn classify(message: &str) -> Self {
-        if message.contains(i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED) {
+        if message == Self::GITHUB_REPOSITORY_NOT_FOUND {
+            Self::GitHubRepositoryNotFound
+        } else if message == i18n_keys::JOIN_INVITE_EXPIRED {
+            Self::InviteExpired
+        } else if message == i18n_keys::JOIN_INVITE_ALREADY_USED {
+            Self::InviteAlreadyUsed
+        } else if message.contains(i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED) {
             Self::GitHubTokenRejected
         } else if message.contains(i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED) {
             Self::S3KeyAccessDenied
@@ -54,7 +70,9 @@ impl ProviderFailureCode {
             Self::VaultFolderHoldsAnotherVault => {
                 i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT
             }
-            Self::Unclassified => operation_failed,
+            Self::InviteExpired => i18n_keys::JOIN_INVITE_EXPIRED,
+            Self::InviteAlreadyUsed => i18n_keys::JOIN_INVITE_ALREADY_USED,
+            Self::GitHubRepositoryNotFound | Self::Unclassified => operation_failed,
         }
     }
 }
@@ -109,8 +127,11 @@ impl ProviderFailureCause {
     pub fn classify(message: &str) -> Self {
         match ProviderFailureCode::classify(message) {
             ProviderFailureCode::GitHubTokenRejected => Self::Unauthorized,
+            ProviderFailureCode::GitHubRepositoryNotFound => Self::NotFound,
             ProviderFailureCode::S3KeyAccessDenied => Self::Forbidden,
-            ProviderFailureCode::VaultFolderHoldsAnotherVault => Self::Other,
+            ProviderFailureCode::VaultFolderHoldsAnotherVault
+            | ProviderFailureCode::InviteExpired
+            | ProviderFailureCode::InviteAlreadyUsed => Self::Other,
             ProviderFailureCode::Unclassified => Self::classify_described(message),
         }
     }
@@ -226,6 +247,28 @@ mod tests {
             ),
         ] {
             assert_eq!(ProviderFailureCause::classify(message), cause, "{message}");
+        }
+    }
+
+    #[test]
+    fn terminal_invites_show_how_to_get_a_new_link() {
+        for (key, expected) in [
+            (
+                i18n_keys::JOIN_INVITE_EXPIRED,
+                ProviderFailureCode::InviteExpired,
+            ),
+            (
+                i18n_keys::JOIN_INVITE_ALREADY_USED,
+                ProviderFailureCode::InviteAlreadyUsed,
+            ),
+        ] {
+            let classified = ProviderFailureCode::classify(key);
+            assert_eq!(classified, expected);
+            assert_eq!(classified.translation_key("operation.failed"), key);
+            assert_eq!(
+                ProviderFailureCode::classify(&format!("Network error: {key}")),
+                ProviderFailureCode::Unclassified
+            );
         }
     }
 

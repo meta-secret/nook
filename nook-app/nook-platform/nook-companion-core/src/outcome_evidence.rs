@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed, non-secret authentication outcome evidence for Nook Pilot.
 //!
 //! Content scripts report bounded DOM/navigation signals with no secrets.

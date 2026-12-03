@@ -1,10 +1,11 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::TypedOutput;
 use nook_core::{
     ManagerStoreScopeRef, ProviderJoinerIdentity, ProviderSyncRevision, ProviderSyncRevisionRef,
     SentinelConfiguration, SharedReplication, TotpDigits, VaultArchitecture, VaultType,
 };
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

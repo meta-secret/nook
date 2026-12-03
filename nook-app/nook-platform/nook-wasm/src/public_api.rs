@@ -1,4 +1,4 @@
-use super::{NookLocalFolderConfig, NookStorageConnection, wasm_bindgen};
+use super::{NookLocalFolderConfig, NookStorageConnection};
 use crate::BrowserPasskeyRequestOptions;
 use crate::VaultSessionLock;
 use crate::storage::local_folder::LocalFolderHandles;
@@ -11,6 +11,7 @@ use nook_core::SecretId;
 use nook_core::StorageProvider;
 use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 mod localization;
 pub use localization::*;

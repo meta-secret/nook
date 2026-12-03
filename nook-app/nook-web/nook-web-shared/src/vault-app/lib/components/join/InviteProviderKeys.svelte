@@ -58,7 +58,7 @@ join goes on.
   })
 
   const fieldClass =
-    'h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
+    'device-setup-input h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
 </script>
 
 {#if needKey}
@@ -74,7 +74,7 @@ join goes on.
       {@const provider = providerOf(entry)}
       {#if provider}
         <div
-          class="grid gap-2 border border-dashed border-border p-3"
+          class="grid gap-2 border-t border-border py-2"
           data-testid="join-provider-key-{entry.index}"
         >
           <p

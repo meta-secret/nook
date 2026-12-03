@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, type Page } from '@playwright/test'
+import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import {
   LOCAL_S3_BUCKET,
   LOCAL_S3_ENDPOINT,
@@ -7,11 +8,10 @@ import {
   localS3Credentials,
   LocalS3Identity,
 } from '../../../nook-web-extension/scripts/local-s3'
-import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import { triggerVaultSyncRefresh } from './github-sync'
 import { addSecret } from './secret-operations'
 import { disableVaultIdleLock, uniqueSecretKey } from './vault-runtime'
-import { createFirstRunKey, openVaultRow } from './vault-setup'
+import { createFirstRunKey, createFirstCloudVault } from './vault-setup'
 import { openVaultPage } from './workspace-navigation'
 
 /** Where one test keeps its objects in the shared local S3 bucket, and the
@@ -47,17 +47,34 @@ async function fillS3Connection(
   }
 }
 
-/** On first run's sync step, pick S3 and connect the local server with the
- * location's prefix and fixture key. */
+/** Inspect S3 before creating the first cloud vault. */
 export async function connectS3InFirstRun(
   page: Page,
   location: E2eS3Location,
+  vaultName: string,
 ): Promise<void> {
-  await page.getByTestId('first-run-choose-sync').click()
-  await page.getByTestId('first-run-s3-option').click()
-  await expect(page.getByTestId('first-run-s3-setup')).toBeVisible()
+  await submitFirstRunS3Connection(page, location)
+  await createFirstCloudVault(page, vaultName)
+  await expect(page.getByTestId('setup-prepare-invite')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Submit the cloud form without assuming that its credentials will be accepted. */
+export async function submitFirstRunS3Connection(
+  page: Page,
+  location: E2eS3Location,
+): Promise<void> {
+  await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await page.getByTestId('setup-start-cloud').click()
+  await expect(
+    page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
+  ).toBeVisible()
+  await page.getByTestId('provider-option-s3').click()
   await fillS3Connection(page, location)
-  await page.getByTestId('first-run-s3-connect').click()
+  await page.getByTestId('guided-inventory-read').click()
 }
 
 /** On the recovery screen's provider picker, pick S3 and connect the local
@@ -89,26 +106,6 @@ export async function addS3FromProtection(
   await page.getByTestId('connect-provider-btn').click()
 }
 
-/** On a connected S3 location that holds no keyring yet, create one under
- * `name`. Its first vault is made on this browser, the Connect step saves S3
- * and syncs it, and setup ends with that vault open on the keyring's card. */
-export async function createKeyringOnS3(
-  page: Page,
-  name: string,
-): Promise<void> {
-  await expect(page.getByTestId('first-run-identities-empty')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await page.getByTestId('first-run-create-new-identity').click()
-  const nameInput = page.getByTestId('first-run-identity-name-input')
-  await expect(nameInput).toBeEnabled()
-  await nameInput.fill(name)
-  await page.getByTestId('first-run-identity-create-btn').click()
-  await expect(openVaultRow(page)).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-}
-
 /** A keyring one app keeps on S3 under a test's own prefix, with the
  * secret its first vault takes. */
 export type S3KeptKeyring = {
@@ -132,11 +129,14 @@ export async function keepSecretOnS3(
 ): Promise<S3KeptSecret> {
   await page.goto('/app/')
   await createFirstRunKey(page)
-  await connectS3InFirstRun(page, {
-    keyPrefix: kept.keyPrefix,
-    identity: LocalS3Identity.DeviceA,
-  })
-  await createKeyringOnS3(page, kept.keyringName)
+  await connectS3InFirstRun(
+    page,
+    {
+      keyPrefix: kept.keyPrefix,
+      identity: LocalS3Identity.DeviceA,
+    },
+    kept.keyringName,
+  )
   await disableVaultIdleLock(page)
   await openVaultPage(page)
   const secret: S3KeptSecret = {

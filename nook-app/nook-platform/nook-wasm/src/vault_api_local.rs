@@ -1,11 +1,12 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::ConfiguredVaultApplication;
 use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
 use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {

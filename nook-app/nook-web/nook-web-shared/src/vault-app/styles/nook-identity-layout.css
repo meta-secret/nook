@@ -32,23 +32,9 @@
     border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
     background: color-mix(in oklch, var(--background) 60%, transparent);
   }
-  /* Identity cards: a row of equal cards, as many as the page holds. While
-   * one card has a panel open, wide screens set the cards as a column: the
-   * open card first, the others stacked under it, and its panel beside the
-   * column spanning every card's row (--nk-card-rows), so no gap opens
-   * under the open card. */
+  /* Keep the active keyring full width until it has a detail panel. */
   .nk-identity-cards {
-    display: flex;
     min-width: 0;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 1rem;
-  }
-  .nk-identity-cards > * {
-    width: min(100%, 22rem);
-  }
-  .nk-identity-cards > [data-spread="true"] {
-    width: 100%;
   }
   @media (width >= 64rem) {
     .nk-identity-cards:has(> [data-spread="true"]) {
@@ -67,7 +53,7 @@
     }
     .nk-identity-cards > [data-spread="true"] > .nk-identity-card-panel {
       grid-column: 2;
-      grid-row: 1 / span var(--nk-card-rows, 1);
+      grid-row: 1;
     }
   }
 }

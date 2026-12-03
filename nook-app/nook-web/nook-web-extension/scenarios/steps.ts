@@ -8,11 +8,11 @@ import {
   reuseNookTabForConnect,
 } from '../e2e/helpers/extension-smoke-runtime'
 import {
-  openAddDevice,
   openIdentitiesPage,
   openIdentityPanel,
   openVaultAfterIdentityJoin,
   startFirstRun,
+  showIssuedEnrollmentLink,
 } from '../../nook-web-app/e2e/helpers'
 import {
   flushNookLogPersistQueue,
@@ -163,18 +163,12 @@ export async function protectWithPin(page: Page): Promise<void> {
   const pinInput = page.getByTestId('device-protection-pin-input')
   const createChoice = page.getByTestId('device-protection-create-new-choice')
   const setup = page.getByTestId('device-protection-setup-btn')
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await expect(pinInput.or(createChoice).or(setup).first()).toBeVisible()
-    if (await pinInput.isVisible()) break
-    // Each step replaces its control; wait for that before the next one.
-    const step = (await createChoice.isVisible()) ? createChoice : setup
-    await step.click()
-    await expect
-      .poll(
-        async () => (await pinInput.isVisible()) || !(await step.isVisible()),
-      )
-      .toBe(true)
+  await expect(pinInput.or(createChoice).or(setup).first()).toBeVisible()
+  if (!(await pinInput.isVisible()) && !(await setup.isVisible())) {
+    await createChoice.click()
+    await expect(pinInput.or(setup).first()).toBeVisible()
   }
+  if (!(await pinInput.isVisible())) await setup.click()
   await pinInput.fill(MOCK_AUTH_DEFAULT_PIN)
   await page
     .getByTestId('device-protection-pin-confirm')
@@ -193,7 +187,7 @@ export async function protectExtensionWithPin(
 }
 
 /** Open the web vault in the first tab and start first run with a PIN key,
- * up to its sync provider step. */
+ * up to the choice between cloud and local storage. */
 export async function startVaultWithPin(browser: DevBrowser): Promise<Page> {
   const vault = await firstPage(browser)
   await vault.goto('/app/')
@@ -271,17 +265,15 @@ const SCENARIO_INVITE_PASSPHRASE = 'scenario invite passphrase'
 export async function issueInvite(page: Page): Promise<string> {
   // As a person does it: the app keeps syncing on its own timers, which the
   // e2e invite helpers pause.
-  await openAddDevice(page)
+  await page.getByTestId('setup-prepare-invite').click()
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible()
+  await page.getByTestId('onboard-customize-passphrase').click()
   await page
     .getByTestId('onboard-passphrase-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)
   await page.getByTestId('onboard-device-submit').click()
-  await expect(page.getByTestId('onboarding-link-url')).toBeVisible()
-  const link = await page.getByTestId('onboard-link').textContent()
-  if (typeof link !== 'string' || !link.includes('#enroll=')) {
-    throw new Error('The invite page showed no invite link.')
-  }
+  const link = await (await showIssuedEnrollmentLink(page)).inputValue()
+  expect(link.includes('#enroll=')).toBe(true)
   return link.trim()
 }
 
@@ -291,15 +283,19 @@ export async function issueInvite(page: Page): Promise<string> {
 export async function joinWithInvite(page: Page, link: string): Promise<void> {
   await page.goto(link)
   await expect(page.getByTestId('join-this-device')).toBeVisible()
+  await page.getByTestId('receiver-protect-device').click()
+  await protectWithPin(page)
   await page
     .getByTestId('enrollment-password-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)
   await page.getByTestId('submit-enrollment-code-btn').click()
-  const joined = page
-    .locator('[data-testid="identity-vault-row"][data-state="unavailable"]')
-    .first()
+  const cloud = page.getByTestId('receiver-connect-cloud')
   const prompt = page.getByTestId('device-protection-gate')
-  await expect(joined.or(prompt).first()).toBeVisible()
+  await expect(cloud.or(prompt).filter({ visible: true }).first()).toBeVisible()
+  if (await prompt.isVisible()) await protectWithPin(page)
+  await cloud.getByTestId('submit-enrollment-code-btn').click()
+  const save = page.getByTestId('receiver-save-offline')
+  await expect(save.or(prompt).filter({ visible: true }).first()).toBeVisible()
   if (await prompt.isVisible()) await protectWithPin(page)
   await openVaultAfterIdentityJoin(page)
   await expect(

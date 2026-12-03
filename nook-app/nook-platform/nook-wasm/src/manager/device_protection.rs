@@ -32,6 +32,52 @@ use nook_core::{
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
 
+enum AssertionPurpose {
+    RecoverMember,
+    InvitedDevice,
+}
+
+impl NookVaultManager {
+    async fn assert_passkey_for_device(
+        &mut self,
+        rp_id: &str,
+        purpose: AssertionPurpose,
+    ) -> Result<(), JsError> {
+        let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
+        let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
+        let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
+        let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
+        let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
+        let user_handle = BrowserPasskeyClient::assertion_user_handle(&credential)?;
+        {
+            let prf_output = Zeroizing::new(BrowserPasskeyClient::require_prf_output(&credential)?);
+            let input = nook_core::PasskeyRecoveryInput {
+                credential_id: &WebAuthnCredentialId::try_from(credential_id)?,
+                user_handle: &WebAuthnUserHandle::try_from(user_handle)?,
+                prf_output: &WebAuthnPrfOutput::try_from(prf_output.to_vec())?,
+            };
+            match purpose {
+                AssertionPurpose::RecoverMember => {
+                    let material = PasskeyRecoveryRequest::deterministic().recover(&input)?;
+                    self.save_passkey_material(&material).await?;
+                }
+                AssertionPurpose::InvitedDevice => self.save_invited_device(&input).await?,
+            }
+        }
+        let app_id = self.device.public_app_id();
+        drop(
+            device_access::AppPasskeyUse {
+                app_id: &app_id,
+                credential_fingerprint: &credential_fingerprint,
+                observation,
+            }
+            .apply()
+            .await,
+        );
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,30 +418,23 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
     ) -> Result<(), JsError> {
-        let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
-        let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
-        let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
-        let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
-        let user_handle = BrowserPasskeyClient::assertion_user_handle(&credential)?;
-        let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
-        self.recover_device_protection_with_passkey_material(
-            credential_id,
-            user_handle,
-            prf_output,
-        )
-        .await?;
-        let app_id = self.device.public_app_id();
-        drop(
-            device_access::AppPasskeyUse {
-                app_id: &app_id,
-                credential_fingerprint: &credential_fingerprint,
-                observation,
-            }
-            .apply()
-            .await,
-        );
-        Ok(())
+        self.assert_passkey_for_device(rp_id, AssertionPurpose::RecoverMember)
+            .await
+    }
+
+    /// Set up an independent installation with a passkey the user already
+    /// owns. The invite is verified separately before the device can join.
+    #[wasm_bindgen]
+    pub async fn setup_invited_device_with_passkey(&mut self, rp_id: &str) -> Result<(), JsError> {
+        if self.is_creating_local_identity()
+            || self.device_protection_status().await? != DeviceProtectionStatus::Missing
+        {
+            return Err(JsError::new(
+                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED,
+            ));
+        }
+        self.assert_passkey_for_device(rp_id, AssertionPurpose::InvitedDevice)
+            .await
     }
 
     #[wasm_bindgen]

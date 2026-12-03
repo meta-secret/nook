@@ -16,7 +16,7 @@ use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
 };
-use age::x25519::{Identity, Recipient};
+use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{

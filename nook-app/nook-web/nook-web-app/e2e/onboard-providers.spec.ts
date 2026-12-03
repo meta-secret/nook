@@ -6,6 +6,7 @@ import {
   forceVaultQuiescentForE2e,
   openIdentityPanel,
   openOnboardDevicePanel,
+  pickOnboardInviteAccount,
   seedExtraOauthFileProviders,
   seedOauthFileSyncProvidersWhileUnlocked,
   installOauthFileRemoteForLocalE2e,
@@ -60,18 +61,32 @@ test.describe('identity onboarding provider picker', () => {
   }) => {
     await seedOauthFileSyncProvidersWhileUnlocked(page)
     await openOnboardDevicePanel(page)
-    await expect(page.getByTestId('onboard-provider-list')).toBeVisible({
+    await expect(page.getByTestId('invite-row-recipient')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await pickOnboardInviteAccount(page)
     await expect(page.getByTestId('onboard-device-submit')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
 
     const passphrase = page.getByTestId('onboard-passphrase-input')
+    const customize = page.getByTestId('onboard-customize-passphrase')
+    await expect(customize).toHaveAttribute('aria-expanded', 'false')
+    await expect(passphrase).toHaveCount(0)
+    await customize.click()
+    await expect(customize).toHaveAttribute('aria-expanded', 'true')
     const generated = await passphrase.inputValue()
-    expect(generated).toMatch(/^[A-Za-z0-9]{20}$/)
+    const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
+    expect(fourWords.test(generated)).toBe(true)
     await page.getByTestId('onboard-new-passphrase-btn').click()
-    await expect(passphrase).not.toHaveValue(generated)
+    const rerolled = await passphrase.inputValue()
+    expect(fourWords.test(rerolled) && rerolled !== generated).toBe(true)
+    await customize.click()
+    await expect(passphrase).toHaveCount(0)
+    await page.getByTestId('onboard-device-submit').click()
+    const issued = page.getByTestId('onboard-passphrase-display')
+    await expect(issued).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    expect((await issued.innerText()) === rerolled).toBe(true)
   })
 
   test('shows file and account hints for multiple oauth-file identity mounts', async ({
@@ -118,6 +133,11 @@ test.describe('identity onboarding provider picker', () => {
     await waitForLoadedSyncProviders(page, 2)
 
     await openOnboardDevicePanel(page)
+    const settings = page.getByTestId('invite-provider-settings')
+    await expect(settings).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await settings.click()
     const providerList = page.getByTestId('onboard-provider-list')
     await expect(providerList).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -144,6 +164,10 @@ test.describe('identity onboarding provider picker', () => {
     // Every provider is in the invite until it is left out.
     await expect(work).toBeChecked()
     await expect(personal).toBeChecked()
+    // Loading the sharing lists can briefly disable the entire provider group.
+    await expect(personal).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
     await personal.click()
     await expect(personal).not.toBeChecked()
     await expect(work).toBeChecked()

@@ -21,9 +21,12 @@
     vault,
     onSelect,
     localFolder,
+    existingBackup = false,
   }: {
     vault: VaultState
     onSelect: (kind: ProviderKind) => void
+    /** A fresh backup search can only offer sources with a discoverable existing target. */
+    existingBackup?: boolean
     /** Whether the Local folder row is offered. */
     localFolder: PickerRow
   } = $props()
@@ -138,6 +141,7 @@
         </span>
       </button>
     </li>
+    {#if !existingBackup}
     <li class="min-w-0 max-w-full">
       <button
         type="button"
@@ -165,6 +169,7 @@
         </span>
       </button>
     </li>
+    {/if}
     <li class="min-w-0 max-w-full">
       <button
         type="button"

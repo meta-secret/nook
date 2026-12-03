@@ -45,12 +45,12 @@ Checking which passkey opens an identity decrypts in memory.
     identityChoices,
     type IdentityChoicesFailure,
     type IdentityChoicesRequest,
-    type IdentityRun,
     type PlannedDecision,
   } from '$lib/components/provider-vaults/identity-plan.svelte'
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
+    localIdentityAction,
     IdentityPlanActions,
     IdentityPlanOutcomeKind,
     type IdentityPlanRun,
@@ -72,7 +72,10 @@ Checking which passkey opens an identity decrypts in memory.
     type DriveVaultInventory,
   } from '$lib/components/provider-vaults/drive-vault-inventory'
 
+  import type { BackupRestore } from '$lib/vault/first-run'
+
   let {
+    backupRestore = false,
     vault,
     accessToken,
     busy,
@@ -81,6 +84,7 @@ Checking which passkey opens an identity decrypts in memory.
     driveRecovery,
     connectButton,
   }: {
+    backupRestore?: BackupRestore | false
     vault: VaultState
     /** The signed-in account's token; a new sign-in lists again. */
     accessToken: string
@@ -102,7 +106,7 @@ Checking which passkey opens an identity decrypts in memory.
       inventory.passkeyCheck.kind === DrivePasskeyCheckKind.Checking,
   )
   // The recovery decision that runs now: one at a time.
-  let running = $state<IdentityRun>({ kind: IdentityRunKind.Idle })
+  const running = $derived(vault.identityControl.recoveryDecision)
   const working = $derived(running.kind === IdentityRunKind.Running)
   // A join waiting for its key keeps the step still: one action at a time.
   const joinIdle = $derived(
@@ -249,7 +253,9 @@ Checking which passkey opens an identity decrypts in memory.
    * and a recovery passphrase for its words: their own steps take over.
    * Anything else, a failure included, reads the folder again. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
-    running = {
+    if (working) return
+    const connect = connectionFor(entry.choice.identity.identityId)
+    vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
         identityId: entry.choice.identity.identityId,
@@ -261,8 +267,8 @@ Checking which passkey opens an identity decrypts in memory.
         kind: 'remote',
         source: { kind: 'googleDrive', accessToken },
       }
-      const run: IdentityPlanRun = { source, planned: [entry] }
-      const ran = await new IdentityPlanActions(vault).run(run)
+      const run: IdentityPlanRun = { source, guidedDraft: vault.providerDraft, planned: [entry] }
+      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
       if (
         entry.choice.standing.kind === 'openedByPasskey' &&
         entry.decision === 'addToBrowser' &&
@@ -280,7 +286,7 @@ Checking which passkey opens an identity decrypts in memory.
             entry.decision === 'addToBrowser' ||
             entry.decision === 'finishJoining'
           ) {
-            await connectRecovered()
+            await connect()
             return
           }
           break
@@ -293,7 +299,7 @@ Checking which passkey opens an identity decrypts in memory.
       }
       await load(accessToken)
     } finally {
-      running = { kind: IdentityRunKind.Idle }
+      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
     }
   }
 
@@ -344,9 +350,10 @@ Checking which passkey opens an identity decrypts in memory.
         }
         const run: IdentityPlanRun = {
           source,
+          guidedDraft: vault.providerDraft,
           planned: decide(choice),
         }
-        const ran = await new IdentityPlanActions(vault).run(run)
+        const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
         if (
           choice.standing.kind === 'openedByPasskey' &&
           action === FirstRunIdentityAction.Continue &&
@@ -383,10 +390,17 @@ Checking which passkey opens an identity decrypts in memory.
   /** A keyring recovered or joined here keeps Drive: the Nook folder is
    * bound, the keyring's log syncs, and the page lands on the keyrings page
    * with it. */
-  function connectRecovered(): Promise<boolean> {
-    return new FirstRunActions(vault).connectRecoveredKeyring(
-      ProviderFolderBinding.DriveFolder,
-    )
+  function connectionFor(identityId: string): () => Promise<boolean> {
+    const restore = backupRestore
+    if (!restore)
+      return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.DriveFolder)
+    const epoch = vault.sessionEpoch
+    const account = accessToken
+    const selection: Parameters<BackupRestore>[0] = {
+      identityId,
+      current: () => vault.sessionEpoch === epoch && account === accessToken,
+    }
+    return () => restore(selection)
   }
 
   const button = $derived.by((): ConnectPlanButton => {
@@ -437,7 +451,13 @@ Checking which passkey opens an identity decrypts in memory.
           {vault.t(I18N_KEYS.AccessCheckChecking)}
         {:else}
           <Lock class="size-3.5 shrink-0" aria-hidden="true" />
-          {vault.t(I18N_KEYS.AccessCheckEntryLink)}
+          {vault.t(
+            backupRestore
+              ? I18N_KEYS.ExistingBackupShowKeyringDetails
+              : driveRecovery
+                ? I18N_KEYS.FirstRunShowBackupDetails
+                : I18N_KEYS.AccessCheckEntryLink,
+          )}
         {/if}
       </button>
     {/if}
@@ -455,9 +475,10 @@ Checking which passkey opens an identity decrypts in memory.
 
 {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
   <KeyringRecoveryWords
+    guided={Boolean(backupRestore)}
     {vault}
     join={vault.keyringRecovery.join}
-    connect={connectRecovered}
+    connect={connectionFor(vault.keyringRecovery.join.identityId)}
   />
 {:else if inventory.token !== accessToken || inventory.kind === DriveVaultInventoryKind.Loading}
   <p
@@ -474,7 +495,7 @@ Checking which passkey opens an identity decrypts in memory.
     role="status"
     data-testid="google-drive-vaults-empty"
   >
-    {vault.t(I18N_KEYS.FirstRunSyncEmpty)}
+    {vault.t(backupRestore ? I18N_KEYS.ExistingBackupEmpty : I18N_KEYS.FirstRunSyncEmpty)}
   </p>
   {#if canCreate}
     <Button
@@ -510,11 +531,12 @@ Checking which passkey opens an identity decrypts in memory.
     {@const compact = { reveal, details }}
     <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
       <p class="nk-subpanel-head">
-        {vault.t(I18N_KEYS.ProviderVaultsListTitle)}
+        {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}
       </p>
       {#if setupMode}
         <SetupIdentityList
           {vault}
+          guided={Boolean(backupRestore)}
           choices={choices.value}
           working={workingOn}
           {disabled}
@@ -527,6 +549,7 @@ Checking which passkey opens an identity decrypts in memory.
       {:else}
         <ProviderIdentityList
           {vault}
+          guided={Boolean(backupRestore)}
           choices={choices.value}
           run={running}
           {disabled}

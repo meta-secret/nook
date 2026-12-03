@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::{TypedInput, TypedOutput};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 

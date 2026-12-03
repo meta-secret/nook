@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_companion_core::{
     ExtensionConsentApprovalAvailability, ExtensionConsentEvent, ExtensionConsentObservation,
     ExtensionConsentPhase, ExtensionConsentTransitionOutcome, ExtensionConsentTransitionRequest,

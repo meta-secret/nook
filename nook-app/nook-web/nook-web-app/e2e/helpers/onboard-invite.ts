@@ -4,6 +4,7 @@ import { assertVaultReady } from './settings-auth'
 import {
   forceVaultQuiescentForE2e,
   waitForVaultOperationsIdle,
+  waitForVaultSyncIdle,
 } from './vault-runtime'
 import { openAddDevice } from './workspace-navigation'
 
@@ -36,6 +37,12 @@ async function pickAccountIn(
   options?: OnboardEnrollmentOptions,
 ) {
   if (!(await panel.isVisible())) return
+  const field = panel.getByTestId('guided-account-picker')
+  if (
+    (await field.isVisible()) &&
+    (await field.getAttribute('aria-expanded')) === 'false'
+  )
+    await field.click()
   const list = panel.getByTestId('authorized-accounts-list')
   const failure = panel
     .getByTestId('authorized-accounts-error')
@@ -52,8 +59,9 @@ async function pickAccountIn(
   const picker = account
     ? panel.getByTestId(`authorized-account-pick-${account}`)
     : panel.locator('[data-testid^="authorized-account-pick-"]:enabled').first()
+  await expect(picker).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await picker.click()
-  await expect(picker).toHaveAttribute('aria-checked', 'true')
+  await expect(picker).toBeChecked()
 }
 
 /**
@@ -71,17 +79,17 @@ export async function submitOnboardEnrollmentCode(
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
+  await pickOnboardInviteAccount(page, options)
+  await page.getByTestId('onboard-customize-passphrase').click()
+  await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await expect(page.getByTestId('onboard-device-submit')).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await pickOnboardInviteAccount(page, options)
-  await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await page.getByTestId('onboard-device-submit').click()
 
-  const linkInput = page.getByTestId('onboarding-link-url')
-  const generating = page.getByTestId('onboard-generating')
+  const result = page.getByTestId('onboard-enrollment-result')
   const error = page.getByTestId('onboard-error')
-  await expect(linkInput.or(error).or(generating)).toBeVisible({
+  await expect(result.or(error)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   if (await error.isVisible()) {
@@ -89,10 +97,19 @@ export async function submitOnboardEnrollmentCode(
       `Onboard enrollment failed: ${((...[v = 'unknown error']) => v)((await error.textContent())?.trim())}`,
     )
   }
-  await expect(linkInput).toBeVisible({
+  return showIssuedEnrollmentLink(page)
+}
+
+/** Reveal the manual URL of an invitation the app has actually issued. */
+export async function showIssuedEnrollmentLink(page: Page): Promise<Locator> {
+  await expect(page.getByTestId('onboard-enrollment-result')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  return linkInput
+  const link = page.getByTestId('onboarding-link-url')
+  if (!(await link.isVisible()))
+    await page.getByTestId('onboard-show-link').click()
+  await expect(link).toBeVisible()
+  return link
 }
 
 /** Raw enrollment payload from a full onboarding URL or hash link. */
@@ -128,4 +145,7 @@ export async function openOnboardDevicePanel(page: Page) {
       .or(page.getByTestId('onboard-no-identity-mount'))
       .first(),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // Returning through the keyring hub starts a sync. Its verification phase
+  // can disable an already-rendered radio between pointer down and change.
+  await waitForVaultSyncIdle(page)
 }

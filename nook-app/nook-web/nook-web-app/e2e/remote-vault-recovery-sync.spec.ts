@@ -13,7 +13,7 @@ import {
   revealSecretInRow,
   UI_TIMEOUT_MS,
   uniqueSecretKey,
-  unlockVaultOnLogin,
+  reconnectSyncVault,
   waitForLoadedSyncProviders,
   waitForSecretOnDevice,
   waitForVaultOperationsIdle,
@@ -80,7 +80,7 @@ test.describe('an emptied provider receives the vault again (local-first sync)',
       timeout: UI_TIMEOUT_MS,
     })
 
-    await unlockVaultOnLogin(vaultPage)
+    await reconnectSyncVault(vaultPage)
     await assertVaultReady(vaultPage)
     await waitForLoadedSyncProviders(vaultPage)
 

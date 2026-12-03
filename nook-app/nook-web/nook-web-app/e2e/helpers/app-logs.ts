@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { LogLevel } from '../../../nook-web-shared/src/vault-app/lib/runtime/log-level'
 import { UI_TIMEOUT_MS } from './environment'
+import { waitForVaultAppMount } from './vault-runtime'
 import { parseJson, readStringProperty, requireRecord } from './guards'
 
 export type NookLogEntry = {
@@ -152,8 +153,11 @@ export async function fetchAppLogs(
 ): Promise<AppLogsResponse> {
   const url = buildAppLogsUrl(options)
   await page.goto(url)
+  await waitForVaultAppMount(page)
   const json = page.getByTestId('app-logs-json')
-  await expect(json).toBeVisible({ timeout: UI_TIMEOUT_MS })
+  const error = page.getByTestId('app-logs-error')
+  await expect(json.or(error)).toBeVisible({ timeout: UI_TIMEOUT_MS })
+  await expect(error).toHaveCount(0)
   const text = await json.textContent()
   if (!text) {
     throw new Error('`/app-logs` returned an empty JSON body')
@@ -230,6 +234,20 @@ export async function flushNookLogPersistQueue(page: Page): Promise<void> {
     ).__nookLog
     await log?.flush()
   })
+}
+
+/** Assert persisted logs exclude secrets, credentials, and vault encryption keys. */
+export async function assertAppLogsDoNotLeak(
+  page: Page,
+  sensitiveValues: string[],
+) {
+  await flushNookLogPersistQueue(page)
+  const entries = await readPersistedAppLogs(page, 1000)
+  const serialized = JSON.stringify(entries)
+  for (const value of sensitiveValues) {
+    expect(serialized).not.toContain(value)
+  }
+  expect(serialized).not.toMatch(/(?:secrets_key|members_key)\s*[:=]/i)
 }
 
 export async function waitForPersistedAppLog(
@@ -429,6 +447,7 @@ export async function waitForLogsPageStoredCount(
 }
 
 export async function expectLogsPageHasEntries(page: Page): Promise<void> {
+  await waitForVaultAppMount(page)
   await expect(page.getByTestId('logs-page')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })

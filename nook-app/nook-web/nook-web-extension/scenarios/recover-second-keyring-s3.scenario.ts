@@ -3,9 +3,8 @@ import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
   connectS3OnRecoveryScreen,
-  createKeyringOnS3,
   ManagePage,
-  nameFirstIdentityHere,
+  createFirstLocalVault,
   openIdentitiesPage,
   openManagePage,
   openStoreId,
@@ -50,6 +49,7 @@ async function recoverFromS3(
   // With no vault open, the keyrings page is already the page.
   if (!(await page.getByTestId('identities-hub').isVisible()))
     await openIdentitiesPage(page)
+  await page.getByTestId('identity-switcher').click()
   await page.getByTestId('identity-recover').click()
   await connectS3OnRecoveryScreen(page, location)
 }
@@ -87,8 +87,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
     let storeId = ''
     await devices.step('first device: S3 keyring with a login', async () => {
       await startVaultWithPin(first)
-      await connectS3InFirstRun(vault, location)
-      await createKeyringOnS3(vault, 'S3 keyring')
+      await connectS3InFirstRun(vault, location, 'S3 keyring')
       await openVaultPage(vault)
       await saveLogin(vault)
       storeId = await openStoreId(vault)
@@ -100,8 +99,7 @@ test('a browser with its own keyring recovers a second keyring and opens its vau
       'second device: its own keyring with a vault open',
       async () => {
         await startVaultWithPin(second)
-        await nameFirstIdentityHere(joiner, 'Own keyring')
-        await openVaultPage(joiner)
+        await createFirstLocalVault(joiner, 'Own keyring')
         await saveLogin(joiner)
       },
     )

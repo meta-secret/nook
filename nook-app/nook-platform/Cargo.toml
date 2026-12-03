@@ -13,6 +13,9 @@ members = [
 ]
 resolver = "3"
 
+[workspace.dependencies]
+age = { version = "0.13.0", default-features = false, features = ["armor"] }
+
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
@@ -45,7 +48,7 @@ default-unwind = "8"
 [workspace.metadata.dylint]
 libraries = [
     { path = "dylint/nook-domain-api" },
-    { git = "https://github.com/trailofbits/dylint", tag = "v6.3.1", pattern = [
+    { git = "https://github.com/trailofbits/dylint", tag = "v6.4.0", pattern = [
         "examples/general/non_local_effect_before_unhandled_error",
     ] },
 ]

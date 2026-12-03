@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! What the active tab's page currently needs from the "This site" listing.
 //!
 //! The content script classifies its page into an [`AuthenticationWorkflowMatch`]

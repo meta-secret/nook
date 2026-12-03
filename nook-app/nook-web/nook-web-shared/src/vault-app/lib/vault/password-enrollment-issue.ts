@@ -21,6 +21,7 @@ import {
   enrollment_shared_provider_for_architecture,
   generate_id,
 } from "$app-wasm";
+import type { IssuedEnrollmentAccount } from "$lib/vault/state/session.svelte";
 import type { StorageProvider } from "$lib/auth/providers";
 import { provider_onboarding_type } from "$lib/vault/architecture-model";
 import {
@@ -67,7 +68,23 @@ type InviteProviderBuild = Result<
   EnrollmentIssueFailure | StorageOperationFailure
 >;
 
+enum VaultPublicationKind {
+  CurrentVault = "currentVault",
+  Keyring = "keyring",
+}
+type VaultPublication =
+  | { kind: VaultPublicationKind.CurrentVault }
+  | {
+      kind: VaultPublicationKind.Keyring;
+      identityId: string;
+      current: () => boolean;
+    };
+type PublicationTarget = {
+  readonly publication: VaultPublication;
+  readonly provider: StorageProvider;
+};
 type SharedInviteGrant = {
+  readonly publication: VaultPublication;
   readonly provider: StorageProvider;
   readonly joiner: SharedJoinerSelection;
 };
@@ -77,7 +94,9 @@ type InviteProviderSource = {
   readonly provider: StorageProvider;
 };
 
-const PASSPHRASE_MIN_LENGTH = 8;
+export function enrollmentPassphraseReady(passphrase: string): boolean {
+  return passphrase.trim().length >= 8;
+}
 
 /** Issues one-time codes that invite a new app into the current identity. */
 export class IdentityEnrollmentIssue {
@@ -98,6 +117,23 @@ export class IdentityEnrollmentIssue {
     // `isInviteBusy` makes the periodic sync tick skip, but we still wait for
     // any already in-flight `&mut self` storage future before pushing the
     // identity log, or wasm-bindgen's borrow detector trips.
+    const epoch = state.sessionEpoch;
+    const scope = state.guidedKeyringInvite;
+    const revision = ++state.enrollmentIssueRevision;
+    const current = () =>
+      state.sessionEpoch === epoch &&
+      state.enrollmentIssueRevision === revision &&
+      (!scope ||
+        (scope === state.guidedKeyringInvite &&
+          scope.phase === "ready" &&
+          state.identityControl.snapshot &&
+          state.identityControl.snapshot.identityId === scope.identityId &&
+          choices.length === 1 &&
+          choices[0]?.providerId === scope.mountId));
+    const expired = () =>
+      new StorageOperationFailure(
+        StorageOperationFailureKind.GenerationChanged,
+      );
     state.isInviteBusy = true;
     log.info("enrollment code issue started");
     try {
@@ -120,7 +156,7 @@ export class IdentityEnrollmentIssue {
       if (idle.isErr()) return storageErr(idle.error);
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      if (passphrase.trim().length < PASSPHRASE_MIN_LENGTH) {
+      if (!enrollmentPassphraseReady(passphrase)) {
         return storageErr(
           new EnrollmentIssueFailure(
             EnrollmentIssueRejection.PassphraseTooShort,
@@ -154,12 +190,26 @@ export class IdentityEnrollmentIssue {
         sources.push(source);
       }
       // The joiner reads the identity log from these mounts, so publish it first.
-      const published = await state.identityControl.syncWithMounts();
+      if (!current()) return storageErr(expired());
+      const published = scope
+        ? await state.identityControl.syncWithMounts(scope)
+        : await state.identityControl.syncWithMounts();
       if (published.isErr()) return storageErr(published.error);
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
       for (const source of sources) {
-        const built = await this.inviteProvider(source);
+        const publication: VaultPublication = scope
+          ? {
+              kind: VaultPublicationKind.Keyring,
+              identityId: scope.identityId,
+              current,
+            }
+          : { kind: VaultPublicationKind.CurrentVault };
+        const request: InviteProviderSource & PublicationTarget = {
+          ...source,
+          publication,
+        };
+        const built = await this.inviteProvider(request);
         if (built.isErr()) {
           for (const provider of providers) provider.free();
           return storageErr(built.error);
@@ -167,6 +217,10 @@ export class IdentityEnrollmentIssue {
         providers.push(built.value);
       }
       log.info("enrollment provider payload prepared");
+      if (!current()) {
+        for (const provider of providers) provider.free();
+        return storageErr(expired());
+      }
       let payload: NookEnrollmentIssueInput;
       try {
         payload = NookEnrollmentIssueInput.for_identity(
@@ -182,6 +236,15 @@ export class IdentityEnrollmentIssue {
       // The code carries a one-time invite and the identity's vault DEKs,
       // so its holder joins without a member approving it.
       const invite: Parameters<typeof state.identityControl.issueInvite>[0] = {
+        ...(scope
+          ? {
+              guided: {
+                identityId: scope.identityId,
+                mountId: scope.mountId,
+                current,
+              },
+            }
+          : {}),
         input: payload,
         passphrase: passphrase.trim(),
       };
@@ -190,7 +253,27 @@ export class IdentityEnrollmentIssue {
         .finally(() => payload.free());
       if (issued.isErr()) return storageErr(issued.error);
       const code = issued.value;
-      state.enrollmentCode = code;
+      if (!current()) return storageErr(expired());
+      const accounts: IssuedEnrollmentAccount[] = [];
+      for (const { choice, provider } of sources) {
+        if (
+          provider.provider.type === "oauth-file" &&
+          choice.kind === InviteProviderChoiceKind.Shared &&
+          choice.joiner.kind === SharedJoinerSelectionKind.Selected
+        ) {
+          const account: IssuedEnrollmentAccount = {
+            service: provider.provider.preset,
+            email: choice.joiner.email,
+          };
+          accounts.push(account);
+        }
+      }
+      state.issuedEnrollment = {
+        code,
+        passphrase: invite.passphrase,
+        accounts,
+        providerIds: choices.map((choice) => choice.providerId),
+      };
       log.info("enrollment code issued");
       return storageOk(code);
     } finally {
@@ -204,7 +287,8 @@ export class IdentityEnrollmentIssue {
   private async inviteProvider({
     choice,
     provider,
-  }: InviteProviderSource): Promise<InviteProviderBuild> {
+    publication,
+  }: InviteProviderSource & PublicationTarget): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (provider.provider.type) {
       case "local":
@@ -254,7 +338,11 @@ export class IdentityEnrollmentIssue {
               EnrollmentIssueRejection.ProviderNotMount,
             ),
           );
-        const grant: SharedInviteGrant = { provider, joiner: choice.joiner };
+        const grant: SharedInviteGrant = {
+          provider,
+          joiner: choice.joiner,
+          publication,
+        };
         return this.sharedProvider(grant);
       }
     }
@@ -263,6 +351,7 @@ export class IdentityEnrollmentIssue {
   private async sharedProvider({
     provider,
     joiner,
+    publication,
   }: SharedInviteGrant): Promise<InviteProviderBuild> {
     const state = this.state;
     switch (joiner.kind) {
@@ -275,23 +364,10 @@ export class IdentityEnrollmentIssue {
       case SharedJoinerSelectionKind.Selected:
         break;
     }
-    // The new device reads the vault from the shared target, so it must
-    // hold the current vault event log before the invite exists.
-    const targetArgs: ReturnType<typeof state.providerWasmArgs> =
-      state.providerWasmArgs(provider);
-    const flushed = await state.enqueueStorage(async () => {
-      const admittedManager = state.admitManager();
-      if (admittedManager.isErr()) return storageErr(admittedManager.error);
-      try {
-        await admittedManager.value.flush_event_outbox_for_provider(targetArgs);
-        const flush: ProviderEventOutboxFlush = {
-          providerType: provider.provider.type,
-        };
-        return storageOk(flush);
-      } catch (nativeFailure) {
-        return storageErr(new NativeVaultStorageFailure(nativeFailure));
-      }
-    });
+    // The normal vault-backed request also publishes its vault's outbox.
+    // The keyring-only route has already published its selected identity mount.
+    const target: PublicationTarget = { provider, publication };
+    const flushed = await this.flushOpenVault(target);
     if (flushed.isErr()) return storageErr(flushed.error);
     try {
       return storageOk(
@@ -304,5 +380,47 @@ export class IdentityEnrollmentIssue {
     } catch (failure) {
       return storageErr(new NativeVaultStorageFailure(failure));
     }
+  }
+
+  private flushOpenVault({ provider, publication }: PublicationTarget) {
+    const state = this.state;
+    const targetArgs: ReturnType<typeof state.providerWasmArgs> =
+      state.providerWasmArgs(provider);
+    return state.enqueueStorage(async () => {
+      const admittedManager = state.admitManager();
+      if (admittedManager.isErr()) return storageErr(admittedManager.error);
+      try {
+        const flush: ProviderEventOutboxFlush = {
+          providerType: provider.provider.type,
+        };
+        if (publication.kind === VaultPublicationKind.Keyring) {
+          if (!publication.current())
+            return storageErr(
+              new StorageOperationFailure(
+                StorageOperationFailureKind.GenerationChanged,
+              ),
+            );
+          const keyring = state.identityControl.snapshot;
+          const storeId = admittedManager.value.vaultStoreId;
+          // Only publish a live vault owned by this exact keyring. With no
+          // open native store an outbox scan would span unrelated local vaults.
+          if (
+            !state.isAuthenticated ||
+            !storeId ||
+            !keyring ||
+            keyring.identityId !== publication.identityId ||
+            !keyring.vaults.some(
+              (entry) =>
+                entry.storeId === storeId && entry.grantedToCurrentInstallation,
+            )
+          )
+            return storageOk(flush);
+        }
+        await admittedManager.value.flush_event_outbox_for_provider(targetArgs);
+        return storageOk(flush);
+      } catch (nativeFailure) {
+        return storageErr(new NativeVaultStorageFailure(nativeFailure));
+      }
+    });
   }
 }

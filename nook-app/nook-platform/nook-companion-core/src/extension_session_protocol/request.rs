@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Concrete browser-extension session request contracts.
 
 #![allow(dead_code)] // Serde reads the private wire fields during concrete decoding.

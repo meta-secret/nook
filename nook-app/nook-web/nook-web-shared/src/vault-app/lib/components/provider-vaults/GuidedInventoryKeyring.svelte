@@ -1,0 +1,413 @@
+<script lang="ts">
+  import {
+    ChevronDown,
+    KeyRound,
+    LoaderCircle,
+    LogIn,
+    RefreshCw,
+    Send,
+    Vault,
+  } from '@lucide/svelte'
+  import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import {
+    IdentityDecisionText,
+    type PlannedDecision,
+  } from './identity-plan.svelte'
+  import {
+    recoverableWithPassphrase,
+    SetupIdentityOffer,
+    setupIdentityOffer,
+  } from './setup-identity-offer'
+
+  let {
+    vault,
+    choice,
+    repeatedName,
+    discovering,
+    usable,
+    justRequested,
+    disabled,
+    onDecide,
+    onUse,
+    onCheck,
+  }: {
+    vault: VaultState
+    repeatedName: boolean
+    discovering: boolean
+    usable: boolean
+    justRequested: boolean
+    choice: PlannedDecision['choice']
+    disabled: boolean
+    onDecide: (pick: PlannedDecision) => Promise<void>
+    onUse: (choice: PlannedDecision['choice']) => Promise<void>
+    onCheck: (choice: PlannedDecision['choice']) => Promise<void>
+  } = $props()
+  const text = $derived(new IdentityDecisionText(vault))
+  const publicId = $derived(
+    choice.identity.words.join('-') || choice.identity.shortId,
+  )
+  const name = $derived(
+    choice.identity.name.state === 'named' ? choice.identity.name.name : '',
+  )
+  const showName = $derived(Boolean(name.trim() && name !== publicId))
+  const idFirst = $derived(repeatedName || !showName)
+  const countId = $props.id()
+  const stores = $derived.by(() => {
+    const listed = new Map(choice.vaults.map((row) => [row.storeId, row]))
+    const links = new Map(
+      choice.details.vaults.map((link) => [link.store_id, link]),
+    )
+    const linkedOnly = [...links.values()].filter(
+      (link) => !listed.has(link.store_id),
+    )
+    return { listed: [...listed.values()], linkedOnly }
+  })
+  const count = $derived(stores.listed.length + stores.linkedOnly.length)
+  const headingId = `${countId}-standing`
+  const continuation = $derived.by((): PlannedDecision | false =>
+    choice.setup.kind === 'continue'
+      ? { choice, decision: choice.setup.decision }
+      : false,
+  )
+  const waiting = $derived(
+    justRequested || setupIdentityOffer(choice) === SetupIdentityOffer.Check,
+  )
+  const standing = $derived(
+    justRequested
+      ? vault.t(I18N_KEYS.AccessCheckIdentityRequested)
+      : choice.setup.kind === 'inUse'
+        ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
+        : text.standing(choice),
+  )
+
+  const recovery = $derived(recoverableWithPassphrase(choice))
+  const checkPasskey = $derived(
+    !discovering && choice.passkey_check === 'Available',
+  )
+  const options = $derived(recovery || checkPasskey)
+  const canRequest = $derived(
+    !waiting && choice.decisions.includes('askToJoin'),
+  )
+  const explainStanding = $derived(
+    !(
+      canRequest &&
+      (choice.standing.kind === 'unchecked' ||
+        choice.standing.kind === 'deviceKeyNotMember')
+    ) && !usable,
+  )
+
+  let opening = $state(false)
+  async function openKeyring(): Promise<void> {
+    if (opening || disabled) return
+    opening = true
+    try {
+      await onUse(choice)
+    } finally {
+      opening = false
+    }
+  }
+
+  function decide(decision: PlannedDecision['decision']): void {
+    const pick: PlannedDecision = { choice, decision }
+    void onDecide(pick)
+  }
+</script>
+
+{#snippet identifier()}
+  <span
+    class="identity-id"
+    class:primary={idFirst}
+    data-testid="inventory-keyring-id"
+    title={choice.identity.identityId}
+  >
+    <span class="sr-only"
+      >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}
+    </span>{publicId}
+  </span>
+{/snippet}
+
+{#snippet useKeyring()}
+  <button
+    type="button"
+    class="device-setup-primary membership"
+    disabled={disabled || opening}
+    aria-busy={opening}
+    data-testid="setup-identity-continue"
+    onclick={openKeyring}
+  >
+    {#if opening}
+      <LoaderCircle
+        size={15}
+        class="motion-safe:animate-spin"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.CloudInventoryOpeningKeyring)}
+    {:else}
+      <LogIn size={15} aria-hidden="true" />
+      {vault.t(I18N_KEYS.CloudInventoryAddKeyring)}
+    {/if}
+  </button>
+  <span class="sr-only" role="status"
+    >{opening ? vault.t(I18N_KEYS.CloudInventoryOpeningKeyring) : ''}</span
+  >
+{/snippet}
+
+{#snippet otherActions()}
+  <div class="keyring-actions">
+    {#if recovery}
+      <button
+        type="button"
+        class="device-setup-secondary"
+        {disabled}
+        data-testid="setup-identity-recover"
+        onclick={() => decide('recoverWithPassphrase')}
+        >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</button
+      >
+    {/if}
+    {#if checkPasskey}
+      <button
+        type="button"
+        class="device-setup-secondary"
+        {disabled}
+        data-testid="inventory-check-access"
+        onclick={() => void onCheck(choice)}
+        >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</button
+      >
+    {/if}
+  </div>
+{/snippet}
+
+<details
+  class="keyring"
+  data-testid="setup-identity"
+  data-identity-id={choice.identity.identityId}
+  data-setup={choice.setup.kind}
+>
+  <summary data-testid="inventory-keyring-toggle">
+    <KeyRound size={17} strokeWidth={1.65} aria-hidden="true" />
+    <span class="identity">
+      {#if idFirst}{@render identifier()}{/if}
+      {#if showName}
+        <span class:primary={!idFirst} data-testid="provider-vault-identity"
+          >{name}</span
+        >
+      {/if}
+      {#if !idFirst}{@render identifier()}{/if}
+    </span>
+    <span
+      id={countId}
+      class="vault-count"
+      class:sr-only={count === 1}
+      data-testid="inventory-vault-count"
+    >
+      <Vault size={14} strokeWidth={1.65} aria-hidden="true" />
+      <span class="sr-only">{vault.t(I18N_KEYS.WorkspaceStatsVaults)}</span>
+      {count}
+    </span>
+    <ChevronDown size={15} class="chevron" aria-hidden="true" />
+  </summary>
+  <div class="keyring-details">
+    {#if discovering && canRequest}
+      <p class="standing" id={headingId}>
+        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
+      </p>
+    {:else if explainStanding}
+      <p
+        class="standing"
+        id={headingId}
+        data-testid="provider-identity-standing"
+      >
+        {standing}
+      </p>
+    {/if}
+    {#if count}
+      <GuidedInventoryVaults
+        {vault}
+        {stores}
+        {countId}
+        standing={explainStanding ? standing : ''}
+      />
+    {/if}
+    <div class="membership-actions">
+      {#if usable}
+        {@render useKeyring()}
+      {:else if continuation && !discovering}
+        {@const pick = continuation}
+        <button
+          type="button"
+          class="device-setup-primary membership"
+          {disabled}
+          data-testid="setup-identity-continue"
+          onclick={() => void onDecide(pick)}
+        >
+          <LogIn size={15} aria-hidden="true" />
+          {text.decision(pick)}
+        </button>
+      {/if}
+      {#if waiting}
+        <button
+          type="button"
+          class="device-setup-primary membership"
+          {disabled}
+          aria-describedby={headingId}
+          data-testid="setup-identity-check"
+          onclick={() => decide('finishJoining')}
+        >
+          <RefreshCw size={15} aria-hidden="true" />
+          {vault.t(I18N_KEYS.CloudInventoryCheckJoin)}
+        </button>
+      {:else if canRequest}
+        <button
+          type="button"
+          class="device-setup-primary membership"
+          {disabled}
+          {...discovering ? { 'aria-describedby': headingId } : {}}
+          data-testid="setup-identity-join"
+          onclick={() => decide('askToJoin')}
+        >
+          <Send size={15} aria-hidden="true" />
+          {vault.t(I18N_KEYS.CloudInventoryRequestJoin)}
+        </button>
+      {/if}
+      {#if options}
+        {#if continuation || canRequest || waiting}
+          <details class="keyring-options">
+            <summary data-testid="inventory-keyring-options"
+              >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
+            >
+            {@render otherActions()}
+          </details>
+        {:else}
+          {@render otherActions()}
+        {/if}
+      {/if}
+    </div>
+  </div>
+</details>
+
+<style>
+  .keyring {
+    border-bottom: 1px solid var(--setup-rule);
+  }
+  .keyring[open] {
+    background: var(--setup-action);
+  }
+  .keyring > summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.65rem 0.625rem;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .keyring > summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover {
+    color: var(--setup-ink);
+    background: var(--setup-action);
+  }
+  summary:focus-visible {
+    outline: 2px solid var(--setup-dim);
+    outline-offset: -2px;
+  }
+  .keyring > summary :global(svg) {
+    color: var(--setup-dim);
+  }
+  .vault-count:not(.sr-only) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--setup-quiet);
+    font: 0.8125rem var(--font-mono);
+  }
+  .keyring > summary:has(.vault-count.sr-only) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .identity {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .identity-id {
+    font-family: var(--font-mono);
+  }
+  .identity .primary {
+    color: var(--setup-ink);
+    font-weight: 650;
+    font-size: 1rem;
+  }
+  .keyring[open] > summary :global(.chevron) {
+    transform: rotate(180deg);
+  }
+  .keyring-details {
+    padding-inline: 0.625rem;
+    padding-bottom: 0.75rem;
+    container-type: inline-size;
+  }
+  .membership-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  .membership-actions:empty {
+    display: none;
+  }
+  .standing {
+    color: var(--setup-quiet);
+    overflow-wrap: anywhere;
+    margin-block-end: 0.5rem;
+    font-size: 0.875rem;
+  }
+  .keyring-details button.membership {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: auto;
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+  }
+  @container (max-width: 24rem) {
+    .keyring-details button.membership {
+      width: 100%;
+      padding-inline: 0.375rem;
+      gap: 0.375rem;
+    }
+  }
+  .membership :global(svg) {
+    flex: none;
+  }
+  .keyring-options {
+    max-width: 100%;
+  }
+  .keyring-options[open] {
+    flex-basis: 100%;
+  }
+  .keyring-options summary {
+    width: fit-content;
+    max-width: 100%;
+    min-height: 44px;
+    padding-block: 0.7rem;
+    cursor: pointer;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+  }
+  .keyring-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 1rem;
+  }
+</style>

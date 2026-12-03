@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed WASM surface for the local identity directory.
 
 use crate::BrowserDeviceAccessSnapshotForSessionWithProtected;
@@ -9,11 +11,11 @@ use crate::{
     NookError,
     device_access::{NookDeviceAccessSnapshot, NookDeviceVaultAccess},
 };
-use nook_core::MemberLabelState;
 use nook_core::{
     DeviceAccessProtectionKind, IdentityId, IdentitySelection, IdentityVaultAppGrant,
     IdentityVaultAppGrantKind, IdentityVaultLinks, IdentityVaultLinksRequest,
 };
+use nook_core::{LocalIdentityLog, MemberLabelState};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -22,6 +24,13 @@ mod snapshot_scope;
 mod vault_app_inventory;
 use snapshot_scope::{CurrentAppIdentity, SnapshotVaultSelection, VaultSnapshotScope};
 use vault_app_inventory::BrowserIdentityVaultAppInventory;
+
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NookIdentitySetupState {
+    Provisional,
+    Established,
+}
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +168,7 @@ enum NookIdentitySnapshotLoadValue {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookIdentitySnapshot {
+    setup_state: NookIdentitySetupState,
     identity_id: String,
     label: String,
     control_epoch: u64,
@@ -173,6 +183,25 @@ pub struct NookIdentitySnapshot {
 }
 
 impl NookIdentitySnapshot {
+    async fn from_stored_record(
+        record: &nook_core::IdentityRecord,
+        current_app_id: &CurrentAppIdentity,
+        local_protections: &[LocalAppProtection],
+    ) -> Result<Self, JsError> {
+        let mut snapshot = Self::from_record(record, current_app_id, local_protections);
+        // A named but empty keyring already has a control log. Only check
+        // storage for local slots whose shape still allows rebinding.
+        if snapshot.local_access != NookIdentityLocalAccessKind::OtherInstallation
+            && record.is_fresh_local_identity(LocalIdentityLog::Empty)
+            && NookDatabase::load_identity_log(&record.identity_id)
+                .await?
+                .is_empty()
+        {
+            snapshot.setup_state = NookIdentitySetupState::Provisional;
+        }
+        Ok(snapshot)
+    }
+
     fn from_record(
         record: &nook_core::IdentityRecord,
         current_app_id: &CurrentAppIdentity,
@@ -184,6 +213,7 @@ impl NookIdentitySnapshot {
             .map(|member| member.app_id.as_str().to_owned())
             .unwrap_or_default();
         Self {
+            setup_state: NookIdentitySetupState::Established,
             identity_id: record.identity_id.as_str().to_owned(),
             label: record.label.clone(),
             control_epoch: record.control_epoch.into(),
@@ -225,6 +255,11 @@ impl NookIdentitySnapshot {
 
 #[wasm_bindgen]
 impl NookIdentitySnapshot {
+    #[wasm_bindgen(getter, js_name = setupState)]
+    pub fn setup_state(&self) -> NookIdentitySetupState {
+        self.setup_state
+    }
+
     #[wasm_bindgen(getter, js_name = identityId)]
     pub fn identity_id(&self) -> String {
         self.identity_id.clone()
@@ -507,7 +542,8 @@ impl NookIdentityDirectorySnapshot {
         let mut identities = Vec::new();
         for record in selected_identities {
             let mut snapshot =
-                NookIdentitySnapshot::from_record(record, &current_app, &local_protections)
+                NookIdentitySnapshot::from_stored_record(record, &current_app, &local_protections)
+                    .await?
                     .with_vault_app_inventory(BrowserIdentityVaultAppInventory {
                         identity: record,
                         current_app: &current_app,
@@ -660,11 +696,10 @@ pub async fn load_identity_snapshot() -> Result<NookIdentitySnapshotLoad, wasm_b
         .map_err(|error| JsError::new(&error.to_string()))?;
     let local_protections = LocalAppProtection::local_app_protections(&keyring);
     Ok(NookIdentitySnapshotLoad(
-        NookIdentitySnapshotLoadValue::Present(NookIdentitySnapshot::from_record(
-            &record,
-            &current_app,
-            &local_protections,
-        )),
+        NookIdentitySnapshotLoadValue::Present(
+            NookIdentitySnapshot::from_stored_record(&record, &current_app, &local_protections)
+                .await?,
+        ),
     ))
 }
 

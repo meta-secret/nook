@@ -14,13 +14,24 @@ import { ENROLLMENT_UNLOCK_TIMEOUT_MS, UI_TIMEOUT_MS } from './environment'
 import { assertNoVaultErrors } from './github-sync'
 import { openVaultPage } from './workspace-navigation'
 
-export async function clearBrowserVault(page: Page) {
-  const appMountReadinessOptions: { timeout: number } = {
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  }
-  await expect(page.getByTestId('app-shell-content')).toBeAttached(
-    appMountReadinessOptions,
+// The split app downloads and compiles its WASM engine before mounting. On
+// cold hosted Edge profiles the transfer alone can take over 50 seconds.
+export async function waitForVaultAppMount(page: Page): Promise<void> {
+  // The JSON export mounts a standalone document instead of the workspace.
+  const mounted = page
+    .getByTestId('app-shell-content')
+    .or(page.locator('main.app-logs-api-page'))
+  const unavailable = page.locator(
+    '[data-testid="vault-startup-shell"][data-state="unavailable"]',
   )
+  await expect(mounted.or(unavailable)).toBeVisible({ timeout: 75_000 })
+  expect(await unavailable.isVisible(), 'Vault engine failed to start').toBe(
+    false,
+  )
+}
+
+export async function clearBrowserVault(page: Page) {
+  await waitForVaultAppMount(page)
   await expect
     .poll(() => page.evaluate(() => '__nookVault' in window), {
       timeout: UI_TIMEOUT_MS,

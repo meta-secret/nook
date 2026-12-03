@@ -17,9 +17,18 @@
     SetupDraftForm,
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import { onMount, tick, untrack, type ComponentProps } from 'svelte'
+  import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
+  import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
+  import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
+  import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
+  import { ReceiverStage } from '$lib/components/join/receiver-stage'
+  import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
+  import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
+  import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
   import ExtensionRequestPanel from '$lib/components/identities/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -38,7 +47,8 @@
   import type { ProviderKind } from '$lib/auth/providers'
   import { WorkspaceRoute } from '$lib/app/workspace-route'
   import { WorkspaceSectionRoute } from '$lib/vault/ui'
-  import { FirstRunActions } from '$lib/vault/first-run'
+  import { ProviderConnectionActions } from '$lib/vault/provider-connection'
+  import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { IdentityPages } from '$lib/vault/identity-pages'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
@@ -47,16 +57,22 @@
   import LocalFolderProviderSetupWizard from '$lib/components/LocalFolderProviderSetupWizard.svelte'
   import S3ProviderSetupWizard from '$lib/components/S3ProviderSetupWizard.svelte'
   import {
+    GuidedSetupCatalog,
     LoginVaultEntryKind,
     type LoginVaultEntry,
   } from '$lib/components/login/login-unlock-state'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import LoginCreateVaultChooser from '$lib/components/login/LoginCreateVaultChooser.svelte'
   import { SentinelGenesisChooserBinding } from '$lib/components/login/sentinel-genesis-chooser-handlers'
   import LoginVaultPicker from '$lib/components/login/LoginVaultPicker.svelte'
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import LoginProviderManagement from '$lib/components/login/LoginProviderManagement.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-  import { FirstRunStage, NewIdentityStage } from '$lib/vault/state/ui.svelte'
+  import {
+    FirstRunStage,
+    NewIdentityStage,
+    WorkspaceSection,
+  } from '$lib/vault/state/ui.svelte'
   import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import {
     PinPromptKind,
@@ -90,6 +106,8 @@
   let {
     vault,
     appKind,
+    setupRoute = false,
+    onLockScreen,
     loginSetup,
     isVerifying,
     isInitializing,
@@ -107,6 +125,7 @@
     onCreateSentinelGenesisPublicKeyAnnouncement,
     onCreateSentinelGenesisParticipantResponse,
     prefillEnrollmentCode = '',
+    returning = $bindable(false),
     enrollmentFromUrlPending = false,
     deviceAuthorizationPending = false,
     sentinelInvitationRequest = '',
@@ -119,6 +138,8 @@
   }: {
     vault: VaultState
     appKind: VaultApplication
+    setupRoute?: boolean
+    onLockScreen?: (visible: boolean) => void
     loginSetup: LoginSetup
     isVerifying: boolean
     isInitializing: boolean
@@ -144,6 +165,7 @@
       requestPayload: string,
     ) => Promise<SentinelActionResult<string>>
     prefillEnrollmentCode?: string
+    returning?: boolean
     enrollmentFromUrlPending?: boolean
     deviceAuthorizationPending?: boolean
     sentinelInvitationRequest?: string
@@ -182,7 +204,6 @@
     }
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
   })
-  type LoginVaultPickerProps = ComponentProps<typeof LoginVaultPicker>
   type SentinelCeremonyOptionalProps = Partial<
     Pick<ComponentProps<typeof SentinelCeremonyPanel>, 'onUnlocked'>
   >
@@ -211,11 +232,55 @@
   })
 
   let newVaultOpen = $state(false)
+  let guidedBackup = $state(false)
+  let backupConnecting = $state(false)
+  let backupRestore = $state.raw<BackupRestore | false>(false)
+
+  onDestroy(() => { backupRestore = false })
+
+  function beginWelcomeRecovery(): void {
+    guidedBackup = returning
+    recoverKeyring()
+  }
+
+  function leaveBackupProvider(): void {
+    backupRestore = false
+    onCancelSetup()
+    void focusAfterRender('login-access-heading')
+  }
+
+  function leaveRecovery(): void {
+    backupRestore = false
+    guidedBackup = false
+    vault.cancelKeyringRecovery()
+    vault.keyringRecoveryOpen = false
+    if (returning) void focusAfterRender('welcome-backup-route')
+  }
+
+  function pickRecoveryProvider(cloud: ProviderKind): void {
+    if (guidedBackup) {
+      const restore: BackupRestore = (backup) => {
+        const selection: RecoveredBackup = {
+          binding: cloud.type === 'oauth-file' ? ProviderFolderBinding.DriveFolder : ProviderFolderBinding.Named,
+          cloud,
+          identityId: backup.identityId,
+          current: () => backup.current() && backupRestore === restore && vault.keyringRecoveryOpen,
+        }
+        return new FirstRunActions(vault).connectRecoveredKeyring(selection)
+      }
+      backupRestore = restore
+    }
+    onBeginSetup(cloud)
+    if (guidedBackup) void focusAfterRender('backup-service-heading')
+  }
 
   /** Close what is open beside the card (New vault, keyring recovery,
    * provider setup) when another panel opens there. */
   function closeSidePanels(): void {
+    pinPrompt = { kind: PinPromptKind.Closed }
     newVaultOpen = false
+    guidedBackup = false
+    backupRestore = false
     if (vault.keyringRecoveryOpen) {
       vault.cancelKeyringRecovery()
       vault.keyringRecoveryOpen = false
@@ -254,6 +319,7 @@
     newVaultOpen = false
     vault.beginKeyringRecovery()
     vault.keyringRecoveryOpen = true
+    if (returning) void focusAfterRender('login-access-heading')
   }
 
   /** A page chosen from Manage on a locked card: unlock, then open it. An
@@ -312,6 +378,8 @@
     if (!vault.deviceProtectionReady) return
     pinPrompt = { kind: PinPromptKind.Closed }
     await loadUnlockedIdentityProviders()
+    if (prompt.kind === PinPromptKind.FirstVault && confirmedFirstVault)
+      vault.firstRun = FirstRunStage.Vault
     if (prompt.kind === PinPromptKind.Vault) {
       await openSelectedVault(prompt.destination)
     }
@@ -346,7 +414,13 @@
     const page: UnlockPage =
       current.kind === WorkspaceRouteLookupKind.Unknown
         ? { kind: UnlockPageKind.Stay }
-        : { kind: UnlockPageKind.Route, route: WorkspaceRoute.Identities }
+        : {
+            kind: UnlockPageKind.Route,
+            route:
+              current.route === WorkspaceRoute.Setup
+                ? WorkspaceRoute.Setup
+                : WorkspaceRoute.Identities,
+          }
     const destination: UnlockDestination = { storeId, page }
     void unlockTo(destination)
   }
@@ -357,9 +431,7 @@
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
     if (destination.page.kind === UnlockPageKind.Route) {
-      const navigation = new WorkspaceLocation(
-        destination.page.route,
-      ).navigate()
+      const navigation = WorkspaceLocation.current(destination.page.route).navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(navigation.error.translationKey)
         return
@@ -399,6 +471,18 @@
     await onUnlockOnCard()
   }
 
+  async function resumeLocalSetup(): Promise<void> {
+    if (isVerifying) return
+    if (!vault.deviceProtectionReady) {
+      if (pinProtected) {
+        pinPrompt = { kind: PinPromptKind.FirstVault }
+        return
+      }
+      await unlockIdentity()
+    }
+    if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
+  }
+
   function newIdentity(): void {
     vault.newIdentity = NewIdentityStage.Name
   }
@@ -419,12 +503,6 @@
       setupView.kind === SetupDraftForm.OAuth &&
       setupView.draft.preset === 'google-drive',
   )
-  function setupIs(type: ProviderKind['type']): boolean {
-    return (
-      loginSetup.kind === LoginSetupKind.Active &&
-      loginSetup.providerKind.type === type
-    )
-  }
   const showVaultPicker = $derived(
     vault.showLoginVaultPicker && !vault.keyringRecoveryOpen,
   )
@@ -441,6 +519,52 @@
   const hasKnownLocalVault = $derived(
     vault.localVaultPresent || vault.localVaults.length > 0,
   )
+  const showQrOnboarding = $derived(
+    Boolean(
+      enrollmentFromUrlPending && prefillEnrollmentCode && onUseEnrollmentCode,
+    ),
+  )
+  const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
+  const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
+  const standaloneSetup = $derived(
+    appKind !== VaultApplication.Sentinel &&
+      (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
+      !showQrOnboarding && !showSetup && !addProviderOpen && !vault.keyringRecoveryOpen &&
+      !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
+      !sentinelOnboardingPackage && vault.identityPage === WorkspaceSection.Identities &&
+      extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
+  )
+  const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
+  const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
+  const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
+  const lockedMethod = $derived(pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
+  const discovering = $derived(standaloneSetup && lockedMethod &&
+    vault.identityDirectory.kind !== IdentityDirectoryLoadKind.Ready)
+  $effect(() => {
+    if (discovering && vault.hasManager && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading)
+      untrack(() => void setupDirectory.reload())
+  })
+  let continuingUnlock = $state(false)
+  const guidedUnlock = $derived(standaloneSetup && (setupCatalog.readingProtection || discovering || continuingUnlock ||
+    (Boolean(guidedStore) && (lockedMethod || vault.deviceProtectionReady)) ||
+    ((setupCatalog.provisional || Boolean(setupCatalog.unfinishedIdentity)) && lockedMethod)))
+  async function unlockStandalone(): Promise<void> {
+    continuingUnlock = true
+    try {
+      if (!guidedStore) return await resumeLocalSetup()
+      const destination: UnlockDestination = {
+        storeId: guidedStore,
+        page: { kind: UnlockPageKind.Route, route: WorkspaceRoute.Setup },
+      }
+      await unlockTo(destination)
+    } finally {
+      continuingUnlock = false
+    }
+  }
+  async function unlockGuidedPin(pin: string): Promise<void> {
+    continuingUnlock = true
+    try { await unlockWithPin(pin) } finally { continuingUnlock = false }
+  }
   const showLocalUnlock = $derived(
     hasKnownLocalVault &&
       vault.sentinelGenesisPhase !== SentinelGenesisPhase.DeliveringShares &&
@@ -470,11 +594,6 @@
     showLocalUnlock && activeLoginVault.kind === LoginVaultEntryKind.Available
       ? activeLoginVault.entry.storeId
       : '',
-  )
-  const showQrOnboarding = $derived(
-    Boolean(
-      enrollmentFromUrlPending && prefillEnrollmentCode && onUseEnrollmentCode,
-    ),
   )
   // An identity this browser holds without any vault is shown as its card,
   // with New vault, never as the first screen that creates an identity.
@@ -525,9 +644,13 @@
     await onCreateDeviceVault(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }
 
+  function scanRecoveryProvider(): void | Promise<void> {
+    return guidedBackup ? new ProviderConnectionActions(vault).listKeyringsForRecovery(I18N_KEYS.ExistingBackupEmpty) : onUnlock()
+  }
+
   function handleFirstConnectSubmit(e: Event) {
     e.preventDefault()
-    void onUnlock()
+    void scanRecoveryProvider()
   }
 
   $effect(() => {
@@ -555,6 +678,7 @@
 
 {#snippet vaultSetupPanel()}
   <LoginCreateVaultChooser
+    bind:returning
     {vault}
     {appKind}
     {isVerifying}
@@ -571,10 +695,7 @@
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
     {...createVaultChooserOptionalProps}
-    onConnectStorage={() => {
-      vault.beginKeyringRecovery()
-      vault.keyringRecoveryOpen = true
-    }}
+    onConnectStorage={beginWelcomeRecovery}
   />
 {/snippet}
 {#snippet newVaultPanel()}
@@ -603,85 +724,34 @@
     vaults={vault.localVaults}
     {isVerifying}
     {isInitializing}
-    onChooseVault={(
-      storeId: Parameters<LoginVaultPickerProps['onChooseVault']>[0],
-    ) => unlockVault(storeId)}
+    onChooseVault={unlockVault}
   />
 {/snippet}
 
-<!-- Storage setup and restore. With identity cards it sits beside the
-     current card (framed by it); otherwise it is its own sheet. -->
+{#snippet backupBack()}
+  <GuidedBackupBack
+    {vault} {showSetup} localFolder={setupView.kind === SetupDraftForm.LocalFolder}
+    busy={isVerifying || isInitializing || backupConnecting || vault.googleOAuthBusy || vault.icloudOAuthBusy}
+    onBack={showSetup ? leaveBackupProvider : leaveRecovery}
+  />
+{/snippet}
+<!-- With identity cards, storage setup and restore sit beside the selected card. -->
 {#snippet accessSheet(framed: boolean)}
   <section
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
     data-testid="login-access-sheet"
   >
-    <header
-      class="flex items-center gap-3 border-b border-border pb-4 {framed
-        ? 'px-5 pt-5 sm:px-6'
-        : ''}"
-    >
-      <!-- Recovery opened from the first screen goes back from its title. -->
-      {#if showProviderSetup && !showSetup && !addProviderOpen}
-        <BackButton
-          label={vault.t(I18N_KEYS.FirstRunBack)}
-          testId="login-back-to-get-started"
-          onBack={() => {
-            vault.cancelKeyringRecovery()
-            vault.keyringRecoveryOpen = false
-          }}
-        />
-      {/if}
-      <div class="min-w-0 flex-1 space-y-1">
-        <h2 class="text-lg font-semibold tracking-tight text-foreground">
-          {#if showSentinelCeremony && !showSetup && !showProviderSetup}
-            {vault.t(I18N_KEYS.LoginUnlockVault)}
-          {:else if driveRecovery}
-            {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
-          {:else if showSetup}
-            {(() => {
-              const tArgs: Parameters<typeof vault.t>[0] = {
-                key: I18N_KEYS.OnboardingConnectTo,
-                replacements: { provider: setupProviderName },
-              }
-              return vault.t(tArgs)
-            })()}
-          {:else if addProviderOpen}
-            {vault.t(I18N_KEYS.OnboardingAddProvider)}
-          {:else if vault.keyringRecoveryActive}
-            {vault.t(I18N_KEYS.FirstRunRestoreTitle)}
-          {:else}
-            {vault.t(I18N_KEYS.OnboardingSetupStorage)}
-          {/if}
-        </h2>
-        {#if isUnlocking}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.LoginUnlocking)}
-          </p>
-        {:else if showSetup && setupIs('github')}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingGithubDescription)}
-          </p>
-        {:else if showSetup && setupIs('oauth-file')}
-          {#if !driveRecovery}
-            <p class="text-sm text-pretty text-muted-foreground">
-              {vault.t(I18N_KEYS.AuthStorageSyncSetupDesc)}
-            </p>
-          {/if}
-        {:else if showSetup && setupIs('s3')}
-          <!-- The title names the task; the S3 form carries its one line. -->
-        {:else if showSetup}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingLocalDescription)}
-          </p>
-        {:else if addProviderOpen}
-          <p class="text-sm text-pretty text-muted-foreground">
-            {vault.t(I18N_KEYS.OnboardingAnotherProvider)}
-          </p>
-        {/if}
-      </div>
-    </header>
+    {#if !guidedBackup}
+      <LoginAccessHeading {vault} {framed} {showProviderSetup} {showSetup} {addProviderOpen}
+        {showSentinelCeremony} {driveRecovery} {isUnlocking} {setupProviderName}
+        setupType={loginSetup.kind === LoginSetupKind.Active && loginSetup.providerKind.type}
+        onBack={leaveRecovery}
+      />
+    {/if}
 
+    {#if guidedBackup && showSetup}
+      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{setupProviderName}</h2>
+    {/if}
     <div class="pt-4 {framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}">
       {#if showSentinelCeremony && !showSetup && !showProviderSetup}
         <SentinelCeremonyPanel
@@ -693,22 +763,25 @@
       {:else if showSetup}
         {#if vault.remoteVaultChoices.identities.length > 0}
           {#key vault.remoteVaultChoices}
-            <RemoteVaultChoice {vault} busy={isVerifying} onApplied={onUnlock} />
+            <RemoteVaultChoice
+              {vault}
+              busy={isVerifying}
+              {backupRestore}
+              onApplied={scanRecoveryProvider}
+            />
           {/key}
         {:else if setupView.kind === SetupDraftForm.OAuth}
           <OAuthProviderSetupWizard
             {vault}
             draft={setupView.draft}
             {driveRecovery}
+            {backupRestore}
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
-            onConnect={onUnlock}
-            onCreateEmptyDrive={appKind ===
-              VaultApplication.UnifiedDevelopment ||
-            appKind === VaultApplication.Simple
-              ? createFromEmptyDrive
-              : false}
+            {...guidedBackup ? {} : { onCancelSetup }}
+            onConnect={scanRecoveryProvider}
+            onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
+              ? createFromEmptyDrive : false}
           />
         {:else if setupView.kind === SetupDraftForm.Github}
           <GitHubProviderSetupWizard
@@ -716,27 +789,29 @@
             draft={setupView.draft}
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
-            onConnect={onUnlock}
+            {...guidedBackup ? {} : { onCancelSetup }}
+            onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.S3}
           <S3ProviderSetupWizard
+            bind:connecting={backupConnecting}
             {vault}
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
-            onConnect={onUnlock}
+            {...guidedBackup ? {} : { onCancelSetup }}
+            onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.LocalFolder}
           <LocalFolderProviderSetupWizard
+            bind:folderBusy={backupConnecting}
             {vault}
             folder={setupView.draft}
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {onCancelSetup}
-            onConnect={onUnlock}
+            {...guidedBackup ? {} : { onCancelSetup }}
+            onConnect={scanRecoveryProvider}
           />
         {:else}
           <form
@@ -770,7 +845,8 @@
           {vault}
           addingProvider={addProviderOpen}
           {...providerManagementOptionalProps}
-          {onBeginSetup}
+          {guidedBackup}
+          onBeginSetup={pickRecoveryProvider}
         />
       {/if}
     </div>
@@ -810,73 +886,112 @@
   data-testid="login-gate"
   data-local-vault={vault.localVaultPresent ? 'true' : 'false'}
 >
-  <IdentitiesHub
-    {vault}
-    selectedStoreId={selectedCardStoreId}
-    showCards={!showQrOnboarding}
-    busy={isVerifying || isInitializing || vault.identityControl.busy}
-    canAddVault={!showCreateVault && !showQrOnboarding}
-    onOpenVault={unlockVault}
-    onNewVault={openNewVault}
-    onSelectVault={(storeId: string) => void selectVault(storeId)}
-    onUnlockVault={unlockVaultInPlace}
-    onManageVault={manageSection}
-    onManageSection={manageSection}
-    {...identityHealth ? { currentHealth: identityHealth } : {}}
-    onUnlock={() => unlockIdentity()}
-    onLock={lockIdentity}
-    onNewIdentity={newIdentity}
-    onRecoverIdentity={recoverKeyring}
-    onUseIdentity={(target: IdentityVaultTarget) =>
-      void identitySwitch.use(target.identityId)}
-    onCardsShown={(shown: boolean) => (identityCardsShown = shown)}
-    onClosePanels={closeSidePanels}
-    {...accessBesideCard ? { accessPanel: accessSheetBeside } : {}}
-    {...extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested &&
-    !newVaultOpen
-      ? { requestPanel: extensionRequest }
-      : {}}
-    {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
-      ? { unlockPanel: sentinelCeremony }
-      : {}}
-    {...pinPrompt.kind !== PinPromptKind.Closed && !vault.deviceProtectionReady
-      ? { identityPrompt: cardPinUnlock }
-      : {}}
-    {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
-    {...(showCreateVault || sentinelInvitationRequest.trim()) &&
-    !showQrOnboarding
-      ? { vaultSetup: vaultSetupPanel }
-      : newVaultOpen &&
-          (showLocalUnlock || showVaultPicker || identityCardsShown)
-        ? { vaultSetup: newVaultPanel }
+  {#snippet hub()}
+    <IdentitiesHub
+      {vault}
+      selectedStoreId={selectedCardStoreId}
+      showCards={!showQrOnboarding}
+      busy={isVerifying || isInitializing || vault.identityControl.busy}
+      canAddVault={!showCreateVault && !showQrOnboarding}
+      onOpenVault={unlockVault}
+      onNewVault={openNewVault}
+      onSelectVault={(storeId: string) => void selectVault(storeId)}
+      onUnlockVault={unlockVaultInPlace}
+      onManageVault={manageSection}
+      onManageSection={manageSection}
+      {...identityHealth ? { currentHealth: identityHealth } : {}}
+      onUnlock={() => unlockIdentity()}
+      onLock={lockIdentity}
+      onNewIdentity={newIdentity}
+      onRecoverIdentity={recoverKeyring}
+      onUseIdentity={(target: IdentityVaultTarget) =>
+        void identitySwitch.use(target.identityId)}
+      onCardsShown={(shown: boolean) => (identityCardsShown = shown)}
+      onClosePanels={closeSidePanels}
+      {...accessBesideCard ? { accessPanel: accessSheetBeside } : {}}
+      {...extensionConnectRequest.kind ===
+        ExtensionConnectIntentKind.Requested && !newVaultOpen
+        ? { requestPanel: extensionRequest }
         : {}}
-    vaultSetupOpen={newVaultOpen ||
-      Boolean(sentinelInvitationRequest.trim()) ||
-      vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares}
-  >
-    <div class="grid min-w-0 grid-cols-1 gap-3 [&:not(:has(*))]:hidden">
-      {#if vault.sessionExpiredByIdle}
-        <p
-          class="nk-banner nk-banner-warning px-4 py-3 text-sm text-foreground"
-          data-testid="login-session-expired"
-          role="status"
-        >
-          {vault.t(I18N_KEYS.SessionExpiredIdle)}
-        </p>
-      {/if}
-
-      {#if showQrOnboarding && onUseEnrollmentCode}
-        <JoinThisDevice
-          {vault}
-          {isVerifying}
-          code={prefillEnrollmentCode}
-          {onUseEnrollmentCode}
-        />
-      {:else if !showCreateVault && !sentinelInvitationRequest.trim()}
-        {#if showAccessSheet && !accessBesideCard}
-          {@render accessSheet(true)}
+      {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
+        ? { unlockPanel: sentinelCeremony }
+        : {}}
+      {...pinPrompt.kind !== PinPromptKind.Closed &&
+      pinPrompt.kind !== PinPromptKind.FirstVault &&
+      !vault.deviceProtectionReady
+        ? { identityPrompt: cardPinUnlock }
+        : {}}
+      {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
+      {...(showCreateVault || sentinelInvitationRequest.trim()) &&
+      !showQrOnboarding
+        ? { vaultSetup: vaultSetupPanel }
+        : newVaultOpen &&
+            (showLocalUnlock || showVaultPicker || identityCardsShown)
+          ? { vaultSetup: newVaultPanel }
+          : {}}
+      vaultSetupOpen={newVaultOpen ||
+        Boolean(sentinelInvitationRequest.trim()) ||
+        vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares}
+    >
+      <div class="grid min-w-0 grid-cols-1 gap-3 [&:not(:has(*))]:hidden">
+        {#if vault.sessionExpiredByIdle}
+          <p
+            class="nk-banner nk-banner-warning px-4 py-3 text-sm text-foreground"
+            data-testid="login-session-expired"
+            role="status"
+          >
+            {vault.t(I18N_KEYS.SessionExpiredIdle)}
+          </p>
         {/if}
-      {/if}
-    </div>
-  </IdentitiesHub>
+
+        {#if showQrOnboarding && onUseEnrollmentCode}
+          <JoinThisDevice
+            {vault}
+            {isVerifying}
+            code={prefillEnrollmentCode}
+            {onUseEnrollmentCode}
+          />
+        {:else if !showCreateVault && !sentinelInvitationRequest.trim()}
+          {#if showAccessSheet && !accessBesideCard}
+            {@render accessSheet(true)}
+          {/if}
+        {/if}
+      </div>
+    </IdentitiesHub>
+  {/snippet}
+
+  {#if guidedBackup && vault.keyringRecoveryOpen}
+    <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
+      {@render accessSheet(false)}
+    </ReceiverSetupGuide>
+  {:else if returning && !vault.keyringRecoveryOpen && !showSetup}
+    {@render vaultSetupPanel()}
+  {:else if choosingStorage}
+    <FirstRunStorageStep {vault} />
+  {:else if confirmedFirstVault}
+    <LocalSetupStage {vault} current={2} focusOnReturn="setup-resume-vault">
+      <DeviceSetupVaultCopy {vault} />
+      <Button disabled={isVerifying || isInitializing} id="setup-resume-vault" data-testid="setup-resume-vault" onclick={resumeLocalSetup}>
+        {vault.t(I18N_KEYS.FirstRunVaultCreate)}
+      </Button>
+    </LocalSetupStage>
+  {:else if guidedUnlock}
+    <GuidedDeviceUnlock
+      {vault}
+      {isVerifying}
+      {isInitializing}
+      {pinProtected}
+      discovering={setupCatalog.readingProtection ? !setupCatalog.protectionReadFailed : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
+      {...setupCatalog.protectionReadFailed ? { onRetry: () => vault.init() }
+        : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
+          ? { onRetry: () => setupDirectory.reload() } : {}}
+      onUnlock={unlockStandalone}
+      pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
+      onUnlockPin={unlockGuidedPin}
+      onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
+      {...onLockScreen ? { onVisibility: onLockScreen } : {}}
+    />
+  {:else}
+    {@render hub()}
+  {/if}
 </div>

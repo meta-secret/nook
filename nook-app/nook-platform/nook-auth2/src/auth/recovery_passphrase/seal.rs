@@ -2,7 +2,7 @@
 //!
 //! An age file whose only recipient is the passphrase, at scrypt work
 //! factor 18.
-//! The plaintext is the member's X25519 secret and Ed25519 signing seed.
+//! The plaintext is the member's age PQ secret and Ed25519 signing seed.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -30,7 +30,7 @@ impl ScryptWorkFactor {
     const RECOVERY: Self = Self(18);
 }
 
-/// The private keys of one recovery member: the X25519 key DEKs are wrapped
+/// The private keys of one recovery member: the age PQ key DEKs are wrapped
 /// to and the Ed25519 seed it signs with. They exist in memory only, while
 /// a passphrase is added or used.
 pub struct RecoverySecret {
@@ -77,7 +77,7 @@ impl RecoverySecret {
         })
     }
 
-    /// The X25519 key: its public half is the member's encryption key.
+    /// The age PQ key: its public half is the member's encryption key.
     #[must_use]
     pub fn app_key(&self) -> &AppKey {
         &self.app_key

@@ -240,6 +240,7 @@ impl Extension {
         let plan = IdentityJoinCompletion {
             directory: &self.directory,
             app_key: &member.app,
+            signer: &member.signer,
             state: &state,
             local_log,
         }

@@ -5,6 +5,9 @@ import {
   saveVaultLogin,
   unlockExtensionPopupPin,
 } from './helpers/paired-pin-extension'
+import { getServiceWorker } from './helpers/extension-smoke-runtime'
+import { SidePanelPageNeedMessageType } from '../src/lib/side-panel-page-need'
+import { SitePageNeed } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { MOCK_AUTH_SECOND_TOTP_SECRET, startMockAuthServer } from './mock-auth'
 import { MockAuthProviderScenarios } from './mock-auth-provider-scenarios'
 import { NamedLoginScenario } from './login-form-named-properties'
@@ -36,7 +39,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth empty vault',
     })
@@ -104,7 +107,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -113,7 +115,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth quirks vault',
     })
@@ -136,14 +138,15 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         },
       )
 
-      await expectPilotNamecheapShellSuccess({
-        context: paired.context,
-        url: `${mockAuth.origin}/login-with-hidden-header`,
-      })
-      await expectPilotNamecheapDirectRouteSuccess({
-        context: paired.context,
-        url: `${mockAuth.origin}/myaccount/login/`,
-      })
+      await saveVaultLogin(
+        paired.vaultPage,
+        namecheapOrigin,
+        'alice@nook.test',
+        'extension-fill-password',
+      )
+      const namecheap = { context: paired.context, mockOrigin: mockAuth.origin }
+      await expectPilotNamecheapShellSuccess(namecheap)
+      await expectPilotNamecheapDirectRouteSuccess(namecheap)
 
       // Facebook: aria-hidden ancestor must not block CSS-visible email/pass.
       await expectPilotPlainSuccess(
@@ -159,7 +162,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -168,7 +170,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock Google auth vault',
     })
@@ -219,7 +221,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -336,7 +337,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock X auth vault',
     })
@@ -433,7 +434,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -442,7 +442,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock Microsoft consumer auth vault',
     })
@@ -538,7 +538,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -549,7 +548,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock GitHub auth vault',
     })
@@ -623,7 +622,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -722,7 +720,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth wrong-password vault',
     })
@@ -750,7 +748,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       await expect(loginPage).toHaveURL(/\/plain\/login$/)
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -759,7 +756,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth multi-2fa vault',
     })
@@ -827,7 +824,6 @@ test.describe('PIN Pilot mock-auth coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })
@@ -861,17 +857,71 @@ async function expectPilotPlainSuccess(
   await page.close()
 }
 
+const namecheapOrigin = 'https://namecheap.com'
+
 type NamecheapPilotRequest = {
   readonly context: BrowserContext
-  readonly url: string
+  readonly mockOrigin: string
 }
 
-async function expectPilotNamecheapShellSuccess({
-  context,
-  url,
-}: NamecheapPilotRequest): Promise<void> {
+async function openNamecheapFixture(
+  { context, mockOrigin }: NamecheapPilotRequest,
+  pathname: string,
+): Promise<Page> {
   const page = await context.newPage()
-  await page.goto(url)
+  // The extension's own packaged resources stay local to Chromium.
+  await page.route(/^https?:\/\//, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.origin !== namecheapOrigin || request.method() !== 'GET') {
+      await route.abort()
+      return
+    }
+    const localResponse = await page.request.get(
+      `${mockOrigin}${url.pathname}${url.search}`,
+      { maxRedirects: 0 },
+    )
+    await route.fulfill({ response: localResponse })
+  })
+  await page.goto(`${namecheapOrigin}${pathname}`)
+  await expect(page.getByTestId('mock-auth-scenario')).toHaveText(
+    'hidden-header-login',
+  )
+  return page
+}
+
+async function expectPilotNamecheapShellSuccess(
+  request: NamecheapPilotRequest,
+): Promise<void> {
+  const page = await openNamecheapFixture(request, '/login-with-hidden-header')
+  await expect(page.locator('#main-password')).toBeVisible()
+  await expect(page.locator('#header-password')).toHaveCount(0)
+  // The real content script must be able to classify the populated login form
+  // before its missing widget can prove that the drawer gate suppressed it.
+  const worker = await getServiceWorker(request.context)
+  const target = {
+    url: page.url(),
+    origin: namecheapOrigin,
+    type: SidePanelPageNeedMessageType.Query,
+  }
+  await expect
+    .poll(() =>
+      worker.evaluate(async (target) => {
+        const [tab] = await chrome.tabs.query({ url: target.url })
+        if (typeof tab?.id !== 'number') return false
+        try {
+          const classification: unknown = await chrome.tabs.sendMessage(
+            tab.id,
+            { type: target.type, payload: { origin: target.origin } },
+            { frameId: 0 },
+          )
+          return classification
+        } catch {
+          return false
+        }
+      }, target),
+    )
+    .toEqual({ kind: 'needed', need: SitePageNeed.Credentials })
   const widget = page.locator('#nook-auth-widget')
   await expect(widget).toHaveCount(0)
   await page.locator('#header-sign-in').click()
@@ -900,12 +950,10 @@ async function expectPilotNamecheapShellSuccess({
   await page.close()
 }
 
-async function expectPilotNamecheapDirectRouteSuccess({
-  context,
-  url,
-}: NamecheapPilotRequest): Promise<void> {
-  const page = await context.newPage()
-  await page.goto(url)
+async function expectPilotNamecheapDirectRouteSuccess(
+  request: NamecheapPilotRequest,
+): Promise<void> {
+  const page = await openNamecheapFixture(request, '/myaccount/login/')
   const widget = page.locator('#nook-auth-widget')
   await expect(widget.getByText('Ready to sign in')).toBeVisible()
   await page.close()

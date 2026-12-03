@@ -3,11 +3,15 @@ import {
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
+import type { GuidedKeyringInvite } from "../guided-keyring-invite";
+import type { GuidedKeyringJoin } from "../identity-join-wait";
+import type { ProviderKind } from "$lib/auth/providers";
 import type { JoinRequest, VaultMember } from "$lib/nook";
 import {
   DeviceProtectionStatus,
   JoinEnrollmentState,
   type NookVaultManager,
+  type OAuthFilePreset,
 } from "$app-wasm";
 export enum ManagerSessionKind {
   Unavailable = "unavailable",
@@ -17,6 +21,31 @@ export enum ManagerSessionKind {
 export type ManagerSession =
   | { kind: ManagerSessionKind.Unavailable }
   | { kind: ManagerSessionKind.Available; manager: NookVaultManager };
+export type IssuedEnrollmentAccount = {
+  readonly service: OAuthFilePreset;
+  readonly email: string;
+};
+
+/** Plaintext invitation details live only in this unlocked session. */
+export type IssuedEnrollment = {
+  readonly code: string;
+  readonly passphrase: string;
+  readonly providerIds: readonly string[];
+  readonly accounts: readonly IssuedEnrollmentAccount[];
+};
+
+export enum ReceiverAccessSource {
+  Invitation = "invitation",
+  Backup = "backup",
+}
+
+/** The signed identity and cloud opened by the receiver, before saving any vault. */
+export type ReceivedVaultAccess = {
+  readonly source: ReceiverAccessSource;
+  readonly identityId: string;
+  readonly cloud: ProviderKind;
+};
+
 export class VaultSessionState {
   private managerState = $state<ManagerSession>({
     kind: ManagerSessionKind.Unavailable,
@@ -65,7 +94,17 @@ export class VaultSessionState {
 
   /** A one-time invite code is being issued or joined; sync waits. */
   isInviteBusy = $state(false);
-  enrollmentCode = $state("");
+  /** Invalidates pending issuer work when the handoff ends. */
+  enrollmentIssueRevision = 0;
+  issuedEnrollment = $state.raw<IssuedEnrollment | false>(false);
+  get enrollmentCode(): string {
+    return this.issuedEnrollment ? this.issuedEnrollment.code : "";
+  }
+  /** Cancels in-flight receiver work when the invitation surface is left. */
+  enrollmentJoinRevision = 0;
+  guidedKeyringInvite = $state.raw<GuidedKeyringInvite | false>(false);
+  guidedKeyringJoin = $state.raw<GuidedKeyringJoin | false>(false);
+  receivedVaultAccess = $state.raw<ReceivedVaultAccess | false>(false);
   prefillEnrollmentCode = $state("");
   enrollmentFromUrlPending = $state(false);
   loginEnrollmentCode = $state("");

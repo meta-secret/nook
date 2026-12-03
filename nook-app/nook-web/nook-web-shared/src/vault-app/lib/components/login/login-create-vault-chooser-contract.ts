@@ -29,6 +29,7 @@ export type LoginCreateVaultChooserProps = {
   isVerifying: boolean;
   isInitializing: boolean;
   onCreateDeviceVault: (label: string) => void | Promise<void>;
+  returning?: boolean;
   onConnectStorage: () => void;
   /** Redeems an identity enrollment code so this app can join the identity. */
   onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>;

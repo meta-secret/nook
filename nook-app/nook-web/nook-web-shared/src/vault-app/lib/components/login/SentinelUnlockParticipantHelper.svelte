@@ -297,6 +297,7 @@
             >
               <EnrollmentQrCode
                 enrollmentLink={response}
+                fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
                 loadingLabel={vault.t(
                   I18N_KEYS.ArchitectureModesSentinelUnlockQrLoading,
                 )}

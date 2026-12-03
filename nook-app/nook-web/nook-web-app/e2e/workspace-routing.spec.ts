@@ -1,15 +1,124 @@
 import { expect, test } from './fixtures'
 import {
   authorizeDeviceProtection,
+  unlockSetupWorkspace,
+  expectSetupLocked,
   connectLocalVault,
+  createFirstRunKey,
+  disableVaultIdleLock,
+  readLocalVaultYamlFromIdb,
+  revealSecretValue,
+  saveApiKeyInVault,
+  storeIdOfVaultYaml,
+  waitForStorageChainIdle,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   signedSentinelInvitation,
   openVaultPage,
   openKeysPage,
   openOpenVaultPanel,
+  openIdentitiesPage,
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
+  test('opens the guided offline vault and manages it from its ordinary workspace', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createFirstRunKey(page)
+    const name = 'Local travel vault'
+    const guide = page.getByTestId('setup-guide')
+    const open = guide.getByTestId('setup-open-vault')
+    const startCloud = guide.getByTestId('setup-start-cloud')
+    const steps = guide
+      .getByRole('list', { name: 'Setup progress' })
+      .getByRole('listitem')
+    await expect(open).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await disableVaultIdleLock(page)
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
+    await expect(guide.getByTestId('login-vault-name-input')).toHaveCount(0)
+    await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
+    await expect(startCloud).toHaveAccessibleDescription(
+      /Find your keyrings or create a new one/,
+    )
+    await expect(open).toHaveAccessibleName('Use this device only')
+    await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
+    await expect(page.getByTestId('header-lock-vault-btn')).toHaveCount(0)
+    await expect(
+      guide.getByRole('button', { name: 'Lock', exact: true }),
+    ).toHaveCount(0)
+    await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+    await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
+    await open.click()
+    const draft = guide.getByTestId('login-vault-name-input')
+    await draft.fill(name)
+    await guide.getByTestId('setup-local-back').click()
+    await expect(startCloud).toBeEnabled()
+    await open.click()
+    await expect(draft).toHaveValue(name)
+    await guide.getByTestId('login-create-device-vault-btn').click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
+    const secret = { label: 'Offline access', value: 'synthetic-local-value' }
+    await saveApiKeyInVault(page, secret.label, secret.value)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: secret.label }),
+    ).toBeVisible()
+    await waitForStorageChainIdle(page)
+
+    await page.getByTestId('vault-start-cloud').click()
+    await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
+    await expect(guide.getByTestId('provider-option-oauth-file')).toBeEnabled()
+    await guide.getByTestId('setup-back-to-ready').press('Enter')
+    await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
+    await expect(startCloud).toBeFocused()
+    await startCloud.press('Enter')
+    await expect(guide.getByTestId('provider-option-oauth-file')).toBeFocused()
+    await guide.getByTestId('setup-back-to-ready').click()
+    await expect(startCloud).toBeFocused()
+    const origin = new URL(page.url()).origin
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).origin === origin
+        ? route.fallback()
+        : route.abort('internetdisconnected'),
+    )
+    await page.reload()
+    await unlockSetupWorkspace(page)
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(open).toBeVisible()
+    await open.click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    await page.getByTestId('header-lock-vault-btn').click()
+    await expect(page.getByTestId('login-gate')).toBeVisible()
+    await page.goto('/setup')
+    const unlock = await expectSetupLocked(page)
+    await expect(page.getByRole('main')).not.toContainText(name)
+    await expect(page.getByRole('main')).not.toContainText(storeId)
+    await unlock.click()
+    await expect(page).toHaveURL(/\/setup$/)
+    await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
+    await expect(guide).toContainText(name)
+    await open.click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    expect(storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))).toBe(
+      storeId,
+    )
+    expect((await revealSecretValue(page, secret.label)) === secret.value).toBe(
+      true,
+    )
+
+    await page.getByTestId('header-identities-btn').click()
+    await expect(page).toHaveURL(/\/identities$/)
+    const hub = page.getByTestId('identities-hub')
+    await expect(hub.getByTestId('identity-vault-row')).toHaveAttribute(
+      'data-store-id',
+      storeId,
+    )
+    await expect(guide).toHaveCount(0)
+    await hub.getByTestId('identity-overview-toggle').click()
+    await expect(page.getByTestId('identity-overview')).toBeVisible()
+  })
+
   test('routes between primary pages', async ({ page }) => {
     await connectLocalVault(page)
     const initialHistoryLength = await page.evaluate(() => history.length)
@@ -30,6 +139,7 @@ test.describe('persistent workspace routing', () => {
     // detail opens a page with its own address, and Back returns to it.
     await page.getByTestId('header-identities-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await openIdentitiesPage(page)
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
     await expect(page.getByTestId('identity-overview')).toBeVisible()
@@ -56,7 +166,7 @@ test.describe('persistent workspace routing', () => {
 
     await page.getByTestId('header-identities-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
     await page.getByTestId('help-open-btn').click()
     await expect(page).toHaveURL(/\/help$/)
@@ -93,7 +203,7 @@ test.describe('persistent workspace routing', () => {
         }),
     )
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
     expect(new URL(page.url()).search).toBe('')
   })
 
@@ -195,7 +305,7 @@ test.describe('persistent workspace routing', () => {
     await page.getByTestId('help-header-close').click()
 
     await headerIdentities.click()
-    await expect(page.getByTestId('identities-hub')).toBeVisible({
+    await expect(page.getByTestId('identities-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
   })
@@ -288,9 +398,9 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/vault\/import$/)
     await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
-    await page.getByTestId('header-identities-btn').click()
+    await openIdentitiesPage(page)
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
     await expect(page.getByTestId('identity-overview')).toBeVisible({
@@ -298,7 +408,7 @@ test.describe('persistent workspace routing', () => {
     })
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identities-hub')).toBeVisible()
+    await expect(page.getByTestId('identities-workspace')).toBeVisible()
   })
 
   test('leaves an active secret draft cleanly before opening header access', async ({

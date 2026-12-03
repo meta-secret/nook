@@ -246,7 +246,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Popular login templates vault',
     })
@@ -272,7 +272,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -281,7 +280,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Popular login rejected templates vault',
     })
@@ -345,7 +344,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -355,7 +353,7 @@ test.describe('popular login fixture coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
     expect(singleStepPasswordTemplates.length).toBeGreaterThan(0)
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Popular login fill vault',
     })
@@ -383,7 +381,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -392,7 +389,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Credential pair field audit vault',
     })
@@ -470,7 +467,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -479,7 +475,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Credential pair rejection audit vault',
     })
@@ -548,7 +544,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -557,7 +552,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Instagram login audit vault',
     })
@@ -592,7 +587,6 @@ test.describe('popular login fixture coverage', () => {
       await successPage.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -600,7 +594,7 @@ test.describe('popular login fixture coverage', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Instagram rejection audit vault',
     })
@@ -625,7 +619,6 @@ test.describe('popular login fixture coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -634,7 +627,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Popular identifier-first templates vault',
     })
@@ -677,7 +670,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -686,7 +678,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Popular identifier-first wrong-password vault',
     })
@@ -711,7 +703,6 @@ test.describe('popular login fixture coverage', () => {
       await page.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -720,7 +711,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Targeted auth shell detector vault',
     })
@@ -790,7 +781,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -799,7 +789,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Targeted auth shell success vault',
     })
@@ -886,7 +876,6 @@ test.describe('popular login fixture coverage', () => {
       await passwordThenOtpPage.close()
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -895,7 +884,7 @@ test.describe('popular login fixture coverage', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Targeted auth shell rejection vault',
     })
@@ -931,7 +920,6 @@ test.describe('popular login fixture coverage', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

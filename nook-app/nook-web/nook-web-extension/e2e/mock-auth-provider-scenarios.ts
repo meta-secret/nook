@@ -57,7 +57,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock Amazon auth vault',
       })
@@ -174,7 +174,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -187,7 +186,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock LinkedIn auth vault',
       })
@@ -309,7 +308,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -322,7 +320,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock Netflix auth vault',
       })
@@ -439,7 +437,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -452,7 +449,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock Booking.com auth vault',
       })
@@ -605,7 +602,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -618,7 +614,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock Tesla auth vault',
       })
@@ -765,7 +761,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -778,7 +773,7 @@ export class MockAuthProviderScenarios {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: 'Mock Airbnb auth vault',
       })
@@ -852,7 +847,8 @@ export class MockAuthProviderScenarios {
         const widget = page.locator('#nook-auth-widget')
         await expect(widget.getByText('Ready to sign in')).toBeVisible()
         await widget.getByRole('button', { name: 'Sign in' }).click()
-        await expect(identity).toHaveValue('alice@nook.test')
+        // The form records its submitted identity before navigating and unmounting.
+        await expect(page).toHaveURL(new URL('/plain/success', airbnbUrl).href)
         await expect(page.getByTestId('mock-auth-success')).toHaveText(
           'Authentication complete',
           { timeout: 20_000 },
@@ -891,7 +887,6 @@ export class MockAuthProviderScenarios {
         await page.close()
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }

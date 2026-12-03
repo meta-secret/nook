@@ -1,5 +1,7 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_core::{ResolvedPasskeyDetails, SecretId};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether an optional passkey name adds information to the detail panel.
 #[wasm_bindgen]

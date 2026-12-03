@@ -238,6 +238,7 @@
       <div class="grid gap-3 sm:grid-cols-[160px_1fr]">
         <EnrollmentQrCode
           enrollmentLink={generatedParticipantResponseLink}
+          fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
           loadingLabel={vault.t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
         />
         <div class="space-y-2">

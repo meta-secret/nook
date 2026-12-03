@@ -17,7 +17,10 @@ import {
 import type { ProviderActionsContext } from '$lib/vault/action-contexts'
 import { VaultState } from '$lib/vault.svelte'
 import { ProviderConnectionActions } from '$lib/vault/provider-connection'
-import { ProviderConnectionPhase } from '$lib/vault/provider-connection-progress'
+import {
+  FirstCloudConnection,
+  ProviderConnectionPhase,
+} from '$lib/vault/provider-connection-progress'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
@@ -193,6 +196,70 @@ describe('local-folder provider connection', () => {
     expect(scenario.state.errorMsg).toBe('captured-sync-failure')
     expect(scenario.state.loginSetup.kind).toBe(LoginSetupKind.Active)
     expect(scenario.state.addProviderOpen).toBe(true)
+  })
+
+  test('an explicit duplicate rejection leaves the guide editable and never syncs an unrelated mount', async () => {
+    const scenario = providerConnectionScenario(() =>
+      ok(ProviderSyncOutcome.Synced),
+    )
+    const duplicate = new VaultStorageFailure(
+      VaultStorageFailureKind.DuplicateProvider,
+    )
+    vi.spyOn(scenario.state, 'ensureProviderSaved').mockResolvedValue(
+      err(duplicate),
+    )
+    const attempt = new FirstCloudConnection({
+      mountId: 'new-mount',
+      current: () => true,
+    })
+    const beforeCheckpoint = vi.fn().mockResolvedValue(true)
+    const request = { attempt, beforeCheckpoint }
+    expect(await scenario.actions.connectAndSyncStagedProvider(request)).toBe(
+      false,
+    )
+    expect(scenario.state.errorMsg).toBe(
+      scenario.state.t(duplicate.translationKey),
+    )
+    expect(attempt.saved).toBe(false)
+    expect(beforeCheckpoint).not.toHaveBeenCalled()
+    expect(scenario.syncProviderById).not.toHaveBeenCalled()
+  })
+
+  test('retries the exact saved mount after identity reconciliation fails, without registering it again', async () => {
+    const scenario = providerConnectionScenario(() =>
+      ok(ProviderSyncOutcome.Synced),
+    )
+    const provider = localFolderProvider()
+    const other = { ...provider, id: 'another-mounted-folder' }
+    const attempt = new FirstCloudConnection({
+      mountId: provider.id,
+      current: () => true,
+    })
+    const save = vi
+      .spyOn(scenario.state, 'ensureProviderSaved')
+      .mockImplementation(async () => {
+        scenario.state.providers = [provider, other]
+        scenario.state.clearLoginSetup()
+        scenario.state.addProviderOpen = false
+        return ok(ProviderSaveOutcome.Saved)
+      })
+    const beforeCheckpoint = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+    const request = { attempt, beforeCheckpoint }
+    expect(await scenario.actions.connectAndSyncStagedProvider(request)).toBe(
+      false,
+    )
+    expect(scenario.syncProviderById).not.toHaveBeenCalled()
+    expect(attempt.saved).toBe(true)
+    expect(await scenario.actions.connectAndSyncStagedProvider(request)).toBe(
+      true,
+    )
+    expect(save).toHaveBeenCalledExactlyOnceWith(attempt)
+    expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ providerId: provider.id }),
+    )
   })
 
   test('shows the typed sync failure', async () => {

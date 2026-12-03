@@ -187,9 +187,9 @@
             <button
               class="system-label"
               type="button"
-              data-detail="A device-specific X25519 identity opens only the cryptographic envelopes addressed to it."
+              data-detail="Each device uses an age identity that combines X25519 and ML-KEM-768 to open its own envelopes."
             >
-              X25519_DEVICE_IDENTITY
+              AGE_PQ_DEVICE_IDENTITY
             </button>
             <button
               class="system-label"
@@ -298,9 +298,9 @@
               <span class="card-code">IDENTITY_ROOT / 01</span>
               <h3>Device identity</h3>
               <p data-i18n="architecture.identity_detail">
-                Each authorized device holds its own protected X25519 identity.
-                Plaintext identity material exists only inside an unlocked
-                session.
+                Each authorized device holds its own protected hybrid age
+                identity. Plaintext identity material exists only inside an
+                unlocked session.
               </p>
             </article>
             <article class="system-card">
@@ -403,7 +403,7 @@
                 aria-pressed="false"
                 data-code="PASSKEY_DERIVED_ID"
                 data-i18n-detail="crypto.passkey_identity"
-                data-detail="Nook derives a deterministic age X25519 device identity from WebAuthn PRF output and the credential user handle."
+                data-detail="Nook derives the hybrid age identity from the WebAuthn PRF output and the credential’s user handle."
               >
                 Passkey-derived device identity
               </button>
@@ -411,11 +411,11 @@
                 class="crypto-term"
                 type="button"
                 aria-pressed="false"
-                data-code="X25519 · DEVICE_ENVELOPE"
+                data-code="X25519 + ML-KEM-768"
                 data-i18n-detail="crypto.x25519"
-                data-detail="Each device public key receives its own encrypted vault-key or recovery-share envelope; only the matching identity can open it."
+                data-detail="Nook combines X25519 and ML-KEM-768 to encrypt a vault key or recovery share for each device. Only the matching identity can open it."
               >
-                X25519 device envelopes
+                Hybrid device envelopes
               </button>
               <button
                 class="crypto-term"
@@ -513,7 +513,7 @@
                 aria-pressed="false"
                 data-code="AGE · ENCRYPTED"
                 data-i18n-detail="crypto.age"
-                data-detail="Nook uses the age format for X25519 recipient envelopes and scrypt-protected ciphertext while keeping the cryptographic operations in Rust."
+                data-detail="Nook uses age in Rust for hybrid device encryption and scrypt-based passphrase protection."
               >
                 age encryption
               </button>

@@ -1,8 +1,10 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use crate::TypedOutput;
 use nook_core::{AuthenticationWorkflowMatch, SecretId, WebsiteLoginSaveDecision};
 use tsify::Tsify;
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Generated structural input for one explicitly selected credential value.
 #[derive(serde::Serialize, serde::Deserialize, Tsify)]

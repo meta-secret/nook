@@ -1,0 +1,217 @@
+.nk-stage,
+.device-setup-layout {
+  --setup-max-width: 35rem;
+  --setup-row-gap: 1rem;
+}
+.nk-stage:has(.device-setup-layout) > .app-shell-content {
+  padding-top: clamp(1.25rem, 2vw, 1.5rem);
+}
+.nk-stage:has(.device-setup-layout) .quiet-vault-status {
+  width: min(100%, var(--setup-max-width));
+  margin-inline: auto;
+  padding-inline: 0;
+}
+.nk-stage:has(.device-setup-layout) {
+  --setup-stage-canvas: var(--background);
+  background: var(--setup-stage-canvas);
+}
+.dark .nk-stage:has(.device-setup-layout),
+.nk-stage.dark:has(.device-setup-layout) {
+  --setup-stage-canvas: #292a2b;
+}
+/* Portrait silhouettes use the same dot pitch on both devices. */
+.device-setup-layout {
+  --dot-pitch: clamp(2.6px, 0.7vw, 3.5px);
+  --device-width: calc(11 * var(--dot-pitch));
+  --destination-width: calc(31 * var(--dot-pitch));
+  --marker: 44px;
+  --source-axis: calc(var(--device-width) / 2);
+  --destination-inset: calc(var(--destination-width) / 2);
+  --sender-columns: repeat(3, minmax(0, 1fr));
+  --setup-canvas: var(--background);
+  --setup-ink: var(--foreground);
+  --setup-quiet: var(--muted-foreground);
+  --setup-dim: var(--muted-foreground);
+  --setup-rule: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --setup-signal: var(--primary);
+  --setup-shadow: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --setup-action: var(--secondary);
+  color: var(--setup-ink);
+}
+.device-setup-layout.receiving {
+  --receiver-device: max(var(--marker), var(--device-width));
+  --receiver-cloud: max(var(--marker), calc(17 * var(--dot-pitch)));
+  --receiver-columns: var(--receiver-device) minmax(0, 1fr)
+    var(--receiver-cloud);
+}
+@media (max-width: 540px) {
+  .device-setup-layout {
+    --marker: 32px;
+  }
+}
+.dark .device-setup-layout {
+  --setup-canvas: var(--setup-stage-canvas, #292a2b);
+  --setup-ink: #f2f2ee;
+  --setup-quiet: #c1c3bf;
+  --setup-dim: #979a96;
+  --setup-rule: #5d605e;
+  --setup-signal: #e5e7e1;
+  --setup-shadow: #232526;
+  --setup-action: #343638;
+}
+
+.device-setup-layout button.device-setup-primary {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding: 10px 20px;
+  white-space: normal;
+  line-height: 1.3;
+  clip-path: none;
+  background: var(--setup-signal);
+  color: var(--setup-canvas);
+  box-shadow: none;
+  font-weight: 600;
+}
+.device-setup-layout button.device-setup-primary:hover,
+.device-setup-layout button.device-setup-primary:focus-visible {
+  outline: 2px solid var(--setup-signal);
+  outline-offset: 2px;
+}
+
+@media (max-width: 540px) {
+  .device-setup-layout button.device-setup-primary {
+    width: 100%;
+  }
+}
+
+.device-setup-layout .setup-dock-row {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.25rem clamp(1rem, 4vw, 2.5rem);
+}
+.device-setup-layout .setup-dock-context {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device-setup-layout .setup-dock-context h2 {
+  margin: 0;
+  color: var(--setup-ink);
+  font-size: clamp(1.1rem, 3vw, 1.35rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+.device-setup-layout .setup-dock-context p {
+  margin: 0.35rem 0 0;
+  color: var(--setup-quiet);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.device-setup-layout .setup-dock-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.5rem;
+}
+.device-setup-layout .setup-dock-back,
+.device-setup-layout .device-setup-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
+  color: var(--setup-quiet);
+  font-size: 0.875rem;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: none;
+}
+.device-setup-layout .setup-dock-back {
+  justify-self: start;
+}
+.device-setup-layout .device-setup-secondary {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+/* Keep progressive options aligned with the action they configure. */
+.device-setup-layout summary.device-setup-secondary {
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+.device-setup-layout summary.device-setup-secondary::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.device-setup-layout details[open] > summary.device-setup-secondary::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.device-setup-layout :is(.setup-dock-back, .device-setup-secondary):hover {
+  color: var(--setup-ink);
+}
+.device-setup-layout
+  :is(
+    .setup-dock-back,
+    .device-setup-secondary,
+    .device-setup-input
+  ):focus-visible {
+  outline: 2px solid var(--setup-signal);
+  outline-offset: 2px;
+}
+.device-setup-layout .device-setup-input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--setup-rule);
+  background: var(--setup-canvas);
+  color: var(--setup-ink);
+  border-radius: 0;
+  padding-inline: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .device-setup-layout .setup-dock-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+}
+
+.device-setup-layout .setup-dock-context h2:focus-visible {
+  outline: none;
+  border-inline-start: 2px solid var(--setup-ink);
+  padding-inline-start: 0.5rem;
+  margin-inline-start: calc(-0.5rem - 2px);
+}
+
+.device-setup-layout .receiver-keyring {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--setup-rule);
+}
+.device-setup-layout .receiver-keyring button {
+  min-height: 2.75rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

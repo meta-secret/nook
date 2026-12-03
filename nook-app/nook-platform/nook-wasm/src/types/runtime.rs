@@ -1,9 +1,11 @@
-use super::{wasm_bindgen, window};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use super::window;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;
 use nook_core::SupportedAppLocale;
 use nook_core::{ClientRunMode, RuntimeConfigValue, VaultRuntimePolicy};
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[tsify::declare]
 pub type NookAppLocale = nook_core::SupportedAppLocale;

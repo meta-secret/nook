@@ -12,6 +12,8 @@ use crate::NookError;
 use nook_core::{IdentitySelection, LocalIdentityKeyring, MultiDeviceError};
 use rexie::TransactionMode;
 
+mod approved_join;
+pub(crate) use approved_join::ApprovedIdentityJoin;
 mod protection;
 mod signing;
 

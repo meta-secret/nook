@@ -655,6 +655,7 @@ mod tests {
         // A phone approved through its join request is a device of its own.
         let phone = Installation::new()?;
         fixture.request_join(&phone)?;
+        assert_eq!(device_count(&fixture.state()?), 1);
         let approval = fixture
             .state()?
             .approval_operation(&IdentityApprovalRequest {

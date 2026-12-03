@@ -183,6 +183,8 @@ export class ExtensionConnectPageSteps {
       case FirstRunStage.Off:
         return ExtensionConnectVaultCreation.None;
       case FirstRunStage.Protect:
+      case FirstRunStage.Discover:
+      case FirstRunStage.LocalVault:
       case FirstRunStage.Storage:
       case FirstRunStage.Sync:
       case FirstRunStage.Name:

@@ -7,7 +7,7 @@ use crate::MemberLabelState;
 use crate::RecordTypeDeclaration;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppId, AuthKeyId, DeviceId};
-use age::x25519::Identity;
+use age::pq::Identity;
 use std::collections::HashMap;
 
 pub const MEMBER_RECORD_PREFIX: &str = "member:";
@@ -311,7 +311,7 @@ pub struct JoinRequest {
     pub requested_at: String,
 }
 
-/// Installation-local X25519 app key used to unwrap vault DEK envelopes.
+/// Installation-local age PQ app key used to unwrap vault DEK envelopes.
 ///
 /// Historical name was `DeviceIdentity`. New code must use [`AppKey`].
 #[derive(Clone)]

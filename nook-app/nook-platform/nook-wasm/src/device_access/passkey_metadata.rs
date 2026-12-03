@@ -1,5 +1,8 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Passkey attachment and backup-state browser projections.
-use super::{PasskeyAuthenticatorAttachment, PasskeyBackupState, wasm_bindgen};
+use super::{PasskeyAuthenticatorAttachment, PasskeyBackupState};
+use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NookPasskeyAttachmentState {

@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use super::{
     AppKeyIdentityMembership, IdentityDirectory, IdentityDirectoryRejection, IdentitySelection,
+    LocalIdentityLog,
 };
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
@@ -287,6 +288,14 @@ impl IdentityDirectory {
                 .ok_or_else(|| MultiDeviceError::IdentityNotFound {
                     identity_id: request.local_identity_id.to_string(),
                 })?;
+            // The storage transaction checks the old log. Recheck the
+            // directory read in that transaction too, since a vault or a
+            // second member may have arrived since the join was planned.
+            if !record.is_fresh_local_identity(LocalIdentityLog::Empty) {
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherIdentity {
+                    identity_id: record.identity_id.to_string(),
+                });
+            }
             record.identity_id = request.replicated_identity_id.clone();
             record.control_epoch = record.control_epoch.next();
             match request.label {
@@ -543,6 +552,52 @@ mod tests {
             .map(|vault| vault.store_id.clone())
             .collect::<Vec<_>>();
         assert_eq!(stores, vec![kept]);
+        Ok(())
+    }
+
+    #[test]
+    fn adoption_refuses_a_slot_that_gained_a_vault_or_another_member() -> anyhow::Result<()> {
+        let app = AppKey::generate()?;
+        let created = IdentityDirectory::empty().create_identity(IdentityCreation {
+            label: "Phone",
+            app_key: &app,
+            member_label: MemberLabelState::Unnamed,
+        })?;
+        let replicated = IdentityId::generate()?;
+        for (members, own_grants) in [
+            (vec![member(&AppKey::generate()?, "Laptop")], Vec::new()),
+            (
+                Vec::new(),
+                vec![grant(&app, &StoreId::generate()?, &VaultKeys::generate()?)?],
+            ),
+        ] {
+            let directory = created.directory.clone().apply_replicated_membership(
+                &ReplicatedIdentityMembership {
+                    public_name: &IdentityPublicName::Unpublished,
+                    identity_id: &created.identity_id,
+                    app_key: &app,
+                    members,
+                    revoked: Vec::new(),
+                    own_grants,
+                    removed_vaults: Vec::new(),
+                },
+            )?;
+            let result = directory
+                .clone()
+                .adopt_replicated_identity(&ReplicatedIdentityAdoption {
+                    local_identity_id: &created.identity_id,
+                    replicated_identity_id: &replicated,
+                    label: AdoptedIdentityLabel::Kept,
+                });
+            let Err(rejection) = result else {
+                anyhow::bail!("an established identity was rebound")
+            };
+            assert_eq!(rejection.directory, directory);
+            assert!(matches!(
+                rejection.cause,
+                MultiDeviceError::AppKeyBelongsToAnotherIdentity { .. }
+            ));
+        }
         Ok(())
     }
 

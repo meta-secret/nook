@@ -10,6 +10,12 @@ export enum DeviceProtectionGateFrame {
   HostSection = "host-section",
   /** The host already titles and explains the step; the gate shows controls only. */
   Embedded = "embedded",
+  /** Compact passkey or PIN controls in the three-layer onboarding guide. */
+  Onboarding = "onboarding",
+  /** An invite can add a fresh browser with an existing passkey. */
+  Invitation = "invitation",
+  /** First-run protection offers an existing passkey before enrollment. */
+  FirstRun = "first-run",
 }
 
 export enum DeviceProtectionSetupWorkflow {
@@ -21,3 +27,8 @@ export enum DeviceProtectionSetupWorkflow {
    * again. The web vault and the extension both lead here. */
   NotFound = "not-found",
 }
+
+export type DeviceProtectionPinEntry = {
+  readonly pin: string;
+  readonly confirmPin: string;
+};

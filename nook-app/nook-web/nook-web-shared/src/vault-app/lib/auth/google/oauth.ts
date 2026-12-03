@@ -118,6 +118,11 @@ export type GoogleDriveAccessGrant = {
   readonly account: OAuthAccountIdentity;
 };
 
+type GoogleAccountLookup = {
+  readonly accessToken: string;
+  readonly requireEmail: boolean;
+};
+
 type GoogleTokenCompletion = Result<GoogleOAuthTokens, OAuthFailure>;
 
 declare global {
@@ -229,9 +234,14 @@ class GoogleOAuthSession {
         const existing = document.querySelector(
           `script[src="${GIS_SCRIPT_URL}"]`,
         );
-        const loaded = () => resolve(ok(GoogleIdentityServicesReadiness.Ready));
-        const failed = () =>
+        const failed = () => {
+          document.querySelector(`script[src="${GIS_SCRIPT_URL}"]`)?.remove();
           resolve(err(new OAuthFailure(OAuthFailureKind.GoogleScript)));
+        };
+        const loaded = () => {
+          if (!window.google?.accounts?.oauth2) return failed();
+          resolve(ok(GoogleIdentityServicesReadiness.Ready));
+        };
         if (existing) {
           const oneTimeListenerOptions: AddEventListenerOptions = {
             once: true,
@@ -258,7 +268,13 @@ class GoogleOAuthSession {
   > {
     if (this.googleIdentityServices.kind === GoogleIdentityServicesKind.Loading)
       return this.googleIdentityServices.completion;
-    const completion = this.loadGisScript();
+    const completion = this.loadGisScript().then((result) => {
+      if (result.isErr())
+        this.googleIdentityServices = {
+          kind: GoogleIdentityServicesKind.NotLoaded,
+        };
+      return result;
+    });
     this.googleIdentityServices = {
       kind: GoogleIdentityServicesKind.Loading,
       completion,
@@ -318,6 +334,15 @@ class GoogleOAuthSession {
     }
   }
 
+  async prepareGoogleVaultFolderAuth(): Promise<
+    Result<GoogleOAuthInitializationOutcome, OAuthFailure>
+  > {
+    const slot = await this.tokenClientForScope(
+      GoogleDriveOAuthScope.VaultFolder,
+    );
+    return slot.map(() => GoogleOAuthInitializationOutcome.Initialized);
+  }
+
   async initGoogleSharedDriveAuth(): Promise<
     Result<GoogleOAuthInitializationOutcome, OAuthFailure>
   > {
@@ -354,7 +379,10 @@ class GoogleOAuthSession {
   async requestGoogleAccessToken(
     request: GoogleAccessTokenRequest,
   ): Promise<Result<GoogleOAuthTokens, OAuthFailure>> {
-    const admitted = await this.tokenClientForScope(request.scope);
+    const prepared = this.tokenClients.get(this.scopeString(request.scope));
+    const admitted = prepared
+      ? ok(prepared)
+      : await this.tokenClientForScope(request.scope);
     if (admitted.isErr()) return err(admitted.error);
     const slot = admitted.value;
     if (slot.request.kind === TokenRequestKind.AwaitingResponse)
@@ -436,9 +464,12 @@ class GoogleOAuthSession {
       return this.driveAccess(grant);
     });
   }
-  async fetchGoogleAccountEmail(
-    accessToken: string,
-  ): Promise<Result<GoogleAccountIdentity, OAuthFailure>> {
+  async fetchGoogleAccountEmail({
+    accessToken,
+    requireEmail,
+  }: GoogleAccountLookup): Promise<
+    Result<GoogleAccountIdentity, OAuthFailure>
+  > {
     let payload: unknown;
     try {
       const headers: HeadersInit = { Authorization: `Bearer ${accessToken}` };
@@ -470,6 +501,7 @@ class GoogleOAuthSession {
       return ok(identity);
     }
     if (
+      !requireEmail &&
       "displayName" in user &&
       typeof user.displayName === "string" &&
       user.displayName.trim()

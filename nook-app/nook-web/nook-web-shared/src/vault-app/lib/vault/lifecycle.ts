@@ -220,10 +220,6 @@ export class VaultInitializationActions {
             }
             deviceIdentityAuthorization = authorization.value;
             state.deviceAuthorizationInProgress = true;
-          } else if (
-            state.deviceProtectionStatus === DeviceProtectionStatus.Pin
-          ) {
-            return;
           }
           // A browser with no key yet makes it in first run's passkey step,
           // as it does outside e2e; it never gets one before that step.
@@ -529,10 +525,7 @@ class DeviceInitializationContinuation {
     }
 
     const enrollment = state.enrollmentLinkState;
-    if (
-      enrollment.kind === EnrollmentLinkKind.Pending &&
-      !state.isAuthenticated
-    ) {
+    if (enrollment.kind === EnrollmentLinkKind.Pending) {
       state.clearPendingEnrollmentFromUrl();
       state.prefillEnrollmentCode = enrollment.payload;
       state.enrollmentFromUrlPending = true;

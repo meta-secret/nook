@@ -4,12 +4,16 @@ import {
   provider_draft_credential_readiness,
   provider_failure_translation_key,
   type NookProviderSource,
-  type LocalFolderHandleId,
   type NookRemoteSource,
   type S3Connection,
   type ProviderDraft,
   type ProviderIdentityChoice,
 } from "$app-wasm";
+import {
+  WorkspacePath,
+  WorkspaceRoute,
+  WorkspaceRouteLookupKind,
+} from "$lib/app/workspace-route";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { googleOAuthSession } from "$lib/auth/google/oauth";
 import {
@@ -30,6 +34,7 @@ import {
   type IdentityJoinIntent,
 } from "$lib/vault/identity-join-wait";
 import {
+  localIdentityAction,
   IdentityJoinActions,
   IdentityJoinAsked,
   IdentityPlanActions,
@@ -39,6 +44,10 @@ import {
 } from "$lib/vault/identity-plan-actions";
 import { VaultOAuthActions } from "$lib/vault/oauth";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
+import { LoginSetupKind } from "$lib/vault/state/provider.svelte";
+import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
+import type { ProviderKind } from "$lib/auth/providers";
+import { ProviderPersistenceActions } from "$lib/vault/provider-persistence.svelte";
 import { IdentityPages } from "$lib/vault/identity-pages";
 import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
 import { IdentityDirectoryLoadKind } from "$lib/components/devices-access/identity-directory-view";
@@ -52,10 +61,23 @@ import { I18N_KEYS } from "../../../generated/i18n-keys";
 
 /** Where first run lists keyrings from: the signed-in Google account, or an
  * S3 location, which is staged only once it lists. */
-export type FirstRunProviderSource = Exclude<
+export type FirstRunProviderSource = Extract<
   NookRemoteSource,
-  { readonly handleId: LocalFolderHandleId }
+  { accessToken: string } | { configuration: S3Connection }
 >;
+
+export type BackupSelection = {
+  readonly identityId: string;
+  readonly current: () => boolean;
+};
+export type BackupRestore = (selection: BackupSelection) => Promise<boolean>;
+
+export type RecoveredBackup = {
+  readonly binding: ProviderFolderBinding;
+  readonly cloud: ProviderKind;
+  readonly identityId: string;
+  readonly current: () => boolean;
+};
 
 export enum FirstRunS3LocationKind {
   /** The picked provider is not a listed S3 location. */
@@ -231,10 +253,8 @@ export class FirstRunActions {
     this.vault.errorMsg = this.vault.t(I18N_KEYS.FirstRunDriveSignInChanged);
   }
 
-  /** The device key is ready. During first run it only makes the identity's
-   * key, and setup moves on to the storage choice; outside setup it creates
-   * the vault as before. A key that becomes ready again while setup is past
-   * it changes nothing: the vault waits for the identity. */
+  /** A fresh device chooses storage before committing to a keyring.
+   * Repeated protection notifications must not advance setup or create a vault. */
   async createWithDeviceKeys(label: string): Promise<void> {
     const vault = this.vault;
     switch (vault.firstRun) {
@@ -242,6 +262,8 @@ export class FirstRunActions {
       case FirstRunStage.Connect:
         await vault.createLocalVaultWithDeviceKeys(label);
         return;
+      case FirstRunStage.Discover:
+      case FirstRunStage.LocalVault:
       case FirstRunStage.Storage:
       case FirstRunStage.Sync:
       case FirstRunStage.Name:
@@ -278,7 +300,67 @@ export class FirstRunActions {
       this.nameNew(FirstRunPlace.SyncProvider);
       return;
     }
+    // Keep the protected device key free to adopt an existing cloud keyring.
     vault.firstRun = FirstRunStage.Storage;
+  }
+
+  /** Only an explicit creation commits the public keyring name. */
+  private async createFreshVault(label: string): Promise<boolean> {
+    const vault = this.vault;
+    const stage = vault.firstRun;
+    const epoch = vault.sessionEpoch;
+    if (
+      !label.trim() ||
+      !vault.deviceProtectionReady ||
+      vault.isVerifying ||
+      vault.isAuthenticated
+    )
+      return false;
+    vault.isVerifying = true;
+    try {
+      const named = await this.nameIdentity(
+        vault.t(I18N_KEYS.FirstRunNamePlaceholder),
+      );
+      if (
+        vault.firstRun !== stage ||
+        vault.sessionEpoch !== epoch ||
+        !vault.deviceProtectionReady
+      )
+        return false;
+      if (named.isErr()) {
+        vault.errorMsg = vault.t(named.error.translationKey);
+        return false;
+      }
+    } finally {
+      vault.isVerifying = false;
+    }
+    await vault.createLocalVaultWithDeviceKeys(label.trim());
+    return vault.isAuthenticated && vault.firstRun === stage;
+  }
+
+  /** Local creation temporarily switches the draft to this browser. Restore
+   * the chosen provider, including its bound target, for the pending sync. */
+  async createCloudVault(label: string): Promise<boolean> {
+    const vault = this.vault;
+    if (vault.firstRun !== FirstRunStage.Discover) return false;
+    const setup = vault.loginSetup;
+    if (setup.kind !== LoginSetupKind.Active) return false;
+    const adding = vault.addProviderOpen;
+    const draft = vault.providerDraft;
+    const device = vault.deviceId;
+    const epoch = vault.sessionEpoch;
+    const created = await this.createFreshVault(label);
+    if (
+      vault.firstRun !== FirstRunStage.Discover ||
+      !vault.deviceProtectionReady ||
+      vault.deviceId !== device ||
+      (!created && vault.sessionEpoch !== epoch)
+    )
+      return false;
+    vault.activateLoginSetup(setup.providerKind);
+    vault.addProviderOpen = adding;
+    vault.stageProviderDraft(draft);
+    return created;
   }
 
   /** Stage Google Drive, ready for its sign-in. */
@@ -340,7 +422,7 @@ export class FirstRunActions {
     }
   }
 
-  private static driveConnection(draft: ProviderDraft): FirstRunConnection {
+  static driveConnection(draft: ProviderDraft): FirstRunConnection {
     const signIn = ProviderDraftReads.driveSignIn(draft);
     switch (signIn.kind) {
       case DraftDriveSignInKind.SignedIn:
@@ -472,7 +554,6 @@ export class FirstRunActions {
     };
     const vaultName = vault.t(I18N_KEYS.WorkspaceFirstIdentityVaultLabel);
     vault.firstRunEmptyDriveToken = "";
-    vault.firstRunVaultName = vaultName;
     // The vault is made on this browser first. A sign-in still staged would
     // be saved with it as a Google Drive provider without its Nook folder,
     // which no sync can use; it is staged again below to connect with one.
@@ -515,15 +596,26 @@ export class FirstRunActions {
     const vault = this.vault;
     const label = name.trim();
     if (!label) return;
-    vault.firstRunVaultName = label;
-    await vault.createLocalVaultWithDeviceKeys(label);
-    if (vault.isAuthenticated) vault.firstRun = FirstRunStage.Off;
-  }
-
-  /** The identity stays on this browser without a vault; its card offers
-   * New vault whenever one is wanted. */
-  skipFirstVault(): void {
-    this.vault.firstRun = FirstRunStage.Off;
+    const localOnly = vault.firstRun === FirstRunStage.LocalVault;
+    if (localOnly) {
+      if (!(await this.createFreshVault(label))) return;
+    } else {
+      await vault.createLocalVaultWithDeviceKeys(label);
+      if (!vault.isAuthenticated) return;
+    }
+    vault.firstRun = FirstRunStage.Off;
+    // Local-only setup opens the vault. Other URLs own the next
+    // screen, including the extension's pending consent request.
+    const current = new WorkspacePath(window.location.pathname).route;
+    if (
+      current.kind === WorkspaceRouteLookupKind.Workspace &&
+      (current.route === WorkspaceRoute.Vault ||
+        current.route === WorkspaceRoute.Setup)
+    ) {
+      vault.openSection(
+        localOnly ? WorkspaceSection.Vault : WorkspaceSection.Setup,
+      );
+    }
   }
 
   /** Run the action picked for one listed identity. */
@@ -547,7 +639,9 @@ export class FirstRunActions {
       source,
       planned: [{ choice, decision: choice.setup.decision }],
     };
-    const ran = await new IdentityPlanActions(vault).run(run);
+    const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(
+      run,
+    );
     if (ran.isErr()) {
       vault.errorMsg = ran.error.message(vault);
       return;
@@ -560,7 +654,9 @@ export class FirstRunActions {
   async askToJoin(identity: FirstRunIdentity): Promise<void> {
     const vault = this.vault;
     const join = this.intent(identity);
-    const asked = await new IdentityJoinActions(vault).ask(join);
+    const asked = await new IdentityJoinActions(localIdentityAction(vault)).ask(
+      join,
+    );
     if (asked.isErr()) {
       vault.errorMsg = asked.error.message(vault);
       return;
@@ -610,7 +706,9 @@ export class FirstRunActions {
     const vault = this.vault;
     const waiting = vault.firstRunJoin;
     if (waiting.kind !== FirstRunJoinKind.Asked) return;
-    const finished = await new IdentityJoinActions(vault).finish(waiting.join);
+    const finished = await new IdentityJoinActions(
+      localIdentityAction(vault),
+    ).finish(waiting.join);
     if (finished.isErr()) {
       vault.errorMsg = finished.error.message(vault);
       return;
@@ -662,9 +760,16 @@ export class FirstRunActions {
    * recovered is unlocked with that passkey first, as its card's Unlock
    * does, since its provider is saved sealed to its key. */
   async connectRecoveredKeyring(
-    binding: ProviderFolderBinding,
+    destination: ProviderFolderBinding | RecoveredBackup,
   ): Promise<boolean> {
     const vault = this.vault;
+    const backup = typeof destination === "object" ? destination : false;
+    const binding =
+      typeof destination === "object" ? destination.binding : destination;
+    const epoch = vault.sessionEpoch;
+    const current = () =>
+      !backup || (backup.current() && vault.sessionEpoch === epoch);
+    if (!current()) return false;
     if (!vault.deviceProtectionReady) {
       const identityOnly: Parameters<
         DeviceProtectionActions["unlockDeviceProtection"]
@@ -674,29 +779,83 @@ export class FirstRunActions {
       );
       if (!vault.deviceProtectionReady) return false;
     }
-    if (!(await this.keepProvider(binding))) return false;
-    vault.keyringRecoveryOpen = false;
+    if (!current()) return false;
+    if (backup) {
+      const checked = await vault.identityControl.loadSnapshot(
+        backup.identityId,
+      );
+      if (!current()) return false;
+      if (
+        checked.isErr() ||
+        !vault.identityControl.snapshot ||
+        vault.identityControl.snapshot.identityId !== backup.identityId ||
+        vault.identityControl.snapshot.standing !== "member"
+      ) {
+        vault.errorMsg = vault.t(I18N_KEYS.ExistingBackupUnconfirmed);
+        return false;
+      }
+    }
+    const selected = () => {
+      const signed = vault.identityControl.snapshot;
+      return (
+        current() &&
+        (!backup ||
+          (vault.deviceProtectionReady &&
+            signed &&
+            signed.identityId === backup.identityId &&
+            signed.standing === "member"))
+      );
+    };
+    const selection: ProviderFolderBinding | RecoveredBackup = backup
+      ? { ...backup, current: selected }
+      : binding;
+    const retained = await this.keepProvider(selection);
+    if (!retained || !selected()) return false;
     await new IdentityDirectoryLoader(vault).reload();
+    if (!selected()) return false;
+    if (backup) {
+      vault.receivedVaultAccess = {
+        source: ReceiverAccessSource.Backup,
+        identityId: backup.identityId,
+        cloud: backup.cloud,
+      };
+    }
+    vault.keyringRecoveryOpen = false;
     new IdentityPages(vault).show(WorkspaceSection.Identities);
     return true;
   }
 
   /** Bind the provider's folder, save it for the keyring, and copy the
    * keyring's log there. A step that fails says why. */
-  private async keepProvider(binding: ProviderFolderBinding): Promise<boolean> {
+  private async keepProvider(
+    destination: ProviderFolderBinding | RecoveredBackup,
+  ): Promise<boolean> {
     const vault = this.vault;
     vault.errorMsg = "";
-    const bound = await this.bindProvider(binding);
+    const selection = typeof destination === "object" ? destination : false;
+    const current = selection ? selection.current : () => true;
+    const bound = await this.bindProvider(destination);
+    if (!current()) return false;
     if (bound.isErr()) {
       vault.errorMsg = vault.t(bound.error.translationKey);
       return false;
     }
-    const saved = await vault.ensureProviderSaved();
+    const guardedSave = new ProviderPersistenceActions(vault);
+    const save: NonNullable<
+      Parameters<typeof guardedSave.ensureProviderSaved>[0]
+    > = { draft: vault.providerDraft, existing: false, current };
+    const saved = selection
+      ? await guardedSave.ensureProviderSaved(save)
+      : await vault.ensureProviderSaved();
+    if (!current()) return false;
     if (saved.isErr()) {
       vault.errorMsg = vault.t(saved.error.translationKey);
       return false;
     }
-    const mounted = await vault.identityControl.syncWithMounts();
+    const mounted = await vault.identityControl.syncWithMounts(
+      selection ? selection.identityId : false,
+    );
+    if (!current()) return false;
     if (mounted.isErr()) {
       vault.errorMsg = vault.t(mounted.error.translationKey);
       return false;
@@ -707,13 +866,17 @@ export class FirstRunActions {
   /** Google Drive opens or creates its Nook folder before the provider is
    * saved; an S3 location names everything already. */
   private async bindProvider(
-    binding: ProviderFolderBinding,
+    destination: ProviderFolderBinding | RecoveredBackup,
   ): Promise<Result<FirstRunProviderBinding, OAuthFailure>> {
+    const binding =
+      typeof destination === "object" ? destination.binding : destination;
     switch (binding) {
       case ProviderFolderBinding.DriveFolder: {
         const folder = await new VaultOAuthActions(
           this.vault,
-        ).connectGoogleVaultFolder();
+        ).connectGoogleVaultFolder(
+          typeof destination === "object" ? destination.current : () => true,
+        );
         return folder.map(() => FirstRunProviderBinding.FolderBound);
       }
       case ProviderFolderBinding.Named:

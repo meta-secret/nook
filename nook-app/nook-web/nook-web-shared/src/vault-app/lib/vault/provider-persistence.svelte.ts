@@ -61,7 +61,22 @@ export enum ProviderSaveOutcome {
 }
 
 /** The rows a provider being set up joins, and where it is kept. */
+type InvitedSave = {
+  readonly draft: ProviderDraft;
+  readonly current: () => boolean;
+};
+type SelectedProviderSave = InvitedSave & {
+  readonly existing: boolean;
+  readonly newMountId?: string;
+};
+
+type AddedIdentityProviderSave = {
+  readonly identityId: string;
+  readonly selection?: SelectedProviderSave;
+};
+
 type ProviderSaveTarget = {
+  readonly selection?: SelectedProviderSave;
   readonly snapshot: AuthProvidersSnapshot;
   readonly providerStoreId: ProviderVaultScope;
   readonly duplicates: DuplicateProviderHandling;
@@ -120,10 +135,14 @@ export class ProviderPersistenceActions {
     return {
       snapshot: target.snapshot,
       providerStoreId: target.providerStoreId,
-      setup: providerSaveSetup(state.loginSetup),
+      setup: target.selection
+        ? target.selection.existing
+          ? existing_provider_save_setup()
+          : new_provider_save_setup()
+        : providerSaveSetup(state.loginSetup),
       duplicates: target.duplicates,
-      draft: state.providerDraft,
-      newProviderId: generate_id(),
+      draft: target.selection ? target.selection.draft : state.providerDraft,
+      newProviderId: target.selection?.newMountId || generate_id(),
       createdAt: isoTimestamp(),
     };
   }
@@ -149,11 +168,15 @@ export class ProviderPersistenceActions {
   /** Save the provider being set up for an identity added beside the one
    * in use, under that identity's own key here: the sign-in that found it
    * serves it too. The identity in use and its providers stay as they are. */
-  async saveProviderForAddedIdentity(
-    identityId: string,
-  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
+  async saveProviderForAddedIdentity({
+    identityId,
+    selection,
+  }: AddedIdentityProviderSave): Promise<
+    Result<ProviderSaveOutcome, StorageOperationFailure>
+  > {
     const state = this.state;
     const target: ProviderSaveTarget = {
+      ...(selection ? { selection } : {}),
       snapshot: { providers: [], activeVaultStoreId: unselectedVaultScope() },
       providerStoreId: unscopedProviderVault(),
       duplicates: DuplicateHandling.of(true),
@@ -164,6 +187,12 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const snapshot = outcome.snapshot;
       return await state.enqueueStorage(async () => {
+        if (selection && !selection.current())
+          return storageErr(
+            new StorageOperationFailure(
+              StorageOperationFailureKind.GenerationChanged,
+            ),
+          );
         const manager = state.admitManager();
         if (manager.isErr()) return storageErr(manager.error);
         try {
@@ -184,11 +213,20 @@ export class ProviderPersistenceActions {
   /** Save a provider an invite gave beside the one the join went through:
    * a new row, or the saved one it duplicates. The setup in progress and the
    * provider in use stay as they are. */
-  async saveInvitedProvider(
-    draft: ProviderDraft,
-  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
+  async saveInvitedProvider({
+    draft,
+    current,
+  }: InvitedSave): Promise<
+    Result<ProviderSaveOutcome, StorageOperationFailure>
+  > {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
+    if (!current())
+      return storageErr(
+        new StorageOperationFailure(
+          StorageOperationFailureKind.GenerationChanged,
+        ),
+      );
     if (scope.isErr()) return storageErr(scope.error);
     const request: ProviderSaveRequest = {
       snapshot: {
@@ -211,6 +249,7 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const persistenceOptions: ProviderPersistenceOptions = {
         replace: false,
+        current,
         providers: outcome.snapshot.providers,
       };
       const persistence = await state.persistProviders(persistenceOptions);
@@ -222,13 +261,20 @@ export class ProviderPersistenceActions {
     }
   }
 
-  async ensureProviderSaved(): Promise<
-    Result<ProviderSaveOutcome, StorageOperationFailure>
-  > {
+  async ensureProviderSaved(
+    selection?: SelectedProviderSave,
+  ): Promise<Result<ProviderSaveOutcome, StorageOperationFailure>> {
     const state = this.state;
     const scope = await this.providerStoreIdForSave();
+    if (selection && !selection.current())
+      return storageErr(
+        new StorageOperationFailure(
+          StorageOperationFailureKind.GenerationChanged,
+        ),
+      );
     if (scope.isErr()) return storageErr(scope.error);
     const target: ProviderSaveTarget = {
+      ...(selection ? { selection } : {}),
       snapshot: {
         providers: $state.snapshot(state.providers),
         activeVaultStoreId:
@@ -240,7 +286,9 @@ export class ProviderPersistenceActions {
       duplicates: DuplicateHandling.of(
         state.addProviderOpen ||
           (state.isAuthenticated &&
-            state.loginSetup.kind === LoginSetupKind.Active),
+            (selection
+              ? !selection.existing
+              : state.loginSetup.kind === LoginSetupKind.Active)),
       ),
     };
     const outcome = apply_provider_save_policy(this.saveRequest(target));
@@ -249,12 +297,19 @@ export class ProviderPersistenceActions {
       if (admitted.isErr()) return storageErr(admitted.error);
       const persistenceOptions: ProviderPersistenceOptions = {
         replace: false,
+        ...(selection ? { current: selection.current } : {}),
         providers: outcome.snapshot.providers,
       };
       const persistence = await state.persistProviders(persistenceOptions);
       if (persistence.isErr()) {
         return storageErr(persistence.error);
       }
+      if (selection && !selection.current())
+        return storageErr(
+          new StorageOperationFailure(
+            StorageOperationFailureKind.GenerationChanged,
+          ),
+        );
       state.stageProviderDraft(outcome.draft);
       state.clearLoginSetup();
       state.keyringRecoveryActive = false;

@@ -45,7 +45,15 @@ test.describe('application logging', () => {
     }) => {
       await page.goto(`${mount}/app-logs?minLevel=warn&limit=3&offset=1`)
       const document = page.getByTestId('app-logs-json')
-      await expect(document).toBeVisible({ timeout: UI_TIMEOUT_MS })
+      const error = page.getByTestId('app-logs-error')
+      const failedStartup = page
+        .getByTestId('vault-startup-shell')
+        .and(page.locator('[data-state="unavailable"]'))
+      // A cold split vault loads its WASM before it can query IndexedDB.
+      await expect(document.or(error).or(failedStartup)).toBeVisible({
+        timeout: test.info().timeout,
+      })
+      await expect(document).toBeVisible()
       expect(parseJson(await document.innerText())).toMatchObject({
         meta: {
           schema: 'nook.app-logs.v1',

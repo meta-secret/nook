@@ -5,7 +5,7 @@ import {
   assertVaultReady,
   connectLocalVault,
   createIsolatedContext,
-  disableVaultIdleLock,
+  waitForVaultAppMount,
   E2E_SYNC_ONBOARD_PROVIDER,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   issueIdentityEnrollmentCode,
@@ -40,7 +40,6 @@ test.describe('multi-device identity with a local sync provider', () => {
     contextB = await createIsolatedContext(browser)
     deviceA = await contextA.newPage()
     deviceB = await contextB.newPage()
-    await disableVaultIdleLock(deviceB)
 
     await connectLocalVault(deviceA)
     await assertVaultReady(deviceA)
@@ -88,7 +87,8 @@ test.describe('multi-device identity with a local sync provider', () => {
   test('joining app requests to join through the identity mount', async () => {
     const identityEventsBefore = stub.getIdentityEventFileCount()
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
-    await expect(deviceB.getByTestId('login-gate')).toBeVisible({
+    await waitForVaultAppMount(deviceB)
+    await expect(deviceB.getByTestId('join-this-device')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
     await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)

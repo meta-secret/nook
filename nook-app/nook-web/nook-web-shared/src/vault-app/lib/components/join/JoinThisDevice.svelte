@@ -1,174 +1,377 @@
-<!--
-The one place a new browser joins an existing identity: what happens in a
-sentence and a small diagram, where to get the invite, and the form. An
-invite link opened on this device arrives with its code filled in; only
-the passphrase is left. Once submitted, the device signs itself in and the
-identities hub lists the vaults it can open. An invite kept in iCloud asks
-for the iCloud sign-in only when the join reaches it.
--->
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { CheckCircle2, RefreshCw } from "@lucide/svelte";
-  import { I18N_KEYS } from "../../../../generated/i18n-keys";
-  import { Button } from "$lib/components/ui/button";
-  import FirstRunBackLink from "$lib/components/login/FirstRunBackLink.svelte";
-  import ICloudEnrollmentAuth from "$lib/components/login/ICloudEnrollmentAuth.svelte";
-  import type { EnrollmentCodeUnlock } from "$lib/components/login/login-create-vault-chooser-contract";
-  import type { VaultState } from "$lib/vault.svelte";
-  import { IdentityJoinKind } from "$lib/vault/identity-control.svelte";
-  import { JoinICloudSignIn } from "$lib/vault/state/ui.svelte";
-  import JoinFlowDiagram from "./JoinFlowDiagram.svelte";
-  import InviteProviderKeys from "./InviteProviderKeys.svelte";
+  import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
+  import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
+  import {
+    DeviceProtectionStatus,
+    normalize_enrollment_code,
+    type GoogleDriveAccess,
+  } from '$app-wasm'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
+  import type { VaultState } from '$lib/vault.svelte'
   import {
     InviteKeyRequests,
     type InviteKeyEntry,
-  } from "$lib/vault/invite-join-keys";
-  import { JoinSide } from "./join-flow";
+  } from '$lib/vault/invite-join-keys'
+  import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
+  import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
+  import SetupProtectionPurpose from '$lib/components/login/SetupProtectionPurpose.svelte'
+  import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
+  import EnrollmentGrantAccess from './EnrollmentGrantAccess.svelte'
+  import {
+    EnrollmentPresentation,
+    type EnrollmentCloud,
+  } from './enrollment-presentation'
+  import { ReceiverStage } from './receiver-stage'
+  import InviteProviderKeys from './InviteProviderKeys.svelte'
 
   let {
     vault,
     isVerifying,
-    code = "",
+    code = '',
+    fromLink = false,
     onUseEnrollmentCode,
     onBack,
   }: {
-    vault: VaultState;
-    isVerifying: boolean;
-    /** The code from an invite link opened on this device. */
-    code?: string;
-    onUseEnrollmentCode: (
-      request: EnrollmentCodeUnlock,
-    ) => void | Promise<void>;
-    /** Absent when the invite link itself opened this screen. */
-    onBack?: () => void;
-  } = $props();
+    vault: VaultState
+    isVerifying: boolean
+    code?: string
+    fromLink?: boolean
+    onUseEnrollmentCode: (request: EnrollmentCodeUnlock) => void | Promise<void>
+    onBack?: () => void
+  } = $props()
 
-  let linkInput = $state("");
-  let passphraseInput = $state("");
-  /** What is typed for each provider whose key this device adds. */
-  let keyEntries = $state<InviteKeyEntry[]>([]);
+  let linkInput = $state('')
+  let passphrase = $state('')
+  let cloudRegion = $state<HTMLElement>()
+  let offerProtection = $state(false)
+  let alreadyConfigured = $state(untrack(() => vault.deviceProtectionReady))
+  let protectButton = $state<HTMLButtonElement>()
+  let localError = $state('')
+  let attempted = $state(false)
+  let clouds = $state.raw<readonly EnrollmentCloud[]>([])
+  let keyEntries = $state<InviteKeyEntry[]>([])
+  const direct = $derived(fromLink || Boolean(code))
+  let opening = $state(false)
+  let mounted = true
+  let phraseInput = $state<HTMLInputElement>()
+  let linkField = $state<HTMLInputElement>()
+  const busy = $derived(opening || isVerifying || vault.isInviteBusy)
+  const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
+  const joinCode = $derived(
+    direct ? code : normalize_enrollment_code(linkInput.trim()),
+  )
+  const valid = $derived(
+    Boolean(joinCode) && EnrollmentPresentation.valid(joinCode),
+  )
+  const stage = $derived(
+    (direct || attempted) && !valid
+      ? ReceiverStage.Unavailable
+      : ReceiverStage.Connect,
+  )
+
   $effect.pre(() => {
-    const request = vault.inviteKeyRequest;
+    const request = vault.inviteKeyRequest
     untrack(() => {
-      keyEntries = InviteKeyRequests.blankEntries(request);
-    });
-  });
+      keyEntries = InviteKeyRequests.blankEntries(request)
+    })
+  })
 
-  const linkReceived = $derived(Boolean(code));
-  const joinCode = $derived(linkReceived ? code : linkInput.trim());
-  const joined = $derived(
-    vault.identityControl.join.kind !== IdentityJoinKind.Idle,
-  );
+  onDestroy(() => {
+    mounted = false
+    if (!vault.receivedVaultAccess) {
+      vault.enrollmentJoinRevision += 1
+      vault.inviteKeyRequest = InviteKeyRequests.NONE
+    }
+  })
 
-  function submit(event: SubmitEvent): void {
-    event.preventDefault();
-    if (!joinCode || !passphraseInput.trim()) return;
+  async function dismissProtection(): Promise<void> {
+    offerProtection = false
+    await tick()
+    protectButton?.focus()
+  }
+
+  async function unlock(event: SubmitEvent): Promise<void> {
+    event.preventDefault()
+    if (busy) return
+    attempted = true
+    if (!valid) {
+      await tick()
+      if (mounted) linkField?.focus()
+      return
+    }
+    const envelope = joinCode
+    if (!direct) {
+      vault.prefillEnrollmentCode = envelope
+      vault.enrollmentFromUrlPending = true
+      await tick()
+      if (
+        vault.enrollmentFromUrlPending &&
+        vault.prefillEnrollmentCode === envelope &&
+        document.activeElement === document.body
+      ) {
+        const nextControl = vault.deviceProtectionReady
+          ? 'join-passphrase-input'
+          : 'join-protect-device'
+        document.getElementById(nextControl)?.focus()
+      }
+      return
+    }
+    if (!vault.deviceProtectionReady || !passphrase.trim()) return
+    const epoch = vault.sessionEpoch
+    const revision = vault.enrollmentJoinRevision
+    const current = () =>
+      mounted &&
+      vault.sessionEpoch === epoch &&
+      vault.enrollmentJoinRevision === revision &&
+      vault.deviceProtectionReady &&
+      joinCode === envelope
+    localError = ''
+    opening = true
+    try {
+      await PaintOpportunity.next()
+      if (!current()) return
+      const request: Parameters<typeof EnrollmentPresentation.open>[0] = {
+        code: envelope,
+        password: passphrase,
+        providers: vault.providers,
+      }
+      const details = EnrollmentPresentation.open(request)
+      if (details.isErr()) localError = vault.t(details.error.translationKey)
+      else {
+        vault.errorMsg = ''
+        clouds = details.value
+      }
+    } finally {
+      opening = false
+    }
+    await tick()
+    if (!current()) return
+    if (localError) phraseInput?.focus()
+    else cloudRegion?.focus()
+  }
+
+  async function connect(drive?: GoogleDriveAccess): Promise<void> {
+    if (!valid || !vault.deviceProtectionReady || !clouds.length || busy) return
     const request: EnrollmentCodeUnlock = {
       code: joinCode,
-      password: passphraseInput,
+      password: passphrase,
       keys: $state.snapshot(keyEntries),
-    };
-    void onUseEnrollmentCode(request);
+      ...(drive ? { drive } : {}),
+    }
+    const epoch = vault.sessionEpoch
+    await onUseEnrollmentCode(request)
+    await tick()
+    if (
+      epoch === vault.sessionEpoch &&
+      vault.enrollmentFromUrlPending &&
+      !vault.prefillEnrollmentCode &&
+      vault.errorMsg &&
+      document.activeElement === document.body
+    ) {
+      document.getElementById('join-unavailable-heading')?.focus()
+    }
+  }
+
+  function leave(): void {
+    if (busy) return
+    vault.enrollmentJoinRevision += 1
+    vault.inviteKeyRequest = InviteKeyRequests.NONE
+    vault.errorMsg = ''
+    if (clouds.length) {
+      // The credential entry belongs to this envelope. A new attempt must
+      // unlock it again before another grant can be used.
+      clouds = []
+      keyEntries = []
+      passphrase = ''
+      localError = ''
+      void focusAfterRender('join-passphrase-input')
+      return
+    }
+    vault.enrollmentFromUrlPending = false
+    vault.prefillEnrollmentCode = ''
+    onBack?.()
   }
 </script>
 
-<section
-  class="mx-auto grid w-full max-w-md gap-7 py-10 sm:py-16"
-  data-testid="join-this-device"
->
-  {#if onBack}
-    <FirstRunBackLink
-      {vault}
-      testId="join-back"
-      disabled={isVerifying}
-      {onBack}
-    />
-  {/if}
+{#snippet back()}
+  <SetupDockBack
+    label={vault.t(
+      exitsToVaults ? I18N_KEYS.ReceiverBackVaults : I18N_KEYS.FirstRunBack,
+    )}
+    testId="join-back"
+    disabled={busy}
+    onBack={leave}
+  />
+{/snippet}
 
-  <header class="space-y-2 text-center">
-    <h1
-      id="join-route-heading"
-      tabindex="-1"
-      class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
-    >
-      {vault.t(I18N_KEYS.JoinTitle)}
-    </h1>
-    <p class="text-sm text-pretty text-muted-foreground">
-      {vault.t(I18N_KEYS.JoinSubtitle)}
-    </p>
-  </header>
-
-  <JoinFlowDiagram {vault} side={JoinSide.Joining} />
-
-  {#if !joined}
-    <form class="grid gap-4" data-testid="join-form" onsubmit={submit}>
-      {#if linkReceived}
-        <p
-          class="inline-flex items-center gap-2 text-sm font-medium text-foreground"
-          data-testid="join-link-received"
-        >
-          <CheckCircle2 class="size-4 text-success" aria-hidden="true" />
-          {vault.t(I18N_KEYS.JoinLinkReceived)}
-        </p>
+<section data-testid="join-this-device">
+  <ReceiverSetupGuide {vault} {stage} fromInvite={direct && valid}>
+    {#snippet navigation()}
+      {#if direct && valid && !vault.deviceProtectionReady && offerProtection}
+        <SetupDockBack
+          label={vault.t(I18N_KEYS.FirstRunBack)}
+          testId="receiver-cancel-protection"
+          disabled={busy}
+          onBack={dismissProtection}
+        />
       {:else}
-        <p class="text-sm text-pretty text-muted-foreground">
-          {vault.t(I18N_KEYS.JoinInstruction)}
-        </p>
-        <div class="grid gap-1.5">
-          <label
-            for="join-link-input"
-            class="text-sm font-medium text-foreground"
-          >
-            {vault.t(I18N_KEYS.JoinLinkLabel)}
-          </label>
-          <input
-            id="join-link-input"
-            type="text"
-            class="h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
-            placeholder={vault.t(I18N_KEYS.LoginPastePlaceholder)}
-            autocomplete="off"
-            bind:value={linkInput}
-            data-testid="enrollment-code-input"
-          />
-        </div>
+        {@render back()}
       {/if}
-      <div class="grid gap-1.5">
-        <label
-          for="join-passphrase-input"
-          class="text-sm font-medium text-foreground"
-        >
-          {vault.t(I18N_KEYS.JoinPassphraseLabel)}
-        </label>
-        <input
-          id="join-passphrase-input"
-          type="password"
-          class="h-10 w-full border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
-          bind:value={passphraseInput}
-          autocomplete="one-time-code"
-          data-testid="enrollment-password-input"
+    {/snippet}
+    {#if direct && valid && !vault.deviceProtectionReady}
+      <section class="setup-dock-row" aria-labelledby="join-route-heading">
+        <div class="setup-dock-context">
+          <h2 id="join-route-heading" tabindex="-1">
+            {vault.t(
+              offerProtection
+                ? I18N_KEYS.ReceiverSetupDevice
+                : I18N_KEYS.AddDeviceReceiverOpened,
+            )}
+          </h2>
+          <SetupProtectionPurpose {vault} />
+        </div>
+        <div class="setup-dock-controls">
+          {#if offerProtection && !vault.isInitializing}
+            <div
+              id="receiver-join-protection"
+              role="group"
+              aria-label={vault.t(I18N_KEYS.ReceiverSetupDevice)}
+              tabindex="-1"
+            >
+              <DeviceProtectionGate
+                {vault}
+                frame={DeviceProtectionGateFrame.Invitation}
+                creationOnly={false}
+                initializeSession={true}
+                recoveryAppId={vault.deviceId}
+                onBeforeProtectionAction={() => {
+                  alreadyConfigured =
+                    vault.deviceProtectionStatus ===
+                      DeviceProtectionStatus.Passkey ||
+                    vault.deviceProtectionStatus === DeviceProtectionStatus.Pin
+                }}
+                onProtectionReady={() => {
+                  offerProtection = false
+                  void focusAfterRender('join-passphrase-input')
+                }}
+              />
+            </div>
+          {:else}
+            <button
+              type="button"
+              class="device-setup-primary"
+              bind:this={protectButton}
+              disabled={vault.isInitializing}
+              onclick={() => {
+                offerProtection = true
+                void focusAfterRender('receiver-join-protection')
+              }}
+              id="join-protect-device"
+              data-testid="receiver-protect-device"
+              >{vault.t(I18N_KEYS.ReceiverSetupDevice)}</button
+            >
+          {/if}
+        </div>
+      </section>
+    {:else if clouds.length}
+      <div
+        class="grid w-full min-w-0 gap-3"
+        bind:this={cloudRegion}
+        role="group"
+        tabindex="-1"
+        aria-label={vault.t(I18N_KEYS.ReceiverSignInCloud)}
+        data-testid="receiver-connect-cloud"
+      >
+        <InviteProviderKeys {vault} bind:entries={keyEntries} disabled={busy} />
+        <EnrollmentGrantAccess
+          {vault}
+          {clouds}
+          disabled={busy}
+          hasKey={keyEntries.some(InviteKeyRequests.typed)}
+          onContinue={connect}
         />
       </div>
-      <InviteProviderKeys
-        {vault}
-        bind:entries={keyEntries}
-        disabled={isVerifying}
-      />
-      {#if vault.joinICloudSignIn === JoinICloudSignIn.Needed}
-        <ICloudEnrollmentAuth {vault} />
-      {/if}
-      <Button
-        type="submit"
-        class="h-10"
-        disabled={isVerifying || !joinCode || !passphraseInput.trim()}
-        data-testid="submit-enrollment-code-btn"
-      >
-        {#if isVerifying}
-          <RefreshCw class="size-4 animate-spin" />
-          {vault.t(I18N_KEYS.JoinSubmitting)}
-        {:else}
-          {vault.t(I18N_KEYS.JoinSubmit)}
-        {/if}
-      </Button>
-    </form>
-  {/if}
+    {:else if !direct || valid}
+      <form class="setup-dock-row" data-testid="join-form" onsubmit={unlock}>
+        <div class="setup-dock-context">
+          <h2 id="join-route-heading" tabindex="-1">
+            {vault.t(
+              direct ? I18N_KEYS.AddDeviceReceiverOpened : I18N_KEYS.JoinTitle,
+            )}
+          </h2>
+          {#if direct && alreadyConfigured}
+            <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
+          {/if}
+        </div>
+        <div class="setup-dock-controls">
+          {#if direct}
+            <label for="join-passphrase-input"
+              >{vault.t(I18N_KEYS.JoinPassphraseLabel)}</label
+            >
+            <input
+              id="join-passphrase-input"
+              type="password"
+              class="device-setup-input"
+              bind:value={passphrase}
+              bind:this={phraseInput}
+              readonly={opening}
+              aria-invalid={Boolean(localError)}
+              {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
+              oninput={() => (localError = '')}
+              autocomplete="one-time-code"
+              data-testid="enrollment-password-input"
+            />
+          {:else}
+            <label for="join-link-input"
+              >{vault.t(I18N_KEYS.JoinLinkLabel)}</label
+            >
+            <input
+              id="join-link-input"
+              class="device-setup-input"
+              bind:value={linkInput}
+              bind:this={linkField}
+              aria-invalid={attempted && !valid}
+              {...attempted && !valid
+                ? { 'aria-describedby': 'join-unavailable-hint' }
+                : {}}
+              oninput={() => (attempted = false)}
+              autocomplete="off"
+              data-testid="enrollment-code-input"
+            />
+          {/if}
+          <button
+            class="device-setup-primary"
+            type="submit"
+            disabled={busy ||
+              !joinCode ||
+              (direct && valid && !passphrase.trim())}
+            data-testid="submit-enrollment-code-btn"
+          >
+            {vault.t(
+              direct && valid
+                ? I18N_KEYS.ReceiverUnlockInvite
+                : I18N_KEYS.ReceiverOpenLink,
+            )}
+          </button>
+          {#if opening}
+            <ReceiverConnectionStatus
+              message={vault.t(I18N_KEYS.LoginUnlocking)}
+              testId="receiver-unlock-status"
+            />
+          {/if}
+          {#if localError}<p
+              id="join-phrase-error"
+              role="alert"
+              data-testid="vault-error"
+            >
+              {localError}
+            </p>{/if}
+        </div>
+      </form>
+    {/if}
+  </ReceiverSetupGuide>
 </section>

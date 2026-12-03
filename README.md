@@ -198,7 +198,7 @@ passkey-provider visibility.
 
 | Layer                  | What it does                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Local identity keyring | Each local identity owns one independently wrapped X25519 app key and an app-key-sealed event-signing seed. Plaintext exists only while unlocked. |
+| Local identity keyring | Each local identity has a protected hybrid age key (ML-KEM-768 + X25519) that seals its Ed25519 signing seed. Only unlocked sessions hold plaintext. |
 | Identity directory     | Records local identities, the selected identity, public app-key membership, and locally known vault grants.                                             |
 | Key envelopes          | Vault keys are wrapped per authorized app key so approved installations unlock secrets without a central authority.                                    |
 | Sync transport         | Optional providers move encrypted vault events; app-ID-scoped credentials cannot cross an identity transition.                                          |

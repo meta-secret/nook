@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
-  clearBrowserVault,
   connectLocalVault,
   disableVaultIdleLock,
   flushNookLogPersistQueue,
   mockBip39Wordlist,
   openPasswordManagerImport,
+  submitPasswordManagerImport,
   readPersistedAppLogs,
   revealSecretInRow,
   storedZip,
@@ -72,10 +72,7 @@ test.describe('local vault', () => {
         },
       })
     })
-    await page.goto('/app/')
     await mockBip39Wordlist(page)
-    await clearBrowserVault(page)
-    await page.reload()
     await connectLocalVault(page)
   })
 
@@ -245,10 +242,8 @@ test.describe('local vault', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('chrome-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('Imported 1 logins')
+    const result = await submitPasswordManagerImport(page, 'chrome-passwords')
+    await expect(result).toContainText('Imported 1 logins')
 
     await openVaultPage(page)
     const loginGroup = page.getByTestId('vault-group-login')
@@ -260,13 +255,15 @@ test.describe('local vault', () => {
       mimeType: 'text/csv',
       buffer: Buffer.from(exportCsv),
     })
-    await page.getByTestId('chrome-passwords-import-submit').click()
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('Imported 0 logins')
-    await expect(
-      page.getByTestId('chrome-passwords-import-result'),
-    ).toContainText('1 duplicates')
+    const duplicate = await submitPasswordManagerImport(
+      page,
+      'chrome-passwords',
+    )
+    await expect(duplicate).toContainText('Imported 0 logins')
+    await expect(duplicate).toContainText('1 duplicates')
+    await openVaultPage(page)
+    await expect(loginGroup.getByTestId('secret-row')).toHaveCount(1)
+    await expect(loginGroup).toContainText('chrome-alice')
   })
 
   test('imports Bitwarden logins and secure notes from JSON', async ({
@@ -320,13 +317,9 @@ test.describe('local vault', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(exportJson),
     })
-    await page.getByTestId('bitwarden-import-submit').click()
-    await expect(page.getByTestId('bitwarden-import-result')).toContainText(
-      'Imported 3 records',
-    )
-    await expect(page.getByTestId('bitwarden-import-result')).toContainText(
-      '1 unsupported',
-    )
+    const result = await submitPasswordManagerImport(page, 'bitwarden')
+    await expect(result).toContainText('Imported 3 records')
+    await expect(result).toContainText('1 unsupported')
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
@@ -348,13 +341,9 @@ test.describe('local vault', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(exportJson),
     })
-    await page.getByTestId('bitwarden-import-submit').click()
-    await expect(page.getByTestId('bitwarden-import-result')).toContainText(
-      'Imported 0 records',
-    )
-    await expect(page.getByTestId('bitwarden-import-result')).toContainText(
-      '3 duplicates',
-    )
+    const duplicate = await submitPasswordManagerImport(page, 'bitwarden')
+    await expect(duplicate).toContainText('Imported 0 records')
+    await expect(duplicate).toContainText('3 duplicates')
   })
 
   test('imports a 1Password 1PUX archive idempotently', async ({ page }) => {
@@ -843,10 +832,8 @@ test.describe('local vault', () => {
         JSON.stringify({ encrypted: false, folders: [], items }),
       ),
     })
-    await page.getByTestId('bitwarden-import-submit').click()
-    await expect(page.getByTestId('bitwarden-import-result')).toContainText(
-      'Imported 55 records',
-    )
+    const result = await submitPasswordManagerImport(page, 'bitwarden')
+    await expect(result).toContainText('Imported 55 records')
     await openVaultPage(page)
 
     const decryptLogCount = async () => {

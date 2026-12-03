@@ -1,9 +1,13 @@
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
+import ruLocale from '../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import { ReplicationType } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test, type Page } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   addSecret,
+  beginAddSyncProvider,
   expectIdentityMembers,
   attachNookLogsForTest,
   assertVaultReady,
@@ -18,11 +22,13 @@ import {
   enrollmentCodeFromLink,
   localizeAppLinkForE2e,
   expandSettingsSection,
-  flushNookLogPersistQueue,
+  assertAppLogsDoNotLeak,
   openLoginProviderSetup,
+  openReturningVaultRoutes,
   openOnboardDevicePanel,
+  showIssuedEnrollmentLink,
+  pickOnboardInviteAccount,
   openStorageSettings,
-  readPersistedAppLogs,
   revealSecretValue,
   seedGithubSyncProvidersWhileUnlocked,
   seedUnscopedOauthFileProvidersForEnrollment,
@@ -32,7 +38,8 @@ import {
   uniqueSecretKey,
   parseJson,
   requireRecord,
-  createFirstRunKey,
+  unlockInviteForCloud,
+  waitForVaultAppMount,
   answerPasskeyPrompt,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
@@ -58,16 +65,6 @@ const SHARED_PROVIDER = {
   account: E2E_GOOGLE_ACCOUNT,
 }
 
-async function assertAppLogsDoNotLeak(page: Page, sensitiveValues: string[]) {
-  await flushNookLogPersistQueue(page)
-  const entries = await readPersistedAppLogs(page, 1000)
-  const serialized = JSON.stringify(entries)
-  for (const value of sensitiveValues) {
-    expect(serialized).not.toContain(value)
-  }
-  expect(serialized).not.toMatch(/(?:secrets_key|members_key)\s*[:=]/i)
-}
-
 async function lastMockPrfOutput(page: Page) {
   return page.evaluate(() =>
     ((v) => (v ? v : ''))(
@@ -80,46 +77,8 @@ async function lastMockPrfOutput(page: Page) {
   )
 }
 
-async function assertGroupsDoNotOverlap(page: Page, testIds: string[]) {
-  const boxes = await Promise.all(
-    testIds.map(async (testId) => {
-      const locator = page.getByTestId(testId)
-      await expect(locator).toBeVisible()
-      const box = await locator.boundingBox()
-      if (!box) throw new Error(`${testId} should have a layout box`)
-      return { testId, box }
-    }),
-  )
-  const viewport = page.viewportSize()
-  if (!viewport) throw new Error('The test page must expose a viewport')
-  for (const { testId, box } of boxes) {
-    expect(box.x, `${testId} starts inside viewport`).toBeGreaterThanOrEqual(0)
-    expect(
-      box.x + box.width,
-      `${testId} stays inside viewport width`,
-    ).toBeLessThanOrEqual(viewport.width + 1)
-  }
-  for (let left = 0; left < boxes.length; left += 1) {
-    for (let right = left + 1; right < boxes.length; right += 1) {
-      const a = boxes[left]
-      const b = boxes[right]
-      if (!a) throw new Error(`${testIds[left]} left box was not available.`)
-      if (!b) throw new Error(`${testIds[right]} right box was not available.`)
-      const overlapsX =
-        a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width
-      const overlapsY =
-        a.box.y < b.box.y + b.box.height && b.box.y < a.box.y + a.box.height
-      expect(
-        overlapsX && overlapsY,
-        `${a.testId} should not overlap ${b.testId}`,
-      ).toBe(false)
-    }
-  }
-}
-
 async function continueToPathChooser(page: Page) {
-  // Simple and unified apps open on the one-field first screen; the Sentinel
-  // app keeps its creation chooser.
+  // Simple and unified apps offer the two vault paths. Sentinel opens its creation chooser.
   await expect(
     page
       .getByTestId('first-vault-start')
@@ -149,19 +108,24 @@ async function checkSharedReplicationProviders(page: Page) {
   await expect(page.getByTestId('provider-picker-list')).toBeVisible()
   const github = page.getByTestId('provider-option-github')
   await expect(github).toBeDisabled()
+  await expect(page.getByTestId('provider-option-s3')).toBeDisabled()
   await expect(github).toContainText('selected replication mode')
   await expect(page.getByTestId('provider-option-oauth-file')).toBeEnabled()
-  await expect(page.getByTestId('provider-option-icloud')).toBeEnabled()
+  await expect(page.getByTestId('provider-option-icloud')).toHaveCount(0)
+  await expect(
+    page.getByText(enLocale.existing_backup.icloud_invite_hint),
+  ).toBeVisible()
   await assertGroupsDoNotOverlap(page, [
     'provider-option-github',
     'provider-option-oauth-file',
-    'provider-option-icloud',
+    'provider-option-s3',
   ])
 }
 
 test.describe('vault architecture modes', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/app/')
+  test.beforeEach(async ({ page }, testInfo) => {
+    // Sentinel has its own origin. The unified site hosts its vault under /app/.
+    await page.goto(testInfo.project.name === 'sentinel-app' ? '/' : '/app/')
     await clearBrowserVault(page)
     await page.reload()
     await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({
@@ -488,50 +452,62 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     const start = page.getByTestId('first-vault-start')
-    // Without the e2e auto-passkey, a fresh browser has no identity yet.
-    await clearBrowserVault(page)
-    await page.evaluate(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
-    await page.reload()
     await continueToPathChooser(page)
-    // The first screen stands alone: no hub hero, no identity card yet.
     await expect(page.getByTestId('identities-hero')).toHaveCount(0)
-    await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Your password manager',
+    await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
+    const title = start.getByRole('heading', { level: 1 })
+    await expect(title).toHaveText('Keys, not accounts')
+    const diagram = start.getByRole('figure')
+    const devices = diagram.getByRole('img')
+    await expect(devices).toHaveCount(2)
+    await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
+    await expect(devices.last()).toHaveAccessibleName(
+      'Each device can sync its own encrypted vault copy through your cloud.',
     )
-    await expect(start).toContainText('Encrypted on this device')
-    await expect(start).not.toContainText(/keyring/i)
-    const returning = start.getByRole('region', {
-      name: 'Open your vault on this device',
-    })
+    await expect(diagram).toContainText('My cloud')
+    const progress = start.getByRole('list', { name: 'Setup progress' })
+    await expect(progress).toHaveCount(0)
     await expect(
-      returning.getByRole('button', { name: 'I have an invite link' }),
-    ).toHaveAccessibleDescription('From another Nook device')
+      start.getByRole('button', { name: enLocale.first_run.create }),
+    ).toHaveAccessibleDescription(enLocale.first_run.first_device_path)
     await expect(
-      returning.getByRole('button', { name: 'I have a backup' }),
-    ).toHaveAccessibleDescription('Unlock or request access')
+      start.getByRole('button', { name: enLocale.first_run.already_use_nook }),
+    ).toHaveAccessibleDescription(enLocale.first_run.second_device_prompt)
+    await expect(page.getByTestId('login-paths')).toHaveCount(0)
+    await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
-      start.getByRole('button', { name: 'Check a passkey' }),
-    ).toBeEnabled()
-    await expect(start.getByText('How Nook works')).toBeVisible()
+      start.getByRole('button', { name: 'How Nook works' }),
+    ).toBeVisible()
 
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
-    await expect(start.getByRole('heading', { level: 1 })).toHaveText(
-      'Ваш менеджер паролей',
+    await expect(title).toHaveText('Ключи вместо аккаунтов')
+    await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
+      ruLocale.first_run.already_use_nook,
     )
     await expect(
-      start.getByRole('region', {
-        name: 'Откройте свой сейф на этом устройстве',
-      }),
-    ).toBeVisible()
-    await expect(start).toContainText('Данные зашифрованы на этом устройстве')
-    await expect(start).not.toContainText(/связк/i)
+      start.getByTestId('welcome-returning'),
+    ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
+    await expect(diagram).toContainText('Моё облако')
+    await expect(diagram).toContainText('Мои другие устройства')
+    await expect(
+      start.getByRole('list', { name: 'Ход настройки' }),
+    ).toHaveCount(0)
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
-    ).toContainText('Настроить Nook')
+    ).toHaveAccessibleName(ruLocale.first_run.create)
+    await openReturningVaultRoutes(page)
+    const returning = page.getByTestId('returning-vault-routes')
+    const heading = returning.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText(ruLocale.first_run.returning)
+    await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
+    await expect(
+      returning.getByTestId('login-join-identity-btn'),
+    ).toHaveAccessibleName(ruLocale.first_run.path_add_device)
+    await expect(
+      returning.getByTestId('login-connect-storage-btn'),
+    ).toHaveAccessibleName(ruLocale.first_run.path_recover)
   })
 
   test('creates a simple personal vault and keeps secret values out of app logs', async ({
@@ -595,7 +571,7 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     await continueToPathChooser(page)
-    // Joining is its own screen; Back returns to creating the identity.
+    await openReturningVaultRoutes(page)
     await page.getByTestId('login-join-identity-btn').click()
     await expect(page.getByTestId('join-this-device')).toBeVisible()
     await expect(page.getByTestId('join-this-device')).not.toContainText(
@@ -603,40 +579,31 @@ test.describe('vault architecture modes', () => {
     )
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
+    await expect(page.getByTestId('login-join-identity-btn')).toBeFocused()
+    await page.getByTestId('returning-back').click()
+    await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the identity is settled.
-    await page.getByRole('button', { name: 'Set up Nook' }).click()
+    await page.getByRole('button', { name: enLocale.first_run.create }).click()
     const protect = page.getByTestId('first-run-protect-step')
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
     await answerPasskeyPrompt(page)
     const storage = page.getByTestId('first-run-storage-step')
-    await expect(storage).toContainText('Passkey ready')
-    await expect(storage).not.toContainText(/keyring/i)
-    await expect(page.getByTestId('first-run-google-sign-in')).toHaveCount(0)
-    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
-
-    // Kept on this browser, the identity is named (an empty name takes the
-    // suggested one); its first vault is then the person's choice.
-    await storage.getByRole('button', { name: 'On this device' }).click()
-    await expect(page.getByTestId('first-run-name-step')).toContainText(
-      'Your passwords go in vaults. Your keyring holds the keys that open them.',
-    )
-    await page.getByTestId('first-run-identity-create-btn').click()
+    await expect(storage).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
+    await storage.getByTestId('setup-open-vault').click()
     const vaultStep = page.getByTestId('first-run-vault-step')
-    await expect(vaultStep).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await expect(vaultStep.getByTestId('login-vault-name-input')).toHaveValue(
+      'citadel',
+    )
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    await expect(
-      page
-        .getByTestId('identity-vault-row')
-        .or(page.getByTestId('vault-panel'))
-        .first(),
-    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(page.getByTestId('vault-panel')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
   })
 
   test('opens participant response only from an owner invitation URL', async ({
@@ -717,6 +684,15 @@ test.describe('vault architecture modes', () => {
     page,
   }) => {
     await checkSharedReplicationProviders(page)
+
+    // A fresh receiver needs an existing iCloud share. A sender can create one.
+    await page.goto('/app/')
+    await continueToPathChooser(page)
+    await setLegacyReplicationForProviderTest(page, ReplicationType.Shared)
+    await createLocalVaultOnLogin(page)
+    await beginAddSyncProvider(page)
+    await expect(page.getByTestId('provider-option-icloud')).toBeEnabled()
+    await expect(page.getByTestId('provider-option-github')).toBeDisabled()
   })
 
   test('authorizes the joiner on the vault folder, issues a credential-free invite, and redeems it in a second browser', async ({
@@ -761,6 +737,12 @@ test.describe('vault architecture modes', () => {
     ).toHaveCount(0)
 
     await openOnboardDevicePanel(page)
+    const settings = page.getByTestId('invite-provider-settings')
+    await expect(settings).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await settings.click()
+    await expect(settings).toHaveAttribute('aria-expanded', 'true')
     await expect(
       page.getByTestId(`onboard-provider-${SHARED_PROVIDER.id}`),
     ).toBeChecked({
@@ -770,11 +752,17 @@ test.describe('vault architecture modes', () => {
       page.getByTestId(`onboard-provider-${PERSONAL_ONLY_PROVIDER.id}`),
     ).toHaveCount(0)
 
+    await settings.click()
+    await expect(settings).toHaveAttribute('aria-expanded', 'false')
     // The invite names one of the vault folder's accounts. Until one is
     // picked, no link is issued.
     const accounts = page
       .getByTestId('onboard-device-panel')
       .getByTestId('authorized-accounts')
+    const accountPicker = accounts.getByTestId('guided-account-picker')
+    await expect(accountPicker).toBeVisible()
+    if ((await accountPicker.getAttribute('aria-expanded')) === 'false')
+      await accountPicker.click()
     await expect(
       accounts.getByTestId(
         `authorized-account-pick-${E2E_GOOGLE_ACCOUNT_EMAIL}`,
@@ -783,12 +771,9 @@ test.describe('vault architecture modes', () => {
     await expect(
       accounts.getByTestId(`authorized-account-pick-${SHARED_JOINER_IDENTITY}`),
     ).toHaveCount(0)
-    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
-    await page.getByTestId('onboard-device-submit').click()
-    await expect(page.getByTestId('onboard-error')).toContainText(
-      /choose the account/i,
-    )
-    await expect(page.getByTestId('onboarding-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-passphrase-input')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-device-submit')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
 
     // The invite only picks: the joiner's account is authorized on the Sync
     // page, and the invite then picks it.
@@ -806,13 +791,6 @@ test.describe('vault architecture modes', () => {
       ),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openOnboardDevicePanel(page)
-    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
-    const joinerPick = accounts.getByTestId(
-      `authorized-account-pick-${SHARED_JOINER_IDENTITY}`,
-    )
-    await expect(joinerPick).toBeEnabled({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
     const [sharedFolder] = driveStub.getSharedFolders()
     if (!sharedFolder) throw new Error('shared Drive folder was not available.')
     expect(sharedFolder.id).toBe(e2eDriveFolderId(SHARED_PROVIDER.fileName))
@@ -820,20 +798,23 @@ test.describe('vault architecture modes', () => {
       E2E_GOOGLE_ACCOUNT_EMAIL,
       SHARED_JOINER_IDENTITY,
     ])
-    await joinerPick.click()
-    await expect(joinerPick).toHaveAttribute('aria-checked', 'true')
+    await pickOnboardInviteAccount(page, {
+      inviteAccount: SHARED_JOINER_IDENTITY,
+    })
+    await page.getByTestId('onboard-customize-passphrase').click()
+    await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     await page.getByTestId('onboard-device-submit').click()
 
     // Issuing seals the invite under the passphrase and publishes the identity
     // log to every mount: enrollment work, waited on as every other invite
     // issue is (submitOnboardEnrollmentCode), and failing on its error.
-    const linkInput = page.getByTestId('onboarding-link-url')
+    const issued = page.getByTestId('onboard-enrollment-result')
     const onboardError = page.getByTestId('onboard-error')
-    await expect(linkInput.or(onboardError)).toBeVisible({
+    await expect(issued.or(onboardError)).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(onboardError).toHaveCount(0)
-    await expect(linkInput).toBeVisible()
+    const linkInput = await showIssuedEnrollmentLink(page)
     // Issuing the invite grants nothing on Drive.
     expect(driveStub.getSharedFolders()).toEqual([sharedFolder])
     await expect
@@ -870,13 +851,20 @@ test.describe('vault architecture modes', () => {
         fileName: SHARED_PROVIDER.fileName,
       })
       await joiner.goto('/app/')
+      await waitForVaultAppMount(joiner)
       await expect(
         joiner.getByTestId('login-create-vault-chooser'),
       ).toBeVisible({
         timeout: UI_TIMEOUT_MS,
       })
-      // The joiner's own key seals that provider's credentials.
-      await createFirstRunKey(joiner)
+      // Joining protects this device without creating a separate local identity.
+      // A mistyped passphrase must leave the same invitation available to retry.
+      const localLink = localizeAppLinkForE2e(joiner, link)
+      await joiner.goto(localLink)
+      await unlockInviteForCloud(joiner, 'incorrect-passphrase')
+      const rejected = joiner.getByTestId('vault-error')
+      await expect(rejected).toBeVisible()
+      await expect(joiner.getByTestId('join-this-device')).toBeVisible()
       // The joiner already holds a provider for the same folder, signed in
       // as the invited account; the join reuses it.
       await seedUnscopedOauthFileProvidersForEnrollment(joiner, [
@@ -888,7 +876,6 @@ test.describe('vault architecture modes', () => {
           account: e2eAccount(SHARED_JOINER_IDENTITY),
         },
       ])
-      const localLink = localizeAppLinkForE2e(joiner, link)
       await joiner.goto('about:blank')
       await joiner.goto(localLink)
       await expect(joiner.getByTestId('join-this-device')).toBeVisible({
@@ -974,7 +961,7 @@ test.describe('vault architecture modes', () => {
     const [sharedFolder] = driveStub.getSharedFolders()
     if (!sharedFolder) throw new Error('shared Drive folder was not available.')
     expect(sharedFolder.writers).toEqual([E2E_GOOGLE_ACCOUNT_EMAIL])
-    await expect(page.getByTestId('onboarding-link-url')).toHaveCount(0)
+    await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   })
 
   test.describe('mobile', () => {

@@ -4,6 +4,7 @@ import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 const createPasskeyProtection = vi.hoisted(() => vi.fn())
 const authorizePasskeyProtection = vi.hoisted(() => vi.fn())
+const protectInvitedDevice = vi.hoisted(() => vi.fn())
 const recoverPasskeyProtection = vi.hoisted(() => vi.fn())
 
 vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
@@ -14,6 +15,7 @@ vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
     setupDeviceProtection: createPasskeyProtection,
     unlockDeviceProtection: authorizePasskeyProtection,
     recoverDeviceProtectionWithPasskey: recoverPasskeyProtection,
+    setupInvitedDeviceWithPasskey: protectInvitedDevice,
   }
 })
 
@@ -91,6 +93,49 @@ describe('device protection actions', () => {
       ok(PasskeyDeviceProtectionSuccess.Configured),
     )
   })
+
+  test('an invite can protect a new browser key with an existing passkey', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    protectInvitedDevice.mockResolvedValue(
+      ok(PasskeyDeviceProtectionSuccess.Configured),
+    )
+    const outcome = await new DeviceProtectionActions(
+      state,
+    ).setupInvitedDeviceWithPasskey()
+    expect(outcome).toBe(DeviceProtectionActionOutcome.Ready)
+    expect(protectInvitedDevice).toHaveBeenCalledOnce()
+    expect(recoverPasskeyProtection).not.toHaveBeenCalled()
+    expect(createPasskeyProtection).not.toHaveBeenCalled()
+    expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
+    expect(state.isVerifying).toBe(false)
+  })
+
+  test.each([
+    DeviceProtectionStatus.Passkey,
+    DeviceProtectionStatus.Pin,
+    DeviceProtectionStatus.PinSetup,
+    DeviceProtectionStatus.Plaintext,
+    DeviceProtectionStatus.Loading,
+    DeviceProtectionStatus.Error,
+    DeviceProtectionStatus.Unlocked,
+  ])(
+    'new invited keys require an unconfigured browser (%s)',
+    async (status) => {
+      const state = DeviceProtectionTestState.create()
+      state.deviceProtectionStatus = status
+      const outcome = await new DeviceProtectionActions(
+        state,
+      ).setupInvitedDeviceWithPasskey()
+      expect(outcome).toBe(DeviceProtectionActionOutcome.Incomplete)
+      expect(protectInvitedDevice).not.toHaveBeenCalled()
+      expect(
+        state.continueInitializationAfterDeviceUnlock,
+      ).not.toHaveBeenCalled()
+      expect(state.deviceProtectionStatus).toBe(status)
+    },
+  )
 
   test('publishes unlocked state after passkey authorization and initialization', async () => {
     const state = DeviceProtectionTestState.create()
@@ -234,6 +279,24 @@ describe('device protection actions', () => {
     expect(state.lockDeviceProtection).toHaveBeenCalledOnce()
   })
 
+  test('retains a storage failure when opening the authorized vault is interrupted', async () => {
+    const state = DeviceProtectionTestState.create()
+    const failure = new VaultStorageFailure(
+      VaultStorageFailureKind.GenerationChanged,
+    )
+    vi.mocked(
+      state.continueInitializationAfterDeviceUnlock,
+    ).mockRejectedValueOnce(failure)
+    const result = await new DeviceProtectionActions(
+      state,
+    ).unlockDeviceProtection({
+      initializeSession: true,
+    })
+    expect(result).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(state.errorMsg).toBe(failure.translationKey)
+    expect(state.lockDeviceProtection).toHaveBeenCalledOnce()
+  })
+
   test('reports a passkey lookup the browser did not finish so the host can offer a choice', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
@@ -276,7 +339,9 @@ describe('device protection actions', () => {
         state,
       ).recoverDeviceProtectionWithPasskey(),
     ).toBe(DeviceProtectionActionOutcome.Incomplete)
-    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionRecoveryFailed)
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionPasskeyUseFailed)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })
 })
 

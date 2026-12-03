@@ -125,6 +125,7 @@ export class ProviderSyncActions {
   }
 
   async syncProviderById({
+    initialConnection,
     providerId,
     visibility,
     failureHandling,
@@ -146,6 +147,10 @@ export class ProviderSyncActions {
       state.manualProviderSync.providerId !== providerId
     )
       return ok(ProviderSyncOutcome.Skipped);
+    const unconfirmed =
+      provider.provider.type !== "local-folder" &&
+      !initialConnection &&
+      provider.syncCheckpoint?.state !== "synced";
     state.beginManualProviderSync(providerId);
     if (visibility === ProviderSyncVisibility.Visible) state.errorMsg = "";
     try {
@@ -199,6 +204,26 @@ export class ProviderSyncActions {
           };
           return this.presentFailure(failurePresentation);
         }
+      }
+      if (state.isAuthenticated) {
+        const secretRefresh1 = await state.refreshSecretsFromSession();
+        if (secretRefresh1.isErr()) {
+          return err(secretRefresh1.error);
+        }
+      }
+      const conflicts = await state.refreshReplacementConflicts();
+      if (conflicts.isErr()) {
+        return err(conflicts.error);
+      }
+      if (state.isAuthenticated) {
+        const roster = await state.hydrateMultiDeviceState();
+        if (roster.isErr()) return err(roster.error);
+      }
+      if (unconfirmed && state.isAuthenticated)
+        return ok(ProviderSyncOutcome.Skipped);
+      // Scheduled sync can successfully pull an empty event log after a
+      // failed upload. Only a completed connection establishes this mount.
+      if (provider.provider.type !== "local-folder" && !unconfirmed) {
         let yaml: string;
         try {
           yaml = await read_local_vault_yaml();
@@ -230,20 +255,6 @@ export class ProviderSyncActions {
           };
           return this.presentFailure(failurePresentation);
         }
-      }
-      if (state.isAuthenticated) {
-        const secretRefresh1 = await state.refreshSecretsFromSession();
-        if (secretRefresh1.isErr()) {
-          return err(secretRefresh1.error);
-        }
-      }
-      const conflicts = await state.refreshReplacementConflicts();
-      if (conflicts.isErr()) {
-        return err(conflicts.error);
-      }
-      if (state.isAuthenticated) {
-        const roster = await state.hydrateMultiDeviceState();
-        if (roster.isErr()) return err(roster.error);
       }
       log.debug("provider sync finished");
       return ok(ProviderSyncOutcome.Synced);

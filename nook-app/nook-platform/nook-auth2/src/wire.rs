@@ -2,8 +2,8 @@
 
 use crate::CompactToken;
 use crate::errors::{ValidationError, ValidationResult};
+use age::pq::{Identity, Recipient};
 use age::secrecy::ExposeSecret;
-use age::x25519::{Identity, Recipient};
 use serde::{Deserialize, Serialize};
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -456,8 +456,8 @@ pub type Url64EncodedString = CompactToken;
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
+    use age::pq::Identity;
     use age::secrecy::ExposeSecret;
-    use age::x25519::Identity;
     use tsify::Tsify;
 
     struct WipedOnDrop;
@@ -534,6 +534,7 @@ mod tests {
         let public = identity.to_public().to_string();
         let secret = identity.to_string().expose_secret().to_owned();
         let pk = DevicePublicKey::parse(&public)?;
+        assert!(pk.as_str().starts_with("age1pq1"));
         assert_eq!(pk.as_str(), public);
         let sk = DeviceIdentitySecret::parse(&secret)?;
         assert_eq!(sk.as_str(), secret);

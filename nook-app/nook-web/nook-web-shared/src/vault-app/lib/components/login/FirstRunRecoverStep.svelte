@@ -17,8 +17,19 @@ joins the keyring and setup ends on it, as after an approved join.
     type RecoveryWordsLeave,
   } from '$lib/components/recovery-passphrase/recovery-passphrase-state'
 
-  let { vault, join }: { vault: VaultState; join: IdentityJoinIntent } =
-    $props()
+  let {
+    vault,
+    join,
+    continuation,
+  }: {
+    vault: VaultState
+    join: IdentityJoinIntent
+    continuation?: {
+      connect: () => Promise<boolean>
+      leave: () => void
+      current: () => boolean
+    }
+  } = $props()
 
   const actions = $derived(new FirstRunActions(vault))
   let working = $state(false)
@@ -36,7 +47,7 @@ joins the keyring and setup ends on it, as after an approved join.
       {vault}
       testId="first-run-recover-back"
       disabled={busy}
-      onBack={() => actions.backFromKeyring()}
+      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
     />
     <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunKeyringChosen)} />
   </div>
@@ -67,7 +78,8 @@ joins the keyring and setup ends on it, as after an approved join.
   <RecoveryWordsForm
     {vault}
     {join}
-    connect={() => actions.connectProvider()}
+    connect={continuation ? continuation.connect : () => actions.connectProvider()}
+    {...continuation ? { current: continuation.current } : {}}
     {leave}
     bind:working
   />

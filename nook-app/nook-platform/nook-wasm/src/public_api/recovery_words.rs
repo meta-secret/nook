@@ -1,9 +1,9 @@
-use super::wasm_bindgen;
 use crate::TypedOutput;
 use nook_core::{RecoveryWordCount, RecoveryWordTyping};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The word being typed into a recovery words field and the list words it
 /// may be. Rust reads the field: the word being typed follows the last space

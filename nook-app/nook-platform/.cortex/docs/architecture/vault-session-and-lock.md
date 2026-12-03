@@ -28,7 +28,7 @@ material are derived projection, interchange, or migration context. See
   - **What it is:** App-key-sealed connection state in IndexedDB
   - **Persists when locked?:** Yes — sealed credentials only
 - **Local app key**
-  - **What it is:** Identity-owned wrapped X25519 key in `local_identity_keyring_v1`
+  - **What it is:** Identity-owned wrapped hybrid age key in `local_identity_keyring_v1`
   - **Persists when locked?:** Ciphertext persists; plaintext does not
 - **Unlocked session**
   - **What it is:** Vault keys + encrypted records in WASM; metadata page plus explicitly revealed records in Svelte

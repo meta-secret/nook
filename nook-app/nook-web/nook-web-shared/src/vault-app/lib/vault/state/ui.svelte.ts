@@ -33,6 +33,7 @@ import {
 
 export enum WorkspaceSection {
   Vault = "vault",
+  Setup = "setup",
   Identities = "identities",
   /** The identity's page: what it has (devices, vaults, copies, sign-in). */
   Overview = "overview",
@@ -69,6 +70,7 @@ export class WorkspaceSectionScope {
       // The overview opens on the hub beside the identity's card; adding a
       // device is a focused flow of its own. Neither is a management page.
       case WorkspaceSection.Vault:
+      case WorkspaceSection.Setup:
       case WorkspaceSection.Identities:
       case WorkspaceSection.Overview:
       case WorkspaceSection.AddDevice:
@@ -88,6 +90,10 @@ export enum FirstRunStage {
   Protect = "protect",
   /** Choose this device or optional sync after device protection. */
   Storage = "storage",
+  /** A protected but uncommitted browser checks a cloud for keyrings. */
+  Discover = "discover",
+  /** Local-only was explicitly chosen, but no keyring or vault exists yet. */
+  LocalVault = "local-vault",
   /** The user chose sync: connect storage and choose a keyring there. */
   Sync = "sync",
   /** A new identity is being named, on the sync provider or this browser. */
@@ -144,9 +150,6 @@ export class VaultUiState {
   firstRun = $state<FirstRunStage>(FirstRunStage.Off);
   /** Sign-in that the recovery picker verified before starting protection. */
   firstRunEmptyDriveToken = $state("");
-  /** The name given to a new identity during setup; its first vault takes
-   * it too. */
-  firstRunVaultName = $state("");
   /** An invite kept in iCloud asked this browser to sign in to iCloud. */
   joinICloudSignIn = $state<JoinICloudSignIn>(JoinICloudSignIn.NotNeeded);
   /** The providers of an invite whose keys this device adds, once the join

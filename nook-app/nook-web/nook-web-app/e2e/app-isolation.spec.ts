@@ -1,6 +1,12 @@
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test } from './fixtures'
-import { createLocalVaultOnLogin, UI_TIMEOUT_MS } from './helpers'
+import {
+  createLocalVaultOnLogin,
+  openReturningVaultRoutes,
+  UI_TIMEOUT_MS,
+  waitForVaultAppMount,
+  ENROLLMENT_UNLOCK_TIMEOUT_MS,
+} from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 
 const SIMPLE_APP_URL = (
@@ -17,8 +23,9 @@ type RejectedPairingRuntime = {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await waitForVaultAppMount(page)
   await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({
-    timeout: UI_TIMEOUT_MS * 2,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await expect(page.getByTestId('migrate-legacy-vaults-link')).toHaveCount(0)
 })
@@ -47,9 +54,8 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
-    await expect(page.getByTestId('login-connect-storage-btn')).toContainText(
-      'I have a backup',
-    )
+    await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
+    await expect(page.getByTestId('welcome-returning')).toBeVisible()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
     await expect(
@@ -125,10 +131,11 @@ test('keeps extension routing and local session behavior app-specific', async ({
   await extensionContext.addInitScript(installMockPasskeyRuntime)
   const extensionPage = await extensionContext.newPage()
   await extensionPage.goto(new URL(page.url()).origin)
+  await waitForVaultAppMount(extensionPage)
   await expect(
     extensionPage.getByTestId('login-create-vault-chooser'),
   ).toBeVisible({
-    timeout: UI_TIMEOUT_MS * 2,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await createLocalVaultOnLogin(extensionPage, 'Isolated extension device')
   await expect(extensionPage.getByTestId('vault-panel')).toBeVisible()
@@ -204,6 +211,7 @@ test('opens keyring recovery without starting creation', async ({
   const expectedKind =
     testInfo.project.name === 'simple-isolation' ? 'simple' : 'sentinel'
 
+  if (expectedKind === 'simple') await openReturningVaultRoutes(page)
   await page.getByTestId('login-connect-storage-btn').click()
 
   await expect(page.locator('meta[name="nook-app-kind"]')).toHaveAttribute(

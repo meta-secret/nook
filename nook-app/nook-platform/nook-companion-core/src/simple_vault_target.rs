@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! The one Simple vault an extension build pairs with.
 //!
 //! A build names a known Simple vault deployment, or supplies an explicit

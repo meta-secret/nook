@@ -20,6 +20,7 @@ import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
 import {
   OAuthTokenFreshnessKind,
+  InitialProviderConnection,
   RosterHydrationKind,
 } from '$lib/vault/action-contexts'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -169,6 +170,17 @@ describe('vault connection', () => {
     expect(scenario.state.errorMsg).toBe('')
   })
 
+  test('unlocking an existing local vault is not an import', async () => {
+    const scenario = connectionScenario(ProviderSyncOutcome.Skipped)
+    scenario.state.localVaultPresent = true
+    await new VaultConnectionActions(scenario.state).loadDb()
+    expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith({
+      providerId: 'joiner-provider',
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Capture,
+    })
+  })
+
   test.each([
     ['a skipped sync', ProviderSyncOutcome.Skipped],
     ['a captured sync failure', ProviderSyncOutcome.FailureCaptured],
@@ -181,6 +193,7 @@ describe('vault connection', () => {
 
       expect(scenario.syncProviderById).toHaveBeenCalledExactlyOnceWith({
         providerId: 'joiner-provider',
+        initialConnection: InitialProviderConnection.Import,
         visibility: ProviderSyncVisibility.Quiet,
         failureHandling: ProviderSyncFailureHandling.Capture,
       })

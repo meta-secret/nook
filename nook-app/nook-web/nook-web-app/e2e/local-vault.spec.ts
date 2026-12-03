@@ -5,7 +5,6 @@ import {
   addSecret,
   assertVaultReady,
   BIP39_SAMPLE_WORDS,
-  clearBrowserVault,
   connectLocalVault,
   deleteSecret,
   disableLoginAutoUnlock,
@@ -18,6 +17,7 @@ import {
   UI_TIMEOUT_MS,
   uniqueSecretKey,
   unlockVaultOnLogin,
+  waitForVaultAppMount,
   waitForVaultUnlocked,
   openManagePage,
   ManagePage,
@@ -40,10 +40,7 @@ const otherTabDropStates = { ...OtherTabDropState }
 
 test.describe('local vault', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/app/')
     await mockBip39Wordlist(page)
-    await clearBrowserVault(page)
-    await page.reload()
     await connectLocalVault(page)
   })
 
@@ -272,7 +269,7 @@ test.describe('local vault', () => {
 
     const otherTab = await page.context().newPage()
     await otherTab.goto('/app/')
-    await otherTab.waitForFunction(() => Boolean(window.__nookVault))
+    await waitForVaultAppMount(otherTab)
     await otherTab.evaluate(() => {
       sessionStorage.setItem('nook_cleanup_probe', 'other-tab-session')
     })

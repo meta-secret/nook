@@ -74,6 +74,9 @@
     addProviderOpen = false,
     embedded = false,
     hostBack = false,
+    cloudSetup = false,
+    cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -89,6 +92,9 @@
     isVerifying: boolean
     isInitializing: boolean
     addProviderOpen?: boolean
+    inventoryBusy?: boolean
+    cloudVaultName?: string
+    cloudSetup?: boolean
     embedded?: boolean
     /** The host page has its own Back and title while adding (the Sync
      * page): no second Back or heading here. */
@@ -209,7 +215,7 @@
   {/if}
 
   <div class="space-y-4">
-    {#if connectionProgress.active}
+    {#if connectionProgress.active && !cloudSetup}
       <ProviderConnectionStatus {vault} progress={connectionProgress} />
     {/if}
     <form
@@ -217,7 +223,7 @@
       hidden={setupIs('s3')}
       onsubmit={(e) => {
         e.preventDefault()
-        void onReconnect()
+        if (!cloudSetup) void onReconnect()
       }}
       class="space-y-4"
     >
@@ -225,6 +231,9 @@
         {@const setupView = SetupDraftViews.of(vault.providerDraft)}
         {#if setupView.kind === SetupDraftForm.OAuth}
           <OAuthProviderSetupWizard
+            {cloudSetup}
+            {cloudVaultName}
+            bind:inventoryBusy
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -234,6 +243,9 @@
           />
         {:else if setupView.kind === SetupDraftForm.Github}
           <GitHubProviderSetupWizard
+            {cloudSetup}
+            {cloudVaultName}
+            bind:inventoryBusy
             {vault}
             draft={setupView.draft}
             {isVerifying}
@@ -254,11 +266,13 @@
         {:else if setupView.kind === SetupDraftForm.ThisBrowser}
           <ProviderSetupFields {vault} {onCancelSetup} />
         {/if}
+      {:else if cloudSetup}
+        <!-- The guided dock owns in-flight and completed connection states. -->
       {:else if addProviderOpen}
         <ProviderPicker
           {vault}
           onSelect={onBeginSetup}
-          localFolder={PickerRow.Offered}
+          localFolder={cloudSetup ? PickerRow.Hidden : PickerRow.Offered}
         />
       {:else}
         <fieldset class="space-y-3">
@@ -439,17 +453,19 @@
             <!-- Adding a provider starts from the identity panel; this list
                  manages the providers it has, with their accounts. -->
           {/if}
-          <!-- Which passkey opens what these providers
-               hold; the check reads only and changes nothing. -->
-          <button
-            type="button"
-            class="inline-flex min-h-9 items-center gap-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            data-testid="settings-access-check-link"
-            onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
-          >
-            <ShieldCheck class="size-3.5" aria-hidden="true" />
-            {vault.t(I18N_KEYS.AccessCheckEntryLink)}
-          </button>
+          {#if !cloudSetup}
+            <!-- Which passkey opens what these providers
+                 hold; the check reads only and changes nothing. -->
+            <button
+              type="button"
+              class="inline-flex min-h-9 items-center gap-2 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              data-testid="settings-access-check-link"
+              onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
+            >
+              <ShieldCheck class="size-3.5" aria-hidden="true" />
+              {vault.t(I18N_KEYS.AccessCheckEntryLink)}
+            </button>
+          {/if}
         </fieldset>
       {/if}
 
@@ -480,6 +496,9 @@
       <!-- The S3 form is a form of its own, and forms do not nest: it sits
            beside this one, which stays hidden meanwhile. -->
       <S3ProviderSetupWizard
+        {cloudSetup}
+        {cloudVaultName}
+        bind:inventoryBusy
         {vault}
         idPrefix="settings"
         {isVerifying}

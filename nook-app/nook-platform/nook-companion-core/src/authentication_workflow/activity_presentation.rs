@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable activity presentation; these values do not authorize actions.
 use super::{AuthenticationWorkflowKind, AuthenticationWorkflowProgress};
 use crate::{

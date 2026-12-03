@@ -45,7 +45,6 @@ const uiKeys = [
   "accessCheckOpen",
   "firstRun",
   "firstRunEmptyDriveToken",
-  "firstRunVaultName",
   "joinICloudSignIn",
   "inviteKeyRequest",
   "s3KeyFormRequest",
@@ -120,6 +119,12 @@ const sessionKeys = [
   "awaitingJoinApproval",
   "isInviteBusy",
   "enrollmentCode",
+  "issuedEnrollment",
+  "receivedVaultAccess",
+  "guidedKeyringJoin",
+  "guidedKeyringInvite",
+  "enrollmentJoinRevision",
+  "enrollmentIssueRevision",
   "prefillEnrollmentCode",
   "enrollmentFromUrlPending",
   "loginEnrollmentCode",
@@ -193,7 +198,6 @@ class VaultStateSlicesImplementation {
   declare accessCheckOpen: VaultUiState["accessCheckOpen"];
   declare firstRun: VaultUiState["firstRun"];
   declare firstRunEmptyDriveToken: VaultUiState["firstRunEmptyDriveToken"];
-  declare firstRunVaultName: VaultUiState["firstRunVaultName"];
   declare joinICloudSignIn: VaultUiState["joinICloudSignIn"];
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];
   declare s3KeyFormRequest: VaultUiState["s3KeyFormRequest"];
@@ -263,7 +267,13 @@ class VaultStateSlicesImplementation {
   declare joinEnrollmentPrompt: VaultSessionState["joinEnrollmentPrompt"];
   declare awaitingJoinApproval: VaultSessionState["awaitingJoinApproval"];
   declare isInviteBusy: VaultSessionState["isInviteBusy"];
-  declare enrollmentCode: VaultSessionState["enrollmentCode"];
+  declare enrollmentIssueRevision: VaultSessionState["enrollmentIssueRevision"];
+  declare enrollmentJoinRevision: VaultSessionState["enrollmentJoinRevision"];
+  declare guidedKeyringInvite: VaultSessionState["guidedKeyringInvite"];
+  declare guidedKeyringJoin: VaultSessionState["guidedKeyringJoin"];
+  declare receivedVaultAccess: VaultSessionState["receivedVaultAccess"];
+  declare issuedEnrollment: VaultSessionState["issuedEnrollment"];
+  declare readonly enrollmentCode: VaultSessionState["enrollmentCode"];
   declare prefillEnrollmentCode: VaultSessionState["prefillEnrollmentCode"];
   declare enrollmentFromUrlPending: VaultSessionState["enrollmentFromUrlPending"];
   declare loginEnrollmentCode: VaultSessionState["loginEnrollmentCode"];

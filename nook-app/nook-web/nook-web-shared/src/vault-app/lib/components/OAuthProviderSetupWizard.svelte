@@ -2,6 +2,9 @@
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { RefreshCw, ShieldCheck } from "@lucide/svelte";
   import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { iCloudOAuthSession } from "$lib/auth/icloud/oauth";
+  import GuidedCloudInventory from "./provider-vaults/GuidedCloudInventory.svelte";
+  import GuidedDriveSetup from "$lib/components/login/GuidedDriveSetup.svelte";
   import SetupWizardStep from "$lib/components/SetupWizardStep.svelte";
   import GoogleDriveVaultInventory from "$lib/components/provider-vaults/GoogleDriveVaultInventory.svelte";
   import { browserLogRuntime } from "$lib/runtime/log";
@@ -39,7 +42,10 @@
 
   const log = browserLogRuntime.createLogger("icloud-oauth");
 
+  import type { BackupRestore } from "$lib/vault/first-run";
+
   let {
+    backupRestore = false,
     vault,
     draft,
     isVerifying,
@@ -47,6 +53,9 @@
     onCancelSetup,
     onConnect,
     driveRecovery = false,
+    cloudSetup = false,
+    cloudVaultName = '',
+    inventoryBusy = $bindable(false),
     onCreateEmptyDrive = false,
   }: {
     vault: VaultState;
@@ -54,13 +63,19 @@
     draft: OAuthProviderDraft;
     isVerifying: boolean;
     isInitializing: boolean;
-    onCancelSetup: () => void;
+    onCancelSetup?: () => void;
     onConnect: () => void | Promise<void>;
     driveRecovery?: boolean;
+    backupRestore?: BackupRestore | false;
+    inventoryBusy?: boolean
+    cloudVaultName?: string
+    cloudSetup?: boolean;
     onCreateEmptyDrive?: ((token: string) => Promise<void>) | false;
   } = $props();
 
   const isICloud = $derived(draft.preset === "icloud");
+  const guided = $derived(cloudSetup || Boolean(backupRestore));
+  const guidedDrive = $derived(guided && !isICloud);
   const recoveringDrive = $derived(driveRecovery && !isICloud);
   const icloudAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
@@ -72,7 +87,7 @@
   const googleAccountText = $derived.by(() => {
     const request: OAuthAccountTextRequest = {
       draft,
-      unknownAccount: vault.t(I18N_KEYS.AuthStorageGoogleSignedIn),
+      unknownAccount: guidedDrive ? "" : vault.t(I18N_KEYS.AuthStorageGoogleSignedIn),
     };
     return OAuthDraftView.accountText(request);
   });
@@ -124,7 +139,7 @@
     signInButtonClass,
     "absolute inset-0 w-full sm:w-auto",
   );
-  const googleSignInButtonClass = cn(signInButtonClass, "w-full sm:w-auto");
+  const googleSignInButtonClass = cn(signInButtonClass, "device-setup-primary w-full sm:w-auto");
 
   /**
    * Every Drive provider syncs under the account's one Nook root folder (an
@@ -133,9 +148,11 @@
    * account has none; a retry reuses the bound folder.
    */
   async function connectWithVaultTarget() {
-    if (preparingTarget) return;
+    if (preparingTarget || (guided && (vault.isVerifying || oauthBusy))) return;
     if (!sharedTargetReady) {
       preparingTarget = true;
+      // Keep the guided draft in place while its Drive folder or iCloud share is bound.
+      if (guided) vault.isVerifying = true;
       vault.errorMsg = "";
       try {
         const actions = new oauthActions.VaultOAuthActions(vault);
@@ -161,6 +178,7 @@
         }
       } finally {
         preparingTarget = false;
+        if (guided) vault.isVerifying = false;
       }
     }
     await onConnect();
@@ -267,31 +285,116 @@
   });
 </script>
 
+{#snippet appleSignIn()}
+  <div
+    class={cn(
+      'apple-cloudkit-control relative min-h-9 w-full sm:w-fit',
+      (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
+        'pointer-events-none opacity-60',
+    )}
+    data-testid="icloud-sign-in-btn"
+    use:watchICloudSignInIntent
+  >
+    <div id="apple-sign-in-button"></div>
+    <div id="apple-sign-out-button" class="hidden"></div>
+    {#if oauthBusy || icloudSignInPreparing}
+      <div class={icloudSignInButtonClass}>
+        {vault.t(
+          icloudSignInPreparing
+            ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
+            : I18N_KEYS.ProviderSetupIcloudSigningIn,
+        )}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#if guidedDrive}
+  <GuidedDriveSetup
+    {vault}
+    signedIn={oauthSignedIn}
+    account={googleAccountText}
+    inventoryContext={cloudSetup && !backupRestore}
+    originSupported={!oauthOriginUnsupported}
+    busy={isInitializing || isVerifying || preparingTarget || inventoryBusy}
+  >
+    {#if backupRestore && driveSignIn.kind === DraftDriveSignInKind.SignedIn}
+      <GoogleDriveVaultInventory
+        {vault}
+        {backupRestore}
+        accessToken={driveSignIn.access.authorization.accessToken}
+        busy={isVerifying || isInitializing || preparingTarget}
+        onConnect={connectWithVaultTarget}
+        onCreateEmptyDrive={false}
+        driveRecovery
+        {connectButton}
+      />
+    {:else if cloudSetup}
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} bind:inventoryBusy {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+    {/if}
+    {#if existingFolderNotice}
+      <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
+    {/if}
+  </GuidedDriveSetup>
+{:else if cloudSetup && isICloud}
+  <div class="grid min-w-0 gap-2" data-testid="icloud-oauth-setup">
+    {#if oauthSignedIn}
+      <p
+        class="break-words text-sm text-muted-foreground"
+        data-testid="icloud-account-status"
+      >
+        {icloudAccountText}
+      </p>
+      <GuidedCloudInventory {vault} vaultName={cloudVaultName} bind:inventoryBusy {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
+    {:else if oauthOriginUnsupported || !iCloudOAuthSession.isICloudOAuthConfigured()}
+      <p
+        class="text-sm text-muted-foreground"
+        role="status"
+        data-testid="icloud-origin-unsupported"
+      >
+        {vault.t(I18N_KEYS.ProviderSetupIcloudSignInUnavailable)}
+      </p>
+    {:else}
+      {@render appleSignIn()}
+    {/if}
+    {#if vault.errorMsg}
+      <p
+        class="text-sm text-destructive"
+        role="alert"
+        data-testid="icloud-oauth-error"
+      >
+        {vault.errorMsg}
+      </p>
+    {/if}
+  </div>
+{:else}
 <div
   class="space-y-4"
   data-testid={isICloud ? "icloud-oauth-setup" : "google-oauth-setup"}
 >
-  <div class="flex items-center gap-2 text-sm">
-    {#if isICloud}
-      <ICloudMark class="size-4 shrink-0 text-muted-foreground" />
-      <span class="font-medium text-foreground"
-        >{vault.t(I18N_KEYS.ProviderPickerIcloud)}</span
+  {#if onCancelSetup}
+    <div class="provider-setup-heading flex items-center gap-2 text-sm">
+      {#if isICloud}
+        <ICloudMark class="size-4 shrink-0 text-muted-foreground" />
+        <span class="font-medium text-foreground"
+          >{vault.t(I18N_KEYS.ProviderPickerIcloud)}</span
+        >
+      {:else}
+        <GoogleDriveMark class="size-4 shrink-0 text-muted-foreground" />
+        <span class="font-medium text-foreground"
+          >{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</span
+        >
+      {/if}
+      <button
+        type="button"
+        class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        data-testid="cancel-provider-setup"
+        onclick={onCancelSetup}
       >
-    {:else}
-      <GoogleDriveMark class="size-4 shrink-0 text-muted-foreground" />
-      <span class="font-medium text-foreground"
-        >{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</span
-      >
-    {/if}
-    <button
-      type="button"
-      class="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-      data-testid="cancel-provider-setup"
-      onclick={onCancelSetup}
-    >
-      {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
-    </button>
-  </div>
+        {vault.t(I18N_KEYS.ProviderSetupChangeProvider)}
+      </button>
+    </div>
+  {/if}
 
   <div class="space-y-3">
     <SetupWizardStep
@@ -307,30 +410,12 @@
     >
       <!-- One centred column: the picture, then its button. -->
       <div class="grid justify-items-center gap-4 text-center">
-        <FirstRunDiagram diagram={providerDiagram} />
+        {#if !cloudSetup}
+          <FirstRunDiagram diagram={providerDiagram} />
+        {/if}
 
         {#if isICloud}
-          <div
-            class={cn(
-              "apple-cloudkit-control relative min-h-9 w-full sm:w-fit",
-              (oauthBusy || icloudSignInPreparing || oauthOriginUnsupported) &&
-                "pointer-events-none opacity-60",
-            )}
-            data-testid="icloud-sign-in-btn"
-            use:watchICloudSignInIntent
-          >
-            <div id="apple-sign-in-button"></div>
-            <div id="apple-sign-out-button" class="hidden"></div>
-            {#if oauthBusy || icloudSignInPreparing}
-              <div class={icloudSignInButtonClass}>
-                {vault.t(
-                  icloudSignInPreparing
-                    ? I18N_KEYS.ProviderSetupIcloudPreparingSignIn
-                    : I18N_KEYS.ProviderSetupIcloudSigningIn,
-                )}
-              </div>
-            {/if}
-          </div>
+          {@render appleSignIn()}
         {:else}
           <button
             type="button"
@@ -425,7 +510,7 @@
         >
           {vault.t(I18N_KEYS.ProviderSetupIcloudSharedCreateDesc)}
         </p>
-      {:else if driveSignIn.kind === DraftDriveSignInKind.SignedIn}
+      {:else if driveSignIn.kind === DraftDriveSignInKind.SignedIn && !cloudSetup}
         <!-- The listing offers recovery on each card, or setup for the
              keyring adding this Drive account. -->
         {#if recoveringDrive}
@@ -462,12 +547,13 @@
       {/if}
       {#if isICloud && !sharedTargetReady}
         {@render connectButton(directConnect)}
-      {:else if !recoveringDrive && driveSignIn.kind === DraftDriveSignInKind.NotSignedIn}
+      {:else if cloudSetup || (!recoveringDrive && driveSignIn.kind === DraftDriveSignInKind.NotSignedIn)}
         {@render connectButton(directConnect)}
       {/if}
     </SetupWizardStep>
   </div>
 </div>
+{/if}
 
 {#snippet connectButton(button: ConnectPlanButton)}
   {#if button.look === ConnectButtonLook.NewIdentity}
@@ -487,9 +573,10 @@
     <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
       <Button
         type="button"
-        class="sm:min-w-[180px]"
+        class={guidedDrive ? "device-setup-primary w-full" : "device-setup-primary sm:min-w-[180px]"}
         data-testid="connect-provider-btn"
         disabled={!canConnect ||
+          (guided && oauthBusy) ||
           button.busy ||
           isVerifying ||
           isInitializing ||

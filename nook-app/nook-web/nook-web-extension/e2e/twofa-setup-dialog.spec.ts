@@ -58,7 +58,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Setup dialog vault',
     })
@@ -146,7 +146,6 @@ test.describe('Authenticator setup dialog on a settings page', () => {
       }
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -164,7 +163,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
         browserName !== 'chromium',
         'Chrome extensions require Chromium',
       )
-      const mockAuth = await startMockAuthServer()
+      await using mockAuth = await startMockAuthServer()
       const paired = await launchPairedPinExtension(testInfo, {
         vaultName: `Setup dialog ${variant.name} vault`,
       })
@@ -186,7 +185,6 @@ test.describe('Authenticator setup dialog on a settings page', () => {
         await expect(widget.getByText(/JBSWY3DPEHPK3PXP/)).toHaveCount(0)
       } finally {
         await paired.context.close()
-        await mockAuth.close()
       }
     })
   }
@@ -195,7 +193,7 @@ test.describe('Authenticator setup dialog on a settings page', () => {
     browserName,
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Setup dialog manual key vault',
     })
@@ -220,7 +218,6 @@ test.describe('Authenticator setup dialog on a settings page', () => {
       ).toBeVisible({ timeout: 20_000 })
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

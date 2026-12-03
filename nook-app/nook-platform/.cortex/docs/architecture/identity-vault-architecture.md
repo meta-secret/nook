@@ -88,7 +88,7 @@ The [identity control log](../../../nook-event-log/.cortex/docs/architecture/ide
 owns:
 
 - a stable identity id;
-- app-key members (`app_id`, X25519 encryption public key, Ed25519 signing
+- app-key members (`app_id`, hybrid age recipient, Ed25519 signing
   public key, label), one-time invites, and revocations;
 - zero or more labelled recovery passphrases: members on no device whose
   private keys are sealed under generated words;
@@ -137,10 +137,10 @@ Each app key belongs to exactly one identity; a directory that breaks this is
 rejected when it is read. A valid directory remains usable without decoding a
 malformed or future pending-genesis marker.
 
-Each identity member stores its X25519 encryption public key and Ed25519 event
-signing public key. A member whose signing key is unavailable cannot enter a
-new signed Simple-vault genesis roster until the local signer supplies that
-public key.
+Each identity member stores its hybrid age recipient (ML-KEM-768 + X25519)
+and Ed25519 event signing public key. A member whose signing key is unavailable
+cannot enter a new signed Simple-vault genesis roster until the local signer
+supplies that public key.
 
 Destructive device recovery retires only the explicitly targeted local app key
 whose protection became inaccessible.
@@ -314,21 +314,23 @@ mounts therefore act on the identity, never on one vault.
 
 ### Create the first vault
 
-1. Create the identity: enroll a passkey or PIN and the local app key. The
-   local identity stays fresh: no log, no vault, one member.
-2. Settle the identity on the sync provider, when one is signed in to:
-   - the app key is a member of a listed identity: finish joining it, as for
-     an approved join request; it brings its own vaults.
-   - it is not: ask to join one, or keep the fresh identity as a new one.
-3. Explicitly name a new identity while it is fresh (`name_fresh_identity`).
-   Its log carries the readable name signed by its app member.
-4. A named identity kept on this browser may stay without a vault: setup
-   asks, and the identity's card offers New vault later. Otherwise the first
-   vault follows at once. When provider setup creates it automatically, it
-   uses the **First vault** title independently of the keyring name.
-5. Generate the vault DEK and wrap it to the identity's current app keys.
-6. Create the vault bound to that identity.
-7. Register the vault in the identity control log with `vault-registered`.
+1. Protect the device. A fresh installation persists a protected app key
+   in a local staging entry with one member, no control log and no vaults.
+2. Choose cloud sync or local-only use. Cloud setup reads the provider’s
+   inventory before creating a keyring. If the app key already belongs to
+   a listed identity, the user can adopt it. Otherwise the user can ask
+   to join and wait for approval. `complete_identity_join` binds the
+   staging entry to the selected identity. Its grants come from the signed
+   log. This path skips first-vault creation.
+3. For local-only use or explicit cloud creation, name the first vault
+   (default **citadel**). Establish the fresh identity before registering
+   the vault. `name_fresh_identity` creates the control log with the signed
+   keyring name. The vault name belongs to the vault.
+4. Generate the vault DEK, wrap it to the identity’s current app keys,
+   and register the vault in the control log with `vault-registered`.
+5. Local-only setup opens the vault. Cloud setup syncs the keyring and
+   continues to the invitation step. A separate identity created from the
+   workspace can still have zero vaults.
 
 **Prohibited:** create a vault from the hub before any identity exists, then
 attach an identity later; or create a first vault before the identity is
@@ -340,6 +342,14 @@ settle it first. The vault is registered in that identity's log from its
 genesis.
 
 ### Join an installation to an identity
+
+On a fresh browser, the invite recipient can use one synced passkey in
+two ways. Adding a device wraps a fresh random app key with the passkey
+and creates a distinct installation signer. Clearing browser storage
+loses that key. Restoring a device instead re-derives the member’s app
+key and signer. When both match an active member in the signed log,
+the member keeps its grants and the device count stays unchanged.
+The recipient can also register a new passkey.
 
 1. An identity member issues a one-time invite.
    - It appends `member-invited` with a fresh invite key and a 24-hour expiry,
@@ -355,7 +365,7 @@ genesis.
    - The invite key and the DEKs never reach JavaScript.
 3. The joiner syncs the identity log from the mount and finds the invite.
    - It refuses an invite the log does not hold yet, or one past its expiry.
-4. The joiner appends a self-signed `member-joined-by-invite` and pushes it.
+4. A new member appends a self-signed `member-joined-by-invite` and pushes it.
    - The invite key signs the joiner's member keys.
    - Each DEK from the code is wrapped to the joiner's encryption key.
    - The joiner is a member at once. No member approves it.
@@ -392,8 +402,8 @@ none of their own.
 
 1. A member adds it on **Keys**: a label and a strength, `standard` (four
    words, the default) or `high` (five words).
-   - WASM generates the recovery member's X25519 and Ed25519 keys and the
-     words, from the Orchard Street Long List.
+   - WASM generates a hybrid age identity and an Ed25519 signing key for the
+     recovery member. It draws the words from the Orchard Street Long List.
    - The words are shown once. Only after they are typed back does the member
      append `recovery-key-added` with the keys sealed under the words (age
      scrypt, work factor 18) and every vault's current DEK wrapped to it.

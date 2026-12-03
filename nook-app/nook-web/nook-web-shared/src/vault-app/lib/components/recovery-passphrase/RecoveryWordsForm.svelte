@@ -17,6 +17,7 @@ sync provider its own way.
     FirstRunRecovery,
     type FirstRunRecoveryAttempt,
   } from '$lib/vault/first-run-recovery'
+  import type { IdentityActionScope } from '$lib/vault/identity-plan-actions'
   import type { IdentityJoinIntent } from '$lib/vault/identity-join-wait'
   import {
     RecoveryWordsOutcomeKind,
@@ -39,7 +40,9 @@ sync provider its own way.
     join,
     connect,
     leave,
+    current = () => true,
     working = $bindable(false),
+    beginRecovery,
   }: {
     vault: VaultState
     join: IdentityJoinIntent
@@ -48,11 +51,18 @@ sync provider its own way.
     connect: () => Promise<boolean>
     /** How the user leaves the words without recovering. */
     leave: RecoveryWordsLeave
+    /** An optional guided request can end while the native call runs. */
+    current?: () => boolean
     /** True while the words are checked and the keyring set up. */
     working: boolean
+    /** Keep the owning guided action registered until this attempt actually settles. */
+    beginRecovery?: () => () => void
   } = $props()
 
-  const recovery = $derived(new FirstRunRecovery(vault))
+  const recovery = $derived.by(() => {
+    const scope: IdentityActionScope = { vault, current }
+    return new FirstRunRecovery(scope)
+  })
   let list = $state.raw<RecoveryList>({ kind: RecoveryListKind.Loading })
   let typed = $state('')
   let slip = $state<RecoveryWordsSlip>({ kind: RecoveryWordsSlipKind.Clear })
@@ -61,20 +71,22 @@ sync provider its own way.
     list.kind === RecoveryListKind.Ready ? list.passphrases : [],
   )
   const choices = $derived(
-    passphrases.map(
-      (passphrase): ChoiceChip => ({
-        value: passphrase.id,
-        label: passphrase.label,
-      }),
-    ),
+    passphrases.map((passphrase): ChoiceChip => ({
+      value: passphrase.id,
+      label: passphrase.label,
+    })),
   )
   const busy = $derived(working || vault.isVerifying)
 
   async function load(): Promise<void> {
     list = { kind: RecoveryListKind.Loading }
     const read = await recovery.passphrases(join)
+    if (current && !current()) return
     if (read.isErr()) {
-      list = { kind: RecoveryListKind.Failed, message: read.error.message(vault) }
+      list = {
+        kind: RecoveryListKind.Failed,
+        message: read.error.message(vault),
+      }
       return
     }
     list = recoveryList(read.value)
@@ -110,7 +122,9 @@ sync provider its own way.
   }
 
   async function recoverWith(picked: string): Promise<void> {
+    if (working) return
     working = true
+    const finishRecovery = beginRecovery?.()
     vault.errorMsg = ''
     try {
       const attempt: FirstRunRecoveryAttempt = {
@@ -120,6 +134,7 @@ sync provider its own way.
         connect,
       }
       const recovered = await recovery.recover(attempt)
+      if (current && !current()) return
       if (recovered.isErr()) {
         vault.errorMsg = recovered.error.message(vault)
         return
@@ -135,6 +150,7 @@ sync provider its own way.
           typed = ''
       }
     } finally {
+      finishRecovery?.()
       working = false
     }
   }

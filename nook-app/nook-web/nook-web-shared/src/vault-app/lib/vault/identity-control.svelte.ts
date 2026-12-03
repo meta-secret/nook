@@ -1,12 +1,14 @@
 import { err, ok, type Result } from "neverthrow";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import type { ReceivedVaultAccess } from "./state/session.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
   NativeVaultStorageFailure,
   VaultStorageFailure,
+  VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import {
-  generate_password,
+  generate_invite_passphrase,
   NookBrowserExtensionMembership,
   type AuthProvidersSnapshot,
   type IdentityControlSnapshot,
@@ -15,14 +17,22 @@ import {
   type NookEnrollmentIssueInput,
   type NookSecretPage,
   type NookVaultManager,
-  type PasswordGenerationOptions,
   type ProviderVaultName,
   type NookRecoveryWords,
   type NookRecoveryWordsCheck,
   type RecoveryStrength,
   type StorageProvider,
 } from "$app-wasm";
+import {
+  IdentityRunKind,
+  type IdentityRun,
+} from "$lib/components/provider-vaults/identity-plan.svelte";
 import { unselectedVaultScope } from "$lib/auth/providers";
+
+type GrantedVaultConnection = {
+  readonly page: NookSecretPage;
+  readonly current: () => boolean;
+};
 
 /** A removed vault's files are gone from one mount. */
 enum MountDeletion {
@@ -78,6 +88,10 @@ export enum IdentityActionOutcome {
 type IdentityManagerOperation<T> = (manager: NookVaultManager) => Promise<T>;
 
 type IdentitySelection = string | false;
+export type SelectedIdentityMount = {
+  readonly identityId: string;
+  readonly mountId: string;
+};
 
 type ScopedIdentityOperation<T> = {
   readonly operation: IdentityManagerOperation<T>;
@@ -94,11 +108,17 @@ type IdentityMountSync = {
 
 /** Named values required by `IdentityControlModel.issueInvite`. */
 export type IdentityInviteIssue = {
+  readonly guided?: {
+    identityId: string;
+    mountId: string;
+    current: () => boolean;
+  };
   readonly input: NookEnrollmentIssueInput;
   readonly passphrase: string;
 };
 
 export type IdentityMemberRename = {
+  readonly receiver?: ReceivedVaultAccess;
   readonly appId: string;
   readonly label: string;
 };
@@ -131,14 +151,6 @@ export type IdentityJoinAnswer = {
   readonly decision: IdentityJoinDecision;
 };
 
-const PASSPHRASE_OPTIONS: PasswordGenerationOptions = {
-  length: 20,
-  lowercase: true,
-  uppercase: true,
-  numbers: true,
-  symbols: false,
-};
-
 /** Store ids of the vaults this browser holds. */
 export type HeldStoreIds = ReadonlySet<string>;
 
@@ -148,7 +160,16 @@ export class IdentityControlModel {
   join = $state<IdentityJoin>({ kind: IdentityJoinKind.Idle });
   /** Remote provider rows that carry this identity's control log. */
   mounts = $state<StorageProvider[]>([]);
-  busy = $state(false);
+  private actionPending = $state(false);
+  /** A recovery decision can expose its signed vaults before their provider is saved. */
+  recoveryDecision = $state<IdentityRun>({ kind: IdentityRunKind.Idle });
+
+  get busy(): boolean {
+    return (
+      this.actionPending ||
+      this.recoveryDecision.kind === IdentityRunKind.Running
+    );
+  }
   /** Names of this identity's vaults this browser does not hold, read
    * once each from the provider that replicates them with the key the
    * identity granted this browser. A vault not read, or never named, shows
@@ -196,7 +217,7 @@ export class IdentityControlModel {
   }
 
   newPassphrase(): string {
-    return generate_password(PASSPHRASE_OPTIONS);
+    return generate_invite_passphrase();
   }
 
   private providersSnapshot(): AuthProvidersSnapshot {
@@ -257,6 +278,7 @@ export class IdentityControlModel {
   /** Another keyring is now in use: the prior one's log, with its vaults
    * and mounts, no longer describes this browser's keyring. */
   forgetIdentity(): void {
+    this.vault.receivedVaultAccess = false;
     this.view = { kind: IdentityControlViewKind.Loading };
     this.mounts = [];
     this.awayVaultNames.clear();
@@ -347,8 +369,11 @@ export class IdentityControlModel {
 
   /** Record new mounts, then union the identity log with every mount. */
   async syncWithMounts(
-    expectedIdentityId: IdentitySelection = false,
+    selection?: IdentitySelection | SelectedIdentityMount,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
+    const expectedIdentityId =
+      typeof selection === "object" ? selection.identityId : selection || false;
+    const mountId = typeof selection === "object" && selection.mountId;
     const providers = this.providersSnapshot();
     const request: ScopedIdentityOperation<StorageProvider[]> = {
       expectedIdentityId,
@@ -363,7 +388,16 @@ export class IdentityControlModel {
     };
     const mounted = await this.withManager(request);
     if (mounted.isErr()) return err(mounted.error);
-    for (const provider of mounted.value) {
+    const mounts = mountId
+      ? mounted.value.filter((row) => row.id === mountId)
+      : mounted.value;
+    if (mountId && mounts.length === 0)
+      return err(
+        new VaultStorageFailure(
+          VaultStorageFailureKind.DeviceAuthorizationRequired,
+        ),
+      );
+    for (const provider of mounts) {
       const mount: IdentityMountSync = { provider, expectedIdentityId };
       const synced = await this.syncOneMount(mount);
       if (synced.isErr()) return err(synced.error);
@@ -429,7 +463,7 @@ export class IdentityControlModel {
     request: IdentityManagerRequest<T>,
   ): Promise<Result<IdentityActionOutcome, VaultStorageFailure>> {
     if (this.busy) return ok(IdentityActionOutcome.Completed);
-    this.busy = true;
+    this.actionPending = true;
     this.vault.errorMsg = "";
     try {
       const done = await this.withManager(request);
@@ -443,7 +477,7 @@ export class IdentityControlModel {
       if (synced.isErr()) this.report(synced.error);
       return synced;
     } finally {
-      this.busy = false;
+      this.actionPending = false;
     }
   }
 
@@ -477,16 +511,27 @@ export class IdentityControlModel {
   async issueInvite({
     input,
     passphrase,
+    guided,
   }: IdentityInviteIssue): Promise<Result<string, VaultStorageFailure>> {
-    const ensured = await this.refresh();
-    if (ensured.isErr()) return err(ensured.error);
-    const reconciled = await this.reconcileOpenVault();
-    if (reconciled.isErr()) return err(reconciled.error);
-    const issued = await this.withManager((manager) =>
-      manager.issue_identity_invite_code(input, passphrase),
-    );
+    if (!guided) {
+      const ensured = await this.refresh();
+      if (ensured.isErr()) return err(ensured.error);
+      const reconciled = await this.reconcileOpenVault();
+      if (reconciled.isErr()) return err(reconciled.error);
+    }
+    const request: ScopedIdentityOperation<string> = {
+      expectedIdentityId: guided ? guided.identityId : false,
+      operation: async (manager) => {
+        if (guided && !guided.current())
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
+        return manager.issue_identity_invite_code(input, passphrase);
+      },
+    };
+    const issued = await this.withManager(request);
     if (issued.isErr()) return err(issued.error);
-    const synced = await this.syncWithMounts();
+    const synced = await this.syncWithMounts(guided || false);
     if (synced.isErr()) return err(synced.error);
     log.info("identity invite issued");
     return ok(issued.value);
@@ -504,8 +549,42 @@ export class IdentityControlModel {
     return revoked;
   }
 
-  rename({ appId, label }: IdentityMemberRename) {
-    return this.act((manager) => manager.rename_identity_member(appId, label));
+  rename({ appId, label, receiver }: IdentityMemberRename) {
+    if (!receiver)
+      return this.act((manager) =>
+        manager.rename_identity_member(appId, label),
+      );
+
+    const epoch = this.vault.sessionEpoch;
+    const request: ScopedIdentityOperation<void> = {
+      expectedIdentityId: receiver.identityId,
+      operation: async (manager) => {
+        const snapshot = await manager.identity_control_snapshot(
+          this.providersSnapshot(),
+        );
+        if (
+          this.vault.receivedVaultAccess !== receiver ||
+          this.vault.sessionEpoch !== epoch ||
+          !this.vault.deviceProtectionReady ||
+          snapshot.identityId !== receiver.identityId
+        )
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
+        // The rename can be durable even when its previous publication failed.
+        // In that case act() only needs to publish the existing signed change.
+        const member = snapshot.members.find(
+          (entry) => entry.appId === appId && entry.isCurrentInstallation,
+        );
+        if (!member)
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
+        if (member.label !== label)
+          await manager.rename_identity_member(appId, label);
+      },
+    };
+    return this.act(request);
   }
 
   async renameKeyring({
@@ -731,7 +810,8 @@ export class IdentityControlModel {
     };
     const loaded = await this.vault.loadProviders(providerLoad);
     if (loaded.isErr()) return err(loaded.error);
-    return this.syncWithMounts();
+    const receipt = this.vault.receivedVaultAccess;
+    return this.syncWithMounts(receipt ? receipt.identityId : false);
   }
 
   /** Open a vault the identity granted this app, from an identity mount.
@@ -743,7 +823,7 @@ export class IdentityControlModel {
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
-    this.busy = true;
+    this.actionPending = true;
     try {
       const opened = await this.openGrantedVault(storeId);
       if (opened.isErr()) {
@@ -754,7 +834,7 @@ export class IdentityControlModel {
       }
       return opened;
     } finally {
-      this.busy = false;
+      this.actionPending = false;
     }
   }
 
@@ -763,25 +843,46 @@ export class IdentityControlModel {
   ): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
-    const providers = this.providersSnapshot();
-    const row = await this.withManager(async (manager) =>
-      manager.identity_vault_provider(providers, storeId),
-    );
-    if (row.isErr()) return err(row.error);
+    const receipt = this.vault.receivedVaultAccess;
+    const epoch = this.vault.sessionEpoch;
+    const current = (): boolean =>
+      this.vault.sessionEpoch === epoch &&
+      (!receipt ||
+        (this.vault.receivedVaultAccess === receipt &&
+          this.vault.deviceProtectionReady));
+    const expectedIdentityId = receipt ? receipt.identityId : false;
     const pageSize = this.vault.secretPageSize;
     // Rust reads the vault through the row: a local folder's records come
     // from the folder, any other row opens its connection.
-    const page = await this.withManager((manager) =>
-      manager.connect_identity_vault_by_row(row.value, storeId, pageSize),
-    );
+    const connect: ScopedIdentityOperation<NookSecretPage> = {
+      expectedIdentityId,
+      operation: async (manager) => {
+        const saved = await manager.load_auth_providers_snapshot();
+        if (!current()) throw new Error("The unlocked device changed");
+        const row = manager.identity_vault_provider(saved, storeId);
+        return manager.connect_identity_vault_by_row(row, storeId, pageSize);
+      },
+    };
+    const page = await this.withManager(connect);
     if (page.isErr()) return err(page.error);
-    return this.completeVaultConnect(page.value);
+    if (!current()) {
+      page.value.free();
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
+    }
+    const request: Parameters<typeof this.completeVaultConnect>[0] = {
+      page: page.value,
+      current,
+    };
+    return this.completeVaultConnect(request);
   }
 
   /** Finish a vault opened through the identity like any connected vault. */
-  private async completeVaultConnect(
-    page: NookSecretPage,
-  ): Promise<
+  private async completeVaultConnect({
+    page,
+    current,
+  }: GrantedVaultConnection): Promise<
     Result<IdentityActionOutcome, VaultStorageFailure | OAuthFailure>
   > {
     const vault = this.vault;
@@ -798,6 +899,10 @@ export class IdentityControlModel {
     for (const step of steps) {
       const done = await step();
       if (done.isErr()) return err(done.error);
+      if (!current())
+        return err(
+          new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+        );
     }
     const unlocked = vault.markVaultUnlocked();
     if (unlocked.isErr()) return err(unlocked.error);

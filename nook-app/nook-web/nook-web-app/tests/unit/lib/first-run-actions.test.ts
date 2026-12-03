@@ -15,11 +15,19 @@ import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-con
 import {
   FirstRunActions,
   FirstRunIdentityAction,
+  ProviderFolderBinding,
+  type RecoveredBackup,
   type FirstRunIdentityRun,
 } from '$lib/vault/first-run'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { ProviderPersistenceActions } from '$lib/vault/provider-persistence.svelte'
+import { ReceiverAccessSource } from '$lib/vault/state/session.svelte'
+import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
+import {
+  IdentityControlViewKind,
+  IdentityActionOutcome,
+} from '$lib/vault/identity-control.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import {
   DraftS3ConnectionKind,
@@ -176,13 +184,66 @@ function ask(): FirstRunIdentityRun {
 }
 
 describe('first-run setup settles the identity before any vault', () => {
-  test('during setup the passkey only makes the key, and the storage choice comes next', async () => {
+  test('a protected device chooses storage before publishing a keyring or creating a vault', async () => {
     const setup = new Setup().at(FirstRunStage.Protect)
 
+    setup.vault.translations = JSON.stringify(enLocale)
+    const names = setup.names()
     await new FirstRunActions(setup.vault).createWithDeviceKeys('Personal')
 
+    expect(names).toEqual([])
     expect(setup.vault.firstRun).toBe(FirstRunStage.Storage)
     expect(setup.created).toEqual([])
+  })
+
+  test('explicit local creation names the keyring separately and goes straight to the vault', async () => {
+    window.history.replaceState({}, '', '/setup')
+    const setup = new Setup().at(FirstRunStage.LocalVault)
+    const { vault } = setup
+    const names = setup.names()
+    vault.translations = JSON.stringify(enLocale)
+    vi.spyOn(vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
+      async (name) => {
+        setup.created.push(name)
+        vault.isAuthenticated = true
+      },
+    )
+    await new FirstRunActions(vault).createFirstVault('  Custom Label  ')
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
+    expect(setup.created).toEqual(['Custom Label'])
+    expect(vault.firstRun).toBe(FirstRunStage.Off)
+    expect(window.location.pathname).toBe('/vault')
+  })
+
+  test('explicit cloud creation restores the staged connection after saving locally', async () => {
+    const setup = new Setup().at(FirstRunStage.Discover)
+    const { vault } = setup
+    const names = setup.names()
+    vault.translations = JSON.stringify(enLocale)
+    vault.activateLoginSetup(ProviderSetupKinds.S3)
+    vault.addProviderOpen = true
+    stageS3Location(vault)
+    const staged = vault.providerDraft
+    vi.spyOn(vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
+      async (name) => {
+        setup.created.push(name)
+        vault.isAuthenticated = true
+        vault.sessionEpoch += 1
+        vault.useThisBrowser()
+        vault.clearLoginSetup()
+        vault.addProviderOpen = false
+      },
+    )
+    const actions = new FirstRunActions(vault)
+    expect(await actions.createCloudVault('  ')).toBe(false)
+    expect(names).toEqual([])
+    expect(await actions.createCloudVault(' Capitalized ')).toBe(true)
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
+    expect(setup.created).toEqual(['Capitalized'])
+    expect(vault.firstRun).toBe(FirstRunStage.Discover)
+    expect(vault.providerDraft).toBe(staged)
+    expect(vault.loginSetup.kind).toBe(LoginSetupKind.Active)
+    expect(vault.addProviderOpen).toBe(true)
   })
 
   test('after protection on empty Drive, uses the staged sign-in for naming and connecting', async () => {
@@ -266,6 +327,7 @@ describe('first-run setup settles the identity before any vault', () => {
     const setup = new Setup().at(FirstRunStage.Protect)
     const actions = new FirstRunActions(setup.vault)
 
+    setup.names()
     // An extension's key arrives through its approval and its queued request.
     await actions.createWithDeviceKeys('Personal')
     await actions.createWithDeviceKeys('Personal')
@@ -408,7 +470,17 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.vault.firstRun).toBe(FirstRunStage.Sync)
   })
 
-  test('the vault step creates the vault it names and ends setup', async () => {
+  test.each([
+    ['/vault', '/setup'],
+    ['/setup', '/setup'],
+    ['/identities', '/identities'],
+    [
+      '/extension-connect?connect_id=pending',
+      '/extension-connect?connect_id=pending',
+    ],
+    ['/identity/keys', '/identity/keys'],
+  ])('first vault setup at %s continues at %s', async (entry, next) => {
+    window.history.replaceState({}, '', entry)
     const setup = new Setup().at(FirstRunStage.Vault)
     vi.spyOn(setup.vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
       (label) => {
@@ -422,15 +494,14 @@ describe('first-run setup settles the identity before any vault', () => {
 
     expect(setup.created).toEqual(['Work'])
     expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
+    expect(window.location.pathname + window.location.search).toBe(next)
   })
 
-  test('Not now ends setup with the identity and no vault', () => {
+  test('a failed vault creation leaves local setup available', async () => {
     const setup = new Setup().at(FirstRunStage.Vault)
+    await new FirstRunActions(setup.vault).createFirstVault('Travel')
 
-    new FirstRunActions(setup.vault).skipFirstVault()
-
-    expect(setup.created).toEqual([])
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
   })
 })
 
@@ -566,5 +637,90 @@ describe('a keyring brought here keeps its provider and opens its vault', () => 
     // Not inside the vault: its card, with the vault's panel beside it.
     expect(section).toHaveBeenCalledWith(WorkspaceSection.Identities)
     expect(vault.vaultPanelStoreId).toBe('store_personalv1')
+  })
+})
+
+describe('guided backup access', () => {
+  function authorized() {
+    const vault = VaultStateTestFixture.create()
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.keyringRecoveryOpen = true
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: {
+        identityId: IDENTITY,
+        identityLabel: 'Family',
+        standing: 'member',
+        members: [],
+        devices: [],
+        deviceCount: 1,
+        extensionOnThisDevice: 'notJoined',
+        joinRequests: [],
+        mounts: [],
+        recoveryPassphrases: [],
+        vaults: [],
+      },
+    }
+    const localCopy = vi.spyOn(vault.identityControl, 'openVault')
+    const check = vi
+      .spyOn(vault.identityControl, 'loadSnapshot')
+      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    const save = vi
+      .spyOn(ProviderPersistenceActions.prototype, 'ensureProviderSaved')
+      .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
+    const sync = vi
+      .spyOn(vault.identityControl, 'syncWithMounts')
+      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    vi.spyOn(IdentityDirectoryLoader.prototype, 'reload').mockResolvedValue()
+    const selection: RecoveredBackup = {
+      binding: ProviderFolderBinding.Named,
+      identityId: IDENTITY,
+      cloud: ProviderSetupKinds.S3,
+      current: () => true,
+    }
+    return { vault, localCopy, check, save, sync, selection }
+  }
+
+  test('a real identity and retained provider lead to access, never an implicit offline save', async () => {
+    const { vault, localCopy, check, save, sync, selection } = authorized()
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(selection),
+    ).toBe(true)
+    expect(check).toHaveBeenCalledWith(IDENTITY)
+    expect(save).toHaveBeenCalledOnce()
+    expect(sync).toHaveBeenCalledWith(IDENTITY)
+    expect(localCopy).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toEqual({
+      source: ReceiverAccessSource.Backup,
+      identityId: IDENTITY,
+      cloud: ProviderSetupKinds.S3,
+    })
+    expect(vault.localVaults).toHaveLength(0)
+  })
+
+  test('rejects a backup for a different signed identity before saving its provider', async () => {
+    const { vault, save, sync, selection } = authorized()
+    const different: RecoveredBackup = { ...selection, identityId: 'another' }
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(different),
+    ).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    expect(sync).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toBe(false)
+  })
+
+  test('a canceled or switched receiver cannot publish a late save to its new session', async () => {
+    const { vault, save, sync, selection } = authorized()
+    save.mockImplementationOnce(async (attempt) => {
+      expect(attempt?.current()).toBe(true)
+      vault.sessionEpoch += 1
+      expect(attempt?.current()).toBe(false)
+      return ok(ProviderSaveOutcome.Saved)
+    })
+    expect(
+      await new FirstRunActions(vault).connectRecoveredKeyring(selection),
+    ).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(vault.receivedVaultAccess).toBe(false)
   })
 })

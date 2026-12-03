@@ -1,4 +1,4 @@
-//! Shared age crate encryption/decryption errors (X25519 and scrypt).
+//! Shared age crate encryption/decryption errors (age PQ and scrypt).
 
 use thiserror::Error;
 

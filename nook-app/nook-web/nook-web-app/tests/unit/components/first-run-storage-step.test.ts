@@ -1,8 +1,8 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
-import { FirstRunPlace, FirstRunStage } from '$lib/vault/state/ui.svelte'
-import FirstRunNameStep from '$lib/components/login/FirstRunNameStep.svelte'
+import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
 import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -12,23 +12,25 @@ import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' wi
 function storageChoice(locale = en) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
+  vault.isInitializing = false
   vault.firstRun = FirstRunStage.Storage
   return vault
 }
 
-test.each([
-  [DeviceProtectionStatus.Passkey, en.first_run.passkey_ready],
-  [DeviceProtectionStatus.Pin, en.first_run.protection_ready],
-] as const)(
-  'acknowledges the unlocked protection method %s',
-  (method, expected) => {
+test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.Pin])(
+  'shows completed protection and an active storage decision for %s',
+  (method) => {
     const vault = storageChoice()
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
     vault.deviceProtectionLockedStatus = method
     const view = render(FirstRunStorageStep, { vault })
-    expect(view.getByTestId('first-run-milestone').textContent?.trim()).toBe(
-      expected,
-    )
+    const progress = within(view.getByTestId('local-setup-progress'))
+    expect(
+      progress.getByRole('listitem', { current: 'step' }).textContent,
+    ).toContain(en.first_run.guide.choose_storage)
+    expect(
+      progress.getByRole('listitem', { current: false }).textContent,
+    ).toContain(en.first_run.guide.complete)
   },
 )
 
@@ -43,11 +45,10 @@ test.each([en, ru])(
       view.getByRole('heading', { name: labels.storage_title }),
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
-      name: labels.choose_sync,
-      description: labels.cloud_action_description,
+      name: labels.guide.connect_cloud,
+      description: labels.guide.discover_benefit,
     })
-    expect(within(cloud).getByText(labels.local_first.storage)).toBeTruthy()
-    const local = view.getByRole('button', { name: labels.keep_local })
+    const local = view.getByRole('button', { name: labels.guide.use_local })
     expect(
       cloud.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -55,7 +56,7 @@ test.each([en, ru])(
     expect(vault.firstRun).toBe(FirstRunStage.Storage)
     expect(vault.providerDraft.type).toBe('local')
     expect(beginProvider).not.toHaveBeenCalled()
-    expect(view.queryAllByRole('list')).toHaveLength(0)
+    expect(view.queryByRole('textbox')).toBeFalsy()
   },
 )
 
@@ -66,31 +67,22 @@ test('local storage goes straight to naming and Back returns to the undecided st
   expect(choice.queryAllByTestId('first-run-milestone')).toHaveLength(0)
   expect(choice.queryAllByTestId('first-run-providers')).toHaveLength(0)
   await fireEvent.click(
-    choice.getByRole('button', { name: en.first_run.keep_local }),
+    choice.getByRole('button', { name: en.first_run.guide.use_local }),
   )
-  expect(vault.firstRun).toBe(FirstRunStage.Name)
-  expect(vault.firstRunPlace).toBe(FirstRunPlace.ThisBrowser)
+  expect(vault.firstRun).toBe(FirstRunStage.LocalVault)
   choice.unmount()
 
-  const naming = render(FirstRunNameStep, { vault })
-  expect(naming.getByTestId('first-run-milestone').textContent?.trim()).toBe(
-    en.first_run.name_on_browser,
-  )
-  await fireEvent.click(naming.getByTestId('first-run-name-back'))
+  const naming = render(FirstRunVaultStep, { vault })
+  expect(naming.getByDisplayValue('citadel')).toBeTruthy()
+  await fireEvent.click(naming.getByTestId('setup-local-back'))
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
   expect(vault.providerDraft.type).toBe('local')
   expect(beginProvider).not.toHaveBeenCalled()
 })
 
-test('sync reveals the providers on request, and Back clears the staged provider', async () => {
+test('recovery sync Back clears the staged provider', async () => {
   const vault = storageChoice()
-  const choice = render(FirstRunStorageStep, { vault })
-  await fireEvent.click(
-    choice.getByRole('button', { name: en.first_run.choose_sync }),
-  )
-  expect(vault.firstRun).toBe(FirstRunStage.Sync)
-  choice.unmount()
-
+  vault.firstRun = FirstRunStage.Sync
   const provider = render(FirstRunSyncStep, { vault })
   expect(
     provider.getByRole('heading', { name: en.first_run.sync_title }),

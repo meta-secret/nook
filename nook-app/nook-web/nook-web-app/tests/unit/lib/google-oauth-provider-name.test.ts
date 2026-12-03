@@ -77,6 +77,23 @@ async function saveInMemory(state: VaultState): Promise<void> {
 describe('Google Drive sign-in and its vault folder', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  test('a delayed root binding cannot replace a different provider draft', async () => {
+    mockGoogleTokenApplication()
+    wasm.connectGoogleDriveVaultFolder.mockResolvedValue({
+      id: 'vault-folder',
+      name: 'Nook',
+      origin: NookDriveRootOrigin.Existing,
+    })
+    const state = signedInDriveSetup()
+    const actions = new VaultOAuthActions(state)
+    await actions.signInWithGoogle()
+    const binding = actions.connectGoogleVaultFolder()
+    state.useThisBrowser()
+    const current = state.providerDraft
+    expect((await binding).isErr()).toBe(true)
+    expect(state.providerDraft).toBe(current)
+  })
+
   test('signs in, connects the fixed Nook root and saves the folder row', async () => {
     const tokenRequest = mockGoogleTokenApplication()
     wasm.connectGoogleDriveVaultFolder.mockResolvedValue({

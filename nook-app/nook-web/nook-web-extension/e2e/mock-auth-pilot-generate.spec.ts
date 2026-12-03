@@ -14,7 +14,7 @@ test.describe('PIN Pilot generate password', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth generate-signup vault',
     })
@@ -48,7 +48,6 @@ test.describe('PIN Pilot generate password', () => {
       })
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -57,7 +56,7 @@ test.describe('PIN Pilot generate password', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth generate-change vault',
     })
@@ -102,7 +101,6 @@ test.describe('PIN Pilot generate password', () => {
       await expectLoginSaved(widget)
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

@@ -17,16 +17,14 @@ import {
   type ExtensionSessionReadinessQuery,
 } from '../../lib/extension-session-readiness'
 
-export const extensionSessionDocument = 'offscreen/session.html'
-
-export enum ExtensionSessionTransportFailureKind {
-  ObservationFailed = 'extension-session-document-observation-failed',
-  CreationFailed = 'extension-session-document-creation-failed',
-  Closed = 'extension-session-document-closed',
-  DeliveryFailed = 'extension-session-delivery-failed',
-  ResponseMissing = 'extension-session-response-missing',
-  ClosureFailed = 'extension-session-document-closure-failed',
-}
+import {
+  extensionSessionDocument,
+  ExtensionSessionTransportFailureKind,
+} from '../../lib/extension-session-document'
+export {
+  extensionSessionDocument,
+  ExtensionSessionTransportFailureKind,
+} from '../../lib/extension-session-document'
 
 export class ExtensionSessionTransportFailure {
   constructor(readonly kind: ExtensionSessionTransportFailureKind) {}

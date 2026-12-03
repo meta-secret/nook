@@ -80,7 +80,7 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
         let Some(trait_ref) = cx.tcx.impl_opt_trait_ref(item.owner_id.def_id) else {
             return;
         };
-        let trait_ref = trait_ref.instantiate_identity();
+        let trait_ref = trait_ref.instantiate_identity().skip_normalization();
         let self_ty = trait_ref.self_ty();
         let ty::Adt(definition, _) = self_ty.kind() else {
             return;
@@ -151,7 +151,11 @@ impl<'tcx> LateLintPass<'tcx> for TrustedValueDeclarations {
         if cx.tcx.impl_opt_trait_ref(impl_id).is_some() {
             return;
         }
-        let self_ty = cx.tcx.type_of(impl_id).instantiate_identity();
+        let self_ty = cx
+            .tcx
+            .type_of(impl_id)
+            .instantiate_identity()
+            .skip_normalization();
         let ty::Adt(definition, _) = self_ty.kind() else {
             return;
         };

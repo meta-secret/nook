@@ -1,11 +1,13 @@
-use super::{NookStorageConnection, wasm_bindgen};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use super::NookStorageConnection;
 use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft, ProviderDraft,
     ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection,
 };
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

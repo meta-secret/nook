@@ -1,8 +1,9 @@
-use super::{NookProviderSelection, NookStorageConnection, wasm_bindgen};
+use super::{NookProviderSelection, NookStorageConnection};
 use crate::types::NookManagerStoreScope;
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderSelection;
 use nook_core::{ActiveVaultScope, LocalProviderSelection, ManagerStoreScopeRef, ProviderRows};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[allow(clippy::needless_pass_by_value)]

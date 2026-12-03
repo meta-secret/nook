@@ -6,11 +6,7 @@ it; setup's tag says what this browser's passkey is to the identity instead.
 -->
 <script lang="ts">
   import { CircleCheck, KeyRound, Lock } from '@lucide/svelte'
-  import type {
-    IdentityStanding,
-    ProviderIdentityChoice,
-    ProviderIdentityLog,
-  } from '$app-wasm'
+  import type { ProviderIdentityChoice, ProviderIdentityLog } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { IdentityDecisionText } from '$lib/components/provider-vaults/identity-plan.svelte'
@@ -21,11 +17,13 @@ it; setup's tag says what this browser's passkey is to the identity instead.
     choice,
     tag = IdentityCardTag.Standing,
     compact = false,
+    receiverNames = false,
   }: {
     vault: VaultState
     choice: ProviderIdentityChoice
     tag?: IdentityCardTag
     compact?: boolean
+    receiverNames?: ReadonlySet<string> | false
   } = $props()
 
   const text = $derived(new IdentityDecisionText(vault))
@@ -33,45 +31,22 @@ it; setup's tag says what this browser's passkey is to the identity instead.
   const name = $derived(text.name(choice))
   const words = $derived(choice.identity.words.join('-'))
 
-  function standingLine(standing: IdentityStanding): string {
-    switch (standing.kind) {
-      case 'thisBrowser':
-        return vault.t(I18N_KEYS.AccessCheckIdentityThisBrowser)
-      case 'otherIdentityHere': {
-        const request: Parameters<typeof vault.t>[0] = {
-          key: I18N_KEYS.AccessCheckIdentityOtherHere,
-          replacements: { identity: standing.identityLabel },
-        }
-        return vault.t(request)
-      }
-      case 'openedByPasskey': {
-        const request: Parameters<typeof vault.t>[0] = {
-          key: I18N_KEYS.AccessCheckIdentityOpenedBy,
-          replacements: { id: standing.passkey },
-        }
-        return vault.t(request)
-      }
-      case 'joinRequested':
-        return vault.t(I18N_KEYS.AccessCheckIdentityRequested)
-      case 'joinDenied':
-        return vault.t(I18N_KEYS.AccessCheckIdentityJoinDenied)
-      case 'joinApproved':
-        return vault.t(I18N_KEYS.AccessCheckIdentityJoinApproved)
-      case 'passkeyInUse':
-        return vault.t(I18N_KEYS.AccessCheckIdentityPasskeyInUse)
-      case 'deviceKeyNotMember':
-        return vault.t(I18N_KEYS.FirstRunIdentityNotMember)
-      case 'notOpened':
-        return vault.t(I18N_KEYS.AccessCheckIdentityNotOpened)
-      case 'unchecked':
-        return vault.t(I18N_KEYS.AccessCheckIdentityUnchecked)
-    }
-  }
+  const publicId = $derived(words || choice.identity.shortId)
+  // Native device creation uses Personal even when the browser language changes.
+  const idFirst = $derived(
+    receiverNames &&
+      (!name.trim() ||
+        name === publicId ||
+        name === 'Personal' ||
+        name === vault.t(I18N_KEYS.FirstRunNamePlaceholder) ||
+        receiverNames.has(name.trim())),
+  )
+  const secondary = $derived(idFirst ? name.trim() : publicId)
 
   const tagLine = $derived(
     tag === IdentityCardTag.Setup && choice.setup.kind === 'inUse'
       ? vault.t(I18N_KEYS.FirstRunIdentityInUse)
-      : standingLine(standing),
+      : text.standing(choice),
   )
 
   const StatusIcon = $derived.by(() => {
@@ -113,18 +88,33 @@ it; setup's tag says what this browser's passkey is to the identity instead.
 </script>
 
 <header class="flex items-start gap-3">
-  <span class="nk-tile nk-tile-sm" aria-hidden="true">
+  <span
+    class={receiverNames ? 'pt-1 text-muted-foreground' : 'nk-tile nk-tile-sm'}
+    aria-hidden="true"
+  >
     <StatusIcon class="size-4" />
   </span>
   <div class="min-w-0 flex-1 space-y-1">
     <div class="flex flex-col items-start gap-1">
       <p
-        class="max-w-full truncate text-sm font-semibold text-foreground"
+        class="max-w-full text-sm font-semibold text-foreground"
+        class:truncate={!receiverNames}
+        class:break-words={Boolean(receiverNames)}
+        class:font-mono={Boolean(idFirst)}
         data-testid="provider-vault-identity"
         title={choice.identity.identityId}
       >
-        {name}
+        {idFirst ? publicId : name}
       </p>
+      {#if receiverNames && secondary && name !== publicId}
+        <p
+          class="text-xs text-muted-foreground break-words max-w-full"
+          class:font-mono={!idFirst}
+          data-testid="receiver-keyring-detail"
+        >
+          {secondary}
+        </p>
+      {/if}
       <span
         class={StatusIcon === CircleCheck
           ? 'text-sm text-success'
@@ -134,9 +124,9 @@ it; setup's tag says what this browser's passkey is to the identity instead.
         {tagLine}
       </span>
     </div>
-    {#if !compact || name !== words}
+    {#if !compact || (!receiverNames && name !== words)}
       <p class="nk-spec" data-testid="provider-identity-facts">
-        {#if name !== words}
+        {#if !receiverNames && name !== words}
           <span>{words}</span>
         {/if}
         {#if !compact}

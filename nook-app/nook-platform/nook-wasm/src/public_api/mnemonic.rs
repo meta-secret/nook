@@ -1,7 +1,9 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_core::{
     Bip39MnemonicWordCount, Bip39WordSequence, Bip39WordSuggestions, SeedPhraseSecret,
 };
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

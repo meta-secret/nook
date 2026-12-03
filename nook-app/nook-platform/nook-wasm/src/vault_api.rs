@@ -1,4 +1,6 @@
-use super::{NookVaultManager, wasm_bindgen};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use super::NookVaultManager;
 use crate::AuthProviderDatabase;
 #[cfg(all(test, target_arch = "wasm32"))]
 use crate::ConfiguredVaultApplication;
@@ -30,7 +32,7 @@ use nook_core::{
     VaultSyncAction,
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

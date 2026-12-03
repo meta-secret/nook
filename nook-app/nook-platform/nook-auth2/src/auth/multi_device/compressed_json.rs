@@ -11,12 +11,45 @@
 use super::AppKey;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AgeArmoredCiphertext, DevicePublicKey};
-use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use flate2::{Compression, Decompress, FlushDecompress, Status, write::DeflateEncoder};
 use serde::{Serialize, de::DeserializeOwned};
-use std::io::{Read, Write};
+use std::io::Write;
 use zeroize::Zeroizing;
 
-const MAX_INFLATED_JSON_BYTES: u64 = 64 * 1024;
+const MAX_INFLATED_JSON_BYTES: usize = 64 * 1024;
+
+pub(in super::super) struct DeflatedJson;
+
+impl DeflatedJson {
+    pub(in super::super) fn compress(json: &[u8]) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+        encoder
+            .write_all(json)
+            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
+        encoder
+            .finish()
+            .map(Zeroizing::new)
+            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)
+    }
+
+    pub(in super::super) fn inflate<const LIMIT: usize>(
+        bytes: &[u8],
+    ) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
+        // A single bounded output buffer rejects incomplete or concatenated streams.
+        let mut json = Zeroizing::new(Vec::with_capacity(LIMIT + 1));
+        let mut decoder = Decompress::new(false);
+        let status = decoder
+            .decompress_vec(bytes, &mut json, FlushDecompress::Finish)
+            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
+        if status != Status::StreamEnd
+            || decoder.total_in() != bytes.len() as u64
+            || json.len() > LIMIT
+        {
+            return Err(MultiDeviceError::InvalidCompressedPayload);
+        }
+        Ok(json)
+    }
+}
 
 impl DevicePublicKey {
     /// Seal a value as deflated JSON to this public key.
@@ -27,15 +60,7 @@ impl DevicePublicKey {
         let json = Zeroizing::new(
             serde_json::to_vec(value).map_err(|_| MultiDeviceError::InvalidCompressedPayload)?,
         );
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
-        encoder
-            .write_all(&json)
-            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
-        let deflated = Zeroizing::new(
-            encoder
-                .finish()
-                .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?,
-        );
+        let deflated = DeflatedJson::compress(&json)?;
         self.seal_bytes(&deflated)
     }
 }
@@ -47,14 +72,7 @@ impl AppKey {
         ciphertext: &AgeArmoredCiphertext,
     ) -> MultiDeviceResult<T> {
         let deflated = self.open_sealed_bytes(ciphertext)?;
-        let mut json = Zeroizing::new(Vec::new());
-        DeflateDecoder::new(deflated.as_slice())
-            .take(MAX_INFLATED_JSON_BYTES + 1)
-            .read_to_end(&mut json)
-            .map_err(|_| MultiDeviceError::InvalidCompressedPayload)?;
-        if json.len() as u64 > MAX_INFLATED_JSON_BYTES {
-            return Err(MultiDeviceError::InvalidCompressedPayload);
-        }
+        let json = DeflatedJson::inflate::<MAX_INFLATED_JSON_BYTES>(&deflated)?;
         serde_json::from_slice(&json).map_err(|_| MultiDeviceError::InvalidCompressedPayload)
     }
 }
@@ -84,7 +102,7 @@ mod tests {
         ));
 
         let oversized = Row {
-            label: " ".repeat(usize::try_from(MAX_INFLATED_JSON_BYTES)?),
+            label: " ".repeat(MAX_INFLATED_JSON_BYTES),
         };
         let sealed = key.public_key().seal_compressed_json(&oversized)?;
         assert!(matches!(

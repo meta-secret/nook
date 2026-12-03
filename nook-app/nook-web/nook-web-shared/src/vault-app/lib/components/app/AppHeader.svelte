@@ -4,6 +4,7 @@
   import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
+    VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
@@ -13,7 +14,7 @@
   import { Button } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
-  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
@@ -53,6 +54,41 @@
       workspaceAvailable &&
       !logsPage &&
       !extensionConnectRoute,
+  )
+  const setupVaultName = $derived.by(() => {
+    if (
+      IS_SENTINEL_APP ||
+      logsPage ||
+      legalPageOpen ||
+      extensionConnectRoute ||
+      vault.accessCheckOpen ||
+      vault.helpOpen ||
+      vault.guidedKeyringInvite ||
+      vault.enrollmentFromUrlPending ||
+      vault.keyringRecoveryOpen ||
+      vault.vaultArchitecture.vault_type !== VaultType.Simple
+    )
+      return ''
+    if (!vault.isAuthenticated) {
+      return vault.firstRun === FirstRunStage.Vault
+        ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault)
+        : ''
+    }
+    const [entry] = vault.localVaults
+    if (
+      vault.localVaults.length !== 1 ||
+      !entry ||
+      (vault.workspaceSection !== WorkspaceSection.Setup &&
+        vault.workspaceSection !== WorkspaceSection.AddDevice)
+    )
+      return ''
+    return entry.display_label(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
+  })
+  const guidedSetup = $derived(
+    Boolean(vault.guidedKeyringInvite) ||
+      (workspaceAvailable &&
+        vault.workspaceSection === WorkspaceSection.Setup &&
+        Boolean(setupVaultName)),
   )
   let mobileToolsOpen = $state(false)
   let mobileToolsRoot = $state<HTMLDivElement>()
@@ -106,8 +142,8 @@
           type="button"
           class="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-identities-btn"
-          aria-label={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
-          title={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+          aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
+          title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           onclick={() => vault.openSection(WorkspaceSection.Identities)}
         >
           <NookLogo
@@ -131,30 +167,37 @@
           >Nook</span
         >
       {/if}
+      {#if setupVaultName}
+        <span
+          class="min-w-0 truncate border-l border-border pl-3 text-sm font-semibold"
+          data-testid="setup-header-vault">{setupVaultName}</span
+        >
+      {/if}
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
       {#if authenticatedSessionControlsVisible}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
-          data-testid="header-lock-vault-btn"
-          title={vault.t(I18N_KEYS.WorkspaceLockIdentityTitle)}
-          disabled={vault.isVerifying || vault.isInitializing}
-          onclick={() => vault.lockIdentity()}
-        >
-          <Lock class="size-4" />
-          <span class="hidden sm:inline"
-            >{vault.t(I18N_KEYS.WorkspaceLockIdentity)}</span
+        {#if !guidedSetup}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
+            data-testid="header-lock-vault-btn"
+            title={vault.t(I18N_KEYS.WorkspaceLock)}
+            disabled={vault.isVerifying || vault.isInitializing}
+            onclick={() => vault.lockIdentity()}
           >
-        </Button>
-        <div
-          class="mx-0.5 hidden h-6 w-px shrink-0 bg-border/60 sm:block"
-          aria-hidden="true"
-        ></div>
-
+            <Lock class="size-4" />
+            <span class="hidden sm:inline"
+              >{vault.t(I18N_KEYS.WorkspaceLock)}</span
+            >
+          </Button>
+          <div
+            class="mx-0.5 hidden h-6 w-px shrink-0 bg-border/60 sm:block"
+            aria-hidden="true"
+          ></div>
+        {/if}
         <div bind:this={mobileToolsRoot} class="relative sm:hidden">
           <button
             bind:this={mobileToolsTrigger}
@@ -215,19 +258,21 @@
                 <BookOpen class="size-4 shrink-0" />
                 <span>{vault.t(I18N_KEYS.AppHelp)}</span>
               </button>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-                data-testid="header-mobile-lock-vault-btn"
-                disabled={vault.isVerifying || vault.isInitializing}
-                onclick={() => {
-                  closeMobileTools()
-                  vault.lockIdentity()
-                }}
-              >
-                <Lock class="size-4 shrink-0" />
-                <span>{vault.t(I18N_KEYS.WorkspaceLockIdentity)}</span>
-              </button>
+              {#if !guidedSetup}
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  data-testid="header-mobile-lock-vault-btn"
+                  disabled={vault.isVerifying || vault.isInitializing}
+                  onclick={() => {
+                    closeMobileTools()
+                    vault.lockIdentity()
+                  }}
+                >
+                  <Lock class="size-4 shrink-0" />
+                  <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
+                </button>
+              {/if}
             </div>
           {/if}
         </div>

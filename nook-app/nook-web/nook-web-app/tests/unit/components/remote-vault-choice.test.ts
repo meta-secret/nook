@@ -20,13 +20,19 @@ import {
   IdentityPlanActions,
   IdentityPlanOutcomeKind,
 } from '$lib/vault/identity-plan-actions'
-import { IdentityJoinWaitKind } from '$lib/vault/identity-join-wait'
+import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
+import { IdentityRunKind } from '$lib/components/provider-vaults/identity-plan.svelte'
+import {
+  IdentityJoinWaitKind,
+  KeyringRecoveryKind,
+} from '$lib/vault/identity-join-wait'
 import { IdentityPages } from '$lib/vault/identity-pages'
 import { FirstRunActions, ProviderFolderBinding } from '$lib/vault/first-run'
 import {
   RemoteVaultChoices,
   type RemoteVaultChoiceList,
 } from '$lib/vault/state/provider.svelte'
+import { ProviderDraftFixture } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import RemoteVaultChoice from '../../../../nook-web-shared/src/vault-app/lib/components/login/RemoteVaultChoice.svelte'
 
@@ -211,6 +217,44 @@ describe('Recovery vault choice', () => {
     expect(decisionsOf(familyCard)).toEqual(['askToJoin'])
   })
 
+  test('guided backup Back leaves words for the same inventory before returning to service settings', async () => {
+    const { vault, view } = renderChoice([], [strangerWhoseJoinIs('notAsked')])
+    view.unmount()
+    const listed = vault.remoteVaultChoices
+    const draft = vault.providerDraft
+    const join = {
+      source: { kind: 'currentProvider' as const },
+      identityId: 'family',
+      label: 'Family',
+    }
+    vault.keyringRecovery = { kind: KeyringRecoveryKind.Words, join }
+    vault.identityControl.recoveryDecision = {
+      kind: IdentityRunKind.Running,
+      pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+    }
+    const exit = vi.fn()
+    const navigation = render(GuidedBackupBack, {
+      vault,
+      showSetup: true,
+      localFolder: false,
+      busy: false,
+      onBack: exit,
+    })
+    const back = navigation.getByTestId('cancel-provider-setup')
+    expect(back.matches(':disabled')).toBe(true)
+    vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+    await vi.waitFor(() => expect(back.matches(':disabled')).toBe(false))
+    await fireEvent.click(back)
+    expect(vault.keyringRecovery.kind).toBe(KeyringRecoveryKind.None)
+    expect(vault.remoteVaultChoices).toBe(listed)
+    await fireEvent.click(back)
+    expect(vault.remoteVaultChoices).toBe(RemoteVaultChoices.NONE)
+    expect(vault.providerDraft).toBe(draft)
+    expect(exit).not.toHaveBeenCalled()
+    await fireEvent.click(back)
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+
   test('a keyring that owns no vault is listed with its ways in', () => {
     const { view } = renderChoice([], [strangerWhoseJoinIs('notAsked')])
 
@@ -337,6 +381,50 @@ describe('Recovery vault choice', () => {
   })
 
   test.each([
+    [ProviderDraftFixture.githubEntered, 'github'],
+    [ProviderDraftFixture.icloudShared, 'iCloud'],
+    [ProviderDraftFixture.s3Ready, 's3'],
+  ] as const)(
+    'keeps the selected provider for an additional key (%s)',
+    async (makeDraft, kind) => {
+      const { view, vault } = renderChoice([choice(strangerVault)])
+      const draft = makeDraft()
+      vault.stageProviderDraft(draft)
+      const ask = view
+        .getAllByTestId('provider-identity-decision')
+        .find((button) => button.dataset.decision === 'askToJoin')
+      if (!ask) throw new Error('no join offered')
+      await fireEvent.click(ask)
+      await vi.waitFor(() =>
+        expect(vault.identityJoin).toMatchObject({
+          join: {
+            source: { kind: 'remote', source: { kind } },
+            guidedDraft: draft,
+          },
+        }),
+      )
+    },
+  )
+
+  test('authorizing a join keeps the selected provider instead of loading the old session', async () => {
+    const { view, vault } = renderChoice([choice(strangerVault)])
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    const unlock = vi
+      .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
+      .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
+    const ask = view
+      .getAllByTestId('provider-identity-decision')
+      .find((button) => button.dataset.decision === 'askToJoin')
+    if (!ask) throw new Error('no join offered')
+    await fireEvent.click(ask)
+    await fireEvent.click(
+      await view.findByTestId('device-protection-unlock-btn'),
+    )
+    expect(unlock).toHaveBeenCalledExactlyOnceWith({ initializeSession: false })
+    expect(vault.identityJoin.kind).toBe(IdentityJoinWaitKind.Device)
+  })
+
+  test.each([
     DeviceProtectionStatus.Unlocked,
     DeviceProtectionStatus.Pin,
     DeviceProtectionStatus.Passkey,
@@ -406,6 +494,36 @@ describe('Recovery vault choice', () => {
         expect(keep).toHaveBeenCalledWith(ProviderFolderBinding.Named),
       )
       expect(run).toHaveBeenCalledOnce()
+    },
+  )
+
+  test.each([true, false])(
+    'vault actions remain busy through saving the joined provider and release on outcome %s',
+    async (saved) => {
+      const { view, vault } = renderChoice([
+        choice({
+          storeId: 'store_othervault1',
+          identity: strangerWhoseJoinIs('approved'),
+        }),
+      ])
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vi.spyOn(IdentityPlanActions.prototype, 'run').mockResolvedValue(
+        ok({ kind: IdentityPlanOutcomeKind.Applied }),
+      )
+      let finishSave: (result: boolean) => void = () => {}
+      const keep = vi
+        .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
+        .mockImplementation(
+          () =>
+            new Promise<boolean>((resolve) => {
+              finishSave = resolve
+            }),
+        )
+      await fireEvent.click(view.getByTestId('provider-identity-decision'))
+      await vi.waitFor(() => expect(keep).toHaveBeenCalledOnce())
+      expect(vault.identityControl.busy).toBe(true)
+      finishSave(saved)
+      await vi.waitFor(() => expect(vault.identityControl.busy).toBe(false))
     },
   )
 

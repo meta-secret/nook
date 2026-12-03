@@ -23,7 +23,7 @@ function connectedVault(): VaultState {
   vi.spyOn(
     ProviderConnectionActions.prototype,
     'connectAndSyncStagedProvider',
-  ).mockResolvedValue()
+  ).mockResolvedValue(true)
   return vault
 }
 

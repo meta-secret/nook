@@ -666,6 +666,46 @@ mod tests {
     }
 
     #[test]
+    fn generated_invite_words_and_existing_passwords_both_open_their_envelopes()
+    -> anyhow::Result<()> {
+        let input = EnrollmentIssueInput::github_fixture()?;
+        let generated = EnrollmentInvite::generate_passphrase()?;
+        let words = crate::TypedRecoveryWords::from(generated.clone()).words()?;
+        assert_eq!(words.len(), 4);
+        assert!(
+            words
+                .iter()
+                .map(|word| word.text())
+                .eq(generated.split('-'))
+        );
+        for password in [
+            generated.as_str(),
+            "x2JgZ890FEk9tAaNRu1G",
+            "My custom invite!",
+        ] {
+            let code = EnrollmentIssuance {
+                input: &input,
+                password,
+                entry_label: "",
+            }
+            .check()?
+            .issue()?;
+            assert_eq!(
+                CheckedEnrollmentEnvelope::parse(&code)?
+                    .decrypt(password)?
+                    .invite
+                    .invite_id,
+                input.invite.invite_id
+            );
+            assert!(matches!(
+                CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong passphrase"),
+                Err(EnrollmentError::WrongPassword)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_invite_travels_sealed_in_the_code_and_opens_with_its_passphrase() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput::github_fixture()?;
         let code = EnrollmentIssuance {

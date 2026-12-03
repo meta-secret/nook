@@ -2,6 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
+import { Deferred, Effect } from 'effect'
+import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
+import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
+import { RecoveryWordsOutcomeKind } from '$lib/vault/recovery-words'
+import { IdentityRunKind } from '$lib/components/provider-vaults/identity-plan.svelte'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
@@ -120,6 +125,50 @@ function message(): HTMLElement {
 }
 
 describe('first-run recovery with a passphrase', () => {
+  test.each(['same', 'replaced'])(
+    'guided recovery releases only its own %s decision after its form unmounts',
+    async (owner) => {
+      const fixture = new RecoverFixture()
+      const hold = Effect.runSync(Deferred.make<void>())
+      const native = vi
+        .spyOn(FirstRunRecovery.prototype, 'recover')
+        .mockImplementation(async () => {
+          await Effect.runPromise(Deferred.await(hold))
+          return ok({ kind: RecoveryWordsOutcomeKind.Accepted })
+        })
+      const view = render(KeyringRecoveryWords, {
+        vault: fixture.vault,
+        join: JOIN,
+        guided: true,
+        connect: fixture.connected,
+      })
+      await view.findByTestId('first-run-recover-words')
+      await fixture.recover('fixture recovery words')
+      await vi.waitFor(() => expect(native).toHaveBeenCalledOnce())
+      expect(fixture.vault.identityControl.busy).toBe(true)
+      view.unmount()
+      if (owner === 'replaced') {
+        // Even a later attempt for the same identity has its own busy lifetime.
+        fixture.vault.identityControl.recoveryDecision = {
+          kind: IdentityRunKind.Running,
+          pick: {
+            identityId: JOIN.identityId,
+            decision: 'recoverWithPassphrase',
+          },
+        }
+      }
+      const running = fixture.vault.identityControl.recoveryDecision
+      expect(fixture.vault.identityControl.busy).toBe(true)
+      Effect.runSync(Deferred.succeed(hold, void 0))
+      await native.mock.results[0]?.value
+      await vi.waitFor(() =>
+        expect(fixture.vault.identityControl.busy).toBe(owner === 'replaced'),
+      )
+      if (owner === 'replaced')
+        expect(fixture.vault.identityControl.recoveryDecision).toBe(running)
+    },
+  )
+
   test('Recover with passphrase on a listed keyring opens its recover step', () => {
     const vault = VaultStateTestFixture.create()
     vault.firstRun = FirstRunStage.Sync

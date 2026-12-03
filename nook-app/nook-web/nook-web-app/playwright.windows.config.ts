@@ -1,4 +1,6 @@
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test'
+import { localS3WebServer } from '../nook-web-extension/scripts/local-s3'
+import { windowsFailureTrace } from '../nook-web-shared/config/windows-failure-trace'
 import sharedConfig from './playwright.config'
 
 type WindowsOutputDirectoryConfig = Pick<PlaywrightTestConfig, 'outputDir'>
@@ -19,17 +21,20 @@ class WindowsAppConfig {
     use: {
       ...sharedConfig.use,
       channel: 'msedge',
-      trace: 'retain-on-failure',
+      trace: windowsFailureTrace,
       screenshot: 'only-on-failure',
       launchOptions: {},
     },
-    webServer: {
-      command:
-        'bun x --no-install vite preview --host 127.0.0.1 --port 5173 --strictPort',
-      url: 'http://127.0.0.1:5173',
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
+    webServer: [
+      {
+        command:
+          'bun x --no-install vite preview --host 127.0.0.1 --port 5173 --strictPort',
+        url: 'http://127.0.0.1:5173',
+        reuseExistingServer: false,
+        timeout: 120_000,
+      },
+      ...(process.env.E2E_SUITE === 'unstable' ? [localS3WebServer(true)] : []),
+    ],
   }
 }
 

@@ -22,6 +22,7 @@ import {
   SessionOperationFailure,
   SessionOperationFailureKind,
 } from '../src/lib/session-operation-queue'
+import { ProviderRowFixture } from './provider-row-fixture'
 import { SessionVaultEventLogExport } from '../src/offscreen/session-vault-event-log-export'
 
 type RuntimeListener = Parameters<
@@ -101,9 +102,7 @@ class InstalledVaultEventLogListenerFixture {
       payload: {
         vault_store_id: 'store_abcdefghijk',
         app_id: '1234567890abcdef',
-        // A well-formed X25519 age recipient (the age specification's example).
-        app_public_key:
-          'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p',
+        app_public_key: ProviderRowFixture.SEALING_RECIPIENT,
         app_signing_public_key: '24'.repeat(32),
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },

@@ -1,3 +1,4 @@
+import { InitialProviderConnection } from "$lib/vault/action-contexts";
 import { ProviderSyncActions } from "$lib/vault/provider-sync.svelte";
 import { VaultOperationStale } from "$lib/runtime/vault-operation-stale";
 import {
@@ -131,6 +132,11 @@ export class VaultConnectionActions {
           typeof state.syncProviderById
         >[0] = {
           providerId: syncProvider.id,
+          // Unlock also comes through here. A local vault must finish its
+          // original upload before polling can report a first checkpoint.
+          ...(state.localVaultPresent
+            ? {}
+            : { initialConnection: InitialProviderConnection.Import }),
           visibility: ProviderSyncVisibility.Quiet,
           failureHandling: ProviderSyncFailureHandling.Capture,
         };

@@ -1,3 +1,4 @@
+import type { ExtensionPairingReceipt } from './helpers/extension-approval'
 import { chromium, expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -43,7 +44,10 @@ import { unlockExtensionThroughCompanion } from './helpers/paired-vault-companio
 import { ExtensionSessionMessageType } from '../src/offscreen/session-message-dispatch'
 import { ExtensionPairingApprovedMessageType } from '../../nook-web-shared/src/extension/runtime-messages'
 import { waitForVaultInitialized } from '../../nook-web-app/e2e/helpers/settings-auth'
-import { openVaultPage } from '../../nook-web-app/e2e/helpers/workspace-navigation'
+import {
+  openIdentitiesPage,
+  openVaultPage,
+} from '../../nook-web-app/e2e/helpers/workspace-navigation'
 
 const chromiumExecutablePath = ((v) => (v ? v : ''))(
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim(),
@@ -547,14 +551,12 @@ test('keeps the extension in its keyring while the website locks it out and dele
     await createWebsiteIdentityForConnect(simplePage, 'Unpair test vault')
 
     await approveExtensionConnect(simplePage)
-    await waitForExtensionPairingReady(
-      simplePage,
-      async () => {
-        const storage = await readExtensionStorage(context)
-        return storage[setupStorageKey]
-      },
-      'Unpair test vault',
-    )
+    const receipt: ExtensionPairingReceipt = {
+      vaultPage: simplePage,
+      worker: await getServiceWorker(context),
+      vaultName: 'Unpair test vault',
+    }
+    await waitForExtensionPairingReady(receipt)
     await expect(
       simplePage.getByTestId('extension-connect-consent'),
     ).toHaveCount(0)
@@ -570,7 +572,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     // open, and its next local vault needs nothing from the extension.
     await lockExtensionSession(context)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible()
-    await simplePage.getByTestId('header-identities-btn').click()
+    await openIdentitiesPage(simplePage)
     const unlockedCard = simplePage
       .locator('[data-testid="identity-card"][data-status="unlocked"]')
       .first()

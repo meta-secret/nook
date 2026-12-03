@@ -8,7 +8,10 @@ export type LocalVaultRegistryEntry = {
 
 /** Read this browser's local vault list straight from IndexedDB. */
 export async function listLocalVaultEntries(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
+    // Reading before a device joins must not create a vault database.
+    const databases = await indexedDB.databases()
+    if (!databases.some((database) => database.name === 'nook_db')) return []
     return new Promise<LocalVaultRegistryEntry[]>((resolve, reject) => {
       const request = indexedDB.open('nook_db')
       request.onerror = () =>

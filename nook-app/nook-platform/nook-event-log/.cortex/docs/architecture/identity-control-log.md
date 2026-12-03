@@ -127,14 +127,14 @@ The operation set is closed. Every operation is kebab-case tagged on the wire.
     released versions, so this change adds no migration and no compatibility
     branch.
 - **`identity-named`**
-  - Holds a sealed name with one recipient per active member's X25519
-    encryption key. It remains readable in authorized recovery.
+  - Seals the name to each active member's hybrid age recipient. It remains
+    readable in authorized recovery.
 - **`identity-public-name-set`**
   - Holds a readable `name` string. Require trimmed, nonblank text with
     at most 80 Unicode characters and no control characters.
   - An active app member signs the operation for this identity.
 
-A member tuple carries `app_id`, the X25519 encryption public key, the Ed25519
+A member tuple carries `app_id`, the hybrid age recipient, the Ed25519
 signing public key, and a label. Validation derives `app_id` from the
 encryption key and requires the signing key.
 
@@ -304,9 +304,9 @@ is the only private key material the log carries.
 - **Words:** Rust draws four (`standard`) or five (`high`) words uniformly
   from the vendored Orchard Street Long List, by rejection sampling. People
   never choose them.
-- **Seal:** the recovery member's X25519 secret and Ed25519 signing seed are
-  sealed with age scrypt at work factor 18, under the words in lowercase, one
-  space apart.
+- **Seal:** age scrypt seals the recovery member's hybrid age identity secret
+  and Ed25519 signing seed at work factor 18. The passphrase uses lowercase
+  words separated by a single space.
 - **Adding:** WASM shows the words once and records `recovery-key-added` only
   after they are typed back.
 - **Recovering:** typed words are checked word by word against the list
@@ -344,9 +344,9 @@ identity members on their own.
 - Do not store identity events in a vault namespace or vault events in the
   identity namespace.
 - Do not persist private app keys, signing seeds, or plaintext DEKs in the
-  identity log. The one exception is a recovery member's X25519 secret and
-  signing seed, sealed under its generated words with age scrypt at work
-  factor 18 in `recovery-key-added`.
+  identity log. The one exception is a recovery member's hybrid age identity
+  secret and signing seed, sealed under its generated words with age scrypt
+  at work factor 18 in `recovery-key-added`.
 
 ## Testing requirements
 

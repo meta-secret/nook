@@ -16,14 +16,13 @@
 
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    AdoptedIdentityLabel, AppId, AppKey, EventStorageBytes, IdentityConnectionKey,
-    IdentityControlLog, IdentityControlState, IdentityId, IdentityInvitationBinding,
-    IdentityInvitationBindingRequest, IdentityJoinAnswer, IdentityJoinCompletion,
-    IdentityJoinCompletionPlan, IdentityJoinKey, IdentityJoinRequestPlan, IdentityMemberKeys,
-    IdentityPublicName, KeyInUseAddition, PasskeyDeviceProtectionMode, PasskeyIdentityAddition,
-    PasskeyRegistration, PasskeyRegistrationInput, ProviderIdentityJoinRequest,
-    ProviderIdentityKeyInUse, ProviderIdentityLogEvents, SigningIdentity, WebAuthnPrfInput,
-    WebAuthnPrfOutput,
+    AppId, AppKey, EventStorageBytes, IdentityConnectionKey, IdentityControlLog,
+    IdentityControlState, IdentityId, IdentityInvitationBinding, IdentityInvitationBindingRequest,
+    IdentityJoinAnswer, IdentityJoinCompletion, IdentityJoinCompletionPlan, IdentityJoinKey,
+    IdentityJoinRequestPlan, IdentityMemberKeys, KeyInUseAddition, PasskeyDeviceProtectionMode,
+    PasskeyIdentityAddition, PasskeyRegistration, PasskeyRegistrationInput,
+    ProviderIdentityJoinRequest, ProviderIdentityKeyInUse, ProviderIdentityLogEvents,
+    SigningIdentity, WebAuthnPrfInput, WebAuthnPrfOutput,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -35,9 +34,10 @@ use super::passkey_addition::NookIdentityAdded;
 use crate::manager::NookVaultManager;
 use crate::manager::PreparedProvider;
 use crate::manager::access_check::NookProviderSource;
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::identity_record::{
-    KeyringDbRebindLocalIdentity, KeyringDbSaveAddedPasskeyIdentity, StoredIdentityProtection,
+    ApprovedIdentityJoin, KeyringDbSaveAddedPasskeyIdentity, StoredIdentityProtection,
 };
 use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::IdentityEventPut;
@@ -101,6 +101,7 @@ impl NookVaultManager {
     /// app key: once the key is a member, its local identity takes the
     /// identity's id and the membership and DEK grants are kept here.
     pub(super) async fn complete_join_from_log(
+        &mut self,
         join: IdentityJoinLog<'_>,
     ) -> Result<NookIdentityJoinCompletion, NookError> {
         let IdentityJoinLog {
@@ -114,6 +115,7 @@ impl NookVaultManager {
             .map_err(|rejection| rejection.cause)?;
         let state = IdentityControlState::project(&log)?;
         let plan = IdentityJoinCompletion {
+            signer: &self.ensure_signing_identity().await?,
             directory: &NookDatabase::load_identity_directory().await?,
             app_key,
             state: &state,
@@ -124,25 +126,15 @@ impl NookVaultManager {
             IdentityJoinCompletionPlan::Pending => NookIdentityJoinCompletion::Pending,
             IdentityJoinCompletionPlan::Denied => NookIdentityJoinCompletion::Denied,
             IdentityJoinCompletionPlan::Join(binding) => {
-                if let IdentityInvitationBinding::Adopt { local_identity_id } = binding {
-                    NookDatabase::rebind_local_identity(KeyringDbRebindLocalIdentity {
-                        local_identity_id: &local_identity_id,
-                        replicated_identity_id: identity_id,
-                        label: match &state.public_name {
-                            IdentityPublicName::Published(name) => {
-                                AdoptedIdentityLabel::Published(name)
-                            }
-                            IdentityPublicName::Unpublished => label,
-                        },
-                    })
-                    .await?;
-                }
-                NookDatabase::save_identity_events(IdentityLogWrite {
+                ApprovedIdentityJoin {
+                    binding,
                     identity_id,
-                    events: &log.storage_bytes()?,
-                })
+                    app_key,
+                    events,
+                    label,
+                }
+                .commit()
                 .await?;
-                Self::apply_identity_state_locally(app_key, &state).await?;
                 NookIdentityJoinCompletion::Approved
             }
         })
@@ -270,13 +262,14 @@ impl NookVaultManager {
             )
             .into());
         }
-        let completion = Self::complete_join_from_log(IdentityJoinLog {
-            identity_id: &identity_id,
-            app_key: &app_key,
-            events: &events,
-            label: nook_core::AdoptedIdentityLabel::Kept,
-        })
-        .await?;
+        let completion = self
+            .complete_join_from_log(IdentityJoinLog {
+                identity_id: &identity_id,
+                app_key: &app_key,
+                events: &events,
+                label: nook_core::AdoptedIdentityLabel::Kept,
+            })
+            .await?;
         Ok(completion.encode()?)
     }
 
@@ -308,13 +301,14 @@ impl NookVaultManager {
             label: &member_label,
         })
         .await?;
-        match Self::complete_join_from_log(IdentityJoinLog {
-            identity_id: &identity_id,
-            app_key: &app_key,
-            events: &events,
-            label: nook_core::AdoptedIdentityLabel::Kept,
-        })
-        .await?
+        match self
+            .complete_join_from_log(IdentityJoinLog {
+                identity_id: &identity_id,
+                app_key: &app_key,
+                events: &events,
+                label: nook_core::AdoptedIdentityLabel::Kept,
+            })
+            .await?
         {
             NookIdentityJoinCompletion::Approved => Ok(()),
             NookIdentityJoinCompletion::Pending | NookIdentityJoinCompletion::Denied => {
@@ -535,6 +529,128 @@ mod browser_tests {
         })
         .await?;
         Ok(app.app_id().clone())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn failed_adoption_preserves_the_protected_key_and_retries_without_a_duplicate()
+    -> anyhow::Result<()> {
+        use nook_core::{
+            IdentityControlOperation, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest,
+            MemberVaultDek, StoreId,
+        };
+        let mut manager = NookVaultManager::new();
+        js(manager.delete_local_browser_data().await)?;
+        js(manager
+            .finish_pin_device_protection("original pin".to_owned())
+            .await)?;
+        js(manager.name_fresh_identity("Original".to_owned()).await)?;
+        let (original, original_events) = identity_in_use().await?;
+        js(manager.begin_local_identity_creation("Joining").await)?;
+        js(manager
+            .finish_pin_device_protection("second pin".to_owned())
+            .await)?;
+        let app_key = manager.unlocked_app_key()?;
+        let founder = manager.own_identity_member_keys(&app_key).await?;
+        let signer = manager.ensure_signing_identity().await?;
+        let directory = NookDatabase::load_identity_directory().await?;
+        let keyring = NookDatabase::load_keyring().await?;
+        assert_eq!(directory.identities().len(), 2);
+        let identity_id = IdentityId::generate()?;
+        let created_at = NookVaultManager::identity_event_time()?;
+        let sign = || IdentityEventSigning {
+            signing_key: signer.signing_key(),
+            created_at: &created_at,
+        };
+        let genesis = IdentityEvent::genesis(IdentityGenesisRequest {
+            identity_id: &identity_id,
+            founder,
+            signing: sign(),
+        })?;
+        let valid = IdentityControlLog::new(identity_id.clone())
+            .insert(genesis)
+            .map_err(|rejection| rejection.cause)?
+            .log;
+        let foreign = AppKey::generate()?;
+        let bad_grant = IdentityControlOperation::VaultRegistered {
+            store_id: StoreId::generate()?,
+            key_epoch: EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
+            recipients: vec![MemberVaultDek {
+                app_id: app_key.app_id().clone(),
+                secrets_key_ciphertext: foreign.seal_utf8("foreign secrets")?,
+                members_key_ciphertext: foreign.seal_utf8("foreign members")?,
+            }],
+        };
+        let bad_event = valid.build_append(vec![bad_grant], &sign())?;
+        let invalid = valid
+            .clone()
+            .insert(bad_event)
+            .map_err(|rejection| rejection.cause)?
+            .log;
+        let bytes = |log: &IdentityControlLog| -> anyhow::Result<Vec<EventStorageBytes>> {
+            Ok(log
+                .storage_bytes()?
+                .into_iter()
+                .map(|(_, value)| value)
+                .collect())
+        };
+        let invalid_events = bytes(&invalid)?;
+        assert_eq!(IdentityControlState::project(&invalid)?.vaults.len(), 1);
+        assert!(
+            manager
+                .complete_join_from_log(IdentityJoinLog {
+                    identity_id: &identity_id,
+                    app_key: &app_key,
+                    events: &invalid_events,
+                    label: nook_core::AdoptedIdentityLabel::Kept,
+                })
+                .await
+                .is_err()
+        );
+        assert_eq!(NookDatabase::load_identity_directory().await?, directory);
+        assert!(NookDatabase::load_keyring().await? == keyring);
+        assert!(
+            NookDatabase::load_identity_log(&identity_id)
+                .await?
+                .is_empty()
+        );
+        let events = bytes(&valid)?;
+        for _ in 0..2 {
+            assert_eq!(
+                manager
+                    .complete_join_from_log(IdentityJoinLog {
+                        identity_id: &identity_id,
+                        app_key: &app_key,
+                        events: &events,
+                        label: nook_core::AdoptedIdentityLabel::Kept,
+                    })
+                    .await?,
+                NookIdentityJoinCompletion::Approved
+            );
+            let joined = NookDatabase::load_identity_directory().await?;
+            assert_eq!(joined.identities().len(), 2);
+            assert_eq!(joined.selected()?.identity_id, identity_id);
+            assert_eq!(
+                NookDatabase::load_identity_log(&original)
+                    .await?
+                    .storage_bytes()?,
+                original_events
+            );
+            assert_eq!(
+                NookDatabase::load_identity_log(&identity_id)
+                    .await?
+                    .storage_bytes()?,
+                valid.storage_bytes()?
+            );
+        }
+        js(manager.delete_local_browser_data().await)?;
+        Ok(())
     }
 
     #[wasm_bindgen_test]

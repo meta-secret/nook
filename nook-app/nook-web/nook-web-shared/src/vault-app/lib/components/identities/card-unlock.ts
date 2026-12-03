@@ -20,6 +20,8 @@ export type UnlockDestination = {
 
 export enum PinPromptKind {
   Closed = "closed",
+  /** Continue setting up the first local vault after unlocking. */
+  FirstVault = "first-vault",
   /** Unlock the identity only. */
   Identity = "identity",
   /** Unlock the identity, then open a vault. */
@@ -30,6 +32,7 @@ export enum PinPromptKind {
 export type PinPrompt =
   | { readonly kind: PinPromptKind.Closed }
   | { readonly kind: PinPromptKind.Identity }
+  | { readonly kind: PinPromptKind.FirstVault }
   | {
       readonly kind: PinPromptKind.Vault;
       readonly destination: UnlockDestination;

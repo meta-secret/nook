@@ -1,6 +1,7 @@
-use super::{NookError, wasm_bindgen};
+use super::NookError;
 use crate::TypedOutput;
 use nook_core::{SecretValue, TotpDigits};
+use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]

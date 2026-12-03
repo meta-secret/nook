@@ -14,8 +14,6 @@
   } from '$app-wasm'
   import { ColorMode, browserColorMode } from '$lib/app/theme'
   import {
-    type EnrollmentSubmitQueue,
-    EnrollmentSubmitQueueKind,
     PendingVaultCreationView as PendingCreation,
     PendingVaultCreationKind,
     type VaultCreationQueue,
@@ -48,6 +46,7 @@
   } from '$lib/vault/device-key-unlock'
   import { ExistingVaultUnlockWait } from '$lib/vault/existing-vault-unlock.svelte'
   import * as sentinelGenesisActions from '$lib/vault/sentinel-genesis'
+  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
   import {
     THEME_STORAGE_KEY,
@@ -116,7 +115,13 @@
     ),
   )
   $effect(() => {
-    if (!vault.isAuthenticated || !('window' in globalThis)) return
+    if (
+      !vault.isAuthenticated ||
+      vault.firstRun === FirstRunStage.Discover ||
+      vault.firstRun === FirstRunStage.LocalVault ||
+      !('window' in globalThis)
+    )
+      return
     const workspaceRoute = new WorkspacePath(window.location.pathname).route
     if (workspaceRoute.kind === WorkspaceRouteLookupKind.Workspace) {
       untrack(() =>
@@ -273,10 +278,6 @@
     !requiresPasskeyFirst && vault.providersLoaded,
   )
   const existingVaultUnlock = new ExistingVaultUnlockWait()
-  let pendingEnrollmentDeviceUnlock = $state(false)
-  let pendingEnrollmentSubmitState = $state<EnrollmentSubmitQueue>({
-    kind: EnrollmentSubmitQueueKind.Idle,
-  })
   const showPasskeyOverlay = $derived(
     pendingVaultCreationState.kind ===
       VaultCreationQueueKind.WaitingForDevice && !vault.deviceProtectionReady,
@@ -284,40 +285,14 @@
   const showExistingVaultPasskeyOverlay = $derived(
     existingVaultUnlock.sheetShown(existingVaultNeedsDeviceUnlock),
   )
-  // A join waits for this browser's key whether its invite came in the URL
-  // or was pasted; either way the passkey asks to make or unlock it.
-  const showEnrollmentPasskeyOverlay = $derived(
-    pendingEnrollmentDeviceUnlock &&
-      (urlEnrollmentPending ||
-        pendingEnrollmentSubmitState.kind ===
-          EnrollmentSubmitQueueKind.WaitingForDevice) &&
-      !vault.deviceProtectionReady,
-  )
-
-  async function handleUseEnrollmentCode({
-    code,
-    password,
-    keys,
-  }: EnrollmentCodeUseRequest) {
+  async function handleUseEnrollmentCode(request: EnrollmentCodeUseRequest) {
     if (!vault.deviceProtectionReady) {
-      pendingEnrollmentSubmitState = {
-        kind: EnrollmentSubmitQueueKind.WaitingForDevice,
-        request: { code, password, keys },
-      }
-      pendingEnrollmentDeviceUnlock = true
+      // Only the encrypted link transfers into the device-protection route.
+      vault.prefillEnrollmentCode = request.code
+      vault.enrollmentFromUrlPending = true
       return
     }
-    pendingEnrollmentSubmitState = {
-      kind: EnrollmentSubmitQueueKind.Idle,
-    }
-    const enrollmentConnectionRequest: Parameters<
-      typeof vault.connectWithEnrollmentCode
-    >[0] = {
-      code,
-      password,
-      keys,
-    }
-    await vault.connectWithEnrollmentCode(enrollmentConnectionRequest)
+    await vault.connectWithEnrollmentCode(request)
   }
 
   async function handleCreateDeviceVault(label: string) {
@@ -474,36 +449,6 @@
     existingVaultUnlock.pending = false
     void vault.loadDb()
   })
-
-  // `#enroll=` lands on an empty browser: open device protection immediately so
-  // the create-vault landing never appears as the primary action.
-  $effect(() => {
-    if (
-      !urlEnrollmentPending ||
-      vault.deviceProtectionReady ||
-      vault.isInitializing
-    ) {
-      return
-    }
-    pendingEnrollmentDeviceUnlock = true
-  })
-
-  $effect(() => {
-    if (
-      pendingEnrollmentSubmitState.kind !==
-        EnrollmentSubmitQueueKind.WaitingForDevice ||
-      !vault.deviceProtectionReady ||
-      vault.isVerifying
-    ) {
-      return
-    }
-    const pending = pendingEnrollmentSubmitState.request
-    pendingEnrollmentSubmitState = {
-      kind: EnrollmentSubmitQueueKind.Idle,
-    }
-    pendingEnrollmentDeviceUnlock = false
-    void vault.connectWithEnrollmentCode(pending)
-  })
 </script>
 
 <AppSurface
@@ -517,20 +462,22 @@
   extensionConnectRoute={routeCoordinator.extensionConnectRoute}
   {appVersion}
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
-  preserveAccessGate={pendingVaultCreationState.kind ===
-    VaultCreationQueueKind.WaitingForDevice ||
+  preserveAccessGate={urlEnrollmentPending ||
+    vault.firstRun === FirstRunStage.Vault ||
+    vault.firstRun === FirstRunStage.Discover ||
+    vault.firstRun === FirstRunStage.LocalVault ||
+    pendingVaultCreationState.kind ===
+      VaultCreationQueueKind.WaitingForDevice ||
     Boolean(routeCoordinator.sentinelInvitationRequest.trim())}
   accessGateProps={{
     vault,
+    setupRoute: routeCoordinator.setupRoute,
     showAccessGate:
       vault.deviceProtectionReady ||
       showLoginWithoutPasskey ||
       existingVaultNeedsDeviceUnlock,
     existingVaultNeedsDeviceUnlock,
-    showPasskeyOverlay:
-      showPasskeyOverlay ||
-      showExistingVaultPasskeyOverlay ||
-      showEnrollmentPasskeyOverlay,
+    showPasskeyOverlay: showPasskeyOverlay || showExistingVaultPasskeyOverlay,
     sentinelInvitationRequest: routeCoordinator.sentinelInvitationRequest,
     sentinelParticipantResponsePending: new PendingCreation(
       pendingVaultCreationState,
@@ -554,10 +501,6 @@
     onDismissPasskey: () => {
       if (showExistingVaultPasskeyOverlay) {
         existingVaultUnlock.pending = false
-        return
-      }
-      if (showEnrollmentPasskeyOverlay) {
-        pendingEnrollmentDeviceUnlock = false
         return
       }
       pendingVaultCreationState = { kind: VaultCreationQueueKind.Idle }

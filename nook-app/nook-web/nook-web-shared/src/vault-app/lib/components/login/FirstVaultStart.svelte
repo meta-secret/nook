@@ -1,27 +1,26 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { VaultWorkspaceActions } from '$lib/vault/ui'
+  import { GuidedSetupCatalog } from './login-unlock-state'
+  import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import {
-    ArrowRight,
-    ShieldCheck,
-    BookOpen,
-    ScanFace,
-    RefreshCw,
-  } from '@lucide/svelte'
-  import { Button } from '$lib/components/ui/button'
+  import { ArrowRight } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
-  import LocalFirstDiagram from './LocalFirstDiagram.svelte'
+  import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import {
+    WorkspacePath,
+    WorkspaceRoute,
+    WorkspaceRouteLookupKind,
+  } from '$lib/app/workspace-route'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   let {
     vault,
     isBusy,
     isVerifying,
+    returning = $bindable(false),
     onCreate,
     onConnectStorage,
     onUseEnrollmentCode,
@@ -29,6 +28,7 @@
     vault: VaultState
     isBusy: boolean
     isVerifying: boolean
+    returning?: boolean
     onCreate: (label: string) => void | Promise<void>
     onConnectStorage: () => void
     /** Present when this app can join an identity with an enrollment code. */
@@ -38,22 +38,42 @@
   /** Joining an identity this person already has replaces the screen. */
   let joining = $state(false)
 
+  async function showReturning(): Promise<void> {
+    returning = true
+    await focusAfterRender('returning-user-heading')
+  }
+
+  async function returnToWelcome(): Promise<void> {
+    returning = false
+    await focusAfterRender('welcome-returning')
+  }
+
   async function showInvite(): Promise<void> {
     joining = true
-    await tick()
-    document.getElementById('join-route-heading')?.focus()
+    await focusAfterRender('join-route-heading')
   }
 
   async function returnFromInvite(): Promise<void> {
     joining = false
-    await tick()
-    document.getElementById('welcome-invite-route')?.focus()
+    await focusAfterRender('welcome-invite-route')
   }
 
   /** The passkey comes next; the identity's name is asked only when setup
    * creates a new one. */
   async function create(): Promise<void> {
     if (isBusy) return
+    const entry = new WorkspacePath(window.location.pathname).route
+    if (
+      entry.kind === WorkspaceRouteLookupKind.Workspace &&
+      (entry.route === WorkspaceRoute.Vault ||
+        entry.route === WorkspaceRoute.Identities)
+    ) {
+      vault.openSection(WorkspaceSection.Setup)
+    }
+    if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
+      vault.firstRun = FirstRunStage.Storage
+      return
+    }
     vault.firstRun = FirstRunStage.Protect
     await onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }
@@ -66,61 +86,51 @@
     {onUseEnrollmentCode}
     onBack={returnFromInvite}
   />
+{:else if returning}
+  <ReturningVaultRoutes
+    {vault}
+    {isBusy}
+    onBack={returnToWelcome}
+    {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
+    onRecover={onConnectStorage}
+  />
 {:else}
-  <section class="welcome" data-testid="first-vault-start">
-    <div class="welcome-hero">
-      <div class="welcome-intro">
-        <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
-        <p class="welcome-promise">
-          <ShieldCheck
-            aria-hidden="true"
-            strokeWidth={1.65}
-            class="size-5 shrink-0"
-          />
-          {vault.t(I18N_KEYS.FirstRunIntro)}
-        </p>
-        <Button
-          type="button"
-          class="welcome-setup"
-          disabled={isBusy}
-          data-testid="first-run-create-identity-btn"
-          onclick={() => void create()}
-        >
-          {#if isBusy}
-            <RefreshCw class="size-4 animate-spin" aria-hidden="true" />
-          {/if}
-          {vault.t(I18N_KEYS.FirstRunCreate)}
-          {#if !isBusy}
-            <ArrowRight class="size-4" aria-hidden="true" />
-          {/if}
-        </Button>
-      </div>
-      <LocalFirstDiagram {vault} />
-    </div>
-
-    <ReturningVaultRoutes
-      {vault}
-      {isBusy}
-      {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
-      onRecover={onConnectStorage}
-    />
-
-    <div class="welcome-utilities">
+  <section class="welcome device-setup-layout" data-testid="first-vault-start">
+    <DeviceSetupArchitecture {vault} />
+    <div class="paths" data-testid="setup-actions">
       <button
         type="button"
-        data-testid="first-vault-how-it-works"
-        onclick={() => vault.openHelp()}
+        id="first-run-create-identity-btn"
+        data-testid="first-run-create-identity-btn"
+        aria-labelledby="create-vault-label"
+        aria-describedby="create-vault-hint"
+        disabled={isBusy}
+        onclick={() => void create()}
       >
-        <BookOpen class="size-4" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunHowItWorks)}
+        <strong id="create-vault-label"
+          >{vault.t(I18N_KEYS.FirstRunCreate)}</strong
+        >
+        <span id="create-vault-hint"
+          >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
+        >
+        <ArrowRight size={18} aria-hidden="true" />
       </button>
       <button
         type="button"
-        data-testid="login-access-check-link"
-        onclick={() => new VaultWorkspaceActions(vault).openAccessCheck()}
+        id="welcome-returning"
+        data-testid="welcome-returning"
+        aria-labelledby="open-vault-label"
+        aria-describedby="open-vault-hint"
+        disabled={isBusy}
+        onclick={showReturning}
       >
-        <ScanFace class="size-4" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunPathCheck)}
+        <strong id="open-vault-label"
+          >{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong
+        >
+        <span id="open-vault-hint"
+          >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
+        >
+        <ArrowRight size={18} aria-hidden="true" />
       </button>
     </div>
   </section>
@@ -128,108 +138,58 @@
 
 <style>
   .welcome {
-    --welcome-accent: #086450;
-    --welcome-button: #99e7c8;
-    --welcome-rule: color-mix(in srgb, var(--foreground) 22%, transparent);
-    width: min(100%, 66rem);
+    width: min(100%, var(--setup-max-width));
     margin-inline: auto;
-    padding-block: clamp(1rem, 3vw, 3rem);
+    padding-bottom: 2rem;
   }
-
-  :global(.dark) .welcome {
-    --welcome-accent: #8adab9;
-  }
-  .welcome-hero {
+  .paths {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 0.75rem;
+    width: min(100%, var(--setup-max-width));
+    margin: var(--setup-row-gap) auto 0;
+  }
+  .paths button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
     align-items: center;
-    gap: clamp(2rem, 5vw, 5rem);
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-    padding-block: clamp(2rem, 5vw, 5rem);
+    gap: 0.25rem 0.5rem;
+    min-height: 44px;
+    padding: 1rem;
+    border: 1px solid var(--setup-rule);
+    background: var(--setup-action);
+    color: var(--setup-ink);
+    text-align: start;
+    line-height: 1.35;
   }
-
-  .welcome-intro h1 {
-    margin: 0;
-    max-width: 15ch;
-    color: var(--foreground);
-    font-size: clamp(3rem, 4.65vw, 4.25rem);
-    font-weight: 610;
-    letter-spacing: -0.052em;
-    line-height: 1.015;
-    text-wrap: balance;
-  }
-
-  .welcome-promise {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin-block: 1.3rem 1.9rem;
-    color: color-mix(in srgb, var(--foreground) 76%, var(--background));
-    font-size: clamp(1rem, 1.4vw, 1.17rem);
-  }
-  .welcome-promise :global(svg) {
-    color: var(--welcome-accent);
-  }
-
-  .welcome-intro :global(.welcome-setup) {
-    height: auto;
-    min-height: 2.95rem;
-    padding: 0.72rem 1.3rem;
-    gap: 1.2rem;
-    border: 1px solid color-mix(in srgb, var(--welcome-button) 58%, #25433c);
-    border-radius: var(--radius);
-    background: var(--welcome-button);
-    color: #092c23;
+  .paths strong {
     font-size: 1rem;
-    font-weight: 650;
-    white-space: normal;
+    font-weight: 600;
   }
-  .welcome-intro :global(.welcome-setup:hover) {
-    background: #b1f0d7;
+  .paths span {
+    grid-column: 1;
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
   }
-
-  .welcome-utilities {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 1.75rem;
-    margin-top: 0.45rem;
+  .paths :global(svg) {
+    grid-area: 1 / 2 / span 2;
   }
-  .welcome-utilities button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.75rem;
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
+  .paths button:hover {
+    border-color: var(--setup-ink);
   }
-  .welcome-utilities button:hover {
-    color: var(--foreground);
+  .paths button:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
   }
-  .welcome :global(button:focus-visible) {
-    outline: 2px solid var(--welcome-accent);
-    outline-offset: 4px;
+  .paths button:disabled {
+    opacity: 0.55;
   }
-
-  @media (max-width: 47.99rem) {
-    .welcome {
-      max-width: 35rem;
-      padding-block: 0.2rem 0.8rem;
-    }
-    .welcome-hero {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 1.4rem;
-      padding-block: 1rem 1.25rem;
-    }
-    .welcome-intro h1 {
-      font-size: clamp(2.75rem, 9vw, 4.1rem);
-    }
-    .welcome-promise {
-      margin-block: 0.8rem 1.05rem;
-    }
-    .welcome-intro :global(.welcome-setup) {
-      min-height: 2.75rem;
-    }
-    .welcome-utilities {
-      column-gap: 1.25rem;
+  @media (max-width: 540px) {
+    .paths {
+      grid-template-columns: 1fr;
+      gap: 0.5rem;
     }
   }
 </style>

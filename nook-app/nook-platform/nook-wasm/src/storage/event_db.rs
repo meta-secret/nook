@@ -23,7 +23,7 @@ pub(crate) const SIGNING_SEED_KEY: &str = "signing_seed";
 const EVENT_LOG_ACTIVE: &str = "event_log";
 const STORE_VAULT: &str = "vault";
 const STORE_EVENTS: &str = "events";
-const STORE_PROJECTIONS: &str = "projections";
+pub(super) const STORE_PROJECTIONS: &str = "projections";
 const STORE_OUTBOX: &str = "outbox";
 
 /// Named values required by `NookDatabase::event_key`.
@@ -138,13 +138,13 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    fn heads_key(store_id: &str) -> String {
+    pub(super) fn heads_key(store_id: &str) -> String {
         format!("event_heads:{store_id}")
     }
 }
 
 impl NookDatabase {
-    fn epoch_key(store_id: &str) -> String {
+    pub(super) fn epoch_key(store_id: &str) -> String {
         format!("event_epoch:{store_id}")
     }
 }
@@ -547,16 +547,12 @@ impl NookDatabase {
 /// Used when an extension pairing import rejects access so a poisoned or
 /// quarantined partial import cannot permanently block later approvals.
 impl NookDatabase {
-    pub(crate) async fn clear_local_event_store(store_id: &str) -> Result<(), NookError> {
+    pub(super) async fn clear_event_rows(
+        store: &rexie::Store,
+        store_id: &str,
+    ) -> Result<(), NookError> {
         let index_key = format!("event_index:{store_id}");
         let event_prefix = format!("event:{store_id}:");
-        let rexie = NookDatabase::open_nook_database().await?;
-        let transaction = rexie
-            .transaction(&[STORE_EVENTS], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Event cleanup error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Event cleanup store error: {error:?}"))
-        })?;
         for key in store
             .get_all_keys(None, None)
             .await
@@ -571,6 +567,18 @@ impl NookDatabase {
                 })?;
             }
         }
+        Ok(())
+    }
+
+    pub(crate) async fn clear_local_event_store(store_id: &str) -> Result<(), NookError> {
+        let rexie = NookDatabase::open_nook_database().await?;
+        let transaction = rexie
+            .transaction(&[STORE_EVENTS], TransactionMode::ReadWrite)
+            .map_err(|error| NookError::IndexedDb(format!("Event cleanup error: {error:?}")))?;
+        let store = transaction.store(STORE_EVENTS).map_err(|error| {
+            NookError::IndexedDb(format!("Event cleanup store error: {error:?}"))
+        })?;
+        Self::clear_event_rows(&store, store_id).await?;
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
         })?;

@@ -3,18 +3,18 @@ import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
   connectS3OnRecoveryScreen,
-  createKeyringOnS3,
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openIdentitiesPage,
+  openLoginProviderSetup,
   openManagePage,
   openStoreId,
+  openReturningVaultRoutes,
   openVaultAfterIdentityJoin,
   openVaultPage,
   uniqueS3KeyPrefix,
   type E2eS3Location,
 } from '../../nook-web-app/e2e/helpers'
-import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { firstPage } from './dev-browser'
 import {
   protectWithPin,
@@ -51,6 +51,7 @@ async function listKeyringOnRecoveryScreen(
   location: E2eS3Location,
   storeId: string,
 ): Promise<void> {
+  await openReturningVaultRoutes(page)
   await page.getByTestId('login-connect-storage-btn').click()
   await connectS3OnRecoveryScreen(page, location)
   await expect(page.getByTestId('remote-vault-choice')).toBeVisible()
@@ -71,8 +72,8 @@ async function listKeyringOnRecoveryScreen(
 // from a sync provider on first run: the same S3 location lists the
 // keyring, not the vault, and no vault opens on its own. Passkeys are not
 // available here, so it asks to join with a PIN key; the first device
-// approves, the second lists the keyring again, finishes joining, and lands
-// on the keyrings page with that keyring, whose vault opens from its card.
+// approves, the second lists the keyring again, finishes joining, then syncs
+// and opens the granted vault on this device.
 test('a fresh device recovers an S3 keyring by asking to join it', async () => {
   await runScenario(async (devices) => {
     const location: E2eS3Location = {
@@ -84,8 +85,7 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
     let storeId = ''
     await devices.step('first device: S3 keyring with a login', async () => {
       await startVaultWithPin(first)
-      await connectS3InFirstRun(vault, location)
-      await createKeyringOnS3(vault, 'S3 keyring')
+      await connectS3InFirstRun(vault, location, 'S3 keyring')
       await openVaultPage(vault)
       await saveLogin(vault)
       storeId = await openStoreId(vault)
@@ -129,33 +129,19 @@ test('a fresh device recovers an S3 keyring by asking to join it', async () => {
       await expect(request).toHaveCount(0)
     })
     await devices.step(
-      'second device: finishes joining and opens the vault from its card',
+      'second device: finishes joining and syncs the granted vault',
       async () => {
         await joiner.goto('/app/')
-        // The device's own fresh key is unlocked with its PIN, then the
-        // keyring is recovered from the same provider again.
-        const pin = joiner.getByTestId('card-pin-input')
-        const unlock = joiner.getByTestId('identity-unlock').first()
-        await expect(pin.or(unlock).first()).toBeVisible()
-        if (!(await pin.isVisible())) await unlock.click()
-        await pin.fill(MOCK_AUTH_DEFAULT_PIN)
-        await joiner.getByTestId('card-pin-submit').click()
-        await expect(pin).toHaveCount(0)
-        await joiner.getByTestId('identity-recover').click()
+        // A pending membership has no established keyring to switch to.
+        await openLoginProviderSetup(joiner)
         await connectS3OnRecoveryScreen(joiner, joinerLocation)
         await expect(listedKeyring(joiner, storeId)).toHaveAttribute(
           'data-standing',
           'joinApproved',
         )
         await applyDecision(joiner, storeId, 'finishJoining')
-        await expect(joiner.getByTestId('remote-vault-choice')).toHaveCount(0)
-        await expect(
-          joiner.locator(
-            `[data-testid="identity-vault-row"][data-store-id="${storeId}"]`,
-          ),
-        ).toBeVisible()
-        await expect(joiner.getByTestId('vault-panel')).toHaveCount(0)
         await openVaultAfterIdentityJoin(joiner)
+        expect(await openStoreId(joiner)).toBe(storeId)
         await expect(
           joiner
             .getByTestId('vault-group-login')

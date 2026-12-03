@@ -1,13 +1,27 @@
-import { render, screen } from '@testing-library/svelte'
-import type { ComponentProps } from 'svelte'
+import { GuidedKeyringInvitePhase } from '$lib/vault/guided-keyring-invite'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
-import { ok } from 'neverthrow'
+import { err, ok } from 'neverthrow'
+import {
+  authorizedAccountsClient,
+  AuthorizedAccountsSource,
+  AuthorizedAccountsFailure,
+  AuthorizedAccountsFailureKind,
+} from '$lib/vault/authorized-accounts'
 import initNookWasm, {
   DeviceProtectionStatus,
+  NookVaultManager,
   type IdentityControlSnapshot,
 } from '$app-wasm'
 import { type StorageProvider } from '$lib/auth/providers'
 import { ProviderRowFixture } from '../provider-fixtures'
+import {
+  EnrollmentIssueFailure,
+  EnrollmentIssueRejection,
+} from '$lib/vault/enrollment-issue-failure'
+import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
+import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   IdentityActionOutcome,
@@ -15,6 +29,8 @@ import {
   type IdentityControlView,
 } from '$lib/vault/identity-control.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import GuidedKeyringInviteStep from '$lib/components/login/GuidedKeyringInviteStep.svelte'
+import type { GuidedKeyringInvite } from '$lib/vault/guided-keyring-invite'
 import AddDeviceFlow from '../../../../nook-web-shared/src/vault-app/lib/components/add-device/AddDeviceFlow.svelte'
 
 beforeAll(async () => {
@@ -23,6 +39,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 const IDENTITY = 'Personal'
@@ -52,14 +69,18 @@ function snapshot(
   }
 }
 
-function renderFlow(standing: IdentityControlSnapshot['standing']) {
+function renderFlow(
+  standing: IdentityControlSnapshot['standing'],
+  guided = false,
+  mount = cloudMount(),
+) {
   const vault = VaultStateTestFixture.create()
   const ready: IdentityControlView = {
     kind: IdentityControlViewKind.Ready,
     snapshot: snapshot(standing),
   }
   vault.identityControl.view = ready
-  vault.identityControl.mounts = [cloudMount()]
+  vault.identityControl.mounts = [mount]
   vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey
   vault.openActiveVault('store_vault')
   vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
@@ -68,18 +89,31 @@ function renderFlow(standing: IdentityControlSnapshot['standing']) {
   const props = {
     vault,
     identityName: IDENTITY,
+    vaultName: 'Work vault',
+    ...(guided ? { onBackToCloud: vi.fn(), preferredMountId: mount.id } : {}),
     onBack: vi.fn(),
     onOpenSync: vi.fn(),
     onManageAccounts: vi.fn(),
   } satisfies ComponentProps<typeof AddDeviceFlow>
-  render(AddDeviceFlow, props)
-  return vault
+  const view = render(AddDeviceFlow, props)
+  return { vault, view }
+}
+
+function phraseEditor(): HTMLTextAreaElement {
+  const editor = screen.getByRole('textbox')
+  if (!(editor instanceof HTMLTextAreaElement))
+    throw new Error('Missing passphrase editor')
+  return editor
 }
 
 describe('add a device', () => {
   test('says this browser has not joined instead of showing nothing', () => {
-    const vault = renderFlow('pendingJoin')
+    const { vault } = renderFlow('pendingJoin')
 
+    const guide = within(screen.getByTestId('setup-guide'))
+    expect(guide.getByRole('figure')).toBeTruthy()
+    const steps = guide.getAllByRole('listitem')
+    expect(steps.at(2)?.getAttribute('aria-current')).toBe('step')
     expect(screen.getByTestId('add-device-stage').dataset.stage).toBe(
       'not-member',
     )
@@ -92,6 +126,598 @@ describe('add a device', () => {
     expect(screen.queryAllByTestId('onboard-device-submit')).toHaveLength(0)
   })
 
+  test('a selected keyring with several members prepares its own invitation without opening a vault or issuing early', async () => {
+    const vault = VaultStateTestFixture.create()
+    const mount = cloudMount()
+    const member = { ...snapshot('member'), deviceCount: 3 }
+    vault.identityControl.view = {
+      kind: IdentityControlViewKind.Ready,
+      snapshot: member,
+    }
+    vault.identityControl.mounts = [mount]
+    const follow = vi.spyOn(vault.identityControl, 'followOpenVault')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const view = render(AddDeviceFlow, {
+      vault,
+      keyringId: member.identityId,
+      identityName: 'Family keyring',
+      preferredMountId: mount.id,
+      selectedCloud: mount.label,
+      deviceCount: member.deviceCount,
+      onBack: vi.fn(),
+      onOpenSync: vi.fn(),
+      onManageAccounts: vi.fn(),
+    })
+    expect(view.getByTestId('add-device-stage').dataset.stage).toBe('invite')
+    expect(
+      view.getByRole('heading', { name: 'Invite a device to Family keyring' }),
+    ).toBeTruthy()
+    expect(view.getByTestId('onboard-device-panel').textContent).not.toContain(
+      'Family keyring · GitHub',
+    )
+    expect(
+      view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
+        ?.textContent,
+    ).toContain('03')
+    expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
+    expect(document.activeElement).toBe(
+      view.getByTestId('onboard-settings-heading'),
+    )
+    expect(view.getByTestId('onboard-device-submit')).toBeTruthy()
+    expect(follow).not.toHaveBeenCalled()
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('guided setup asks for credential confirmation before issuing', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(document.activeElement).toBe(
+      view.getByTestId('onboard-settings-heading'),
+    )
+    expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
+    const settings = view.getByTestId('invite-provider-settings')
+    const steps = view.getByTestId('onboard-device-panel')
+    expect(steps.querySelector('[aria-current="step"]')).toBe(
+      view.getByTestId('invite-row-link'),
+    )
+    expect(
+      view.getByTestId('invite-row-link').querySelector('.marker')?.textContent,
+    ).toBe('1')
+    expect(
+      view.getByTestId('invite-row-passphrase').querySelector('.marker')
+        ?.textContent,
+    ).toBe('2')
+    expect(settings.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(settings)
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    const senderToken = view.getByTestId('onboard-key-option-inviter')
+    const otherToken = view.getByTestId('onboard-key-option-joiner')
+    expect(senderToken.matches(':checked')).toBe(true)
+    await fireEvent.click(otherToken)
+    expect(otherToken.matches(':checked')).toBe(true)
+    await fireEvent.keyDown(otherToken, { key: 'Escape' })
+    expect(document.activeElement).toBe(settings)
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    const passphrase = view.getByTestId('onboard-passphrase-input')
+    const submit = view.getByTestId('onboard-device-submit')
+    await fireEvent.input(passphrase, { target: { value: '  short ' } })
+    expect(submit.matches(':disabled')).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(
+      vault.t(I18N_KEYS.IdentityControlErrorPassphraseShort),
+    )
+    const form = submit.closest('form')
+    if (!form) throw new Error('Missing invitation form')
+    await fireEvent.submit(form)
+    await fireEvent.input(passphrase, { target: { value: 'long enough' } })
+    expect(submit.hasAttribute('disabled')).toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('the workspace cannot issue with an empty mount selection or a short phrase', async () => {
+    const { vault, view } = renderFlow('member')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const settings = view.getByTestId('invite-provider-settings')
+    await fireEvent.click(settings)
+    await fireEvent.click(
+      view.getByTestId('onboard-provider-' + cloudMount().id),
+    )
+    await fireEvent.click(settings)
+    expect(view.queryByTestId('invite-row-recipient')).toBeFalsy()
+    const submit = view.getByTestId('onboard-device-submit')
+    expect(submit.matches(':disabled')).toBe(true)
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    await fireEvent.keyDown(view.getByRole('textbox'), { key: 'Enter' })
+    await fireEvent.click(settings)
+    await fireEvent.click(
+      view.getByTestId('onboard-provider-' + cloudMount().id),
+    )
+    await fireEvent.click(settings)
+    const field = view.getByRole('textbox')
+    await fireEvent.input(field, { target: { value: 'short' } })
+    await fireEvent.keyDown(field, { key: 'Enter' })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      true,
+    )
+    expect(issue).not.toHaveBeenCalled()
+    await fireEvent.input(field, { target: { value: 'a valid manual phrase' } })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      false,
+    )
+  })
+
+  test('issues the generated phrase without opening customization and displays it after the link', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockImplementation(async ({ passphrase }) => {
+        vault.issuedEnrollment = {
+          code: 'test-invite',
+          passphrase,
+          accounts: [],
+          providerIds: [cloudMount().id],
+        }
+        return ok('test-invite')
+      })
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    expect(
+      view
+        .getByTestId('onboard-customize-passphrase')
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getByTestId('invite-row-link').nextElementSibling).toBe(
+      view.getByTestId('invite-row-passphrase'),
+    )
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    const phrase = await view.findByTestId('onboard-passphrase-display')
+    expect(phrase.textContent).toMatch(/^[a-z]+(?:-[a-z]+){3}$/)
+    expect(phrase.textContent).toBe(issue.mock.calls[0]?.[0].passphrase)
+    expect(view.getByTestId('invite-row-link').nextElementSibling).toBe(
+      view.getByTestId('invite-row-passphrase'),
+    )
+  })
+
+  test('suggests four hyphen-separated words each time and preserves a manual phrase through issuance', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const suggest = vi.spyOn(vault.identityControl, 'newPassphrase')
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockImplementation(async ({ passphrase }) => {
+        vault.issuedEnrollment = {
+          code: 'test-invite',
+          passphrase,
+          accounts: [],
+          providerIds: [cloudMount().id],
+        }
+        return ok('test-invite')
+      })
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    const editor = phraseEditor()
+    const first = editor.value
+    const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
+    expect(fourWords.test(first)).toBe(true)
+    expect(editor.getAttribute('wrap')).toBe('soft')
+    await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
+    const second = editor.value
+    expect(fourWords.test(second) && second !== first).toBe(true)
+    await fireEvent.input(editor, { target: { value: 'two\nlines' } })
+    await fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(view.getByTestId('onboard-device-submit').matches(':disabled')).toBe(
+      true,
+    )
+    expect(view.getByRole('status').textContent).toBe(
+      vault.t(I18N_KEYS.AddDevicePassphraseOneLine),
+    )
+    expect(issue).not.toHaveBeenCalled()
+    const manual = 'M!xed  Case\tLegacy-42'
+    await fireEvent.input(editor, { target: { value: manual } })
+    await fireEvent.keyDown(editor, { key: 'Enter' })
+    const confirmed = await view.findByTestId('onboard-passphrase-display')
+    expect(confirmed.textContent === manual).toBe(true)
+    await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    const next = phraseEditor().value
+    expect(fourWords.test(next) && next !== first && next !== second).toBe(true)
+    expect(suggest).toHaveBeenCalledTimes(3)
+  })
+
+  test('copies the editable draft only on request and discards stale feedback', async () => {
+    const { vault, view } = renderFlow('member')
+    const issue = vi.spyOn(vault, 'issueEnrollmentCode')
+    const writeText = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    const editor = phraseEditor()
+    const copy = view.getByTestId('onboard-copy-draft-passphrase')
+    expect(writeText).not.toHaveBeenCalled()
+    await fireEvent.input(editor, { target: { value: 'Manual  Test-42' } })
+    await fireEvent.click(copy)
+    expect(writeText).toHaveBeenCalledWith(editor.value)
+    expect(copy.textContent).toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    await fireEvent.click(view.getByTestId('onboard-new-passphrase-btn'))
+    expect(copy.textContent).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    let release = () => {}
+    writeText.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+    )
+    await fireEvent.click(copy)
+    const same = editor.value
+    await fireEvent.input(editor, { target: { value: 'another manual value' } })
+    await fireEvent.input(editor, { target: { value: same } })
+    release()
+    await tick()
+    expect(copy.textContent).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    writeText.mockRejectedValueOnce(new Error('clipboard unavailable'))
+    await fireEvent.click(copy)
+    expect(document.activeElement).toBe(editor)
+    expect(editor.selectionStart).toBe(0)
+    expect(editor.selectionEnd).toBe(editor.value.length)
+    await fireEvent.click(copy)
+    expect(copy.textContent).toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    const toggle = view.getByTestId('onboard-customize-passphrase')
+    await fireEvent.click(toggle)
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    await fireEvent.click(toggle)
+    expect(
+      view.getByTestId('onboard-copy-draft-passphrase').textContent,
+    ).not.toContain(vault.t(I18N_KEYS.AddDeviceCopied))
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  test('offers manual entry after a generation failure and retains a valid phrase if a reroll fails', async () => {
+    const { vault, view } = renderFlow('member', true)
+    const fail = () => {
+      throw new Error('Random source unavailable')
+    }
+    const generate = vi
+      .spyOn(vault.identityControl, 'newPassphrase')
+      .mockImplementationOnce(fail)
+    await fireEvent.click(view.getByTestId('setup-prepare-invite'))
+    const editor = phraseEditor()
+    const submit = view.getByTestId('onboard-device-submit')
+    const regenerate = view.getByTestId('onboard-new-passphrase-btn')
+    const failure = vault.t(I18N_KEYS.AddDevicePassphraseGenerationFailed)
+    expect(editor.value.length).toBe(0)
+    expect(submit.matches(':disabled')).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(failure)
+    const manual = 'temporary  Manual-42'
+    await fireEvent.input(editor, { target: { value: manual } })
+    expect(submit.matches(':disabled')).toBe(false)
+    generate.mockImplementationOnce(fail)
+    await fireEvent.click(regenerate)
+    expect(editor.value === manual).toBe(true)
+    expect(view.getByRole('status').textContent).toBe(failure)
+    expect(submit.matches(':disabled')).toBe(false)
+    await fireEvent.click(regenerate)
+    expect(editor.value !== manual && editor.value.length > 0).toBe(true)
+    expect(view.queryByRole('status')).toBeFalsy()
+  })
+
+  test('requires a current writable account before generating a guided shared invite', async () => {
+    const owner = 'owner@example.test'
+    const reader = 'reader@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: owner,
+      }),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+          { accessId: '2', email: reader, role: 'reader', status: 'active' },
+        ],
+      }),
+    )
+    const { view } = renderFlow('member', true, mount)
+    const picker = view.getByTestId('guided-account-picker')
+    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    const radio = await view.findByRole('radio', { name: owner })
+    expect(radio.matches(':checked')).toBe(false)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    expect(
+      view
+        .getByTestId('authorized-account-pick-' + reader)
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
+    const outside = view.getByTestId('onboard-settings-heading')
+    // The navigation click can still be bubbling when this form first mounts.
+    await fireEvent.click(outside)
+    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    await fireEvent.pointerDown(outside)
+    await fireEvent.focusOut(radio, { relatedTarget: outside })
+    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    await fireEvent.pointerUp(outside)
+    await fireEvent.click(outside)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(picker)
+    await fireEvent.keyDown(radio, { key: 'Escape' })
+    expect(document.activeElement).toBe(picker)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    await fireEvent.click(picker)
+    await fireEvent.click(radio)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(picker.textContent).toContain(owner)
+    expect(document.activeElement).toBe(picker)
+    expect(
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
+    ).toBe(false)
+    await fireEvent.click(picker)
+    let denyRefresh = () => {}
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          denyRefresh = () =>
+            resolve(
+              err(
+                new AuthorizedAccountsFailure(
+                  AuthorizedAccountsFailureKind.Load,
+                ),
+              ),
+            )
+        }),
+    )
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    denyRefresh()
+    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(
+      (await view.findByRole('radio', { name: owner })).matches(':checked'),
+    ).toBe(false)
+  })
+
+  test('the named panel retains its account and passphrase in place when a retry issues a link', async () => {
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    const owner = 'owner@example.test'
+    const writer = 'writer@example.test'
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: owner,
+      }),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+          { accessId: '2', email: writer, role: 'writer', status: 'active' },
+        ],
+      }),
+    )
+    const { vault, view } = renderFlow('member', true, mount)
+    const issue = vi
+      .spyOn(vault, 'issueEnrollmentCode')
+      .mockResolvedValueOnce(
+        err(
+          new EnrollmentIssueFailure(EnrollmentIssueRejection.ProviderNotMount),
+        ),
+      )
+    const heading = view.getByTestId('onboard-settings-heading')
+    const panel = view.getByTestId('onboard-device-panel')
+    function expectProgress(current: string) {
+      const rows = panel.querySelectorAll('ol > li[data-state]')
+      expect(rows).toHaveLength(3)
+      expect(panel.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+      expect(panel.querySelector('[aria-current="step"]')).toBe(
+        view.getByTestId('invite-row-' + current),
+      )
+    }
+    expectProgress('recipient')
+    const preview = within(view.getByTestId('invite-row-link')).getByRole(
+      'heading',
+    ).textContent
+    const picker = view.getByTestId('guided-account-picker')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    await fireEvent.click(await view.findByRole('radio', { name: owner }))
+    await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
+    const phrase = view.getByTestId('onboard-passphrase-input')
+    expectProgress('link')
+    await fireEvent.input(phrase, { target: { value: 'example phrase' } })
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    expect(await view.findByTestId('onboard-error')).toBeTruthy()
+    expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
+    await fireEvent.click(picker)
+    expect(
+      view.getByTestId('invite-row-recipient').getAttribute('aria-current'),
+    ).toBe('step')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
+      'pending',
+    )
+    await fireEvent.click(view.getByRole('radio', { name: writer }))
+    expect(view.getByDisplayValue('example phrase')).toBeTruthy()
+    expect(view.queryByTestId('onboard-error')).toBeFalsy()
+    if (mount.provider.type !== 'oauth-file')
+      throw new Error('Expected an OAuth file mount')
+    vault.identityControl.mounts = [
+      { ...mount, provider: { ...mount.provider } },
+    ]
+    await tick()
+    expect(list).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(picker)
+    expect(picker.getAttribute('aria-expanded')).toBe('false')
+    expect(picker.textContent).toContain(writer)
+    let release = () => {}
+    issue.mockImplementationOnce(async ({ providers, passphrase }) => {
+      expect(providers).toMatchObject([
+        { kind: InviteProviderChoiceKind.Shared, joiner: { email: writer } },
+      ])
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      vault.issuedEnrollment = {
+        code: 'test-invite',
+        passphrase,
+        providerIds: [mount.id],
+        accounts: [{ service: 'google-drive', email: writer }],
+      }
+      return ok('test-invite')
+    })
+    await fireEvent.click(view.getByTestId('onboard-device-submit'))
+    expect(picker.hasAttribute('disabled')).toBe(true)
+    expect(
+      view.getByTestId('onboard-passphrase-input').matches(':disabled'),
+    ).toBe(true)
+    expect(
+      view.getByTestId('onboard-new-passphrase-btn').hasAttribute('disabled'),
+    ).toBe(true)
+    release()
+    const receipt = await view.findByTestId('onboard-enrollment-result')
+    expect(view.getByTestId('onboard-settings-heading')).toBe(heading)
+    expect(view.getByTestId('onboard-device-panel')).toBe(panel)
+    const account = within(receipt).getByTestId('onboard-issued-account')
+    expect(account.textContent).toContain(writer)
+    const sharing = within(receipt).getByTestId('invite-row-link')
+    expectProgress('link')
+    expect(preview).toBe(vault.t(I18N_KEYS.AddDeviceSharingPreview))
+    expect(within(sharing).getByRole('heading').textContent).toBe(
+      vault.t(I18N_KEYS.AddDeviceOpenTitle),
+    )
+    expect(sharing.querySelector('.marker')?.textContent).toBe('2')
+    const words = within(receipt).getByTestId('invite-row-passphrase')
+    expect(sharing.getAttribute('aria-current')).toBe('step')
+    expect(document.activeElement).toBe(
+      within(sharing).getByTestId('onboard-receipt-heading'),
+    )
+    expect(sharing.nextElementSibling).toBe(words)
+    expect(words.querySelector('.marker')?.textContent).toBe('3')
+    expect(
+      within(words).getByTestId('onboard-passphrase-display').textContent,
+    ).toBe('example phrase')
+    expect(
+      within(words).getByTestId('onboard-copy-passphrase-btn'),
+    ).toBeTruthy()
+    expect(words.getAttribute('data-state')).toBe('ready')
+    expect(sharing.getAttribute('aria-current')).toBe('step')
+    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
+    expect(view.getAllByText('example phrase')).toHaveLength(1)
+    expect(receipt.querySelector('a[href]')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+    expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
+    expect(await view.findByRole('radio', { name: writer })).toBeTruthy()
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    expect(document.activeElement).toBe(heading)
+  })
+
+  test('a list without an eligible account explains the required access and exposes account management', async () => {
+    const reader = 'reader@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+      ok({
+        source: AuthorizedAccountsSource.GoogleDrive,
+        folderId: 'test-folder',
+        accessToken: 'test-token',
+        accountHint: reader,
+      }),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          {
+            accessId: 'read',
+            email: reader,
+            role: 'reader',
+            status: 'active',
+          },
+        ],
+      }),
+    )
+    const { view } = renderFlow('member', true, mount)
+    expect(
+      await view.findByTestId('authorized-accounts-access-needed'),
+    ).toBeTruthy()
+    const field = view.getByTestId('guided-account-picker')
+    expect(field.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      view
+        .getByRole('radio', { name: /reader@example/ })
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    list.mockResolvedValueOnce(ok({ accounts: [] }))
+    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    expect(await view.findByTestId('authorized-accounts-empty')).toBeTruthy()
+    expect(
+      view.getByRole('button', { name: 'Use another account' }),
+    ).toBeTruthy()
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+  })
+
+  test('leaving the issuer cannot restore a late invitation receipt', async () => {
+    const { vault, view } = renderFlow('member')
+    vault.openManager(new NookVaultManager())
+    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
+      ok(IdentityActionOutcome.Completed),
+    )
+    const issue = vi
+      .spyOn(vault.identityControl, 'issueInvite')
+      .mockImplementation(async () => {
+        view.unmount()
+        return ok('late-code')
+      })
+    const request: Parameters<typeof vault.issueEnrollmentCode>[0] = {
+      passphrase: 'separate phrase',
+      providers: [
+        {
+          kind: InviteProviderChoiceKind.Personal,
+          providerId: cloudMount().id,
+          credential: InviteProviderChoices.INVITER,
+        },
+      ],
+    }
+    const result = await vault.issueEnrollmentCode(request)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(result.isErr()).toBe(true)
+    expect(vault.issuedEnrollment).toBe(false)
+  })
+
+  test('Done discards the entire receipt before returning to the vault', async () => {
+    const { vault, view } = renderFlow('member')
+    vault.issuedEnrollment = {
+      code: 'x'.repeat(3000),
+      passphrase: 'one-time phrase',
+      providerIds: [cloudMount().id],
+      accounts: [],
+    }
+    await fireEvent.click(await view.findByTestId('add-device-done'))
+    expect(vault.issuedEnrollment).toBe(false)
+  })
+
+  test('the guided receipt offers one Done action to leave its handoff', async () => {
+    const { vault, view } = renderFlow('member', true)
+    vault.issuedEnrollment = {
+      code: 'x'.repeat(3000),
+      passphrase: 'one-time phrase',
+      providerIds: [cloudMount().id],
+      accounts: [],
+    }
+    expect(await view.findByTestId('onboard-enrollment-result')).toBeTruthy()
+    expect(view.getAllByTestId('add-device-done')).toHaveLength(1)
+    expect(view.queryByTestId('setup-open-vault')).toBeFalsy()
+  })
+
   test('shows a failure on the page', () => {
     const vault = VaultStateTestFixture.create()
     vault.errorMsg = 'Could not load the identity.'
@@ -101,13 +727,78 @@ describe('add a device', () => {
     render(AddDeviceFlow, {
       vault,
       identityName: IDENTITY,
+      vaultName: 'Work vault',
       onBack: vi.fn(),
       onOpenSync: vi.fn(),
       onManageAccounts: vi.fn(),
     })
 
+    expect(screen.queryAllByTestId('setup-guide')).toHaveLength(0)
+    expect(screen.getByTestId('add-device-back')).toBeTruthy()
     expect(screen.getByTestId('add-device-error').textContent).toContain(
       'Could not load the identity.',
     )
   })
+})
+
+test('reports the selected keyring operation and leaves failed or invalid scopes actionable', async () => {
+  const vault = VaultStateTestFixture.create()
+  const step: GuidedKeyringInvite = {
+    phase: GuidedKeyringInvitePhase.Opening,
+    identityId: 'idn_test',
+    label: '',
+    mountId: '',
+    failure: '',
+    epoch: vault.sessionEpoch,
+    origin: window.location.href,
+    cloud: false,
+    switchIdentity: false,
+    restoreOnly: false,
+  }
+  const view = render(GuidedKeyringInviteStep, { vault, step })
+  const phases = [
+    [GuidedKeyringInvitePhase.Opening, I18N_KEYS.CloudInventoryOpeningKeyring],
+    [
+      GuidedKeyringInvitePhase.VerifyingPasskey,
+      I18N_KEYS.DeviceProtectionAuthorizing,
+    ],
+    [
+      GuidedKeyringInvitePhase.Connecting,
+      I18N_KEYS.CloudInventoryConnectingKeyring,
+    ],
+    [
+      GuidedKeyringInvitePhase.Preparing,
+      I18N_KEYS.CloudInventoryPreparingInvite,
+    ],
+  ] as const
+  for (const [phase, key] of phases) {
+    await view.rerender({ step: { ...step, phase } })
+    expect(view.getByRole('status').textContent?.trim()).toBe(vault.t(key))
+    expect(
+      view.getByTestId('guided-keyring-invite-back').hasAttribute('disabled'),
+    ).toBe(true)
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+  }
+  await view.rerender({
+    step: {
+      ...step,
+      phase: GuidedKeyringInvitePhase.Failed,
+      failure: 'Cloud unavailable',
+    },
+  })
+  expect(view.getByRole('alert').textContent).toBe('Cloud unavailable')
+  expect(
+    view.getByTestId('guided-keyring-invite-retry').hasAttribute('disabled'),
+  ).toBe(false)
+  await view.rerender({
+    step: { ...step, phase: GuidedKeyringInvitePhase.Ready },
+  })
+  expect(view.queryByRole('status')).toBeFalsy()
+  expect(view.getByRole('alert').textContent).toBe(
+    vault.t(I18N_KEYS.CloudInventoryReselectKeyring),
+  )
+  expect(
+    view.getByTestId('guided-keyring-invite-back').hasAttribute('disabled'),
+  ).toBe(false)
+  expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
 })

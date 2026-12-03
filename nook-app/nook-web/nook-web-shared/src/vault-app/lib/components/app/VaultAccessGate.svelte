@@ -4,9 +4,15 @@
 
   import {
     configured_vault_application,
+    DeviceProtectionStatus,
+    VaultApplication,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
+  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
   import { onDestroy, untrack } from 'svelte'
+  import { focusAfterRender } from '$lib/components/login/focus-after-render'
+  import { InviteDestination } from '$lib/components/join/receiver-stage'
+  import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
     ExtensionConnectIntentKind,
@@ -14,6 +20,7 @@
   } from '$lib/app/route-state'
   import PasskeyAuthOverlay from '$lib/components/PasskeyAuthOverlay.svelte'
   import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
+  import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
   import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
   import FirstRunNameStep from '$lib/components/login/FirstRunNameStep.svelte'
@@ -40,6 +47,7 @@
 
   let {
     vault,
+    setupRoute = false,
     showAccessGate,
     existingVaultNeedsDeviceUnlock,
     showPasskeyOverlay,
@@ -62,6 +70,7 @@
     onFinishExtensionConnect = () => {},
   }: {
     vault: VaultState
+    setupRoute?: boolean
     showAccessGate: boolean
     existingVaultNeedsDeviceUnlock: boolean
     showPasskeyOverlay: boolean
@@ -91,32 +100,82 @@
     onFinishExtensionConnect?: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
 
+  // Keep the returning screen when backup recovery or a pasted invitation
+  // takes the place of the login chooser.
+  let guidedLockVisible = $state(false)
+  let returning = $state(false)
   const appVersion = '0.1.0'
+
+  function directInviteDestination(): InviteDestination {
+    if (returning) return InviteDestination.Chooser
+    if (
+      APP_KIND === VaultApplication.Sentinel ||
+      vault.isAuthenticated ||
+      vault.localVaultPresent ||
+      vault.localVaults.length
+    ) return InviteDestination.Workspace
+    if (vault.identityDirectory.kind === IdentityDirectoryLoadKind.Ready)
+      return vault.identityDirectory.view.identities.length === 0
+        ? InviteDestination.Chooser
+        : InviteDestination.Workspace
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.Missing)
+      return InviteDestination.Chooser
+    // A protected browser with an unread directory may hold a vaultless identity.
+    return InviteDestination.Pending
+  }
+
+  // Keep the invite's origin when new protection reloads the local directory.
+  type InviteExit = {
+    code: string
+    destination: Exclude<InviteDestination, InviteDestination.Pending>
+  }
+  let inviteExit = $state.raw<InviteExit | false>(false)
+  const inviteDestination = $derived(inviteExit ? inviteExit.destination : directInviteDestination())
+  $effect.pre(() => {
+    if (!vault.enrollmentFromUrlPending) inviteExit = false
+    else if (!vault.isInitializing && (!inviteExit || inviteExit.code !== vault.prefillEnrollmentCode)) {
+      const destination = directInviteDestination()
+      if (destination !== InviteDestination.Pending)
+        inviteExit = { code: vault.prefillEnrollmentCode, destination }
+    }
+  })
+  function returnFromInvite(): Promise<void> {
+    returning = true
+    return focusAfterRender('welcome-invite-route')
+  }
 
   function sentinelInvitationOpen(): boolean {
     return sentinelInvitationRequest.trim().length > 0
   }
 
   /** A first vault waiting for its passkey shows the guided step in place. */
-  const firstRunProtect = $derived(
+  const firstRunProtectionRequested = $derived(
     vault.firstRun === FirstRunStage.Protect &&
       (showPasskeyOverlay || Boolean(vault.firstRunEmptyDriveToken)),
   )
 
+  const showFirstRunProtect = $derived(
+    firstRunProtectionRequested && !vault.enrollmentFromUrlPending,
+  )
+
   function leaveFirstRunProtect(): void {
+    vault.dismissError()
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
+    void focusAfterRender('first-run-create-identity-btn')
   }
 
-  /** Setup past the passkey and before its identity is settled: no vault is
-   * open, so its steps show here. */
+  /** The first vault stays here until its name and local catalog are saved,
+   * including the interval after its manager has unlocked. */
   const firstRunSetup = $derived(
-    !vault.isAuthenticated &&
-      (vault.firstRun === FirstRunStage.Storage ||
-        vault.firstRun === FirstRunStage.Sync ||
-        vault.firstRun === FirstRunStage.Name ||
-        vault.firstRun === FirstRunStage.Vault ||
-        vault.firstRun === FirstRunStage.Joining),
+    vault.firstRun === FirstRunStage.Vault ||
+      vault.firstRun === FirstRunStage.Discover ||
+      vault.firstRun === FirstRunStage.LocalVault ||
+      (!vault.isAuthenticated &&
+        (vault.firstRun === FirstRunStage.Storage ||
+          vault.firstRun === FirstRunStage.Sync ||
+          vault.firstRun === FirstRunStage.Name ||
+          vault.firstRun === FirstRunStage.Joining)),
   )
 
   /** An identity unlocked without a vault opened one of its pages. */
@@ -136,11 +195,38 @@
 
 <div class="space-y-6">
   {#if showAccessGate || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
-    {#if firstRunProtect}
+    {#if vault.enrollmentFromUrlPending}
+      {#key vault.prefillEnrollmentCode}
+        {#key vault.deviceProtectionReady ? vault.sessionEpoch : 'locked'}
+          <JoinThisDevice
+            {vault}
+            fromLink
+            {...inviteDestination === InviteDestination.Chooser ? { onBack: returnFromInvite } : {}}
+            code={vault.prefillEnrollmentCode}
+            isVerifying={vault.isVerifying}
+            {onUseEnrollmentCode}
+          />
+        {/key}
+      {/key}
+    {:else if showFirstRunProtect}
       <FirstRunProtectStep {vault} onBack={leaveFirstRunProtect} />
     {:else if firstRunSetup}
-      {#if vault.firstRun === FirstRunStage.Storage}
-        <FirstRunStorageStep {vault} />
+      {#if vault.firstRun === FirstRunStage.Storage || vault.firstRun === FirstRunStage.LocalVault}
+        {#key vault.sessionEpoch}
+          {#key vault.deviceId}
+            <FirstRunStorageStep {vault} />
+          {/key}
+        {/key}
+      {:else if vault.firstRun === FirstRunStage.Discover}
+        <DeviceSetupHub
+          {vault}
+          freshDiscovery
+          vaultName=""
+          identityName=""
+          onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
+          onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
+          onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
+        />
       {:else if vault.firstRun === FirstRunStage.Sync}
         <FirstRunSyncStep {vault} />
       {:else if vault.firstRun === FirstRunStage.Name}
@@ -156,6 +242,9 @@
       <UnlockedIdentityPages {vault} />
     {:else if vault.providersLoaded || existingVaultNeedsDeviceUnlock || sentinelInvitationOpen() || identityTransitionPending() || (vault.hasManager && !vault.isInitializing)}
       <LoginGate
+        bind:returning
+        {setupRoute}
+        onLockScreen={(shown: boolean) => { guidedLockVisible = shown }}
         {vault}
         appKind={APP_KIND}
         loginSetup={vault.loginSetup}
@@ -190,8 +279,8 @@
       {vault}
       lastSync={vault.lastSync}
       isSyncing={vault.isSyncActivityVisible}
-      successMsg={vault.successMsg}
-      errorMsg={vault.errorMsg}
+      successMsg={guidedLockVisible ? '' : vault.successMsg}
+      errorMsg={showFirstRunProtect || guidedLockVisible ? '' : vault.errorMsg}
       {appVersion}
       label="Nook"
       showSyncStatus={false}
@@ -200,7 +289,7 @@
       onDismissSuccess={() => vault.dismissSuccess()}
       onDismissError={() => vault.dismissError()}
     />
-    {#if showPasskeyOverlay && !firstRunProtect}
+    {#if showPasskeyOverlay && !firstRunProtectionRequested}
       <PasskeyAuthOverlay {vault} onDismiss={onDismissPasskey} />
     {/if}
   {/if}

@@ -21,10 +21,26 @@ afterEach(() => {
 })
 
 describe('workspace routes', () => {
+  test('keeps only the cloud-picker intent on setup and clears it for the ready screen', () => {
+    window.history.replaceState({}, '', '/setup?step=cloud&unused=value')
+    expect(WorkspaceLocation.current(WorkspaceRoute.Setup).path).toBe(
+      '/setup?step=cloud',
+    )
+    expect(WorkspaceLocation.current(WorkspaceRoute.Vault).path).toBe('/vault')
+    expect(new WorkspaceLocation(WorkspaceRoute.Setup).navigate().isOk()).toBe(
+      true,
+    )
+    expect(window.location.search).toBe('')
+    expect(WorkspaceLocation.cloudSetup.navigate().isOk()).toBe(true)
+    expect(window.location.search).toBe('?step=cloud')
+  })
+
   test.each([
     ['/', WorkspaceRoute.Vault],
     ['/app/', WorkspaceRoute.Vault],
     ['/vault', WorkspaceRoute.Vault],
+    ['/setup/', WorkspaceRoute.Setup],
+    ['/simple/setup', WorkspaceRoute.Setup],
     ['/identities', WorkspaceRoute.Identities],
     ['/identity/keys', WorkspaceRoute.Keys],
     ['/identity/vaults/', WorkspaceRoute.Vaults],
@@ -66,6 +82,7 @@ describe('workspace routes', () => {
 
   test.each([
     [WorkspaceRoute.Vault, '/vault'],
+    [WorkspaceRoute.Setup, '/setup'],
     [WorkspaceRoute.Identities, '/identities'],
     [WorkspaceRoute.Keys, '/identity/keys'],
     [WorkspaceRoute.Vaults, '/identity/vaults'],

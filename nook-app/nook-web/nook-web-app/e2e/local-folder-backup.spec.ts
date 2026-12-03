@@ -7,13 +7,15 @@ import {
   connectLocalVault,
   expandSettingsSection,
   expectEmptyLocalFolderRejected,
-  installPasskeyMock,
   openStorageSettings,
+  openGrantedBackup,
   openStoreId,
   readSecretOfVault,
+  listLocalVaultEntries,
   uniqueSecretKey,
   waitForVaultOperationsIdle,
   openVaultPage,
+  openLoginProviderSetup,
 } from './helpers'
 import type { KeptVault } from './helpers'
 import {
@@ -52,11 +54,7 @@ async function prepareVaultForFolderSettings(
   page: Page,
   installPicker: (page: Page) => Promise<void>,
 ): Promise<void> {
-  await installPasskeyMock(page)
   await installPicker(page)
-  await page.goto('/app/')
-  await clearBrowserVault(page)
-  await page.reload()
   await connectLocalVault(page)
   await openStorageSettings(page)
   await expandSettingsSection(page, 'storage')
@@ -70,7 +68,6 @@ test.describe('local folder backup provider', () => {
     await page.addInitScript(() => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
-    await installPasskeyMock(page)
     await installLocalFolderPickerMock(page)
     await page.goto('/app/')
 
@@ -83,13 +80,8 @@ test.describe('local folder backup provider', () => {
     await page.addInitScript(() => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
-    await installPasskeyMock(page)
     await installLocalFolderPickerMock(page)
-    await page.goto('/app/')
-    await clearBrowserVault(page)
-    await page.reload()
     await connectLocalVault(page)
-    await openStorageSettings(page)
     await connectLocalFolderProviderFromSettings(page)
     await openVaultPage(page)
     await assertVaultReady(page)
@@ -103,7 +95,7 @@ test.describe('local folder backup provider', () => {
 
     await clearBrowserVault(page)
     await page.reload()
-    await page.getByTestId('login-connect-storage-btn').click()
+    await openLoginProviderSetup(page)
     await page.getByTestId('provider-option-local-folder').click()
     await page.getByTestId('login-choose-local-folder-btn').click()
     await expect.poll(() => localFolderPickerInvocationCount(page)).toBe(1)
@@ -129,12 +121,6 @@ test.describe('local folder backup provider', () => {
       )
       .click()
 
-    // The keyring is recovered with its vault, which stays on its card.
-    await expect(
-      page.locator(
-        `[data-testid="identity-vault-row"][data-store-id="${kept.storeId}"]`,
-      ),
-    ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('remote-vault-choice')).toHaveCount(0)
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
     await expect(page.getByTestId('local-folder-setup')).toHaveCount(0)
@@ -142,22 +128,17 @@ test.describe('local folder backup provider', () => {
     await page.evaluate(() => {
       localStorage.removeItem('nook_e2e_passkey_mode')
     })
+    await openGrantedBackup(page, kept.storeId)
     expect(await readSecretOfVault(page, kept)).toBe(kept.value)
   })
 
   test('explains the automated browser directory-picker boundary', async ({
     page,
   }) => {
-    await installPasskeyMock(page)
-    await installInterceptedLocalFolderPickerMock(page)
-    await page.goto('/app/')
-    await clearBrowserVault(page)
-    await page.reload()
-    await connectLocalVault(page)
-
-    await openStorageSettings(page)
-    await expandSettingsSection(page, 'storage')
-    await beginAddSyncProvider(page)
+    await prepareVaultForFolderSettings(
+      page,
+      installInterceptedLocalFolderPickerMock,
+    )
     await page.getByTestId('provider-option-local-folder').click()
     await page.getByTestId('settings-choose-local-folder-btn').click()
     await expect(page.getByTestId('settings-local-folder-error')).toContainText(
@@ -238,9 +219,7 @@ test.describe('local folder backup provider', () => {
   test('keeps a second vault beside the first in a shared folder', async ({
     page,
   }) => {
-    await installPasskeyMock(page)
     await installLocalFolderPickerMock(page)
-    await page.goto('/app/')
     const { sharedFolder } = await backUpTwoVaultsToOneFolder(page)
 
     // Each browser filed its vault under the identity it created.
@@ -253,15 +232,13 @@ test.describe('local folder backup provider', () => {
     await page.addInitScript(() => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
-    await installPasskeyMock(page)
     await installLocalFolderPickerMock(page)
-    await page.goto('/app/')
     const { sharedFolder, latestStoreId } =
       await backUpTwoVaultsToOneFolder(page)
 
     await clearBrowserVault(page)
     await page.reload()
-    await page.getByTestId('login-connect-storage-btn').click()
+    await openLoginProviderSetup(page)
     await page.getByTestId('provider-option-local-folder').click()
     await page.getByTestId('login-choose-local-folder-btn').click()
     await page.getByTestId('login-connect-local-folder-btn').click()
@@ -286,13 +263,10 @@ test.describe('local folder backup provider', () => {
     await expect(page.getByTestId('remote-vault-choice')).toHaveCount(0, {
       timeout: 30_000,
     })
-    // The keyring lands on the keyrings page with its vault on its card;
-    // no vault opens on its own.
-    await expect(
-      page.locator(
-        `[data-testid="identity-vault-row"][data-store-id="${latestStoreId}"]`,
-      ),
-    ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await openGrantedBackup(page, latestStoreId)
+    expect(
+      (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
+    ).toEqual([latestStoreId])
   })
 })

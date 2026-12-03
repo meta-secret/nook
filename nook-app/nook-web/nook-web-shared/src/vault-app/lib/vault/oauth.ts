@@ -82,6 +82,7 @@ interface OAuthOriginRequirement {
 }
 
 interface GoogleTokenApplication {
+  readonly current: () => boolean;
   readonly tokens: GoogleOAuthTokens;
 }
 
@@ -125,6 +126,11 @@ interface GoogleProviderTokenAdoption {
   readonly drive: GoogleDriveProvider;
   readonly tokens: GoogleOAuthTokens;
 }
+
+export type GoogleSignInOptions = {
+  readonly reportFailure?: (failure: OAuthFailure) => void;
+  readonly current?: () => boolean;
+};
 
 /** Owns browser orchestration for one oauth context. */
 export class VaultOAuthActions {
@@ -303,10 +309,52 @@ export class VaultOAuthActions {
     return persisted.map(() => OAuthOperationOutcome.SignInSaved);
   }
 
-  async signInWithGoogle(): Promise<void> {
+  /** Reapply only this account's still-current grant to a fresh Drive draft.
+   * The caller retains it for the lifetime of its authenticated vault screen. */
+  rememberDriveSignIn(): () => boolean {
     const state = this.state;
+    const signIn = ProviderDraftReads.driveSignIn(state.providerDraft);
+    if (
+      signIn.kind !== DraftDriveSignInKind.SignedIn ||
+      signIn.access.account.state !== "email"
+    )
+      return () => false;
+    const epoch = state.sessionEpoch;
+    const store = state.activeVault;
+    const identity = state.identityControl.snapshot;
+    if (!identity) return () => false;
+    const identityId = identity.identityId;
+    return () => {
+      const current = state.identityControl.snapshot;
+      if (
+        !state.isAuthenticated ||
+        !current ||
+        current.identityId !== identityId ||
+        state.sessionEpoch !== epoch ||
+        state.activeVault !== store ||
+        !googleOAuthSession.isDriveAccessCurrent(signIn.access)
+      )
+        return false;
+      const grant: Parameters<typeof apply_google_drive_sign_in>[0] = {
+        draft: state.providerDraft,
+        access: signIn.access,
+      };
+      state.stageProviderDraft(apply_google_drive_sign_in(grant));
+      return true;
+    };
+  }
+
+  async signInWithGoogle(options?: GoogleSignInOptions): Promise<void> {
+    const current = () => !options?.current || options.current();
+    const reportFailure = (failure: OAuthFailure) => {
+      if (options?.reportFailure) options.reportFailure(failure);
+      else this.state.errorMsg = this.state.t(failure.translationKey);
+    };
+    const state = this.state;
+    if (state.googleOAuthBusy || !current()) return;
+    const epoch = state.sessionEpoch;
     if (!googleOAuthSession.isGoogleOAuthConfigured()) {
-      state.errorMsg = state.t(I18N_KEYS.ProviderSetupGoogleOauthUnconfigured);
+      reportFailure(new OAuthFailure(OAuthFailureKind.GoogleConfiguration));
       return;
     }
     const originRequirement: OAuthOriginRequirement = {
@@ -329,18 +377,19 @@ export class VaultOAuthActions {
       };
       const tokens =
         await googleOAuthSession.requestGoogleAccessToken(tokenRequest);
+      if (!current()) return;
       if (tokens.isErr()) {
-        state.errorMsg = state.t(tokens.error.translationKey);
+        reportFailure(tokens.error);
         return;
       }
       const tokenApplication: GoogleTokenApplication = {
         tokens: tokens.value,
+        current,
       };
       const applied = await this.applyGoogleOAuthTokens(tokenApplication);
-      if (applied.isErr())
-        state.errorMsg = state.t(applied.error.translationKey);
+      if (applied.isErr() && current()) reportFailure(applied.error);
     } finally {
-      state.googleOAuthBusy = false;
+      if (state.sessionEpoch === epoch) state.googleOAuthBusy = false;
     }
   }
 
@@ -367,10 +416,13 @@ export class VaultOAuthActions {
     draft: ProviderDraft,
   ): Promise<Result<OAuthOperationOutcome, OAuthFailure>> {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     // The share is titled like every provider account's Nook root.
     const target = await iCloudOAuthSession.createICloudSharedVault(
       nook_provider_root_name(),
     );
+    if (state.providerDraft !== draft || state.sessionEpoch !== epoch)
+      return err(new OAuthFailure(OAuthFailureKind.Cancelled));
     if (target.isErr()) return err(target.error);
     try {
       const binding: Parameters<typeof bind_icloud_share>[0] = {
@@ -389,10 +441,11 @@ export class VaultOAuthActions {
    * existing root, or a new one when the account has none. Every identity
    * and vault syncs in its own subfolder of it.
    */
-  async connectGoogleVaultFolder(): Promise<
-    Result<GoogleVaultFolderConnection, OAuthFailure>
-  > {
+  async connectGoogleVaultFolder(
+    current: () => boolean = () => true,
+  ): Promise<Result<GoogleVaultFolderConnection, OAuthFailure>> {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     const draft = state.providerDraft;
     const access = this.driveAccess(draft);
     if (access.isErr()) return err(access.error);
@@ -409,6 +462,12 @@ export class VaultOAuthActions {
       return err(this.driveRootFailure(report));
     }
     try {
+      if (
+        !current() ||
+        state.providerDraft !== draft ||
+        state.sessionEpoch !== epoch
+      )
+        return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
       const binding: Parameters<typeof bind_google_drive_folder>[0] = {
         draft,
         folderId: folder.id,
@@ -629,13 +688,17 @@ export class VaultOAuthActions {
 
   private async applyGoogleOAuthTokens({
     tokens,
+    current,
   }: GoogleTokenApplication): Promise<
     Result<OAuthOperationOutcome, OAuthFailure>
   > {
     const state = this.state;
-    const email = await googleOAuthSession.fetchGoogleAccountEmail(
-      tokens.accessToken,
-    );
+    const lookup: Parameters<
+      typeof googleOAuthSession.fetchGoogleAccountEmail
+    >[0] = { accessToken: tokens.accessToken, requireEmail: false };
+    const email = await googleOAuthSession.fetchGoogleAccountEmail(lookup);
+    if (!current())
+      return err(new OAuthFailure(OAuthFailureKind.GoogleCancelled));
     if (email.isErr()) return err(email.error);
     const accessGrant: Parameters<typeof googleOAuthSession.driveAccess>[0] = {
       tokens,

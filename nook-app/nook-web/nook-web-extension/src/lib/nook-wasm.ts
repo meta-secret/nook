@@ -1,5 +1,11 @@
 import { ExtensionSessionDeviceProtectionStatusWire } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { ExtensionRuntimeRequestType } from './extension-runtime-request-type'
+import {
+  classifyStatusTransportFailure,
+  ExtensionSessionRuntimeClosed,
+  ExtensionSessionTransportFailureKind,
+} from './extension-session-document'
+export { ExtensionSessionRuntimeClosed } from './extension-session-document'
 import { ExtensionSessionMessageType } from './extension-session-message-type'
 import {
   default as initNookWasm,
@@ -209,6 +215,8 @@ type WasmCatalogRead =
   | { kind: WasmCatalogReadKind.Available; catalog: string }
   | { kind: WasmCatalogReadKind.Unavailable }
 
+const missingRuntimeReply = Symbol('missing extension reply')
+
 type ExtensionRuntimeResponseDecoder<Response> = (response: unknown) => Response
 
 type ExtensionRuntimeMessageRequest<Response> = {
@@ -223,12 +231,6 @@ type ExtensionSessionResponseRequest<Response> = {
 
 type ExtensionRuntimeStartupResponse =
   { readonly ok: true } | { readonly ok: false; readonly reason?: string }
-
-export class ExtensionSessionRuntimeClosed extends Error {
-  constructor() {
-    super('The extension session closed during startup.')
-  }
-}
 
 /** Owns the browser runtime resources shared by these interactions. */
 class ExtensionWasmRuntime {
@@ -258,9 +260,20 @@ class ExtensionWasmRuntime {
     return new Promise<Response>((...[resolve, reject]) => {
       chrome.runtime.sendMessage(
         request.message,
-        (runtimeResponse: unknown) => {
-          if (chrome.runtime.lastError?.message) {
-            reject(new Error(chrome.runtime.lastError.message))
+        (runtimeResponse: unknown = missingRuntimeReply) => {
+          const transportError = chrome.runtime.lastError?.message
+          if (
+            request.message.type === ExtensionSessionMessageType.Status &&
+            (transportError || runtimeResponse === missingRuntimeReply)
+          ) {
+            const failure = new Error(
+              transportError || 'Extension session returned no response.',
+            )
+            void classifyStatusTransportFailure(failure).then(reject)
+            return
+          }
+          if (transportError) {
+            reject(new Error(transportError))
             return
           }
           try {
@@ -303,28 +316,23 @@ class ExtensionWasmRuntime {
         },
       }
     const runtime = await this.runtimeMessage(runtimeStartupRequest)
-    if (
-      !runtime ||
-      typeof runtime !== 'object' ||
-      !('ok' in runtime) ||
-      runtime.ok !== true
-    ) {
-      if (
-        runtime &&
-        typeof runtime === 'object' &&
-        'reason' in runtime &&
-        runtime.reason === 'extension-session-document-closed'
-      ) {
+    if (!runtime.ok) {
+      if (runtime.reason === ExtensionSessionTransportFailureKind.Closed) {
         throw new ExtensionSessionRuntimeClosed()
       }
-      throw new Error(
-        runtime &&
-          typeof runtime === 'object' &&
-          'reason' in runtime &&
-          typeof runtime.reason === 'string'
-          ? runtime.reason
-          : 'Extension session runtime could not start.',
+      const reason = runtime.reason
+      const failure = new Error(
+        reason || 'Extension session runtime could not start.',
       )
+      if (
+        request.message.type === ExtensionSessionMessageType.Status &&
+        (reason === ExtensionSessionTransportFailureKind.CreationFailed ||
+          reason === ExtensionSessionTransportFailureKind.DeliveryFailed ||
+          reason === ExtensionSessionTransportFailureKind.ResponseMissing)
+      ) {
+        throw await classifyStatusTransportFailure(failure)
+      }
+      throw failure
     }
     const sessionRuntimeRequest: ExtensionRuntimeMessageRequest<Response> = {
       message: request.message,

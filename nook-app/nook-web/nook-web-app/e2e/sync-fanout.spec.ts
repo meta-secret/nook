@@ -1,10 +1,12 @@
 import { expect, test } from './fixtures'
 import {
-  openIdentitiesPage,
   addSecret,
+  unlockSetupWorkspace,
   createLocalVaultOnLogin,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   reloadUnlockWithSyncProvider,
+  waitForFirstCloudSync,
+  triggerVaultSyncRefresh,
   uniqueSecretKey,
 } from './helpers'
 
@@ -24,18 +26,23 @@ test.describe('sync fan-out on save', () => {
     await expect(page.getByTestId('vault-sync-out-status')).toContainText(
       '1 sync provider',
     )
-    // With a copy kept, the checklist ticks the copy off and asks for a
-    // second device.
-    await openIdentitiesPage(page)
-    const protection = page.getByTestId('identity-protection-toggle')
-    await expect(protection).toContainText('1 of 3 done')
-    await protection.click()
-    const steps = page.getByTestId('identity-protection-step')
-    await expect(steps.nth(0)).toHaveAttribute('data-state', 'done')
-    await expect(steps.nth(1)).toHaveAttribute('data-state', 'open')
-    await expect(page.getByTestId('identity-protection-action')).toContainText(
-      'Add a device',
+    // The seeded provider has never synced. Publish the keyring and vault
+    // before checking that a reload resumes at the invitation step.
+    await triggerVaultSyncRefresh(page)
+    const connection: Parameters<typeof waitForFirstCloudSync>[0] = {
+      page,
+      type: 'oauth-file',
+    }
+    await waitForFirstCloudSync(connection)
+    await page.goto('/setup')
+    await unlockSetupWorkspace(page)
+    const guide = page.getByTestId('setup-guide')
+    await expect(page).toHaveURL(/\/setup$/)
+    const progress = guide.getByRole('list', { name: 'Setup progress' })
+    await expect(progress.locator('li[aria-current="step"]')).toContainText(
+      'My other device',
     )
+    await expect(guide.getByTestId('guided-account-picker')).toBeEnabled()
   })
 
   test('triggers fan-out sync indicator after saving a secret', async ({

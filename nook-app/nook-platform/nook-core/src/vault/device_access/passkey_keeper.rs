@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Named passkey keepers derived from authenticator GUIDs.
 //!
 //! Registration evidence may include an authenticator GUID. Mapping that GUID

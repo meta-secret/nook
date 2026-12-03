@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect } from '../fixtures'
+import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import { expandSettingsSection } from './settings-auth'
 
 export async function openPasswordManagerImport(
@@ -13,6 +14,23 @@ export async function openPasswordManagerImport(
     await toggle.click()
   }
   await expect(page.getByTestId(`${providerId}-import-panel`)).toBeVisible()
+}
+
+export async function submitPasswordManagerImport(
+  page: Page,
+  providerId: string,
+): Promise<Locator> {
+  const result = page.getByTestId(`${providerId}-import-result`)
+  const error = page.getByTestId(`${providerId}-import-error`)
+  // The import updates this panel in place. Its result is the completion signal.
+  await page
+    .getByTestId(`${providerId}-import-submit`)
+    .click({ noWaitAfter: true })
+  await expect(result.or(error)).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await expect(error).toHaveCount(0)
+  return result
 }
 
 function crc32(bytes: Buffer): number {

@@ -163,7 +163,11 @@ export class VaultSessionActions {
     state.clearProjectionConflicts();
     state.joinEnrollmentPrompt = JoinEnrollmentState.None;
     state.workspaceSection = WorkspaceSection.Vault;
-    state.enrollmentCode = "";
+    state.issuedEnrollment = false;
+    state.receivedVaultAccess = false;
+    state.guidedKeyringJoin = false;
+    state.guidedKeyringInvite = false;
+    state.enrollmentJoinRevision += 1;
     state.errorMsg = "";
     const wasSentinel =
       state.vaultArchitecture.vault_type === VaultType.Sentinel;

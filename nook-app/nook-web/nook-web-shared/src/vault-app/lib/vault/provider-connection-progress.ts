@@ -61,3 +61,27 @@ export class ProviderConnectionProgress {
     return STEPS.findIndex((step) => step.phase === this.phase);
   }
 }
+
+export type FirstCloudConnectionOptions = {
+  readonly mountId: string;
+  readonly current: () => boolean;
+  readonly saved?: boolean;
+};
+
+/** Resuming first sync uses the original mount ID, without retaining account credentials. */
+export class FirstCloudConnection {
+  readonly mountId: string;
+  readonly current: () => boolean;
+  saved: boolean;
+
+  constructor({
+    mountId,
+    current,
+    saved = false,
+  }: FirstCloudConnectionOptions) {
+    this.mountId = mountId;
+    this.current = current;
+    this.saved = saved;
+  }
+  complete = false;
+}

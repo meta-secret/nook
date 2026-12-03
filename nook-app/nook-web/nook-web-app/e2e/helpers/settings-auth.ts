@@ -1,3 +1,4 @@
+import type { StorageProvider } from '$app-wasm'
 import { expect, type Page } from '@playwright/test'
 import { deviceProtectionButtonReady } from './device-protection-readiness'
 import type { ProviderLoadOptions } from '$lib/vault/providers.svelte'
@@ -13,10 +14,14 @@ import {
   beginAddSyncProvider,
   ManagePage,
   openManagePage,
+  openVaultButton,
+  openVaultPage,
   pressIfReady,
+  SETUP_OPEN_EXISTING_VAULT,
+  visibleWorkspaceControl,
+  type WorkspaceControls,
 } from './workspace-navigation'
 import {
-  disableVaultIdleLock,
   installGoogleOAuthMock,
   waitForGoogleOAuthSignedIn,
   waitForVaultOperationsIdle,
@@ -30,14 +35,6 @@ export function vaultChoice(page: Page) {
       '[data-testid="login-choose-vault-hint"], [data-testid="login-vault-picker"]',
     )
     .first()
-}
-
-/** A vault row to unlock: on an identity card, or in the plain vault list. */
-export function vaultChoiceOption(page: Page, storeId?: string) {
-  const selector = storeId
-    ? `[data-testid="identity-vault-row"][data-store-id="${storeId}"], [data-testid="login-vault-option"][data-store-id="${storeId}"]`
-    : '[data-testid="identity-vault-row"][data-state="available"], [data-testid="login-vault-option"]'
-  return page.locator(selector).first()
 }
 
 export type DeviceProtectionAuthorizationObservation = {
@@ -153,6 +150,29 @@ export async function openStorageSettings(page: Page) {
   })
 }
 
+type FirstCloudSync = {
+  readonly page: Page
+  readonly type: StorageProvider['provider']['type']
+}
+
+export async function waitForFirstCloudSync({ page, type }: FirstCloudSync) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (kind) =>
+            window.__nookVault?.syncProviders.some(
+              (row) =>
+                row.provider.type === kind &&
+                row.syncCheckpoint.state === 'synced',
+            ),
+          type,
+        ),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe(true)
+}
+
 /** Add and connect a GitHub sync provider from vault settings (vault must be unlocked). */
 export async function connectGithubSyncProviderFromSettings(
   page: Page,
@@ -169,7 +189,8 @@ export async function connectGithubSyncProviderFromSettings(
   await page.getByTestId('github-repo-input').fill(repoName)
   await page.getByTestId('github-pat-input').fill(pat)
   await page.getByTestId('connect-provider-btn').click()
-  await waitForVaultOperationsIdle(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)
+  const connection: FirstCloudSync = { page, type: 'github' }
+  await waitForFirstCloudSync(connection)
 }
 
 export const SETTINGS_SECTION_TEST_IDS = {
@@ -197,30 +218,18 @@ export async function expandSettingsSection(
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
-/** Reconnect after reload — unlock via login gate when auto-unlock is off. */
-export async function reconnectSyncVault(page: Page) {
-  await page.goto('/app/')
-
-  const vaultReady = async () =>
-    (await page.getByTestId('vault-panel').isVisible()) ||
-    (await page.getByTestId('secret-row').count()) > 0
-
+/** After reload, authorize the stored vault and enter its secret list. An
+ * unlocked workspace can resume on the guide beside the open vault's card. */
+export async function reconnectSyncVault(page: Page): Promise<void> {
+  await keepVaultIdleLockDisabled(page)
+  const gate = page.getByTestId('login-gate')
   await expect(
-    page.getByTestId('login-gate').or(page.getByTestId('vault-panel')),
-  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-
-  if (await vaultReady()) {
-    await disableVaultIdleLock(page)
-    return
-  }
-
+    gate.or(openedWorkspace(page)).filter({ visible: true }).first(),
+  ).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
   await unlockVaultOnLogin(page)
-  await expect
-    .poll(async () => vaultReady(), {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    .toBe(true)
-  await disableVaultIdleLock(page)
+  await openVaultPage(page)
 }
 
 /** Add and connect a local sync provider from vault settings (vault must be unlocked). */
@@ -240,7 +249,8 @@ export async function connectGoogleDriveSyncProviderFromSettings(
   await waitForGoogleOAuthSignedIn(page)
   // Connect & sync opens or creates the account's one Nook root folder.
   await page.getByTestId('connect-provider-btn').click()
-  await waitForVaultOperationsIdle(page, ENROLLMENT_UNLOCK_TIMEOUT_MS)
+  const connection: FirstCloudSync = { page, type: 'oauth-file' }
+  await waitForFirstCloudSync(connection)
 }
 
 /** An open vault session shows the vault shell, the hub, an identity page,
@@ -252,6 +262,7 @@ export async function assertVaultReady(page: Page) {
       .or(page.getByTestId('identity-page'))
       .or(page.getByTestId('add-device-page'))
       .or(page.getByTestId('identities-workspace'))
+      .or(page.getByTestId('setup-workspace'))
       .first(),
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -274,8 +285,9 @@ export async function revealSecretInRow(
     })
     await revealButton.click()
   }
+  // The pressed state follows the actual vault decryption, which can queue behind sync.
   await expect(revealButton).toHaveAttribute('aria-pressed', 'true', {
-    timeout: UI_TIMEOUT_MS,
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
 
@@ -417,9 +429,10 @@ export async function authorizeDeviceProtection(
   }
   let lastPostUnlockObservationText = 'unavailable'
   let firstVisibleVaultError = ''
+  const open = openVaultButton(page)
   const postUnlockDeadline = Date.now() + ENROLLMENT_UNLOCK_TIMEOUT_MS
   const observePostUnlock = async () => {
-    const observation = await page.evaluate(() => {
+    const surface = await page.evaluate(() => {
       const isVisible = (testId: string) => {
         const element = document.querySelector(`[data-testid="${testId}"]`)
         if (!(element instanceof HTMLElement)) return false
@@ -450,7 +463,6 @@ export async function authorizeDeviceProtection(
         overlayVisible: isVisible('passkey-auth-overlay'),
         authorizeReady: isEnabled('device-protection-unlock-btn'),
         unlockReady: isEnabled('identity-vault-row'),
-        openReady: isEnabled('vault-panel-open'),
         pickerVisible:
           isVisible('login-vault-picker') ||
           isVisible('login-choose-vault-hint'),
@@ -461,6 +473,7 @@ export async function authorizeDeviceProtection(
             : '',
       }
     })
+    const observation = { ...surface, openReady: await open.isVisible() }
     lastPostUnlockObservationText = JSON.stringify(observation)
     const state = new DeviceProtectionPostUnlockGate(observation).state()
     if (state === DeviceProtectionAuthorizationGateState.Error) {
@@ -480,7 +493,7 @@ export async function authorizeDeviceProtection(
           if (
             postUnlock.state === DeviceProtectionAuthorizationGateState.Open
           ) {
-            await page.getByTestId('vault-panel-open').click()
+            await pressIfReady(open)
             return false
           }
           if (
@@ -553,56 +566,13 @@ export async function invokeInitializedVaultProviderReload(page: Page) {
   })
 }
 
-export /** Wait until the login gate offers a vault to unlock or the vault is already open. */
-async function ensureLoginLocalUnlockReady(page: Page) {
-  const vaultPanel = page.getByTestId('vault-panel')
-  const opened = openedWorkspace(page)
-  if (await opened.isVisible()) {
-    return
-  }
-
-  // A reload can unlock on its own and return to the page it left.
-  await expect(page.getByTestId('login-gate').or(opened).first()).toBeVisible({
-    timeout: UI_TIMEOUT_MS,
-  })
-  if (await opened.isVisible()) {
-    return
-  }
-
-  const vaultRow = vaultChoiceOption(page)
-
-  await expect
-    .poll(
-      async () => {
-        if (await vaultPanel.isVisible()) return 'ready'
-        if (await vaultRow.isVisible()) return 'ready'
-        await page.evaluate(async () => {
-          const vault = window.__nookVault
-          await vault?.refreshLocalVaultCatalog?.()
-          await vault?.prepareLocalLogin?.()
-        })
-        return 'waiting'
-      },
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe('ready')
-}
-
 /** Unlock from the login gate with the vault row (this device's passkey). */
 export async function unlockVaultOnLogin(
   page: Page,
   opts?: { storeId?: string },
 ) {
-  const opened = openedWorkspace(page)
-  if (await opened.isVisible()) {
-    return
-  }
-  await ensureLoginLocalUnlockReady(page)
-  if (await opened.isVisible()) {
-    return
-  }
   await openVaultPanelAndUnlock(page, opts?.storeId)
-  await openUnlockedVault(page)
+  await openUnlockedVault(page, opts?.storeId)
 }
 
 /** The open vault, or the workspace page an unlock returned to. */
@@ -625,81 +595,107 @@ export async function removeE2eDummyGithubSyncProvider(page: Page) {
   await page.evaluate(() => {})
 }
 
-export enum VaultPanelUnlockProgress {
-  Waiting = 'waiting',
-  Requested = 'requested',
-  Continued = 'continued',
-}
-
-/** Open a vault's panel beside its card and unlock it with this device's
- * key. The plain vault list unlocks on the row itself. */
+/** Expand the requested store and perform its unlock, or follow an automatic
+ * unlock already in progress. PIN and extension consent continue in their own UI. */
 export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
-  const unlock = page.getByTestId('vault-panel-unlock')
-  const open = page.getByTestId('vault-panel-open')
-  const shell = page.getByTestId('authenticated-shell')
-  const row = vaultChoiceOption(page, storeId)
-  const overlay = page.getByTestId('passkey-auth-overlay')
-  const closedRow = row.and(page.locator(':not([aria-expanded="true"])'))
-  // On the extension-connect route an opened vault goes straight to consent.
-  const consent = page.getByTestId('extension-connect-consent')
-  // A PIN-protected browser asks for its PIN on the card instead; that prompt
-  // replaces the panel's unlock, so it is the unlock continuing too.
-  const cardPin = page.getByTestId('card-pin-input')
-  // Automatic unlock may replace a disabled row or panel between observations.
-  // Re-read the current state instead of waiting for a retired control.
-  await expect
-    .poll(
-      async () => {
-        switch (
-          await shell
-            .or(open)
-            .or(overlay)
-            .or(consent)
-            .or(cardPin)
-            .first()
-            .isVisible()
-        ) {
-          case true:
-            return VaultPanelUnlockProgress.Continued
-          case false:
-            break
-        }
-        switch (await pressIfReady(unlock)) {
-          case true:
-            return VaultPanelUnlockProgress.Requested
-          case false:
-            break
-        }
-        await pressIfReady(closedRow)
-        return VaultPanelUnlockProgress.Waiting
-      },
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .not.toBe(VaultPanelUnlockProgress.Waiting)
+  const panel = storeId
+    ? `[data-testid="vault-panel-beside"][data-store-id="${storeId}"] `
+    : ''
+  const available = storeId
+    ? `[data-store-id="${storeId}"]`
+    : '[data-state="available"]'
+  const plain = storeId ? `[data-store-id="${storeId}"]` : ''
+  const row = `[data-testid="identity-vault-row"]${available}:not([aria-expanded="true"]), [data-testid="login-vault-option"]${plain}`
+  const unlock = `${panel}[data-testid="vault-panel-unlock"]:enabled`
+  const setupUnlock = '[data-testid="setup-unlock-device"]:enabled'
+  const continued = [
+    '[data-testid="authenticated-shell"]',
+    '[data-testid="vault-panel"]',
+    '[data-testid="passkey-auth-overlay"]',
+    '[data-testid="extension-connect-consent"]',
+    '[data-testid="card-pin-input"]',
+    `${panel}[data-testid="vault-panel-open"]:enabled`,
+  ].join(', ')
+  const selectors = [continued, unlock, setupUnlock, row]
+  const request: WorkspaceControls = { page, selectors }
+  let control = await visibleWorkspaceControl(request)
+  if (control === row) {
+    await page
+      .locator(row)
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    const expanded: WorkspaceControls = {
+      page,
+      selectors: [continued, unlock, setupUnlock],
+    }
+    control = await visibleWorkspaceControl(expanded)
+  }
+  if (control !== continued) {
+    await page
+      .locator(control)
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  }
 }
 
-/** After an unlock beside the card, go into the vault the panel offers,
- * pressing Unlock again while it is still offered. */
-export async function openUnlockedVault(page: Page) {
-  // The vault, or the page the unlock returns to: a workspace page, an
-  // identity page, adding a device, or approving an extension.
-  const workspace = page
-    .getByTestId('vault-panel')
-    .or(page.getByTestId('authenticated-shell'))
-    .or(page.getByTestId('identity-page'))
-    .or(page.getByTestId('add-device-page'))
-    .or(page.getByTestId('approve-extension-device-btn'))
-    .first()
-  const open = page.getByTestId('vault-panel-open')
-  const unlock = page.getByTestId('vault-panel-unlock')
+/** The protected setup page exposes one way to unlock and no vault identities. */
+export async function expectSetupLocked(page: Page) {
+  const gate = page.getByTestId('setup-locked-device')
+  await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect(page).toHaveURL(/\/setup$/)
+  await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
+    'Unlock this device',
+  )
+  await expect(gate.getByRole('button')).toHaveCount(1)
+  const unlock = gate.getByTestId('setup-unlock-device')
+  await expect(unlock).toHaveAccessibleName('Unlock')
+  await expect(unlock).toBeEnabled()
+  await expect(page.getByTestId('identity-card')).toHaveCount(0)
+  await expect(page.getByTestId('identity-switcher')).toHaveCount(0)
+  await expect(page.getByTestId('identities-hub')).toHaveCount(0)
+  await expect(page.getByTestId('setup-guide')).toHaveCount(0)
+  return unlock
+}
+
+/** Reopen guided setup directly, including when the browser already unlocked it. */
+export async function unlockSetupWorkspace(page: Page) {
+  const unlock = page.getByTestId('setup-unlock-device')
+  const workspace = page.getByTestId('setup-workspace')
   await expect
     .poll(
-      async () => {
-        if (await workspace.isVisible()) return 'open'
-        if (!(await pressIfReady(unlock))) await pressIfReady(open)
-        return 'waiting'
-      },
+      async () => (await workspace.isVisible()) || (await pressIfReady(unlock)),
       { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
     )
-    .not.toBe('waiting')
+    .toBe(true)
+  await expect(workspace).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+}
+
+/** Finish an already requested unlock. The real workspace or extension
+ * consent may appear directly, otherwise enter through the authorized card. */
+export async function openUnlockedVault(page: Page, storeId = '') {
+  const destination = [
+    '[data-testid="vault-panel"]',
+    '[data-testid="authenticated-shell"]',
+    '[data-testid="identity-page"]',
+    '[data-testid="add-device-page"]',
+    '[data-testid="approve-extension-device-btn"]',
+    '[data-testid="extension-connect-consent"]',
+  ].join(', ')
+  const card = storeId
+    ? `[data-testid="vault-panel-beside"][data-store-id="${storeId}"] `
+    : ''
+  const open = `${card}[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
+  const request: WorkspaceControls = { page, selectors: [destination, open] }
+  if ((await visibleWorkspaceControl(request)) === open) {
+    await page
+      .locator(open)
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    await expect(
+      page.locator(destination).filter({ visible: true }).first(),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  }
 }

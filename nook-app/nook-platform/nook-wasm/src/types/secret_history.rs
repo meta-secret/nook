@@ -1,5 +1,7 @@
-use super::wasm_bindgen;
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 use nook_core::{SecretHistory, SecretHistoryDevice, SecretRevision};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether the item's origin names the device that created it.
 #[wasm_bindgen]

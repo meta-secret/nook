@@ -64,6 +64,7 @@ pub(crate) struct BrowserPasskeyClient {
 pub(crate) const PASSKEY_PRF_UNAVAILABLE: &str = "PASSKEY_PRF_UNAVAILABLE";
 pub(crate) const PASSKEY_UNAVAILABLE: &str = "PASSKEY_UNAVAILABLE";
 pub(crate) const PASSKEY_CEREMONY_NOT_ALLOWED: &str = "PASSKEY_CEREMONY_NOT_ALLOWED";
+const PASSKEY_CEREMONY_BLOCKED: &str = "PASSKEY_CEREMONY_BLOCKED";
 pub(crate) const DEFAULT_PASSKEY_LABEL: &str = "Nook device";
 
 /// Named values required by `BrowserPasskeyClient::signal_current_user_details`.
@@ -375,6 +376,11 @@ impl BrowserPasskeyClient {
             );
         }
 
+        // A SecurityError can include the requesting origin or relying-party ID.
+        if name == BrowserErrorDetail::Reported("SecurityError") {
+            return PASSKEY_CEREMONY_BLOCKED.to_owned();
+        }
+
         let detail = match (name, message) {
             (BrowserErrorDetail::Reported(name), BrowserErrorDetail::Reported(message)) => {
                 format!("{name}: {message}")
@@ -600,16 +606,32 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    fn blocked_ceremonies_do_not_forward_browser_security_details() {
+        for method in ["create", "get"] {
+            assert_eq!(
+                BrowserPasskeyClient::credential_ceremony_error_message(
+                    BrowserPasskeyCredentialCeremonyErrorMessage {
+                        method,
+                        name: BrowserErrorDetail::Reported("SecurityError"),
+                        message: BrowserErrorDetail::Reported("An origin-specific browser detail"),
+                    }
+                ),
+                "PASSKEY_CEREMONY_BLOCKED"
+            );
+        }
+    }
+
+    #[wasm_bindgen_test]
     fn other_ceremony_errors_keep_the_browser_detail() {
         assert_eq!(
             BrowserPasskeyClient::credential_ceremony_error_message(
                 BrowserPasskeyCredentialCeremonyErrorMessage {
                     method: "create",
-                    name: BrowserErrorDetail::Reported("SecurityError"),
-                    message: BrowserErrorDetail::Reported("This is an invalid domain.")
+                    name: BrowserErrorDetail::Reported("InvalidStateError"),
+                    message: BrowserErrorDetail::Reported("The credential already exists.")
                 }
             ),
-            "Passkey create ceremony failed (SecurityError: This is an invalid domain.)."
+            "Passkey create ceremony failed (InvalidStateError: The credential already exists.)."
         );
     }
 

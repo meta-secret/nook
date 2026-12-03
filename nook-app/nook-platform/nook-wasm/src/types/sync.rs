@@ -1,6 +1,6 @@
-use super::{
-    NookError, NookJoinRequest, NookSecretRecord, NookVaultManager, NookVaultMember, wasm_bindgen,
-};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use super::{NookError, NookJoinRequest, NookSecretRecord, NookVaultManager, NookVaultMember};
 use crate::TypedOutput;
 use nook_core::OnboardingType;
 use nook_core::{
@@ -9,7 +9,7 @@ use nook_core::{
     PersonalEnrollmentProviderData, ProviderDraft, ProviderKind, ProviderSecretText,
     SharedEnrollmentProvider, SharedEnrollmentProviderData,
 };
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone)]
@@ -138,6 +138,15 @@ impl NookEnrollmentProvider {
     pub fn provider_draft(&self) -> Result<tsify::Ts<ProviderDraft>, wasm_bindgen::JsError> {
         let draft = ProviderDraft::try_from(&self.0)?;
         Ok(draft.encode()?)
+    }
+
+    /// Credential readiness for the invite screen, without exposing the provider's credentials.
+    #[wasm_bindgen(getter, js_name = credentialReadiness)]
+    pub fn credential_readiness(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, JsError> {
+        let draft = ProviderDraft::try_from(&self.0)?;
+        Ok(draft.credential_readiness().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = oauthPreset)]
@@ -480,6 +489,22 @@ mod tests {
         assert_eq!(github.github_repo()?, "owner-repo");
         assert_eq!(github.github_pat()?, "pat");
         assert!(github.oauth_preset().is_err());
+        assert_eq!(
+            github.credential_readiness()?.to_rust()?,
+            nook_core::ProviderCredentialReadiness::Ready
+        );
+        let requires_token = NookEnrollmentProvider::from_core(EnrollmentProvider::personal(
+            PersonalEnrollmentProvider::github(
+                GithubEnrollmentToken::JoinerProvides,
+                "owner-repo".into(),
+            ),
+        ));
+        assert_eq!(
+            requires_token.credential_readiness()?.to_rust()?,
+            nook_core::ProviderCredentialReadiness::Required(
+                nook_core::ProviderDraftGap::GithubToken
+            )
+        );
         assert!(NookEnrollmentProvider::github("repo".into(), " ".into()).is_err());
 
         // A companion code carries the shared Drive folder it connects through.

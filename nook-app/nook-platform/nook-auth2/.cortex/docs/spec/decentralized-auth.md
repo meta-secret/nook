@@ -10,7 +10,7 @@ app-key membership, a local identity keyring, and per-store DEKs as defined in
 
 - **Vault keys:** Use `secrets_key` to encrypt user secrets and `members_key` to
   encrypt member catalog entries.
-- **Device distribution:** Per-device X25519 identities distribute both keys
+- **Device distribution:** Hybrid age identities distribute both keys
   through event-sourced auth metadata.
 - **Provider authority:** The immutable event log under
   `meta-secret-nook/{identity_id}/{store_id}/events/` is the source of truth.
@@ -87,10 +87,13 @@ For Sentinel genesis, the owner shares a `#sentinel-request=` invitation URL.
 It contains only the signed public ceremony request.
 A participant opens that URL on the device being enrolled.
 The participant explicitly connects its locally protected device identity.
-The participant returns a `#sentinel-response=` URL.
-That URL contains the signed, session-bound public-key response.
-Rust validates and normalizes both URL payloads.
-TypeScript only transports them and drives the browser UI.
+The participant returns a `#sentinel-response=` URL containing the signed,
+session-bound public-key response. Both fragments use unpadded, URL-safe
+Base64. The request carries canonical JSON directly. Rust compresses the
+response's canonical JSON with raw DEFLATE before encoding it to reduce
+the QR payload. Rust normalizes both links and verifies the response's
+signature and session binding when the owner imports it.
+TypeScript transports the links and drives the browser UI.
 No vault is persisted until every configured participant response has been verified.
 The ceremony can then be finalized atomically.
 
@@ -121,8 +124,9 @@ Before provider credential or device-key work, follow this ceremony:
 3. Let TypeScript perform only the browser platform call and extract its PRF
    result.
 4. Pass the 32-byte PRF output to WASM.
-5. Let Rust use a versioned fixed PRF input and derive the X25519 age identity
-   from the PRF output plus passkey `userHandle` with HKDF-SHA256.
+5. Let Rust use a versioned fixed PRF input and derive the 32-byte seed for
+   the hybrid age identity from the PRF output and passkey `userHandle` with
+   HKDF-SHA256.
 
 WebAuthn identity fields have bounded meaning:
 

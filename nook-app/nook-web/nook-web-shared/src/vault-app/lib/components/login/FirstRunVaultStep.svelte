@@ -1,58 +1,81 @@
-<!--
-Last step of setup for an identity kept on this browser: it exists now, and
-a vault is the person's choice. Creating one names it here; Not now leaves
-the identity without a vault, and its card offers New vault later.
--->
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { Button } from '$lib/components/ui/button'
-  import FirstRunMilestone from './FirstRunMilestone.svelte'
+  import { focusHeadingOnEntry } from './focus-after-render'
+  import { untrack } from 'svelte'
+  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
+  import DeviceSetupGuide from './DeviceSetupGuide.svelte'
+  import LocalSetupStage from './LocalSetupStage.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
 
-  let { vault }: { vault: VaultState } = $props()
-
-  const actions = $derived(new FirstRunActions(vault))
+  let {
+    vault,
+    draftName = $bindable(
+      untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
+    ),
+  }: { vault: VaultState; draftName?: string } = $props()
+  const localOnly = $derived(vault.firstRun === FirstRunStage.LocalVault)
 </script>
 
-<section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
-  data-testid="first-run-vault-step"
->
-  <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunKeyringReady)} />
-
-  <div class="space-y-2 text-center">
-    <h1
-      class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
-    >
-      {vault.t(I18N_KEYS.FirstRunVaultTitle)}
-    </h1>
-    <p class="text-sm text-pretty text-muted-foreground">
-      {vault.t(I18N_KEYS.FirstRunVaultBody)}
-    </p>
-  </div>
-
-  <LoginVaultNameForm
-    {vault}
-    isVerifying={vault.isVerifying}
-    isInitializing={vault.isInitializing}
-    submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
-    hint={VaultNameHint.Hidden}
-    onCreate={(name: string) => actions.createFirstVault(name)}
+{#snippet nameForm()}
+  <section
+    class="setup-dock-row"
+    aria-labelledby="name-vault-heading"
+    data-testid="first-run-vault-step"
   >
-    {#snippet beside()}
-      <Button
-        type="button"
-        variant="ghost"
-        class="w-full text-muted-foreground hover:text-foreground sm:w-auto"
-        data-testid="first-run-vault-skip"
-        disabled={vault.isVerifying}
-        onclick={() => actions.skipFirstVault()}
-      >
-        {vault.t(I18N_KEYS.FirstRunVaultSkip)}
-      </Button>
+    <div class="setup-dock-context">
+      <h2 id="name-vault-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
+        {vault.t(
+          localOnly
+            ? I18N_KEYS.FirstRunGuideCreateLocalVault
+            : I18N_KEYS.FirstRunGuideNameVault,
+        )}
+      </h2>
+      {#if !localOnly}<p>
+          {vault.t(I18N_KEYS.FirstRunGuideVaultNamePurpose)}
+        </p>{/if}
+    </div>
+    <div class="setup-dock-controls">
+      <LoginVaultNameForm
+        onboarding
+        {vault}
+        isVerifying={vault.isVerifying}
+        isInitializing={vault.isInitializing}
+        initialName={draftName}
+        onNameChange={(name: string) => {
+          draftName = name
+        }}
+        submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
+        hint={VaultNameHint.Hidden}
+        onCreate={(name: string) =>
+          new FirstRunActions(vault).createFirstVault(name)}
+      />
+    </div>
+  </section>
+{/snippet}
+
+{#if localOnly}
+  <DeviceSetupGuide {vault} step={1}>
+    {#snippet navigation()}
+      <SetupDockBack
+        label={vault.t(I18N_KEYS.CommonBack)}
+        testId="setup-local-back"
+        disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
+        onBack={() => (vault.firstRun = FirstRunStage.Storage)}
+      />
     {/snippet}
-  </LoginVaultNameForm>
-</section>
+    {@render nameForm()}
+  </DeviceSetupGuide>
+{:else}
+  <LocalSetupStage
+    {vault}
+    current={2}
+    focusOnReturn="login-vault-name"
+    pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
+  >
+    {@render nameForm()}
+  </LocalSetupStage>
+{/if}

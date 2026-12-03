@@ -1,9 +1,13 @@
+import { NookIdentitySetupState } from "$app-wasm";
 import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 import type { VaultState } from "$lib/vault.svelte";
 import { ActiveVaultKind } from "$lib/vault/state/provider.svelte";
-import { IdentityDirectoryLoadKind } from "$lib/components/devices-access/identity-directory-view";
+import {
+  IdentityDirectoryLoadKind,
+  type IdentityDirectoryEntry,
+} from "$lib/components/devices-access/identity-directory-view";
 import { IdentityDirectoryLoader } from "./identity-directory-loader.svelte";
 import {
   IdentityCardProjection,
@@ -74,14 +78,36 @@ export class IdentityCards {
       : [];
   }
 
-  get projection(): IdentityCardProjection {
+  /** A fresh device continues setup after unlock. In a directory with other
+   * keys a pending join must stay selectable across locks and reloads. */
+  private get workspaceEntries(): readonly IdentityDirectoryEntry[] {
     const state = this.loader.state;
+    if (state.kind !== IdentityDirectoryLoadKind.Ready) return [];
+    const entries = state.view.identities;
+    if (
+      entries.length === 1 &&
+      entries[0]?.setupState === NookIdentitySetupState.Provisional &&
+      this.vault.deviceProtectionReady &&
+      !this.vault.localVaults.length
+    )
+      return [];
+    return entries.map((entry) => {
+      switch (entry.setupState) {
+        case NookIdentitySetupState.Established:
+          return entry;
+        case NookIdentitySetupState.Provisional:
+          return {
+            ...entry,
+            label: this.vault.t(I18N_KEYS.WorkspacePendingSetup),
+          };
+      }
+    });
+  }
+
+  get projection(): IdentityCardProjection {
     const activeVault = this.vault.activeVault;
     const source: IdentityCardSource = {
-      identities:
-        state.kind === IdentityDirectoryLoadKind.Ready
-          ? state.view.identities
-          : [],
+      identities: this.workspaceEntries,
       localVaults: this.localVaults,
       currentLogVaults: this.currentLogVaults,
       awayVaultNames: this.vault.identityControl.awayVaultNames,

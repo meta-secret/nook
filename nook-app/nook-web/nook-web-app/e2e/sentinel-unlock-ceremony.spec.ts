@@ -1,6 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
-  clearBrowserVault,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   NookAppLogAttachmentName,
@@ -13,29 +12,9 @@ import {
   PROVIDER_CREDENTIAL_KEYS,
   readStringProperty,
   requireRecord,
+  waitForVaultAppMount,
   SENTINEL_APP,
 } from './helpers'
-
-async function openFreshDevice(
-  page: Page,
-  options?: { manualPasskey?: boolean },
-) {
-  await page.goto('/app/')
-  await clearBrowserVault(page)
-  if (options?.manualPasskey) {
-    await page.evaluate(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
-  }
-  await page.reload()
-  await expect(page.getByTestId('login-create-vault-chooser')).toBeVisible({
-    timeout: UI_TIMEOUT_MS,
-  })
-}
-
-async function expectPathChooser(page: Page) {
-  await expect(page.getByTestId('get-started-path-chooser')).toBeVisible()
-}
 
 test.describe(
   'Sentinel member onboarding and unlock ceremony',
@@ -59,9 +38,6 @@ test.describe(
       deviceA = await contextA.newPage()
       deviceB = await contextB.newPage()
       deviceC = await contextC.newPage()
-      await openFreshDevice(deviceA)
-      await openFreshDevice(deviceB, { manualPasskey: true })
-      await openFreshDevice(deviceC, { manualPasskey: true })
     })
 
     test.afterAll(async () => {
@@ -74,7 +50,13 @@ test.describe(
     })
 
     test('completes local 2-of-3 Sentinel onboarding and unlock through the browser UI', async () => {
-      await expectPathChooser(deviceA)
+      await deviceA.goto('/')
+      await waitForVaultAppMount(deviceA)
+      await expect(deviceA.getByTestId('get-started-path-chooser')).toBeVisible(
+        {
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        },
+      )
       await deviceA.getByTestId('get-started-path-sentinel').click()
       await deviceA.getByTestId('sentinel-dashboard-card-stack').click()
       await deviceA.getByTestId('sentinel-onboarding-create-keys').click()
@@ -119,11 +101,17 @@ test.describe(
       await expect(genesisRequest).toBeVisible({ timeout: UI_TIMEOUT_MS })
       const invitationLink = await genesisRequest.inputValue()
       expect(invitationLink).toContain('#sentinel-request=')
+      expect(invitationLink.length).toBeGreaterThan(20)
 
       async function connectParticipant(participantDevice: Page) {
+        await participantDevice.addInitScript(() => {
+          if (location.protocol === 'http:' || location.protocol === 'https:')
+            localStorage.setItem('nook_e2e_manual_passkey', 'true')
+        })
         await participantDevice.goto(
-          localizeAppLinkForE2e(participantDevice, invitationLink),
+          localizeAppLinkForE2e(deviceA, invitationLink),
         )
+        await waitForVaultAppMount(participantDevice)
         await expect(
           participantDevice.getByTestId('sentinel-genesis-participant-step'),
         ).toBeVisible({ timeout: UI_TIMEOUT_MS })
@@ -163,10 +151,9 @@ test.describe(
       }
 
       async function addParticipant(
-        participantDevice: Page,
+        responseLink: string,
         participantName: string,
       ) {
-        const responseLink = await connectParticipant(participantDevice)
         await deviceA.goto(localizeAppLinkForE2e(deviceA, responseLink))
         await expect(
           deviceA.getByTestId('sentinel-genesis-authentication-ready'),
@@ -175,10 +162,17 @@ test.describe(
           .getByTestId('sentinel-genesis-participant-name')
           .fill(participantName)
         await deviceA.getByTestId('sentinel-genesis-add-participant').click()
+        await expect(
+          deviceA.getByRole('button').filter({ hasText: participantName }),
+        ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
       }
 
-      await addParticipant(deviceB, 'Member device B')
-      await addParticipant(deviceC, 'Member device C')
+      const [responseB, responseC] = await Promise.all([
+        connectParticipant(deviceB),
+        connectParticipant(deviceC),
+      ])
+      await addParticipant(responseB, 'Member device B')
+      await addParticipant(responseC, 'Member device C')
       await expect(
         deviceA.getByTestId('sentinel-genesis-participant-count'),
       ).toHaveCount(0)
@@ -186,8 +180,6 @@ test.describe(
         deviceA.getByTestId('sentinel-genesis-finalize'),
       ).toBeEnabled()
       await deviceA.getByTestId('sentinel-genesis-finalize').click()
-
-      expect((await genesisRequest.inputValue()).length).toBeGreaterThan(20)
 
       await expect(
         deviceA.getByTestId('sentinel-choose-sync-provider'),

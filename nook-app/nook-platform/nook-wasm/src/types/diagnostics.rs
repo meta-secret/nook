@@ -1,6 +1,8 @@
-use super::{NookError, wasm_bindgen};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use super::NookError;
 use nook_core::DiagnosticEpoch;
-use wasm_bindgen::JsError;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 /// How far an identity is protected against loss.
 #[wasm_bindgen]

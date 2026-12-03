@@ -131,6 +131,7 @@ test.describe('sync conflict resolution', () => {
 
     // Keyrings, not vaults, come from a sync provider: the keyrings page
     // recovers one.
+    await page.getByTestId('identity-switcher').click()
     await page.getByTestId('identity-recover').click()
     await expect(page.getByTestId('provider-picker-list')).toBeVisible()
     await page.getByTestId('login-back-to-get-started').click()

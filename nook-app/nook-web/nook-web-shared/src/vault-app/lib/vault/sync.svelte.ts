@@ -42,18 +42,12 @@ import {
   VaultSyncTimerTickDecision,
 } from "$app-wasm";
 import {
-  activeVaultScope,
-  type AuthProvidersSnapshot,
-  unselectedVaultScope,
-} from "$lib/auth/providers";
-import {
   ProviderEventOutbox,
   EventOutboxRequestKind,
   EventOutboxTargetKind,
   type EventOutboxRequest,
   type EventOutboxTarget,
 } from "$lib/vault/sync-operation-state";
-import { ActiveVaultKind } from "$lib/vault/state/provider.svelte";
 import { ExtensionSyncPublication } from "$lib/vault/sync-extension-bridge";
 import { ProviderSyncActions } from "$lib/vault/provider-sync.svelte";
 import { VaultOperationStale } from "$lib/runtime/vault-operation-stale";
@@ -493,27 +487,12 @@ export class VaultSyncActions {
   > {
     const state = this.state;
     try {
-      const updated = await state.enqueueStorage(() => {
-        const admitted = state.admitManager();
-        if (admitted.isErr()) return storageErr(admitted.error);
-        let managerStoreScope: NookManagerStoreScope;
-        try {
-          const storeId = admitted.value.vaultStoreId;
-          managerStoreScope = storeId
+      const persisted = await state.updateStoredProviders<never>(
+        ({ snapshot, manager }) => {
+          const storeId = manager.vaultStoreId;
+          const scope = storeId
             ? NookManagerStoreScope.scoped(storeId)
             : NookManagerStoreScope.unscoped();
-        } catch (failure) {
-          return storageErr(new NativeVaultStorageFailure(failure));
-        }
-        try {
-          const providerSnapshot: AuthProvidersSnapshot = {
-            providers: state.providers,
-            activeVaultStoreId:
-              state.activeVault.kind === ActiveVaultKind.Open
-                ? activeVaultScope(state.activeVault.storeId)
-                : unselectedVaultScope(),
-          };
-          const snapshot = $state.snapshot(providerSnapshot);
           try {
             return storageOk(
               update_provider_sync_metadata(
@@ -521,23 +500,15 @@ export class VaultSyncActions {
                 providerId,
                 yaml,
                 revision,
-                managerStoreScope,
+                scope,
                 isoTimestamp(),
               ),
             );
-          } catch (failure) {
-            return storageErr(new NativeVaultStorageFailure(failure));
+          } finally {
+            scope.free();
           }
-        } finally {
-          managerStoreScope.free();
-        }
-      });
-      if (updated.isErr()) return storageErr(updated.error);
-      const persistence: Parameters<typeof state.persistProviders>[0] = {
-        replace: false,
-        providers: updated.value.providers,
-      };
-      const persisted = await state.persistProviders(persistence);
+        },
+      );
       if (persisted.isErr()) return storageErr(persisted.error);
       return storageOk(ProviderSyncMetadataUpdateOutcome.Updated);
     } finally {
@@ -783,6 +754,8 @@ export class VaultSyncActions {
       } else {
         this.clearDeviceRoster();
       }
+      if (synchronized.value === ProviderSyncOutcome.Synced)
+        state.markSynced(Date.now());
       return synchronized;
     } finally {
       state.isSyncing = false;

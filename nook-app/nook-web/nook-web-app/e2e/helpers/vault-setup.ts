@@ -1,8 +1,20 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
-import { unlockVaultOnLogin } from './settings-auth'
-import { disableVaultIdleLock, waitForStorageChainIdle } from './vault-runtime'
-import { openVaultPage } from './workspace-navigation'
+import { unlockVaultOnLogin, waitForVaultInitialized } from './settings-auth'
+import {
+  disableVaultIdleLock,
+  waitForStorageChainIdle,
+  waitForVaultAppMount,
+} from './vault-runtime'
+import { openVaultPage, showIdentityCards } from './workspace-navigation'
+
+/** Fresh Simple devices reach their invite and backup from the returning chooser. */
+export async function openReturningVaultRoutes(page: Page): Promise<void> {
+  const entry = page.getByTestId('welcome-returning')
+  await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await entry.click()
+  await expect(page.getByTestId('returning-vault-routes')).toBeVisible()
+}
 
 export async function openLoginProviderSetup(page: Page) {
   if (await page.getByTestId('provider-picker-list').isVisible()) {
@@ -13,7 +25,9 @@ export async function openLoginProviderSetup(page: Page) {
   const legacyLink = page.getByTestId('login-use-storage-provider-link')
   const addBtn = page.getByTestId('add-provider-btn')
   const providerSetup = page.getByTestId('login-provider-setup')
-  const providerEntryPoint = connectBtn
+  const welcome = page.getByTestId('welcome-returning')
+  const providerEntryPoint = welcome
+    .or(connectBtn)
     .or(legacyLink)
     .or(addBtn)
     .or(providerSetup)
@@ -34,7 +48,10 @@ export async function openLoginProviderSetup(page: Page) {
     return
   }
 
-  if (await connectBtn.isVisible()) {
+  if (await welcome.isVisible()) {
+    await openReturningVaultRoutes(page)
+    await connectBtn.click()
+  } else if (await connectBtn.isVisible()) {
     await connectBtn.click()
   } else if (await legacyLink.isVisible()) {
     await legacyLink.click()
@@ -78,12 +95,36 @@ export async function startFirstRun(page: Page): Promise<void> {
   await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
 
+/** Expose the enrollment fields in either the guided form or a standalone gate. */
+export async function revealDeviceProtectionCreateWorkflow(page: Page) {
+  const createChoice = page.getByTestId('device-protection-create-new-choice')
+  if (
+    (await createChoice.isVisible()) &&
+    (await createChoice.getAttribute('aria-expanded')) !== 'true'
+  ) {
+    await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  }
+  await expect(
+    page.getByTestId('device-protection-create-workflow'),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const options = page.getByTestId('device-protection-options')
+  if (
+    (await options.isVisible()) &&
+    !(await options.evaluate((element) => element.hasAttribute('open')))
+  ) {
+    await page.getByTestId('device-protection-options-toggle').click()
+  }
+}
+
 /** Answer the passkey prompt on screen: a browser without a key makes one
  * (first run's passkey step, or the overlay elsewhere); one with a key
  * unlocks it. */
 export async function answerPasskeyPrompt(page: Page): Promise<void> {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) {
+  if (
+    (await createChoice.isVisible()) &&
+    (await createChoice.getAttribute('aria-expanded')) !== 'true'
+  ) {
     await createChoice.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   }
   const setupBtn = page.getByTestId('device-protection-setup-btn')
@@ -95,7 +136,7 @@ export async function answerPasskeyPrompt(page: Page): Promise<void> {
   }
 }
 
-/** Complete the passkey prompt and reach the storage choice on a fresh browser. */
+/** Protect a fresh browser. Storage and vault creation remain undecided. */
 export async function createFirstRunKey(page: Page): Promise<void> {
   await startFirstRun(page)
   await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
@@ -107,66 +148,74 @@ export async function createFirstRunKey(page: Page): Promise<void> {
   })
 }
 
-/** Choose device-only storage and name the new identity. */
-export async function nameFirstIdentityOnly(
-  page: Page,
-  identityName: string,
-): Promise<void> {
-  const keepLocal = page.getByTestId('first-run-keep-local')
-  await expect(keepLocal).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await keepLocal.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const nameInput = page.getByTestId('first-run-identity-name-input')
-  await expect(nameInput).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await nameInput.fill(identityName, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await page
-    .getByTestId('first-run-identity-create-btn')
-    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-}
-
-/** Keep the new identity on this browser, name it, then create its first
- * vault under the same name when setup asks. */
-export async function nameFirstIdentityHere(
+/** Name the offline vault on a newly protected device. */
+export async function nameFirstVault(
   page: Page,
   vaultName: string,
 ): Promise<void> {
-  await nameFirstIdentityOnly(page, vaultName)
   const vaultStep = page.getByTestId('first-run-vault-step')
   await expect(vaultStep).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await vaultStep
     .getByTestId('login-vault-name-input')
     .fill(vaultName, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await vaultStep
-    .getByTestId('login-create-device-vault-btn')
-    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  const submit = vaultStep.getByTestId('login-create-device-vault-btn')
+  await submit.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // The valid form disables Create while its native save runs. Success leaves
+  // the form, while failure re-enables it. The test deadline bounds both paths.
+  await submit.and(page.locator(':disabled')).waitFor({
+    state: 'hidden',
+    timeout: 0,
+  })
 }
 
-/** First run keeps a new identity on this browser under `label` and skips
- * its first vault; its unlocked card is returned. */
-export async function keepIdentityWithoutVault(
+export async function createFirstLocalVault(
   page: Page,
-  label: string,
-): Promise<Locator> {
+  vaultName: string,
+): Promise<void> {
+  await page.getByTestId('setup-open-vault').click()
+  await nameFirstVault(page, vaultName)
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Explicitly create in the selected cloud after discovery has completed. */
+export async function createFirstCloudVault(
+  page: Page,
+  vaultName: string,
+): Promise<void> {
+  await page.getByTestId('guided-inventory-backup').click()
+  await page.getByTestId('login-vault-name-input').fill(vaultName)
+  await page.getByTestId('guided-create-cloud-vault').click()
+}
+
+/** A deliberately established vaultless keyring differs from an installation
+ * still choosing storage. Establish it with the normal signed naming command. */
+export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
-  await startFirstRun(page)
-  await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  await createFirstRunKey(page)
+  await page.evaluate(async () => {
+    const manager = window.__nookVault?.admitManager()
+    if (!manager || manager.isErr())
+      throw new Error('Expected an unlocked device')
+    await manager.value.name_fresh_identity('Personal')
   })
-  const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) await createChoice.click()
-  await page.getByTestId('device-protection-setup-btn').click()
-  await nameFirstIdentityOnly(page, label)
+  // Reopen as a locked device so the fixture exercises explicit authorization.
+  await page.evaluate(() =>
+    localStorage.setItem('nook_e2e_manual_passkey', 'true'),
+  )
+  // An identity with no vault can be managed through its own address.
+  await page.goto('/identities')
+  return unlockVaultlessIdentity(page)
+}
 
-  // Kept on this browser, the identity asks about its first vault.
-  await expect(page.getByTestId('first-run-vault-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await page.getByTestId('first-run-vault-skip').click()
-
-  const card = page.getByTestId('identity-card').filter({
-    has: page.getByTestId('identity-card-label').getByText(label, {
-      exact: true,
-    }),
-  })
+/** Unlock the existing identity from its card, leaving its first vault uncreated. */
+export async function unlockVaultlessIdentity(page: Page): Promise<Locator> {
+  await waitForVaultInitialized(page)
+  await showIdentityCards(page)
+  const card = page.getByTestId('identity-card')
+  await expect(card).toHaveAttribute('data-status', 'locked')
+  await card.getByTestId('identity-unlock').click()
   await expect(card).toHaveAttribute('data-status', 'unlocked', {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -179,19 +228,21 @@ async function waitForFirstVault(
   vaultName: string,
   readySurface: Locator,
 ): Promise<void> {
-  const storageStep = page.getByTestId('first-run-storage-step')
-  await expect(storageStep.or(readySurface).first()).toBeVisible({
+  const firstVault = page.getByTestId('first-run-vault-step')
+  const storage = page.getByTestId('first-run-storage-step')
+  await expect(
+    firstVault.or(readySurface).or(storage).filter({ visible: true }).first(),
+  ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await storageStep.isVisible())
-    await nameFirstIdentityHere(page, vaultName)
+  if (await storage.isVisible()) await createFirstLocalVault(page, vaultName)
+  else if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
   await expect(readySurface).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
 
-/** The first vault's setup ends on the identities: name the identity when
- * setup asks, then open the new vault from its row there. */
+/** Name the offline vault when setup asks, then open it. */
 export async function expectFirstVaultOpen(
   page: Page,
   vaultName = 'Test vault',
@@ -216,7 +267,7 @@ export async function createLocalVaultOnLogin(
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 
-  // Fresh setup asks for protection and a storage choice before naming.
+  // Fresh setup protects the device before naming its offline vault.
   // A browser that already has an identity names its next vault immediately.
   const createIdentity = page.getByTestId('first-run-create-identity-btn')
   const nameInput = page.getByTestId('login-vault-name-input')
@@ -244,18 +295,17 @@ export async function createLocalVaultOnLogin(
     .getByTestId('passkey-auth-overlay')
     .or(page.getByTestId('first-run-protect-step'))
   const readySurface = page.getByTestId(readyTestId)
-  const storageStep = page.getByTestId('first-run-storage-step')
+  const firstVault = page.getByTestId('first-run-vault-step')
   const vaultError = page.getByTestId('vault-error')
-  await expect
-    .poll(
-      async () =>
-        (await passkeyOverlay.isVisible()) ||
-        (await readySurface.isVisible()) ||
-        (await storageStep.isVisible()) ||
-        (await vaultError.isVisible()),
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe(true)
+  await expect(
+    passkeyOverlay
+      .or(readySurface)
+      .or(firstVault)
+      .or(page.getByTestId('first-run-storage-step'))
+      .or(vaultError)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   if (await vaultError.isVisible()) {
     throw new Error(
       `Local vault creation failed: ${await vaultError.innerText()}`,
@@ -271,7 +321,6 @@ export async function createLocalVaultOnLogin(
   // The vault exists now: keep the 2.5 s e2e idle lock from locking it while
   // the identities page leads into it.
   await disableVaultIdleLock(page)
-  // The first vault's setup ends on the identities; the vault opens there.
   if (readyTestId === 'vault-panel' || readyTestId === 'authenticated-shell')
     await openVaultPage(page)
   await expect(readySurface).toBeVisible({
@@ -298,6 +347,7 @@ export async function createLocalVaultOnLogin(
 
 export async function connectLocalVault(page: Page) {
   await page.goto('/app/')
+  await waitForVaultAppMount(page)
   await expect(
     page.getByTestId('vault-panel').or(page.getByTestId('login-gate')),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -331,7 +381,6 @@ export async function connectLocalVault(page: Page) {
     ((await chooser.isVisible()) || (await newVaultRow.isVisible()))
   ) {
     await createLocalVaultOnLogin(page)
-    await disableVaultIdleLock(page)
     return
   }
 
@@ -397,4 +446,18 @@ export async function fillSeedPhraseGrid(page: Page, words: readonly string[]) {
     }
     await page.getByTestId(`seed-word-${index + 1}`).fill(word)
   }
+}
+
+/** Simulate a synced passkey while preserving independent browser storage. */
+export async function syncMockPasskey(
+  sender: Page,
+  receiver: Page,
+): Promise<void> {
+  await receiver.goto(new URL('/app/', sender.url()).href)
+  const handle = await sender.evaluate(() => window.name)
+  expect(handle.startsWith('nook-e2e-passkey:')).toBe(true)
+  await receiver.evaluate((value) => {
+    window.name = value
+  }, handle)
+  await receiver.reload()
 }

@@ -3,7 +3,6 @@
 //! Rust groups the listed vaults by identity, decides each identity's
 //! standing from the listing and the checks run on the page, and names the
 //! decisions it allows. The setup and recovery screens only render them.
-use super::wasm_bindgen;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     CredentialCheckReport, IdentitySession, ProviderIdentityChoice, ProviderIdentityChoices,
@@ -12,6 +11,7 @@ use nook_core::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// A listing, the checks run on its page, and whether an identity is in use.
 #[derive(Debug, Clone, Serialize, Deserialize, Tsify)]

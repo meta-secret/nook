@@ -1,6 +1,7 @@
 import type { NookVaultManager } from "$app-wasm";
 import {
   NativeVaultStorageFailure,
+  VaultStorageFailureKind,
   ProviderDraftIncompleteFailure,
 } from "$lib/runtime/storage-failure";
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
@@ -78,6 +79,8 @@ type VaultConnectStatusDiscoveryCompletion = {
 };
 
 export interface ProviderLoadOptions {
+  readonly selectVault?: boolean;
+  readonly current?: () => boolean;
   readonly ensureLocalRow: boolean;
 }
 
@@ -86,6 +89,7 @@ export interface ProviderLoad {
 }
 
 export interface ProviderPersistenceOptions {
+  readonly current?: () => boolean;
   readonly replace: boolean;
   readonly providers: readonly StorageProvider[];
 }
@@ -293,6 +297,12 @@ export class VaultProviderActions {
   async loadProviders({ options }: ProviderLoad) {
     const state = this.state;
     const loaded = await state.enqueueStorage(async () => {
+      if (options.current && !options.current())
+        return storageErr(
+          new StorageOperationFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          ),
+        );
       const manager = state.admitManager();
       if (manager.isErr()) return storageErr(manager.error);
       try {
@@ -305,13 +315,19 @@ export class VaultProviderActions {
         return storageErr(new NativeVaultStorageFailure(failure));
       }
     });
+    if (options.current && !options.current())
+      return storageErr(
+        new StorageOperationFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     if (loaded.isErr()) return storageErr(loaded.error);
     const snapshot = loaded.value;
     state.providers = snapshot.providers;
-    if (state.selectedLoginVault.kind === LoginVaultSelectionKind.Selected) {
-      state.openActiveVault(state.selectedLoginVault.storeId);
-    } else if (snapshot.activeVaultStoreId.state === "storeId") {
-      state.openActiveVault(snapshot.activeVaultStoreId.value);
+    if (options.selectVault !== false) {
+      if (state.selectedLoginVault.kind === LoginVaultSelectionKind.Selected) {
+        state.openActiveVault(state.selectedLoginVault.storeId);
+      } else if (snapshot.activeVaultStoreId.state === "storeId") {
+        state.openActiveVault(snapshot.activeVaultStoreId.value);
+      }
     }
     state.providersLoaded = true;
     log.debug("providers loaded");
@@ -380,6 +396,12 @@ export class VaultProviderActions {
           : "replace",
     };
     const snapshot = await state.enqueueStorage(async () => {
+      if (opts.current && !opts.current())
+        return storageErr(
+          new StorageOperationFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          ),
+        );
       const admittedManager = state.admitManager();
       if (admittedManager.isErr()) return storageErr(admittedManager.error);
       try {
@@ -390,6 +412,10 @@ export class VaultProviderActions {
         return storageErr(new NativeVaultStorageFailure(nativeFailure));
       }
     });
+    if (opts.current && !opts.current())
+      return storageErr(
+        new StorageOperationFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     if (snapshot.isErr()) return storageErr(snapshot.error);
     state.providers = snapshot.value.providers;
     return storageOk(ProviderPersistenceOutcome.Persisted);

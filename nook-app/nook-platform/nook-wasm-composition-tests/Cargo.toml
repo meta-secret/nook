@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [dev-dependencies]
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 nook-auth2 = { path = "../nook-auth2" }
 nook-companion-core = { path = "../nook-companion-core" }
 nook-companion-wasm = { path = "../nook-companion-wasm" }

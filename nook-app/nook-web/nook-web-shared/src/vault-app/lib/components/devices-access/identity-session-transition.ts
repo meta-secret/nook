@@ -1,3 +1,4 @@
+import { IdentityDirectoryLoadKind } from "./identity-directory-view";
 import type { VaultState } from "$lib/vault.svelte";
 import { set_vault_session_locked } from "$app-wasm";
 
@@ -8,6 +9,9 @@ export class IdentitySessionTransition {
   clearPriorIdentity(): void {
     set_vault_session_locked(true);
     this.vault.clearUnlockedSession(false);
+    // A cached directory names the previous selection. Its header and
+    // memberships must not be projected with the new authentication state.
+    this.vault.identityDirectory = { kind: IdentityDirectoryLoadKind.Loading };
     this.vault.clearIdentityProviderSession();
     this.vault.localVaultPresent = false;
     this.vault.providersLoaded = false;

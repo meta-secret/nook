@@ -15,6 +15,7 @@
   } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
   import { tick } from "svelte";
+  import SentinelDeliveryCopy from "./SentinelDeliveryCopy.svelte";
   import EnrollmentQrCode from "$lib/components/EnrollmentQrCode.svelte";
   import {
     SentinelRequestClipboard,
@@ -196,15 +197,16 @@
   }
 
   async function addParticipant() {
-    if (!response.trim() || isBusy || actionBusy) return;
+    const payload = response.trim();
+    if (!payload || isBusy || actionBusy) return;
     actionBusy = true;
     try {
-      const added = await onAddParticipant(response.trim());
+      const added = await onAddParticipant(payload);
       if (added.isErr()) {
         vault.errorMsg = vault.t(added.error.translationKey);
         return;
       }
-      response = "";
+      if (response.trim() === payload) response = "";
     } finally {
       actionBusy = false;
     }
@@ -443,6 +445,7 @@
                 <div class="mt-4 grid gap-3 sm:grid-cols-[110px_1fr]">
                   <EnrollmentQrCode
                     enrollmentLink={delivery.payload}
+                    fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
                     loadingLabel={vault.t(
                       I18N_KEYS.LoginSentinelGenesisQrLoading,
                     )}
@@ -460,6 +463,7 @@
                       readonly
                       data-testid="sentinel-genesis-delivery-output"
                       value={delivery.payload}></textarea>
+                    <SentinelDeliveryCopy {vault} payload={delivery.payload} />
                   </div>
                 </div>
               {/each}

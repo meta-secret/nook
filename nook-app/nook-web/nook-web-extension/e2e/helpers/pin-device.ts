@@ -59,15 +59,20 @@ export async function ensurePinProtectedPopup(
   const initialSetup = popupPage.getByTestId(
     'device-protection-create-new-choice',
   )
-  const visibleSurface = companionHome.or(pinUnlock).or(initialSetup).first()
-  await expect(visibleSurface).toBeVisible({
-    timeout: 45_000,
-  })
-
+  const surfaces = companionHome
+    .or(pinUnlock)
+    .or(initialSetup)
+    .filter({ visible: true })
+  await expect(surfaces.first()).toBeVisible({ timeout: 45_000 })
+  const visibleIds = await surfaces.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute('data-testid')),
+  )
   const surfaceObservation: PinDeviceEntrySurfaceObservation = {
-    companionHomeVisible: await companionHome.isVisible(),
-    pinUnlockVisible: await pinUnlock.isVisible(),
-    initialSetupVisible: await initialSetup.isVisible(),
+    companionHomeVisible: visibleIds.includes('extension-toolbar-menu'),
+    pinUnlockVisible: visibleIds.includes('device-protection-pin-unlock-btn'),
+    initialSetupVisible: visibleIds.includes(
+      'device-protection-create-new-choice',
+    ),
   }
   const entrySurface = classifyPinDeviceEntrySurface(surfaceObservation)
   if (entrySurface === PinDeviceEntrySurfaceKind.Waiting) {

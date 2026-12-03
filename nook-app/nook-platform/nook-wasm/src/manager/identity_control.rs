@@ -10,6 +10,7 @@ mod app_addition;
 mod connection;
 mod invite;
 mod join_request;
+mod listed_vault;
 mod local_folder_log;
 mod log_creation;
 mod membership;
@@ -164,12 +165,7 @@ impl NookVaultManager {
             app_key,
             membership: projection,
         })
-        .await?;
-        // A vault deleted from the identity everywhere leaves this browser too.
-        for store_id in &state.removed_vaults {
-            NookDatabase::forget_vault_removed_from_identity(store_id.as_str()).await?;
-        }
-        Ok(())
+        .await
     }
 
     /// Union one identity log with the prepared provider's identity namespace.
@@ -339,6 +335,35 @@ mod browser_tests {
             })
         }
 
+        /// Start a distinct protected installation with the same signed history
+        /// it would receive from the identity's cloud.
+        async fn fresh_manager_at(identity_id: &IdentityId) -> anyhow::Result<NookVaultManager> {
+            let events = NookDatabase::load_identity_log(identity_id)
+                .await?
+                .storage_bytes()?;
+            let mut manager = NookVaultManager::new();
+            Founder::js(manager.delete_local_browser_data().await)?;
+            Founder::js(
+                manager
+                    .finish_pin_device_protection("joiner pin".to_owned())
+                    .await,
+            )?;
+            Founder::js(
+                manager
+                    .bind_local_identity_to_invitation(
+                        identity_id.as_str().to_owned(),
+                        "Work".to_owned(),
+                    )
+                    .await,
+            )?;
+            NookDatabase::save_identity_events(IdentityLogWrite {
+                identity_id,
+                events: &events,
+            })
+            .await?;
+            Ok(manager)
+        }
+
         /// Sign this installation into the founder's local log with an
         /// invite, as a union with a mount would deliver it.
         async fn join_with_invite(
@@ -412,20 +437,47 @@ mod browser_tests {
             .encode()?)
         }
 
-        async fn issue_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
-            let input = NookEnrollmentIssueInput::for_identity(
+        fn issue_input(identity_id: &IdentityId) -> anyhow::Result<NookEnrollmentIssueInput> {
+            Founder::js(NookEnrollmentIssueInput::for_identity(
                 vec![NookEnrollmentProvider::local()],
                 identity_id.as_str().to_owned(),
                 "Work".to_owned(),
                 "entry-1".to_owned(),
                 "2026-10-13T00:00:00Z".to_owned(),
-            )
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            ))
+        }
+
+        async fn issue_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
+            let input = Self::issue_input(identity_id)?;
             Founder::js(
                 self.manager
                     .issue_identity_invite_code(&input, INVITE_PASSPHRASE.to_owned())
                     .await,
             )
+        }
+
+        async fn expired_code(&mut self, identity_id: &IdentityId) -> anyhow::Result<String> {
+            let invite = EnrollmentInvite {
+                invite_id: nook_core::IdentityInviteId::generate()?,
+                signing_seed: nook_core::InviteSigningSeed::generate()?,
+                vaults: Vec::new(),
+            };
+            let expired = nook_core::IdentityInviteIssue {
+                invite_id: &invite.invite_id,
+                invite_key: &invite.signing_seed.signing_key()?,
+                expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
+            }
+            .operation();
+            self.manager
+                .append_identity_operations(vec![expired])
+                .await?;
+            Ok(nook_core::EnrollmentIssuance {
+                input: &Self::issue_input(identity_id)?.to_core(invite)?,
+                password: INVITE_PASSPHRASE,
+                entry_label: "",
+            }
+            .check()?
+            .issue()?)
         }
 
         /// Issue an invite code and open it as its holder would.
@@ -443,6 +495,117 @@ mod browser_tests {
             let providers = Self::providers()?;
             Ok(Founder::js(self.manager.identity_control_snapshot(&providers).await)?.decode()?)
         }
+    }
+
+    #[wasm_bindgen_test]
+    async fn listed_vault_opens_an_identity_grant_before_individual_enrollment()
+    -> anyhow::Result<()> {
+        use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
+        use nook_core::{PlacedNamespace, StoreId, VaultEvent};
+
+        let mut founder = Founder::new("listed founder").await?;
+        Founder::js(founder.manager.ensure_identity_control_log().await)?;
+        Founder::js(
+            founder
+                .manager
+                .reconcile_open_vault_with_identity_log()
+                .await,
+        )?;
+        let id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
+        let store_id = StoreId::parse(&founder.store_id())?;
+        let records = founder
+            .manager
+            .export_event_log_records()
+            .await?
+            .into_iter()
+            .map(|r| {
+                Ok(LocalFolderEventWrite {
+                    event_id: r.event_id,
+                    content: String::from_utf8(
+                        VaultEvent::serialize_event_storage_yaml(&r.event)?.into(),
+                    )?,
+                })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let invite = founder.issue_code(&id).await?;
+        let mut joining = Joiner::fresh_manager_at(&id).await?;
+        Founder::js(
+            joining
+                .join_identity_with_invite(
+                    invite,
+                    INVITE_PASSPHRASE.to_owned(),
+                    &StorageConnection::Local.encode()?,
+                )
+                .await,
+        )?;
+        let joined = joining.unlocked_app_key()?;
+        let state = IdentityControlState::project(&NookDatabase::load_identity_log(&id).await?)?;
+        let vault = state
+            .vault(&store_id)
+            .ok_or_else(|| anyhow::anyhow!("missing registered vault"))?;
+        assert!(matches!(
+            vault.current_dek_for(joined.app_id()),
+            nook_core::IdentityVaultDekLookup::Granted(_)
+        ));
+        assert!(
+            NookDatabase::load_local_event_store(store_id.as_str())
+                .await?
+                .event_ids()
+                .is_empty()
+        );
+        let handles = LocalFolderHandles::current();
+        let folder = format!("listed-keyring-{}", id.as_str());
+        handles.register_private_folder(&folder).await?;
+        let opened = handles.open_folder(&folder).await?;
+        opened
+            .write_events(
+                &PlacedNamespace::vault(id.clone(), store_id.clone()),
+                &records,
+            )
+            .await?;
+        let source = crate::NookRemoteSource::LocalFolder {
+            handle_id: folder.clone().try_into()?,
+        }
+        .encode()?;
+        // Vault bytes alone do not grant this participant access.
+        assert!(
+            joining
+                .open_listed_vault(&source, store_id.as_str(), 20)
+                .await
+                .is_err()
+        );
+        assert!(
+            NookDatabase::load_local_event_store(store_id.as_str())
+                .await?
+                .event_ids()
+                .is_empty()
+        );
+        handles
+            .write_identity_log(
+                &folder,
+                &id,
+                &NookDatabase::load_identity_log(&id)
+                    .await?
+                    .storage_bytes()?,
+            )
+            .await?;
+        Founder::js(
+            joining
+                .open_listed_vault(&source, store_id.as_str(), 20)
+                .await,
+        )?;
+        assert_eq!(joining.vault.store_id, store_id.as_str());
+        let graph = NookDatabase::load_local_event_store(store_id.as_str())
+            .await?
+            .load_graph(store_id.as_str())?;
+        assert!(
+            graph
+                .authorized_roster()?
+                .members
+                .iter()
+                .any(|m| &m.device_id == joined.app_id())
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -668,6 +831,55 @@ mod browser_tests {
                 .await,
         )?;
         Founder::js(founder.manager.delete_local_browser_data().await)?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn invite_redemption_reports_expiry_and_only_allows_replay_on_the_joined_device()
+    -> anyhow::Result<()> {
+        let mut founder = Founder::new("founder pin").await?;
+        Founder::js(founder.manager.ensure_identity_control_log().await)?;
+        let identity_id = IdentityId::parse(&founder.snapshot().await?.identity_id)?;
+        let code = founder.issue_code(&identity_id).await?;
+        let expired = founder.expired_code(&identity_id).await?;
+        let local = StorageConnection::Local.encode()?;
+        let mut first = Joiner::fresh_manager_at(&identity_id).await?;
+        let Err(expiry) = first
+            .join_identity_with_invite(expired, INVITE_PASSPHRASE.to_owned(), &local)
+            .await
+        else {
+            anyhow::bail!("an expired link cannot enroll a device");
+        };
+        assert_eq!(
+            js_sys::Error::from(wasm_bindgen::JsValue::from(expiry)).message(),
+            i18n_keys::JOIN_INVITE_EXPIRED
+        );
+        for _ in 0..2 {
+            Founder::js(
+                first
+                    .join_identity_with_invite(code.clone(), INVITE_PASSPHRASE.to_owned(), &local)
+                    .await,
+            )?;
+        }
+        let mut second = Joiner::fresh_manager_at(&identity_id).await?;
+        let Err(consumed) = second
+            .join_identity_with_invite(code, INVITE_PASSPHRASE.to_owned(), &local)
+            .await
+        else {
+            anyhow::bail!("another installation needs a fresh link");
+        };
+        assert_eq!(
+            js_sys::Error::from(wasm_bindgen::JsValue::from(consumed)).message(),
+            i18n_keys::JOIN_INVITE_ALREADY_USED
+        );
+        Founder::js(second.delete_local_browser_data().await)?;
         Ok(())
     }
 

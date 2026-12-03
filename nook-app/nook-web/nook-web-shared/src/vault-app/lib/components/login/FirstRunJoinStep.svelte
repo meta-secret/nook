@@ -14,20 +14,33 @@ here to compare. There is no polling: Check again reads the answer.
   import { FirstRunActions } from '$lib/vault/first-run'
   import { FirstRunJoinKind } from '$lib/vault/identity-join-wait'
 
-  let { vault }: { vault: VaultState } = $props()
+  let {
+    vault,
+    continuation,
+  }: {
+    vault: VaultState
+    continuation?: {
+      label: string
+      check: () => Promise<void>
+      leave: () => void
+    }
+  } = $props()
 
   const actions = $derived(new FirstRunActions(vault))
   let checking = $state(false)
   const identity = $derived(
-    vault.firstRunJoin.kind === FirstRunJoinKind.Asked
-      ? vault.firstRunJoin.join.label
-      : '',
+    continuation
+      ? continuation.label
+      : vault.firstRunJoin.kind === FirstRunJoinKind.Asked
+        ? vault.firstRunJoin.join.label
+        : '',
   )
 
   async function check(): Promise<void> {
     checking = true
     try {
-      await actions.checkJoin()
+      if (continuation) await continuation.check()
+      else await actions.checkJoin()
     } finally {
       checking = false
     }
@@ -43,9 +56,9 @@ here to compare. There is no polling: Check again reads the answer.
       {vault}
       testId="first-run-join-back"
       disabled={checking || vault.isVerifying}
-      onBack={() => actions.backFromKeyring()}
+      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
     />
-    {#if vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
+    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
       <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
     {/if}
   </div>

@@ -2,8 +2,8 @@
 
 ## 1. Wasm Bindgen Setup
 
-- Use `wasm-bindgen = "0.2.129"` (see workspace
-  `nook-app/nook-platform/Cargo.toml`).
+- Use `wasm-bindgen = "0.2.130"` as declared in
+  `nook-app/nook-platform/nook-wasm/Cargo.toml`.
 - Export functions with `#[wasm_bindgen]`. Domain logic stays in `nook-core`; WASM wraps I/O and session state.
 - Keep exported function and method names unchanged. Do not add callable
   `js_name` overrides. Generated TypeScript calls the authored Rust name, even

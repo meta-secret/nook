@@ -1,8 +1,5 @@
 import { test } from '@playwright/test'
-import {
-  nameFirstIdentityHere,
-  openVaultPage,
-} from '../../nook-web-app/e2e/helpers'
+import { createFirstLocalVault } from '../../nook-web-app/e2e/helpers'
 import {
   pairExtension,
   protectExtensionWithPin,
@@ -20,8 +17,7 @@ test('local keyring with a PIN, a login, the extension paired, no provider', asy
     const browser = await devices.open('this-device')
     await protectExtensionWithPin(browser)
     const vault = await startVaultWithPin(browser)
-    await nameFirstIdentityHere(vault, 'Local keyring')
-    await openVaultPage(vault)
+    await createFirstLocalVault(vault, 'Local keyring')
     await saveLogin(vault)
     await pairExtension(browser, vault)
   })

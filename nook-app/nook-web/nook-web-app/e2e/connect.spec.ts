@@ -1,3 +1,4 @@
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import { expect, test } from './fixtures'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
 import {
@@ -9,6 +10,7 @@ import {
   expectAppLogMilestones,
   flushNookLogPersistQueue,
   openLoginProviderSetup,
+  openReturningVaultRoutes,
   readPersistedAppLogs,
   reloadUnlockWithSyncProvider,
   UI_TIMEOUT_MS,
@@ -68,18 +70,13 @@ test.describe('vault connect flow', () => {
       ),
     ).toBeFalsy()
     await expect(page.getByTestId('login-gate')).not.toBeVisible()
-    // The open vault's panel offers the browser extension; the identity's
-    // card offers its protection checklist, whose open step opens Sync.
+    // From the ordinary workspace, the vault offers the extension and the
+    // identity's Add provider action offers Google Drive.
     await openOpenVaultPanel(page)
     await expect(page.getByTestId('vault-extension-install')).toBeVisible()
-    const protection = page.getByTestId('identity-protection-toggle')
-    await expect(protection).toContainText('0 of 3 done')
-    await protection.click()
-    await expect(page.getByTestId('identity-protection-risk')).toContainText(
-      'Only this browser has your vaults',
-    )
-    await page.getByTestId('identity-protection-action').click()
-    await expect(page.getByTestId('storage-providers-section')).toBeVisible()
+    await beginAddSyncProvider(page)
+    await page.getByTestId('provider-option-oauth-file').click()
+    await expect(page.getByTestId('google-oauth-setup')).toBeVisible()
   })
 
   test('github setup keeps sync step locked until token is entered', async ({
@@ -106,11 +103,38 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('get-started-path-join')).toHaveCount(0)
     await expect(page.getByTestId('replication-mode-select')).toHaveCount(0)
 
-    // Creating and restoring share the first screen as separate actions.
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toBeEnabled()
-    await expect(page.getByTestId('login-paths')).toBeVisible()
+    await expect(page.getByTestId('login-paths')).toHaveCount(0)
+    const previous = page.getByTestId('welcome-returning')
+    await previous.focus()
+    await previous.press('Enter')
+    const returning = page.getByTestId('returning-vault-routes')
+    await expect(
+      returning.getByRole('heading', {
+        name: enLocale.first_run.returning,
+      }),
+    ).toBeFocused()
+    await expect(
+      returning.getByRole('button', {
+        name: enLocale.first_run.path_add_device,
+      }),
+    ).toHaveAccessibleDescription('')
+    await expect(
+      returning.getByRole('button', { name: enLocale.first_run.path_recover }),
+    ).toHaveAccessibleDescription('')
+    await expect(page.getByTestId('first-run-create-identity-btn')).toHaveCount(
+      0,
+    )
+    const progress = page.getByTestId('receiver-steps')
+    await expect(progress).toHaveAttribute('start', '4')
+    await expect(progress.getByRole('listitem')).toHaveCount(2)
+    await expect(progress.locator('[aria-current="step"]')).toContainText(
+      'Connect this device',
+    )
+    await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
+    await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await page.getByTestId('login-connect-storage-btn').click()
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()
     await expect(page.getByTestId('first-vault-start')).not.toBeVisible()
@@ -119,6 +143,10 @@ test.describe('vault connect flow', () => {
       'href',
       'https://github.com/meta-secret/nook',
     )
+    await page.getByTestId('login-back-to-get-started').click()
+    await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
+    await page.getByTestId('returning-back').click()
+    await expect(previous).toBeFocused()
   })
 
   test('the connect route owns create and join and reports its steps to the extension', async ({
@@ -166,6 +194,7 @@ test.describe('vault connect flow', () => {
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toBeVisible()
+    await openReturningVaultRoutes(page)
     await expect(page.getByTestId('login-join-identity-btn')).toBeVisible()
     await expect
       .poll(() =>

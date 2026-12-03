@@ -265,10 +265,11 @@ Current dashboard requirements:
   - Every local identity remains visible while one identity is selected.
   - Each identity chip shows its app count and vault count.
   - The selected identity's detail follows below the chips on every width.
-- Identity cards on the hub open Keys focused on their identity; the **New
-  identity** card opens Keys with identity creation already started.
-- Selecting an identity changes the local browse context without changing the
-  persisted authorization selection.
+- The identities hub shows one keyring at a time. **Switch keyring**
+  starts a local switch or previews another installation. **Create
+  keyring** and **Join keyring** provide separate ways to add a keyring.
+- Selecting a chip on the Keys page changes the local browse context
+  without changing the persisted authorization selection.
 - The directory and access evidence derive current-installation ownership from
   the same live Rust session app key.
   - Rust returns the directory, current-browser ownership, and access evidence

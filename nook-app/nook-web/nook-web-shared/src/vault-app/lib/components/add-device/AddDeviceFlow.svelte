@@ -8,7 +8,7 @@ Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
   import { Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
-  import { onMount, type ComponentProps } from 'svelte'
+  import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
   import IdentityStandingNotices from '$lib/components/identity-control/IdentityStandingNotices.svelte'
@@ -20,7 +20,11 @@ Every place that offers "Add a device" opens this.
   import { localizeProviderLabel } from '$lib/auth/providers'
   import { enrollmentBrowser } from '$lib/enrollment/code'
   import type { VaultState } from '$lib/vault.svelte'
+  import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
   import { DeviceJoinMounts } from './device-join-mounts'
+  import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
+  import DeviceSetupGuide from '$lib/components/login/DeviceSetupGuide.svelte'
   import PairingDiagram from './PairingDiagram.svelte'
   import { PairingProgress, PairingStage } from './pairing-stage'
   import { S3KeyFormRequests } from '$lib/vault/s3-key-form-request'
@@ -30,24 +34,45 @@ Every place that offers "Add a device" opens this.
   let {
     vault,
     identityName,
+    keyringId,
+    vaultName,
     onBack,
     onOpenSync,
+    onBackToCloud,
+    selectedCloud = '',
+    deviceCount = 0,
+    preferredMountId,
     onManageAccounts,
   }: {
     vault: VaultState
     identityName: string
+    /** An explicitly selected and unlocked keyring, independently of any open vault. */
+    keyringId?: string
+    /** Open vault shown in the guided setup. Identity-only and Sentinel flows use their own frame. */
+    vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
+    onBackToCloud?: () => void
+    selectedCloud?: string
+    deviceCount?: number
+    preferredMountId?: string
     /** Authorize another account on a sync provider. */
     onManageAccounts: () => void
   } = $props()
 
+  let preparing = $state(false)
+  let surface: HTMLElement
+  const guideLabel = $derived(keyringId ? identityName : vaultName)
+  const guided = $derived(typeof guideLabel === 'string')
+  const guidedMount = $derived(Boolean(onBackToCloud || keyringId))
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
   const standing = $derived(new IdentityStandingPresentation(snapshot))
-  const isBusy = $derived(control.busy || vault.isSaving || vault.isVerifying)
+  const isBusy = $derived(
+    control.busy || vault.isSaving || vault.isVerifying || vault.isInviteBusy,
+  )
   const joinMounts = $derived.by(() => {
     const mountRequest: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
       mounts: control.mounts,
@@ -55,10 +80,22 @@ Every place that offers "Add a device" opens this.
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
+  const invitationMounts = $derived(
+    preferredMountId
+      ? joinMounts.filter((mount) => mount.id === preferredMountId)
+      : joinMounts,
+  )
+  const driveAccountFirst = $derived(
+    guidedMount &&
+      invitationMounts.some(
+        ({ provider }) =>
+          provider.type === 'oauth-file' && provider.preset === 'google-drive',
+      ),
+  )
   const progress = $derived.by(() => {
     const facts: ConstructorParameters<typeof PairingProgress>[0] = {
       member: standing.isMember(),
-      cloudReady: joinMounts.length > 0,
+      cloudReady: invitationMounts.length > 0,
       inviteReady: vault.enrollmentCode !== '',
     }
     return new PairingProgress(facts)
@@ -68,6 +105,14 @@ Every place that offers "Add a device" opens this.
     vault.t(I18N_KEYS.AddDeviceProgressCloud),
     vault.t(I18N_KEYS.AddDeviceProgressInvite),
   ])
+  const cloudCaption = $derived.by(() => {
+    if (!selectedCloud) return vault.t(I18N_KEYS.FirstRunGuideDeviceCaption)
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.FirstRunGuideSyncsThrough,
+      replacements: { cloud: selectedCloud },
+    }
+    return vault.t(request)
+  })
   const providerLabel = $derived.by(() => {
     const [mount] = joinMounts
     if (!mount) return ''
@@ -99,11 +144,22 @@ Every place that offers "Add a device" opens this.
     return vault.t(manualRequest)
   })
 
-  /** The key the new device needs is not saved yet: add it on the Sync
-   * page, whose Add key form for that provider opens. */
+  async function prepare(): Promise<void> {
+    preparing = true
+    await tick()
+    surface
+      .querySelector<HTMLElement>('[data-testid="onboard-settings-heading"]')
+      ?.focus()
+  }
+
+  function leave(destination: () => void): void {
+    vault.clearEnrollmentCode()
+    destination()
+  }
+
   function addS3Key(providerId: string): void {
     vault.s3KeyFormRequest = S3KeyFormRequests.open(providerId)
-    onManageAccounts()
+    leave(onManageAccounts)
   }
 
   function reportFailure(translationKey: Parameters<typeof vault.t>[0]) {
@@ -111,27 +167,50 @@ Every place that offers "Add a device" opens this.
   }
 
   onMount(() => {
-    void control.followOpenVault().then((refreshed) => {
-      if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
-    })
+    if (keyringId || driveAccountFirst) {
+      const heading = surface.querySelector<HTMLElement>(
+        '[data-testid="onboard-settings-heading"]',
+      )
+      if (heading) focusHeadingOnEntry(heading)
+    }
+    if (!keyringId) {
+      void control.followOpenVault().then((refreshed) => {
+        if (refreshed.isErr()) reportFailure(refreshed.error.translationKey)
+      })
+    }
+    return () => {
+      // The embedded hub owns teardown across its in-place cloud editor.
+      if (!onBackToCloud) vault.clearEnrollmentCode()
+    }
   })
 </script>
+
+{#snippet cloudBack()}
+  {#if onBackToCloud}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+      testId="setup-back-to-cloud"
+      disabled={isBusy}
+      onBack={onBackToCloud}
+    />
+  {/if}
+{/snippet}
 
 {#snippet done()}
   <Button
     type="button"
-    class="nk-go h-11 justify-self-start px-5"
+    variant={guidedMount ? 'ghost' : 'default'}
+    class={guidedMount
+      ? 'device-setup-secondary'
+      : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
     data-testid="add-device-done"
-    onclick={onBack}
+    onclick={() => leave(onBack)}
   >
     {vault.t(I18N_KEYS.AddDeviceDone)}
   </Button>
 {/snippet}
 
-<section
-  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 py-4 sm:py-8"
-  data-testid="add-device-page"
->
+{#snippet legacyHeader()}
   <header class="nk-frame-tab nk-hero relative">
     <CipherField class="nk-hero-cipher" />
     <div
@@ -168,7 +247,9 @@ Every place that offers "Add a device" opens this.
   </header>
 
   <StepProgress {steps} current={progress.step} testId="add-device-progress" />
+{/snippet}
 
+{#snippet actions()}
   <IdentityStandingNotices {vault} />
 
   {#if vault.errorMsg}
@@ -183,7 +264,7 @@ Every place that offers "Add a device" opens this.
 
   {#if snapshot !== false && !standing.isRevoked()}
     <div
-      class="nk-frame-sheet p-5 sm:p-8"
+      class={guided ? 'grid gap-4' : 'nk-frame-sheet p-5 sm:p-8'}
       data-testid="add-device-stage"
       data-stage={stage}
     >
@@ -232,11 +313,33 @@ Every place that offers "Add a device" opens this.
             </div>
           </div>
         </div>
+      {:else if onBackToCloud && guideLabel && !preparing && !driveAccountFirst && stage === PairingStage.Invite}
+        <div class="setup-dock-row">
+          <div class="setup-dock-context">
+            <DeviceSetupVaultCopy
+              {vault}
+              vaultName={guideLabel}
+              caption={cloudCaption}
+            />
+          </div>
+          <div class="setup-dock-controls">
+            <Button
+              type="button"
+              class="nk-steel device-setup-primary min-h-11"
+              disabled={isBusy}
+              data-testid="setup-prepare-invite"
+              onclick={prepare}
+            >
+              {vault.t(I18N_KEYS.FirstRunGuideAddDevice)}
+            </Button>
+          </div>
+        </div>
       {:else}
         <OnboardDevice
           {vault}
-          mounts={control.mounts}
-          enrollmentCode={vault.enrollmentCode}
+          mounts={invitationMounts}
+          {...guidedMount && guideLabel ? { setupLabel: guideLabel } : {}}
+          singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
           {done}
@@ -244,10 +347,73 @@ Every place that offers "Add a device" opens this.
             issueRequest: Parameters<OnboardDeviceProps['onIssueCode']>[0],
           ) => vault.issueEnrollmentCode(issueRequest)}
           onClearCode={() => vault.clearEnrollmentCode()}
-          {onManageAccounts}
+          onManageAccounts={() => leave(onManageAccounts)}
           onAddS3Key={addS3Key}
         />
       {/if}
     </div>
+  {/if}
+{/snippet}
+
+<section
+  bind:this={surface}
+  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {guidedMount
+    ? ''
+    : 'py-4 sm:py-8'}"
+  data-testid="add-device-page"
+>
+  {#if guided && snapshot === false}
+    <BackButton
+      label={vault.t(
+        keyringId
+          ? I18N_KEYS.WorkspaceBackToIdentities
+          : I18N_KEYS.FirstRunGuideBackToVaults,
+      )}
+      testId="add-device-back"
+      disabled={isBusy}
+      {onBack}
+    />
+    {#if vault.errorMsg}
+      {@render actions()}
+    {:else}
+      <p role="status">
+        {vault.t(
+          keyringId
+            ? I18N_KEYS.CloudInventoryPreparingInvite
+            : I18N_KEYS.CommonLoading,
+        )}
+      </p>
+    {/if}
+  {:else if guided}
+    <DeviceSetupGuide
+      {vault}
+      {selectedCloud}
+      {deviceCount}
+      inviteReady={stage === PairingStage.Issued}
+      step={stage === PairingStage.Cloud ? 2 : 3}
+    >
+      {#snippet navigation()}
+        {#if onBackToCloud}
+          {@render cloudBack()}
+        {:else}
+          <SetupDockBack
+            label={vault.t(
+              keyringId
+                ? I18N_KEYS.WorkspaceBackToIdentities
+                : I18N_KEYS.FirstRunGuideBackToVaults,
+            )}
+            testId="add-device-back"
+            disabled={isBusy}
+            {onBack}
+          />
+        {/if}
+      {/snippet}
+      <div class="grid w-full min-w-0 gap-4">
+        {@render actions()}
+      </div>
+    </DeviceSetupGuide>
+  {:else}
+    {@render legacyHeader()}
+    {@render actions()}
   {/if}
 </section>

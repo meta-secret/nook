@@ -163,6 +163,7 @@
         {#if vault.sentinelUnlockRequest}
           <EnrollmentQrCode
             enrollmentLink={vault.sentinelUnlockRequest}
+            fallbackLabel={vault.t(I18N_KEYS.LoginSentinelQrTooLong)}
             loadingLabel={vault.t(
               I18N_KEYS.ArchitectureModesSentinelUnlockQrLoading,
             )}

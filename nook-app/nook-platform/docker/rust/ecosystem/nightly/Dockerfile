@@ -2,7 +2,7 @@
 
 FROM rust-base AS rust-ecosystem-nightly
 
-ENV DYLINT_NIGHTLY=nightly-2026-04-16
+ENV DYLINT_NIGHTLY=nightly-2026-08-20
 ENV CARGO_FUZZ_VERSION=0.13.2
 ENV CARGO_FUZZ_SHA256=b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
 
@@ -22,20 +22,16 @@ RUN curl -fsSL \
 
 FROM rust-ecosystem-nightly AS rust-dylint-toolchain
 
+# Dylint 6.4 requires Rust 1.98 or newer, including when building its CLI.
+ENV RUSTUP_TOOLCHAIN=${DYLINT_NIGHTLY}
 # cargo-dylint release binaries bake a CI-only driver path, so install the
 # pinned crates once in the Dylint-only lineage. Fuzz never inherits this.
-ENV CARGO_DYLINT_VERSION=6.3.1
+ENV CARGO_DYLINT_VERSION=6.4.0
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo install cargo-dylint dylint-link \
       --version "${CARGO_DYLINT_VERSION}" --locked \
     && cargo dylint --version
-# Dylint's example lints pin a nightly of their own, and their driver lints
-# the WASM crates too, so that nightly needs rustc-dev and the WASM target.
-ENV DYLINT_EXAMPLES_NIGHTLY=nightly-2026-08-20
-RUN rustup toolchain install "${DYLINT_EXAMPLES_NIGHTLY}" \
-      --component llvm-tools-preview,rustc-dev \
-    && rustup target add --toolchain "${DYLINT_EXAMPLES_NIGHTLY}" wasm32-unknown-unknown
 COPY nook-app/nook-platform/docker/sccache-wrapper.sh /usr/local/bin/nook-sccache
 COPY nook-app/nook-platform/docker/sccache-report.sh /usr/local/bin/nook-sccache-report
 RUN chmod 0755 /usr/local/bin/nook-sccache /usr/local/bin/nook-sccache-report
@@ -94,7 +90,6 @@ COPY nook-app/nook-platform/dylint/nook-domain-api/Cargo.toml dylint/nook-domain
 COPY nook-app/nook-platform/dylint/nook-domain-api/Cargo.lock dylint/nook-domain-api/Cargo.lock
 RUN mkdir -p dylint/nook-domain-api/src \
     && touch dylint/nook-domain-api/src/lib.rs
-ENV RUSTUP_TOOLCHAIN=${DYLINT_NIGHTLY}
 RUN cargo fetch --manifest-path dylint/nook-domain-api/Cargo.toml --locked
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
@@ -104,7 +99,6 @@ FROM rust-dylint-deps AS rust-dylint-build
 
 WORKDIR /meta-secret/nook/nook-app/nook-platform
 COPY nook-app/nook-platform/dylint/nook-domain-api/ dylint/nook-domain-api/
-ENV RUSTUP_TOOLCHAIN=${DYLINT_NIGHTLY}
 ENV RUSTFLAGS="-D warnings"
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \

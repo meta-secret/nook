@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Portable classification and safe identifiers for the Devices & access surface.
 //!
 //! Browser ceremony details are observations, never authorization policy. This

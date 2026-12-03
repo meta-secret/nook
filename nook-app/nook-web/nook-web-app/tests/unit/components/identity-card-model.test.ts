@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   DeviceAccessProtectionKind,
   NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
 } from '$app-wasm'
 import {
   IdentityCardProjection,
@@ -47,6 +48,7 @@ const personal: IdentityDirectoryEntry = {
   identityId: 'id_3f2a9c0b71de4e58aa10',
   words: ['amber', 'falcon', 'tide'],
   label: 'Personal',
+  setupState: NookIdentitySetupState.Established,
   localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
   members: [
     member('browser', DeviceAccessProtectionKind.PasskeyStandard),
@@ -62,6 +64,7 @@ const work: IdentityDirectoryEntry = {
   identityId: 'id_work',
   words: [],
   label: 'Work',
+  setupState: NookIdentitySetupState.Established,
   localAccess: NookIdentityLocalAccessKind.ThisBrowser,
   members: [member('laptop', DeviceAccessProtectionKind.PinOrPassphrase)],
   vaults: [vaultAccess('store_w', 'Acme')],
@@ -71,6 +74,7 @@ const elsewhere: IdentityDirectoryEntry = {
   identityId: 'id_far',
   words: [],
   label: 'Family',
+  setupState: NookIdentitySetupState.Established,
   localAccess: NookIdentityLocalAccessKind.OtherInstallation,
   members: [],
   vaults: [],
@@ -357,6 +361,7 @@ describe('IdentityCardProjection vault ownership', () => {
       identities: [
         {
           ...personal,
+          setupState: NookIdentitySetupState.Established,
           localAccess: NookIdentityLocalAccessKind.OtherInstallation,
         },
       ],
@@ -389,12 +394,14 @@ describe('IdentityCardProjection current identity vaults', () => {
       identityId: 'id_travel',
       words: [],
       label: 'Travel test',
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
       members: [member('browser', DeviceAccessProtectionKind.PinOrPassphrase)],
       vaults: [vaultAccess('store_t', 'Trip')],
     }
     const storedPersonal: IdentityDirectoryEntry = {
       ...personal,
+      setupState: NookIdentitySetupState.Established,
       localAccess: NookIdentityLocalAccessKind.ThisBrowser,
     }
     const twoIdentities: IdentityCardSource = {

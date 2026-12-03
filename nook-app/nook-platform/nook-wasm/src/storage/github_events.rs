@@ -37,6 +37,7 @@ enum RepositoryDiscovery {
 }
 enum TreeDiscovery {
     Missing,
+    EmptyRepository,
     Loaded(GitTreeResponse),
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -92,6 +93,12 @@ impl GitHubEventStore<'_> {
         if status == StatusCode::NOT_FOUND {
             return Ok(TreeDiscovery::Missing);
         }
+        if status == StatusCode::CONFLICT
+            && serde_json::from_str::<GitHubTreeConflict>(text)
+                .is_ok_and(|body| body.message == "Git Repository is empty.")
+        {
+            return Ok(TreeDiscovery::EmptyRepository);
+        }
         if !status.is_success() {
             return Err(GitHubStorageClient::github_api_failure(
                 status,
@@ -145,6 +152,11 @@ struct GitTreeResponse {
 }
 
 #[derive(Deserialize)]
+struct GitHubTreeConflict {
+    message: String,
+}
+
+#[derive(Deserialize)]
 struct GitTreeEntry {
     path: String,
     #[serde(rename = "type")]
@@ -189,20 +201,62 @@ impl GitHubEventStore<'_> {
 
     /// Every namespace of one kind in a repository.
     async fn tree_entries(&self, root: &str) -> Result<Vec<GitTreeEntry>, NookError> {
-        GitHubRepository {
-            token: self.token,
-            repo: self.repo,
-        }
-        .tree_entries(root)
-        .await
+        GitHubRepository::prepared(self.token, self.repo)
+            .tree_entries(root)
+            .await
     }
 }
 
 /// One repository reached with this browser's token.
-#[derive(Clone, Copy)]
 pub(crate) struct GitHubRepository<'a> {
-    pub(crate) token: &'a ProviderSecretText,
-    pub(crate) repo: &'a str,
+    token: &'a ProviderSecretText,
+    scope: GitHubRepositoryScope<'a>,
+}
+
+enum GitHubRepositoryScope<'a> {
+    Prepared(&'a str),
+    Existing(String),
+}
+
+impl GitHubRepositoryScope<'_> {
+    fn missing_tree(&self) -> Result<Vec<GitTreeEntry>, NookError> {
+        match self {
+            Self::Prepared(_) => Ok(Vec::new()),
+            Self::Existing(_) => Err(NookError::GitHub(
+                "The selected repository tree is not readable.".to_owned(),
+            )),
+        }
+    }
+}
+
+impl<'a> GitHubRepository<'a> {
+    pub(crate) fn prepared(token: &'a ProviderSecretText, path: &'a str) -> Self {
+        Self {
+            token,
+            scope: GitHubRepositoryScope::Prepared(path),
+        }
+    }
+
+    pub(crate) async fn existing(
+        token: &'a ProviderSecretText,
+        repo: &str,
+    ) -> Result<Self, NookError> {
+        let name = nook_core::GithubRepoName::parse(repo)?;
+        let owner = GitHubStorageClient::new(token)?
+            .fetch_github_username()
+            .await?;
+        Ok(Self {
+            token,
+            scope: GitHubRepositoryScope::Existing(format!("{owner}/{name}")),
+        })
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        match &self.scope {
+            GitHubRepositoryScope::Prepared(path) => path,
+            GitHubRepositoryScope::Existing(path) => path,
+        }
+    }
 }
 
 impl GitHubRepository<'_> {
@@ -218,7 +272,7 @@ impl GitHubRepository<'_> {
     }
 
     async fn tree_entries(&self, root: &str) -> Result<Vec<GitTreeEntry>, NookError> {
-        let repo = self.repo;
+        let repo = self.path();
         let client = GitHubStorageClient::new(self.token)?;
         let repo_url = format!("https://api.github.com/repos/{repo}");
         let repo_response = client
@@ -241,7 +295,10 @@ impl GitHubRepository<'_> {
                 repo,
             })?
         else {
-            return Ok(Vec::new());
+            return match &self.scope {
+                GitHubRepositoryScope::Existing(_) => Err(NookError::GitHubRepositoryNotFound),
+                GitHubRepositoryScope::Prepared(_) => Ok(Vec::new()),
+            };
         };
         let branch = urlencoding::encode(&repo_info.default_branch);
         let tree_url =
@@ -259,12 +316,11 @@ impl GitHubRepository<'_> {
             .text()
             .await
             .map_err(|e| NookError::Serialization(e.to_string()))?;
-        let TreeDiscovery::Loaded(tree) =
-            GitHubEventStore::github_tree_response(tree_status, &tree_text, root)?
-        else {
-            return Ok(Vec::new());
-        };
-        Ok(tree.tree)
+        match GitHubEventStore::github_tree_response(tree_status, &tree_text, root)? {
+            TreeDiscovery::Missing => self.scope.missing_tree(),
+            TreeDiscovery::EmptyRepository => Ok(Vec::new()),
+            TreeDiscovery::Loaded(tree) => Ok(tree.tree),
+        }
     }
 }
 
@@ -537,6 +593,14 @@ mod tests {
         )
     )]
     fn github_tree_response_projects_missing_errors_truncation_and_entries() -> anyhow::Result<()> {
+        assert!(matches!(
+            GitHubEventStore::github_tree_response(
+                StatusCode::CONFLICT,
+                r#"{"message":"Git Repository is empty."}"#,
+                EVENT_LOG_ROOT
+            )?,
+            TreeDiscovery::EmptyRepository
+        ));
         assert!(matches!(
             GitHubEventStore::github_tree_response(StatusCode::NOT_FOUND, "", EVENT_LOG_ROOT)?,
             TreeDiscovery::Missing

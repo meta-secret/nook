@@ -17,7 +17,7 @@ test.describe('PIN Pilot save login', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth no-save-on-error vault',
     })
@@ -37,7 +37,6 @@ test.describe('PIN Pilot save login', () => {
       ).toHaveCount(0, { timeout: 3_000 })
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -46,7 +45,7 @@ test.describe('PIN Pilot save login', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth save-login vault',
     })
@@ -67,7 +66,6 @@ test.describe('PIN Pilot save login', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 
@@ -76,7 +74,7 @@ test.describe('PIN Pilot save login', () => {
   }, testInfo) => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
-    const mockAuth = await startMockAuthServer()
+    await using mockAuth = await startMockAuthServer()
     const paired = await launchPairedPinExtension(testInfo, {
       vaultName: 'Mock auth save-signup vault',
     })
@@ -117,7 +115,6 @@ test.describe('PIN Pilot save login', () => {
       )
     } finally {
       await paired.context.close()
-      await mockAuth.close()
     }
   })
 })

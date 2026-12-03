@@ -1,3 +1,5 @@
+import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
+import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
 import type {
   ProviderSyncMetadataUpdateOutcome,
   VaultSynchronizationResult,
@@ -175,11 +177,19 @@ interface SharedStorageActionsContext {
 }
 
 type ProviderPersistenceOptions = {
+  readonly current?: () => boolean;
   readonly replace: boolean;
   readonly providers: readonly StorageProvider[];
 };
 
+export enum InitialProviderConnection {
+  Published = "published",
+  Import = "import",
+}
+
 export type ProviderSyncRequest = {
+  /** A pull alone cannot certify that a new mount published its first events. */
+  readonly initialConnection?: InitialProviderConnection;
   readonly providerId: string;
   readonly visibility: ProviderSyncVisibility;
   readonly failureHandling: ProviderSyncFailureHandling;
@@ -196,9 +206,9 @@ interface ProviderActionPorts extends SharedStorageActionsContext {
   clearUnlockedSession(resetManager?: boolean): void;
   connectAndSyncStagedProvider(): Promise<void>;
   dismissSuccess(): void;
-  ensureProviderSaved(): Promise<
-    Result<ProviderSaveOutcome, VaultStorageFailure>
-  >;
+  ensureProviderSaved(
+    attempt?: FirstCloudConnection,
+  ): Promise<Result<ProviderSaveOutcome, VaultStorageFailure>>;
   flushRemoteEventOutboxNow(
     request: EventOutboxRequest,
   ): Promise<Result<EventOutboxFlushOutcome, VaultStorageFailure>>;
@@ -319,8 +329,6 @@ type SyncStateFields = Pick<
   scheduleSync(request: SyncScheduleRequest): void;
 };
 
-type SyncProviderPersistenceOptions = ProviderPersistenceOptions;
-
 type StorageTimeoutRace<T, E> = {
   readonly promise: Promise<Result<T, E>>;
   readonly releaseLateValue: (value: T) => void;
@@ -366,9 +374,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
     Result<DeviceIdentityInitializationSnapshot, VaultStorageFailure>
   >;
   loadDb(): Promise<void>;
-  persistProviders(
-    options: SyncProviderPersistenceOptions,
-  ): Promise<Result<ProviderPersistenceOutcome, VaultStorageFailure>>;
+  updateStoredProviders<E>(
+    update: ProviderSnapshotUpdate<E>,
+  ): Promise<Result<ProviderPersistenceOutcome, VaultStorageFailure | E>>;
   providerWasmArgs(provider: StorageProvider): NookStorageConnection;
   raceStorageTimeout<T, E = VaultStorageFailure>(
     request: StorageTimeoutRace<T, E>,
@@ -397,9 +405,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   removeProvider(
     providerId: string,
   ): Promise<Result<ProviderRemovalOutcome, VaultStorageFailure>>;
-  ensureProviderSaved(): Promise<
-    Result<ProviderSaveOutcome, VaultStorageFailure>
-  >;
+  ensureProviderSaved(
+    attempt?: FirstCloudConnection,
+  ): Promise<Result<ProviderSaveOutcome, VaultStorageFailure>>;
   showSuccess(message: string): void;
   stagedProviderLabel(): string;
   stagedRemoteStorageArgs(): StagedRemoteStorage;
@@ -451,7 +459,11 @@ export type SessionActionsContext = Pick<VaultRuntimeState, "errorMsg"> &
   Pick<
     VaultSessionState,
     | "awaitingJoinApproval"
-    | "enrollmentCode"
+    | "issuedEnrollment"
+    | "receivedVaultAccess"
+    | "guidedKeyringJoin"
+    | "guidedKeyringInvite"
+    | "enrollmentJoinRevision"
     | "isAuthenticated"
     | "joinEnrollmentPrompt"
     | "hasManager"

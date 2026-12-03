@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! One selected Google identifier flow, bounded to its live source document.
 
 use super::CredentialKind;

@@ -30,6 +30,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { VaultAccessStatus } from '$lib/nook'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import {
+  InitialProviderConnection,
   RosterHydrationKind,
   VaultSyncApplicationKind,
 } from '$lib/vault/action-contexts'
@@ -219,19 +220,112 @@ describe('provider synchronization', () => {
     expect(scenario.state.hydrateMultiDeviceState).not.toHaveBeenCalled()
   })
 
-  test('hydrates secrets for an authenticated provider sync', async () => {
-    const scenario = providerSyncScenario(true)
-
-    const synchronized = await new ProviderSyncActions(
-      scenario.state,
-    ).syncProviderById({
-      providerId: 'joiner-provider',
+  test('a scheduled pull after a failed first upload cannot complete setup', async () => {
+    const { state } = providerSyncScenario(true)
+    state.openActiveVault('joiner-store')
+    vi.spyOn(state, 'syncProviders', 'get').mockReturnValue(state.providers)
+    vi.spyOn(state.clientPolicy, 'should_sync_from_providers').mockReturnValue(
+      true,
+    )
+    vi.spyOn(
+      VaultSyncActions.prototype,
+      'hydrateMultiDeviceState',
+    ).mockResolvedValue(ok({ kind: RosterHydrationKind.Skipped }))
+    const mark = vi.spyOn(state, 'markSynced')
+    const synchronized = await new VaultSyncActions(
+      state,
+    ).syncFromSyncProviders({
       visibility: ProviderSyncVisibility.Quiet,
+      freshness: ProviderSyncFreshness.Scheduled,
+    })
+    expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+    expect(synchronized).toEqual(ok(ProviderSyncOutcome.Skipped))
+    expect(mark).not.toHaveBeenCalled()
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+  })
+
+  test('manual sync resumes a saved but unpublished mount without creating another', async () => {
+    const { state } = providerSyncScenario(true)
+    state.openActiveVault('joiner-store')
+    vi.spyOn(state, 'syncProviders', 'get').mockReturnValue(state.providers)
+    const retry = vi
+      .spyOn(state, 'connectAndSyncStagedProvider')
+      .mockImplementation(async (attempt) => {
+        if (!attempt) throw new Error('Missing first sync')
+        expect(attempt.saved).toBe(true)
+        expect(attempt.mountId).toBe('joiner-provider')
+        expect(attempt.current()).toBe(true)
+        attempt.complete = true
+      })
+    const result = await state.syncProviderById({
+      providerId: 'joiner-provider',
+      visibility: ProviderSyncVisibility.Visible,
       failureHandling: ProviderSyncFailureHandling.Capture,
     })
-
-    expect(synchronized).toEqual(ok(ProviderSyncOutcome.Synced))
-    expect(scenario.secretRefresh).toHaveBeenCalledOnce()
-    expect(scenario.state.hydrateMultiDeviceState).toHaveBeenCalledOnce()
+    expect(result).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
   })
+
+  test.each([
+    ProviderSyncOutcome.Synced,
+    ProviderSyncOutcome.Skipped,
+    ProviderSyncOutcome.FailureCaptured,
+  ])(
+    'manual refresh only advances last sync after a completed sync (%s)',
+    async (outcome) => {
+      const { state } = providerSyncScenario(true)
+      state.openActiveVault('joiner-store')
+      vi.spyOn(state, 'syncProviders', 'get').mockReturnValue(state.providers)
+      vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
+        ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
+      )
+      vi.spyOn(state, 'syncProviderById').mockResolvedValue(ok(outcome))
+      const mark = vi.spyOn(state, 'markSynced')
+      expect(await state.manualSync()).toEqual(ok(outcome))
+      expect(mark).toHaveBeenCalledTimes(
+        outcome === ProviderSyncOutcome.Synced ? 1 : 0,
+      )
+    },
+  )
+
+  test('a failed roster refresh leaves the first checkpoint unset', async () => {
+    const { state } = providerSyncScenario(true)
+    const failure = new VaultStorageFailure(
+      VaultStorageFailureKind.OperationFailed,
+    )
+    vi.spyOn(state, 'hydrateMultiDeviceState').mockResolvedValue(err(failure))
+    const synchronized = await state.syncProviderById({
+      providerId: 'joiner-provider',
+      initialConnection: InitialProviderConnection.Published,
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Propagate,
+    })
+    expect(synchronized).toEqual(err(failure))
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    InitialProviderConnection.Published,
+    InitialProviderConnection.Import,
+  ])(
+    'hydrates secrets and records the first %s checkpoint',
+    async (initialConnection) => {
+      const scenario = providerSyncScenario(true)
+
+      const synchronized = await new ProviderSyncActions(
+        scenario.state,
+      ).syncProviderById({
+        initialConnection,
+        providerId: 'joiner-provider',
+        visibility: ProviderSyncVisibility.Quiet,
+        failureHandling: ProviderSyncFailureHandling.Capture,
+      })
+
+      expect(synchronized).toEqual(ok(ProviderSyncOutcome.Synced))
+      expect(scenario.secretRefresh).toHaveBeenCalledOnce()
+      expect(scenario.state.hydrateMultiDeviceState).toHaveBeenCalledOnce()
+      expect(scenario.state.updateProviderSyncMetadata).toHaveBeenCalledOnce()
+    },
+  )
 })

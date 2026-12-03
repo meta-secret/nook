@@ -5,6 +5,7 @@ import {
   ExtensionPersistenceDatabaseState,
   type ExtensionPersistenceObservation,
   extension_persistence_database_name,
+  extension_pairing_setup_storage_key,
   matching_extension_persistence_stores,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 
@@ -84,6 +85,7 @@ async function observedStoreNames(
   const readStoreNames = async (name: string) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(name)
+      request.onupgradeneeded = () => request.transaction?.abort()
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -186,9 +188,9 @@ export async function readExtensionPersistenceSnapshot(
   return { pairingState, eventLogState, providerState }
 }
 
-export async function readExtensionPairingStorage(
+async function presentPairingStores(
   scope: ExtensionExecutionScope,
-): Promise<Record<string, unknown>> {
+): Promise<string[]> {
   // Opening a database the extension has not created yet would create an
   // empty one and keep the extension from adding its stores; companion Rust
   // decides whether the pairing database and store exist.
@@ -201,7 +203,7 @@ export async function readExtensionPairingStorage(
     classify_extension_persistence_databases(databaseObservation) ===
     ExtensionPersistenceDatabaseState.Absent
   ) {
-    return {}
+    return []
   }
   const storeArgs: IndexedDbSnapshotArgs = {
     scope,
@@ -211,9 +213,71 @@ export async function readExtensionPairingStorage(
     area: ExtensionPersistenceArea.Pairing,
     observedNames: await observedStoreNames(storeArgs),
   }
-  if (matching_extension_persistence_stores(storeObservation).length === 0) {
-    return {}
+  return matching_extension_persistence_stores(storeObservation)
+}
+
+/** Read only the ready receipt for the named vault. No other pairing data
+ * leaves the extension origin, and an absent database is never initialized. */
+export async function hasPairingReceipt({
+  worker,
+  vaultName,
+}: {
+  readonly worker: ExtensionExecutionScope
+  readonly vaultName: string
+}) {
+  const [storeName] = await presentPairingStores(worker)
+  if (!storeName) return false
+  const area = ExtensionPersistenceArea.Pairing
+  const key = {
+    databaseName: extension_persistence_database_name(area),
+    storeName,
+    setupKey: extension_pairing_setup_storage_key(),
+    vaultName,
   }
+  return worker.evaluate(
+    async ({ databaseName, storeName, setupKey, vaultName }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName)
+        request.onupgradeneeded = () => request.transaction?.abort()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      try {
+        const store = database
+          .transaction(storeName, 'readonly')
+          .objectStore(storeName)
+        return await new Promise<boolean>((resolve, reject) => {
+          const request = store.get(setupKey)
+          request.onsuccess = () => {
+            const record: unknown = request.result
+            resolve(
+              typeof record === 'object' &&
+                !!record &&
+                'status' in record &&
+                record.status === 'ready' &&
+                'selectedVaultName' in record &&
+                record.selectedVaultName === vaultName &&
+                'selectedVaultStoreId' in record &&
+                typeof record.selectedVaultStoreId === 'string' &&
+                record.selectedVaultStoreId.length > 0 &&
+                'eventCount' in record &&
+                typeof record.eventCount === 'number',
+            )
+          }
+          request.onerror = () => reject(request.error)
+        })
+      } finally {
+        database.close()
+      }
+    },
+    key,
+  )
+}
+
+export async function readExtensionPairingStorage(
+  scope: ExtensionExecutionScope,
+): Promise<Record<string, unknown>> {
+  if ((await presentPairingStores(scope)).length === 0) return {}
   return evaluateExtensionScopeWithoutArgument([
     scope,
     async () => {

@@ -4,7 +4,6 @@ import type {
   NookRecoveryWordsCheck,
 } from "$app-wasm";
 import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
-import type { VaultState } from "$lib/vault.svelte";
 import {
   FirstRunJoinKind,
   KeyringRecoveryKind,
@@ -15,6 +14,7 @@ import {
   IdentityPlanFailure,
   IdentityPlanFailureKind,
   type ManagerCall,
+  type IdentityActionScope,
 } from "$lib/vault/identity-plan-actions";
 import {
   RecoveryWordsOutcomeKind,
@@ -62,7 +62,7 @@ type RecoveryKey =
  * is written for them.
  */
 export class FirstRunRecovery {
-  constructor(private readonly vault: VaultState) {}
+  constructor(private readonly scope: IdentityActionScope) {}
 
   /** The keyring's recovery passphrases, by label, from its log at the
    * provider. */
@@ -81,7 +81,7 @@ export class FirstRunRecovery {
           )
         ).passphrases,
     };
-    return new IdentityManagerCalls(this.vault).run(call);
+    return new IdentityManagerCalls(this.scope).run(call);
   }
 
   /** Join with the typed words. Accepted, the keyring is set up here and
@@ -94,7 +94,7 @@ export class FirstRunRecovery {
   }: FirstRunRecoveryAttempt): Promise<
     Result<RecoveryWordsOutcome, IdentityPlanFailure>
   > {
-    const vault = this.vault;
+    const vault = this.scope.vault;
     const failure = new IdentityPlanFailure(IdentityPlanFailureKind.Recover);
     if (!vault.deviceProtectionReady)
       return err(failure.because(I18N_KEYS.ErrorsIdentityJoinPasskeyLocked));
@@ -107,6 +107,7 @@ export class FirstRunRecovery {
         );
         switch (start) {
           case "current-key":
+            if (!this.scope.current()) throw failure;
             return {
               kind: RecoveryKeyKind.Checked,
               check: await manager.recover_identity_with_passphrase(
@@ -122,7 +123,7 @@ export class FirstRunRecovery {
         }
       },
     };
-    const ran = await new IdentityManagerCalls(vault).run(call);
+    const ran = await new IdentityManagerCalls(this.scope).run(call);
     if (ran.isErr()) return err(ran.error);
     switch (ran.value.kind) {
       case RecoveryKeyKind.InUse:
@@ -150,9 +151,15 @@ export class FirstRunRecovery {
       case RecoveryWordsOutcomeKind.Accepted:
         break;
     }
-    const vault = this.vault;
+    const vault = this.scope.vault;
+    if (join.guidedDraft && vault.guidedKeyringJoin) {
+      await connect();
+      return ok(outcome);
+    }
     await new IdentityDirectoryLoader(vault).reload();
+    if (!this.scope.current()) return ok(outcome);
     const loaded = await vault.identityControl.followInviteJoin(join.label);
+    if (!this.scope.current()) return ok(outcome);
     vault.firstRunJoin = { kind: FirstRunJoinKind.None };
     vault.keyringRecovery = { kind: KeyringRecoveryKind.None };
     const connected = await connect();

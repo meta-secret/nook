@@ -7,7 +7,7 @@ import {
   E2E_IDENTITY_PASSPHRASE,
   openVaultAfterIdentityJoin,
   redeemIdentityEnrollmentCode,
-  clearBrowserVault,
+  waitForVaultAppMount,
   connectGoogleDriveGenesisDevice,
   createLocalVaultOnLogin,
   createIsolatedContext,
@@ -17,7 +17,7 @@ import {
   invokeInitializedVaultProviderReload,
   localizeAppLinkForE2e,
   listLocalVaultEntries,
-  openLoginProviderSetup,
+  createFirstRunKey,
   openOnboardDevicePanel,
   openStorageSettings,
   revealSecretValue,
@@ -30,7 +30,8 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   UI_TIMEOUT_MS,
   openVaultPage,
-  answerPasskeyPromptBeforeJoin,
+  connectInvitedCloud,
+  unlockInviteForCloud,
 } from './helpers'
 import {
   E2eSyncProviderId,
@@ -38,7 +39,6 @@ import {
   installSyncRemote,
   waitForSyncRemoteState,
   type LocalFileSyncE2eTarget,
-  type SyncE2eTarget,
 } from './sync-provider'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import {
@@ -147,13 +147,15 @@ test.describe('file sync provider onboarding', () => {
     expect(enrollmentLink).toContain('#enroll=')
     expect(target.stub.getSharedFolders()).toEqual([vaultFolder])
 
-    await openCleanBrowserSignedInToFileProvider(deviceB, target)
-    const localEnrollmentLink = localizeAppLinkForE2e(deviceB, enrollmentLink)
-    await deviceB.goto('about:blank')
-    await deviceB.goto(localEnrollmentLink)
+    await installGoogleOAuthMock(deviceB, target.pat)
+    await installSyncRemote(deviceB, target)
+    await deviceB.goto(localizeAppLinkForE2e(deviceA, enrollmentLink))
+    await waitForVaultAppMount(deviceB)
     await redeemIdentityEnrollmentCode(deviceB, E2E_IDENTITY_PASSPHRASE)
-    await expectIdentityMembers(deviceA, 2)
-    await openVaultAfterIdentityJoin(deviceB)
+    await Promise.all([
+      expectIdentityMembers(deviceA, 2),
+      openVaultAfterIdentityJoin(deviceB),
+    ])
     await assertVaultReady(deviceB)
     // The vault name travels encrypted in the vault's event log, so the joined
     // browser lists the vault under the name the first browser gave it.
@@ -199,8 +201,7 @@ test.describe('Google Drive authorized accounts', () => {
       fileName: 'shared-provider-events',
     })
     await owner.goto('/app/')
-    await clearBrowserVault(owner)
-    await owner.reload()
+    await waitForVaultAppMount(owner)
 
     await createLocalVaultOnLogin(owner, 'Shared Drive vault')
     await openStorageSettings(owner)
@@ -225,8 +226,11 @@ test.describe('Google Drive authorized accounts', () => {
     await waitForVaultOperationsIdle(owner, ENROLLMENT_UNLOCK_TIMEOUT_MS)
     await assertVaultReady(owner)
 
-    // Adding the provider returns to the page it started from; the Sync page
-    // lists each provider's authorized accounts on its card.
+    // Wait for the return to the keyring overview before reopening Sync.
+    // The provider form can still be visible when the first sync goes idle.
+    await expect(
+      owner.getByTestId('identity-panel-provider-oauth-file'),
+    ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await openStorageSettings(owner)
     const accounts = owner.getByTestId('authorized-accounts')
     await expect(
@@ -303,30 +307,22 @@ test.describe('Google Drive authorized accounts', () => {
         accountEmail: 'stranger@example.com',
         fileName: 'shared-provider-events',
       })
-      await stranger.goto('/app/')
-      await clearBrowserVault(stranger)
-      await stranger.goto('about:blank')
       await stranger.goto(localizeAppLinkForE2e(owner, enrollmentLink))
+      await waitForVaultAppMount(stranger)
       await expect(stranger.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await stranger
-        .getByTestId('enrollment-password-input')
-        .fill(E2E_IDENTITY_PASSPHRASE)
-      await stranger.getByTestId('submit-enrollment-code-btn').click()
-      await answerPasskeyPromptBeforeJoin(
+      await unlockInviteForCloud(stranger, E2E_IDENTITY_PASSPHRASE)
+      await connectInvitedCloud(
         stranger,
-        stranger.getByTestId('vault-error'),
+        stranger.getByTestId('join-cloud-error'),
       )
-      await expect(stranger.getByTestId('vault-error')).toContainText(
+      await expect(stranger.getByTestId('join-cloud-error')).toContainText(
         enLocale.errors.validation.joiner_account_mismatch,
         { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
       )
-      await expect(
-        stranger.locator(
-          '[data-testid="identity-vault-row"][data-state="unavailable"]',
-        ),
-      ).toHaveCount(0)
+      await expect(stranger.getByTestId('receiver-save-offline')).toHaveCount(0)
+      expect((await listLocalVaultEntries(stranger)).length).toBe(0)
     } finally {
       await stranger.close()
       await strangerContext.close()
@@ -341,20 +337,16 @@ test.describe('Google Drive authorized accounts', () => {
         accountEmail: collaboratorEmail,
         fileName: 'shared-provider-events',
       })
-      await collaborator.goto('/app/')
-      await clearBrowserVault(collaborator)
-      const localEnrollmentLink = localizeAppLinkForE2e(
-        collaborator,
-        enrollmentLink,
-      )
-      await collaborator.goto('about:blank')
-      await collaborator.goto(localEnrollmentLink)
+      await collaborator.goto(localizeAppLinkForE2e(owner, enrollmentLink))
+      await waitForVaultAppMount(collaborator)
       await expect(collaborator.getByTestId('join-this-device')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       await redeemIdentityEnrollmentCode(collaborator, E2E_IDENTITY_PASSPHRASE)
-      await expectIdentityMembers(owner, 2)
-      await openVaultAfterIdentityJoin(collaborator)
+      await Promise.all([
+        expectIdentityMembers(owner, 2),
+        openVaultAfterIdentityJoin(collaborator),
+      ])
       await assertVaultReady(collaborator)
       await waitForSecretOnDevice(collaborator, secretKey)
       expect(await revealSecretValue(collaborator, secretKey)).toBe(secretValue)
@@ -372,6 +364,27 @@ test.describe('Google Drive authorized accounts', () => {
   })
 })
 
+// CloudKit requires its registered HTTPS origin. Serve the current Playwright
+// preview there while keeping the browser's actual origin and popup behavior.
+async function serveAppOnCloudKitOrigin(page: Page, preview: URL) {
+  await page.route('https://localhost:5173/**', async (route) => {
+    const request = new URL(route.request().url())
+    const target = new URL(request.pathname + request.search, preview)
+    await route.fulfill({
+      response: await route.fetch({
+        url: target.toString(),
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      }),
+    })
+  })
+}
+
+async function openFirstRunICloud(page: Page): Promise<void> {
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-icloud').click()
+}
+
 test.describe('iCloud provider setup', () => {
   test('always offers the CloudKit share step', async ({ page }) => {
     await page.addInitScript(() => {
@@ -388,10 +401,12 @@ test.describe('iCloud provider setup', () => {
       })
     })
     await page.goto('/app/')
-    await clearBrowserVault(page)
-    await page.reload()
+    await waitForVaultAppMount(page)
 
-    await openLoginProviderSetup(page)
+    await createLocalVaultOnLogin(page, 'iCloud vault')
+    await openStorageSettings(page)
+    await expandSettingsSection(page, 'storage')
+    await beginAddSyncProvider(page)
     await page.getByTestId('provider-option-icloud').click()
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
@@ -431,8 +446,7 @@ test.describe('iCloud provider setup', () => {
     const iCloudStub = createLocalE2eICloudVaultStub('', 'icloud-share-events')
     await iCloudStub.install(page)
     await page.goto('/app/')
-    await clearBrowserVault(page)
-    await page.reload()
+    await waitForVaultAppMount(page)
     await createLocalVaultOnLogin(page, 'iCloud share vault')
     await seedExtraICloudProviders(page, [
       {
@@ -498,15 +512,9 @@ test.describe('iCloud provider setup', () => {
 
   test('opens one Apple sign-in tab from the prepared CloudKit control', async ({
     page,
+    baseURL,
   }) => {
-    await page.route('https://localhost:5173/**', async (route) => {
-      const localRequestUrl = new URL(route.request().url())
-      localRequestUrl.protocol = 'http:'
-      localRequestUrl.hostname = '127.0.0.1'
-      await route.fulfill({
-        response: await route.fetch({ url: localRequestUrl.toString() }),
-      })
-    })
+    await serveAppOnCloudKitOrigin(page, new URL('/', baseURL))
     const context = page.context()
     await context.route('https://api.apple-cloudkit.com/**', (route) =>
       route.abort(),
@@ -572,11 +580,9 @@ test.describe('iCloud provider setup', () => {
       })
     })
     await page.goto('https://localhost:5173/app/')
-    await clearBrowserVault(page)
-    await page.reload()
+    await waitForVaultAppMount(page)
 
-    await openLoginProviderSetup(page)
-    await page.getByTestId('provider-option-icloud').click()
+    await openFirstRunICloud(page)
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
@@ -618,15 +624,9 @@ test.describe('iCloud provider setup', () => {
 
   test('shows the translated error and clears the busy state after native CloudKit sign-in fails', async ({
     page,
+    baseURL,
   }) => {
-    await page.route('https://localhost:5173/**', async (route) => {
-      const localRequestUrl = new URL(route.request().url())
-      localRequestUrl.protocol = 'http:'
-      localRequestUrl.hostname = '127.0.0.1'
-      await route.fulfill({
-        response: await route.fetch({ url: localRequestUrl.toString() }),
-      })
-    })
+    await serveAppOnCloudKitOrigin(page, new URL('/', baseURL))
     await page.route('https://api.apple-cloudkit.com/**', (route) =>
       route.abort(),
     )
@@ -659,11 +659,9 @@ test.describe('iCloud provider setup', () => {
       })
     })
     await page.goto('https://localhost:5173/app/')
-    await clearBrowserVault(page)
-    await page.reload()
+    await waitForVaultAppMount(page)
 
-    await openLoginProviderSetup(page)
-    await page.getByTestId('provider-option-icloud').click()
+    await openFirstRunICloud(page)
     await expect(page.getByTestId('icloud-oauth-setup')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
@@ -672,21 +670,19 @@ test.describe('iCloud provider setup', () => {
     await page.getByTestId('mock-cloudkit-sign-in').click()
 
     const signInControl = page.getByTestId('icloud-sign-in-btn')
-    await expect(page.getByTestId('icloud-oauth-error')).toBeVisible()
+    const error = page.getByTestId('guided-cloud-error')
+    await expect(error).toBeVisible()
+    await expect(error).toHaveText(
+      enLocale.provider_setup.icloud_sign_in_failed,
+    )
+    await page.getByTestId('guided-cloud-retry').click()
+    await expect(error).toHaveCount(0)
+    await expect(signInControl).toBeVisible()
     await expect(signInControl.locator('div.absolute.inset-0')).toHaveCount(0)
     await expect(signInControl).not.toHaveClass(/opacity-60/)
+    await page.getByTestId('mock-cloudkit-sign-in').click()
+    await expect(error).toHaveText(
+      enLocale.provider_setup.icloud_sign_in_failed,
+    )
   })
 })
-
-/** A clean browser whose Google sign-in returns the file provider's account.
- * It reaches the vault only through the onboarding link. */
-async function openCleanBrowserSignedInToFileProvider(
-  page: Page,
-  target: SyncE2eTarget,
-) {
-  await installGoogleOAuthMock(page, target.pat)
-  await installSyncRemote(page, target)
-  await page.goto('/app/')
-  await clearBrowserVault(page)
-  await page.reload()
-}

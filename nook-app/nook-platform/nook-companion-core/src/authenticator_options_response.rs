@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Typed runtime response boundary for website authenticator identities.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]

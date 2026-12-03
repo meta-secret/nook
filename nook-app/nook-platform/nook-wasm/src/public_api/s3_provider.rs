@@ -5,7 +5,6 @@
 //! Rust validates every field and reads the location; the web only renders
 //! the typed results. A refused key rejects like every export, with the
 //! message `provider_failure_code` classifies as `S3KeyAccessDenied`.
-use super::wasm_bindgen;
 use crate::storage::provider_vault_listing::ProviderLocation;
 use crate::storage::s3::{S3Storage, S3VaultListing};
 use crate::{TypedInput, TypedOutput};
@@ -15,6 +14,7 @@ use nook_core::{
     StorageProvider,
 };
 use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Validate the S3 setup form field by field. A valid form yields the
 /// connection a new S3 row is saved with and an S3 source reads; an invalid

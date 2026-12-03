@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Atomic core integration for provider-independent Sentinel genesis.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]

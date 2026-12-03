@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+#[expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 mod state;
 
 use serde::Serialize;

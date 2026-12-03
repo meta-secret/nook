@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export type MockAuthServer = {
+export type MockAuthServer = AsyncDisposable & {
   origin: string
   close: () => Promise<void>
 }
@@ -177,15 +177,17 @@ export class MockAuthStaticHost {
       throw new Error('Mock auth static host failed to bind a local port.')
     }
 
+    const close = () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) reject(error)
+          else resolve()
+        })
+      })
     return {
       origin: `http://localhost:${address.port}`,
-      close: () =>
-        new Promise((resolve, reject) => {
-          server.close((error) => {
-            if (error) reject(error)
-            else resolve()
-          })
-        }),
+      close,
+      [Symbol.asyncDispose]: close,
     }
   }
 

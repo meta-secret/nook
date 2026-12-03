@@ -21,16 +21,17 @@ nothing.
     IdentityRunKind,
     identityChoices,
     type IdentityChoicesRequest,
-    type IdentityRun,
     type PlannedDecision,
   } from '$lib/components/provider-vaults/identity-plan.svelte'
   import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
+    localIdentityAction,
     IdentityPlanActions,
     IdentityPlanOutcomeKind,
     type IdentityPlanRun,
   } from '$lib/vault/identity-plan-actions'
+  import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
   import { IdentityPages, type AddedKeyring } from '$lib/vault/identity-pages'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -43,11 +44,15 @@ nothing.
     recoveryProviderSource,
   } from '$lib/vault/access-check'
 
+  import type { BackupRestore } from '$lib/vault/first-run'
+
   let {
+    backupRestore = false,
     vault,
     busy,
     onApplied,
   }: {
+    backupRestore?: BackupRestore | false
     vault: VaultState
     busy: boolean
     /** After a decision that brought no keyring here, as after asking to
@@ -64,7 +69,7 @@ nothing.
   })
   let checking = $state(false)
   // The decision that runs now: one at a time.
-  let running = $state<IdentityRun>({ kind: IdentityRunKind.Idle })
+  const running = $derived(vault.identityControl.recoveryDecision)
   const working = $derived(running.kind === IdentityRunKind.Running)
   // A join waiting for its key keeps the page still: one action at a time.
   const joinIdle = $derived(
@@ -102,7 +107,9 @@ nothing.
 
   /** Run one decision for its keyring, at once. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
-    running = {
+    if (working) return
+    const connect = connectionFor(entry.choice.identity.identityId)
+    vault.identityControl.recoveryDecision = {
       kind: IdentityRunKind.Running,
       pick: {
         identityId: entry.choice.identity.identityId,
@@ -110,11 +117,17 @@ nothing.
       },
     }
     try {
+      // A new key starts its own session. Preserve only the chosen cloud for
+      // the join, since that session no longer has the staged provider.
+      const draft = vault.providerDraft
+      const remote = (entry.decision === 'askToJoin' || entry.decision === 'recoverWithPassphrase')
+        && GuidedCloudInventory.readSource(draft)
       const run: IdentityPlanRun = {
-        source: recoveryProviderSource(vault),
+        source: remote ? { kind: 'remote', source: remote } : recoveryProviderSource(vault),
+        ...(remote ? { guidedDraft: draft } : {}),
         planned: [entry],
       }
-      const ran = await new IdentityPlanActions(vault).run(run)
+      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
       if (
         entry.decision === 'addToBrowser' &&
         entry.choice.standing.kind === 'openedByPasskey'
@@ -146,20 +159,26 @@ nothing.
         entry.decision === 'addToBrowser' ||
         entry.decision === 'finishJoining'
       ) {
-        await connectRecovered()
+        await connect()
         return
       }
     } finally {
-      running = { kind: IdentityRunKind.Idle }
+      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
     }
     await onApplied()
   }
   /** A keyring recovered or joined here keeps this provider, and the page
    * lands on the keyrings page with it. The location names itself. */
-  function connectRecovered(): Promise<boolean> {
-    return new FirstRunActions(vault).connectRecoveredKeyring(
-      ProviderFolderBinding.Named,
-    )
+  function connectionFor(identityId: string): () => Promise<boolean> {
+    const restore = backupRestore
+    if (!restore)
+      return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.Named)
+    const epoch = vault.sessionEpoch
+    const selection: Parameters<BackupRestore>[0] = {
+      identityId,
+      current: () => vault.sessionEpoch === epoch,
+    }
+    return () => restore(selection)
   }
 </script>
 
@@ -167,18 +186,20 @@ nothing.
   <IdentityJoinKeyGate {vault} onRequested={onApplied} />
   <div class="space-y-1">
     <p class="text-sm font-medium text-foreground">
-      {vault.t(I18N_KEYS.FirstRunRestoreChooseVault)}
+      {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.FirstRunRestoreChooseVault)}
     </p>
     <p class="text-sm text-pretty text-muted-foreground">
-      {vault.t(I18N_KEYS.FirstRunKeyringExplanation)}
-      {vault.t(I18N_KEYS.FirstRunRestoreChooseVaultBody)}
+      {#if backupRestore}{vault.t(I18N_KEYS.ExistingBackupFoundHint)}{:else}
+        {vault.t(I18N_KEYS.FirstRunKeyringExplanation)} {vault.t(I18N_KEYS.FirstRunRestoreChooseVaultBody)}
+      {/if}
     </p>
   </div>
   {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
     <KeyringRecoveryWords
+    guided={Boolean(backupRestore)}
       {vault}
       join={vault.keyringRecovery.join}
-      connect={connectRecovered}
+      connect={connectionFor(vault.keyringRecovery.join.identityId)}
     />
   {:else if choices.isErr()}
     <p class="text-xs text-destructive" role="alert">
@@ -187,6 +208,7 @@ nothing.
   {:else}
     <ProviderIdentityList
       {vault}
+      guided={Boolean(backupRestore)}
       choices={choices.value}
       run={running}
       {disabled}

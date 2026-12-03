@@ -1,8 +1,14 @@
+import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
+import { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { err, ok, type Result } from "neverthrow";
 import { Effect } from "effect";
 import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ExtensionSyncPublication } from "$lib/vault/sync-extension-bridge";
+import {
+  ProviderRowUpdate,
+  type ProviderSnapshotUpdate,
+} from "$lib/vault/provider-row-update";
 import { KeyringProvidersHandOver } from "$lib/extension/keyring-providers";
 import type { NookVaultSyncResult } from "$lib/nook";
 import {
@@ -292,12 +298,22 @@ export class VaultState extends VaultRuntimeState {
       this,
     ).persistProviders(persistence);
     if (persisted.isErr()) return persisted;
+    await this.publishKeyringProviders();
+    return persisted;
+  }
+
+  async updateStoredProviders<E>(update: ProviderSnapshotUpdate<E>) {
+    const saved = await new ProviderRowUpdate(this).apply(update);
+    if (saved.isOk()) await this.publishKeyringProviders();
+    return saved;
+  }
+
+  private async publishKeyringProviders(): Promise<void> {
     // The extension syncs through the keyring's providers too. The save
     // stands when the hand-over fails; the failure is shown.
     const handedOver = await new KeyringProvidersHandOver(this).deliver();
     if (handedOver.isErr())
       this.errorMsg = this.t(handedOver.error.translationKey);
-    return persisted;
   }
 
   beginProviderSetup(kind: ProviderKind) {
@@ -396,16 +412,26 @@ export class VaultState extends VaultRuntimeState {
     return removed;
   }
 
-  async ensureProviderSaved() {
-    return new providersActions.ProviderPersistenceActions(
-      this,
-    ).ensureProviderSaved();
+  async ensureProviderSaved(attempt?: FirstCloudConnection) {
+    const persistence = new providersActions.ProviderPersistenceActions(this);
+    if (!attempt) return persistence.ensureProviderSaved();
+    const request: NonNullable<
+      Parameters<typeof persistence.ensureProviderSaved>[0]
+    > = {
+      draft: this.providerDraft,
+      existing: false,
+      current: attempt.current,
+      newMountId: attempt.mountId,
+    };
+    return persistence.ensureProviderSaved(request);
   }
 
   async saveProviderForAddedIdentity(identityId: string) {
-    return new providersActions.ProviderPersistenceActions(
-      this,
-    ).saveProviderForAddedIdentity(identityId);
+    const persistence = new providersActions.ProviderPersistenceActions(this);
+    const request: Parameters<
+      typeof persistence.saveProviderForAddedIdentity
+    >[0] = { identityId };
+    return persistence.saveProviderForAddedIdentity(request);
   }
 
   startVaultSync() {
@@ -462,7 +488,49 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /** Sync local event log with one provider. */
-  async syncProviderById(request: ProviderSyncRequest) {
+  async syncProviderById(
+    request: ProviderSyncRequest,
+  ): Promise<syncActions.VaultSynchronizationResult> {
+    // An explicit Sync on an interrupted mount must finish the original
+    // publication. Its final, quiet pull already carries the checkpoint proof.
+    if (
+      !request.initialConnection &&
+      request.visibility === ProviderSyncVisibility.Visible &&
+      this.isAuthenticated &&
+      this.syncProviders.some(
+        (provider) =>
+          provider.id === request.providerId &&
+          provider.provider.type !== "local-folder" &&
+          provider.syncCheckpoint.state === "neverSynced",
+      )
+    ) {
+      if (
+        this.isVerifying ||
+        this.isSaving ||
+        this.isInviteBusy ||
+        this.loginSetup.kind === LoginSetupKind.Active
+      )
+        return ok(ProviderSyncOutcome.Skipped);
+      const epoch = this.sessionEpoch;
+      const options: ConstructorParameters<typeof FirstCloudConnection>[0] = {
+        mountId: request.providerId,
+        saved: true,
+        current: () =>
+          this.sessionEpoch === epoch &&
+          this.isAuthenticated &&
+          this.syncProviders.some(
+            (provider) => provider.id === request.providerId,
+          ),
+      };
+      const attempt = new FirstCloudConnection(options);
+      await this.connectAndSyncStagedProvider(attempt);
+      if (!attempt.current()) return ok(ProviderSyncOutcome.Skipped);
+      return ok(
+        attempt.complete
+          ? ProviderSyncOutcome.Synced
+          : ProviderSyncOutcome.FailureCaptured,
+      );
+    }
     // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
     return new syncActions.ProviderSyncActions(this).syncProviderById({
       ...request,
@@ -545,20 +613,43 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /** Settings: connect a new sync provider and reconcile with local vault. */
-  async connectAndSyncStagedProvider(): Promise<void> {
-    await new providersActions.ProviderConnectionActions(
-      this,
-    ).connectAndSyncStagedProvider();
-    if (!this.isAuthenticated || this.errorMsg) return;
-    // Connecting a provider creates the identity's log, as it does with no
-    // vault open, so the provider receives it.
-    const ensured = await this.identityControl.refresh();
-    if (ensured.isErr()) {
-      this.errorMsg = this.t(ensured.error.translationKey);
+  async connectAndSyncStagedProvider(
+    attempt?: FirstCloudConnection,
+  ): Promise<void> {
+    const action = new providersActions.ProviderConnectionActions(this);
+    if (attempt) {
+      const request: NonNullable<
+        Parameters<typeof action.connectAndSyncStagedProvider>[0]
+      > = {
+        attempt,
+        beforeCheckpoint: async () =>
+          this.reconcileProviderIdentity(attempt.current),
+      };
+      attempt.complete = await action.connectAndSyncStagedProvider(request);
       return;
     }
+    const synced = await action.connectAndSyncStagedProvider();
+    if (synced && this.isAuthenticated)
+      await this.reconcileProviderIdentity(() => this.isAuthenticated);
+  }
+
+  private async reconcileProviderIdentity(
+    current: () => boolean,
+  ): Promise<boolean> {
+    if (!current()) return false;
+    const ensured = await this.identityControl.refresh();
+    if (!current()) return false;
+    if (ensured.isErr()) {
+      this.errorMsg = this.t(ensured.error.translationKey);
+      return false;
+    }
     const mounted = await this.identityControl.syncWithMounts();
-    if (mounted.isErr()) this.errorMsg = this.t(mounted.error.translationKey);
+    if (!current()) return false;
+    if (mounted.isErr()) {
+      this.errorMsg = this.t(mounted.error.translationKey);
+      return false;
+    }
+    return true;
   }
 
   async discoverStagedKeyrings() {

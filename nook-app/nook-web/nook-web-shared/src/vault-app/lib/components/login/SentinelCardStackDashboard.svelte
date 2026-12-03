@@ -9,6 +9,7 @@
     ShieldCheck,
   } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
+  import SentinelDeliveryCopy from "./SentinelDeliveryCopy.svelte";
   import EnrollmentQrCode from "$lib/components/EnrollmentQrCode.svelte";
   import {
     SentinelRequestClipboard as RequestClipboard,
@@ -149,6 +150,8 @@
       incomingResponse !== loadedParticipantResponse &&
       status === SentinelGenesisPhase.CollectingParticipants
     ) {
+      if (response.trim() && response.trim() !== incomingResponse)
+        participantLabel = "";
       response = incomingResponse;
       loadedParticipantResponse = incomingResponse;
       participantInputError = "";
@@ -226,8 +229,12 @@
         vault.errorMsg = vault.t(added.error.translationKey);
         return;
       }
-      response = "";
-      participantLabel = "";
+      // A second response link can arrive while the first admission is saving.
+      if (response.trim() === payload) {
+        response = "";
+        if (participantLabel.trim() === request.participantLabel)
+          participantLabel = "";
+      }
       participantInputError = "";
       selected = participants.length;
     } finally {
@@ -889,6 +896,7 @@
                   <div class="mt-4 grid gap-4 sm:grid-cols-[150px_1fr]">
                     <EnrollmentQrCode
                       enrollmentLink={request}
+                      fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
                       loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
                     />
                     <div class="space-y-3">
@@ -950,6 +958,7 @@
               >
                 <EnrollmentQrCode
                   enrollmentLink={delivery.payload}
+                  fallbackLabel={t(I18N_KEYS.LoginSentinelQrTooLong)}
                   loadingLabel={t(I18N_KEYS.LoginSentinelGenesisQrLoading)}
                   dense
                 />
@@ -963,6 +972,7 @@
                     readonly
                     data-testid="sentinel-genesis-delivery-output"
                     value={delivery.payload}></textarea>
+                  <SentinelDeliveryCopy {vault} payload={delivery.payload} />
                 </div>
               </div>
             {/each}

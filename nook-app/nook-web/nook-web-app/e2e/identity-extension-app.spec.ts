@@ -8,8 +8,10 @@ import {
   authorizeDeviceProtection,
   connectLocalVault,
   keepIdentityWithoutVault,
+  unlockVaultlessIdentity,
   UI_TIMEOUT_MS,
   openKeysPage,
+  showIdentityCards,
 } from './helpers'
 import { installMockPasskeyRuntime } from './passkey-mock'
 import type { ExtensionPairingApprovedMessage } from '../../nook-web-shared/src/extension/runtime-messages'
@@ -22,29 +24,18 @@ interface ExtensionInventoryDevice {
 
 /** Playwright's serialized browser callback reads the actual WASM public tuple. */
 class BrowserInventoryDevice {
-  static read(): Promise<ExtensionInventoryDevice> {
-    switch (typeof window.__nookVault) {
-      case 'object':
-        return window.__nookVault.admitManager().match(
-          async (manager) => ({
-            deviceId: manager.device_id,
-            devicePublicKey: manager.device_public_key,
-            deviceSigningPublicKey:
-              await manager.device_signing_public_key_js(),
-          }),
-          (failure) => {
-            throw new Error(failure.translationKey)
-          },
-        )
-      case 'string':
-      case 'number':
-      case 'bigint':
-      case 'boolean':
-      case 'symbol':
-      case 'undefined':
-      case 'function':
-        throw new Error('Vault debug hooks are unavailable')
-    }
+  static async read(): Promise<ExtensionInventoryDevice> {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Vault debug hooks are unavailable')
+    const keys = await vault.enqueueStorage(async () =>
+      vault.admitManager().asyncMap(async (manager) => ({
+        deviceId: manager.device_id,
+        devicePublicKey: manager.device_public_key,
+        deviceSigningPublicKey: await manager.device_signing_public_key_js(),
+      })),
+    )
+    if (keys.isErr()) throw new Error(keys.error.translationKey)
+    return keys.value
   }
 }
 
@@ -127,7 +118,7 @@ class VaultAppsInventoryScenario {
         return Effect.promise(() => connectLocalVault(page))
       case KeyringSetup.WithoutVault:
         return Effect.promise(async () => {
-          await keepIdentityWithoutVault(page, 'Solo')
+          await keepIdentityWithoutVault(page)
         })
     }
   }
@@ -161,15 +152,7 @@ class VaultAppsInventoryScenario {
         return Effect.promise(() => authorizeDeviceProtection(page))
       case KeyringSetup.WithoutVault:
         return Effect.promise(async () => {
-          const current = page.getByTestId('identity-card').first()
-          await current.getByTestId('identity-unlock').click()
-          await answerPasskeyPromptBeforeJoin(
-            page,
-            current.and(page.locator('[data-status="unlocked"]')),
-          )
-          await expect(current).toHaveAttribute('data-status', 'unlocked', {
-            timeout: UI_TIMEOUT_MS,
-          })
+          await unlockVaultlessIdentity(page)
         })
     }
   }
@@ -205,13 +188,12 @@ class VaultAppsInventoryScenario {
     yield* Effect.promise(() =>
       expect(page).toHaveURL(/\/identities\/?$/, { timeout: UI_TIMEOUT_MS }),
     )
-    yield* Effect.promise(() =>
-      expect(page.getByTestId('identities-hub')).toBeVisible(),
-    )
     switch (keyring) {
       case KeyringSetup.WithVault:
+        yield* Effect.promise(() => showIdentityCards(page))
         break
       case KeyringSetup.WithoutVault:
+        yield* Effect.promise(() => showIdentityCards(page))
         // The keyring was approved with no vault open, and none to hand over.
         yield* Effect.promise(() =>
           expect(page.getByTestId('authenticated-shell')).toHaveCount(0),
