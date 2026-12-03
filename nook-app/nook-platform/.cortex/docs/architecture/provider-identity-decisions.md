@@ -109,9 +109,12 @@ Setup covers first run and adding Google Drive from the Sync page. Rust
 derives the keyring's setup action from its standing (`IdentitySetup`).
 Pressing the action runs it at once.
 The separate passkey check can reveal names in Drive setup. A matching
-passkey can also make **Continue** available.
+passkey can also make **Use this keyring** available during first run.
 
-- **This browser, first run:** **Continue** (Finish joining: a passkey made before restores the identity's record without its log or vault keys, so the provider's log and this key's grants come here; then Drive is saved, the log syncs, and a vault the identity granted opens through it, as after an invite; setup ends on the identities page with that vault's panel open beside the card, not inside the vault).
+- **This browser, first run:** **Use this keyring** finishes joining with
+  the provider’s log and the member’s grants. The protected staging entry
+  becomes the chosen identity. Saving the connection and syncing leads
+  to the invitation step without opening or creating a vault.
 - **This browser, identity in use:** **In use** (no action).
 - **Join approved:** **Continue** (Finish joining).
 - **Passkey in use:** **Continue** (Add to this browser,
@@ -132,9 +135,11 @@ passkey can also make **Continue** available.
 - **Not on this browser, not opened, or join denied:** **Request to join**.
 - **Other identity here:** no action.
 
-- Below the list, after an "or", **Create a new identity** is always
-  offered. First run names a fresh identity there. With an identity in use,
-  it saves that identity on the provider as a new one and connects.
+- On first run, **Create new keyring** is a separate choice after the
+  list. Only this path asks for a first vault name and creates it on
+  confirmation. An empty listing still requires explicit creation.
+  With an identity already in use, connecting it saves that identity
+  on the provider.
 - An identity Continue adds beside the identity in use (Add to this
   browser, or the passkey in use) ends adding the provider there. The
   sign-in is bound to the account's Nook folder and saved for the added

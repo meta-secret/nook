@@ -84,7 +84,8 @@ flowchart TB
   - **Value:** Short fingerprint
   - **Notes:** UI only
 
-The local vault is created on first setup and persists regardless of which sync providers are connected.
+A local vault persists independently of provider connections. First-run
+discovery can adopt an existing keyring without creating a local vault.
 
 ### IndexedDB layout (`nook_auth`) — sync providers only
 
@@ -177,12 +178,16 @@ stateDiagram-v2
   [*] --> CheckLocal: app init
   CheckLocal --> GetStarted: no local vault
   CheckLocal --> Passkey: local vault exists
-  GetStarted --> Passkey: confirm Simple create
-  Passkey --> CreateLocal: device protection ready
+  GetStarted --> Passkey: set up this device
+  Passkey --> StorageChoice: device protected
   Passkey --> Unlock: authorize existing vault
+  StorageChoice --> CreateLocal: local only, confirm vault name
+  StorageChoice --> Discover: choose cloud
+  Discover --> Invite: adopt or finish joining, sync
+  Discover --> CreateCloud: choose new keyring, confirm vault name
+  CreateCloud --> Invite: synced
   GetStarted --> ConnectProvider: recover identity
   CreateLocal --> Vault: session unlocked
-  ConnectProvider --> Reconcile: remote exists
   ConnectProvider --> Vault: identity recovered or joined
   Unlock --> Vault: device keys
   Vault --> Passkey: Lock (clear session + device identity)
@@ -191,18 +196,13 @@ stateDiagram-v2
   Vault --> SyncSetup: add sync provider (optional)
 ```
 
-1. **Empty device:** show Landing → Sentinel create (path first; naming inside
-   the chosen setup) **before**
-   passkey. Passkey/device protection runs when the user confirms Simple create,
-   or first when unlocking an existing local vault. Then load the local cache.
-   **Exception:** opening `#enroll=` on an empty browser is join/onboarding for
-   an existing identity — skip create landing, require device protection, then show
-   Finish device onboarding with the invite code.
-2. **First visit / GetStarted:** after the public site selects Simple or
-   Sentinel, the isolated app settles the identity first: create one, join
-   one, or recover one from a sync provider. Creation either creates a Simple
-   vault locally (after deferred passkey) or starts Sentinel genesis without
-   storage until the vault is atomically created. Recovery lists the
+1. **Empty device:** protect the device, then choose cloud sync or
+   local-only use. A direct `#enroll=` link opens the invitation flow.
+2. **First visit:** [Simple setup](identity-vault-architecture.md#create-the-first-vault)
+   offers discovery before cloud creation. The separate Landing → Sentinel
+   handoff keeps its path chooser and deferred protection for Simple creation.
+   Sentinel genesis waits for the roster before atomic creation.
+   Recovery lists the
    identities the provider keeps without decrypting them, as
    [auth-providers.md](auth-providers.md#what-the-provider-already-holds)
    describes. Their vaults come with the recovered or joined identity; see

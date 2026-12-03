@@ -314,21 +314,23 @@ mounts therefore act on the identity, never on one vault.
 
 ### Create the first vault
 
-1. Create the identity: enroll a passkey or PIN and the local app key. The
-   local identity stays fresh: no log, no vault, one member.
-2. Settle the identity on the sync provider, when one is signed in to:
-   - the app key is a member of a listed identity: finish joining it, as for
-     an approved join request; it brings its own vaults.
-   - it is not: ask to join one, or keep the fresh identity as a new one.
-3. Explicitly name a new identity while it is fresh (`name_fresh_identity`).
-   Its log carries the readable name signed by its app member.
-4. A named identity kept on this browser may stay without a vault: setup
-   asks, and the identity's card offers New vault later. Otherwise the first
-   vault follows at once. When provider setup creates it automatically, it
-   uses the **First vault** title independently of the keyring name.
-5. Generate the vault DEK and wrap it to the identity's current app keys.
-6. Create the vault bound to that identity.
-7. Register the vault in the identity control log with `vault-registered`.
+1. Protect the device. A fresh installation persists a protected app key
+   in a local staging entry with one member, no control log and no vaults.
+2. Choose cloud sync or local-only use. Cloud setup reads the provider’s
+   inventory before creating a keyring. If the app key already belongs to
+   a listed identity, the user can adopt it. Otherwise the user can ask
+   to join and wait for approval. `complete_identity_join` binds the
+   staging entry to the selected identity. Its grants come from the signed
+   log. This path skips first-vault creation.
+3. For local-only use or explicit cloud creation, name the first vault
+   (default **citadel**). Establish the fresh identity before registering
+   the vault. `name_fresh_identity` creates the control log with the signed
+   keyring name. The vault name belongs to the vault.
+4. Generate the vault DEK, wrap it to the identity’s current app keys,
+   and register the vault in the control log with `vault-registered`.
+5. Local-only setup opens the vault. Cloud setup syncs the keyring and
+   continues to the invitation step. A separate identity created from the
+   workspace can still have zero vaults.
 
 **Prohibited:** create a vault from the hub before any identity exists, then
 attach an identity later; or create a first vault before the identity is

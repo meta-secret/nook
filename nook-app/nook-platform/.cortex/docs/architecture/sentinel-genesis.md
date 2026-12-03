@@ -18,7 +18,7 @@ Related:
 
 ## Core Decision
 
-Get started (empty device) presents exactly two owner creation paths:
+The Sentinel landing path presents exactly two owner creation paths:
 
 - **Create Simple:** create an empty local vault in memory after passkey
   confirmation at the create step. The device can open it immediately with its

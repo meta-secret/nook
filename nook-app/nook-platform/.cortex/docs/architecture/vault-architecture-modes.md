@@ -51,24 +51,18 @@ shared grant, whatever the vault's `replication_type`.
 
 ## Creation and Recovery UX
 
-Vault creation and identity recovery are separate top-level workflows.
-Empty-device get started uses the **Landing → Sentinel** handoff: **name the
-vault first**, then choose exactly one of Simple create or Sentinel create.
-Participants join only through an owner-issued invitation URL. A sync
-provider keeps identities, not vaults. Recovering an identity from one is a
-secondary action, not a third create intent, and its vaults come with it, as
-[recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
-states.
+The [first-run guide](../../../../.cortex/docs/spec/unified-workspace.md#first-run)
+protects the device before asking where to use it. Simple setup reads
+the chosen provider’s keyrings before offering creation. Adopting a
+keyring or joining after approval brings its vaults with it. Only local
+creation and explicit cloud creation ask for a first vault name.
+An `#enroll=` link starts device onboarding for the invited identity.
 
-- **Landing handoff (empty device)**
-  - **Choice or state:** Vault name
-  - **Transition:** Collect the vault name before path choice. Passkey is **not** required yet. **Exception:** an `#enroll=` deep link skips create landing and opens Finish device onboarding (device protection + the invite code).
-- **Path chooser**
-  - **Choice or state:** Path
-  - **Transition:** Choose exactly one: Create Simple or Create Sentinel. There is no unrestricted Join path.
-- **Create Simple confirm**
-  - **Choice or state:** Create action
-  - **Transition:** Confirm local create; **then** show the passkey/device-protection form (top-right overlay) before sealing the vault.
+The **Landing → Sentinel** handoff keeps its own path chooser. It
+collects the vault name before the user chooses Simple or Sentinel.
+Simple confirmation there prompts for device protection before sealing.
+Sentinel participants join only through an owner-issued invitation URL.
+
 - **Existing vault unlock**
   - **Choice or state:** Device protection
   - **Transition:** Passkey/PIN gate runs **first** when a local vault already exists on this browser.
