@@ -44,7 +44,10 @@ pub enum IdentityJoinRequestPlan {
     /// Put this self-signed request into the identity's log.
     Write(IdentityJoinRequestWrite),
     /// The app key already asked, and no member answered yet.
-    AlreadyPending { requested_at: IsoTimestamp },
+    AlreadyPending {
+        requested_at: IsoTimestamp,
+        event_id: EventId,
+    },
 }
 
 impl ProviderIdentityJoinRequest<'_> {
@@ -75,11 +78,13 @@ impl ProviderIdentityJoinRequest<'_> {
                 return Err(Self::refused("this app key was removed from the identity").into());
             }
             ReplicatedIdentityStanding::PendingJoin => {
-                let requested_at = state
+                let request = state
                     .pending_join(app_id)
-                    .map(|request| request.requested_at.clone())
                     .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
-                return Ok(IdentityJoinRequestPlan::AlreadyPending { requested_at });
+                return Ok(IdentityJoinRequestPlan::AlreadyPending {
+                    requested_at: request.requested_at.clone(),
+                    event_id: request.request_event.clone(),
+                });
             }
             ReplicatedIdentityStanding::NotListed => {}
         }
@@ -212,6 +217,7 @@ mod tests {
             provider.ask(&asking)?,
             IdentityJoinRequestPlan::AlreadyPending {
                 requested_at: write.requested_at,
+                event_id: write.event_id,
             }
         );
         Ok(())

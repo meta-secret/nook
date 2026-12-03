@@ -1,8 +1,10 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { unselectedVaultScope } from '$lib/auth/providers'
 import { ok } from 'neverthrow'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookDriveRootOrigin,
+  NookFirstRunIdentityPreparation,
   NookVaultManager,
   s3_provider_draft,
   type NookIdentityJoinCompletion,
@@ -54,6 +56,12 @@ import {
 } from '../provider-fixtures'
 import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 
+// Browser session storage is unavailable to WASM in this test environment.
+vi.mock('$app-wasm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$app-wasm')>()),
+  set_vault_session_locked: vi.fn(),
+}))
+
 beforeAll(async () => {
   await initNookWasm()
 })
@@ -104,6 +112,9 @@ class Setup {
     vi.spyOn(this.vault, 'admitManager').mockReturnValue(ok(this.manager))
     VaultStateTestFixture.runStorageImmediately(this.vault)
     this.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vi.spyOn(this.manager, 'prepare_first_run_identity').mockResolvedValue(
+      NookFirstRunIdentityPreparation.Ready,
+    )
     const key: DeviceIdentityInitializationSnapshot = {
       deviceId: 'app_fresh',
       devicePublicKey: 'age1fresh',
@@ -213,6 +224,107 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual(['Custom Label'])
     expect(vault.firstRun).toBe(FirstRunStage.Off)
     expect(window.location.pathname).toBe('/vault')
+  })
+
+  test('a cancelled separate passkey leaves the applicant and name available for retry', async () => {
+    const setup = new Setup().at(FirstRunStage.Discover)
+    const { vault, manager } = setup
+    const names = setup.names()
+    vault.activateLoginSetup(ProviderSetupKinds.S3)
+    stageS3Location(vault)
+    const draft = vault.providerDraft
+    const original = vault.deviceId
+    vi.spyOn(manager, 'prepare_first_run_identity').mockResolvedValue(
+      NookFirstRunIdentityPreparation.ProtectSeparateKey,
+    )
+    const cancel = vi
+      .spyOn(manager, 'cancel_local_identity_creation')
+      .mockImplementation(() => {})
+    vi.spyOn(
+      manager,
+      'protect_separate_identity_with_passkey',
+    ).mockRejectedValue(new Error('cancelled'))
+    const actions = new FirstRunActions(vault)
+    expect(await actions.createCloudVault('Travel')).toBe(false)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(vault.deviceId).toBe(original)
+    expect(vault.providerDraft).toBe(draft)
+    expect(vault.isVerifying).toBe(false)
+    expect(names).toEqual([])
+    expect(setup.created).toEqual([])
+  })
+
+  test('a changed provider during a passkey tap retires the old key without submitting the changed draft', async () => {
+    const setup = new Setup().at(FirstRunStage.Discover)
+    const { vault, manager } = setup
+    const names = setup.names()
+    vault.activateLoginSetup(ProviderSetupKinds.S3)
+    stageS3Location(vault)
+    const epoch = vault.sessionEpoch
+    vi.spyOn(manager, 'prepare_first_run_identity').mockResolvedValue(
+      NookFirstRunIdentityPreparation.ProtectSeparateKey,
+    )
+    vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
+    vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
+    vi.spyOn(
+      manager,
+      'protect_separate_identity_with_passkey',
+    ).mockImplementation(async () => {
+      vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+    })
+    expect(await new FirstRunActions(vault).createCloudVault('Travel')).toBe(
+      false,
+    )
+    expect(vault.sessionEpoch).toBeGreaterThan(epoch)
+    expect(vault.deviceId).toBe('new-device')
+    expect(vault.devicePublicKey).toBe('new-public')
+    expect(vault.loginSetup.kind).toBe(LoginSetupKind.Inactive)
+    expect(names).toEqual([])
+    expect(setup.created).toEqual([])
+  })
+
+  test('local-only creation beside a pending PIN asks for a separate PIN and cancels staging while awaiting input', async () => {
+    const setup = new Setup().at(FirstRunStage.LocalVault)
+    const { vault, manager } = setup
+    const names = setup.names()
+    const prepare = vi
+      .spyOn(manager, 'prepare_first_run_identity')
+      .mockResolvedValue(NookFirstRunIdentityPreparation.ProtectSeparatePin)
+    const cancel = vi
+      .spyOn(manager, 'cancel_local_identity_creation')
+      .mockImplementation(() => {})
+    const load = vi
+      .spyOn(manager, 'load_auth_providers_with_local_row')
+      .mockResolvedValue({
+        providers: [],
+        activeVaultStoreId: unselectedVaultScope(),
+      })
+    const protect = vi
+      .spyOn(manager, 'finish_pin_device_protection')
+      .mockResolvedValue()
+    vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
+    vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
+    const actions = new FirstRunActions(vault)
+    await actions.createFirstVault('Travel')
+    expect(actions.keyring.needsPin).toBe(true)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(names).toEqual([])
+    expect(setup.created).toEqual([])
+    expect(
+      await actions.keyring.prepare({ pin: '123456', confirmPin: '123455' }),
+    ).toBe(false)
+    expect(protect).not.toHaveBeenCalled()
+    expect(
+      await actions.keyring.prepare({ pin: '123456', confirmPin: '123456' }),
+    ).toBe(true)
+    expect(actions.keyring.needsPin).toBe(false)
+    expect(protect).toHaveBeenCalledOnce()
+    expect(load).toHaveBeenCalledOnce()
+    expect(vault.providersLoaded).toBe(true)
+    expect(vault.deviceId).toBe('new-device')
+    prepare.mockResolvedValue(NookFirstRunIdentityPreparation.Ready)
+    await actions.createFirstVault('Travel')
+    expect(setup.created).toEqual(['Travel'])
   })
 
   test('explicit cloud creation restores the staged connection after saving locally', async () => {

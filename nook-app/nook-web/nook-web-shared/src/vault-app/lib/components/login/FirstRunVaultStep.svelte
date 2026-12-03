@@ -6,6 +6,9 @@
   import SetupDockBack from './SetupDockBack.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LocalSetupStage from './LocalSetupStage.svelte'
+  import SeparateKeyNotice from './SeparateKeyNotice.svelte'
+  import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
+  import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import type { VaultState } from '$lib/vault.svelte'
@@ -17,6 +20,7 @@
       untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
     ),
   }: { vault: VaultState; draftName?: string } = $props()
+  const firstRun = new FirstRunActions(untrack(() => vault))
   const localOnly = $derived(vault.firstRun === FirstRunStage.LocalVault)
 </script>
 
@@ -39,20 +43,33 @@
         </p>{/if}
     </div>
     <div class="setup-dock-controls">
-      <LoginVaultNameForm
-        onboarding
-        {vault}
-        isVerifying={vault.isVerifying}
-        isInitializing={vault.isInitializing}
-        initialName={draftName}
-        onNameChange={(name: string) => {
-          draftName = name
-        }}
-        submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
-        hint={VaultNameHint.Hidden}
-        onCreate={(name: string) =>
-          new FirstRunActions(vault).createFirstVault(name)}
-      />
+      {#if firstRun.keyring.needsPin}
+        <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
+        <DeviceProtectionPinForm
+          {vault}
+          setup
+          onboarding
+          onSubmit={async (entry: DeviceProtectionPinEntry) => {
+            if (await firstRun.keyring.prepare(entry))
+              await firstRun.createFirstVault(draftName)
+          }}
+        />
+      {:else}
+        {#if localOnly}<SeparateKeyNotice {vault} />{/if}
+        <LoginVaultNameForm
+          onboarding
+          {vault}
+          isVerifying={vault.isVerifying}
+          isInitializing={vault.isInitializing}
+          initialName={draftName}
+          onNameChange={(name: string) => {
+            draftName = name
+          }}
+          submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
+          hint={VaultNameHint.Hidden}
+          onCreate={(name: string) => firstRun.createFirstVault(name)}
+        />
+      {/if}
     </div>
   </section>
 {/snippet}
@@ -64,7 +81,11 @@
         label={vault.t(I18N_KEYS.CommonBack)}
         testId="setup-local-back"
         disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
-        onBack={() => (vault.firstRun = FirstRunStage.Storage)}
+        onBack={() => {
+          vault.dismissError()
+          if (firstRun.keyring.needsPin) firstRun.keyring.needsPin = false
+          else vault.firstRun = FirstRunStage.Storage
+        }}
       />
     {/snippet}
     {@render nameForm()}

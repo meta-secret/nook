@@ -69,6 +69,14 @@ export async function submitFirstRunS3Connection(
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await page.getByTestId('setup-start-cloud').click()
+  await inspectS3InGuidedSetup(page, location)
+}
+
+/** Inspect a location from the cloud picker on a fresh or resumed setup. */
+export async function inspectS3InGuidedSetup(
+  page: Page,
+  location: E2eS3Location,
+): Promise<void> {
   await expect(
     page.getByTestId('setup-guide').getByTestId('provider-option-s3'),
   ).toBeVisible()

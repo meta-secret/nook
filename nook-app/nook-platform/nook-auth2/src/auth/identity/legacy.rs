@@ -169,6 +169,7 @@ impl IdentityRecord {
             label: label.into(),
             control_epoch: IdentityControlEpoch::INITIAL,
             members: vec![member.clone()],
+            reserved_joins: Vec::new(),
             vault_deks: vec![IdentityVaultDek {
                 store_id,
                 key_epoch,

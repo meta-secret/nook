@@ -58,7 +58,7 @@
     : false
 
   function selectNew(): void {
-    if (disabled || pendingRequest) return
+    if (disabled) return
     if (!discovering) {
       void onBackup()
       return
@@ -451,7 +451,7 @@
       {failure}
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
-  {#if !pendingRequest && !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
+  {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
     {#if listed.length}<OptionDivider {vault} />{/if}
     <button
       type="button"

@@ -863,11 +863,11 @@
       "main"
       "status";
     border: 1px solid var(--border);
-    background: var(--card)
+    background: var(--background)
       linear-gradient(
         180deg,
-        color-mix(in oklch, var(--card) 96%, var(--steel-hi)),
-        var(--card) 6rem
+        color-mix(in oklch, var(--background) 96%, var(--steel-hi)),
+        var(--background) 6rem
       );
   }
   /* Phones: the shell runs edge to edge and the page grows with its

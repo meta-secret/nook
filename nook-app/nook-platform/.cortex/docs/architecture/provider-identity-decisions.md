@@ -251,11 +251,18 @@ passkey can also make **Use this keyring** available during first run.
     or a local folder.
   - The recovery screen and Drive setup offer **Ask to join** and
     **Finish joining**. The Devices page offers **Approve** and **Deny**.
-- Gaps today:
-  - Join state is read for the key of the identity in use. A request made
-    from a new identity's key shows as asked only while that identity is in
-    use, and finishes from there.
-  - A waiting join lives with the page: a reload drops it before it asks.
+- Before upload, Rust records the signed request’s event ID on the
+  [local directory entry](identity-vault-architecture.md#local-directory-phase)
+  that owns the requesting key. A verified pending or approved request
+  also reserves the key. A failed upload or an incomplete listing leaves
+  the reservation intact. A denial releases reservations for all of
+  this applicant’s requests in the verified log. An older denial cannot
+  release a newer request absent from that log. Successful adoption
+  clears all reservations on the adopted entry.
+- Creating a keyring while waiting uses a separate protected app key and
+  signer. The original entry stays available for approval. The user can
+  switch back to it and check the same provider without asking again.
+  Reloading before the request is sent can still interrupt the key ceremony.
 
 ## Presentation
 

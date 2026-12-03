@@ -19,6 +19,8 @@ use nook_core::{
     IdentityMemberSigningUpdate, IdentityVaultKeyOpening,
 };
 use rexie::TransactionMode;
+mod join_reservation;
+pub(crate) use join_reservation::JoinReservation;
 mod lookup;
 mod pending_genesis_store;
 mod transition_context;
@@ -75,15 +77,16 @@ pub(crate) struct IdentityDbSaveNewProtectedLocalIdentity<'a> {
 
 /// Which local identity a protected app key is saved under.
 #[derive(Clone, Copy)]
-pub(crate) enum ProtectedIdentityTarget {
+pub(crate) enum ProtectedIdentityTarget<'a> {
     /// The identity the app key already belongs to, or the first one here.
     Existing,
     /// A new identity created for it.
-    New(NewIdentityScope),
+    New(NewIdentityScope<'a>),
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum NewIdentityScope {
+pub(crate) enum NewIdentityScope<'a> {
+    BesideApplicant(&'a AppId),
     Additional,
     FirstInvitedDevice,
 }
@@ -94,7 +97,7 @@ pub(crate) struct IdentityDbSaveProtectedMember<'a> {
     pub(crate) record: &'a nook_core::WrappedDeviceIdentity,
     pub(crate) label: &'a str,
     pub(crate) signer: MemberSigner<'a>,
-    pub(crate) target: ProtectedIdentityTarget,
+    pub(crate) target: ProtectedIdentityTarget<'a>,
 }
 
 /// Named values required by `NookDatabase::set_identity_member_signing_public_key`.
@@ -386,13 +389,24 @@ impl NookDatabase {
             label,
         };
         let identity = match target {
-            ProtectedIdentityTarget::Existing => publication.save_existing(signer).await?,
-            ProtectedIdentityTarget::New(scope) => publication.save_new(signer, scope).await?,
+            ProtectedIdentityTarget::Existing => publication.save_existing(signer).await,
+            ProtectedIdentityTarget::New(scope) => publication.save_new(signer, scope).await,
         };
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("{context} completion error: {error:?}"))
-        })?;
-        Ok(identity)
+        if identity.is_err() {
+            drop(transaction.abort().await);
+            return identity;
+        }
+        if !transaction
+            .done()
+            .await
+            .map_err(|error| {
+                NookError::IndexedDb(format!("{context} completion error: {error:?}"))
+            })?
+            .is_committed()
+        {
+            return Err(NookError::IndexedDb(format!("{context} was aborted.")));
+        }
+        identity
     }
 }
 

@@ -265,6 +265,10 @@ pub struct IdentityRecord {
     pub control_epoch: IdentityControlEpoch,
     pub members: Vec<IdentityMember>,
     pub vault_deks: Vec<IdentityVaultDek>,
+    /// Signed request event IDs only. A pending applicant must keep its original
+    /// key until it can adopt the approved identity, even across providers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reserved_joins: Vec<IdentityVaultEventId>,
 }
 
 impl IdentityRecord {
@@ -286,6 +290,7 @@ impl IdentityRecord {
                 label: member_label,
             }],
             vault_deks: Vec::new(),
+            reserved_joins: Vec::new(),
         })
     }
 
@@ -687,6 +692,7 @@ mod tests {
             control_epoch: IdentityControlEpoch::INITIAL,
             members: Vec::new(),
             vault_deks: Vec::new(),
+            reserved_joins: Vec::new(),
         };
         let store = StoreId::before_genesis_placeholder();
         assert!(identity.generate_vault_dek(store).is_err());

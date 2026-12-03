@@ -12,12 +12,13 @@ panel sits inside the card, which then spans the full row.
   import VaultActivityStatus from './VaultActivityStatus.svelte'
   import {
     DeviceProtectionStatus,
+    NookIdentitySetupState,
     NookIdentityNudge,
     NookIdentityProtectionTaskState,
     type NookIdentityHealth,
     type NookIdentityNextStep,
   } from '$app-wasm'
-  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import {
     Asterisk,
     ChevronRight,
@@ -134,7 +135,17 @@ panel sits inside the card, which then spans the full row.
   // Overview, Manage and New vault need the unlocked identity: a locked
   // card keeps only its header and vaults.
   const managesHere = $derived(Boolean(onManageSection) && !preview && live)
-  const addsVault = $derived(canAddVault && live)
+  const resumesSetup = $derived(
+    live && !preview && card.setupState === NookIdentitySetupState.Provisional,
+  )
+  const addsVault = $derived(canAddVault && live && !resumesSetup)
+
+  function resumeSetup(): void {
+    closeOthers()
+    vault.openSection(WorkspaceSection.Setup)
+    if (vault.workspaceSection === WorkspaceSection.Setup)
+      vault.firstRun = FirstRunStage.Discover
+  }
   let protectionOpen = $state(false)
   /** The checklist row shows while the unlocked identity has a step left,
    * and leaves once every row is done, the browser extension's included. */
@@ -556,7 +567,25 @@ panel sits inside the card, which then spans the full row.
             </button>
           </li>
         {/each}
-        {#if card.vaults.length === 0 && !addsVault}
+        {#if resumesSetup}
+          <li>
+            <button
+              type="button"
+              class="nk-vault-row nk-vault-row-add"
+              data-testid="resume-keyring-setup"
+              disabled={busy}
+              onclick={resumeSetup}
+            >
+              <span class="nk-vault-icon" aria-hidden="true">
+                <FolderKey class="size-4" />
+              </span>
+              <span class="text-sm font-medium"
+                >{vault.t(I18N_KEYS.WorkspaceResumeSetup)}</span
+              >
+              <ChevronRight class="ml-auto size-4" aria-hidden="true" />
+            </button>
+          </li>
+        {:else if card.vaults.length === 0 && !addsVault}
           <li
             class="px-2.5 py-2.5 text-sm text-muted-foreground"
             data-testid="identity-card-no-vaults"

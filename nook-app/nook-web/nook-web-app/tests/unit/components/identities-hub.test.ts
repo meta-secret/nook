@@ -1,3 +1,4 @@
+import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -74,6 +75,7 @@ function workspace() {
   const current = {
     identityId: 'idn_personal_01234567',
     setupState: NookIdentitySetupState.Established,
+    pendingJoin: false,
     localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
     words: ['lake', 'ice', 'star'],
     label: 'Personal',
@@ -85,6 +87,7 @@ function workspace() {
     identityId: 'idn_personal_98765432',
     words: ['hill', 'pine', 'rain'],
     setupState: NookIdentitySetupState.Established,
+    pendingJoin: false,
     localAccess: NookIdentityLocalAccessKind.ThisBrowser,
   }
   const remote = {
@@ -92,6 +95,7 @@ function workspace() {
     identityId: 'idn_remote',
     label: 'Remote',
     setupState: NookIdentitySetupState.Established,
+    pendingJoin: false,
     localAccess: NookIdentityLocalAccessKind.OtherInstallation,
   }
   vault.identityDirectory = {
@@ -217,6 +221,37 @@ test('a pending additional join is available without replacing the current keyri
     identityId: inactive.identityId,
     storeId: '',
   })
+})
+
+test('an unlocked applicant can return to cloud discovery without consuming its key', async () => {
+  const { view, props, current, inactive } = workspace()
+  const vault = props.vault
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: {
+        kind: IdentityDirectorySelectionKind.Selected,
+        identityId: current.identityId,
+      },
+      identities: [
+        {
+          ...current,
+          setupState: NookIdentitySetupState.Provisional,
+          pendingJoin: true,
+        },
+        inactive,
+      ],
+    },
+  }
+  flushSync()
+  expect(view.getByTestId('identity-card-label').textContent).toContain(
+    en.workspace.pending_join,
+  )
+  expect(view.queryByTestId('identity-new-vault')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('resume-keyring-setup'))
+  expect(vault.workspaceSection).toBe(WorkspaceSection.Setup)
+  expect(vault.firstRun).toBe(FirstRunStage.Discover)
 })
 
 test('only the first uncommitted key resumes guided setup after unlock', () => {

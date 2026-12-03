@@ -14,6 +14,9 @@
     GuidedCloudCreation,
     type CloudCreationChoice,
   } from './guided-cloud-creation'
+  import SeparateKeyNotice from './SeparateKeyNotice.svelte'
+  import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
+  import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -62,6 +65,7 @@
     new GuidedDriveConsent(untrack(() => vault)),
   )
 
+  const firstRun = new FirstRunActions(untrack(() => vault))
   let naming = $state.raw<CloudCreationChoice | false>(false)
   let preparing = $state(false)
   let firstName = $state('')
@@ -281,7 +285,11 @@
 
   function cancelSetup(): void {
     if (backDisabled) return
-    if (naming) {
+    if (firstRun.keyring.needsPin) {
+      firstRun.keyring.needsPin = false
+      vault.dismissError()
+      void focusAfterRender('login-vault-name')
+    } else if (naming) {
       naming = false
       vault.dismissError()
       void focusAfterRender('guided-inventory-title')
@@ -366,15 +374,27 @@
     if (discovering) {
       // Only the submitted name form may commit the staged key and vault.
       if (!naming || !preparing || !firstName) return
-      const created = await new FirstRunActions(vault).createCloudVault(
-        firstName,
+      // Drive and iCloud bind the chosen target before calling connect.
+      // A cancelled ceremony or a PIN prompt must retry that exact target.
+      if (naming.draft !== vault.providerDraft) {
+        naming = { draft: vault.providerDraft, prepare: connect }
+        nameDraft = { draft: vault.providerDraft, label: firstName }
+      }
+      const created = await firstRun.createCloudVault(firstName)
+      if (
+        !mounted ||
+        (!created &&
+          (!naming ||
+            naming.draft !== vault.providerDraft ||
+            !discovering ||
+            !vault.deviceProtectionReady))
       )
-      if (!mounted) return
-      naming = false
-      if (!created) return
+        return
       attempt = connection()
       if (configuring && configuring.brand === SetupCloudBrand.Drive)
         drive.updateScope(driveScope(attempt))
+      if (!created) return
+      naming = false
     }
     const current = attempt
     connecting = true
@@ -585,14 +605,29 @@
             ? ''
             : vault.t(I18N_KEYS.FirstRunGuideEditConnection)}
         >
-          {#if naming}
+          {#if naming && firstRun.keyring.needsPin}
+            <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
+            <DeviceProtectionPinForm
+              {vault}
+              setup
+              onboarding
+              onSubmit={async (entry: DeviceProtectionPinEntry) => {
+                if (!(await firstRun.keyring.prepare(entry)) || !mounted) return
+                attempt = connection()
+                if (configuring && configuring.brand === SetupCloudBrand.Drive)
+                  drive.updateScope(driveScope(attempt))
+                await submitName(firstName)
+              }}
+            />
+          {:else if naming}
             <h3 class="mb-3 text-xl font-semibold tracking-tight">
               {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
             </h3>
+            <SeparateKeyNotice {vault} />
             <LoginVaultNameForm
               onboarding
               {vault}
-              isVerifying={preparing}
+              isVerifying={preparing || vault.isVerifying}
               isInitializing={vault.isInitializing}
               initialName={nameDraft
                 ? nameDraft.label

@@ -671,6 +671,7 @@ mod tests {
             join: ProviderIdentityJoin::NotAsked,
         };
         let theirs_log = [ListedIdentityLog {
+            request_events: Vec::new(),
             public_name: IdentityPublicName::Unpublished,
             identity_id: theirs.clone(),
             log: theirs_facts,
@@ -816,6 +817,7 @@ mod tests {
         vaults: &[StoreId],
     ) -> anyhow::Result<ListedIdentityLog> {
         Ok(ListedIdentityLog {
+            request_events: Vec::new(),
             public_name: IdentityPublicName::Unpublished,
             identity_id: identity_id.clone(),
             devices: ProviderKeyringDevices::Listed {

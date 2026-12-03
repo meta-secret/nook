@@ -1,5 +1,6 @@
 //! Local identity creation, selection, and session adoption.
 
+pub(super) mod independent;
 use super::session::LocalIdentityCreation;
 
 use crate::storage::identity_record;
@@ -40,7 +41,7 @@ impl NookVaultManager {
     pub(in crate::manager) fn is_creating_local_identity(&self) -> bool {
         matches!(
             &self.device.pending_local_identity_label,
-            LocalIdentityCreation::Creating(_)
+            LocalIdentityCreation::Creating(_) | LocalIdentityCreation::BesideApplicant { .. }
         )
     }
 
@@ -55,6 +56,10 @@ impl NookVaultManager {
             LocalIdentityCreation::Creating(label) => (
                 label.as_str(),
                 ProtectedIdentityTarget::New(NewIdentityScope::Additional),
+            ),
+            LocalIdentityCreation::BesideApplicant { label, applicant } => (
+                label.as_str(),
+                ProtectedIdentityTarget::New(NewIdentityScope::BesideApplicant(applicant)),
             ),
             LocalIdentityCreation::ExistingIdentity => {
                 (DEFAULT_IDENTITY_LABEL, ProtectedIdentityTarget::Existing)
@@ -209,7 +214,7 @@ impl NookVaultManager {
     pub fn local_identity_creation_pending(&self) -> bool {
         matches!(
             &self.device.pending_local_identity_label,
-            LocalIdentityCreation::Creating(_)
+            LocalIdentityCreation::Creating(_) | LocalIdentityCreation::BesideApplicant { .. }
         )
     }
 

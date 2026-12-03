@@ -18,15 +18,15 @@
 
 {#if vault.replacementConflicts.length > 0}
   <div
-    class={`fixed left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-amber-500/40 bg-amber-950/95 p-4 text-sm text-amber-50 shadow-lg ${
+    class={`fixed left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-warning/40 bg-popover/95 p-4 text-sm text-warning shadow-lg ${
       vault.securityConflicts.length > 0 ? 'bottom-32' : 'bottom-4'
     }`}
   >
     <p class="font-medium">{vault.t(I18N_KEYS.AppSecretSyncConflicts)}</p>
     <div class="mt-3 space-y-3">
       {#each vault.replacementConflicts as conflict (conflict.oldSecretId)}
-        <div class="rounded border border-amber-400/30 p-3">
-          <p class="text-amber-100">
+        <div class="rounded border border-warning/30 p-3">
+          <p class="text-foreground">
             {(() => {
               const translationRequest: Parameters<typeof vault.t>[0] = {
                 key: I18N_KEYS.AppConflictOriginal,
@@ -73,10 +73,10 @@
 
 {#if vault.securityConflicts.length > 0}
   <div
-    class="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-red-500/50 bg-red-950/95 p-4 text-sm text-red-50 shadow-lg"
+    class="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-destructive/50 bg-popover/95 p-4 text-sm text-destructive shadow-lg"
   >
     <p class="font-medium">{vault.t(I18N_KEYS.AppSecurityConflict)}</p>
-    <div class="mt-2 space-y-2 text-red-100">
+    <div class="mt-2 space-y-2 text-foreground">
       {#each vault.securityConflicts as conflict (conflict.events.join(':'))}
         <p>{conflictReasons(conflict.reasons)}</p>
       {/each}

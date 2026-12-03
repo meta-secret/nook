@@ -37,7 +37,8 @@ use crate::manager::access_check::NookProviderSource;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::identity_record::{
-    ApprovedIdentityJoin, KeyringDbSaveAddedPasskeyIdentity, StoredIdentityProtection,
+    ApprovedIdentityJoin, JoinReservation, KeyringDbSaveAddedPasskeyIdentity,
+    StoredIdentityProtection,
 };
 use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::IdentityEventPut;
@@ -65,7 +66,7 @@ pub enum NookIdentityJoinCompletion {
     Pending,
     /// Approved: the identity is on this browser under its original id.
     Approved,
-    /// Denied: nothing changed.
+    /// Denied: the answered request no longer reserves this key.
     Denied,
 }
 
@@ -124,7 +125,18 @@ impl NookVaultManager {
         .plan()?;
         Ok(match plan {
             IdentityJoinCompletionPlan::Pending => NookIdentityJoinCompletion::Pending,
-            IdentityJoinCompletionPlan::Denied => NookIdentityJoinCompletion::Denied,
+            IdentityJoinCompletionPlan::Denied => {
+                let requests =
+                    nook_core::ListedIdentityLog::applicant_events(&log, app_key.app_id())?;
+                let releases: Vec<_> = requests
+                    .iter()
+                    .map(JoinReservation::ReleaseDenied)
+                    .collect();
+                if !releases.is_empty() {
+                    JoinReservation::publish(app_key.app_id(), &releases).await?;
+                }
+                NookIdentityJoinCompletion::Denied
+            }
             IdentityJoinCompletionPlan::Join(binding) => {
                 ApprovedIdentityJoin {
                     binding,
@@ -216,6 +228,13 @@ impl NookVaultManager {
             created_at: &created_at,
         }
         .plan()?;
+        // A lost provider response does not mean the signed write failed.
+        // Reserve before upload. Already-pending requests reuse their event ID.
+        let event_id = match &plan {
+            IdentityJoinRequestPlan::Write(write) => &write.event_id,
+            IdentityJoinRequestPlan::AlreadyPending { event_id, .. } => event_id,
+        };
+        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(event_id)]).await?;
         let requested_at = match plan {
             IdentityJoinRequestPlan::Write(write) => {
                 location
@@ -227,7 +246,7 @@ impl NookVaultManager {
                     .await?;
                 write.requested_at
             }
-            IdentityJoinRequestPlan::AlreadyPending { requested_at } => requested_at,
+            IdentityJoinRequestPlan::AlreadyPending { requested_at, .. } => requested_at,
         };
         let requested = NookIdentityJoinRequested {
             identity_id: identity_id.as_str().to_owned(),
@@ -240,8 +259,8 @@ impl NookVaultManager {
     /// Read the identity's log at the source again. Once a device approved
     /// this browser's request, its fresh local identity takes the identity's
     /// original id beside any other identity here, and the log, membership,
-    /// and vault DEKs are stored locally. A pending or denied request changes
-    /// nothing.
+    /// and vault DEKs are stored locally. A denial releases only the signed
+    /// requests covered by this snapshot. Neither outcome grants access.
     #[wasm_bindgen]
     pub async fn complete_identity_join(
         &mut self,
@@ -559,10 +578,12 @@ mod browser_tests {
         let app_key = manager.unlocked_app_key()?;
         let founder = manager.own_identity_member_keys(&app_key).await?;
         let signer = manager.ensure_signing_identity().await?;
+        let identity_id = IdentityId::generate()?;
+        let request = EventId::from_sha256_hex(&"a".repeat(64))?;
+        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(&request)]).await?;
         let directory = NookDatabase::load_identity_directory().await?;
         let keyring = NookDatabase::load_keyring().await?;
         assert_eq!(directory.identities().len(), 2);
-        let identity_id = IdentityId::generate()?;
         let created_at = NookVaultManager::identity_event_time()?;
         let sign = || IdentityEventSigning {
             signing_key: signer.signing_key(),
@@ -636,6 +657,7 @@ mod browser_tests {
             let joined = NookDatabase::load_identity_directory().await?;
             assert_eq!(joined.identities().len(), 2);
             assert_eq!(joined.selected()?.identity_id, identity_id);
+            assert!(!joined.selected()?.has_reserved_join());
             assert_eq!(
                 NookDatabase::load_identity_log(&original)
                     .await?
@@ -701,6 +723,92 @@ mod browser_tests {
             .await)?
         .decode()?;
         assert_eq!(again, requested);
+
+        // A previous version left only the remote signed request. Discovery
+        // restores its reservation even if we then leave this provider.
+        let applicant = manager.unlocked_app_key()?;
+        assert!(
+            NookDatabase::load_identity_directory()
+                .await?
+                .selected()?
+                .has_reserved_join()
+        );
+        let remote = source.decode()?;
+        let events = manager
+            .identity_source(&remote)
+            .await?
+            .identity_events(&family)
+            .await?;
+        let log = IdentityControlLog::new(family.clone())
+            .union_storage_bytes(&events)
+            .map_err(|r| r.cause)?;
+        let requests = nook_core::ListedIdentityLog::applicant_events(&log, applicant.app_id())?;
+        let first = requests
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("missing request"))?;
+        JoinReservation::publish(applicant.app_id(), &[JoinReservation::ReleaseDenied(first)])
+            .await?;
+        assert!(
+            !NookDatabase::load_identity_directory()
+                .await?
+                .selected()?
+                .has_reserved_join()
+        );
+        let location = source.decode()?;
+        manager
+            .identity_source(&location)
+            .await?
+            .listing(applicant.app_id().as_str())
+            .await?;
+        let directory = NookDatabase::load_identity_directory().await?;
+        assert!(directory.selected()?.has_reserved_join());
+        let applicant_id = directory.selected()?.identity_id.clone();
+        assert!(
+            manager
+                .name_fresh_identity("Mine".to_owned())
+                .await
+                .is_err()
+        );
+        assert!(manager.ensure_identity_control_log().await.is_err());
+        let mut manager = NookVaultManager::new();
+        js(manager
+            .unlock_pin_device_identity("join asker pin".to_owned())
+            .await)?;
+        for _ in 0..2 {
+            assert_eq!(js(manager.prepare_first_run_identity("Mine").await)?,
+                crate::manager::local_identity::independent::NookFirstRunIdentityPreparation::ProtectSeparatePin);
+            manager.cancel_local_identity_creation();
+            assert_eq!(NookDatabase::load_identity_directory().await?, directory);
+        }
+        js(manager.prepare_first_run_identity("Mine").await)?;
+        js(manager
+            .finish_pin_device_protection("another pin".to_owned())
+            .await)?;
+        js(manager.name_fresh_identity("Mine".to_owned()).await)?;
+        let (mine, _) = identity_in_use().await?;
+        assert_ne!(mine, applicant_id);
+        assert_ne!(manager.unlocked_app_key()?.app_id(), applicant.app_id());
+        assert_eq!(
+            NookDatabase::load_identity_directory()
+                .await?
+                .identities()
+                .len(),
+            2
+        );
+        let mut manager = NookVaultManager::new();
+        js(manager
+            .activate_local_identity(applicant_id.to_string())
+            .await)?;
+        js(manager
+            .unlock_pin_device_identity("join asker pin".to_owned())
+            .await)?;
+        assert_eq!(manager.unlocked_app_key()?.app_id(), applicant.app_id());
+        assert!(
+            NookDatabase::load_identity_log(&applicant_id)
+                .await?
+                .is_empty()
+        );
+        assert!(!NookDatabase::load_identity_log(&mine).await?.is_empty());
 
         // No device answered yet: completing changes nothing.
         let completion = js(manager

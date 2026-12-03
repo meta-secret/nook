@@ -1,4 +1,6 @@
+import { ok } from 'node:assert/strict'
 import { test, expect, type Page } from './fixtures'
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import {
   addSecret,
   createFirstRunKey,
@@ -437,10 +439,29 @@ test('discovers a signed keyring before creation and adopts it without a second 
   }
 })
 
-test('requests access from a new passkey without creating a local vault', async ({
+async function approvePendingRequest(owner: Page): Promise<void> {
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await syncKeyringNow(owner)
+  const pending = owner.getByTestId('identity-join-request')
+  await expect(pending).toHaveCount(1, timeout)
+  const approve = pending.getByTestId('identity-join-request-approve')
+  await expect(approve).toBeEnabled(timeout)
+  await approve.click()
+  await expect(
+    owner
+      .getByTestId('app-success')
+      .getByText(enLocale.identity_control.join_request_approved, {
+        exact: true,
+      }),
+  ).toBeVisible(timeout)
+  await expect(pending).toHaveCount(0, timeout)
+}
+
+test('keeps a pending join while creating a separate cloud keyring', async ({
   page,
   browser,
 }) => {
+  test.setTimeout(180_000)
   const target = createSyncTarget(
     '',
     'guided-request-access',
@@ -455,7 +476,9 @@ test('requests access from a new passkey without creating a local vault', async 
   await createFirstCloudVault(page, 'Shared vault')
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
-  await page.goto('about:blank')
+  const [shared] = await listLocalVaultEntries(page)
+  ok(shared?.store_id, 'Expected the original vault')
+  await openIdentitiesPage(page)
   const other = await createIsolatedContext(browser)
   try {
     const reader = await other.newPage()
@@ -474,7 +497,14 @@ test('requests access from a new passkey without creating a local vault', async 
     await expect(row.getByTestId('setup-identity-check')).toBeEnabled(timeout)
     expect(writes.length).toBeGreaterThan(0)
     expect(await listLocalVaultEntries(reader)).toHaveLength(0)
-    await expect(reader.getByTestId('guided-inventory-backup')).toHaveCount(0)
+    const requestedId = await row.getAttribute('data-identity-id')
+    ok(requestedId, 'Expected the requested keyring')
+    const inventory = reader.getByTestId('guided-cloud-inventory')
+    const create = inventory.getByTestId('guided-inventory-backup')
+    await expect(
+      inventory.getByText(enLocale.first_run.or, { exact: true }),
+    ).toBeVisible()
+    await expect(create).toBeEnabled(timeout)
     await reader.getByTestId('guided-inventory-refresh').click()
     await expect(row).toHaveCount(1, timeout)
     await expect(row.getByTestId('setup-identity-join')).toHaveCount(0)
@@ -483,6 +513,104 @@ test('requests access from a new passkey without creating a local vault', async 
       timeout,
     )
     expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+    await expect(create).toBeEnabled(timeout)
+    const beforeDraft = writes.length
+    await create.click()
+    await reader.getByTestId('login-vault-name-input').fill('Unsubmitted vault')
+    await expect(
+      reader.getByText(enLocale.workspace.separate_key_notice, { exact: true }),
+    ).toBeVisible(timeout)
+    await reader.getByTestId('identity-page-back').click()
+    await expect(row).toHaveAttribute('data-identity-id', requestedId, timeout)
+    await expect(row.getByTestId('setup-identity-check')).toHaveCount(
+      1,
+      timeout,
+    )
+    await expect(row.getByTestId('setup-identity-join')).toHaveCount(0)
+    expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+    expect(writes).toHaveLength(beforeDraft)
+
+    await reader.evaluate(() =>
+      localStorage.setItem('nook_e2e_passkey_mode', 'cancel'),
+    )
+    await createFirstCloudVault(reader, 'Independent vault')
+    await expect(reader.getByTestId('guided-cloud-error')).toBeVisible(timeout)
+    await reader.evaluate(() =>
+      localStorage.removeItem('nook_e2e_passkey_mode'),
+    )
+    expect(await listLocalVaultEntries(reader)).toHaveLength(0)
+    const foldersBeforeRetry = target.stub.getSharedFolders().length
+    await reader.getByTestId('guided-cloud-retry').click()
+    await expect(reader.getByTestId('login-vault-name-input')).toHaveValue(
+      'Independent vault',
+    )
+    await reader.getByTestId('guided-create-cloud-vault').click()
+    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+      timeout,
+    )
+    expect(target.stub.getSharedFolders()).toHaveLength(foldersBeforeRetry)
+    const [independent] = await listLocalVaultEntries(reader)
+    ok(independent?.store_id, 'Expected an independent vault')
+    expect(independent.label).toBe('Independent vault')
+    expect(independent.store_id).not.toBe(shared.store_id)
+    await openIdentitiesPage(reader)
+    const card = reader.getByTestId('identity-card')
+    await expect(card).toBeVisible(timeout)
+    const createdId = await card.getAttribute('data-identity-id')
+    ok(createdId, 'Expected an independent keyring')
+    expect(createdId).not.toBe(requestedId)
+    await reader.reload()
+    await keepVaultIdleLockDisabled(reader)
+    await expect(card).toHaveAttribute('data-identity-id', createdId, timeout)
+
+    // Collect the original request using the pending setup's own device key.
+    const menu = reader.getByTestId('identity-switcher')
+    const options = reader.getByTestId('identity-switch-option')
+    await expect(menu).toBeEnabled(timeout)
+    await menu.click()
+    await expect(options).toHaveCount(2, timeout)
+    await options.filter({ hasText: enLocale.workspace.pending_join }).click()
+    const resume = reader.getByTestId('resume-keyring-setup')
+    await expect(resume).toBeEnabled(timeout)
+    await resume.click()
+    await reader.getByTestId('provider-option-oauth-file').click()
+    const pending = row.and(
+      reader.locator(`[data-identity-id="${requestedId}"]`),
+    )
+    await expect(pending).toBeVisible(timeout)
+    await pending.getByTestId('inventory-keyring-toggle').click()
+    await expect(pending.getByTestId('setup-identity-join')).toHaveCount(0)
+    const check = pending.getByTestId('setup-identity-check')
+    await expect(check).toBeEnabled(timeout)
+    await approvePendingRequest(page)
+    await check.click()
+    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+      timeout,
+    )
+    await reader.getByTestId('add-device-back').click()
+    await expect(card).toHaveAttribute('data-identity-id', requestedId, timeout)
+    const vaults = card.getByTestId('identity-vault-row')
+    await expect(vaults).toHaveAttribute(
+      'data-store-id',
+      shared.store_id,
+      timeout,
+    )
+    await switchToVaultFromIdentities(reader, shared.store_id)
+    expect(await openStoreId(reader)).toBe(shared.store_id)
+    await openIdentitiesPage(reader)
+    await menu.click()
+    await expect(options).toHaveCount(2, timeout)
+    await options
+      .and(reader.locator(`[data-identity-id="${createdId}"]`))
+      .click()
+    await expect(card).toHaveAttribute('data-identity-id', createdId, timeout)
+    await expect(vaults).toHaveAttribute(
+      'data-store-id',
+      independent.store_id,
+      timeout,
+    )
+    await switchToVaultFromIdentities(reader, independent.store_id)
+    expect(await openStoreId(reader)).toBe(independent.store_id)
   } finally {
     await other.close()
   }

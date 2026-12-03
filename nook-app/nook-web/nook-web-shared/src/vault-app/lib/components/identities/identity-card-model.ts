@@ -49,6 +49,7 @@ export type IdentityCardView = {
   readonly monogram: string;
   readonly hue: number;
   readonly fingerprint: readonly string[];
+  readonly setupState: IdentityDirectoryEntry["setupState"];
   readonly keyCount: number;
   readonly keyKind: IdentityKeyKind;
   readonly status: IdentityCardStatus;
@@ -384,6 +385,7 @@ export class IdentityCardProjection {
       monogram: (label.length > 0 ? label.charAt(0) : "?").toUpperCase(),
       hue: identityHue(entry.identityId),
       fingerprint: entry.words,
+      setupState: entry.setupState,
       keyCount: entry.members.length,
       keyKind: keyKind(entry),
       status: this.status(entry),

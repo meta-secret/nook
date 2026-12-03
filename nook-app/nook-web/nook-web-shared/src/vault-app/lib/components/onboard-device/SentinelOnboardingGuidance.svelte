@@ -74,7 +74,7 @@
   <p
     class="text-xs {hasCompatibleProviders
       ? 'text-muted-foreground'
-      : 'text-amber-700 dark:text-amber-300'}"
+      : 'text-warning'}"
     data-testid="sentinel-compatible-provider-status"
   >
     {hasCompatibleProviders

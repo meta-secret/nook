@@ -740,7 +740,7 @@ test('a legacy vault reference can connect the local keyring without claiming an
 })
 
 test.each(['requested', 'notAsked'] as const)(
-  'fresh setup reserves the current key for a join while the provider reports %s',
+  'fresh setup can create a separate keyring without repeating a join while the provider reports %s',
   async (state) => {
     const row = joinedSummary('idn_waitinghere', state)
     const read = vi
@@ -762,7 +762,10 @@ test.each(['requested', 'notAsked'] as const)(
     }
     expect(await view.findByTestId('setup-identity-check')).toBeTruthy()
     expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
-    expect(view.queryByTestId('guided-inventory-backup')).toBeFalsy()
+    const create = view.getByTestId('guided-inventory-backup')
+    expect(create.textContent).toContain(en.cloud_inventory.set_up_keyring)
+    expect(create.hasAttribute('disabled')).toBe(false)
+    expect(view.getByText(en.first_run.or)).toBeTruthy()
     read.mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
       listing: {
