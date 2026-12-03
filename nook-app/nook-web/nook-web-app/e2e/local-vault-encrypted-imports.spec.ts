@@ -71,6 +71,11 @@ for (const example of examples) {
   }) => {
     await mockBip39Wordlist(page)
     await connectLocalVault(page)
+    // Keep only a flag. Library diagnostics can include decryption details.
+    let openPgpDebug = false
+    page.on('console', (message) => {
+      if (message.text().includes('[OpenPGP.js debug]')) openPgpDebug = true
+    })
     const file = page.getByTestId(example.field)
     const password = page.getByTestId(`${provider}-export-password`)
     const submit = page.getByTestId(`${provider}-import-submit`)
@@ -158,5 +163,6 @@ for (const example of examples) {
     await expect(duplicate).toContainText('2 duplicates')
     await openVaultPage(page)
     await expect(page.getByTestId('secret-row-toggle')).toHaveCount(2)
+    expect(openPgpDebug).toBe(false)
   })
 }
