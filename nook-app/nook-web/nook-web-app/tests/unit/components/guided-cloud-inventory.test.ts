@@ -168,6 +168,16 @@ test.each([en, ru])(
       }),
     ).toBeFalsy()
     expect(within(listed).getAllByRole('listitem')).toHaveLength(3)
+    expect(
+      membership
+        .getByTestId('inventory-keyring-toggle')
+        .contains(membership.getByTestId('inventory-vault-count')),
+    ).toBe(true)
+    expect(
+      listed.compareDocumentPosition(
+        membership.getByTestId('setup-identity-join'),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(listed.querySelector('a, button, [tabindex]')).toBeFalsy()
     const shortLinked = within(listed).getByTitle('store_linkedonly1')
     expect(shortLinked.textContent).toBe('linkedon')
@@ -255,12 +265,38 @@ test('the keyring already in use can continue independently of vault selection',
     view.getByTestId('inventory-vault-count').classList.contains('sr-only'),
   ).toBe(true)
   expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+  expect(
+    list.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(list.hasAttribute('tabindex')).toBe(false)
   expect(list.querySelector('button, a, [tabindex]')).toBeFalsy()
   await fireEvent.click(action)
   expect(use).toHaveBeenCalledWith(
     expect.objectContaining({ identity: row.identity }),
   )
   expect(onBackup).not.toHaveBeenCalled()
+})
+
+test('a long keyring has one keyboard scroll stop before its shared action', async () => {
+  const vaults = Array.from({ length: 8 }, (_, index) =>
+    summary(`store_${index}vaultentry`, { state: 'syncs' }),
+  )
+  vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
+    kind: GuidedInventoryKind.Loaded,
+    listing: { identities: [], vaults },
+  })
+  const { view } = show()
+  await fireEvent.click(await view.findByTestId('inventory-keyring-toggle'))
+  const list = view.getByRole('list', { name: 'Vaults 8' })
+  expect(list.tabIndex).toBe(0)
+  expect(within(list).getAllByRole('listitem')).toHaveLength(8)
+  expect(list.querySelector('a, button, [tabindex]')).toBeFalsy()
+  const action = view.getByRole('button', {
+    name: en.cloud_inventory.add_keyring,
+  })
+  expect(
+    list.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
 })
 
 test('an admitted keyring offers only the remaining connection retry after a failed save', async () => {

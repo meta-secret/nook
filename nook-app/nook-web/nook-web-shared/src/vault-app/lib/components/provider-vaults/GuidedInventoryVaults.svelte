@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Vault } from '@lucide/svelte'
-  import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import type { PlannedDecision } from './identity-plan.svelte'
@@ -9,31 +8,22 @@
 
   let {
     vault,
-    choice,
+    stores,
     standing,
-    children,
+    countId,
   }: {
     vault: VaultState
-    choice: ProviderIdentityChoice
+    stores: {
+      listed: ProviderVaultSummary[]
+      linkedOnly: ProviderIdentityChoice['details']['vaults']
+    }
     standing: string
-    children: Snippet
+    countId: string
   } = $props()
 
-  const countId = $props.id()
-  const stores = $derived.by(() => {
-    const listed = new Map(choice.vaults.map((row) => [row.storeId, row]))
-    const links = new Map(
-      choice.details.vaults.map((link) => [link.store_id, link]),
-    )
-    const linkedOnly = [...links.values()].filter(
-      (link) => !listed.has(link.store_id),
-    )
-    return { listed: [...listed.values()], linkedOnly }
-  })
-  const count = $derived(stores.listed.length + stores.linkedOnly.length)
   const mixedAccess = $derived(
-    choice.vaults.some(
-      (row) => row.access.state !== choice.vaults[0]?.access.state,
+    stores.listed.some(
+      (row) => row.access.state !== stores.listed[0]?.access.state,
     ),
   )
 
@@ -69,121 +59,110 @@
   {/if}
 {/snippet}
 
-{#snippet vaultList()}
-  <ul
-    class="vault-list"
-    aria-labelledby={countId}
-    data-testid="provider-keyring-vaults"
-  >
-    {#each stores.listed as row (row.storeId)}
-      {@const status = access(row)}
-      <li
-        data-testid="inventory-vault"
-        data-store-id={row.storeId}
-        data-access={row.access.state}
-      >
-        <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
-        <div>
-          <p class="vault-name">
-            {@render vaultLabel(
-              row.name.state === 'named' ? row.name.name : '',
-              row.shortId,
-              row.storeId,
-            )}
-          </p>
-          {#if status && status !== standing}<p class="vault-status">
-              {status}
-            </p>{/if}
-        </div>
-      </li>
-    {/each}
-    {#each stores.linkedOnly as link (link.store_id)}
-      <li data-testid="inventory-linked-vault" data-store-id={link.store_id}>
-        <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
-        <div>
-          <p class="vault-name">
-            {@render vaultLabel(
-              link.name.state === 'named' ? link.name.name : '',
-              link.store_id.replace(/^store_/, '').slice(0, 8),
-              link.store_id,
-            )}
-          </p>
-          <p class="vault-status">
-            {vault.t(I18N_KEYS.CloudInventoryLinkedOnly)}
-          </p>
-        </div>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
-<div class="keyring-contents" class:single={count === 1}>
-  <span
-    id={countId}
-    class="vault-count"
-    class:sr-only={count === 1}
-    data-testid="inventory-vault-count"
-  >
-    {vault.t(I18N_KEYS.WorkspaceStatsVaults)} <span class="count">{count}</span>
-  </span>
-  {#if count === 1}{@render vaultList()}{/if}
-  <div class="membership-actions">{@render children()}</div>
-  {#if count > 1}{@render vaultList()}{/if}
-</div>
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling when the list is height-limited.) -->
+<ul
+  class="vault-list"
+  tabindex={stores.listed.length + stores.linkedOnly.length > 5 ? 0 : undefined}
+  aria-labelledby={countId}
+  data-testid="provider-keyring-vaults"
+>
+  {#each stores.listed as row (row.storeId)}
+    {@const status = access(row)}
+    <li
+      data-testid="inventory-vault"
+      data-store-id={row.storeId}
+      data-access={row.access.state}
+    >
+      <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
+      <p class="vault-name">
+        {@render vaultLabel(
+          row.name.state === 'named' ? row.name.name : '',
+          row.shortId,
+          row.storeId,
+        )}
+      </p>
+      {#if status && status !== standing}<p class="vault-status">
+          {status}
+        </p>{/if}
+    </li>
+  {/each}
+  {#each stores.linkedOnly as link (link.store_id)}
+    <li data-testid="inventory-linked-vault" data-store-id={link.store_id}>
+      <Vault size={17} strokeWidth={1.65} aria-hidden="true" />
+      <p class="vault-name">
+        {@render vaultLabel(
+          link.name.state === 'named' ? link.name.name : '',
+          link.store_id.replace(/^store_/, '').slice(0, 8),
+          link.store_id,
+        )}
+      </p>
+      <p class="vault-status">
+        {vault.t(I18N_KEYS.CloudInventoryLinkedOnly)}
+      </p>
+    </li>
+  {/each}
+</ul>
 
 <style>
-  .keyring-contents {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.5rem 0.75rem;
-    padding-block-start: 0.5rem;
-  }
-  .membership-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.35rem;
-  }
-  .keyring-contents:not(.single) .vault-list {
-    grid-column: 1 / -1;
-  }
-  @media (max-width: 440px) {
-    .keyring-contents.single {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .single .membership-actions {
-      justify-content: start;
-    }
-  }
-  .vault-count,
-  .vault-status {
-    color: var(--setup-quiet);
-    font-size: 0.875rem;
-  }
-  .count,
-  .short-id {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
   .vault-list {
-    display: grid;
-    gap: 0.625rem;
-    padding-block-end: 0.25rem;
-  }
-  .vault-list li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0.5rem;
+    border-block: 1px solid var(--setup-rule);
     overflow-wrap: anywhere;
   }
-  .vault-list li :global(svg) {
-    color: var(--setup-dim);
-    margin-top: 0.15rem;
+  .vault-list[tabindex] {
+    /* Local covers hide each fixed edge shadow at the end of its scroll range. */
+    --edge: rgb(0 0 0 / 24%);
+    background:
+      linear-gradient(var(--setup-action) 50%, transparent) top / 100% 1.5rem
+        no-repeat local,
+      linear-gradient(transparent, var(--setup-action) 50%) bottom / 100% 1.5rem
+        no-repeat local,
+      linear-gradient(var(--edge), transparent) top / 100% 0.75rem no-repeat
+        scroll,
+      linear-gradient(transparent, var(--edge)) bottom / 100% 0.75rem no-repeat
+        scroll;
+    max-block-size: 13rem;
+    overflow-y: auto;
+    scrollbar-color: var(--setup-dim) transparent;
+    scrollbar-width: thin;
+    padding-inline-end: 0.5rem;
   }
-  .vault-name {
-    font-weight: 550;
-    color: var(--setup-ink);
+  .vault-list:focus-visible {
+    outline: 2px solid var(--setup-quiet);
+    outline-offset: 2px;
+  }
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(48%);
+    align-items: baseline;
+    gap: 0.125rem 0.65rem;
+    padding-block: 0.5rem;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+  li + li {
+    border-top: 1px solid color-mix(in srgb, var(--setup-rule) 45%, transparent);
+  }
+  li :global(svg) {
+    color: var(--setup-dim);
+    align-self: start;
+    margin-block-start: 0.125rem;
+  }
+  .short-id {
+    color: var(--setup-quiet);
+    font: 0.875rem var(--font-mono);
+  }
+  .vault-status {
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+    text-align: end;
+  }
+  @container (max-width: 24rem) {
+    li {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .vault-status {
+      grid-column: 2;
+      text-align: start;
+    }
   }
 </style>

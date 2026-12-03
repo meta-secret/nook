@@ -6,6 +6,7 @@
     LogIn,
     RefreshCw,
     Send,
+    Vault,
   } from '@lucide/svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
   import { canUseListedKeyring } from '$lib/vault/guided-cloud-inventory'
@@ -47,7 +48,19 @@
   )
   const showName = $derived(Boolean(name.trim() && name !== publicId))
   const idFirst = $derived(repeatedName || !showName)
-  const headingId = $props.id()
+  const countId = $props.id()
+  const stores = $derived.by(() => {
+    const listed = new Map(choice.vaults.map((row) => [row.storeId, row]))
+    const links = new Map(
+      choice.details.vaults.map((link) => [link.store_id, link]),
+    )
+    const linkedOnly = [...links.values()].filter(
+      (link) => !listed.has(link.store_id),
+    )
+    return { listed: [...listed.values()], linkedOnly }
+  })
+  const count = $derived(stores.listed.length + stores.linkedOnly.length)
+  const headingId = `${countId}-standing`
   const continuation = $derived.by((): PlannedDecision | false =>
     choice.setup.kind === 'continue'
       ? { choice, decision: choice.setup.decision }
@@ -163,7 +176,7 @@
   data-setup={choice.setup.kind}
 >
   <summary data-testid="inventory-keyring-toggle">
-    <KeyRound size={15} strokeWidth={1.65} aria-hidden="true" />
+    <KeyRound size={17} strokeWidth={1.65} aria-hidden="true" />
     <span class="identity">
       {#if idFirst}{@render identifier()}{/if}
       {#if showName}
@@ -172,6 +185,16 @@
         >
       {/if}
       {#if !idFirst}{@render identifier()}{/if}
+    </span>
+    <span
+      id={countId}
+      class="vault-count"
+      class:sr-only={count === 1}
+      data-testid="inventory-vault-count"
+    >
+      <Vault size={14} strokeWidth={1.65} aria-hidden="true" />
+      <span class="sr-only">{vault.t(I18N_KEYS.WorkspaceStatsVaults)}</span>
+      {count}
     </span>
     <ChevronDown size={15} class="chevron" aria-hidden="true" />
   </summary>
@@ -185,11 +208,15 @@
         {standing}
       </p>
     {/if}
-    <GuidedInventoryVaults
-      {vault}
-      {choice}
-      standing={explainStanding ? standing : ''}
-    >
+    {#if count}
+      <GuidedInventoryVaults
+        {vault}
+        {stores}
+        {countId}
+        standing={explainStanding ? standing : ''}
+      />
+    {/if}
+    <div class="membership-actions">
       {#if usable}
         {@render useKeyring()}
       {:else if continuation}
@@ -229,19 +256,19 @@
           {vault.t(I18N_KEYS.CloudInventoryRequestJoin)}
         </button>
       {/if}
-    </GuidedInventoryVaults>
-    {#if options}
-      {#if continuation || canRequest || waiting}
-        <details class="keyring-options">
-          <summary data-testid="inventory-keyring-options"
-            >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
-          >
+      {#if options}
+        {#if continuation || canRequest || waiting}
+          <details class="keyring-options">
+            <summary data-testid="inventory-keyring-options"
+              >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
+            >
+            {@render otherActions()}
+          </details>
+        {:else}
           {@render otherActions()}
-        </details>
-      {:else}
-        {@render otherActions()}
+        {/if}
       {/if}
-    {/if}
+    </div>
   </div>
 </details>
 
@@ -254,7 +281,7 @@
   }
   .keyring > summary {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 0.65rem;
     padding: 0.65rem 0.625rem;
@@ -275,6 +302,16 @@
   }
   .keyring > summary :global(svg) {
     color: var(--setup-dim);
+  }
+  .vault-count:not(.sr-only) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--setup-quiet);
+    font: 0.8125rem var(--font-mono);
+  }
+  .keyring > summary:has(.vault-count.sr-only) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
   .identity {
     display: grid;
@@ -298,13 +335,24 @@
   }
   .keyring-details {
     padding-inline: 0.625rem;
-    padding-bottom: 0.35rem;
+    padding-bottom: 0.75rem;
+    container-type: inline-size;
   }
-  .keyring[open] {
-    padding-bottom: 0.6rem;
+  .membership-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  .membership-actions:empty {
+    display: none;
   }
   .standing {
     color: var(--setup-quiet);
+    overflow-wrap: anywhere;
+    margin-block-end: 0.5rem;
     font-size: 0.875rem;
   }
   .keyring-details button.membership {
@@ -316,14 +364,21 @@
     padding-inline: 0.75rem;
     font-size: 0.875rem;
   }
-  @media (max-width: 360px) {
+  @container (max-width: 24rem) {
     .keyring-details button.membership {
+      width: 100%;
       padding-inline: 0.375rem;
       gap: 0.375rem;
     }
   }
   .membership :global(svg) {
     flex: none;
+  }
+  .keyring-options {
+    max-width: 100%;
+  }
+  .keyring-options[open] {
+    flex-basis: 100%;
   }
   .keyring-options summary {
     width: fit-content;
