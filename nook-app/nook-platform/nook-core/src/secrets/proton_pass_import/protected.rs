@@ -1,0 +1,295 @@
+#![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
+#![cfg_attr(
+    dylint_lib = "nook_domain_api",
+    forbid(invalid_unowned_function_suppression)
+)]
+//! Proton’s `WebClients` module `packages/pass/lib/crypto/utils/export.ts` emits one
+//! armored message encrypted with an iterated and salted password.
+use super::{
+    ProtonPassExport, ProtonPassImportError as Error, ProtonPassImportPlan,
+    archive::MAX_EXPORT_DATA_BYTES,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use std::str;
+use zeroize::Zeroizing;
+
+/// Cryptographic boundary for an admitted binary `OpenPGP` message. Implementors
+/// must authenticate the entire payload and return only verified literal data.
+pub trait ProtonPassDecryptor {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: binary OpenPGP packets and authenticated JSON bytes"
+        )
+    )]
+    fn decrypt(
+        &self,
+        encrypted: &[u8],
+        password: &str,
+    ) -> impl Future<Output = Result<Zeroizing<Vec<u8>>, Error>>;
+}
+
+pub(super) enum PreparedExport {
+    Plain(ProtonPassImportPlan),
+    Encrypted(Zeroizing<Vec<u8>>),
+}
+
+impl PreparedExport {
+    const MAX_PACKET_BYTES: usize = 65 * 1024 * 1024;
+    pub(super) const HEADER: &[u8] = b"-----BEGIN PGP MESSAGE-----";
+
+    pub(super) fn plain(json: &str) -> Result<Self, Error> {
+        ProtonPassExport::parse(json)
+            .map(ProtonPassExport::plan)
+            .map(Self::Plain)
+    }
+
+    pub(super) fn encrypted(armor: &[u8], password: &str) -> Result<Self, Error> {
+        if password.is_empty() {
+            return Err(Error::EncryptedExport);
+        }
+        if password.len() > 4096 {
+            return Err(Error::InvalidPassword);
+        }
+        let armored = str::from_utf8(armor).map_err(|_| Error::UnsupportedEncryption)?;
+        let mut lines = armored.trim_ascii_end().lines();
+        if lines.next().map(str::as_bytes) != Some(Self::HEADER)
+            || lines.next_back() != Some("-----END PGP MESSAGE-----")
+        {
+            return Err(Error::UnsupportedEncryption);
+        }
+        let mut header_size = 0;
+        loop {
+            let line = lines.next().ok_or(Error::UnsupportedEncryption)?;
+            if line.is_empty() {
+                break;
+            }
+            header_size += line.len();
+            if header_size > 8192 || !line.contains(": ") {
+                return Err(Error::UnsupportedEncryption);
+            }
+        }
+        // RFC 9580 makes the optional armor checksum informational. The
+        // encrypted message's MDC is mandatory and verified by the adapter.
+        if let Some(checksum) = lines.clone().next_back().and_then(|l| l.strip_prefix('=')) {
+            if checksum.len() != 4 || STANDARD.decode(checksum).map_or(true, |v| v.len() != 3) {
+                return Err(Error::UnsupportedEncryption);
+            }
+            lines.next_back();
+        }
+        let mut encoded = Zeroizing::new(String::new());
+        for line in lines {
+            if line.is_empty() || line.len() > 128 {
+                return Err(Error::UnsupportedEncryption);
+            }
+            if encoded.len() + line.len() > (Self::MAX_PACKET_BYTES + 54).div_ceil(3) * 4 {
+                return Err(Error::ExportTooLarge);
+            }
+            encoded.push_str(line);
+        }
+        let bytes = Zeroizing::new(
+            STANDARD
+                .decode(encoded.as_bytes())
+                .map_err(|_| Error::UnsupportedEncryption)?,
+        );
+        Self::check_packets(&bytes)?;
+        Ok(Self::Encrypted(bytes))
+    }
+
+    // Only Proton's OpenPGP.js profile. Reject public-key, legacy SED, multiple
+    // password packets and attacker-selected KDF parameters before decryption.
+    fn check_packets(bytes: &[u8]) -> Result<(), Error> {
+        // New-format SKESK, length 46: v4, AES-256, iterated salted SHA-256,
+        // eight salt bytes, encoded count 255, 33 wrapped session-key bytes.
+        let [0xc3, 46, 4, 9, 3, 8, rest @ ..] = bytes else {
+            return Err(Error::UnsupportedEncryption);
+        };
+        let Some([255, wrapped @ ..]) = rest.get(8..) else {
+            return Err(Error::UnsupportedEncryption);
+        };
+        let Some([0xd2, body @ ..]) = wrapped.get(33..) else {
+            return Err(Error::UnsupportedEncryption);
+        };
+        // RFC 9580 section 4.2.1 definite lengths. Proton encrypts an in-memory
+        // byte array, so partial packets and trailing messages are unnecessary.
+        let (length, body) = match body {
+            [a @ 0..=191, rest @ ..] => (usize::from(*a), rest),
+            [a @ 192..=223, b, rest @ ..] => {
+                ((usize::from(*a) - 192) * 256 + usize::from(*b) + 192, rest)
+            }
+            [255, a, b, c, d, rest @ ..] => (
+                usize::try_from(u32::from_be_bytes([*a, *b, *c, *d]))
+                    .map_err(|_| Error::ExportTooLarge)?,
+                rest,
+            ),
+            _ => return Err(Error::UnsupportedEncryption),
+        };
+        if length > Self::MAX_PACKET_BYTES {
+            return Err(Error::ExportTooLarge);
+        }
+        if length != body.len() || length < 42 || body.first() != Some(&1) {
+            return Err(Error::UnsupportedEncryption);
+        }
+        Ok(())
+    }
+
+    pub(super) async fn plan(
+        self,
+        password: &str,
+        crypto: &impl ProtonPassDecryptor,
+    ) -> Result<ProtonPassImportPlan, Error> {
+        let encrypted = match self {
+            Self::Plain(plan) => return Ok(plan),
+            Self::Encrypted(bytes) => bytes,
+        };
+        let json = crypto
+            .decrypt(&encrypted, password)
+            .await
+            .map_err(|_| Error::InvalidPassword)?;
+        if u64::try_from(json.len()).unwrap_or(u64::MAX) > MAX_EXPORT_DATA_BYTES {
+            return Err(Error::ExportTooLarge);
+        }
+        let text = str::from_utf8(&json).map_err(|_| Error::InvalidPassword)?;
+        ProtonPassExport::parse(text)
+            .map(ProtonPassExport::plan)
+            .map_err(|_| Error::InvalidPassword)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{ProtonPassImportInput, tests::ProtonPassZipFixture};
+    use super::{Error, PreparedExport, ProtonPassDecryptor};
+    use crate::SecretValue;
+    use anyhow::Context as _;
+    use std::{
+        cell::Cell,
+        future::ready,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+    use zeroize::Zeroizing;
+
+    // Independent OpenPGP.js output using Proton's binary export options.
+    const SYNTHETIC: &[u8] = include_bytes!("../fixtures/proton_encrypted_synthetic.pgp");
+    const PASSWORD: &str = "nook-synthetic";
+
+    #[derive(Default)]
+    struct CryptoProbe(Cell<usize>);
+
+    impl ProtonPassDecryptor for CryptoProbe {
+        fn decrypt(
+            &self,
+            encrypted: &[u8],
+            password: &str,
+        ) -> impl Future<Output = Result<Zeroizing<Vec<u8>>, Error>> {
+            ready(self.authenticate(encrypted, password))
+        }
+    }
+    impl CryptoProbe {
+        fn authenticate(
+            &self,
+            encrypted: &[u8],
+            password: &str,
+        ) -> Result<Zeroizing<Vec<u8>>, Error> {
+            self.0.set(self.0.get() + 1);
+            let PreparedExport::Encrypted(expected) =
+                PreparedExport::encrypted(SYNTHETIC, PASSWORD)?
+            else {
+                return Err(Error::InvalidPassword);
+            };
+            if encrypted != expected.as_slice() || password != PASSWORD {
+                return Err(Error::InvalidPassword);
+            }
+            Ok(Zeroizing::new(
+                ProtonPassZipFixture::export_json().as_bytes().to_vec(),
+            ))
+        }
+        fn import(
+            &self,
+            bytes: &[u8],
+            password: &str,
+        ) -> Result<super::ProtonPassImportPlan, Error> {
+            let mut task =
+                pin!(ProtonPassImportInput::from_bytes(bytes).plan_with_password(password, self));
+            match task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(plan) => plan,
+                Poll::Pending => panic!("the synchronous test adapter cannot suspend"),
+            }
+        }
+    }
+
+    #[test]
+    fn encrypted_zip_and_standalone_armor_use_identical_packets_once_per_attempt()
+    -> anyhow::Result<()> {
+        let archive = ProtonPassZipFixture {
+            name: "Proton Pass/data.pgp",
+            data: SYNTHETIC,
+        }
+        .build()?;
+        for bytes in [archive.as_slice(), SYNTHETIC] {
+            let probe = CryptoProbe::default();
+            assert!(matches!(
+                probe.import(bytes, ""),
+                Err(Error::EncryptedExport)
+            ));
+            assert_eq!(probe.0.get(), 0);
+            assert!(matches!(
+                probe.import(bytes, "incorrect"),
+                Err(Error::InvalidPassword)
+            ));
+            assert_eq!(probe.0.get(), 1);
+            let plan = probe.import(bytes, PASSWORD)?;
+            assert_eq!(probe.0.get(), 2);
+            assert!(matches!(plan.items.first(), Some(SecretValue::Login(_))));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_single_authenticated_proton_profile_is_admitted() -> anyhow::Result<()> {
+        let PreparedExport::Encrypted(bytes) = PreparedExport::encrypted(SYNTHETIC, PASSWORD)?
+        else {
+            anyhow::bail!("expected the encrypted fixture");
+        };
+        // Reject unbounded Argon2, a changed iteration count, a second SKESK,
+        // unauthenticated SED, and an unsupported SEIPD version.
+        for (offset, value) in [(4, 4), (14, 1), (48, 0xc3), (48, 0xc9), (51, 2)] {
+            let mut changed = bytes.to_vec();
+            *changed.get_mut(offset).context("short fixture")? = value;
+            assert!(matches!(
+                PreparedExport::check_packets(&changed),
+                Err(Error::UnsupportedEncryption)
+            ));
+        }
+        let mut extra = bytes.to_vec();
+        extra.push(0);
+        assert!(PreparedExport::check_packets(&extra).is_err());
+        assert!(PreparedExport::check_packets(bytes.get(..52).context("short fixture")?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_armor_or_disguised_plaintext_never_reaches_the_adapter() -> anyhow::Result<()> {
+        let probe = CryptoProbe::default();
+        let joined = [SYNTHETIC, SYNTHETIC].concat();
+        let archive = ProtonPassZipFixture {
+            name: "data.pgp",
+            data: br#"{"vaults":{}}"#,
+        }
+        .build()?;
+        for bytes in [
+            joined.as_slice(),
+            archive.as_slice(),
+            b"-----BEGIN PGP MESSAGE-----\n\nAAAA",
+        ] {
+            assert!(matches!(
+                probe.import(bytes, PASSWORD),
+                Err(Error::UnsupportedEncryption)
+            ));
+        }
+        assert_eq!(probe.0.get(), 0);
+        Ok(())
+    }
+}
