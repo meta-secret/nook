@@ -116,7 +116,7 @@ columns:
     - Policy.
     - Roster count.
     - Invitation QR data.
-    - Encrypted-share delivery QR data.
+    - Encrypted-share delivery data, with a QR code when it fits.
 
 Copying displayed ceremony data is allowed on the right. Configuration controls
 are not.
@@ -231,7 +231,8 @@ SLIP-0039 mnemonic text:
 - is never exposed in a QR payload or Svelte state.
 
 The serializable request/response boundary carries signed metadata and
-age-encrypted ciphertext only.
+age-encrypted ciphertext only. If a delivery or unlock payload exceeds QR
+capacity, copy and paste the complete payload on the receiving device.
 
 No password, sync-provider login, local cache, initiator role, or possession of
 the encrypted vault can replace the quorum.

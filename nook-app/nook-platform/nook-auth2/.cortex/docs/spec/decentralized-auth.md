@@ -87,10 +87,13 @@ For Sentinel genesis, the owner shares a `#sentinel-request=` invitation URL.
 It contains only the signed public ceremony request.
 A participant opens that URL on the device being enrolled.
 The participant explicitly connects its locally protected device identity.
-The participant returns a `#sentinel-response=` URL.
-That URL contains the signed, session-bound public-key response.
-Rust validates and normalizes both URL payloads.
-TypeScript only transports them and drives the browser UI.
+The participant returns a `#sentinel-response=` URL containing the signed,
+session-bound public-key response. Both fragments use unpadded, URL-safe
+Base64. The request carries canonical JSON directly. Rust compresses the
+response's canonical JSON with raw DEFLATE before encoding it to reduce
+the QR payload. Rust normalizes both links and verifies the response's
+signature and session binding when the owner imports it.
+TypeScript transports the links and drives the browser UI.
 No vault is persisted until every configured participant response has been verified.
 The ceremony can then be finalized atomically.
 
