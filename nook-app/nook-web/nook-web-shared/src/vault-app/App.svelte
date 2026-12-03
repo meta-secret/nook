@@ -115,7 +115,13 @@
     ),
   )
   $effect(() => {
-    if (!vault.isAuthenticated || !('window' in globalThis)) return
+    if (
+      !vault.isAuthenticated ||
+      vault.firstRun === FirstRunStage.Discover ||
+      vault.firstRun === FirstRunStage.LocalVault ||
+      !('window' in globalThis)
+    )
+      return
     const workspaceRoute = new WorkspacePath(window.location.pathname).route
     if (workspaceRoute.kind === WorkspaceRouteLookupKind.Workspace) {
       untrack(() =>
@@ -458,6 +464,8 @@
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
   preserveAccessGate={urlEnrollmentPending ||
     vault.firstRun === FirstRunStage.Vault ||
+    vault.firstRun === FirstRunStage.Discover ||
+    vault.firstRun === FirstRunStage.LocalVault ||
     pendingVaultCreationState.kind ===
       VaultCreationQueueKind.WaitingForDevice ||
     Boolean(routeCoordinator.sentinelInvitationRequest.trim())}

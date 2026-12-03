@@ -23,6 +23,7 @@
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
+  import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
   import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
@@ -532,10 +533,11 @@
       !sentinelOnboardingPackage && vault.identityPage === WorkspaceSection.Identities &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
   )
-  const confirmedFirstVault = $derived(standaloneSetup && setupCatalog.firstVaultConfirmed)
+  const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
+  const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
   const lockedMethod = $derived(pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
-  const discovering = $derived(standaloneSetup && lockedMethod && vault.localVaults.length <= 1 &&
+  const discovering = $derived(standaloneSetup && lockedMethod &&
     vault.identityDirectory.kind !== IdentityDirectoryLoadKind.Ready)
   $effect(() => {
     if (discovering && vault.hasManager && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading)
@@ -544,7 +546,7 @@
   let continuingUnlock = $state(false)
   const guidedUnlock = $derived(standaloneSetup && (setupCatalog.readingProtection || discovering || continuingUnlock ||
     (Boolean(guidedStore) && (lockedMethod || vault.deviceProtectionReady)) ||
-    (Boolean(setupCatalog.unfinishedIdentity) && lockedMethod)))
+    ((setupCatalog.provisional || Boolean(setupCatalog.unfinishedIdentity)) && lockedMethod)))
   async function unlockStandalone(): Promise<void> {
     continuingUnlock = true
     try {
@@ -963,6 +965,8 @@
     </ReceiverSetupGuide>
   {:else if returning && !vault.keyringRecoveryOpen && !showSetup}
     {@render vaultSetupPanel()}
+  {:else if choosingStorage}
+    <FirstRunStorageStep {vault} />
   {:else if confirmedFirstVault}
     <LocalSetupStage {vault} current={2} focusOnReturn="setup-resume-vault">
       <DeviceSetupVaultCopy {vault} />

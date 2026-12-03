@@ -3,6 +3,7 @@ import { err, ok } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
   type NookGoogleDriveVaultListing,
   type ProviderDraft,
   type ProviderVaultSummary,
@@ -218,6 +219,7 @@ test('recovery beside a local identity does not offer first-run creation', async
           identityId: 'idn_current',
           words: ['ripple', 'canvas', 'orbit'],
           label: 'Personal',
+          setupState: NookIdentitySetupState.Established,
           localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
           members: [],
           vaults: [],

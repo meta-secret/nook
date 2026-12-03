@@ -184,16 +184,66 @@ function ask(): FirstRunIdentityRun {
 }
 
 describe('first-run setup settles the identity before any vault', () => {
-  test('a protected device names its identity internally and asks only for the vault name', async () => {
+  test('a protected device chooses storage before publishing a keyring or creating a vault', async () => {
     const setup = new Setup().at(FirstRunStage.Protect)
 
     setup.vault.translations = JSON.stringify(enLocale)
     const names = setup.names()
     await new FirstRunActions(setup.vault).createWithDeviceKeys('Personal')
 
-    expect(names).toEqual([enLocale.first_run.name_placeholder])
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
+    expect(names).toEqual([])
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Storage)
     expect(setup.created).toEqual([])
+  })
+
+  test('explicit local creation names the keyring separately and goes straight to the vault', async () => {
+    window.history.replaceState({}, '', '/setup')
+    const setup = new Setup().at(FirstRunStage.LocalVault)
+    const { vault } = setup
+    const names = setup.names()
+    vault.translations = JSON.stringify(enLocale)
+    vi.spyOn(vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
+      async (name) => {
+        setup.created.push(name)
+        vault.isAuthenticated = true
+      },
+    )
+    await new FirstRunActions(vault).createFirstVault('  Custom Label  ')
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
+    expect(setup.created).toEqual(['Custom Label'])
+    expect(vault.firstRun).toBe(FirstRunStage.Off)
+    expect(window.location.pathname).toBe('/vault')
+  })
+
+  test('explicit cloud creation restores the staged connection after saving locally', async () => {
+    const setup = new Setup().at(FirstRunStage.Discover)
+    const { vault } = setup
+    const names = setup.names()
+    vault.translations = JSON.stringify(enLocale)
+    vault.activateLoginSetup(ProviderSetupKinds.S3)
+    vault.addProviderOpen = true
+    stageS3Location(vault)
+    const staged = vault.providerDraft
+    vi.spyOn(vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
+      async (name) => {
+        setup.created.push(name)
+        vault.isAuthenticated = true
+        vault.sessionEpoch += 1
+        vault.useThisBrowser()
+        vault.clearLoginSetup()
+        vault.addProviderOpen = false
+      },
+    )
+    const actions = new FirstRunActions(vault)
+    expect(await actions.createCloudVault('  ')).toBe(false)
+    expect(names).toEqual([])
+    expect(await actions.createCloudVault(' Capitalized ')).toBe(true)
+    expect(names).toEqual([enLocale.first_run.name_placeholder])
+    expect(setup.created).toEqual(['Capitalized'])
+    expect(vault.firstRun).toBe(FirstRunStage.Discover)
+    expect(vault.providerDraft).toBe(staged)
+    expect(vault.loginSetup.kind).toBe(LoginSetupKind.Active)
+    expect(vault.addProviderOpen).toBe(true)
   })
 
   test('after protection on empty Drive, uses the staged sign-in for naming and connecting', async () => {
@@ -282,7 +332,7 @@ describe('first-run setup settles the identity before any vault', () => {
     await actions.createWithDeviceKeys('Personal')
     await actions.createWithDeviceKeys('Personal')
 
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
+    expect(setup.vault.firstRun).toBe(FirstRunStage.Storage)
     expect(setup.created).toEqual([])
   })
 

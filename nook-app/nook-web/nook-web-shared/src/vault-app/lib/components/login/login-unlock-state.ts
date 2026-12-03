@@ -1,9 +1,13 @@
 import {
   DeviceProtectionStatus,
   NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
   type NookLocalVaultEntry,
 } from "$app-wasm";
-import { IdentityDirectoryLoadKind } from "$lib/components/devices-access/identity-directory-view";
+import {
+  IdentityDirectoryLoadKind,
+  IdentityDirectorySelectionKind,
+} from "$lib/components/devices-access/identity-directory-view";
 import type { VaultState } from "$lib/vault.svelte";
 
 export enum LoginVaultEntryKind {
@@ -74,6 +78,23 @@ export class GuidedSetupCatalog {
       identity.vaults.length === 0
       ? identity.identityId
       : "";
+  }
+
+  /** A staged device key is still free to adopt a cloud keyring. */
+  get provisional(): boolean {
+    const directory = this.vault.identityDirectory;
+    if (directory.kind !== IdentityDirectoryLoadKind.Ready) return false;
+    const { selection, identities } = directory.view;
+    const selected =
+      selection.kind === IdentityDirectorySelectionKind.Selected
+        ? identities.find((entry) => entry.identityId === selection.identityId)
+        : identities.length === 1
+          ? identities[0]
+          : undefined;
+    return (
+      selected?.localAccess === NookIdentityLocalAccessKind.CurrentBrowser &&
+      selected.setupState === NookIdentitySetupState.Provisional
+    );
   }
 
   get firstVaultConfirmed(): boolean {

@@ -70,10 +70,9 @@
     )
       return ''
     if (!vault.isAuthenticated) {
-      const settingUp =
-        vault.firstRun === FirstRunStage.Protect ||
-        vault.firstRun === FirstRunStage.Vault
-      return settingUp ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault) : ''
+      return vault.firstRun === FirstRunStage.Vault
+        ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault)
+        : ''
     }
     const [entry] = vault.localVaults
     if (

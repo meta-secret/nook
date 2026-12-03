@@ -7,6 +7,7 @@ import {
   NookBrowserExtensionInstallation,
   NookBrowserExtensionMembership,
   NookIdentityLocalAccessKind,
+  NookIdentitySetupState,
   VaultApplication,
 } from '$app-wasm'
 import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
@@ -22,10 +23,12 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 function renderReturningDevice(
   vaults: IdentityVaultView[],
   section = WorkspaceSection.Identities,
+  setupState = NookIdentitySetupState.Established,
 ) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  vault.isInitializing = false
   vault.workspaceSection = section
   const identityId = 'idn_personal'
   vault.identityDirectory = {
@@ -35,6 +38,7 @@ function renderReturningDevice(
       identities: [
         {
           identityId,
+          setupState,
           localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
           words: [],
           label: 'Personal',
@@ -85,6 +89,66 @@ function renderReturningDevice(
 
   return { view, vault, onCreateDeviceVault }
 }
+
+test('a protected key with no committed keyring resumes the storage choice', async () => {
+  const { vault, view } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+    NookIdentitySetupState.Provisional,
+  )
+  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('setup-start-cloud'))
+  expect(vault.firstRun).toBe(FirstRunStage.Discover)
+})
+
+test('leaving protection review and returning resumes the staged device without creating a vault', async () => {
+  const { vault, view, onCreateDeviceVault } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+    NookIdentitySetupState.Provisional,
+  )
+  await fireEvent.click(view.getByTestId('setup-local-back'))
+  await fireEvent.click(view.getByTestId('setup-local-back'))
+  expect(vault.firstRun).toBe(FirstRunStage.Off)
+  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+  await fireEvent.click(await view.findByTestId('first-run-create-identity-btn'))
+  expect(vault.firstRun).toBe(FirstRunStage.Storage)
+  expect(onCreateDeviceVault).not.toHaveBeenCalled()
+})
+
+test('setup resumes only the selected pending key beside an established keyring', async () => {
+  const { vault, view } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+    NookIdentitySetupState.Provisional,
+  )
+  const directory = vault.identityDirectory
+  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+    throw new Error('Missing test directory')
+  const [current] = directory.view.identities
+  if (!current) throw new Error('Missing test keyring')
+  vault.identityDirectory = {
+    ...directory,
+    view: {
+      ...directory.view,
+      identities: [
+        {
+          ...current,
+          identityId: 'idn_other',
+          setupState: NookIdentitySetupState.Established,
+        },
+        current,
+      ],
+    },
+  }
+  await tick()
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+  await tick()
+  expect(view.getByTestId('setup-unlock-device')).toBeTruthy()
+  expect(view.queryByTestId('first-run-storage-step')).toBeFalsy()
+})
 
 test('a receiver sees its granted vault before the first local download', () => {
   const { view } = renderReturningDevice(

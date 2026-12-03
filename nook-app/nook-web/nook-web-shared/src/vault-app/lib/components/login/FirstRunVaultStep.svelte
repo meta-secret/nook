@@ -2,6 +2,9 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { focusHeadingOnEntry } from './focus-after-render'
   import { untrack } from 'svelte'
+  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
+  import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LocalSetupStage from './LocalSetupStage.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
@@ -9,17 +12,13 @@
   import { FirstRunActions } from '$lib/vault/first-run'
 
   let { vault }: { vault: VaultState } = $props()
+  const localOnly = $derived(vault.firstRun === FirstRunStage.LocalVault)
   let draftName = $state(
     untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
   )
 </script>
 
-<LocalSetupStage
-  {vault}
-  current={2}
-  focusOnReturn="login-vault-name"
-  pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
->
+{#snippet nameForm()}
   <section
     class="setup-dock-row"
     aria-labelledby="name-vault-heading"
@@ -27,9 +26,15 @@
   >
     <div class="setup-dock-context">
       <h2 id="name-vault-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
-        {vault.t(I18N_KEYS.FirstRunGuideNameVault)}
+        {vault.t(
+          localOnly
+            ? I18N_KEYS.FirstRunGuideCreateLocalVault
+            : I18N_KEYS.FirstRunGuideNameVault,
+        )}
       </h2>
-      <p>{vault.t(I18N_KEYS.FirstRunGuideVaultNamePurpose)}</p>
+      {#if !localOnly}<p>
+          {vault.t(I18N_KEYS.FirstRunGuideVaultNamePurpose)}
+        </p>{/if}
     </div>
     <div class="setup-dock-controls">
       <LoginVaultNameForm
@@ -48,4 +53,27 @@
       />
     </div>
   </section>
-</LocalSetupStage>
+{/snippet}
+
+{#if localOnly}
+  <DeviceSetupGuide {vault} step={1}>
+    {#snippet navigation()}
+      <SetupDockBack
+        label={vault.t(I18N_KEYS.CommonBack)}
+        testId="setup-local-back"
+        disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
+        onBack={() => (vault.firstRun = FirstRunStage.Storage)}
+      />
+    {/snippet}
+    {@render nameForm()}
+  </DeviceSetupGuide>
+{:else}
+  <LocalSetupStage
+    {vault}
+    current={2}
+    focusOnReturn="login-vault-name"
+    pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
+  >
+    {@render nameForm()}
+  </LocalSetupStage>
+{/if}

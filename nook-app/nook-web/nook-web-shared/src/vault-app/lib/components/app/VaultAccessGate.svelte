@@ -20,6 +20,7 @@
   } from '$lib/app/route-state'
   import PasskeyAuthOverlay from '$lib/components/PasskeyAuthOverlay.svelte'
   import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
+  import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
   import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
   import FirstRunNameStep from '$lib/components/login/FirstRunNameStep.svelte'
@@ -168,6 +169,8 @@
    * including the interval after its manager has unlocked. */
   const firstRunSetup = $derived(
     vault.firstRun === FirstRunStage.Vault ||
+      vault.firstRun === FirstRunStage.Discover ||
+      vault.firstRun === FirstRunStage.LocalVault ||
       (!vault.isAuthenticated &&
         (vault.firstRun === FirstRunStage.Storage ||
           vault.firstRun === FirstRunStage.Sync ||
@@ -210,11 +213,21 @@
     {:else if firstRunSetup}
       {#if vault.firstRun === FirstRunStage.Storage}
         <FirstRunStorageStep {vault} />
+      {:else if vault.firstRun === FirstRunStage.Discover}
+        <DeviceSetupHub
+          {vault}
+          freshDiscovery
+          vaultName=""
+          identityName=""
+          onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
+          onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
+          onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
+        />
       {:else if vault.firstRun === FirstRunStage.Sync}
         <FirstRunSyncStep {vault} />
       {:else if vault.firstRun === FirstRunStage.Name}
         <FirstRunNameStep {vault} />
-      {:else if vault.firstRun === FirstRunStage.Vault}
+      {:else if vault.firstRun === FirstRunStage.Vault || vault.firstRun === FirstRunStage.LocalVault}
         <FirstRunVaultStep {vault} />
       {:else if vault.firstRunJoin.kind === FirstRunJoinKind.Recovering}
         <FirstRunRecoverStep {vault} join={vault.firstRunJoin.join} />

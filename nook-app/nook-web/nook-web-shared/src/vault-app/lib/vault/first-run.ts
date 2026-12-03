@@ -44,6 +44,7 @@ import {
 } from "$lib/vault/identity-plan-actions";
 import { VaultOAuthActions } from "$lib/vault/oauth";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
+import { LoginSetupKind } from "$lib/vault/state/provider.svelte";
 import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
 import type { ProviderKind } from "$lib/auth/providers";
 import { ProviderPersistenceActions } from "$lib/vault/provider-persistence.svelte";
@@ -252,10 +253,8 @@ export class FirstRunActions {
     this.vault.errorMsg = this.vault.t(I18N_KEYS.FirstRunDriveSignInChanged);
   }
 
-  /** The device key is ready. During first run it only makes the identity's
-   * key, and setup moves on to a local vault; outside setup it creates
-   * the vault as before. A key that becomes ready again while setup is past
-   * it changes nothing: the vault waits for the identity. */
+  /** A fresh device chooses storage before committing to a keyring.
+   * Repeated protection notifications must not advance setup or create a vault. */
   async createWithDeviceKeys(label: string): Promise<void> {
     const vault = this.vault;
     switch (vault.firstRun) {
@@ -263,6 +262,8 @@ export class FirstRunActions {
       case FirstRunStage.Connect:
         await vault.createLocalVaultWithDeviceKeys(label);
         return;
+      case FirstRunStage.Discover:
+      case FirstRunStage.LocalVault:
       case FirstRunStage.Storage:
       case FirstRunStage.Sync:
       case FirstRunStage.Name:
@@ -299,18 +300,67 @@ export class FirstRunActions {
       this.nameNew(FirstRunPlace.SyncProvider);
       return;
     }
-    // A vault's name stays separate from the public label on its identity.
-    // Never publish the user's vault name as part of connecting their cloud.
-    const named = await this.nameIdentity(
-      vault.t(I18N_KEYS.FirstRunNamePlaceholder),
-    );
-    if (vault.firstRun !== FirstRunStage.Protect) return;
-    if (named.isErr()) {
-      this.leaveProtection();
-      vault.errorMsg = vault.t(named.error.translationKey);
-      return;
+    // Keep the protected device key free to adopt an existing cloud keyring.
+    vault.firstRun = FirstRunStage.Storage;
+  }
+
+  /** Only an explicit creation commits the public keyring name. */
+  private async createFreshVault(label: string): Promise<boolean> {
+    const vault = this.vault;
+    const stage = vault.firstRun;
+    const epoch = vault.sessionEpoch;
+    if (
+      !label.trim() ||
+      !vault.deviceProtectionReady ||
+      vault.isVerifying ||
+      vault.isAuthenticated
+    )
+      return false;
+    vault.isVerifying = true;
+    try {
+      const named = await this.nameIdentity(
+        vault.t(I18N_KEYS.FirstRunNamePlaceholder),
+      );
+      if (
+        vault.firstRun !== stage ||
+        vault.sessionEpoch !== epoch ||
+        !vault.deviceProtectionReady
+      )
+        return false;
+      if (named.isErr()) {
+        vault.errorMsg = vault.t(named.error.translationKey);
+        return false;
+      }
+    } finally {
+      vault.isVerifying = false;
     }
-    vault.firstRun = FirstRunStage.Vault;
+    await vault.createLocalVaultWithDeviceKeys(label.trim());
+    return vault.isAuthenticated && vault.firstRun === stage;
+  }
+
+  /** Local creation temporarily switches the draft to this browser. Restore
+   * the chosen provider, including its bound target, for the pending sync. */
+  async createCloudVault(label: string): Promise<boolean> {
+    const vault = this.vault;
+    if (vault.firstRun !== FirstRunStage.Discover) return false;
+    const setup = vault.loginSetup;
+    if (setup.kind !== LoginSetupKind.Active) return false;
+    const adding = vault.addProviderOpen;
+    const draft = vault.providerDraft;
+    const device = vault.deviceId;
+    const epoch = vault.sessionEpoch;
+    const created = await this.createFreshVault(label);
+    if (
+      vault.firstRun !== FirstRunStage.Discover ||
+      !vault.deviceProtectionReady ||
+      vault.deviceId !== device ||
+      (!created && vault.sessionEpoch !== epoch)
+    )
+      return false;
+    vault.activateLoginSetup(setup.providerKind);
+    vault.addProviderOpen = adding;
+    vault.stageProviderDraft(draft);
+    return created;
   }
 
   /** Stage Google Drive, ready for its sign-in. */
@@ -546,10 +596,15 @@ export class FirstRunActions {
     const vault = this.vault;
     const label = name.trim();
     if (!label) return;
-    await vault.createLocalVaultWithDeviceKeys(label);
-    if (!vault.isAuthenticated) return;
+    const localOnly = vault.firstRun === FirstRunStage.LocalVault;
+    if (localOnly) {
+      if (!(await this.createFreshVault(label))) return;
+    } else {
+      await vault.createLocalVaultWithDeviceKeys(label);
+      if (!vault.isAuthenticated) return;
+    }
     vault.firstRun = FirstRunStage.Off;
-    // A plain launch continues to cloud setup. Other URLs own the next
+    // Local-only setup opens the vault. Other URLs own the next
     // screen, including the extension's pending consent request.
     const current = new WorkspacePath(window.location.pathname).route;
     if (
@@ -557,7 +612,9 @@ export class FirstRunActions {
       (current.route === WorkspaceRoute.Vault ||
         current.route === WorkspaceRoute.Setup)
     ) {
-      vault.openSection(WorkspaceSection.Setup);
+      vault.openSection(
+        localOnly ? WorkspaceSection.Vault : WorkspaceSection.Setup,
+      );
     }
   }
 

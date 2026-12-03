@@ -17,12 +17,14 @@
     vault,
     current,
     focusOnReturn,
+    choosingStorage = false,
     pendingLabel = '',
     children,
   }: {
     vault: VaultState
     current: 2 | 3
     focusOnReturn: string
+    choosingStorage?: boolean
     pendingLabel?: string
     children: Snippet
   } = $props()
@@ -108,6 +110,7 @@
   <LocalSetupProgress
     {vault}
     current={visible}
+    {choosingStorage}
     completedThrough={current === 3 ? 3 : 1}
     pending={!review && current === 2 && vault.isVerifying}
     {pendingLabel}

@@ -1,5 +1,6 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
+  import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { ArrowRight } from '@lucide/svelte'
@@ -68,6 +69,10 @@
         entry.route === WorkspaceRoute.Identities)
     ) {
       vault.openSection(WorkspaceSection.Setup)
+    }
+    if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
+      vault.firstRun = FirstRunStage.Storage
+      return
     }
     vault.firstRun = FirstRunStage.Protect
     await onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))

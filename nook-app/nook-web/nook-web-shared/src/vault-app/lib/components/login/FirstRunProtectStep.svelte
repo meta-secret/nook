@@ -45,6 +45,7 @@
   {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress
       {vault}
       current={1}
+      choosingStorage
       pending={vault.isVerifying}
       pendingLabel={showPasskeyChoices
         ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)

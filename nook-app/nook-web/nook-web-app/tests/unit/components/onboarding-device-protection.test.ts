@@ -54,12 +54,11 @@ test.each([en, ru])(
     const upcoming = within(progress).getAllByRole('listitem', {
       current: false,
     })
-    expect(upcoming).toHaveLength(2)
+    expect(upcoming).toHaveLength(1)
     expect(first.getAttribute('aria-current')).toBe('step')
     expect(first.textContent).toContain(locale.first_run.guide.protect_device)
-    expect(upcoming[0]?.textContent).toContain(locale.first_run.vault_create)
-    expect(upcoming[1]?.textContent).toContain(
-      locale.first_run.guide.ready_device,
+    expect(upcoming[0]?.textContent).toContain(
+      locale.first_run.guide.choose_storage,
     )
     expect(
       within(progress).queryByText('(' + locale.first_run.guide.complete + ')'),

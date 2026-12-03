@@ -90,6 +90,10 @@ export enum FirstRunStage {
   Protect = "protect",
   /** Choose this device or optional sync after device protection. */
   Storage = "storage",
+  /** A protected but uncommitted browser checks a cloud for keyrings. */
+  Discover = "discover",
+  /** Local-only was explicitly chosen, but no keyring or vault exists yet. */
+  LocalVault = "local-vault",
   /** The user chose sync: connect storage and choose a keyring there. */
   Sync = "sync",
   /** A new identity is being named, on the sync provider or this browser. */

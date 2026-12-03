@@ -6,25 +6,32 @@
   let {
     vault,
     current,
+    choosingStorage = false,
     completedThrough = 0,
     pending = false,
     pendingLabel = '',
   }: {
     vault: VaultState
     current: 1 | 2 | 3
+    choosingStorage?: boolean
     completedThrough?: number
     pending?: boolean
     pendingLabel?: string
   } = $props()
   const labels = $derived([
     vault.t(I18N_KEYS.FirstRunGuideProtectDevice),
-    vault.t(I18N_KEYS.FirstRunVaultCreate),
-    vault.t(I18N_KEYS.FirstRunGuideReadyDevice),
+    ...(choosingStorage
+      ? [vault.t(I18N_KEYS.FirstRunGuideChooseStorage)]
+      : [
+          vault.t(I18N_KEYS.FirstRunVaultCreate),
+          vault.t(I18N_KEYS.FirstRunGuideReadyDevice),
+        ]),
   ])
 </script>
 
 <ol
   class="local-progress"
+  class:choosing={choosingStorage}
   role="list"
   data-testid="local-setup-progress"
   aria-label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
@@ -61,6 +68,9 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: clamp(0.5rem, 2vw, 1rem);
     list-style: none;
+  }
+  .choosing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   li {
     min-width: 0;

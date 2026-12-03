@@ -53,6 +53,30 @@ function gate(
 }
 
 describe('vault access gate', () => {
+  test.each([enLocale, ruLocale])(
+    'storage choices let a protected browser discover before naming',
+    async (locale) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vault.firstRun = FirstRunStage.Storage
+      vault.isInitializing = false
+      const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
+      const view = gate(vault, true)
+      expect(
+        view.getByText(locale.first_run.guide.discover_benefit),
+      ).toBeTruthy()
+      expect(view.queryByRole('textbox')).toBeFalsy()
+      await fireEvent.click(view.getByTestId('setup-open-vault'))
+      expect(view.getByDisplayValue('citadel')).toBeTruthy()
+      await fireEvent.click(view.getByTestId('setup-local-back'))
+      await fireEvent.click(view.getByTestId('setup-start-cloud'))
+      expect(vault.firstRun).toBe(FirstRunStage.Discover)
+      expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
+      expect(create).not.toHaveBeenCalled()
+    },
+  )
+
   test('keeps the first vault form while an unlocked manager is still saving it', () => {
     const vault = VaultStateTestFixture.create()
     vault.firstRun = FirstRunStage.Vault
