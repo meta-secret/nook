@@ -168,10 +168,11 @@ flowchart TD
    - IDs, personal-info name and address rows, and `bank` payment rows map to personal data records.
    - Alternate usernames and categories are preserved under a Dashlane notes section.
    - Wi-Fi, passkeys, attachments, encrypted DASH archives, and Credential Exchange transfers are not imported.
-   - Nook accepts a Proton Pass ZIP containing either `data.json`
-     or password-encrypted `data.pgp`. Users can also select the plain
-     JSON or armored PGP file directly. Nook rejects archives containing
-     both payloads and unsupported or unauthenticated PGP messages.
+   - A Proton Pass ZIP must contain exactly one recognized data file.
+     Nook recognizes plain JSON at `Proton Pass/data.json` and encrypted
+     `data.pgp` at the archive root or in a folder. Users can also select
+     the plain JSON or armored PGP file directly. Nook rejects unsupported
+     or unauthenticated PGP messages.
    - Nook processes Proton exports in memory. The input limit is 128 MiB.
      The extracted data entry and decrypted JSON each have a 64 MiB limit.
    - Rust maps login, note, credit-card, and identity items.
