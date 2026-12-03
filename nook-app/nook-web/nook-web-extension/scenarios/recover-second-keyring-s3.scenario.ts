@@ -49,6 +49,7 @@ async function recoverFromS3(
   // With no vault open, the keyrings page is already the page.
   if (!(await page.getByTestId('identities-hub').isVisible()))
     await openIdentitiesPage(page)
+  await page.getByTestId('identity-switcher').click()
   await page.getByTestId('identity-recover').click()
   await connectS3OnRecoveryScreen(page, location)
 }

@@ -89,7 +89,13 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
       'Personal',
       { timeout: EXTENSION_UNLOCK_TIMEOUT_MS },
     )
-    await expect(vaultPage.getByTestId('identity-switcher')).toHaveCount(0)
+    const switcher = vaultPage.getByTestId('identity-switcher')
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+    await switcher.click()
+    await expect(vaultPage.getByTestId('identity-new')).toBeVisible()
+    await expect(vaultPage.getByTestId('identity-recover')).toBeVisible()
+    await expect(vaultPage.getByTestId('identity-switch-option')).toHaveCount(0)
+    await switcher.click()
     await disableVaultIdleLock(vaultPage)
     await openVaultPage(vaultPage)
     await addSecret(

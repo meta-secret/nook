@@ -72,6 +72,7 @@ test('two keyrings on one browser each open their own vault', async () => {
     })
     await devices.step('second keyring with its own vault', async () => {
       await openIdentitiesPage(page)
+      await page.getByTestId('identity-switcher').click()
       await page.getByTestId('identity-new').click()
       await page.getByTestId('new-identity-name-input').fill('Work')
       await page.getByTestId('new-identity-continue').click()
