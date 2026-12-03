@@ -3,7 +3,7 @@ import { expect, test } from './fixtures'
 import {
   connectLocalVault,
   createFirstRunKey,
-  nameFirstVault,
+  createFirstLocalVault,
   expectSetupLocked,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   installGoogleOAuthMock,
@@ -22,15 +22,7 @@ import {
 } from './sync-provider'
 import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 
-const WORK_PIN = '246810'
-
-function card(page: Page, label: string) {
-  return page.getByTestId('identity-card').filter({
-    has: page.getByTestId('identity-card-label').getByText(label, {
-      exact: true,
-    }),
-  })
-}
+const SECOND_PIN = '246810'
 
 async function identityCreationPending(page: Page): Promise<boolean> {
   const pending = await page.evaluate(() => {
@@ -52,6 +44,7 @@ async function identityCreationPending(page: Page): Promise<boolean> {
 /** Name a new identity and reach its key step. */
 async function startNewIdentity(page: Page, name: string): Promise<void> {
   await openIdentitiesPage(page)
+  await page.getByTestId('identity-switcher').click()
   await page.getByTestId('identity-new').click()
   await expect(page.getByTestId('new-identity-name')).toBeVisible()
   await page.getByTestId('new-identity-name-input').fill(name)
@@ -74,8 +67,8 @@ async function protectWithPin(page: Page): Promise<void> {
   await expect(page.getByTestId('device-protection-pin-input')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
   })
-  await page.getByTestId('device-protection-pin-input').fill(WORK_PIN)
-  await page.getByTestId('device-protection-pin-confirm').fill(WORK_PIN)
+  await page.getByTestId('device-protection-pin-input').fill(SECOND_PIN)
+  await page.getByTestId('device-protection-pin-confirm').fill(SECOND_PIN)
   await page.getByTestId('device-protection-pin-setup-btn').click()
   await page.evaluate(() => {
     localStorage.removeItem('nook_e2e_passkey_mode')
@@ -93,7 +86,7 @@ test.describe('identities hub', () => {
 
   test('locks and unlocks the identity on its card', async ({ page }) => {
     await openIdentitiesPage(page)
-    const current = page.locator('[data-testid="identity-card"]').first()
+    const current = page.getByTestId('identity-card')
     await expect(current).toHaveAttribute('data-status', 'unlocked')
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible({
@@ -144,54 +137,90 @@ test.describe('identities hub', () => {
     await expect(page).toHaveURL(/\/identity$/)
   })
 
-  test('creates a PIN identity and switches between both identities', async ({
+  test('switches between same-name keyrings using their fingerprints and separate keys', async ({
     page,
   }) => {
-    await startNewIdentity(page, 'Work')
+    await openIdentitiesPage(page)
+    const active = page.getByTestId('identity-card')
+    const switcher = page.getByTestId('identity-switcher')
+    const label = active.getByTestId('identity-card-label')
+    const fingerprint = active
+      .getByTestId('identity-card-words')
+      .locator('span')
+      .last()
+    const name = await label.innerText()
+    const passkeyWords = await fingerprint.innerText()
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+
+    await startNewIdentity(page, name)
     await protectWithPin(page)
     await expect(page.getByTestId('new-identity-ready')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await page.getByTestId('new-identity-later').click()
 
-    await expect(page.getByTestId('identity-card')).toHaveCount(2, {
+    const options = page.getByTestId('identity-switch-option')
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    const work = card(page, 'Work')
-    const first = page.getByTestId('identity-card').filter({
-      hasNot: page
-        .getByTestId('identity-card-label')
-        .getByText('Work', { exact: true }),
-    })
-    await expect(work).toHaveAttribute('data-status', 'unlocked')
-    await expect(work.getByTestId('identity-card-keys')).toContainText('PIN')
-    await expect(first).toHaveAttribute('data-status', 'inactive')
-    // An identity not in use offers only to switch to it.
-    await expect(first.getByTestId('identity-overview-toggle')).toHaveCount(0)
+    await expect(active).toHaveCount(1)
+    await expect(active).toHaveAttribute('data-status', 'unlocked')
+    await expect(label).toHaveText(name)
+    await expect(active.getByTestId('identity-card-keys')).toContainText('PIN')
+    await expect(active.getByTestId('identity-vault-row')).toHaveCount(0)
+    const pinWords = await fingerprint.innerText()
+    expect(pinWords).not.toBe(passkeyWords)
+    await switcher.click()
+    await expect(options).toHaveCount(2)
+    const passkeyOption = options.filter({ hasText: passkeyWords })
+    const pinOption = options.filter({ hasText: pinWords })
+    await expect(passkeyOption).toContainText(name)
+    await expect(pinOption).toContainText(name)
+    await expect(passkeyOption).toContainText(
+      enLocale.workspace.status_inactive,
+    )
+    await expect(pinOption).toContainText(enLocale.workspace.status_unlocked)
 
-    // The first identity unlocks with its own passkey.
-    await first.getByTestId('identity-use').click()
-    await expect(first).toHaveAttribute('data-status', 'unlocked', {
+    await expect(pinOption).toHaveAttribute('aria-pressed', 'true')
+    await expect(passkeyOption).toHaveAttribute('aria-pressed', 'false')
+    await passkeyOption.click()
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+    await expect(fingerprint).toHaveText(passkeyWords, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(work).toHaveAttribute('data-status', 'inactive')
+    await expect(active).toHaveAttribute('data-status', 'unlocked', {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(active.getByTestId('identity-vault-row')).toHaveCount(1)
+    await switcher.click()
+    await expect(passkeyOption).toHaveAttribute('aria-pressed', 'true')
+    await expect(pinOption).toContainText(enLocale.workspace.status_inactive)
 
-    // Back to Work: a PIN identity asks for its PIN on its card.
-    await work.getByTestId('identity-use').click()
-    await expect(work).toHaveAttribute('data-status', 'locked', {
+    await pinOption.click()
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false')
+    await expect(fingerprint).toHaveText(pinWords, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    // Work has no vaults: its card carries New vault, not a storage sheet
-    // or a flat list of this browser's vaults.
+    await expect(active).toHaveAttribute('data-status', 'locked', {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(active.getByTestId('identity-card-status')).toContainText(
+      enLocale.workspace.status_locked,
+    )
+    await expect(active.getByTestId('identity-vault-row')).toHaveCount(0)
     await expect(page.getByTestId('login-access-sheet')).toHaveCount(0)
     await expect(page.getByTestId('login-vault-picker')).toHaveCount(0)
-    await work.getByTestId('identity-unlock').click()
-    await work.getByTestId('card-pin-input').fill(WORK_PIN)
-    await work.getByTestId('card-pin-submit').click()
-    await expect(work).toHaveAttribute('data-status', 'unlocked', {
+    await active.getByTestId('identity-unlock').click()
+    await active.getByTestId('card-pin-input').fill(SECOND_PIN)
+    await active.getByTestId('card-pin-submit').click()
+    await expect(active).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(work.getByTestId('card-pin-unlock')).toHaveCount(0)
+    await expect(active.getByTestId('card-pin-unlock')).toHaveCount(0)
+    await switcher.click()
+    await expect(pinOption).toContainText(enLocale.workspace.status_unlocked)
+    await page.keyboard.press('Escape')
+    await expect(switcher).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('drops a prepared identity when its key step is left', async ({
@@ -212,6 +241,13 @@ test.describe('identities hub', () => {
     await expect(page.getByTestId('identity-card')).toHaveCount(1, {
       timeout: UI_TIMEOUT_MS,
     })
+    await page.getByTestId('identity-switcher').click()
+    await expect(
+      page
+        .getByTestId('identity-switch-option')
+        .filter({ hasText: 'Cancelled' }),
+    ).toHaveCount(0)
+    await expect(page.getByTestId('identity-new')).toBeVisible()
   })
 })
 
@@ -223,7 +259,7 @@ test.describe('an identity without a vault', () => {
     await installPasskeyMock(page)
   })
 
-  test('resumes a protected device at vault naming after a reload', async ({
+  test('resumes a protected device at the storage choice after a reload', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -233,10 +269,10 @@ test.describe('an identity without a vault', () => {
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
     await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
     await unlock.click()
-    await nameFirstVault(page, 'Reopened vault')
-    await expect(page.getByTestId('setup-open-vault')).toBeVisible({
+    await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await createFirstLocalVault(page, 'Reopened vault')
   })
 
   test('a protected device can reopen before its first vault is created', async ({

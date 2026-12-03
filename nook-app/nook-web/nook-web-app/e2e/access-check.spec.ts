@@ -38,6 +38,7 @@ test.describe('check access', () => {
     await disableVaultIdleLock(page)
 
     await openIdentitiesPage(page)
+    await page.getByTestId('identity-switcher').click()
     await page.getByTestId('access-check-open-btn').click()
     await expect(page.getByTestId('access-check-page')).toBeVisible()
     await runCheck(page, 1)

@@ -17,6 +17,7 @@ import {
   openVaultButton,
   openVaultPage,
   pressIfReady,
+  SETUP_OPEN_EXISTING_VAULT,
   visibleWorkspaceControl,
   type WorkspaceControls,
 } from './workspace-navigation'
@@ -652,6 +653,7 @@ export async function expectSetupLocked(page: Page) {
   await expect(unlock).toHaveAccessibleName('Unlock')
   await expect(unlock).toBeEnabled()
   await expect(page.getByTestId('identity-card')).toHaveCount(0)
+  await expect(page.getByTestId('identity-switcher')).toHaveCount(0)
   await expect(page.getByTestId('identities-hub')).toHaveCount(0)
   await expect(page.getByTestId('setup-guide')).toHaveCount(0)
   return unlock
@@ -684,7 +686,7 @@ export async function openUnlockedVault(page: Page, storeId = '') {
   const card = storeId
     ? `[data-testid="vault-panel-beside"][data-store-id="${storeId}"] `
     : ''
-  const open = `${card}[data-testid="vault-panel-open"]:enabled, [data-testid="setup-open-vault"]:enabled`
+  const open = `${card}[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
   const request: WorkspaceControls = { page, selectors: [destination, open] }
   if ((await visibleWorkspaceControl(request)) === open) {
     await page

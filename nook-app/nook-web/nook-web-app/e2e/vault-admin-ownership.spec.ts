@@ -39,6 +39,7 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
   // A second identity on this browser, protected with a PIN, gets its own
   // vault.
   await openIdentitiesPage(page)
+  await page.getByTestId('identity-switcher').click()
   await page.getByTestId('identity-new').click()
   await page.getByTestId('new-identity-name-input').fill('Travel')
   await page.getByTestId('new-identity-continue').click()
@@ -70,9 +71,11 @@ test('Manage → Vaults lists only the vaults the identity in use owns', async (
     .not.toBe(firstStoreId)
   const tripStoreId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
   await openIdentitiesPage(page)
-  await expect(page.getByTestId('identity-card')).toHaveCount(2, {
+  await expect(page.getByTestId('identity-switcher')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  await expect(page.getByTestId('identity-card')).toHaveCount(1)
+  await expect(page.getByTestId('identity-card-label')).toHaveText('Travel')
 
   // Travel's Vaults page lists Trip only: the first identity's vault is
   // stored on this browser too, but it is not Travel's to rename or delete

@@ -65,11 +65,15 @@ export async function openVaultSection(
   })
 }
 
+/** The storage choice starts vault creation. Only the later setup action opens a vault. */
+export const SETUP_OPEN_EXISTING_VAULT =
+  '[data-testid="setup-open-vault"]:not([data-testid="first-run-storage-step"] *)'
+
 /** Open the current vault from its card or the single-vault setup guide. */
 export function openVaultButton(page: Page): Locator {
   return page
     .getByTestId('vault-panel-open')
-    .or(page.getByTestId('setup-open-vault'))
+    .or(page.locator(SETUP_OPEN_EXISTING_VAULT))
     .and(page.locator(':enabled'))
     .filter({ visible: true })
     .first()
@@ -108,8 +112,7 @@ export async function visibleWorkspaceControl({
 /** Return to the open vault's secret list from any workspace page. */
 export async function openVaultPage(page: Page): Promise<void> {
   const panel = '[data-testid="vault-panel"]'
-  const enter =
-    '[data-testid="vault-panel-open"]:enabled, [data-testid="setup-open-vault"]:enabled'
+  const enter = `[data-testid="vault-panel-open"]:enabled, ${SETUP_OPEN_EXISTING_VAULT}:enabled`
   const openRow =
     '[data-testid="identity-vault-row"][data-state="open"]:not([aria-expanded="true"])'
   const identities =
@@ -146,7 +149,7 @@ export async function openVaultPage(page: Page): Promise<void> {
   })
 }
 
-/** Wait for the identity cards on the ordinary management page. */
+/** Wait for the keyring workspace to appear. */
 export async function showIdentityCards(page: Page): Promise<void> {
   await expect(page.getByTestId('identities-hub')).toBeVisible({
     timeout: UI_TIMEOUT_MS,
@@ -226,10 +229,8 @@ export async function openIdentityPanel(page: Page): Promise<void> {
     await openIdentitiesPage(page)
   }
   const toggle = page
-    .locator(
-      '[data-testid="identity-card"]:not([data-status="inactive"]) [data-testid="identity-overview-toggle"]',
-    )
-    .first()
+    .getByTestId('identity-card')
+    .getByTestId('identity-overview-toggle')
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click()
   }
