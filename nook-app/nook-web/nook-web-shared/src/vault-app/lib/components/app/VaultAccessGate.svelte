@@ -211,8 +211,12 @@
     {:else if showFirstRunProtect}
       <FirstRunProtectStep {vault} onBack={leaveFirstRunProtect} />
     {:else if firstRunSetup}
-      {#if vault.firstRun === FirstRunStage.Storage}
-        <FirstRunStorageStep {vault} />
+      {#if vault.firstRun === FirstRunStage.Storage || vault.firstRun === FirstRunStage.LocalVault}
+        {#key vault.sessionEpoch}
+          {#key vault.deviceId}
+            <FirstRunStorageStep {vault} />
+          {/key}
+        {/key}
       {:else if vault.firstRun === FirstRunStage.Discover}
         <DeviceSetupHub
           {vault}
@@ -227,7 +231,7 @@
         <FirstRunSyncStep {vault} />
       {:else if vault.firstRun === FirstRunStage.Name}
         <FirstRunNameStep {vault} />
-      {:else if vault.firstRun === FirstRunStage.Vault || vault.firstRun === FirstRunStage.LocalVault}
+      {:else if vault.firstRun === FirstRunStage.Vault}
         <FirstRunVaultStep {vault} />
       {:else if vault.firstRunJoin.kind === FirstRunJoinKind.Recovering}
         <FirstRunRecoverStep {vault} join={vault.firstRunJoin.join} />

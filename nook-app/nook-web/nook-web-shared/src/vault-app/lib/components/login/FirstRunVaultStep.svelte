@@ -11,11 +11,13 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
 
-  let { vault }: { vault: VaultState } = $props()
+  let {
+    vault,
+    draftName = $bindable(
+      untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
+    ),
+  }: { vault: VaultState; draftName?: string } = $props()
   const localOnly = $derived(vault.firstRun === FirstRunStage.LocalVault)
-  let draftName = $state(
-    untrack(() => vault.t(I18N_KEYS.FirstRunGuidePersonalVault)),
-  )
 </script>
 
 {#snippet nameForm()}

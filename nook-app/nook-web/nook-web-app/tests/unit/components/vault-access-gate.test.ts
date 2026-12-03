@@ -77,6 +77,44 @@ describe('vault access gate', () => {
     },
   )
 
+  test('local naming survives Back but stays scoped to the current storage choice, key and session', async () => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(enLocale)
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.firstRun = FirstRunStage.Storage
+    vault.isInitializing = false
+    const view = gate(vault, true)
+    const local = () => fireEvent.click(view.getByTestId('setup-open-vault'))
+    const back = () => fireEvent.click(view.getByTestId('setup-local-back'))
+    const edit = () =>
+      fireEvent.input(view.getByRole('textbox'), {
+        target: { value: 'My Draft' },
+      })
+    await local()
+    await edit()
+    await back()
+    await local()
+    expect(view.getByDisplayValue('My Draft')).toBeTruthy()
+    await back()
+    vault.deviceId = 'different-device'
+    await tick()
+    await local()
+    expect(view.getByDisplayValue('citadel')).toBeTruthy()
+    await edit()
+    await back()
+    vault.sessionEpoch += 1
+    await tick()
+    await local()
+    expect(view.getByDisplayValue('citadel')).toBeTruthy()
+    await edit()
+    await back()
+    await fireEvent.click(view.getByTestId('setup-start-cloud'))
+    vault.firstRun = FirstRunStage.Storage
+    await tick()
+    await local()
+    expect(view.getByDisplayValue('citadel')).toBeTruthy()
+  })
+
   test('keeps the first vault form while an unlocked manager is still saving it', () => {
     const vault = VaultStateTestFixture.create()
     vault.firstRun = FirstRunStage.Vault
