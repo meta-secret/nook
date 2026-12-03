@@ -73,14 +73,6 @@ impl ImportedEs256Key<'_> {
             public_key_cose: PasskeyPublicKeyCose::parse(URL_SAFE_NO_PAD.encode(cose))?,
         })
     }
-
-    #[cfg(test)]
-    pub(crate) fn synthetic_pkcs8() -> anyhow::Result<zeroize::Zeroizing<Vec<u8>>> {
-        let key = SecretKey::from_slice(&[7; 32])?;
-        Ok(zeroize::Zeroizing::new(
-            key.to_pkcs8_der()?.as_bytes().to_vec(),
-        ))
-    }
 }
 
 impl PasskeyImport<'_> {
@@ -120,6 +112,15 @@ mod tests {
         PasskeyCredentialDescriptor, PasskeyUserVerification, WebsitePasskeyAssertionRequest,
     };
     use std::slice;
+
+    impl ImportedEs256Key<'_> {
+        pub(crate) fn synthetic_pkcs8() -> anyhow::Result<zeroize::Zeroizing<Vec<u8>>> {
+            let key = SecretKey::from_slice(&[7; 32])?;
+            Ok(zeroize::Zeroizing::new(
+                key.to_pkcs8_der()?.as_bytes().to_vec(),
+            ))
+        }
+    }
 
     impl<'a> PasskeyImport<'a> {
         fn fixture(key: ImportedEs256Key<'a>) -> Self {
