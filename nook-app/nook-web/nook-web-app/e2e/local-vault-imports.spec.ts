@@ -1,5 +1,8 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import protonPasskey from '../../../nook-platform/nook-core/src/secrets/fixtures/synthetic_proton_passkey.json' with { type: 'json' }
 import { expect, test } from './fixtures'
 import {
   connectLocalVault,
@@ -26,6 +29,31 @@ declare global {
 }
 
 type StoredSearchRow = { key: string; value: string }
+
+/** Disposable test material, created in memory for one import and its retry. */
+function syntheticPasskey() {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  return {
+    id: randomBytes(32).toString('base64url'),
+    userHandle: randomBytes(16).toString('base64url'),
+    pkcs8: privateKey.export({ format: 'der', type: 'pkcs8' }),
+  }
+}
+
+async function expectSkippedPasskey(result: Locator) {
+  await expect(result).toContainText('2 unsupported')
+  await expect(result.getByTestId('import-skipped-passkeys')).toHaveText(
+    enLocale.import_feedback.skipped_passkeys.replace('{count}', '1'),
+  )
+}
+
+async function expectImportedPasskey(page: Page, id: string) {
+  const row = page.getByTestId('vault-group-passkey')
+  await expect(row).toHaveCount(1)
+  await row.getByTestId('secret-row-toggle').click()
+  await expect(row.getByTestId('passkey-credential-id')).toContainText(id)
+  await expect(row.getByTestId('passkey-algorithm')).toContainText('ES256')
+}
 
 /** Every search-catalog row the browser holds in IndexedDB. */
 function storedSearchRows(page: Page): Promise<StoredSearchRow[]> {
@@ -266,9 +294,10 @@ test.describe('local vault', () => {
     await expect(loginGroup).toContainText('chrome-alice')
   })
 
-  test('imports Bitwarden logins and secure notes from JSON', async ({
+  test('imports Bitwarden logins, passkeys and secure notes from JSON', async ({
     page,
   }) => {
+    const passkey = syntheticPasskey()
     const exportJson = JSON.stringify({
       encrypted: false,
       folders: [],
@@ -282,6 +311,23 @@ test.describe('local vault', () => {
             username: 'bitwarden-alice',
             password: 'imported-password',
             uris: [{ uri: 'https://github.com/login' }],
+            fido2Credentials: [
+              {
+                credentialId: 'b64.' + passkey.id,
+                keyType: 'public-key',
+                keyAlgorithm: 'ECDSA',
+                keyCurve: 'P-256',
+                keyValue: passkey.pkcs8.toString('base64url'),
+                rpId: 'example.com',
+                rpName: 'Example',
+                userHandle: passkey.userHandle,
+                userName: 'bitwarden-alice',
+                userDisplayName: 'Alice',
+                counter: '0',
+                discoverable: 'true',
+              },
+              { rpId: 'incomplete.example.com' },
+            ],
           },
         },
         {
@@ -318,13 +364,14 @@ test.describe('local vault', () => {
       buffer: Buffer.from(exportJson),
     })
     const result = await submitPasswordManagerImport(page, 'bitwarden')
-    await expect(result).toContainText('Imported 3 records')
-    await expect(result).toContainText('1 unsupported')
+    await expect(result).toContainText('Imported 4 records')
+    await expectSkippedPasskey(result)
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
       'bitwarden-alice',
     )
+    await expectImportedPasskey(page, passkey.id)
     await expect(page.getByTestId('vault-group-secure-note')).toContainText(
       'Imported private note',
     )
@@ -343,7 +390,10 @@ test.describe('local vault', () => {
     })
     const duplicate = await submitPasswordManagerImport(page, 'bitwarden')
     await expect(duplicate).toContainText('Imported 0 records')
-    await expect(duplicate).toContainText('3 duplicates')
+    await expect(duplicate).toContainText('4 duplicates')
+    await expectSkippedPasskey(duplicate)
+    await openVaultPage(page)
+    await expect(page.getByTestId('vault-group-passkey')).toHaveCount(1)
   })
 
   test('imports a 1Password 1PUX archive idempotently', async ({ page }) => {
@@ -601,7 +651,7 @@ test.describe('local vault', () => {
     )
   })
 
-  test('imports Proton Pass logins and secure notes idempotently', async ({
+  test('imports Proton Pass logins, passkeys and secure notes idempotently', async ({
     page,
   }) => {
     const archive = storedZip({
@@ -632,7 +682,11 @@ test.describe('local vault', () => {
                     password: 'proton-secret',
                     urls: ['https://proton-pass.example/login'],
                     totpUri: 'otpauth://totp/example',
-                    passkeys: [],
+                    // Synthetic nested MessagePack with the public P-256 generator (scalar 1).
+                    passkeys: [
+                      protonPasskey,
+                      { rpId: 'incomplete.example.com' },
+                    ],
                   },
                 },
                 state: 1,
@@ -686,17 +740,17 @@ test.describe('local vault', () => {
       mimeType: 'application/zip',
       buffer: archive,
     })
-    await page.getByTestId('proton-pass-import-submit').click()
-    await expect(page.getByTestId('proton-pass-import-result')).toContainText(
-      'Imported 3 records',
-    )
-    await expect(page.getByTestId('proton-pass-import-result')).toContainText(
-      '1 unsupported',
-    )
+    const result = await submitPasswordManagerImport(page, 'proton-pass')
+    await expect(result).toContainText('Imported 4 records')
+    await expectSkippedPasskey(result)
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(
       'proton-alice',
+    )
+    await expectImportedPasskey(
+      page,
+      Buffer.from(protonPasskey.credentialId, 'base64').toString('base64url'),
     )
     await expect(page.getByTestId('vault-group-secure-note')).toContainText(
       'Imported Proton note',
@@ -714,13 +768,12 @@ test.describe('local vault', () => {
       mimeType: 'application/zip',
       buffer: archive,
     })
-    await page.getByTestId('proton-pass-import-submit').click()
-    await expect(page.getByTestId('proton-pass-import-result')).toContainText(
-      'Imported 0 records',
-    )
-    await expect(page.getByTestId('proton-pass-import-result')).toContainText(
-      '3 duplicates',
-    )
+    const duplicate = await submitPasswordManagerImport(page, 'proton-pass')
+    await expect(duplicate).toContainText('Imported 0 records')
+    await expect(duplicate).toContainText('4 duplicates')
+    await expectSkippedPasskey(duplicate)
+    await openVaultPage(page)
+    await expect(page.getByTestId('vault-group-passkey')).toHaveCount(1)
   })
 
   test('imports a password-protected encrypted Bitwarden JSON export', async ({
