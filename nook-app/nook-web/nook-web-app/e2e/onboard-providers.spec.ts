@@ -70,12 +70,23 @@ test.describe('identity onboarding provider picker', () => {
     })
 
     const passphrase = page.getByTestId('onboard-passphrase-input')
+    const customize = page.getByTestId('onboard-customize-passphrase')
+    await expect(customize).toHaveAttribute('aria-expanded', 'false')
+    await expect(passphrase).toHaveCount(0)
+    await customize.click()
+    await expect(customize).toHaveAttribute('aria-expanded', 'true')
     const generated = await passphrase.inputValue()
     const fourWords = /^[a-z]+(?:-[a-z]+){3}$/
     expect(fourWords.test(generated)).toBe(true)
     await page.getByTestId('onboard-new-passphrase-btn').click()
     const rerolled = await passphrase.inputValue()
     expect(fourWords.test(rerolled) && rerolled !== generated).toBe(true)
+    await customize.click()
+    await expect(passphrase).toHaveCount(0)
+    await page.getByTestId('onboard-device-submit').click()
+    const issued = page.getByTestId('onboard-passphrase-display')
+    await expect(issued).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    expect((await issued.innerText()) === rerolled).toBe(true)
   })
 
   test('shows file and account hints for multiple oauth-file identity mounts', async ({

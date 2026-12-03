@@ -267,6 +267,7 @@ export async function issueInvite(page: Page): Promise<string> {
   // e2e invite helpers pause.
   await page.getByTestId('setup-prepare-invite').click()
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible()
+  await page.getByTestId('onboard-customize-passphrase').click()
   await page
     .getByTestId('onboard-passphrase-input')
     .fill(SCENARIO_INVITE_PASSPHRASE)

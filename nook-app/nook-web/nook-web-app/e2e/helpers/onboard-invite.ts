@@ -78,6 +78,7 @@ export async function submitOnboardEnrollmentCode(
     timeout: UI_TIMEOUT_MS,
   })
   await pickOnboardInviteAccount(page, options)
+  await page.getByTestId('onboard-customize-passphrase').click()
   await page.getByTestId('onboard-passphrase-input').fill(passphrase)
   await expect(page.getByTestId('onboard-device-submit')).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,

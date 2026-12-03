@@ -145,20 +145,28 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
   await pickOnboardInviteAccount(sender)
   await expect(generate).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const passphrase = await guide
-    .getByTestId('onboard-passphrase-input')
-    .inputValue()
+  await expect(
+    guide.getByTestId('onboard-customize-passphrase'),
+  ).toHaveAttribute('aria-expanded', 'false')
+  await expect(guide.getByTestId('onboard-passphrase-input')).toHaveCount(0)
   await generate.click()
   const result = guide.getByTestId('onboard-enrollment-result')
   await expect(result).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const showWords = result.getByTestId('onboard-show-passphrase')
-  await expect(showWords).toHaveAttribute('aria-expanded', 'false')
-  await expect(result.getByTestId('onboard-passphrase-display')).toHaveCount(0)
-  await showWords.click()
-  expect(
-    (await result.getByTestId('onboard-passphrase-display').innerText()) ===
-      passphrase,
-  ).toBe(true)
+  const rows = result.getByTestId(/^invite-row-/)
+  await expect(rows.nth(0)).toHaveAttribute(
+    'data-testid',
+    'invite-row-recipient',
+  )
+  await expect(rows.nth(1)).toHaveAttribute('data-testid', 'invite-row-link')
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'step')
+  await expect(rows.nth(2)).toHaveAttribute(
+    'data-testid',
+    'invite-row-passphrase',
+  )
+  const words = result.getByTestId('onboard-passphrase-display')
+  await expect(words).toBeVisible()
+  const passphrase = await words.innerText()
+  expect(/^[a-z]+(?:-[a-z]+){3}$/.test(passphrase)).toBe(true)
   await expect(steps.nth(2)).toContainText('Link ready')
   await expect(count).toHaveCount(0)
 
@@ -169,10 +177,19 @@ test('hands the same invitation to a second device and counts it only after join
   await chosen.press('Escape')
   await expect(back).toBeFocused()
   await expect(result).toBeVisible()
-  await expect(showWords).toHaveAttribute('aria-expanded', 'false')
+  await expect(words).toBeVisible()
+  expect((await words.innerText()) === passphrase).toBe(true)
 
   const copy = result.getByTestId('copy-onboard-link-btn')
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await result.getByTestId('onboard-copy-passphrase-btn').click()
+  await expect
+    .poll(
+      async () =>
+        (await sender.evaluate(() => navigator.clipboard.readText())) ===
+        passphrase,
+    )
+    .toBe(true)
   await copy.click()
   const invitation = await sender.evaluate(() => navigator.clipboard.readText())
   expect(invitation.includes('#enroll=')).toBe(true)

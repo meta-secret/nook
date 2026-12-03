@@ -802,6 +802,7 @@ test.describe('vault architecture modes', () => {
     await pickOnboardInviteAccount(page, {
       inviteAccount: SHARED_JOINER_IDENTITY,
     })
+    await page.getByTestId('onboard-customize-passphrase').click()
     await page.getByTestId('onboard-passphrase-input').fill(ONBOARD_PASSWORD)
     await page.getByTestId('onboard-device-submit').click()
 
