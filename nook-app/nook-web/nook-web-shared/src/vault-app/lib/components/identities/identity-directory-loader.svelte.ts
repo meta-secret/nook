@@ -44,11 +44,14 @@ export class IdentityDirectoryLoader {
 
   async reload(): Promise<void> {
     const generation = ++this.generation;
+    // Several mounted surfaces share this directory across session changes.
+    const epoch = this.vault.sessionEpoch;
     for (const delay of IDENTITY_DIRECTORY_RETRY_DELAYS_MS) {
       if (delay > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, delay));
       }
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || epoch !== this.vault.sessionEpoch)
+        return;
       // Before the vault engine is ready there is nothing to read yet; the
       // caller reloads once the manager is admitted.
       if (this.vault.admitManager().isErr()) return;
@@ -60,7 +63,8 @@ export class IdentityDirectoryLoader {
           ? err(manager.error)
           : new IdentityDirectoryReader(manager.value).load();
       });
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || epoch !== this.vault.sessionEpoch)
+        return;
       if (loaded.isOk()) {
         this.state = {
           kind: IdentityDirectoryLoadKind.Ready,

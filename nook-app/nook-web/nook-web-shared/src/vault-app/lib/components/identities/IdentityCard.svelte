@@ -11,6 +11,7 @@ panel sits inside the card, which then spans the full row.
   import VaultPanel from './VaultPanel.svelte'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
   import {
+    DeviceProtectionStatus,
     NookIdentityNudge,
     NookIdentityProtectionTaskState,
     type NookIdentityHealth,
@@ -26,6 +27,7 @@ panel sits inside the card, which then spans the full row.
     LayoutDashboard,
     LockOpen,
     Plus,
+    RefreshCw,
     ShieldAlert,
     UserRoundCheck,
   } from '@lucide/svelte'
@@ -600,7 +602,20 @@ panel sits inside the card, which then spans the full row.
 
     {#if !preview}
       <div class="nk-card-actions">
-        {#if card.status === IdentityCardStatus.Locked}
+        {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
+          <button
+            type="button"
+            data-testid="identity-protection-retry"
+            disabled={busy}
+            onclick={() => void vault.init()}
+          >
+            <RefreshCw
+              class="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {vault.t(I18N_KEYS.DevicesAccessTryAgain)}
+          </button>
+        {:else if card.status === IdentityCardStatus.Locked}
           <button
             type="button"
             data-testid="identity-unlock"

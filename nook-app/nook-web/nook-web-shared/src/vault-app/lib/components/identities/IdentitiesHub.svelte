@@ -52,7 +52,7 @@
     selectedStoreId = '',
     canAddVault = false,
     showCards = true,
-    busy = false,
+    busy: workspaceBusy = false,
     onOpenVault,
     onNewVault = () => {},
     onSelectVault,
@@ -139,6 +139,7 @@
     children?: Snippet
   } = $props()
 
+  const busy = $derived(workspaceBusy || vault.identityTransitionPending)
   const identityCards = new IdentityCards(untrack(() => vault))
   const loader = identityCards.loader
   const localVaults = $derived(identityCards.localVaults)
@@ -542,7 +543,7 @@
                 {vault}
                 {cards}
                 selected={card}
-                busy={busy || vault.identityTransitionPending}
+                {busy}
                 onChoose={chooseCard}
                 actions={keyringActions}
               />

@@ -7,6 +7,10 @@ import {
 } from "$lib/runtime/storage-failure";
 import { IdentityLifecycleMutationOutcome } from "$lib/components/devices-access-dashboard-state";
 import { IdentitySessionTransition } from "$lib/components/devices-access/identity-session-transition";
+import {
+  IdentityJoinWaitKind,
+  KeyringRecoveryKind,
+} from "$lib/vault/identity-join-wait";
 import type { VaultState } from "$lib/vault.svelte";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
 
@@ -23,7 +27,7 @@ export enum IdentitySwitchOutcome {
   Unlocked = "unlocked",
   /** It became this browser's identity but its passkey was not used. */
   Locked = "locked",
-  /** Nothing changed; the failure is on `vault.errorMsg`. */
+  /** Selection or initialization failed, or another transition owns the session. */
   Failed = "failed",
 }
 
@@ -59,60 +63,70 @@ export class IdentitySwitch {
       vault.errorMsg = vault.t(activated.error.translationKey);
       return IdentitySwitchOutcome.Failed;
     }
-    // Ordinary identity cards retain their access gate; the guided handoff
-    // owns its own status surface and must not change another gate's lifetime.
-    if (!transition) vault.identityTransitionPending = true;
     vault.deviceProtectionStatus = DeviceProtectionStatus.Loading;
+    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Loading;
+    // Native selection abandoned any staged key. A new-key ceremony has
+    // its own adoption path and still needs the join that requested it.
+    vault.identityJoin = { kind: IdentityJoinWaitKind.Idle };
+    vault.keyringRecovery = { kind: KeyringRecoveryKind.None };
+    vault.keyringRecoveryOpen = false;
     const continuing = transition?.current();
     new IdentitySessionTransition(vault).clearPriorIdentity();
     vault.deviceId = "";
     vault.devicePublicKey = "";
     if (continuing) transition?.selected();
-    const manager = vault.admitManager();
-    if (manager.isErr()) {
-      if (!transition) vault.identityTransitionPending = false;
-      vault.errorMsg = vault.t(manager.error.translationKey);
-      return IdentitySwitchOutcome.Failed;
-    }
     const epoch = vault.sessionEpoch;
-    try {
-      const status = await manager.value.device_protection_status();
-      if (vault.sessionEpoch !== epoch) return IdentitySwitchOutcome.Failed;
-      vault.deviceProtectionStatus = status;
-    } catch (failure) {
-      if (vault.sessionEpoch !== epoch) return IdentitySwitchOutcome.Failed;
-      if (!transition) vault.identityTransitionPending = false;
-      vault.errorMsg = vault.t(
-        new NativeVaultStorageFailure(failure).translationKey,
-      );
+    const protection = await vault.enqueueStorage(async () => {
+      const manager = vault.admitManager();
+      if (manager.isErr()) return err(manager.error);
+      try {
+        return ok(await manager.value.device_protection_status());
+      } catch (failure) {
+        return err(new NativeVaultStorageFailure(failure));
+      }
+    });
+    if (vault.sessionEpoch !== epoch) return IdentitySwitchOutcome.Failed;
+    if (protection.isErr()) {
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Error;
+      vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Error;
+      vault.errorMsg = vault.t(protection.error.translationKey);
       return IdentitySwitchOutcome.Failed;
     }
+    vault.deviceProtectionStatus = protection.value;
+    // A live session status must never become the fallback on a later lock.
+    if (
+      protection.value === DeviceProtectionStatus.Pin ||
+      protection.value === DeviceProtectionStatus.Passkey
+    )
+      vault.deviceProtectionLockedStatus = protection.value;
+    else vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Error;
     return IdentitySwitchOutcome.Locked;
   }
 
   async to(identityId: string): Promise<IdentitySwitchOutcome> {
+    // Reserve the switch before entering the queue. Two clicks must never
+    // start two protection prompts or clear one another's session.
     const vault = this.vault;
-    const selection: IdentitySelection = { identityId };
-    const activated = await this.select(selection);
-    if (activated === IdentitySwitchOutcome.Failed) return activated;
-    // A PIN-protected identity is unlocked from its card's PIN field.
-    if (vault.deviceProtectionStatus !== DeviceProtectionStatus.Pin) {
-      const identityOnly: Parameters<
-        DeviceProtectionActions["unlockDeviceProtection"]
-      >[0] = { initializeSession: false };
-      await new DeviceProtectionActions(vault).unlockDeviceProtection(
-        identityOnly,
-      );
-    }
-    // Its providers are read with its key; a locked identity (a PIN, or a
-    // passkey prompt that was dismissed) loads them when it is unlocked.
-    if (!vault.deviceProtectionReady) {
+    if (vault.identityTransitionPending) return IdentitySwitchOutcome.Failed;
+    vault.identityTransitionPending = true;
+    try {
+      const selection: IdentitySelection = { identityId };
+      const activated = await this.select(selection);
+      if (activated === IdentitySwitchOutcome.Failed) return activated;
+      if (vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey) {
+        const identityOnly: Parameters<
+          DeviceProtectionActions["unlockDeviceProtection"]
+        >[0] = { initializeSession: false };
+        await new DeviceProtectionActions(vault).unlockDeviceProtection(
+          identityOnly,
+        );
+      }
+      // A PIN or dismissed passkey is handled by the new keyring's card.
+      if (!vault.deviceProtectionReady) return IdentitySwitchOutcome.Locked;
+      return await this.loadProviders();
+    } finally {
       vault.identityTransitionPending = false;
-      return IdentitySwitchOutcome.Locked;
     }
-    const outcome = await this.loadProviders();
-    vault.identityTransitionPending = false;
-    return outcome;
   }
 
   /** Load the now-unlocked identity's sync providers, then its log: the

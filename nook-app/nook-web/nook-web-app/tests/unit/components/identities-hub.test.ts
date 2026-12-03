@@ -283,3 +283,32 @@ test('two identical names and fingerprints get distinct short IDs', async () => 
   expect(options[0]?.textContent).toContain('#01234567')
   expect(options[1]?.textContent).toContain('#98765432')
 })
+
+test('a failed protection read offers a retry without attempting another passkey', async () => {
+  const { view, props } = workspace()
+  const init = vi.spyOn(props.vault, 'init').mockResolvedValue()
+  props.vault.deviceProtectionStatus = DeviceProtectionStatus.Error
+  flushSync()
+  expect(view.queryByTestId('identity-unlock')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('identity-protection-retry'))
+  expect(init).toHaveBeenCalledOnce()
+  expect(props.onUseIdentity).not.toHaveBeenCalled()
+})
+
+test('an in-flight switch blocks actions on the previously displayed keyring', async () => {
+  const { view, props } = workspace()
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  props.vault.identityTransitionPending = true
+  flushSync()
+  expect(view.getByTestId('identities-hub').getAttribute('aria-busy')).toBe(
+    'true',
+  )
+  for (const action of [
+    'identity-unlock',
+    'identity-switcher',
+    'identity-recover',
+    'identity-new',
+  ]) {
+    expect(view.getByTestId(action)).toHaveProperty('disabled', true)
+  }
+})
