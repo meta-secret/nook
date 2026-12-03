@@ -32,11 +32,14 @@
     border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
     background: color-mix(in oklch, var(--background) 60%, transparent);
   }
-  /* Keep the active keyring full width until it has a detail panel. */
   .nk-identity-cards {
     min-width: 0;
   }
   @media (width >= 64rem) {
+    /* Keep the keyring the same width when its detail panel opens beside it. */
+    .nk-identity-cards > [data-spread="false"] {
+      max-width: 22rem;
+    }
     .nk-identity-cards:has(> [data-spread="true"]) {
       display: grid;
       grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
