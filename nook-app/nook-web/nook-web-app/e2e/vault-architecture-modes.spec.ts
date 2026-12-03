@@ -39,6 +39,7 @@ import {
   parseJson,
   requireRecord,
   unlockInviteForCloud,
+  waitForVaultAppMount,
   answerPasskeyPrompt,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
@@ -850,6 +851,7 @@ test.describe('vault architecture modes', () => {
         fileName: SHARED_PROVIDER.fileName,
       })
       await joiner.goto('/app/')
+      await waitForVaultAppMount(joiner)
       await expect(
         joiner.getByTestId('login-create-vault-chooser'),
       ).toBeVisible({
