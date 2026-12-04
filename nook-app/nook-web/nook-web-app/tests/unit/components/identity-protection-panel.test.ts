@@ -138,11 +138,15 @@ describe('identity protection checklist', () => {
     // One lead on the journey: the copy. The extension is offered quietly.
     expect(view.getAllByTestId('identity-protection-action')).toHaveLength(1)
     expect(steps[0]?.getAttribute('aria-current')).toBe('step')
-    const install = view.getByTestId('identity-protection-later-action')
-    expect(install.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
+    expect(steps[1]?.querySelector('button')).toBeFalsy()
+    const install = view.getByRole('button', {
+      name: `${view.vault.t(I18N_KEYS.IdentityProtectionExtensionTitle)} — ${view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension)}`,
+    })
+    const detail = view.getByText(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
-    await fireEvent.click(install)
+    expect(install.contains(detail)).toBe(true)
+    await fireEvent.click(detail)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.InstallExtension,
     )
@@ -237,7 +241,7 @@ describe('identity protection checklist', () => {
       { onImport, importVaultName: 'Workshop' },
     )
     const action = view.getByRole('button', {
-      name: view.vault.t(I18N_KEYS.WorkspaceSectionImport),
+      name: view.vault.t(I18N_KEYS.IdentityProtectionImportPasswords),
       description: /Workshop/,
     })
     const items = view.getAllByRole('listitem')
@@ -246,7 +250,9 @@ describe('identity protection checklist', () => {
     expect(items.at(-1)?.textContent).toContain(
       view.vault.t(I18N_KEYS.CommonOptional),
     )
-    await fireEvent.click(action)
+    const destination = view.getByText('Workshop')
+    expect(action.contains(destination)).toBe(true)
+    await fireEvent.click(destination)
     expect(onImport).toHaveBeenCalledOnce()
     expect(view.onAction).not.toHaveBeenCalled()
     expect(view.getAllByTestId('identity-protection-step')).toHaveLength(2)
