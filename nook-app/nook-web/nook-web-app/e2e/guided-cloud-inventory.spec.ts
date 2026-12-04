@@ -35,6 +35,15 @@ import {
   waitForSyncRemoteState,
 } from './sync-provider'
 
+function localBackupName(label: string): string {
+  const inventory = enLocale.cloud_inventory
+  return (
+    inventory.connect_local +
+    ' ' +
+    inventory.local_vault.replace('{vault}', label)
+  )
+}
+
 async function keepRemoteSecret(page: Page, label: string) {
   await disableVaultIdleLock(page)
   await expect(page.getByTestId('vault-panel')).toBeVisible({
@@ -128,7 +137,10 @@ test('backs up the first local vault from its checklist and reopens the same vau
   await guide.getByTestId('provider-option-oauth-file').click()
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible(timeout)
   expect(writes).toEqual([])
-  await guide.getByTestId('guided-inventory-backup').click()
+  const backup = guide.getByTestId('guided-inventory-backup')
+  await expect(backup).toHaveAccessibleName(localBackupName(label))
+  await expect(backup).toBeEnabled()
+  await backup.click()
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
   expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
@@ -222,7 +234,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
     await expect(inventory.getByTestId('inventory-open-vault')).toHaveCount(0)
     const backup = inventory.getByTestId('guided-inventory-backup')
     await expect(backup).toBeEnabled()
-    await expect(backup).toHaveAccessibleName('Create new keyring')
+    await expect(backup).toHaveAccessibleName(localBackupName('Local notebook'))
     expect(writes).toEqual([])
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
@@ -415,6 +427,9 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   await createFirstRunKey(page)
   await page.getByTestId('setup-start-cloud').click()
   await page.getByTestId('provider-option-oauth-file').click()
+  await expect(
+    page.getByTestId('guided-inventory-backup'),
+  ).toHaveAccessibleName(enLocale.cloud_inventory.set_up_keyring, timeout)
   await createFirstCloudVault(page, 'Citadel')
   const createdWrites = await skipInvite(
     page,
