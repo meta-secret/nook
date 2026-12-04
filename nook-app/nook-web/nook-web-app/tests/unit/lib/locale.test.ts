@@ -12,7 +12,13 @@ import initNookWasm, {
   supported_app_locale_code,
   translate_from_catalog,
 } from '$app-wasm'
-import { HELP_SECTIONS } from '$lib/content/help'
+import {
+  HelpArticleId,
+  helpGroups,
+  searchHelp,
+  type HelpCatalogRequest,
+  type HelpSearchRequest,
+} from '$lib/content/help'
 
 beforeAll(async () => {
   await initNookWasm()
@@ -119,7 +125,7 @@ describe('locale', () => {
       I18N_KEYS.AppSecurityConflict,
       I18N_KEYS.AppConflictOriginal,
       I18N_KEYS.AppConflictKeep,
-      I18N_KEYS.HelpDiagramLabel,
+      I18N_KEYS.HelpClearSearch,
       I18N_KEYS.LegalManagerDescription,
       I18N_KEYS.LegalDocumentsLabel,
       I18N_KEYS.LegalSource,
@@ -216,47 +222,43 @@ describe('locale', () => {
   })
 
   test('catalogs include complete help page strings', () => {
-    const commonHelpKeys = [
-      I18N_KEYS.HelpTitle,
-      I18N_KEYS.HelpSubtitle,
-      I18N_KEYS.HelpInThisGuide,
-      I18N_KEYS.HelpDiagramDevice,
-      I18N_KEYS.HelpDiagramLocalProjection,
-      I18N_KEYS.HelpDiagramEventStore,
-      I18N_KEYS.HelpDiagramDeviceKeys,
-      I18N_KEYS.HelpDiagramSync,
-      I18N_KEYS.HelpDiagramNookLog,
-      I18N_KEYS.HelpDiagramProviderEvents,
-      I18N_KEYS.HelpDiagramSetUnion,
+    const keys = [
+      ...Object.values(I18N_KEYS).filter((key) => key.startsWith('help.')),
       I18N_KEYS.LegalPrivacyPolicy,
       I18N_KEYS.LegalTermsOfService,
     ]
-
     for (const locale of ['en', 'ru'] as const) {
       const catalog = get_translation_catalog(locale)
-      for (const key of commonHelpKeys) {
-        expect(lookup_translation(catalog, key), `${locale}:${key}`).toBeTypeOf(
-          'string',
-        )
-      }
-      for (const section of HELP_SECTIONS) {
-        expect(
-          lookup_translation(catalog, section.titleKey),
-          `${locale}:${section.titleKey}`,
-        ).toBeTypeOf('string')
-        expect(
-          lookup_translation(catalog, section.summaryKey),
-          `${locale}:${section.summaryKey}`,
-        ).toBeTypeOf('string')
-        for (const bulletKey of section.bulletKeys) {
-          expect(
-            lookup_translation(catalog, bulletKey),
-            `${locale}:${bulletKey}`,
-          ).toBeTypeOf('string')
-        }
+      for (const key of keys) {
+        const text = lookup_translation(catalog, key)
+        expect(text.trim(), `${locale}:${key}`).not.toBe('')
+        expect(text, `${locale}:${key}`).not.toBe(key)
       }
     }
   })
+
+  test.each(['en', 'ru'] as const)(
+    'common tasks lead to their own localized help article in %s',
+    (locale) => {
+      const catalog = get_translation_catalog(locale)
+      const request: HelpCatalogRequest = {
+        sentinel: false,
+        translate: (key) => lookup_translation(catalog, key),
+      }
+      const groups = helpGroups(request)
+      const tasks = [
+        { en: 'import', ru: 'импорт', id: HelpArticleId.Import },
+        { en: 'sync', ru: 'синхронизация', id: HelpArticleId.Sync },
+        { en: 'recovery', ru: 'восстановление', id: HelpArticleId.Recover },
+      ]
+      for (const task of tasks) {
+        const search: HelpSearchRequest = { groups, query: task[locale] }
+        expect(searchHelp(search)[0]?.articles[0]?.id, search.query).toBe(
+          task.id,
+        )
+      }
+    },
+  )
 
   test('catalog merge overlays bundled keys onto stale wasm catalogs', () => {
     const staleWasm = JSON.stringify({
