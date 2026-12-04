@@ -4,6 +4,8 @@ import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' wi
 import {
   addSecret,
   createFirstRunKey,
+  nameFirstVault,
+  reconnectSyncVault,
   createFirstCloudVault,
   keepVaultIdleLockDisabled,
   syncMockPasskey,
@@ -96,6 +98,62 @@ async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   expect(new Set([first, second, third]).size).toBe(3)
   return { first, second, third }
 }
+
+test('backs up the first local vault from its checklist and reopens the same vault after reload', async ({
+  page,
+}) => {
+  const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  const target = createSyncTarget('', 'local-checklist', E2eSyncProviderId.File)
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-open-vault').click()
+  const label = 'Local notebook'
+  await nameFirstVault(page, label)
+
+  const card = page.getByTestId('identity-card')
+  const checklist = card.getByTestId('identity-protection')
+  await expect(checklist).toBeVisible(timeout)
+  const storeId = await openStoreId(page)
+  const identityId = await card.getAttribute('data-identity-id')
+  ok(identityId, 'Expected the local keyring')
+  await expect(card.getByTestId('identity-vault-row')).toHaveAttribute(
+    'data-store-id',
+    storeId,
+  )
+  const writes = watchDriveWrites(page)
+  await checklist.getByTestId('identity-protection-action').click()
+  await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
+  const guide = page.getByTestId('setup-guide')
+  await guide.getByTestId('provider-option-oauth-file').click()
+  await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible(timeout)
+  expect(writes).toEqual([])
+  await guide.getByTestId('guided-inventory-backup').click()
+  await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
+  expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
+  await guide.getByTestId('add-device-skip').click()
+  await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
+  expect(await openStoreId(page)).toBe(storeId)
+
+  const item = { label: 'Synced item', value: 'synthetic-checklist-value' }
+  await addSecret(page, item.label, item.value)
+  await waitForSyncRemoteState(target, (state) => state.secretIds.length === 1)
+  await page.reload()
+  await reconnectSyncVault(page)
+  expect(await openStoreId(page)).toBe(storeId)
+  expect(await listLocalVaultEntries(page)).toEqual([
+    { store_id: storeId, label },
+  ])
+  expect(await revealSecretValue(page, item.label)).toBe(item.value)
+  await openIdentitiesPage(page)
+  await expect(card).toHaveAttribute('data-identity-id', identityId, timeout)
+  await expect(card.getByTestId('identity-protection-toggle')).toContainText(
+    '1 of 3 done',
+    timeout,
+  )
+  expect(target.stub.getSharedFolders()).toHaveLength(1)
+})
 
 test('inspects two cloud identities and their vaults before syncing the local vault or requesting access', async ({
   page,
