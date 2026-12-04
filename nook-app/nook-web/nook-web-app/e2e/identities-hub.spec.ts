@@ -190,6 +190,7 @@ test.describe('identities hub', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     expect(await openStoreId(page)).toBe(savedId)
+    await expect(page).toHaveURL(/\/vault\/import\?from=keyring$/)
     await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
     await expect(card.getByTestId('identity-protection')).toBeVisible()

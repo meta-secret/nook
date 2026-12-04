@@ -261,6 +261,21 @@ test.describe('persistent workspace routing', () => {
     }
   })
 
+  test('unlocking a direct import link returns to the vault on Back', async ({
+    page,
+  }) => {
+    await connectLocalVault(page)
+    await page.goto('/vault/import')
+    await authorizeDeviceProtection(page)
+    await expect(page.getByTestId('vault-import-export-section')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page).toHaveURL(/\/vault\/import$/)
+    await page.getByTestId('page-bar-back').click()
+    await expect(page).toHaveURL(/\/vault$/)
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+  })
+
   test('restores a locked Access deep link after authentication', async ({
     page,
   }) => {
