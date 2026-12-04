@@ -334,9 +334,10 @@ mounts therefore act on the identity, never on one vault.
    keyring name. The vault name belongs to the vault.
 4. Generate the vault DEK, wrap it to the identity’s current app keys,
    and register the vault in the control log with `vault-registered`.
-5. Local-only setup opens the vault. Cloud setup syncs the keyring and
-   continues to the invitation step. A separate identity created from the
-   workspace can still have zero vaults.
+5. Local-only setup keeps the vault open and displays the keyring setup
+   checklist on the hub. Cloud setup syncs the keyring and continues to the
+   invitation step. A separate identity created from the workspace can
+   still have zero vaults.
 
 **Prohibited:** create a vault from the hub before any identity exists, then
 attach an identity later; or create a first vault before the identity is

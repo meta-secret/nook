@@ -101,8 +101,9 @@ the invite and recovery choices at 04. Each path shows its own progress.
    been created yet.
    - **Set up cloud sync** continues to 02 without asking for a vault name.
    - **Use this device only** asks for a vault name. Keep **citadel** or
-     enter another name. Creating the vault opens it locally. The user can
-     add a sync provider later.
+     enter another name. **Create vault** shows the keyring setup checklist
+     on the hub. The new vault stays open and is available in the sidebar.
+     The user can dismiss the checklist and set up sync later.
 2. **Cloud sync.** Choose Google Drive, iCloud, GitHub or S3-compatible
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
