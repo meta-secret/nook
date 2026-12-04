@@ -171,15 +171,17 @@ band, the scrolling page and the status line.
   const simpleVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Simple,
   )
-  const singleSetupVault = $derived(
+  const activeSetupVault = $derived(
     simpleVault &&
       !consentPending &&
       Boolean(activeStoreId) &&
-      vault.localVaults.length === 1 &&
-      vault.localVaults[0]?.storeId === activeStoreId,
+      vault.localVaults.some((entry) => entry.storeId === activeStoreId),
   )
+  const singleSetupVault = $derived(activeSetupVault && vault.localVaults.length === 1)
   const guidedVault = $derived(
-    section === WorkspaceSection.Setup && singleSetupVault,
+    section === WorkspaceSection.Setup &&
+      activeSetupVault &&
+      (singleSetupVault || WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
   )
   const offerCloudSetup = $derived.by(() => {
     if (
@@ -529,6 +531,9 @@ band, the scrolling page and the status line.
     onRecoverIdentity={recoverKeyringFromProvider}
     onUseIdentity={useIdentity}
     currentHealth={identityHealth}
+    {...activeSetupVault
+      ? { cloudSetup: { storeId: activeStoreId, open: () => openRoute(WorkspaceLocation.keyringCloudSetup) } }
+      : {}}
     overview={identityOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}
     {...consentPending ? { requestPanel: extensionConsent } : {}}

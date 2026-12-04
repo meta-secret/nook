@@ -300,6 +300,8 @@
     if (backDisabled) return
     if (discovering) onBackToStorage?.()
     else if (freshDiscovery) finishCreation()
+    else if (WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring)
+      vault.openSection(WorkspaceSection.Identities)
     else showCloudPicker(false)
   }
 

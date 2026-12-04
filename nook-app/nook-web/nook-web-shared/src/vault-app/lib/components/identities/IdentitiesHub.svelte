@@ -64,6 +64,7 @@
     onCardsShown = () => {},
     onClosePanels = () => {},
     currentHealth,
+    cloudSetup,
     onManageSection,
     overview,
     overviewOpen = false,
@@ -107,6 +108,8 @@
      * checklist until every row is done, and a step opens its page
      * through `onManageSection`. */
     currentHealth?: NookIdentityHealth
+    /** The vault the guided picker can connect without choosing a different one. */
+    cloudSetup?: { storeId: string; open: () => void }
     /** Open one of the current identity's pages from Manage on its card. */
     onManageSection?: (target: IdentitySectionTarget) => void
     /** The current identity's overview, shown beside its card. */
@@ -584,6 +587,14 @@
                         action,
                         vault,
                         openSection: (section: WorkspaceSection) => {
+                          // A completed copy also offers Add another. Only the
+                          // pending cloud step belongs to the setup guide.
+                          if (
+                            section === WorkspaceSection.Sync &&
+                            action === currentHealth?.nextStep &&
+                            cloudSetup &&
+                            projection.currentStoreIds.has(cloudSetup.storeId)
+                          ) return cloudSetup.open()
                           const target: IdentitySectionTarget = {
                             ...targetFor(card.identityId),
                             section,

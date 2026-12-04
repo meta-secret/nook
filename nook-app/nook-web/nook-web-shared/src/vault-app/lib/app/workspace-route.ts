@@ -80,7 +80,7 @@ export class WorkspaceNavigationFailure {
 /** Build a canonical workspace URL while respecting a configured Vite base. */
 export type KeyringInviteLocation = { identityId: string; mountId: string };
 export class WorkspaceLocation {
-  private showCloudPicker = false;
+  private pickerOrigin?: WorkspaceRoute.Setup | WorkspaceRoute.Identities;
   private invite: { identityId: string; mountId: string } | false = false;
   static keyringInvite(invite: KeyringInviteLocation): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
@@ -106,25 +106,33 @@ export class WorkspaceLocation {
   constructor(readonly route: WorkspaceRoute) {}
 
   get cloudPicker(): boolean {
-    return this.showCloudPicker;
+    return this.pickerOrigin !== undefined;
+  }
+
+  get fromKeyring(): boolean {
+    return this.pickerOrigin === WorkspaceRoute.Identities;
   }
 
   static current(route: WorkspaceRoute): WorkspaceLocation {
-    const invite =
-      route === WorkspaceRoute.Setup &&
-      WorkspaceLocation.currentKeyringInvite();
+    if (route !== WorkspaceRoute.Setup) return new WorkspaceLocation(route);
+    const invite = WorkspaceLocation.currentKeyringInvite();
     if (invite) return WorkspaceLocation.keyringInvite(invite);
-    const cloudPicker =
-      route === WorkspaceRoute.Setup &&
-      new URLSearchParams(window.location.search).get("step") === "cloud";
-    return cloudPicker
-      ? WorkspaceLocation.cloudSetup
-      : new WorkspaceLocation(route);
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("step") !== "cloud") return new WorkspaceLocation(route);
+    return query.get("from") === "keyring"
+      ? WorkspaceLocation.keyringCloudSetup
+      : WorkspaceLocation.cloudSetup;
   }
 
   static get cloudSetup(): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
-    location.showCloudPicker = true;
+    location.pickerOrigin = WorkspaceRoute.Setup;
+    return location;
+  }
+
+  static get keyringCloudSetup(): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.Setup);
+    location.pickerOrigin = WorkspaceRoute.Identities;
     return location;
   }
   get path(): string {
@@ -142,9 +150,8 @@ export class WorkspaceLocation {
       const query = new URLSearchParams(values);
       return path + "?" + query;
     }
-    return route === WorkspaceRoute.Setup && this.cloudPicker
-      ? path + "?step=cloud"
-      : path;
+    if (this.fromKeyring) return path + "?step=cloud&from=keyring";
+    return this.cloudPicker ? path + "?step=cloud" : path;
   }
   navigate(): Result<WorkspaceNavigationOutcome, WorkspaceNavigationFailure> {
     if (!("window" in globalThis))

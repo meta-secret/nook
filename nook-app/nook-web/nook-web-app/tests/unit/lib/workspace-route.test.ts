@@ -35,6 +35,21 @@ describe('workspace routes', () => {
     expect(window.location.search).toBe('?step=cloud')
   })
 
+  test('only the checklist cloud picker retains the keyring return destination', () => {
+    expect(WorkspaceLocation.keyringCloudSetup.navigate().isOk()).toBe(true)
+    const location = WorkspaceLocation.current(WorkspaceRoute.Setup)
+    expect(location.path).toBe('/setup?step=cloud&from=keyring')
+    expect(location.cloudPicker).toBe(true)
+    expect(location.fromKeyring).toBe(true)
+    expect(WorkspaceLocation.current(WorkspaceRoute.Sync).path).toBe(
+      '/identity/sync',
+    )
+    expect(WorkspaceLocation.cloudSetup.navigate().isOk()).toBe(true)
+    expect(WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring).toBe(
+      false,
+    )
+  })
+
   test.each([
     ['/', WorkspaceRoute.Vault],
     ['/app/', WorkspaceRoute.Vault],

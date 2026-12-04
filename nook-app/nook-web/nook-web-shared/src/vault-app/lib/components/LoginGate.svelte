@@ -403,15 +403,18 @@
       vault.deviceProtectionReady
     if (importing && !(await identityPages.selectImportVault(destination.storeId)))
       return
-    if (destination.page.kind === UnlockPageKind.Route) {
-      const navigation = WorkspaceLocation.current(destination.page.route).navigate()
+    if (destination.page.kind !== UnlockPageKind.Stay) {
+      const location = destination.page.kind === UnlockPageKind.KeyringCloud
+        ? WorkspaceLocation.keyringCloudSetup
+        : WorkspaceLocation.current(destination.page.route)
+      const navigation = location.navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(navigation.error.translationKey)
         return
       }
       const routeRequest: Parameters<
         VaultWorkspaceActions['applyWorkspaceRoute']
-      >[0] = { route: destination.page.route }
+      >[0] = { route: location.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
     }
     if (importing) return onUnlockOnCard()
@@ -495,6 +498,15 @@
   )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
   const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
+  const cloudSetup = $derived.by(() => {
+    const storeId = setupCatalog.onlyStore
+    if (!storeId || appKind === VaultApplication.Sentinel) return
+    const destination: UnlockDestination = {
+      storeId,
+      page: { kind: UnlockPageKind.KeyringCloud },
+    }
+    return { storeId, open: () => void unlockTo(destination) }
+  })
   const standaloneSetup = $derived(
     appKind !== VaultApplication.Sentinel &&
       (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
@@ -874,6 +886,7 @@
       onUnlockVault={unlockVaultInPlace}
       onManageVault={manageSection}
       onManageSection={manageSection}
+      {...cloudSetup ? { cloudSetup } : {}}
       {...identityHealth ? { currentHealth: identityHealth } : {}}
       onUnlock={() => unlockIdentity()}
       onLock={lockIdentity}

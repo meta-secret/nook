@@ -10,6 +10,9 @@ import {
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import {
+  assess_identity_health,
+  NookBrowserExtensionInstallation,
+  NookBrowserExtensionMembership,
   DeviceProtectionStatus,
   NookVaultManager,
   NookIdentityLocalAccessKind,
@@ -190,6 +193,72 @@ function workspaceWithLocalVault() {
   ]
   return { view, props }
 }
+
+async function protectionPicker({
+  copies,
+  cloud,
+  storeId = 'local',
+}: {
+  copies: number
+  cloud: number
+  storeId?: string
+}) {
+  const { view, props } = workspaceWithLocalVault()
+  props.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  const open = vi.fn()
+  const onManageSection = vi.fn()
+  await view.rerender({
+    ...props,
+    onManageSection,
+    cloudSetup: { storeId, open },
+    currentHealth: assess_identity_health(
+      copies,
+      cloud,
+      1,
+      0,
+      NookBrowserExtensionInstallation.NotOffered,
+      NookBrowserExtensionMembership.NotJoined,
+    ),
+  })
+  return { view, open, onManageSection }
+}
+
+test.each([0, 1])(
+  'the current keyring opens its guide with %i non-cloud copies',
+  async (copies) => {
+    const setup = await protectionPicker({ copies, cloud: 0 })
+    await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
+    expect(setup.open).toHaveBeenCalledOnce()
+    expect(setup.onManageSection).not.toHaveBeenCalled()
+  },
+)
+
+test('a completed copy adds another provider through management', async () => {
+  const setup = await protectionPicker({ copies: 1, cloud: 1 })
+  await fireEvent.click(
+    setup.view.getByTestId('identity-protection-add-another'),
+  )
+  expect(setup.open).not.toHaveBeenCalled()
+  expect(setup.onManageSection).toHaveBeenCalledWith(
+    expect.objectContaining({ section: WorkspaceSection.Sync }),
+  )
+})
+
+test('the checklist never connects another keyring’s vault', async () => {
+  const setup = await protectionPicker({
+    copies: 0,
+    cloud: 0,
+    storeId: 'other',
+  })
+  await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
+  expect(setup.open).not.toHaveBeenCalled()
+  expect(setup.onManageSection).toHaveBeenCalledWith(
+    expect.objectContaining({
+      storeId: 'local',
+      section: WorkspaceSection.Sync,
+    }),
+  )
+})
 
 test('a local vault without a keyring retains compact create, join and check actions', async () => {
   const { view, props } = workspaceWithLocalVault()
