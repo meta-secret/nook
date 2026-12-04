@@ -1,3 +1,4 @@
+import { canOfferExtensionInstallation } from '$lib/extension/installation-environment'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   ExtensionInstallMethod,
@@ -17,28 +18,51 @@ afterEach(() => {
 describe('extension install target', () => {
   test('supports installation in a desktop browser', () => {
     expect(
-      extensionInstallationBrowser.browserSupportsExtensionInstallation({
-        maxTouchPoints: 0,
-        platform: 'MacIntel',
-        userAgent:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140 Safari/537.36',
-        userAgentData: { mobile: false },
+      canOfferExtensionInstallation({
+        compact: false,
+        environment: {
+          maxTouchPoints: 0,
+          platform: 'MacIntel',
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140 Safari/537.36',
+          userAgentData: { mobile: false },
+        },
       }),
     ).toBe(true)
   })
 
   test('uses the mobile user agent fallback when client hints report desktop', () => {
     expect(
-      extensionInstallationBrowser.browserSupportsExtensionInstallation({
-        maxTouchPoints: 5,
-        platform: 'Linux armv8l',
-        userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/140 Safari/537.36',
-        userAgentData: { mobile: false },
+      canOfferExtensionInstallation({
+        compact: false,
+        environment: {
+          maxTouchPoints: 5,
+          platform: 'Linux armv8l',
+          userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/140 Safari/537.36',
+          userAgentData: { mobile: false },
+        },
       }),
     ).toBe(false)
   })
 
   test.each([
+    {
+      label: 'tablet with desktop UA and Android client hints',
+      environment: {
+        maxTouchPoints: 10,
+        platform: 'Linux x86_64',
+        userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140 Safari/537.36',
+        userAgentData: { mobile: false, platform: 'Android' },
+      },
+    },
+    {
+      label: 'tablet browser',
+      environment: {
+        maxTouchPoints: 5,
+        platform: 'Linux armv8l',
+        userAgent: 'Mozilla/5.0 (Tablet; rv:148.0) Gecko/148.0 Firefox/148.0',
+      },
+    },
     {
       label: 'Android browser',
       environment: {
@@ -68,21 +92,21 @@ describe('extension install target', () => {
       },
     },
   ])('does not support installation in an $label', ({ environment }) => {
-    expect(
-      extensionInstallationBrowser.browserSupportsExtensionInstallation(
-        environment,
-      ),
-    ).toBe(false)
+    expect(canOfferExtensionInstallation({ environment, compact: false })).toBe(
+      false,
+    )
     expect(
       extensionInstallationBrowser.shouldOfferExtensionSetup({
         status: ExtensionSetupStatus.NotInstalled,
-        environment: environment,
+        environment,
+        compact: false,
       }),
     ).toBe(false)
     expect(
       extensionInstallationBrowser.shouldOfferExtensionSetup({
         status: ExtensionSetupStatus.Installed,
-        environment: environment,
+        environment,
+        compact: false,
       }),
     ).toBe(true)
   })

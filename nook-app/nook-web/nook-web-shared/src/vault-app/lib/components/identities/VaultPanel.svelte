@@ -359,7 +359,7 @@ extension), usable once it is open.
       {#each manageItems as item (item.section)}
         <button
           type="button"
-          class="nk-identity-menu-item nk-frame-tab nk-plate"
+          class="nk-identity-menu-item nk-frame-tab nk-plate only:col-span-full"
           data-testid={item.testId}
           disabled={busy || !open}
           onclick={() => onManage(item.section)}

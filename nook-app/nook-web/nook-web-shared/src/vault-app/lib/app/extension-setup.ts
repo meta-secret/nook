@@ -7,6 +7,8 @@ import {
   extensionInstallationBrowser,
 } from "$lib/extension/install";
 
+import { COMPACT_VIEWPORT } from "$lib/extension/installation-environment";
+
 export enum ExtensionSetupOfferKind {
   Hidden = "hidden",
   Visible = "visible",
@@ -27,6 +29,7 @@ class ExtensionSetupBrowser {
     >[0] = {
       status: setup.status,
       environment: this.browser.navigator,
+      compact: this.browser.window.matchMedia(COMPACT_VIEWPORT).matches,
     };
     return extensionInstallationBrowser.shouldOfferExtensionSetup(offerRequest)
       ? { kind: ExtensionSetupOfferKind.Visible, setup }
@@ -44,6 +47,8 @@ class ExtensionSetupBrowser {
   }
 
   observeExtensionSetupChanges(refresh: () => void): () => void {
+    const compact = this.browser.window.matchMedia(COMPACT_VIEWPORT);
+    compact.addEventListener("change", refresh);
     const onVisibilityChange = () => {
       if (this.browser.document.visibilityState === "visible") refresh();
     };
@@ -64,6 +69,7 @@ class ExtensionSetupBrowser {
         "visibilitychange",
         onVisibilityChange,
       );
+      compact.removeEventListener("change", refresh);
       observer.disconnect();
     };
   }

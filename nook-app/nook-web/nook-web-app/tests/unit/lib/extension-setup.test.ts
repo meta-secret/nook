@@ -1,3 +1,4 @@
+import { COMPACT_VIEWPORT } from '$lib/extension/installation-environment'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { NookBrowserExtensionInstallation } from '$app-wasm'
 import {
@@ -33,6 +34,42 @@ describe('connected extension tile', () => {
 })
 
 describe('extension in this browser', () => {
+  test('updates the checklist and open vault together at the compact breakpoint and stops on teardown', () => {
+    const vault = VaultStateTestFixture.create()
+    vault.isAuthenticated = true
+    const viewport = window.matchMedia(COMPACT_VIEWPORT)
+    const compact = vi.spyOn(viewport, 'matches', 'get').mockReturnValue(false)
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue(viewport)
+    const model = new ExtensionSetupOfferModel({ vault, supported: true })
+    const stop = model.follow()
+    const expectInstallation = (expected: NookBrowserExtensionInstallation) => {
+      expect(extensionInstallationFor(model.browser)).toBe(expected)
+      expect(extensionInstallationFor(model.offer)).toBe(expected)
+    }
+    try {
+      expect(media).toHaveBeenCalledWith(COMPACT_VIEWPORT)
+      expectInstallation(NookBrowserExtensionInstallation.NotInstalled)
+      compact.mockReturnValue(true)
+      viewport.dispatchEvent(new Event('change'))
+      expectInstallation(NookBrowserExtensionInstallation.NotOffered)
+      compact.mockReturnValue(false)
+      viewport.dispatchEvent(new Event('change'))
+      expectInstallation(NookBrowserExtensionInstallation.NotInstalled)
+      compact.mockReturnValue(true)
+      document.documentElement.setAttribute(
+        'data-nook-extension-runtime-id',
+        'extension-1',
+      )
+      viewport.dispatchEvent(new Event('change'))
+      expectInstallation(NookBrowserExtensionInstallation.Installed)
+    } finally {
+      stop()
+    }
+    document.documentElement.removeAttribute('data-nook-extension-runtime-id')
+    viewport.dispatchEvent(new Event('change'))
+    expectInstallation(NookBrowserExtensionInstallation.Installed)
+  })
+
   test('is known to the keyring checklist before any vault opens', () => {
     const vault = VaultStateTestFixture.create()
     vault.isAuthenticated = false
