@@ -207,21 +207,23 @@ describe('identity card unlock', () => {
       const view = render(IdentityCard, props)
       const copy = locale.workspace
       const help = view.getByRole('region', { name: copy.quick_help })
-      expect(help.querySelector('button, form, input')).toBeFalsy()
-      expect(help.querySelectorAll('details')).toHaveLength(3)
-      for (const [question, answer] of [
-        [copy.unlock_help, copy.unlock_help_pin],
-        [copy.missing_vault, copy.missing_vault_hint],
-        [copy.lost_device, copy.lost_device_hint],
+      expect(help.querySelector('form, input')).toBeFalsy()
+      expect(view.getAllByRole('tab')).toHaveLength(3)
+      expect(view.getByRole('tabpanel').textContent).toContain(
+        copy.unlock_help_pin,
+      )
+      for (const [label, question, answer] of [
+        [copy.section_vaults, copy.missing_vault, copy.missing_vault_hint],
+        [copy.section_devices, copy.lost_device, copy.lost_device_hint],
+        [locale.nav.devices_access, copy.unlock_help, copy.unlock_help_pin],
       ] as const) {
-        const summary = view.getByText(question)
-        const disclosure = summary.closest('details')
-        expect(disclosure?.open).toBe(false)
-        await fireEvent.click(summary)
-        expect(disclosure?.open).toBe(true)
-        expect(disclosure?.textContent).toContain(answer)
-        await fireEvent.click(summary)
-        expect(disclosure?.open).toBe(false)
+        const tab = view.getByRole('tab', { name: label })
+        await fireEvent.click(tab)
+        const panel = view.getByRole('tabpanel')
+        expect(tab.getAttribute('aria-controls')).toBe(panel.id)
+        expect(panel.getAttribute('aria-labelledby')).toBe(tab.id)
+        expect(panel.textContent).toContain(question)
+        expect(panel.textContent).toContain(answer)
       }
       expect(onUnlock).not.toHaveBeenCalled()
       expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
@@ -254,6 +256,37 @@ describe('identity card unlock', () => {
       expect(view.getByTestId('identity-card-locked')).toBeTruthy()
     },
   )
+
+  test('quick help moves selection and keyboard focus together and wraps at both ends', async () => {
+    const { view, onUnlock } = renderLocked(
+      IdentityCardStatus.Locked,
+      'store-qwe',
+    )
+    const tabs = view.getAllByRole('tab')
+    const first = view.getByRole('tab', { selected: true })
+    expect(first).toBe(tabs[0])
+    first.focus()
+    for (const [key, index] of [
+      ['ArrowUp', 2],
+      ['ArrowRight', 0],
+      ['ArrowDown', 1],
+      ['ArrowLeft', 0],
+      ['End', 2],
+      ['Home', 0],
+    ] as const) {
+      await fireEvent.keyDown(view.getByRole('tab', { selected: true }), {
+        key,
+      })
+      const active = view.getByRole('tab', { selected: true })
+      expect(active).toBe(tabs[index])
+      expect(document.activeElement).toBe(active)
+      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([active])
+      expect(view.getByRole('tabpanel').id).toBe(
+        active.getAttribute('aria-controls'),
+      )
+    }
+    expect(onUnlock).not.toHaveBeenCalled()
+  })
 
   test('the vault panel takes precedence and closes back to one unlock action', async () => {
     const { view } = renderLocked(IdentityCardStatus.Locked, 'store-qwe')
