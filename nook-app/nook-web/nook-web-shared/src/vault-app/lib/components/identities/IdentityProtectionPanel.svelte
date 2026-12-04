@@ -227,30 +227,31 @@
     {/each}
   </ol>
   {#if onImport}
-    <div class="border-t border-border pt-3">
-      <button
-        type="button"
-        class="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
-        data-testid="identity-protection-import"
-        aria-expanded={importChooser?.expanded}
-        aria-controls={importChooser?.id}
-        disabled={busy}
-        onclick={onImport}
-      >
-        <Download class="size-4 shrink-0" aria-hidden="true" />
-        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+    <button
+      type="button"
+      class="grid min-h-11 w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 py-1 text-left transition-colors enabled:hover:bg-accent enabled:active:bg-recess focus-visible:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+      data-testid="identity-protection-import"
+      aria-expanded={importChooser?.expanded}
+      aria-controls={importChooser?.id}
+      disabled={busy}
+      onclick={onImport}
+    >
+      <span class="grid size-7 place-items-center justify-self-center rounded-full border border-border text-muted-foreground">
+        <Download class="size-3.5" aria-hidden="true" />
+      </span>
+      <span class="step-copy">
+        <span class="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
           {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
           <span class="text-xs font-normal text-muted-foreground">{vault.t(I18N_KEYS.CommonOptional)}</span>
-          {#if importVaultName}
-            <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <ArrowRight class="size-3 shrink-0" aria-hidden="true" />
-              <bdi class="wrap-anywhere">{importVaultName}</bdi>
-            </span>
-          {/if}
         </span>
-        <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-      </button>
-    </div>
+        {#if importVaultName}
+          <span class="text-xs text-muted-foreground">
+            {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
+          </span>
+        {/if}
+      </span>
+      <ArrowRight class="mr-3 size-4" aria-hidden="true" />
+    </button>
   {/if}
 </div>
 
