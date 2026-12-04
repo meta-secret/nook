@@ -29,13 +29,13 @@
   import { IdentityCards } from './identity-cards.svelte'
   import {
     takeProtectionStep,
+    type ProtectionSelection,
     type ProtectionStepRequest,
   } from './protection-step'
   import {
     configured_vault_application,
     VaultApplication,
     type NookIdentityHealth,
-    type NookIdentityNextStep,
   } from '$app-wasm'
   import {
     IdentityCardStatus,
@@ -64,7 +64,7 @@
     onCardsShown = () => {},
     onClosePanels = () => {},
     currentHealth,
-    cloudSetup,
+    onSetupCloud,
     onManageSection,
     overview,
     overviewOpen = false,
@@ -109,7 +109,7 @@
      * through `onManageSection`. */
     currentHealth?: NookIdentityHealth
     /** The vault the guided picker can connect without choosing a different one. */
-    cloudSetup?: { storeId: string; open: () => void }
+    onSetupCloud?: (storeId: string) => void
     /** Open one of the current identity's pages from Manage on its card. */
     onManageSection?: (target: IdentitySectionTarget) => void
     /** The current identity's overview, shown beside its card. */
@@ -582,7 +582,7 @@
               {...card.current && currentHealth && onManageSection
                 ? {
                     health: currentHealth,
-                    onProtect: (action: NookIdentityNextStep) => {
+                    onProtect: ({ action, storeId }: ProtectionSelection) => {
                       const step: ProtectionStepRequest = {
                         action,
                         vault,
@@ -592,9 +592,9 @@
                           if (
                             section === WorkspaceSection.Sync &&
                             action === currentHealth?.nextStep &&
-                            cloudSetup &&
-                            projection.currentStoreIds.has(cloudSetup.storeId)
-                          ) return cloudSetup.open()
+                            storeId &&
+                            onSetupCloud
+                          ) return onSetupCloud(storeId)
                           const target: IdentitySectionTarget = {
                             ...targetFor(card.identityId),
                             section,

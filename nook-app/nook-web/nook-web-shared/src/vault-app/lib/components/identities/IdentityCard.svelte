@@ -7,6 +7,7 @@ panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
   import LockedIdentityPanel from './LockedIdentityPanel.svelte'
   import { focusAfterRender } from '../login/focus-after-render'
@@ -106,7 +107,7 @@ panel sits inside the card, which then spans the full row.
      * protections are done, the card offers its checklist. */
     health?: NookIdentityHealth
     /** Take the step that finishes an open protection task. */
-    onProtect?: (action: NookIdentityNextStep) => void
+    onProtect?: (selection: ProtectionSelection) => void
     /** Open one of the identity's pages from Manage. Given, Manage on the
      * identity this browser uses opens a menu of them. */
     onManageSection?: (section: WorkspaceSection) => void
@@ -223,7 +224,7 @@ panel sits inside the card, which then spans the full row.
     guideDismissed = !opening
   }
 
-  const importTargets = $derived.by(() => {
+  const setupTargets = $derived.by(() => {
     const open = card.vaults.find(
       (row) => row.state === IdentityVaultRowState.Open,
     )
@@ -233,6 +234,14 @@ panel sits inside the card, which then spans the full row.
       (row) => row.state === IdentityVaultRowState.Available,
     )
   })
+
+  function protect(action: NookIdentityNextStep): void {
+    const selection: ProtectionSelection = {
+      action,
+      storeId: setupTargets.length === 1 && setupTargets[0] ? setupTargets[0].storeId : '',
+    }
+    onProtect?.(selection)
+  }
 
   function importLabel(row: IdentityVaultRow): string {
     const name = row.label.trim() || vault.t(I18N_KEYS.LoginVaultPickerUnnamed)
@@ -245,7 +254,7 @@ panel sits inside the card, which then spans the full row.
   }
 
   function importInto(row: IdentityVaultRow): void {
-    if (busy || !protectionOpen || !importTargets.includes(row)) return
+    if (busy || !protectionOpen || !setupTargets.includes(row)) return
     choosingImport = false
     const target: IdentitySectionTarget = {
       identityId: card.identityId,
@@ -256,9 +265,9 @@ panel sits inside the card, which then spans the full row.
   }
 
   function beginImport(): void {
-    const first = importTargets[0]
+    const first = setupTargets[0]
     if (!first || busy) return
-    if (importTargets.length === 1) return importInto(first)
+    if (setupTargets.length === 1) return importInto(first)
     choosingImport = !choosingImport
     if (choosingImport) void focusAfterRender(chooserId)
   }
@@ -817,19 +826,19 @@ panel sits inside the card, which then spans the full row.
         identityName={card.label ||
           vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
         {busy}
-        onAction={(action: NookIdentityNextStep) => onProtect?.(action)}
+        onAction={protect}
         onClose={closeGuide}
-        {...onManageVault && importTargets.length
+        {...onManageVault && setupTargets.length
           ? { onImport: beginImport }
           : {}}
-        {...importTargets.length === 1 && importTargets[0]
-          ? { importVaultName: importLabel(importTargets[0]) }
+        {...setupTargets.length === 1 && setupTargets[0]
+          ? { importVaultName: importLabel(setupTargets[0]) }
           : {}}
-        {...importTargets.length > 1
+        {...setupTargets.length > 1
           ? { importChooser: { id: chooserId, expanded: choosingImport } }
           : {}}
       />
-      {#if choosingImport && importTargets.length > 1}
+      {#if choosingImport && setupTargets.length > 1}
         <div
           id={chooserId}
           tabindex="-1"
@@ -840,7 +849,7 @@ panel sits inside the card, which then spans the full row.
           <h3 id={`${chooserId}-heading`} class="text-sm font-medium">
             {vault.t(I18N_KEYS.ReceiverChooseVault)}
           </h3>
-          {#each importTargets as row (row.storeId)}
+          {#each setupTargets as row (row.storeId)}
             <button
               type="button"
               data-testid="identity-import-target"

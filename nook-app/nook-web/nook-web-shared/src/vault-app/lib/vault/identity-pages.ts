@@ -28,8 +28,8 @@ export type AddedKeyring = {
 export class IdentityPages {
   constructor(private readonly vault: VaultState) {}
 
-  /** Only route to Import after this keyring selected the requested vault. */
-  async selectImportVault(storeId: string): Promise<boolean> {
+  /** Confirm the card's vault before navigating to cloud setup or import. */
+  async selectCardVault(storeId: string): Promise<boolean> {
     const vault = this.vault;
     const epoch = vault.sessionEpoch;
     if (

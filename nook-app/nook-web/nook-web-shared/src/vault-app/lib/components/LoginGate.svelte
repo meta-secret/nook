@@ -397,11 +397,12 @@
   async function unlockTo(destination: UnlockDestination): Promise<void> {
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
-    const importing =
-      destination.page.kind === UnlockPageKind.Route &&
-      destination.page.route === WorkspaceRoute.Import &&
-      vault.deviceProtectionReady
-    if (importing && !(await identityPages.selectImportVault(destination.storeId)))
+    const selectBeforeUnlock =
+      destination.page.kind === UnlockPageKind.KeyringCloud ||
+      (destination.page.kind === UnlockPageKind.Route &&
+        destination.page.route === WorkspaceRoute.Import &&
+        vault.deviceProtectionReady)
+    if (selectBeforeUnlock && !(await identityPages.selectCardVault(destination.storeId)))
       return
     if (destination.page.kind !== UnlockPageKind.Stay) {
       const location = destination.page.kind === UnlockPageKind.KeyringCloud
@@ -417,7 +418,7 @@
       >[0] = { route: location.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
     }
-    if (importing) return onUnlockOnCard()
+    if (selectBeforeUnlock) return onUnlockOnCard()
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (pinProtected) {
         pinPrompt = { kind: PinPromptKind.Vault, destination }
@@ -498,15 +499,13 @@
   )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
   const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
-  const cloudSetup = $derived.by(() => {
-    const storeId = setupCatalog.onlyStore
-    if (!storeId || appKind === VaultApplication.Sentinel) return
+  function setupCloud(storeId: string): void {
     const destination: UnlockDestination = {
       storeId,
       page: { kind: UnlockPageKind.KeyringCloud },
     }
-    return { storeId, open: () => void unlockTo(destination) }
-  })
+    void unlockTo(destination)
+  }
   const standaloneSetup = $derived(
     appKind !== VaultApplication.Sentinel &&
       (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
@@ -886,7 +885,7 @@
       onUnlockVault={unlockVaultInPlace}
       onManageVault={manageSection}
       onManageSection={manageSection}
-      {...cloudSetup ? { cloudSetup } : {}}
+      {...appKind !== VaultApplication.Sentinel ? { onSetupCloud: setupCloud } : {}}
       {...identityHealth ? { currentHealth: identityHealth } : {}}
       onUnlock={() => unlockIdentity()}
       onLock={lockIdentity}

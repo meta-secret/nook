@@ -178,30 +178,30 @@ test('a remote preview does not switch the session and can be dismissed', async 
   expect(props.onRecoverIdentity).toHaveBeenCalledOnce()
 })
 
+function localEntry(storeId: string) {
+  return {
+    storeId,
+    label: 'Local vault',
+    lastUnlockedAt: '',
+    unlockState: NookLocalVaultUnlockState.Unlocked,
+    display_label: () => 'Local vault',
+    free: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  }
+}
+
 function workspaceWithLocalVault() {
   const { view, props } = workspace()
-  props.vault.localVaults = [
-    {
-      storeId: 'local',
-      label: 'Local vault',
-      lastUnlockedAt: '',
-      unlockState: NookLocalVaultUnlockState.Unlocked,
-      display_label: () => 'Local vault',
-      free: vi.fn(),
-      [Symbol.dispose]: vi.fn(),
-    },
-  ]
+  props.vault.localVaults = [localEntry('local')]
   return { view, props }
 }
 
 async function protectionPicker({
   copies,
   cloud,
-  storeId = 'local',
 }: {
   copies: number
   cloud: number
-  storeId?: string
 }) {
   const { view, props } = workspaceWithLocalVault()
   props.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -210,7 +210,7 @@ async function protectionPicker({
   await view.rerender({
     ...props,
     onManageSection,
-    cloudSetup: { storeId, open },
+    onSetupCloud: open,
     currentHealth: assess_identity_health(
       copies,
       cloud,
@@ -220,7 +220,7 @@ async function protectionPicker({
       NookBrowserExtensionMembership.NotJoined,
     ),
   })
-  return { view, open, onManageSection }
+  return { view, open, onManageSection, vault: props.vault }
 }
 
 test.each([0, 1])(
@@ -228,7 +228,7 @@ test.each([0, 1])(
   async (copies) => {
     const setup = await protectionPicker({ copies, cloud: 0 })
     await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
-    expect(setup.open).toHaveBeenCalledOnce()
+    expect(setup.open).toHaveBeenCalledExactlyOnceWith('local')
     expect(setup.onManageSection).not.toHaveBeenCalled()
   },
 )
@@ -244,12 +244,10 @@ test('a completed copy adds another provider through management', async () => {
   )
 })
 
-test('the checklist never connects another keyring’s vault', async () => {
-  const setup = await protectionPicker({
-    copies: 0,
-    cloud: 0,
-    storeId: 'other',
-  })
+test('the checklist does not choose between two available vaults', async () => {
+  const setup = await protectionPicker({ copies: 0, cloud: 0 })
+  setup.vault.localVaults = [localEntry('local'), localEntry('other')]
+  flushSync()
   await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
   expect(setup.open).not.toHaveBeenCalled()
   expect(setup.onManageSection).toHaveBeenCalledWith(

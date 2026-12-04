@@ -338,7 +338,7 @@ describe('adding a sync provider from the keyring overview', () => {
   })
 })
 
-describe('choosing a vault before routing to import', () => {
+describe('choosing a vault before routing from the keyring checklist', () => {
   test.each(['failed', 'stale', 'other', 'missing', 'selected'])(
     'the vault selection is %s',
     async (outcome) => {
@@ -353,7 +353,7 @@ describe('choosing a vault before routing to import', () => {
           return outcome !== 'failed'
         },
       )
-      expect(await pages.selectImportVault('requested')).toBe(
+      expect(await pages.selectCardVault('requested')).toBe(
         outcome === 'selected',
       )
     },

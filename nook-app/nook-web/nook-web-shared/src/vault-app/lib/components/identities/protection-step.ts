@@ -51,6 +51,12 @@ export function protectionStepPage(
   }
 }
 
+/** A checklist action has a vault target only when the card identifies one. */
+export type ProtectionSelection = {
+  readonly action: NookIdentityNextStep;
+  readonly storeId: string;
+};
+
 /** Named values required by `takeProtectionStep`. */
 export type ProtectionStepRequest = {
   readonly action: NookIdentityNextStep;

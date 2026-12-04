@@ -532,7 +532,7 @@ band, the scrolling page and the status line.
     onUseIdentity={useIdentity}
     currentHealth={identityHealth}
     {...activeSetupVault
-      ? { cloudSetup: { storeId: activeStoreId, open: () => openRoute(WorkspaceLocation.keyringCloudSetup) } }
+      ? { onSetupCloud: () => openRoute(WorkspaceLocation.keyringCloudSetup) }
       : {}}
     overview={identityOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}
