@@ -5,7 +5,6 @@ import {
   flushRemoteEventsToSyncProviders,
   ManagePage,
   openManagePage,
-  openIdentitiesPage,
   openStoreId,
   openVaultPage,
   uniqueS3KeyPrefix,
@@ -17,6 +16,7 @@ import {
   expectJourney,
   expectUnlockedKeyringCountsBothDevices,
   issueInvite,
+  prepareDeviceInvite,
   joinWithInvite,
   pairExtension,
   protectExtensionWithPin,
@@ -66,12 +66,8 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     await devices.step('first device: reload and unlock', () =>
       reloadAndUnlockWithPin(vault),
     )
-    await devices.step(
-      'first device: setup offers the device link',
-      async () => {
-        await openIdentitiesPage(vault)
-        await expect(vault.getByTestId('setup-prepare-invite')).toBeEnabled()
-      },
+    await devices.step('first device: setup offers the device link', () =>
+      prepareDeviceInvite(vault, '2 of 3 done'),
     )
     let invite = ''
     await devices.step('first device: invite issued', async () => {

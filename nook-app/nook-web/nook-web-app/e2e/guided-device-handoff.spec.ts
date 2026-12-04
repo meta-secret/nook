@@ -66,6 +66,10 @@ async function expectScannableInvitation(
   prepareZXingModule({
     overrides: { wasmBinary: Uint8Array.from(reader).buffer },
   })
+  // Keep the entire symbol clear of the sticky header after copying the link.
+  await qr.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  )
   const codes = await readBarcodes(await qr.screenshot(), {
     formats: ['QRCode'],
   })
@@ -95,7 +99,11 @@ async function expectWorkspaceDevices(
   const toggle = page.getByTestId('identity-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
-  await toggle.click()
+  // Returning from an explicitly selected vault can leave its panel active.
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click()
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   const protection = page.getByTestId('identity-protection')
   await expect(protection.locator('[data-task="device"]')).toHaveAttribute(
     'data-state',
