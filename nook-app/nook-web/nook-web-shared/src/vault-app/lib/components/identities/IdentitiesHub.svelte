@@ -2,8 +2,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import {
-    CloudDownload,
     FolderKey,
+    LogIn,
     Plus,
     RefreshCw,
     ShieldCheck,
@@ -340,44 +340,18 @@
 </script>
 
 {#snippet keyringActions(dismiss: () => void)}
-  <div class="flex min-w-0 flex-wrap items-center gap-2">
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
-      data-testid="access-check-open-btn"
-      aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
-      disabled={busy}
-      onclick={() => {
-        dismiss()
-        new VaultWorkspaceActions(vault).openAccessCheck()
-      }}
-    >
-      <ShieldCheck class="size-4" aria-hidden="true" />
-      <span class="min-w-0">{vault.t(I18N_KEYS.AccessCheckOpen)}</span>
-    </Button>
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
-      data-testid="identity-recover"
-      title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
-      disabled={busy}
-      onclick={() => {
-        dismiss()
-        onRecoverIdentity()
-      }}
-    >
-      <CloudDownload class="size-4" aria-hidden="true" />
-      {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
-    </Button>
+  <div
+    class={[
+      'grid w-full min-w-0 grid-cols-1 gap-2',
+      displayed ? '@2xl:grid-cols-[1fr_1fr_auto]' : 'max-w-[22rem]',
+    ]}
+    data-testid="keyring-actions"
+  >
     <Button
       type="button"
       size="sm"
       variant="outline"
-      class="h-auto min-h-10 max-w-full whitespace-normal"
+      class="h-auto min-h-11 min-w-0 justify-start gap-3 py-2 text-left whitespace-normal"
       data-testid="identity-new"
       title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
       disabled={busy}
@@ -388,6 +362,38 @@
     >
       <Plus class="size-4" aria-hidden="true" />
       {vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      class="h-auto min-h-11 min-w-0 justify-start gap-3 py-2 text-left whitespace-normal"
+      data-testid="identity-recover"
+      title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        onRecoverIdentity()
+      }}
+    >
+      <LogIn class="size-4" aria-hidden="true" />
+      {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      class="h-auto min-h-11 min-w-0 justify-start gap-3 border-dashed bg-transparent py-2 text-left whitespace-normal text-muted-foreground"
+      data-testid="access-check-open-btn"
+      aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        new VaultWorkspaceActions(vault).openAccessCheck()
+      }}
+    >
+      <ShieldCheck class="size-4" aria-hidden="true" />
+      <span class="min-w-0">{vault.t(I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
 {/snippet}

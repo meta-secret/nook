@@ -174,7 +174,7 @@ test('a remote preview does not switch the session and can be dismissed', async 
   expect(props.onRecoverIdentity).toHaveBeenCalledOnce()
 })
 
-test('directory failure leaves local vault recovery available', async () => {
+function workspaceWithLocalVault() {
   const { view, props } = workspace()
   props.vault.localVaults = [
     {
@@ -187,6 +187,36 @@ test('directory failure leaves local vault recovery available', async () => {
       [Symbol.dispose]: vi.fn(),
     },
   ]
+  return { view, props }
+}
+
+test('a local vault without a keyring retains compact create, join and check actions', async () => {
+  const { view, props } = workspaceWithLocalVault()
+  props.vault.identityDirectory = {
+    kind: IdentityDirectoryLoadKind.Ready,
+    view: {
+      selection: { kind: IdentityDirectorySelectionKind.Empty },
+      identities: [],
+    },
+  }
+  flushSync()
+  expect(view.queryByTestId('identity-switcher')).toBeFalsy()
+  const actions = view.getByTestId('keyring-actions')
+  expect(actions.classList.contains('max-w-[22rem]')).toBe(true)
+  expect(
+    Array.from(
+      actions.querySelectorAll('button'),
+      (button) => button.dataset.testid,
+    ),
+  ).toEqual(['identity-new', 'identity-recover', 'access-check-open-btn'])
+  await fireEvent.click(view.getByTestId('identity-new'))
+  await fireEvent.click(view.getByTestId('identity-recover'))
+  expect(props.onNewIdentity).toHaveBeenCalledOnce()
+  expect(props.onRecoverIdentity).toHaveBeenCalledOnce()
+})
+
+test('directory failure leaves local vault recovery available', async () => {
+  const { view, props } = workspaceWithLocalVault()
   props.vault.identityDirectory = { kind: IdentityDirectoryLoadKind.Failed }
   flushSync()
   expect(view.queryByTestId('identity-switcher')).toBeFalsy()
@@ -386,6 +416,7 @@ test('an in-flight switch blocks actions on the previously displayed keyring', a
   for (const action of [
     'identity-unlock',
     'identity-switcher',
+    'access-check-open-btn',
     'identity-recover',
     'identity-new',
   ]) {
