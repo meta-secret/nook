@@ -625,7 +625,8 @@
       {#if formSelectedType.kind === SecretTypeSelectionKind.ChoosingType}
         <div class="mb-3">
           <BackButton
-            label={vault.t(I18N_KEYS.CommonBack)}
+            label={vault.t(I18N_KEYS.WorkspaceBackToVault)}
+            showLabel
             testId="add-secret-back-btn"
             onBack={closeAddSecret}
           />

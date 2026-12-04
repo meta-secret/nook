@@ -82,6 +82,19 @@ describe('IdentityPages', () => {
     expect(vault.identityPage).toBe(WorkspaceSection.AddDevice)
   })
 
+  test.each([WorkspaceSection.Identities, WorkspaceSection.Overview])(
+    'leaving an invitation restores %s without opening a vault',
+    (origin) => {
+      const vault = unlocked()
+      const pages = new IdentityPages(vault)
+      pages.show(origin)
+      pages.manage(WorkspaceSection.AddDevice)
+      new IdentityPages(vault).back()
+      expect(vault.identityPage).toBe(origin)
+      expect(vault.isAuthenticated).toBe(false)
+    },
+  )
+
   test('Back returns to the overview and drops a provider being added', () => {
     const vault = unlocked()
     const cancelSetup = vi.spyOn(vault, 'cancelProviderSetup')

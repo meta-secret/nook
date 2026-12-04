@@ -56,6 +56,9 @@ Back returns to the overview.
   <AddDeviceFlow
     {vault}
     {identityName}
+    backLabel={vault.t(vault.deviceInviteOrigin === WorkspaceSection.Identities
+      ? I18N_KEYS.WorkspaceBackToIdentities
+      : I18N_KEYS.CommonBack)}
     onBack={() => pages.back()}
     onOpenSync={() => pages.addSyncProvider()}
     onManageAccounts={() => pages.show(WorkspaceSection.Sync)}
@@ -65,7 +68,7 @@ Back returns to the overview.
     identityName={section === WorkspaceSection.Settings ? '' : identityName}
     {title}
     testId={section}
-    backLabel={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
+    backLabel={vault.t(I18N_KEYS.CommonBack)}
     onBack={() => pages.back()}
   >
     {#if section === WorkspaceSection.Sync}

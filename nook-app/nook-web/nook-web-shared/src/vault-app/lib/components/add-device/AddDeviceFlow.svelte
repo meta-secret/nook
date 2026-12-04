@@ -37,6 +37,7 @@ Every place that offers "Add a device" opens this.
     keyringId,
     vaultName,
     onBack,
+    backLabel,
     onOpenSync,
     onBackToCloud,
     skipLabel,
@@ -53,6 +54,7 @@ Every place that offers "Add a device" opens this.
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
+    backLabel?: string
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
     onBackToCloud?: () => void
@@ -222,7 +224,7 @@ Every place that offers "Add a device" opens this.
     >
       <div class="flex min-w-0 items-start gap-4">
         <BackButton
-          label={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
+          label={backLabel ?? vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
           testId="add-device-back"
           {onBack}
         />
@@ -368,7 +370,7 @@ Every place that offers "Add a device" opens this.
 >
   {#if guided && snapshot === false}
     <BackButton
-      label={vault.t(
+      label={backLabel ?? vault.t(
         keyringId
           ? I18N_KEYS.WorkspaceBackToIdentities
           : I18N_KEYS.FirstRunGuideBackToVaults,
@@ -401,7 +403,7 @@ Every place that offers "Add a device" opens this.
           {@render cloudBack()}
         {:else if !showSkip}
           <SetupDockBack
-            label={vault.t(
+            label={backLabel ?? vault.t(
               keyringId
                 ? I18N_KEYS.WorkspaceBackToIdentities
                 : I18N_KEYS.FirstRunGuideBackToVaults,

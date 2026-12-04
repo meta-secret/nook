@@ -8,6 +8,7 @@
     RefreshCw,
     ShieldCheck,
   } from '@lucide/svelte'
+  import { WorkspaceLocation } from '$lib/app/workspace-route'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -30,6 +31,7 @@
   import {
     takeProtectionStep,
     type ProtectionSelection,
+    type CloudSetupTarget,
     type ProtectionStepRequest,
   } from './protection-step'
   import {
@@ -109,11 +111,11 @@
      * through `onManageSection`. */
     currentHealth?: NookIdentityHealth
     /** The vault the guided picker can connect without choosing a different one. */
-    onSetupCloud?: (storeId: string) => void
+    onSetupCloud?: (target: CloudSetupTarget) => void
     /** Open one of the current identity's pages from Manage on its card. */
     onManageSection?: (target: IdentitySectionTarget) => void
     /** The current identity's overview, shown beside its card. */
-    overview?: Snippet
+    overview?: Snippet<[string]>
     /** The current identity's overview is open. */
     overviewOpen?: boolean
     onLock?: () => void
@@ -408,9 +410,20 @@
   </div>
 {/snippet}
 
-{#snippet unlockedIdentityOverview()}
+{#snippet unlockedIdentityOverview(storeId: string)}
   {#if currentHealth}
-    <UnlockedIdentityOverview {vault} health={currentHealth} {onNewVault} />
+    {@const target: CloudSetupTarget = {
+      storeId,
+      location: WorkspaceLocation.overviewCloudSetup,
+    }}
+    <UnlockedIdentityOverview
+      {vault}
+      health={currentHealth}
+      {onNewVault}
+      {...storeId && onSetupCloud
+        ? { onSetupCloud: () => onSetupCloud?.(target) }
+        : {}}
+    />
   {/if}
 {/snippet}
 
@@ -594,7 +607,13 @@
                             action === currentHealth?.nextStep &&
                             storeId &&
                             onSetupCloud
-                          ) return onSetupCloud(storeId)
+                          ) {
+                            const setup: CloudSetupTarget = {
+                              storeId,
+                              location: WorkspaceLocation.keyringCloudSetup,
+                            }
+                            return onSetupCloud(setup)
+                          }
                           const target: IdentitySectionTarget = {
                             ...targetFor(card.identityId),
                             section,

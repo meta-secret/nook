@@ -42,6 +42,7 @@ function cloudProvider(): StorageProvider {
 function renderPanel(
   providers: StorageProvider[],
   prepare: (vault: VaultState) => void = () => {},
+  onSetupCloud?: () => void,
 ) {
   const vault = VaultStateTestFixture.create()
   vault.providers = providers
@@ -64,6 +65,7 @@ function renderPanel(
     ),
     onOpen,
     onAddSyncProvider,
+    ...(onSetupCloud ? { onSetupCloud } : {}),
   } satisfies ComponentProps<typeof IdentityPanel>
   return { view: render(IdentityPanel, props), onOpen, onAddSyncProvider }
 }
@@ -115,6 +117,32 @@ describe('identity panel', () => {
     ])
     await fireEvent.click(view.getByTestId('identity-action-add-sync'))
 
+    expect(onAddSyncProvider).toHaveBeenCalledOnce()
+  })
+
+  test('the cloud lead opens setup while Manage retains access to every provider', async () => {
+    const setup = vi.fn()
+    const { view, onOpen, onAddSyncProvider } = renderPanel(
+      [],
+      undefined,
+      setup,
+    )
+    await fireEvent.click(view.getByTestId('identity-action-add-sync'))
+    expect(setup).toHaveBeenCalledOnce()
+    expect(onAddSyncProvider).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('overview-open-sync'))
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(WorkspaceSection.Sync)
+  })
+
+  test('an existing cloud copy keeps adding providers in management', async () => {
+    const setup = vi.fn()
+    const { view, onAddSyncProvider } = renderPanel(
+      [cloudProvider()],
+      undefined,
+      setup,
+    )
+    await fireEvent.click(view.getByTestId('identity-action-add-sync'))
+    expect(setup).not.toHaveBeenCalled()
     expect(onAddSyncProvider).toHaveBeenCalledOnce()
   })
 

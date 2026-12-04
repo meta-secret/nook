@@ -43,11 +43,13 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     health,
     onOpen,
     onAddSyncProvider,
+    onSetupCloud,
   }: {
     vault: VaultState;
     health: NookIdentityHealth;
     onOpen: (section: WorkspaceSection) => void;
     onAddSyncProvider: () => void;
+    onSetupCloud?: () => void;
   } = $props();
 
   const control = $derived(vault.identityControl);
@@ -305,7 +307,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             </span>
           {/if}
         </span>
-        {#if vault.syncProviders.length > 0}
+        {#if vault.syncProviders.length > 0 || (needsCloud && onSetupCloud)}
           <Button
             type="button"
             size="sm"
@@ -346,9 +348,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
              no device can join: adding one is what the panel leads with. -->
         {@render leadAction(
           "identity-action-add-sync",
-          vault.t(I18N_KEYS.AddDeviceCloudAction),
+          vault.t(I18N_KEYS.IdentityProtectionActionAddSync),
           cloudIcon,
-          onAddSyncProvider,
+          onSetupCloud ?? onAddSyncProvider,
         )}
       {:else}
         <!-- The place the next provider takes, as the card's add rows look. -->
@@ -363,7 +365,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             <Cloud class="size-4" />
           </span>
           <span class="min-w-0 flex-1 truncate text-sm font-medium"
-            >{vault.t(I18N_KEYS.AddDeviceCloudAction)}</span
+            >{vault.t(vault.syncProviders.length
+              ? I18N_KEYS.IdentityProtectionActionAddAnotherSync
+              : I18N_KEYS.AddDeviceCloudAction)}</span
           >
           <Plus class="size-4 flex-none" aria-hidden="true" />
         </button>

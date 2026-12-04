@@ -160,20 +160,32 @@ test.describe('persistent workspace routing', () => {
     await page.getByTestId('identity-overview-toggle').first().click()
     await expect(page).toHaveURL(/\/identity$/)
     await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await expect(page.getByTestId('identity-action-add-sync')).toHaveAttribute(
+      'data-lead',
+      'true',
+    )
+    await page.getByTestId('identity-action-add-sync').click()
+    await expect(page).toHaveURL(/\/setup\?step=cloud&from=overview$/)
+    await expect(page.getByTestId('setup-cloud-overview')).toBeVisible()
+    await page.getByTestId('setup-back-to-ready').click()
+    await expect(page).toHaveURL(/\/identity$/)
+    await expect(page.getByTestId('identity-overview')).toBeVisible()
     for (const [row, address, marker] of [
       ['overview-keys', /\/identity\/keys$/, 'identity-keys'],
       ['overview-open-devices', /\/identity\/devices$/, 'vault-devices-panel'],
-      [
-        'identity-action-add-sync',
-        /\/identity\/sync$/,
-        'storage-providers-section',
-      ],
+      ['overview-open-sync', /\/identity\/sync$/, 'storage-providers-section'],
     ] as const) {
       await page.getByTestId(row).first().click()
       await expect(page).toHaveURL(address)
       await expect(page.getByTestId(marker)).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
+      if (row === 'overview-open-sync') {
+        await page.getByTestId('add-provider-btn').click()
+        await expect(
+          page.getByTestId('provider-option-local-folder'),
+        ).toBeVisible()
+      }
       await page.getByTestId('identity-page-back').click()
       await expect(page.getByTestId('identity-overview')).toBeVisible()
     }
@@ -247,6 +259,21 @@ test.describe('persistent workspace routing', () => {
       })
       await expect(page).toHaveURL(current)
     }
+  })
+
+  test('unlocking a direct import link returns to the vault on Back', async ({
+    page,
+  }) => {
+    await connectLocalVault(page)
+    await page.goto('/vault/import')
+    await authorizeDeviceProtection(page)
+    await expect(page.getByTestId('vault-import-export-section')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page).toHaveURL(/\/vault\/import$/)
+    await page.getByTestId('page-bar-back').click()
+    await expect(page).toHaveURL(/\/vault$/)
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
   })
 
   test('restores a locked Access deep link after authentication', async ({
@@ -450,6 +477,13 @@ test.describe('persistent workspace routing', () => {
     page,
   }) => {
     await connectLocalVault(page)
+    await page.getByTestId('add-secret-btn').click()
+    const back = page.getByTestId('add-secret-back-btn')
+    await expect(back).toHaveText('Back to vault')
+    await expect(back).toHaveAccessibleName('Back to vault')
+    await expect(back).not.toHaveAttribute('title')
+    await back.click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
     await page.getByTestId('add-secret-btn').click()
     await page.getByTestId('item-type-login').click()
     await page.getByTestId('secret-label').fill('Unsaved draft')

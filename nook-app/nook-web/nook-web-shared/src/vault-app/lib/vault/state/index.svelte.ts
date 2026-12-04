@@ -49,6 +49,7 @@ const uiKeys = [
   "inviteKeyRequest",
   "s3KeyFormRequest",
   "identityPage",
+  "deviceInviteOrigin",
   "providerAddReturn",
   "firstRunPlace",
   "firstRunSyncSource",
@@ -202,6 +203,7 @@ class VaultStateSlicesImplementation {
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];
   declare s3KeyFormRequest: VaultUiState["s3KeyFormRequest"];
   declare identityPage: VaultUiState["identityPage"];
+  declare deviceInviteOrigin: VaultUiState["deviceInviteOrigin"];
   declare providerAddReturn: VaultUiState["providerAddReturn"];
   declare firstRunPlace: VaultUiState["firstRunPlace"];
   declare firstRunSyncSource: VaultUiState["firstRunSyncSource"];

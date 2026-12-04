@@ -6,6 +6,11 @@ import {
   WorkspaceLocation,
   WorkspacePath,
 } from '$lib/app/workspace-route'
+import {
+  unlockLocation,
+  UnlockPageKind,
+  type UnlockPage,
+} from '$lib/components/identities/card-unlock'
 import { VaultWorkspaceActions } from '$lib/vault/ui'
 import {
   VaultStorageFailure,
@@ -47,6 +52,45 @@ describe('workspace routes', () => {
     expect(WorkspaceLocation.cloudSetup.navigate().isOk()).toBe(true)
     expect(WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring).toBe(
       false,
+    )
+  })
+
+  test.each([
+    [WorkspaceLocation.overviewCloudSetup, '/setup?step=cloud&from=overview'],
+    [WorkspaceLocation.keyringImport, '/vault/import?from=keyring'],
+    [
+      WorkspaceLocation.overviewAddDevice,
+      '/identity/devices/add?from=overview',
+    ],
+  ] as const)(
+    'retains a supported return destination at %s',
+    (location, path) => {
+      expect(location.navigate().isOk()).toBe(true)
+      expect(WorkspaceLocation.current(location.route).path).toBe(path)
+    },
+  )
+
+  test('unlocking preserves a direct import link unless the card starts a new import', () => {
+    window.history.replaceState({}, '', '/vault/import')
+    const resumed: UnlockPage = {
+      kind: UnlockPageKind.Route,
+      route: WorkspaceRoute.Import,
+    }
+    const card: UnlockPage = { kind: UnlockPageKind.KeyringImport }
+    expect(unlockLocation(resumed).path).toBe('/vault/import')
+    expect(unlockLocation(card).path).toBe('/vault/import?from=keyring')
+    window.history.replaceState({}, '', '/vault/import?from=keyring')
+    expect(unlockLocation(resumed).path).toBe('/vault/import?from=keyring')
+  })
+
+  test('direct imports and unknown return destinations keep the vault default', () => {
+    window.history.replaceState({}, '', '/vault/import?from=overview')
+    expect(WorkspaceLocation.current(WorkspaceRoute.Import).path).toBe(
+      '/vault/import',
+    )
+    window.history.replaceState({}, '', '/setup?step=cloud&from=elsewhere')
+    expect(WorkspaceLocation.current(WorkspaceRoute.Setup).path).toBe(
+      '/setup?step=cloud',
     )
   })
 

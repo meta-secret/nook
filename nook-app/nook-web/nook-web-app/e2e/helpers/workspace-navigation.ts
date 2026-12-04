@@ -241,25 +241,13 @@ export async function openIdentityPanel(page: Page): Promise<void> {
   })
 }
 
-/** Run one action of the identity panel. */
-async function openManageItem(page: Page, testId: string): Promise<void> {
-  await openIdentityPanel(page)
-  const item = page.getByTestId(testId).first()
-  await expect(item).toBeVisible({ timeout: UI_TIMEOUT_MS })
-  await item.click()
-}
-
-/** Open the sync provider picker: the login gate's Add button, or "Add a
- * sync provider" in Manage once a vault is open. */
+/** Add any provider, including a local folder, through explicit management. */
 export async function beginAddSyncProvider(page: Page): Promise<void> {
   const picker = page.getByTestId('provider-picker-list')
   if (await picker.isVisible()) return
   const add = page.getByTestId('add-provider-btn').first()
-  if (await add.isVisible()) {
-    await add.click()
-  } else {
-    await openManageItem(page, 'identity-action-add-sync')
-  }
+  if (!(await add.isVisible())) await openManagePage(page, ManagePage.Sync)
+  if (!(await picker.isVisible())) await add.click()
   await expect(picker).toBeVisible({ timeout: UI_TIMEOUT_MS })
 }
 

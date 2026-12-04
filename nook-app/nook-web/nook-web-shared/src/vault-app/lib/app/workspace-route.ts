@@ -80,7 +80,8 @@ export class WorkspaceNavigationFailure {
 /** Build a canonical workspace URL while respecting a configured Vite base. */
 export type KeyringInviteLocation = { identityId: string; mountId: string };
 export class WorkspaceLocation {
-  private pickerOrigin?: WorkspaceRoute.Setup | WorkspaceRoute.Identities;
+  private origin?:
+    WorkspaceRoute.Setup | WorkspaceRoute.Identities | WorkspaceRoute.Overview;
   private invite: { identityId: string; mountId: string } | false = false;
   static keyringInvite(invite: KeyringInviteLocation): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
@@ -106,19 +107,32 @@ export class WorkspaceLocation {
   constructor(readonly route: WorkspaceRoute) {}
 
   get cloudPicker(): boolean {
-    return this.pickerOrigin !== undefined;
+    return this.route === WorkspaceRoute.Setup && this.origin !== undefined;
   }
 
   get fromKeyring(): boolean {
-    return this.pickerOrigin === WorkspaceRoute.Identities;
+    return this.origin === WorkspaceRoute.Identities || this.fromOverview;
+  }
+
+  get fromOverview(): boolean {
+    return this.origin === WorkspaceRoute.Overview;
   }
 
   static current(route: WorkspaceRoute): WorkspaceLocation {
+    if (route === WorkspaceRoute.Import || route === WorkspaceRoute.AddDevice) {
+      const from = new URLSearchParams(window.location.search).get("from");
+      if (route === WorkspaceRoute.Import && from === "keyring")
+        return WorkspaceLocation.keyringImport;
+      if (route === WorkspaceRoute.AddDevice && from === "overview")
+        return WorkspaceLocation.overviewAddDevice;
+    }
     if (route !== WorkspaceRoute.Setup) return new WorkspaceLocation(route);
     const invite = WorkspaceLocation.currentKeyringInvite();
     if (invite) return WorkspaceLocation.keyringInvite(invite);
     const query = new URLSearchParams(window.location.search);
     if (query.get("step") !== "cloud") return new WorkspaceLocation(route);
+    if (query.get("from") === "overview")
+      return WorkspaceLocation.overviewCloudSetup;
     return query.get("from") === "keyring"
       ? WorkspaceLocation.keyringCloudSetup
       : WorkspaceLocation.cloudSetup;
@@ -126,15 +140,33 @@ export class WorkspaceLocation {
 
   static get cloudSetup(): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
-    location.pickerOrigin = WorkspaceRoute.Setup;
+    location.origin = WorkspaceRoute.Setup;
     return location;
   }
 
   static get keyringCloudSetup(): WorkspaceLocation {
     const location = new WorkspaceLocation(WorkspaceRoute.Setup);
-    location.pickerOrigin = WorkspaceRoute.Identities;
+    location.origin = WorkspaceRoute.Identities;
     return location;
   }
+  static get overviewCloudSetup(): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.Setup);
+    location.origin = WorkspaceRoute.Overview;
+    return location;
+  }
+
+  static get overviewAddDevice(): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.AddDevice);
+    location.origin = WorkspaceRoute.Overview;
+    return location;
+  }
+
+  static get keyringImport(): WorkspaceLocation {
+    const location = new WorkspaceLocation(WorkspaceRoute.Import);
+    location.origin = WorkspaceRoute.Identities;
+    return location;
+  }
+
   get path(): string {
     const route = this.route;
 
@@ -150,6 +182,11 @@ export class WorkspaceLocation {
       const query = new URLSearchParams(values);
       return path + "?" + query;
     }
+    if (route === WorkspaceRoute.AddDevice && this.fromOverview)
+      return path + "?from=overview";
+    if (route === WorkspaceRoute.Import && this.fromKeyring)
+      return path + "?from=keyring";
+    if (this.fromOverview) return path + "?step=cloud&from=overview";
     if (this.fromKeyring) return path + "?step=cloud&from=keyring";
     return this.cloudPicker ? path + "?step=cloud" : path;
   }

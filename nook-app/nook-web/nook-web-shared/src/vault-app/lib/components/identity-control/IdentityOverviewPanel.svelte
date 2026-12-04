@@ -19,12 +19,14 @@ and one unlocked without any.
     health,
     onOpen,
     onAddSyncProvider,
+    onSetupCloud,
     onClose,
   }: {
     vault: VaultState
     health: NookIdentityHealth
     onOpen: (section: WorkspaceSection) => void
     onAddSyncProvider: () => void
+    onSetupCloud?: () => void
     onClose: () => void
   } = $props()
 
@@ -133,5 +135,11 @@ and one unlocked without any.
       {/if}
     </form>
   {/if}
-  <IdentityPanel {vault} {health} {onOpen} {onAddSyncProvider} />
+  <IdentityPanel
+    {vault}
+    {health}
+    {onOpen}
+    {onAddSyncProvider}
+    {...onSetupCloud ? { onSetupCloud } : {}}
+  />
 </div>

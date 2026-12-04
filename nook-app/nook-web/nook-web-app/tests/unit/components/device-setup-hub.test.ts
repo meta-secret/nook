@@ -182,23 +182,29 @@ test.each([en, ru])(
   },
 )
 
-test('the checklist picker returns to the keyring without creating another vault', async () => {
-  window.history.replaceState({}, '', '/setup?step=cloud&from=keyring')
-  const { vault, view, onOpenVault } = show([])
-  const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
-  const original = vault.activeVault
-  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
-  expect(view.queryByTestId('setup-start-cloud')).toBeFalsy()
-  await fireEvent.click(view.getByTestId('provider-option-s3'))
-  await fireEvent.click(view.getByTestId('identity-page-back'))
-  expect(view.getByTestId('provider-picker-list')).toBeTruthy()
-  await fireEvent.click(view.getByTestId('setup-back-to-ready'))
-  expect(window.location.pathname).toBe('/identities')
-  expect(window.location.search).toBe('')
-  expect(vault.activeVault).toEqual(original)
-  expect(create).not.toHaveBeenCalled()
-  expect(onOpenVault).not.toHaveBeenCalled()
-})
+test.each([
+  ['keyring', '/identities'],
+  ['overview', '/identity'],
+])(
+  'the %s picker restores its entry page without creating another vault',
+  async (from, path) => {
+    window.history.replaceState({}, '', '/setup?step=cloud&from=' + from)
+    const { vault, view, onOpenVault } = show([])
+    const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
+    const original = vault.activeVault
+    expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+    expect(view.queryByTestId('setup-start-cloud')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('provider-option-s3'))
+    await fireEvent.click(view.getByTestId('identity-page-back'))
+    expect(view.getByTestId('provider-picker-list')).toBeTruthy()
+    await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+    expect(window.location.pathname).toBe(path)
+    expect(window.location.search).toBe('')
+    expect(vault.activeVault).toEqual(original)
+    expect(create).not.toHaveBeenCalled()
+    expect(onOpenVault).not.toHaveBeenCalled()
+  },
+)
 
 test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
   const pending = ProviderRowFixture.s3(
