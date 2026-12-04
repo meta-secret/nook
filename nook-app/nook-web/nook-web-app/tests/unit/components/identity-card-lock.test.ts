@@ -192,7 +192,7 @@ describe('vault panel beside the identity card', () => {
 
 describe('identity card unlock', () => {
   test.each([en, ru])(
-    'the idle panel follows this browser’s unlock method and leaves after unlock',
+    'quick help follows the browser’s protection and leaves the only unlock action on the card',
     async (locale) => {
       const vault = VaultStateTestFixture.create()
       vault.translations = JSON.stringify(locale)
@@ -206,24 +206,33 @@ describe('identity card unlock', () => {
       }
       const view = render(IdentityCard, props)
       const copy = locale.workspace
-      expect(view.getByTestId('identity-card-locked').textContent).toContain(
-        copy.locked_keyring,
-      )
+      const help = view.getByRole('region', { name: copy.quick_help })
+      expect(help.querySelector('button, form, input')).toBeFalsy()
+      expect(help.querySelectorAll('details')).toHaveLength(3)
+      for (const [question, answer] of [
+        [copy.unlock_help, copy.unlock_help_pin],
+        [copy.missing_vault, copy.missing_vault_hint],
+        [copy.lost_device, copy.lost_device_hint],
+      ] as const) {
+        const summary = view.getByText(question)
+        const disclosure = summary.closest('details')
+        expect(disclosure?.open).toBe(false)
+        await fireEvent.click(summary)
+        expect(disclosure?.open).toBe(true)
+        expect(disclosure?.textContent).toContain(answer)
+        await fireEvent.click(summary)
+        expect(disclosure?.open).toBe(false)
+      }
+      expect(onUnlock).not.toHaveBeenCalled()
       expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
-      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
-        copy.unlock_help_pin,
-      )
-      await fireEvent.click(
-        view.getByRole('button', { name: copy.vault_panel_unlock_pin }),
-      )
+      const unlock = view.getByRole('button', { name: copy.unlock })
+      expect(unlock.closest('.nk-card-actions')).toBeTruthy()
+      await fireEvent.click(unlock)
       expect(onUnlock).toHaveBeenCalledExactlyOnceWith('identity-personal')
 
       vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       await view.rerender({ busy: true })
-      const passkey = view.getByRole('button', {
-        name: copy.vault_panel_unlock_passkey,
-      })
-      expect(passkey.hasAttribute('disabled')).toBe(true)
+      expect(unlock.hasAttribute('disabled')).toBe(true)
       expect(view.getByTestId('identity-unlock-help').textContent).toContain(
         copy.unlock_help_passkey,
       )

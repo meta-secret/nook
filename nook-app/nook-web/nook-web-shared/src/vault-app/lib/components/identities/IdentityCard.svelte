@@ -711,7 +711,7 @@ panel sits inside the card, which then spans the full row.
       </section>
     {/if}
 
-    {#if !preview && !lockedOpen && !pinPromptOpen}
+    {#if !preview && !pinPromptOpen}
       <div class="nk-card-actions">
         {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
           <button
@@ -874,7 +874,7 @@ panel sits inside the card, which then spans the full row.
       {@render requestPanel(card)}
     </div>
   {:else if lockedOpen}
-    <LockedIdentityPanel {vault} {busy} onUnlock={unlockIdentity} />
+    <LockedIdentityPanel {vault} />
   {/if}
 </article>
 
