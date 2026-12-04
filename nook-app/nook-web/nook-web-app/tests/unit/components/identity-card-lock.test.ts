@@ -212,10 +212,25 @@ describe('identity card unlock', () => {
       expect(view.getByRole('tabpanel').textContent).toContain(
         copy.unlock_help_pin,
       )
-      for (const [label, question, answer] of [
-        [copy.section_vaults, copy.missing_vault, copy.missing_vault_hint],
-        [copy.section_devices, copy.lost_device, copy.lost_device_hint],
-        [locale.nav.devices_access, copy.unlock_help, copy.unlock_help_pin],
+      for (const [label, question, first, second] of [
+        [
+          copy.section_vaults,
+          copy.missing_vault,
+          copy.missing_vault_hint,
+          copy.missing_vault_choose,
+        ],
+        [
+          copy.section_devices,
+          copy.lost_device,
+          copy.lost_device_hint,
+          copy.lost_device_remove,
+        ],
+        [
+          locale.nav.devices_access,
+          copy.unlock_help,
+          copy.unlock_help_pin,
+          copy.unlock_help_pin_enter,
+        ],
       ] as const) {
         const tab = view.getByRole('tab', { name: label })
         await fireEvent.click(tab)
@@ -223,7 +238,15 @@ describe('identity card unlock', () => {
         expect(tab.getAttribute('aria-controls')).toBe(panel.id)
         expect(panel.getAttribute('aria-labelledby')).toBe(tab.id)
         expect(panel.textContent).toContain(question)
-        expect(panel.textContent).toContain(answer)
+        expect(
+          Array.from(
+            panel.querySelectorAll('ol > li'),
+            (step) => step.textContent,
+          ),
+        ).toEqual([first, second])
+        expect(panel.textContent?.includes(copy.lost_device_caution)).toBe(
+          label === copy.section_devices,
+        )
       }
       expect(onUnlock).not.toHaveBeenCalled()
       expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
@@ -238,6 +261,9 @@ describe('identity card unlock', () => {
       expect(view.getByTestId('identity-unlock-help').textContent).toContain(
         copy.unlock_help_passkey,
       )
+      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
+        copy.unlock_help_passkey_choose,
+      )
 
       vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
       await tick()
@@ -246,6 +272,9 @@ describe('identity card unlock', () => {
       )
       expect(view.getByTestId('identity-unlock-help').textContent).toContain(
         copy.unlock_help_profile,
+      )
+      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
+        copy.unlock_help_profile_retry,
       )
       await view.rerender({
         card: card(IdentityCardStatus.Unlocked),

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Asterisk, Fingerprint, KeyRound, Lock, MonitorSmartphone, Smartphone, Vault } from '@lucide/svelte'
+  import { Asterisk, Fingerprint, Info, KeyRound, Lock, MonitorSmartphone, Smartphone, Vault } from '@lucide/svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -14,16 +14,25 @@
   const access = $derived.by(() => {
     switch (vault.deviceProtectionStatus) {
       case DeviceProtectionStatus.Pin:
-        return { illustration: Asterisk, answer: I18N_KEYS.WorkspaceUnlockHelpPin }
+        return {
+          illustration: Asterisk,
+          steps: [I18N_KEYS.WorkspaceUnlockHelpPin, I18N_KEYS.WorkspaceUnlockHelpPinEnter],
+        }
       case DeviceProtectionStatus.Passkey:
-        return { illustration: Fingerprint, answer: I18N_KEYS.WorkspaceUnlockHelpPasskey }
+        return {
+          illustration: Fingerprint,
+          steps: [I18N_KEYS.WorkspaceUnlockHelpPasskey, I18N_KEYS.WorkspaceUnlockHelpPasskeyChoose],
+        }
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Unlocked:
       case DeviceProtectionStatus.Error:
-        return { illustration: Lock, answer: I18N_KEYS.WorkspaceUnlockHelpProfile }
+        return {
+          illustration: Lock,
+          steps: [I18N_KEYS.WorkspaceUnlockHelpProfile, I18N_KEYS.WorkspaceUnlockHelpProfileRetry],
+        }
     }
   })
   const topics = $derived([
@@ -40,7 +49,7 @@
       label: I18N_KEYS.WorkspaceSectionVaults,
       illustration: Vault,
       title: I18N_KEYS.WorkspaceMissingVault,
-      answer: I18N_KEYS.WorkspaceMissingVaultHint,
+      steps: [I18N_KEYS.WorkspaceMissingVaultHint, I18N_KEYS.WorkspaceMissingVaultChoose],
     },
     {
       id: 'identity-lost-device-help',
@@ -48,7 +57,8 @@
       label: I18N_KEYS.WorkspaceSectionDevices,
       illustration: Smartphone,
       title: I18N_KEYS.WorkspaceLostDevice,
-      answer: I18N_KEYS.WorkspaceLostDeviceHint,
+      steps: [I18N_KEYS.WorkspaceLostDeviceHint, I18N_KEYS.WorkspaceLostDeviceRemove],
+      caution: I18N_KEYS.WorkspaceLostDeviceCaution,
     },
   ] as const)
 
@@ -115,13 +125,21 @@
       tabindex="0"
       data-testid={topic.id}
     >
-      <topic.illustration class="mb-3 size-8 text-primary" strokeWidth={1.6} aria-hidden="true" />
-      <h3 class="mb-1.5 text-lg font-semibold tracking-tight text-foreground">
+      <h3 class="flex items-center gap-3 text-lg font-semibold leading-snug tracking-tight text-foreground">
+        <topic.illustration class="size-5 shrink-0 text-primary" aria-hidden="true" />
         {vault.t(topic.title)}
       </h3>
-      <p class="max-w-[52ch] text-sm text-pretty text-muted-foreground">
-        {vault.t(topic.answer)}
-      </p>
+      <ol class="mt-4 grid gap-3 text-sm text-pretty">
+        {#each topic.steps as step (step)}
+          <li>{vault.t(step)}</li>
+        {/each}
+      </ol>
+      {#if 'caution' in topic}
+        <p class="mt-3 flex items-start gap-2 text-[0.8125rem] text-pretty text-muted-foreground">
+          <Info class="mt-0.5 mx-0.5 size-4 shrink-0" aria-hidden="true" />
+          {vault.t(topic.caution)}
+        </p>
+      {/if}
     </div>
   {/each}
 </section>
@@ -133,7 +151,7 @@
     padding: 1px;
   }
   .split {
-    grid-template-columns: 35% minmax(0, 1fr);
+    grid-template-columns: max(11rem, 27%) minmax(0, 1fr);
   }
   .rail {
     background: var(--recess);
@@ -185,7 +203,21 @@
     padding: 1.25rem;
   }
   .split [role='tabpanel'] {
-    padding: 1.5rem 1.75rem;
+    padding: 1.375rem 1.625rem;
+  }
+  ol {
+    padding-inline-start: 1.25rem;
+    list-style-type: decimal-leading-zero;
+  }
+  li {
+    padding-inline-start: 0.75rem;
+  }
+  li::marker {
+    content: counter(list-item, decimal-leading-zero);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
   }
   button:focus-visible,
   [role='tabpanel']:focus-visible {
