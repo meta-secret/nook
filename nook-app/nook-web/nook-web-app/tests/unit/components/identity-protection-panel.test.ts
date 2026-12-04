@@ -145,6 +145,7 @@ describe('identity protection checklist', () => {
     const detail = view.getByText(
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
+    expect(install.hasAttribute('title')).toBe(false)
     expect(install.contains(detail)).toBe(true)
     await fireEvent.click(detail)
     expect(view.onAction).toHaveBeenCalledWith(
@@ -244,6 +245,7 @@ describe('identity protection checklist', () => {
       name: view.vault.t(I18N_KEYS.IdentityProtectionImportPasswords),
       description: /Workshop/,
     })
+    expect(action.hasAttribute('title')).toBe(false)
     const items = view.getAllByRole('listitem')
     expect(items).toHaveLength(3)
     expect(items.at(-1)).toBe(action.closest('li'))

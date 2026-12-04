@@ -166,7 +166,6 @@
       type="button"
       class="row-action"
       data-testid={step ? 'identity-protection-later-action' : 'identity-protection-import'}
-      title={label}
       aria-label={step ? `${taskTitle(step)} — ${label}` : label}
       aria-describedby={showNote ? `${description}-note ${description}` : description}
       aria-expanded={step ? undefined : importChooser?.expanded}
@@ -200,7 +199,7 @@
           {/if}
         </span>
       </span>
-      <ChevronRight class="size-4 self-center text-muted-foreground" aria-hidden="true" />
+      <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
     </button>
   {/snippet}
 
@@ -302,9 +301,17 @@
     padding-right: 0.5rem;
     text-align: start;
   }
-  .row-action:enabled:hover {
-    background: var(--accent);
+  .row-action:enabled {
     cursor: pointer;
+  }
+  .row-action .marker,
+  .row-action :global(.row-chevron) {
+    color: var(--muted-foreground);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker,
+  .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
+    color: var(--foreground);
+    border-color: currentColor;
   }
   .row-action:focus-visible {
     outline: 2px solid var(--ring);
