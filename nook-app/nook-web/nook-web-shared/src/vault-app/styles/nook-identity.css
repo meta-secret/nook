@@ -413,13 +413,15 @@
     color: color-mix(in srgb, var(--muted-foreground) 60%, var(--card));
   }
   .nk-terminal-diagram {
+    --dot-pitch: 2px;
+    --symbol-height: calc(17 * var(--dot-pitch));
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 0.875rem;
     margin-inline: calc(1px - var(--hero-inset));
-    padding: 0.8125rem var(--hero-inset);
+    padding: calc((47px - var(--symbol-height)) / 2) var(--hero-inset);
     clip-path: var(--nk-shape-in);
     background: var(--recess);
     border-top: 1px solid var(--border);
@@ -435,10 +437,13 @@
     line-height: 1.25;
     font-weight: 500;
   }
-  .nk-terminal-location svg {
+  .nk-terminal-symbol {
+    display: flex;
     flex: none;
+    align-items: center;
+    gap: calc(2 * var(--dot-pitch));
+    height: var(--symbol-height);
     color: var(--success);
-    stroke-width: 1.75;
   }
   .nk-terminal-link {
     flex: 0 1 6rem;
@@ -483,11 +488,12 @@
       font-size: 0.6875rem;
     }
     .nk-terminal-diagram {
+      --dot-pitch: 1.65px;
       display: grid;
       grid-template-columns: 1fr 0 1fr 0 1fr;
       align-items: start;
       gap: 0;
-      padding: 0.625rem 0.25rem;
+      padding: calc((41px - var(--symbol-height)) / 2) 0.25rem;
     }
     .nk-terminal-location {
       min-width: 0;
@@ -500,8 +506,8 @@
     }
     .nk-terminal-link {
       justify-self: center;
-      width: clamp(2.75rem, 16vw, 5rem);
-      height: 21px;
+      width: min(16vw, 5rem, 40vw - 6rem);
+      height: var(--symbol-height);
       gap: 0.25rem;
     }
   }

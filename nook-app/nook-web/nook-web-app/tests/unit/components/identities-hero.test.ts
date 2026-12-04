@@ -25,6 +25,12 @@ test.each([en, ru])(
     expect(diagram.getByText(labels.my_cloud)).toBeTruthy()
     expect(diagram.getByText(labels.another_device)).toBeTruthy()
     expect(
+      diagram.getByRole('img', { name: labels.encrypted_copy }),
+    ).toBeTruthy()
+    expect(
+      diagram.getByRole('img', { name: labels.device_series }),
+    ).toBeTruthy()
+    expect(
       view.getByText(locale.workspace.identities_prompt_command),
     ).toBeTruthy()
     const counts = within(view.getByTestId('identities-stats'))

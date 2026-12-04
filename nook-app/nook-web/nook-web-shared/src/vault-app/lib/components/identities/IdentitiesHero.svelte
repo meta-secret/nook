@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ArrowRightLeft, Cloud, Laptop, MonitorSmartphone } from '@lucide/svelte'
+  import { ArrowRightLeft } from '@lucide/svelte'
+  import VaultPictogram from '../login/VaultPictogram.svelte'
+  import { PictogramKind } from '../login/pictogram-kind'
   import {
     I18N_KEYS,
     type I18nKey,
@@ -91,17 +93,41 @@
       </span>
     {/snippet}
     <span class="nk-terminal-location">
-      <Laptop aria-hidden="true" size={21} />
+      <span class="nk-terminal-symbol">
+        <VaultPictogram
+          kind={PictogramKind.Device}
+          label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+        />
+      </span>
       {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
     </span>
     {@render connector()}
     <span class="nk-terminal-location">
-      <Cloud aria-hidden="true" size={21} />
+      <span class="nk-terminal-symbol">
+        <VaultPictogram kind={PictogramKind.Cloud} />
+      </span>
       {vault.t(I18N_KEYS.FirstRunGuideMyCloud)}
     </span>
     {@render connector()}
     <span class="nk-terminal-location">
-      <MonitorSmartphone aria-hidden="true" size={21} />
+      <span
+        class="nk-terminal-symbol"
+        role="img"
+        aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
+      >
+        <VaultPictogram kind={PictogramKind.Device} />
+        <svg
+          width="calc(5 * var(--dot-pitch))"
+          viewBox="0 0 15 3"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="1.5" cy="1.5" r="1.3" />
+          <circle cx="7.5" cy="1.5" r="1.3" />
+          <circle cx="13.5" cy="1.5" r="1.3" />
+        </svg>
+        <span class="opacity-60"><VaultPictogram kind={PictogramKind.Device} /></span>
+      </span>
       {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
     </span>
   </figure>
