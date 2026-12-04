@@ -511,7 +511,7 @@ panel sits inside the card, which then spans the full row.
           type="button"
           class="nk-vault-row {protection.nudge === NookIdentityNudge.Urge
             ? 'bg-destructive/5'
-            : 'bg-warning/5'}"
+            : 'setup-row'}"
           id={`${chooserId}-toggle`}
           data-testid="identity-protection-toggle"
           data-nudge={protection.nudge === NookIdentityNudge.Urge
@@ -524,12 +524,12 @@ panel sits inside the card, which then spans the full row.
           disabled={busy || Boolean(requestPanel)}
           onclick={toggleProtection}
         >
-          <!-- Amber while a protection is missing; red once many items
+          <!-- Orange while a protection is missing; red once many items
                live only in this browser. -->
           <span
             class="nk-vault-icon {protection.nudge === NookIdentityNudge.Urge
               ? 'border-destructive/40 text-destructive'
-              : 'border-warning/50 text-warning'}"
+              : 'setup-shield'}"
             aria-hidden="true"
           >
             <ShieldAlert class="size-4" />
@@ -543,7 +543,7 @@ panel sits inside the card, which then spans the full row.
               class="wrap-anywhere whitespace-normal text-xs {protection.nudge ===
               NookIdentityNudge.Urge
                 ? 'text-destructive'
-                : 'text-warning'}">{protectionProgress}</span
+                : 'setup-progress'}">{protectionProgress}</span
             >
           </span>
           <ChevronRight
@@ -862,3 +862,28 @@ panel sits inside the card, which then spans the full row.
     </div>
   {/if}
 </article>
+
+<style>
+  .setup-row {
+    --setup-orange: #e75f00;
+    --setup-progress: #ad4100;
+    background: color-mix(in srgb, var(--setup-orange) 6%, var(--card));
+  }
+  :global(.dark) .setup-row {
+    --setup-orange: #ff7800;
+    --setup-progress: #ff9c48;
+  }
+  .setup-row[aria-expanded='true'],
+  .setup-row:hover:enabled {
+    background: color-mix(in srgb, var(--setup-orange) 12%, var(--card));
+  }
+  .setup-row[aria-expanded='true'] {
+    box-shadow: inset 2px 0 var(--setup-orange);
+  }
+  .setup-shield {
+    color: var(--setup-orange);
+  }
+  .setup-progress {
+    color: var(--setup-progress);
+  }
+</style>
