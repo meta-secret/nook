@@ -18,7 +18,7 @@
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
-  import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
@@ -182,14 +182,6 @@
     ) => void | Promise<void>
   } = $props()
 
-  type CreateVaultChooserOptionalProps = Partial<
-    Pick<
-      ComponentProps<typeof LoginCreateVaultChooser>,
-      | 'onAcceptSentinelOnboardingPackage'
-      | 'onFinishSentinelInvitation'
-      | 'onUseEnrollmentCode'
-    >
-  >
   const sentinelGenesisHandlers = $derived.by(() => {
     const bindingRequest: ConstructorParameters<
       typeof SentinelGenesisChooserBinding
@@ -203,32 +195,6 @@
         : {}),
     }
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
-  })
-  type SentinelCeremonyOptionalProps = Partial<
-    Pick<ComponentProps<typeof SentinelCeremonyPanel>, 'onUnlocked'>
-  >
-  type ProviderManagementOptionalProps = Partial<
-    Pick<ComponentProps<typeof LoginProviderManagement>, 'onCancelAddProvider'>
-  >
-  const createVaultChooserOptionalProps = $derived.by(() => {
-    const props: CreateVaultChooserOptionalProps = {}
-    if (onUseEnrollmentCode) props.onUseEnrollmentCode = onUseEnrollmentCode
-    if (onAcceptSentinelOnboardingPackage)
-      props.onAcceptSentinelOnboardingPackage =
-        onAcceptSentinelOnboardingPackage
-    if (onSentinelUnlocked)
-      props.onFinishSentinelInvitation = onSentinelUnlocked
-    return props
-  })
-  const sentinelCeremonyOptionalProps = $derived.by(() => {
-    const props: SentinelCeremonyOptionalProps = {}
-    if (onSentinelUnlocked) props.onUnlocked = onSentinelUnlocked
-    return props
-  })
-  const providerManagementOptionalProps = $derived.by(() => {
-    const props: ProviderManagementOptionalProps = {}
-    if (onCancelAddProvider) props.onCancelAddProvider = onCancelAddProvider
-    return props
   })
 
   let newVaultOpen = $state(false)
@@ -697,7 +663,9 @@
     {sentinelParticipantResponsePending}
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
-    {...createVaultChooserOptionalProps}
+    {...onUseEnrollmentCode ? { onUseEnrollmentCode } : {}}
+    {...onAcceptSentinelOnboardingPackage ? { onAcceptSentinelOnboardingPackage } : {}}
+    {...onSentinelUnlocked ? { onFinishSentinelInvitation: onSentinelUnlocked } : {}}
     onConnectStorage={beginWelcomeRecovery}
   />
 {/snippet}
@@ -765,7 +733,7 @@
           {vault}
           {isVerifying}
           {isInitializing}
-          {...sentinelCeremonyOptionalProps}
+          {...onSentinelUnlocked ? { onUnlocked: onSentinelUnlocked } : {}}
         />
       {:else if showSetup}
         {#if vault.remoteVaultChoices.identities.length > 0}
@@ -851,7 +819,7 @@
         <LoginProviderManagement
           {vault}
           addingProvider={addProviderOpen}
-          {...providerManagementOptionalProps}
+          {...onCancelAddProvider ? { onCancelAddProvider } : {}}
           {guidedBackup}
           onBeginSetup={pickRecoveryProvider}
         />
