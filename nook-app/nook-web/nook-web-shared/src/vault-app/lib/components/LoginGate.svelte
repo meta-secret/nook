@@ -430,6 +430,12 @@
   async function unlockTo(destination: UnlockDestination): Promise<void> {
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
+    const importing =
+      destination.page.kind === UnlockPageKind.Route &&
+      destination.page.route === WorkspaceRoute.Import &&
+      vault.deviceProtectionReady
+    if (importing && !(await identityPages.selectImportVault(destination.storeId)))
+      return
     if (destination.page.kind === UnlockPageKind.Route) {
       const navigation = WorkspaceLocation.current(destination.page.route).navigate()
       if (navigation.isErr()) {
@@ -441,11 +447,7 @@
       >[0] = { route: destination.page.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
     }
-    // Opening a vault reads it with the device key. A PIN is asked for on
-    // the card. Choosing another vault reads it, so the key is unlocked
-    // first. The selected vault unlocks through the card unlock, with this
-    // browser's passkey; a failure and its recovery stay on the card. A
-    // browser without a key yet (after a reset) sets one up in the sheet.
+    if (importing) return onUnlockOnCard()
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (pinProtected) {
         pinPrompt = { kind: PinPromptKind.Vault, destination }

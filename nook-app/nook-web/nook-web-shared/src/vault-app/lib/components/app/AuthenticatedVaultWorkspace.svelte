@@ -312,6 +312,12 @@ band, the scrolling page and the status line.
   async function manageVault(target: IdentitySectionTarget): Promise<void> {
     if (target.storeId !== activeStoreId)
       await vault.switchToVault(target.storeId)
+    if (
+      !vault.isAuthenticated ||
+      !activeStoreId ||
+      target.storeId !== activeStoreId
+    )
+      return
     openSection(target.section)
   }
 
