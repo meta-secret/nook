@@ -177,10 +177,15 @@ band, the scrolling page and the status line.
       vault.localVaults.some((entry) => entry.storeId === activeStoreId),
   )
   const singleSetupVault = $derived(activeSetupVault && vault.localVaults.length === 1)
+  // Keeping a provider clears the picker query. Finish its invitation step
+  // only for the selected vault, until this instance of the guide closes.
+  let keptCloudStoreId = $state('')
   const guidedVault = $derived(
     section === WorkspaceSection.Setup &&
       activeSetupVault &&
-      (singleSetupVault || WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
+      (singleSetupVault ||
+        keptCloudStoreId === activeStoreId ||
+        WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
   )
   const offerCloudSetup = $derived.by(() => {
     if (
@@ -631,6 +636,9 @@ band, the scrolling page and the status line.
           {identityName}
           onOpenVault={() => openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => openSection(WorkspaceSection.Sync)}
+          onCloudKeptChange={(kept: boolean) => {
+            keptCloudStoreId = kept ? activeStoreId : ''
+          }}
           onCloudDockChange={(open: boolean) => {
             cloudDockOpen = open
           }}
