@@ -187,6 +187,19 @@ describe('vault section switch', () => {
     expect(fixture.vault.secretTypeFilter).toBe(NookSecretTypeFilter.Secrets)
   })
 
+  test('opens the type picker above the previous vault scroll position', async () => {
+    const fixture = new VaultSectionsFixture()
+    const view = render(SecretVault, fixture.props())
+    document.documentElement.scrollTop = 80
+
+    await fireEvent.click(view.getByTestId('add-secret-btn'))
+
+    expect(view.getByTestId('add-secret-back-btn')).toBeInstanceOf(
+      HTMLButtonElement,
+    )
+    expect(document.documentElement.scrollTop).toBe(0)
+  })
+
   test('offers only the open section types in the add picker', async () => {
     const fixture = new VaultSectionsFixture()
     const view = render(SecretVault, fixture.props())

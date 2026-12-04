@@ -268,7 +268,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
 )}
   <Button
     type="button"
-    class="justify-self-start"
+    class="h-auto min-h-10 max-w-full justify-self-start whitespace-normal"
     data-lead="true"
     data-testid={testId}
     onclick={onSelect}
@@ -295,9 +295,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       data-state={copiesAtRisk ? "risk" : "ok"}
       data-testid="identity-panel-providers"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span
-          class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
+          class="flex min-w-min flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
         >
           {vault.t(I18N_KEYS.IdentityOverviewProvidersHeading)}
           {#if copiesAtRisk}
@@ -381,9 +381,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       data-state={devicesAtRisk ? "risk" : "ok"}
       data-testid="identity-panel-devices"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span
-          class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
+          class="flex min-w-min flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
         >
           {`${vault.t(I18N_KEYS.WorkspaceSectionDevices)} · ${deviceCount}`}
           {#if devicesAtRisk}
@@ -476,23 +476,25 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
           <span class="nk-vault-icon" aria-hidden="true">
             <MonitorSmartphone class="size-4" />
           </span>
-          <span class="min-w-0 flex-1 truncate text-sm font-medium"
-            >{vault.t(I18N_KEYS.AddDeviceTitle)}</span
-          >
-          {#if needsCloud}
-            <span class="nk-tag nk-tag-warning min-w-0 shrink">
-              <Lock class="size-3 flex-none" aria-hidden="true" />
-              <span class="truncate"
-                >{vault.t(I18N_KEYS.IdentityMenuAddDeviceNeedsCloud)}</span
-              >
-            </span>
-          {:else}
-            <span
-              class="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
-              >{vault.t(I18N_KEYS.IdentityMenuAddDeviceHint)}</span
+          <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <span class="min-w-0 flex-auto text-sm font-medium"
+              >{vault.t(I18N_KEYS.AddDeviceTitle)}</span
             >
-            <Plus class="size-4 flex-none" aria-hidden="true" />
-          {/if}
+            {#if needsCloud}
+              <span class="nk-tag nk-tag-warning min-w-0">
+                <Lock class="size-3 flex-none" aria-hidden="true" />
+                <span class="whitespace-normal"
+                  >{vault.t(I18N_KEYS.IdentityMenuAddDeviceNeedsCloud)}</span
+                >
+              </span>
+            {:else}
+              <span
+                class="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
+                >{vault.t(I18N_KEYS.IdentityMenuAddDeviceHint)}</span
+              >
+              <Plus class="size-4 flex-none" aria-hidden="true" />
+            {/if}
+          </span>
         </button>
       {/if}
     </div>

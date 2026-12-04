@@ -61,7 +61,7 @@ and one unlocked without any.
 </script>
 
 <div class="grid gap-4">
-  <header class="flex items-center justify-between gap-3">
+  <header class="flex flex-wrap items-center justify-between gap-3">
     <h2 class="text-lg font-semibold tracking-tight text-foreground">
       {vault.t(I18N_KEYS.IdentityOverviewEyebrow)}
     </h2>

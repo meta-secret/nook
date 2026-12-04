@@ -283,6 +283,12 @@
     authenticatorCodes = {}
   }
 
+  // On phones the document scrolls beneath the sticky vault bar. Start the
+  // chooser at the top each time it mounts, including on return from fields.
+  function showPickerStart() {
+    document.documentElement.scrollTop = 0
+  }
+
   function openAddSecret() {
     editLoadSequence += 1
     releaseEditingItem()
@@ -623,7 +629,7 @@
       data-testid="add-secret-panel"
     >
       {#if formSelectedType.kind === SecretTypeSelectionKind.ChoosingType}
-        <div class="mb-3">
+        <div class="mb-3" {@attach showPickerStart}>
           <BackButton
             label={vault.t(I18N_KEYS.WorkspaceBackToVault)}
             showLabel
