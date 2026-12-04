@@ -70,7 +70,7 @@ Inner pages use quiet page bars instead.
     {#key vault.locale}
       <h1
         id="identities-hero-title"
-        class="font-sans text-[clamp(1.75rem,4.5vw,2.75rem)] leading-[1.05] font-light tracking-[-0.045em] text-foreground"
+        class="font-sans text-[clamp(1.75rem,4.5vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-foreground"
         use:scramble
       >
         {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}

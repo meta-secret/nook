@@ -328,7 +328,7 @@ panel sits inside the card, which then spans the full row.
       <span class="truncate text-xs text-muted-foreground">{hint}</span>
     </span>
     <ChevronRight
-      class="size-4 flex-none text-muted-foreground opacity-60"
+      class="size-4 flex-none text-muted-foreground"
       aria-hidden="true"
     />
   </button>
@@ -475,7 +475,7 @@ panel sits inside the card, which then spans the full row.
             >
           </span>
           <ChevronRight
-            class="size-4 flex-none text-muted-foreground opacity-60"
+            class="size-4 flex-none text-muted-foreground"
             aria-hidden="true"
           />
         </button>
@@ -539,7 +539,7 @@ panel sits inside the card, which then spans the full row.
                   />
                 {:else}
                   <Lock
-                    class="size-3.5 flex-none text-muted-foreground opacity-70"
+                    class="size-3.5 flex-none text-muted-foreground"
                     aria-hidden="true"
                   />
                 {/if}
@@ -560,7 +560,7 @@ panel sits inside the card, which then spans the full row.
               {/if}
               {#if row.state === IdentityVaultRowState.Open || row.state === IdentityVaultRowState.Available}
                 <ChevronRight
-                  class="size-4 flex-none text-muted-foreground opacity-60"
+                  class="size-4 flex-none text-muted-foreground"
                   aria-hidden="true"
                 />
               {/if}
@@ -597,7 +597,7 @@ panel sits inside the card, which then spans the full row.
           <li>
             <button
               type="button"
-              class="nk-vault-row nk-vault-row-add text-muted-foreground hover:text-foreground"
+              class="nk-vault-row nk-vault-row-add font-medium text-foreground"
               data-testid="identity-new-vault"
               disabled={busy}
               onclick={openNewVault}

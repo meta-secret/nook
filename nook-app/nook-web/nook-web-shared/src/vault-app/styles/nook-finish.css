@@ -1,5 +1,5 @@
-/* Shared steel buttons, action plates, wordmark, stepped bands and header
- * weave. Loaded after nook-identity.css to finish the shared shapes. */
+/* Shared steel buttons, action plates, wordmark, and stepped bands.
+ * Loaded after nook-identity.css to finish the shared shapes. */
 @layer components {
   /* Maker's lockup: a tracked label run out into a hairline that ends in a
    * small diamond, as engraved beside the mark on a blade. */
@@ -196,22 +196,6 @@
   .app-header::after {
     --nk-step-at: 6rem;
   }
-}
-
-/* A faint neutral weave for matte faces. */
-:root,
-.dark {
-  --nk-g10:
-    repeating-linear-gradient(
-      45deg,
-      color-mix(in srgb, var(--dim) 3.5%, transparent) 0 1px,
-      transparent 1px 4px
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      color-mix(in srgb, var(--dim) 3.5%, transparent) 0 1px,
-      transparent 1px 4px
-    );
 }
 
 /* Keep the sheen and cut edge on the same light face as setup actions. */

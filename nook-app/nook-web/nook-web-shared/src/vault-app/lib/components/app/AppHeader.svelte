@@ -131,7 +131,7 @@
 </script>
 
 <header
-  class="app-header border-b border-border/50 bg-card"
+  class="app-header border-b border-border bg-card"
 >
   <div
     class="mx-auto flex items-center justify-between gap-4 px-4 py-2 sm:px-6 {shellWidth}"
