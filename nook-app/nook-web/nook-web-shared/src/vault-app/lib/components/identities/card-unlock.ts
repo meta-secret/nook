@@ -15,19 +15,19 @@ export enum UnlockPageKind {
   Stay = "stay",
 }
 
-export type UnlockPage =
+type RoutedUnlockPage =
   | { readonly kind: UnlockPageKind.Route; readonly route: WorkspaceRoute }
   | {
       readonly kind: UnlockPageKind.KeyringCloud;
       readonly location: WorkspaceLocation;
     }
-  | { readonly kind: UnlockPageKind.KeyringImport }
-  | { readonly kind: UnlockPageKind.Stay };
+  | { readonly kind: UnlockPageKind.KeyringImport };
+
+export type UnlockPage =
+  RoutedUnlockPage | { readonly kind: UnlockPageKind.Stay };
 
 /** A resumed route keeps its own intent. Only a card action supplies a new one. */
-export function unlockLocation(
-  page: Exclude<UnlockPage, { kind: UnlockPageKind.Stay }>,
-): WorkspaceLocation {
+export function unlockLocation(page: RoutedUnlockPage): WorkspaceLocation {
   switch (page.kind) {
     case UnlockPageKind.Route:
       return WorkspaceLocation.current(page.route);
