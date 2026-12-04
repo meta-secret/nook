@@ -1,4 +1,4 @@
-<!-- The Rust checklist owns progress. Optional import is separate. -->
+<!-- Optional import is part of setup but does not count toward protection progress. -->
 <script lang="ts">
   import { ArrowRight, Check, Download, Lock, X } from '@lucide/svelte'
   import {
@@ -35,6 +35,7 @@
     onClose: () => void
   } = $props()
 
+  const importDescriptionId = $props.id()
   const steps = $derived(health.checklist)
 
   /** The step the journey is at: the first one that can be done now, or -1
@@ -225,34 +226,44 @@
         </div>
       </li>
     {/each}
-  </ol>
-  {#if onImport}
-    <button
-      type="button"
-      class="grid min-h-11 w-full cursor-pointer grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 py-1 text-left transition-colors enabled:hover:bg-accent enabled:active:bg-recess focus-visible:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
-      data-testid="identity-protection-import"
-      aria-expanded={importChooser?.expanded}
-      aria-controls={importChooser?.id}
-      disabled={busy}
-      onclick={onImport}
-    >
-      <span class="grid size-7 place-items-center justify-self-center rounded-full border border-border text-muted-foreground">
-        <Download class="size-3.5" aria-hidden="true" />
-      </span>
-      <span class="step-copy">
-        <span class="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
-          {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
-          <span class="text-xs font-normal text-muted-foreground">{vault.t(I18N_KEYS.CommonOptional)}</span>
+    {#if onImport}
+      <li class="step">
+        <span class="marker" aria-hidden="true">
+          <Download class="size-3.5" />
         </span>
-        {#if importVaultName}
-          <span class="text-xs text-muted-foreground">
-            {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
-          </span>
-        {/if}
-      </span>
-      <ArrowRight class="mr-3 size-4" aria-hidden="true" />
-    </button>
-  {/if}
+        <div class="step-body">
+          <div class="step-copy" id={importDescriptionId}>
+            <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] font-semibold">
+              {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+              <span class="border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
+                {vault.t(I18N_KEYS.CommonOptional)}
+              </span>
+            </h3>
+            {#if importVaultName}
+              <span class="text-[0.8125rem] text-pretty text-muted-foreground">
+                {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
+              </span>
+            {/if}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere border-muted-foreground"
+            data-testid="identity-protection-import"
+            aria-describedby={importDescriptionId}
+            aria-expanded={importChooser?.expanded}
+            aria-controls={importChooser?.id}
+            disabled={busy}
+            onclick={onImport}
+          >
+            {vault.t(I18N_KEYS.WorkspaceSectionImport)}
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        </div>
+      </li>
+    {/if}
+  </ol>
 </div>
 
 <style>

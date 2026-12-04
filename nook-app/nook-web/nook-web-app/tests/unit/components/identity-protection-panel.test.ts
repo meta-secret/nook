@@ -230,15 +230,22 @@ describe('identity protection checklist', () => {
     expect(view.queryByTestId('identity-protection-import')).toBeFalsy()
   })
 
-  test('optional import targets the named vault without changing the checklist', async () => {
+  test('optional import comes last without counting toward protection progress', async () => {
     const onImport = vi.fn()
     const view = renderPanel(
       assess_identity_health(0, 0, 1, 0, NOT_OFFERED, NOT_JOINED),
       { onImport, importVaultName: 'Workshop' },
     )
-    const action = view.getByTestId('identity-protection-import')
-    expect(action.textContent).toContain('Workshop')
-    expect(action.closest('ol')).toBeFalsy()
+    const action = view.getByRole('button', {
+      name: view.vault.t(I18N_KEYS.WorkspaceSectionImport),
+      description: /Workshop/,
+    })
+    const items = view.getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items.at(-1)).toBe(action.closest('li'))
+    expect(items.at(-1)?.textContent).toContain(
+      view.vault.t(I18N_KEYS.CommonOptional),
+    )
     await fireEvent.click(action)
     expect(onImport).toHaveBeenCalledOnce()
     expect(view.onAction).not.toHaveBeenCalled()
