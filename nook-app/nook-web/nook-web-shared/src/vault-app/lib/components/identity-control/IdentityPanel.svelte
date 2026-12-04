@@ -231,17 +231,17 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
 )}
   <button
     type="button"
-    class="nk-identity-menu-item nk-plate"
+    class="nk-identity-menu-item nk-frame-tab nk-plate"
     data-testid={testId}
     onclick={onSelect}
   >
     <span class="nk-vault-icon" aria-hidden="true">{@render icon()}</span>
     <span class="flex min-w-0 flex-1 flex-col">
-      <span class="truncate text-sm font-medium text-foreground">{label}</span>
-      <span class="truncate text-xs text-muted-foreground">{hint}</span>
+      <span class="wrap-anywhere text-sm font-medium text-foreground">{label}</span>
+      <span class="wrap-anywhere text-xs text-muted-foreground">{hint}</span>
     </span>
     <ChevronRight
-      class="size-4 flex-none text-muted-foreground opacity-60"
+      class="size-4 flex-none stroke-[2.5]"
       aria-hidden="true"
     />
   </button>

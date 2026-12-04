@@ -151,7 +151,7 @@ extension), usable once it is open.
 </script>
 
 <div
-  class="grid min-w-0 content-start gap-7"
+  class="grid min-w-0 grid-cols-1 content-start gap-7"
   data-testid="vault-panel-beside"
   data-store-id={row.storeId}
   data-state={row.state}
@@ -169,7 +169,7 @@ extension), usable once it is open.
           <FolderKey class="size-4" />
         {/if}
       </span>
-      <span class="grid min-w-0 flex-1 gap-0.5">
+      <span class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
         {#if renaming}
           <form class="flex min-w-0 items-center gap-2" onsubmit={saveRename}>
             <!-- svelte-ignore a11y_autofocus -->
@@ -249,7 +249,7 @@ extension), usable once it is open.
          its pages below, rather than a bare button. -->
     <button
       type="button"
-      class="nk-identity-menu-item nk-plate nk-identity-menu-lead group w-full max-w-md py-3"
+      class="nk-identity-menu-item nk-frame-keytag nk-plate nk-identity-menu-lead w-full max-w-md py-3"
       data-testid="vault-panel-open"
       disabled={busy}
       onclick={onOpen}
@@ -258,15 +258,15 @@ extension), usable once it is open.
         <FolderOpen class="size-4" />
       </span>
       <span class="flex min-w-0 flex-1 flex-col">
-        <span class="truncate text-[0.9375rem] font-medium text-foreground"
+        <span class="wrap-anywhere text-[0.9375rem] font-semibold"
           >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}</span
         >
-        <span class="truncate text-xs text-muted-foreground"
+        <span class="wrap-anywhere text-xs"
           >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpenHint)}</span
         >
       </span>
       <ArrowRight
-        class="size-4 flex-none text-muted-foreground transition-transform group-hover:translate-x-0.5"
+        class="size-4 flex-none stroke-[2.5]"
         aria-hidden="true"
       />
     </button>
@@ -340,7 +340,7 @@ extension), usable once it is open.
     </section>
   {/if}
 
-  <section class="grid gap-3 border-t border-border pt-5">
+  <section class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-5">
     <header class="flex items-baseline justify-between gap-3">
       <h3
         class="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground"
@@ -355,11 +355,11 @@ extension), usable once it is open.
         </span>
       {/if}
     </header>
-    <div class="grid gap-2 sm:grid-cols-2" data-testid="vault-panel-manage">
+    <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" data-testid="vault-panel-manage">
       {#each manageItems as item (item.section)}
         <button
           type="button"
-          class="nk-identity-menu-item nk-plate disabled:cursor-default disabled:opacity-45"
+          class="nk-identity-menu-item nk-frame-tab nk-plate"
           data-testid={item.testId}
           disabled={busy || !open}
           onclick={() => onManage(item.section)}
@@ -369,7 +369,7 @@ extension), usable once it is open.
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="flex min-w-0 items-baseline gap-2">
-              <span class="truncate text-sm font-medium text-foreground"
+              <span class="wrap-anywhere text-sm font-medium text-foreground"
                 >{item.title}</span
               >
               {#if item.count}
@@ -380,13 +380,13 @@ extension), usable once it is open.
               {/if}
             </span>
             <span
-              class="truncate text-xs text-muted-foreground"
+              class="wrap-anywhere text-xs text-muted-foreground"
               data-testid="{item.testId}-hint">{item.hint}</span
             >
           </span>
           {#if open}
             <ChevronRight
-              class="size-4 flex-none text-muted-foreground opacity-60"
+              class="size-4 flex-none stroke-[2.5]"
               aria-hidden="true"
             />
           {:else}

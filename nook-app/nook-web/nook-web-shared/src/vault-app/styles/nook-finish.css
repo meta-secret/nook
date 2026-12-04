@@ -99,74 +99,64 @@
     content: none;
   }
 
-  /* Plate: an action tile set apart by tone, not by a border: a raised
-   * steel face lit along its top, its foot cut like a tanto tip that stays
-   * open to the background, its cut edge lit. Hover lifts the face. */
+  /* The shared frame draws a continuous 1px edge, including the diagonal.
+   * Keep the entire tile clickable and invert only the primary action. */
   .nk-plate {
-    position: relative;
-    border-color: transparent;
-    background-color: color-mix(in srgb, var(--card) 50%, var(--secondary));
-    background-image: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--steel-hi) 4%, transparent),
-      transparent 70%
-    );
-    box-shadow: inset 0 1px 0
-      color-mix(in srgb, var(--steel-hi) 7%, transparent);
-    clip-path: polygon(
-      0 0,
-      100% 0,
-      100% calc(100% - 12px),
-      calc(100% - 12px) 100%,
-      0 100%
-    );
-    transition: background-color 0.15s;
+    min-width: 0;
+    --nk-cut: 12px;
+    --nk-edge: var(--muted-foreground);
+    --nk-face: var(--secondary);
+    color: var(--foreground);
   }
-  .nk-plate::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: 12px;
-    height: 12px;
-    pointer-events: none;
-    background: linear-gradient(
-      to top left,
-      transparent calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% + 0.75px),
-      transparent calc(50% + 0.75px)
-    );
+  .dark .nk-plate {
+    --nk-face: var(--background);
   }
-  .nk-plate:hover:not(:disabled),
-  .nk-plate:focus-visible {
-    background-color: color-mix(in srgb, var(--card) 15%, var(--secondary));
+  .nk-plate:hover:enabled {
+    --nk-edge: var(--foreground);
+    --nk-face: var(--accent);
   }
-  /* The lead plate commits (opens the vault): cut at the top like the
-   * primary actions, not at the foot. */
   .nk-plate.nk-identity-menu-lead {
-    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+    --nk-edge: var(--foreground);
+    --nk-face: var(--primary);
+    color: var(--primary-foreground);
   }
-  .nk-plate.nk-identity-menu-lead::after {
-    top: 0;
-    bottom: auto;
-    background: linear-gradient(
-      to top right,
-      transparent calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% + 0.75px),
-      transparent calc(50% + 0.75px)
-    );
+  .nk-plate.nk-identity-menu-lead:hover:enabled {
+    --nk-face: var(--foreground);
   }
-  /* Keyboard focus: square the plate off, drop the cut edge and draw the
-   * standard ring, as primaries and foot-cut buttons do. */
+  .nk-plate .nk-vault-icon {
+    background: var(--card);
+    color: var(--foreground);
+  }
+  .nk-plate:disabled {
+    --nk-face: var(--card);
+    --nk-edge: var(--border);
+    color: var(--muted-foreground);
+    cursor: default;
+  }
+  .nk-plate:disabled > * {
+    opacity: 0.65;
+  }
   .nk-plate:focus-visible {
+    --nk-cut-in: 0px;
     clip-path: none;
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .nk-plate:focus-visible::after {
-    content: none;
+  @media (forced-colors: active) {
+    /* System colors can flatten both layers of a clipped frame. */
+    .nk-plate {
+      clip-path: none;
+      border: 1px solid ButtonText;
+    }
+    .nk-plate::before {
+      content: none;
+    }
+    .nk-plate:disabled {
+      border-color: GrayText;
+    }
+    .nk-plate:focus-visible {
+      outline-color: Highlight;
+    }
   }
 
   .nk-shell {

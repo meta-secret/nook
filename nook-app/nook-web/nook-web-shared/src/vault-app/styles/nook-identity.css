@@ -671,18 +671,8 @@
     min-height: 2.75rem;
     padding: 0.375rem 0.625rem;
     border: 0;
-    background: none;
     text-align: left;
     cursor: pointer;
-  }
-  .nk-identity-menu-item:hover:not(:disabled),
-  .nk-identity-menu-item:focus-visible {
-    background: var(--accent);
-    outline: none;
-  }
-  .nk-identity-menu-lead .nk-vault-icon {
-    border-color: var(--success);
-    color: var(--success);
   }
 
   /* Page bar: a framed tab on the access gate, a flat band in the shell. */
