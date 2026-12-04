@@ -23,7 +23,6 @@ function card(status: IdentityCardStatus): IdentityCardView {
     identityId: 'identity-personal',
     label: 'Personal',
     monogram: 'P',
-    hue: 285,
     fingerprint: [],
     setupState: NookIdentitySetupState.Established,
     keyCount: 1,

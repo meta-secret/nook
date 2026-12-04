@@ -19,12 +19,12 @@
     --nk-cut-in: calc(var(--nk-cut) - 0.41px);
     --nk-edge: linear-gradient(
       150deg,
-      color-mix(in oklch, var(--steel-hi) 55%, var(--border)) 0,
+      color-mix(in srgb, var(--steel-hi) 55%, var(--border)) 0,
       var(--border) 4.5rem
     );
     --nk-face: linear-gradient(
       180deg,
-      color-mix(in oklch, var(--card) 96%, var(--steel-hi)) 0,
+      color-mix(in srgb, var(--card) 96%, var(--steel-hi)) 0,
       var(--card) 5rem
     );
     --nk-shape: polygon(
@@ -126,8 +126,8 @@
   .nk-frame-interactive:focus-within {
     --nk-edge: linear-gradient(
       150deg,
-      color-mix(in oklch, var(--titanium) 70%, transparent) 0,
-      color-mix(in oklch, var(--foreground) 22%, transparent) 5rem
+      color-mix(in srgb, var(--titanium) 70%, transparent) 0,
+      color-mix(in srgb, var(--foreground) 22%, transparent) 5rem
     );
   }
   /* A live frame: its edge lit like the cutting edge, brightest at the cut. */
@@ -135,8 +135,8 @@
   .nk-frame-live:hover {
     --nk-edge: linear-gradient(
       150deg,
-      color-mix(in oklch, var(--success) 70%, transparent) 0,
-      color-mix(in oklch, var(--success) 25%, transparent) 9rem
+      color-mix(in srgb, var(--titanium) 70%, transparent) 0,
+      color-mix(in srgb, var(--titanium) 25%, transparent) 9rem
     );
   }
 
@@ -147,11 +147,11 @@
     background: var(--card)
       linear-gradient(
         180deg,
-        color-mix(in oklch, var(--card) 96%, var(--steel-hi)),
+        color-mix(in srgb, var(--card) 96%, var(--steel-hi)),
         var(--card) 4rem
       );
     box-shadow: inset 2px 0 0
-      color-mix(in oklch, var(--foreground) 45%, transparent);
+      color-mix(in srgb, var(--foreground) 45%, transparent);
   }
   .nk-banner {
     border: 1px solid var(--border);
@@ -214,7 +214,7 @@
     gap: 0.25rem 1.25rem;
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    color: color-mix(in oklch, var(--foreground) 82%, transparent);
+    color: color-mix(in srgb, var(--foreground) 82%, transparent);
   }
   .nk-spec-key {
     margin-right: 0.5rem;
@@ -267,12 +267,12 @@
   .nk-slot-sealed {
     --nk-face: repeating-linear-gradient(
       135deg,
-      color-mix(in oklch, var(--muted) 55%, var(--card)) 0 1px,
+      color-mix(in srgb, var(--muted) 55%, var(--card)) 0 1px,
       var(--card) 1px 7px
     );
   }
   .nk-slot-open {
-    --nk-edge: color-mix(in oklch, var(--foreground) 42%, transparent);
+    --nk-edge: color-mix(in srgb, var(--foreground) 42%, transparent);
   }
 
   /* Live ciphertext (decorative only). */
@@ -289,7 +289,7 @@
     color: var(--muted-foreground);
   }
   .nk-cipher-hot {
-    color: var(--success);
+    color: var(--terminal);
   }
   .nk-cipher-strip {
     display: inline-block;
@@ -316,7 +316,7 @@
     height: 0.9rem;
     margin-left: 0.125rem;
     vertical-align: -2px;
-    background: var(--success);
+    background: var(--terminal);
     animation: nk-caret 1.1s steps(1) infinite;
   }
 
@@ -329,7 +329,7 @@
     --nk-face:
       radial-gradient(
         ellipse 60% 140% at 88% -10%,
-        color-mix(in oklch, var(--steel-hi) 4%, transparent),
+        color-mix(in srgb, var(--steel-hi) 4%, transparent),
         transparent 70%
       ),
       var(--nk-g10), var(--card);
@@ -345,14 +345,14 @@
     pointer-events: none;
     background:
       linear-gradient(
-          color-mix(in oklch, var(--foreground) 30%, transparent),
-          color-mix(in oklch, var(--foreground) 30%, transparent)
+          color-mix(in srgb, var(--foreground) 30%, transparent),
+          color-mix(in srgb, var(--foreground) 30%, transparent)
         )
         0 0 / calc(4.5rem + 3px) 100% no-repeat,
       linear-gradient(
         90deg,
         transparent,
-        color-mix(in oklch, var(--steel-hi) 45%, transparent) 62%,
+        color-mix(in srgb, var(--steel-hi) 45%, transparent) 62%,
         transparent
       );
     clip-path: var(--nk-step-foot);
@@ -414,7 +414,7 @@
     color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
   }
   .nk-terminal-sigil {
-    color: var(--success);
+    color: var(--terminal);
   }
   .nk-terminal-command {
     color: color-mix(in oklab, var(--foreground) 88%, transparent);
@@ -471,8 +471,9 @@
     color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
   }
   .nk-terminal-armor .nk-cipher-hot {
-    color: var(--success);
-    text-shadow: 0 0 0.5rem color-mix(in oklab, var(--success) 75%, transparent);
+    color: var(--terminal);
+    text-shadow: 0 0 0.5rem
+      color-mix(in oklab, var(--terminal) 75%, transparent);
   }
   @media (width < 48rem) {
     .nk-terminal-main {
@@ -504,22 +505,9 @@
       7px 100%,
       0 calc(100% - 7px)
     );
-    background: linear-gradient(
-      160deg,
-      oklch(0.96 0.012 var(--nk-hue, 250)),
-      oklch(0.85 0.02 var(--nk-hue, 250))
-    );
-    box-shadow: inset 0 1px 0 white;
-    color: oklch(0.36 0.04 var(--nk-hue, 250));
-  }
-  .dark .nk-monogram {
-    background: linear-gradient(
-      160deg,
-      oklch(0.42 0.02 var(--nk-hue, 250)),
-      oklch(0.24 0.015 var(--nk-hue, 250))
-    );
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 18%);
-    color: oklch(0.92 0.015 var(--nk-hue, 250));
+    background: linear-gradient(160deg, var(--accent), var(--tile));
+    box-shadow: inset 0 1px 0 var(--border);
+    color: var(--foreground);
   }
   .nk-monogram-sm {
     width: 2rem;
@@ -553,7 +541,7 @@
     z-index: 1;
     width: 1rem;
     height: 2px;
-    background: color-mix(in oklch, var(--titanium) 75%, white);
+    background: color-mix(in srgb, var(--titanium) 75%, white);
     transform: rotate(45deg);
   }
   .nk-frame-live .nk-edge-glint {
@@ -564,13 +552,13 @@
     font-size: 0.6875rem;
     letter-spacing: 0.08em;
     white-space: nowrap;
-    color: color-mix(in oklch, var(--muted-foreground) 80%, transparent);
+    color: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
   }
   /* Names the words as the keyring's ID: a small squared stamp before them. */
   .nk-fingerprint-label {
     flex: none;
     padding: 0 0.3125rem;
-    border: 1px solid color-mix(in oklch, currentColor 45%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
     font-size: 0.5625rem;
     line-height: 0.875rem;
     letter-spacing: 0.14em;
@@ -590,7 +578,7 @@
     cursor: pointer;
   }
   .nk-vault-row:hover:not(:disabled) {
-    background: color-mix(in oklch, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--accent) 70%, transparent);
   }
   /* Stacked rows: a hairline between neighbours, inset past the icon. */
   .nk-vault-row + .nk-vault-row {
@@ -617,7 +605,7 @@
   }
   .nk-vault-row[aria-current="true"],
   .nk-vault-row[aria-pressed="true"] {
-    background: color-mix(in oklch, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 55%, transparent);
   }
   /* A card row whose panel is open beside the card. */
   .nk-vault-row[aria-expanded="true"] {
@@ -639,7 +627,7 @@
   }
   .nk-vault-passphrase:hover:not(:disabled),
   .nk-vault-passphrase[aria-expanded="true"] {
-    background: color-mix(in oklch, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--accent) 70%, transparent);
     color: var(--foreground);
   }
   .nk-vault-passphrase:focus-visible {
@@ -653,10 +641,10 @@
     width: 1.75rem;
     height: 1.75rem;
     border: 0;
-    background: color-mix(in oklch, var(--background) 65%, var(--card));
+    background: var(--tile);
     box-shadow:
       inset 0 1px 3px var(--pocket-shade),
-      inset 0 -1px 0 color-mix(in oklch, var(--steel-hi) 7%, transparent);
+      inset 0 -1px 0 color-mix(in srgb, var(--steel-hi) 7%, transparent);
     color: var(--muted-foreground);
     clip-path: polygon(
       3px 0,
@@ -683,7 +671,7 @@
     height: 0;
     align-self: center;
     border-bottom: 1px dotted
-      color-mix(in oklch, var(--foreground) 16%, transparent);
+      color-mix(in srgb, var(--foreground) 16%, transparent);
     transform: translateY(0.25rem);
   }
   .nk-card-actions {
@@ -693,7 +681,7 @@
     margin-top: auto;
     border-top: 1px solid var(--border);
     box-shadow: inset 0 1px 0
-      color-mix(in oklch, var(--steel-hi) 5%, transparent);
+      color-mix(in srgb, var(--steel-hi) 5%, transparent);
   }
   /* The card's own actions (lock, unlock, use) read like its other rows:
    * left-aligned, sentence case, the icon leading. */
@@ -787,7 +775,7 @@
   }
   .nk-pair-node[data-state="missing"] {
     border-style: dashed;
-    border-color: color-mix(in oklch, var(--warning) 70%, transparent);
+    border-color: color-mix(in srgb, var(--warning) 70%, transparent);
     color: var(--warning);
   }
   .nk-pair-link {
@@ -866,7 +854,7 @@
     background: var(--background)
       linear-gradient(
         180deg,
-        color-mix(in oklch, var(--background) 96%, var(--steel-hi)),
+        color-mix(in srgb, var(--background) 96%, var(--steel-hi)),
         var(--background) 6rem
       );
   }

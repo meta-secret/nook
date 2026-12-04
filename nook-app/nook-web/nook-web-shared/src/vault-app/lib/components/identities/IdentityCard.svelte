@@ -379,7 +379,7 @@ panel sits inside the card, which then spans the full row.
       class="@container relative flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5"
     >
       <span class="relative inline-flex flex-none" title={keysLine}>
-        <span class="nk-monogram" style:--nk-hue={card.hue} aria-hidden="true">
+        <span class="nk-monogram" aria-hidden="true">
           {card.monogram}
         </span>
         <span class="nk-key-badge" aria-hidden="true">

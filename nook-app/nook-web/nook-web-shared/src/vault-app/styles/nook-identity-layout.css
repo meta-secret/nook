@@ -24,13 +24,13 @@
     color: var(--titanium);
   }
   .nk-subpanel-head-accent::after {
-    background: color-mix(in oklch, var(--titanium) 35%, var(--border));
+    background: color-mix(in srgb, var(--titanium) 35%, var(--border));
   }
   /* Recessed: set below the surface it sits on, for what is read rather
    * than acted on. */
   .nk-subpanel-recessed {
-    border: 1px solid color-mix(in oklch, var(--border) 60%, transparent);
-    background: color-mix(in oklch, var(--background) 60%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    background: color-mix(in srgb, var(--background) 60%, transparent);
   }
   .nk-identity-cards {
     min-width: 0;
