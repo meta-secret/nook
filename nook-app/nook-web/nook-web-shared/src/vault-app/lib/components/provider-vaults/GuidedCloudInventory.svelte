@@ -242,7 +242,9 @@
       return outcome.kind === GuidedInventoryKind.Connected
     } finally {
       if (version === generation) working = ''
-      if (reader === source) inventoryBusy = false
+      // Refresh advances the generation on this reader. A replacement or
+      // unmount closes it, and its derived source can no longer be read.
+      if (!reader.isClosed) inventoryBusy = false
     }
   }
 
@@ -313,13 +315,13 @@
     inventoryBusy = true
     failure = ''
     try {
-      const checked = await source.check(choice)
+      const checked = await reader.check(choice)
       if (version !== generation) return
       if (checked.isErr()) failure = checked.error
       else checks = [checked.value]
     } finally {
       if (version === generation) working = ''
-      if (reader === source) inventoryBusy = false
+      if (!reader.isClosed) inventoryBusy = false
     }
   }
 </script>

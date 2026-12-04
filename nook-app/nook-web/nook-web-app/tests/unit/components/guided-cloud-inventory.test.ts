@@ -372,6 +372,11 @@ test('a pending join checks its existing request and never offers a second reque
   expect(act.mock.calls).toMatchObject([
     [{ choice: { identity: row.identity }, decision: 'finishJoining' }],
   ])
+  expect(
+    (await view.findByTestId('guided-inventory-backup')).hasAttribute(
+      'disabled',
+    ),
+  ).toBe(false)
 })
 
 test('duplicate, unique and unnamed keyrings use distinct readable headings without repeating identifiers', async () => {
