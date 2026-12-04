@@ -791,60 +791,166 @@
     "verified_plus_more": "{label} +{count} more"
   },
   "help": {
-    "title": "Your vault, optional sync replicas",
-    "subtitle": "One encrypted vault on this device — sync providers keep copies in sync.",
+    "title": "Help",
     "close": "Close Help",
-    "in_this_guide": "In this guide",
-    "diagram": {
-      "label": "Architecture diagram",
-      "device": "This browser (working copy)",
-      "local_projection": "Local encrypted projection",
-      "event_store": "Event store",
-      "device_keys": "Device keys unlock",
-      "sync": "Sync providers (replicas)",
-      "nook_log": "nook-log/v1/vaults",
-      "provider_events": "Provider event files",
-      "set_union": "set union"
+    "search": "Search help",
+    "clear_search": "Clear search",
+    "topics": "Help topics",
+    "no_results": "No matching topics",
+    "search_hint": "Try another word or clear your search.",
+    "related": "Related topics",
+    "tip": "Tip",
+    "results": "Matching topics",
+    "groups": {
+      "start": "Getting started",
+      "vaults": "Using your vault",
+      "devices": "Devices and sync",
+      "safety": "Security and recovery"
     },
-    "sections": {
-      "local-first": {
-        "title": "Your vault",
-        "summary": "A vault is one encrypted database. It always starts in this browser; sync providers are optional replicas — not separate vaults.",
-        "bullet1": "Create a vault here, then add GitHub or Drive in Settings to replicate it.",
-        "bullet2": "Unlock with this device's passkey or PIN.",
-        "bullet3": "Secrets are encrypted before they are saved or synced anywhere.",
-        "bullet4": "No Nook account or central server holds your data."
+    "articles": {
+      "how_it_works": {
+        "title": "How access works",
+        "intro": "A vault holds your logins, notes and other secrets. A keyring controls which devices can open them.",
+        "step1": "Use a passkey or the PIN you set up to unlock your device key.",
+        "step2": "In Simple Vault, members can open every vault their keyring owns. Sentinel vaults also require a quorum of participants.",
+        "step3": "Connect your cloud to exchange encrypted changes between devices. Signing in to the cloud alone cannot unlock a vault.",
+        "tip": "For different access groups in Simple Vault, create separate keyrings before inviting anyone."
+      },
+      "create": {
+        "title": "Set up your first vault",
+        "intro": "In Simple Vault, choose Set up Nook. If you received an invitation, open its link instead.",
+        "step1": "Use an existing Nook passkey or choose Create passkey. Then select Set up cloud sync.",
+        "step2": "Choose Google Drive, iCloud, GitHub or S3. Check the keyrings Nook finds. If yours is listed and accessible, select Use this keyring.",
+        "step3": "To start fresh, select Create new keyring, name the vault and choose Create vault & sync. You can skip the invitation at step 03.",
+        "tip": "For local use, choose Use this device only and name the vault. Clearing browser data can erase your only copy."
+      },
+      "unlock": {
+        "title": "If your passkey won’t unlock Nook",
+        "intro": "Start in the browser profile where you set up this device. Keep its site data intact.",
+        "step1": "Check the selected keyring and unlock the password manager that holds your Nook passkey.",
+        "step2": "Try Unlock again. In the browser prompt, choose the original passkey. Use a PIN only if you set one up here.",
+        "step3": "If the key is missing, check another connected device or a recovery method you set up earlier. A new passkey alone cannot reopen the old keyring.",
+        "tip": "Standard can recreate a device key with a compatible passkey. High security and PIN protection also need local data. A passkey cannot recreate deleted vault records."
+      },
+      "switch": {
+        "title": "Switch keyrings or add a vault",
+        "intro": "The dashboard shows one keyring at a time. Switching changes which vaults, devices and sync settings you see.",
+        "step1": "Open Switch keyring. If names repeat, compare the three-word identifiers or IDs and check the status.",
+        "step2": "Select a keyring and unlock it if asked. Choose New vault below its vault list to use the same access rules.",
+        "step3": "For separate membership, use Create keyring in the switcher. Choose Join keyring to request access to an existing one.",
+        "tip": "If a vault seems to be missing, check which keyring is active before creating another vault."
+      },
+      "save": {
+        "title": "Save and find a login",
+        "intro": "Open the vault where you want the login to be available.",
+        "step1": "Choose Add Secret and select Login. Enter the website address, username and password.",
+        "step2": "Select Save. Search for part of the entry’s name and expand the saved login.",
+        "step3": "Copy the field you need. To update the login, edit the entry and save your changes.",
+        "tip": "If a search comes up empty, clear the type filter and check the current vault."
+      },
+      "import": {
+        "title": "Import passwords and codes",
+        "intro": "On the Keyrings page, select the destination vault and unlock it if asked. Under This vault, choose Import.",
+        "step1": "Select the source and choose the file. Enter the export or database password only for encrypted files.",
+        "step2": "For Google Authenticator, scan the account export QR codes or select their images. Include every code in the set.",
+        "step3": "Run the import and check the result for skipped entries. Verify important logins before removing any unencrypted export files.",
+        "tip": "Only Bitwarden and Proton Pass can transfer supported discoverable ES256 passkeys. Missing or unsupported passkeys may be skipped even when the login imports."
+      },
+      "export": {
+        "title": "Choose an export format",
+        "intro": "Export from your old password manager first. Keep the original until you’ve checked the imported entries.",
+        "step1": "For Bitwarden, use plain or password-protected JSON. Account-restricted files won’t work. For Proton Pass, use JSON, ZIP or an armored data.pgp file.",
+        "step2": "For KeePassXC or Keeper, use CSV or a password-only KDBX 4.0 or 4.1 database. The limits are 64 KiB compressed and 16 MiB uncompressed.",
+        "step3": "Use 1PUX for 1Password, CSV or a CSV ZIP for Dashlane, CSV for LastPass, Apple Passwords or Chromium browsers, or a Safari ZIP containing passwords.",
+        "tip": "For a large compressed database, save a separate copy in KeePassXC with compression off and encryption on."
+      },
+      "extension": {
+        "title": "Set up autofill and website passkeys",
+        "intro": "In a supported desktop browser, open Set up this keyring in Simple Vault. Choose Install extension or, if already installed, Connect extension.",
+        "step1": "Open the extension and set up its protection. In the Nook tab, unlock the intended keyring and approve the extension.",
+        "step2": "On a sign-in page, check the site address. Unlock the extension and choose Fill beside the matching login in the side panel.",
+        "step3": "To save a website passkey, start on the site’s security page. Choose to create a passkey there and follow the extension prompt.",
+        "tip": "If no login appears, check the saved website address and the keyring connected to the extension."
+      },
+      "sentinel": {
+        "title": "Unlock with Sentinel participants",
+        "intro": "Sentinel requires contributions from a minimum number of distinct participants. That number is the unlock threshold.",
+        "step1": "Choose Create Sentinel vault, then Sentinel card stack or Terminal. Set the total number of participants and the unlock threshold.",
+        "step2": "Collect and verify every participant’s response. After setup, deliver each encrypted share to its intended participant.",
+        "step3": "To unlock, send the current request to participants and collect their responses until you reach the threshold.",
+        "tip": "Keep enough participant devices available. Recovery words for a keyring cannot replace the Sentinel threshold."
       },
       "sync": {
-        "title": "Sync providers",
-        "summary": "Connect GitHub or Google Drive to push and pull immutable vault events — credentials move ciphertext only.",
-        "bullet1": "Add sync providers in Settings. Local storage stays the canonical copy.",
-        "bullet2": "Use Sync now or Sync all to reconcile with a provider manually.",
-        "bullet3": "After you save a secret, Nook fans out to every connected provider in the background.",
-        "bullet4": "A provider PAT or OAuth token can read/write the encrypted file — it cannot decrypt secrets."
+        "title": "Sync is missing changes",
+        "intro": "Use the device with the latest changes first. Keep its local data until the other device catches up.",
+        "step1": "Open Sync on both devices. Check the keyring and cloud location. Different accounts can share a location if both have write access.",
+        "step2": "Reconnect any disconnected provider. Check that you can write to the location, then run Sync all from the open vault on the first device.",
+        "step3": "After it finishes, sync the receiving device and check the same vault. If a conflict appears, review it before editing again.",
+        "tip": "For a local-only vault, use Switch keyring to select its keyring. Unlock it, open Keyring and choose Connect your cloud."
       },
-      "conflicts": {
-        "title": "Sync conflicts",
-        "summary": "Event-log vaults merge by appending immutable events.",
-        "bullet1": "New vaults use an append-only event log — concurrent edits on different devices usually merge automatically.",
-        "bullet2": "The local YAML projection cache stays in this browser; providers sync event files under nook-log/v1/vaults/, one folder per vault.",
-        "bullet3": "When concurrent replacements touch the same secret, Nook keeps the candidates until you choose the version to keep.",
-        "bullet4": "After resolution, sync continues normally to all providers."
+      "invite": {
+        "title": "Invite another device",
+        "intro": "A keyring invitation grants access without separate approval. It covers every owned Simple vault. Sentinel still requires a quorum to unlock.",
+        "step1": "Open Devices on the connected keyring or use step 03 in Simple Vault. Check the keyring and choose an account with write access if asked.",
+        "step2": "Generate the invite link. Scan the QR code with the other device or open the copied link there. If the code is too large, use the link.",
+        "step3": "Find the one-time passphrase below the link controls. Enter it on the other device or share it through a separate channel.",
+        "tip": "Keep the link private. If it expires or has already been used, generate a new invitation."
       },
       "join": {
-        "title": "Adding another device (approval flow)",
-        "summary": "Without a QR code, a new browser sends a join request that an approved device must accept.",
-        "bullet1": "Open Nook in the new browser and connect to the same sync provider.",
-        "bullet2": "Review the pending join on a device that already has access.",
-        "bullet3": "Approve it — the new browser receives vault keys and can unlock."
+        "title": "Request access without an invite",
+        "intro": "If the cloud lists a keyring you cannot use, ask a member to approve this device.",
+        "step1": "Expand the keyring, check its three-word identifier and select Request to join.",
+        "step2": "On a connected device, a member opens Devices, checks the request and approves only a device they recognize.",
+        "step3": "On the requesting device, return to the same cloud location. Choose Check join request or Use this keyring if access is already listed.",
+        "tip": "If you created a separate keyring while waiting, open Switch keyring, select Pending join, unlock it and choose Continue setup."
+      },
+      "conflicts": {
+        "title": "Resolve editing conflicts",
+        "intro": "When two devices change the same secret independently, Nook may ask you to choose a version.",
+        "step1": "Pause edits on both devices. In the conflict notice, find the original entry and the short IDs of the alternatives.",
+        "step2": "Check which change is correct with the person or device that made it. Choose Keep beside the matching ID only when you’re sure.",
+        "step3": "Sync the vault again and verify the result on the other device.",
+        "tip": "A security conflict is different. Read the reported reasons and check device access with a trusted member before making further changes."
+      },
+      "recover": {
+        "title": "Keyring recovery with saved words",
+        "intro": "Prepare a recovery passphrase while you still have access. The one-time invitation phrase won’t work here.",
+        "step1": "Open Keys, find Recovery passphrases and choose Add a recovery passphrase. Enter a name and generate the words.",
+        "step2": "Write them down in order, type them back and select Save passphrase. Keep the words somewhere safe outside Nook.",
+        "step3": "To regain access, find the keyring in its synced location, choose Recover with passphrase and enter the saved words in order.",
+        "tip": "Recovery words remain usable until removed. You still need access to the encrypted data."
+      },
+      "privacy": {
+        "title": "Privacy in cloud storage",
+        "intro": "Nook encrypts secrets on your device before sending changes to cloud storage.",
+        "step1": "Check Sync to see which providers hold encrypted copies. Providers can still observe details such as file sizes and update times.",
+        "step2": "Review who can access the storage location. Someone with write access may delete files even if they cannot read the secrets inside.",
+        "step3": "Check Devices separately to see which apps have keyring access. Remove apps you no longer trust.",
+        "tip": "Treat screenshots, clipboard contents and plaintext exports as sensitive. Vault encryption cannot protect copies you share outside Nook."
       },
       "technical": {
-        "title": "Technical details",
-        "summary": "Security-sensitive work runs in a Rust core compiled to WebAssembly inside your browser.",
-        "bullet1": "Each browser creates a public/private keypair; private keys never leave the device.",
-        "bullet2": "Secrets are typed YAML records encrypted independently with age.",
-        "bullet3": "Sync providers store pretty-printed YAML event files, not plaintext secrets or mutable vault snapshots.",
-        "bullet4": "Decrypted secrets exist only in the active browser session."
+        "title": "How encrypted sync works",
+        "intro": "Nook records changes as a sequence of signed events. Devices exchange the events through storage you control.",
+        "step1": "When you save a change, Nook encrypts the new record locally. You can work offline in a vault already stored on this device.",
+        "step2": "When you reconnect and sync, devices exchange missing events. The keyring’s signed history determines which devices have access.",
+        "step3": "Nook checks incoming changes and rebuilds the current view. Independent edits usually merge automatically.",
+        "tip": "Leave the files in nook-log/v1 in place. Renaming or deleting them manually can prevent another device from rebuilding the vault."
+      },
+      "lost": {
+        "title": "Remove a lost device",
+        "intro": "Use another trusted device with access to the affected keyring.",
+        "step1": "Unlock the keyring and open Devices. Check the app names carefully, including any browser extension on the lost device.",
+        "step2": "Choose Remove for the lost app and confirm. Repeat for each affected app and keyring, then sync the changes.",
+        "step3": "Review access to the cloud account and change any passwords the lost device may have exposed.",
+        "tip": "Removing an app protects future changes. It cannot erase copies already on a lost device. Clearing site data also leaves the extension connected."
+      },
+      "receive": {
+        "title": "Connect with an invite link",
+        "intro": "Open the link or scan the QR code on the receiving device. Have the one-time passphrase ready.",
+        "step1": "In a new browser, step 04 starts with Set up this device. Choose Add as a new device to protect a separate local key with a saved passkey, or choose Create passkey.",
+        "step2": "Use Restore an existing device only to recreate the same derived device key with its synced passkey. The device count stays the same.",
+        "step3": "Enter the invite passphrase and follow the cloud prompts. At step 05, choose a vault if asked, check the device name and select Sync vault.",
+        "tip": "Clearing browser data erases the new device’s random local key. Its synced passkey alone cannot bring that key back."
       }
     }
   },
