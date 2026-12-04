@@ -1,7 +1,9 @@
 <script lang="ts">
   import DOMPurify, { type Config } from 'dompurify'
 
-  const sanitizedFragmentConfig: Config = { RETURN_DOM_FRAGMENT: true }
+  const sanitizedFragmentConfig = {
+    RETURN_DOM_FRAGMENT: true,
+  } satisfies Config
 
   type SanitizedMarkupProps = {
     readonly html: string
@@ -12,6 +14,10 @@
 
     readonly attach = (element: HTMLElement): void => {
       const fragment = DOMPurify.sanitize(this.markup, sanitizedFragmentConfig)
+      if (!fragment) {
+        element.replaceChildren()
+        return
+      }
       element.replaceChildren(fragment)
     }
   }
