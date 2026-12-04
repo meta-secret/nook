@@ -192,11 +192,12 @@ describe('vault panel beside the identity card', () => {
 
 describe('identity card unlock', () => {
   test.each([en, ru])(
-    'quick help follows the browser’s protection and leaves the only unlock action on the card',
+    'the locked tip follows protection and opens Help without unlocking',
     async (locale) => {
       const vault = VaultStateTestFixture.create()
       vault.translations = JSON.stringify(locale)
       vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+      const openHelp = vi.spyOn(vault, 'openHelp').mockReturnValue()
       const onUnlock = vi.fn()
       const props: ComponentProps<typeof IdentityCard> = {
         vault,
@@ -206,48 +207,19 @@ describe('identity card unlock', () => {
       }
       const view = render(IdentityCard, props)
       const copy = locale.workspace
-      const help = view.getByRole('region', { name: copy.quick_help })
-      expect(help.querySelector('form, input')).toBeFalsy()
-      expect(view.getAllByRole('tab')).toHaveLength(3)
-      expect(view.getByRole('tabpanel').textContent).toContain(
-        copy.unlock_help_pin,
+      const tip = view.getByRole('region', { name: copy.tip_pin_title })
+      expect(
+        tip.querySelector('form, input, details, ol, [role=tablist]'),
+      ).toBeFalsy()
+      expect(tip.querySelectorAll('button')).toHaveLength(1)
+      expect(tip.textContent).toContain(copy.tip_pin)
+      expect(
+        view.getByTestId('identity-tip-art').getAttribute('aria-hidden'),
+      ).toBe('true')
+      await fireEvent.click(
+        view.getByRole('button', { name: copy.tip_open_help }),
       )
-      for (const [label, question, first, second] of [
-        [
-          copy.section_vaults,
-          copy.missing_vault,
-          copy.missing_vault_hint,
-          copy.missing_vault_choose,
-        ],
-        [
-          copy.section_devices,
-          copy.lost_device,
-          copy.lost_device_hint,
-          copy.lost_device_remove,
-        ],
-        [
-          locale.nav.devices_access,
-          copy.unlock_help,
-          copy.unlock_help_pin,
-          copy.unlock_help_pin_enter,
-        ],
-      ] as const) {
-        const tab = view.getByRole('tab', { name: label })
-        await fireEvent.click(tab)
-        const panel = view.getByRole('tabpanel')
-        expect(tab.getAttribute('aria-controls')).toBe(panel.id)
-        expect(panel.getAttribute('aria-labelledby')).toBe(tab.id)
-        expect(panel.textContent).toContain(question)
-        expect(
-          Array.from(
-            panel.querySelectorAll('ol > li'),
-            (step) => step.textContent,
-          ),
-        ).toEqual([first, second])
-        expect(panel.textContent?.includes(copy.lost_device_caution)).toBe(
-          label === copy.section_devices,
-        )
-      }
+      expect(openHelp).toHaveBeenCalledOnce()
       expect(onUnlock).not.toHaveBeenCalled()
       expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
       const unlock = view.getByRole('button', { name: copy.unlock })
@@ -258,24 +230,15 @@ describe('identity card unlock', () => {
       vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
       await view.rerender({ busy: true })
       expect(unlock.hasAttribute('disabled')).toBe(true)
-      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
-        copy.unlock_help_passkey,
-      )
-      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
-        copy.unlock_help_passkey_choose,
-      )
+      expect(
+        view.getByRole('region', { name: copy.tip_passkey_title }).textContent,
+      ).toContain(copy.tip_passkey)
 
       vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
       await tick()
-      expect(view.getByTestId('identity-unlock').textContent?.trim()).toBe(
-        copy.unlock,
-      )
-      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
-        copy.unlock_help_profile,
-      )
-      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
-        copy.unlock_help_profile_retry,
-      )
+      expect(
+        view.getByRole('region', { name: copy.tip_profile_title }).textContent,
+      ).toContain(copy.tip_profile)
       await view.rerender({
         card: card(IdentityCardStatus.Unlocked),
         busy: false,
@@ -285,51 +248,6 @@ describe('identity card unlock', () => {
       expect(view.getByTestId('identity-card-locked')).toBeTruthy()
     },
   )
-
-  test('quick help moves selection and keyboard focus together and wraps at both ends', async () => {
-    const { view, onUnlock } = renderLocked(
-      IdentityCardStatus.Locked,
-      'store-qwe',
-    )
-    const tabs = view.getAllByRole('tab')
-    expect(view.getByRole('tablist').getAttribute('aria-orientation')).toBe(
-      'horizontal',
-    )
-    const first = view.getByRole('tab', { selected: true })
-    expect(first).toBe(tabs[0])
-    first.focus()
-    for (const key of ['ArrowUp', 'ArrowDown']) {
-      const scroll = new KeyboardEvent('keydown', {
-        key,
-        bubbles: true,
-        cancelable: true,
-      })
-      await fireEvent(first, scroll)
-      expect(scroll.defaultPrevented).toBe(false)
-      expect(view.getByRole('tab', { selected: true })).toBe(first)
-      expect(document.activeElement).toBe(first)
-    }
-    for (const [key, index] of [
-      ['ArrowLeft', 2],
-      ['ArrowRight', 0],
-      ['ArrowRight', 1],
-      ['ArrowLeft', 0],
-      ['End', 2],
-      ['Home', 0],
-    ] as const) {
-      await fireEvent.keyDown(view.getByRole('tab', { selected: true }), {
-        key,
-      })
-      const active = view.getByRole('tab', { selected: true })
-      expect(active).toBe(tabs[index])
-      expect(document.activeElement).toBe(active)
-      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([active])
-      expect(view.getByRole('tabpanel').id).toBe(
-        active.getAttribute('aria-controls'),
-      )
-    }
-    expect(onUnlock).not.toHaveBeenCalled()
-  })
 
   test('the vault panel takes precedence and closes back to one unlock action', async () => {
     const { view } = renderLocked(IdentityCardStatus.Locked, 'store-qwe')

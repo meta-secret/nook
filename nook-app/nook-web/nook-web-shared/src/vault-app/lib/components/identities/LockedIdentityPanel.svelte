@@ -1,202 +1,93 @@
 <script lang="ts">
-  import { Asterisk, Fingerprint, Info, Lock, Smartphone, Vault } from '@lucide/svelte'
+  import { ArrowRight } from '@lucide/svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
+  import KeyringTipArt from './KeyringTipArt.svelte'
 
   let { vault }: { vault: VaultState } = $props()
 
-  const group = $props.id()
-  let current = $state(0)
-  // The selected keyring may have several members with different protection.
-  const access = $derived.by(() => {
+  const heading = $props.id()
+  // A keyring can have several members. Only describe this browser's method.
+  const tip = $derived.by(() => {
     switch (vault.deviceProtectionStatus) {
       case DeviceProtectionStatus.Pin:
-        return {
-          illustration: Asterisk,
-          steps: [I18N_KEYS.WorkspaceUnlockHelpPin, I18N_KEYS.WorkspaceUnlockHelpPinEnter],
-        }
+        return { title: I18N_KEYS.WorkspaceTipPinTitle, body: I18N_KEYS.WorkspaceTipPin }
       case DeviceProtectionStatus.Passkey:
-        return {
-          illustration: Fingerprint,
-          steps: [I18N_KEYS.WorkspaceUnlockHelpPasskey, I18N_KEYS.WorkspaceUnlockHelpPasskeyChoose],
-        }
+        return { title: I18N_KEYS.WorkspaceTipPasskeyTitle, body: I18N_KEYS.WorkspaceTipPasskey }
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Plaintext:
       case DeviceProtectionStatus.PinSetup:
       case DeviceProtectionStatus.Unlocked:
       case DeviceProtectionStatus.Error:
-        return {
-          illustration: Lock,
-          steps: [I18N_KEYS.WorkspaceUnlockHelpProfile, I18N_KEYS.WorkspaceUnlockHelpProfileRetry],
-        }
+        return { title: I18N_KEYS.WorkspaceTipProfileTitle, body: I18N_KEYS.WorkspaceTipProfile }
     }
   })
-  const topics = $derived([
-    {
-      id: 'identity-unlock-help',
-      label: I18N_KEYS.NavDevicesAccess,
-      title: I18N_KEYS.WorkspaceUnlockHelp,
-      ...access,
-    },
-    {
-      id: 'identity-missing-vault-help',
-      label: I18N_KEYS.WorkspaceSectionVaults,
-      illustration: Vault,
-      title: I18N_KEYS.WorkspaceMissingVault,
-      steps: [I18N_KEYS.WorkspaceMissingVaultHint, I18N_KEYS.WorkspaceMissingVaultChoose],
-    },
-    {
-      id: 'identity-lost-device-help',
-      label: I18N_KEYS.WorkspaceSectionDevices,
-      illustration: Smartphone,
-      title: I18N_KEYS.WorkspaceLostDevice,
-      steps: [I18N_KEYS.WorkspaceLostDeviceHint, I18N_KEYS.WorkspaceLostDeviceRemove],
-      caution: I18N_KEYS.WorkspaceLostDeviceCaution,
-    },
-  ] as const)
-
-  function navigate(event: KeyboardEvent): void {
-    if (event.altKey || event.ctrlKey || event.metaKey) return
-    switch (event.key) {
-      case 'Home':
-        current = 0
-        break
-      case 'End':
-        current = topics.length - 1
-        break
-      case 'ArrowRight':
-        current = (current + 1) % topics.length
-        break
-      case 'ArrowLeft':
-        current = (current + topics.length - 1) % topics.length
-        break
-      default:
-        return
-    }
-    event.preventDefault()
-    document.getElementById(`${group}-tab-${current}`)?.focus()
-  }
 </script>
 
 <section
-  class="nk-identity-card-panel nk-frame-tab min-w-0 px-4 pt-2 sm:px-6"
-  aria-labelledby={group}
+  class="nk-identity-card-panel nk-frame-tab min-w-0"
+  aria-labelledby={heading}
   data-testid="identity-card-locked"
 >
-  <header>
-    <h2 id={group} class="font-mono text-xs font-medium tracking-widest text-muted-foreground uppercase">
-      {vault.t(I18N_KEYS.WorkspaceQuickHelp)}
-    </h2>
-    <div role="tablist" aria-labelledby={group} aria-orientation="horizontal">
-      {#each topics as topic, index (topic.id)}
-        <button
-          type="button"
-          role="tab"
-          id={`${group}-tab-${index}`}
-          aria-selected={index === current}
-          aria-controls={`${group}-panel-${index}`}
-          tabindex={index === current ? 0 : -1}
-          data-testid={`${topic.id}-tab`}
-          onclick={() => (current = index)}
-          onkeydown={navigate}
-        >
-          {vault.t(topic.label)}
-        </button>
-      {/each}
-    </div>
-  </header>
-  {#each topics as topic, index (topic.id)}
-    <div
-      role="tabpanel"
-      id={`${group}-panel-${index}`}
-      aria-labelledby={`${group}-tab-${index}`}
-      hidden={index !== current}
-      tabindex="0"
-      data-testid={topic.id}
-    >
-      <h3 class="flex items-center gap-3 text-lg font-semibold leading-snug tracking-tight text-foreground">
-        <topic.illustration class="size-5 shrink-0 text-primary" aria-hidden="true" />
-        {vault.t(topic.title)}
-      </h3>
-      <ol class="mt-4 grid gap-3 text-sm text-pretty">
-        {#each topic.steps as step (step)}
-          <li>{vault.t(step)}</li>
-        {/each}
-      </ol>
-      {#if 'caution' in topic}
-        <p class="mt-3 flex items-start gap-2 text-[0.8125rem] text-pretty text-muted-foreground">
-          <Info class="mt-0.5 mx-0.5 size-4 shrink-0" aria-hidden="true" />
-          {vault.t(topic.caution)}
-        </p>
-      {/if}
-    </div>
-  {/each}
+  <h2 id={heading} class="text-xl font-semibold leading-tight tracking-tight text-balance">
+    {vault.t(tip.title)}
+  </h2>
+  <p class="max-w-[49ch] text-sm leading-relaxed text-pretty text-muted-foreground">
+    {vault.t(tip.body)}
+  </p>
+  <button
+    type="button"
+    class="group inline-flex min-h-11 items-center gap-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    data-testid="identity-tip-help"
+    onclick={() => vault.openHelp()}
+  >
+    {vault.t(I18N_KEYS.WorkspaceTipOpenHelp)}
+    <ArrowRight class="size-4" aria-hidden="true" />
+  </button>
+  <div class="art" data-testid="identity-tip-art" aria-hidden="true">
+    <KeyringTipArt passkey={vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey} />
+  </div>
 </section>
 
 <style>
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    column-gap: 1.5rem;
-    border-bottom: 1px solid var(--border);
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 11.25rem;
+    grid-template-rows: auto auto auto;
+    gap: 0.625rem 1.5rem;
+    padding: 1.625rem 1.75rem;
   }
-  [role='tablist'] {
-    display: flex;
-    gap: 1.5rem;
+  h2 {
+    align-self: end;
   }
   button {
-    min-height: 2.75rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--muted-foreground);
+    align-self: start;
   }
-  button:hover {
-    color: var(--foreground);
+  .art {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
+    aspect-ratio: 180 / 155;
   }
-  button[aria-selected='true'] {
-    color: var(--primary);
-    box-shadow: inset 0 -2px var(--primary);
-  }
-  [role='tabpanel'] {
-    padding-block: 1.5rem 2rem;
-  }
-  ol {
-    padding-inline-start: 1.25rem;
-    list-style-type: decimal-leading-zero;
-  }
-  li {
-    padding-inline-start: 0.75rem;
-  }
-  li::marker {
-    content: counter(list-item, decimal-leading-zero);
-    color: var(--muted-foreground);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 500;
-  }
-  button:focus-visible,
-  [role='tabpanel']:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -3px;
-  }
-  @media (width < 32rem) {
-    header {
-      padding-top: 0.5rem;
+  @media (width < 40rem) {
+    section {
+      grid-template-columns: minmax(0, 1fr) 5.5rem;
+      gap: 0.5rem 1rem;
+      padding: 1rem 1.25rem 0.75rem;
     }
-    [role='tablist'] {
-      width: 100%;
-      justify-content: space-between;
-      gap: 0.5rem;
+    h2 {
+      align-self: center;
+      font-size: 1.125rem;
+      overflow-wrap: anywhere;
     }
+    .art {
+      grid-row: 1;
+    }
+    p,
     button {
-      font-size: 0.8125rem;
-    }
-    [role='tabpanel'] {
-      padding-block: 1rem 1.5rem;
+      grid-column: 1 / -1;
     }
   }
 </style>
