@@ -1,16 +1,10 @@
-<!--
-The one big header in the product, as a terminal decrypting the identities
-file: a prompt with a blinking caret, the title decrypting into place, the
-totals as the command's key=value output, and beside them the age-armored
-ciphertext, its BEGIN line and 64-column rows re-encrypting with a lit run.
-Inner pages use quiet page bars instead.
--->
 <script lang="ts">
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../../generated/i18n-keys'
-  import { CipherField, scramble } from '$lib/components/ui/cipher'
+  import DeviceLocations from '../login/DeviceLocations.svelte'
+  import { CipherField } from '$lib/components/ui/cipher'
   import type { VaultState } from '$lib/vault.svelte'
   import type { IdentityTotals } from './identity-card-model'
 
@@ -57,6 +51,9 @@ Inner pages use quiet page bars instead.
   aria-labelledby="identities-hero-title"
   data-testid="identities-hero"
 >
+  <h1 id="identities-hero-title" class="sr-only">
+    {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+  </h1>
   <div class="nk-terminal-main">
     <p class="nk-terminal-prompt">
       <span class="nk-terminal-path"
@@ -67,15 +64,6 @@ Inner pages use quiet page bars instead.
         >{vault.t(I18N_KEYS.WorkspaceIdentitiesPromptCommand)}</span
       ><span class="nk-caret" aria-hidden="true"></span>
     </p>
-    {#key vault.locale}
-      <h1
-        id="identities-hero-title"
-        class="font-sans text-[clamp(1.75rem,4.5vw,2.75rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-foreground"
-        use:scramble
-      >
-        {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
-      </h1>
-    {/key}
     {#if showStats}
       <dl class="nk-terminal-output" data-testid="identities-stats">
         {#each output as pair (pair.label)}
@@ -87,12 +75,16 @@ Inner pages use quiet page bars instead.
       </dl>
     {/if}
   </div>
-  <!-- age wraps armored output at 64 columns: the BEGIN line and four rows.
-       The lit run jumps, then crawls a stretch along its row. -->
+  <figure
+    class="nk-terminal-diagram"
+    aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
+  >
+    <DeviceLocations {vault} compact />
+  </figure>
   <CipherField
     class="nk-terminal-armor"
-    rows={5}
-    columns={64}
+    rows={4}
+    columns={34}
     crawl
     intervalMs={250}
   />

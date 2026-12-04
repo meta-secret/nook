@@ -1,0 +1,229 @@
+<script lang="ts">
+  import { ArrowRightLeft } from '@lucide/svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import VaultPictogram from './VaultPictogram.svelte'
+  import { PictogramKind } from './pictogram-kind'
+
+  let {
+    vault,
+    receiving = false,
+    compact = false,
+  }: { vault: VaultState; receiving?: boolean; compact?: boolean } = $props()
+</script>
+
+<div class="locations" class:receiving class:compact>
+  {#snippet connector()}
+    <span class="connector" aria-hidden="true"
+      ><ArrowRightLeft size={24} strokeWidth={2} /></span
+    >
+  {/snippet}
+  <div class="location source">
+    <span class="location-label">
+      {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
+    </span>
+    <div class="symbol">
+      <VaultPictogram
+        kind={PictogramKind.Device}
+        label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+      />
+    </div>
+  </div>
+  {@render connector()}
+  <div class="location cloud">
+    <span class="location-label"
+      >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
+    >
+    <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
+  </div>
+  {#if !receiving}
+    {@render connector()}
+    <div class="location destination">
+      <span class="location-label">
+        {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
+      </span>
+      <div class="symbol">
+        <span
+          class="device-series"
+          role="img"
+          aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
+        >
+          <VaultPictogram kind={PictogramKind.Device} />
+          <svg
+            class="continuation"
+            viewBox="0 0 15 3"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <circle cx="1.5" cy="1.5" r="1.3" />
+            <circle cx="7.5" cy="1.5" r="1.3" />
+            <circle cx="13.5" cy="1.5" r="1.3" />
+          </svg>
+          <span class="additional"
+            ><VaultPictogram kind={PictogramKind.Device} /></span
+          >
+        </span>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .locations {
+    --cloud-size: calc(17 * var(--dot-pitch));
+    display: grid;
+    grid-template-columns: var(--sender-columns);
+    grid-template-rows: auto auto;
+    row-gap: 10px;
+    margin-top: clamp(18px, 2.5vw, 28px);
+    padding-block: 6px clamp(16px, 2.4vw, 24px);
+    text-align: center;
+  }
+  :global(.dark) .locations:not(.compact) {
+    background: radial-gradient(
+      ellipse closest-side,
+      var(--recess) 24%,
+      transparent
+    );
+  }
+  .locations.receiving {
+    grid-template-columns: var(--receiver-columns);
+  }
+  .location {
+    min-width: 0;
+    display: grid;
+    grid-row: 1 / span 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+  }
+  .location-label {
+    align-self: end;
+    justify-self: center;
+    width: max-content;
+    max-width: calc(100% - 0.25rem);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  .symbol {
+    position: relative;
+    grid-row: 2;
+    display: grid;
+    place-items: center;
+    color: var(--setup-signal);
+  }
+  .source {
+    grid-column: 1;
+  }
+  .cloud {
+    grid-column: 2;
+  }
+  .destination,
+  .receiving .cloud {
+    grid-column: 3;
+  }
+  .receiving .cloud .location-label {
+    justify-self: end;
+    text-align: end;
+  }
+  .receiving .location-label {
+    max-width: min(26vw, 9.5rem);
+  }
+  .source .location-label {
+    justify-self: start;
+    text-align: start;
+  }
+  .destination .location-label {
+    justify-self: end;
+    text-align: end;
+  }
+  .source .symbol {
+    justify-items: start;
+  }
+  .destination .symbol {
+    justify-items: end;
+  }
+  .receiving .source .symbol {
+    justify-items: center;
+  }
+  .additional {
+    color: var(--setup-dim);
+  }
+  .device-series {
+    display: flex;
+    width: var(--destination-width);
+    align-items: center;
+    justify-content: space-between;
+  }
+  .continuation {
+    width: calc(5 * var(--dot-pitch));
+    color: var(--setup-quiet);
+  }
+  .additional {
+    display: flex;
+  }
+  .connector {
+    grid-row: 2;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 4px);
+    gap: 2px;
+    color: var(--setup-quiet);
+  }
+  .connector:nth-child(2) {
+    margin-inline: calc(var(--device-width) + 4px) var(--cloud-gap);
+    grid-column: 1 / span 2;
+  }
+  .connector:nth-child(4) {
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
+    grid-column: 2 / span 2;
+  }
+  .receiving .connector:nth-child(2) {
+    grid-column: 2;
+    margin-inline: 4px;
+  }
+  .connector::before,
+  .connector::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--setup-rule);
+  }
+  @media (max-width: 380px) {
+    .locations:not(.receiving) .connector :global(svg) {
+      width: 14px;
+    }
+  }
+  .locations.compact {
+    --dot-pitch: 2.2px;
+    --device-width: calc(11 * var(--dot-pitch));
+    --destination-width: calc(31 * var(--dot-pitch));
+    --sender-columns: repeat(3, minmax(0, 1fr));
+    --setup-signal: var(--primary);
+    --setup-quiet: var(--muted-foreground);
+    --setup-dim: var(--dim);
+    --setup-rule: var(--border);
+    margin: 0;
+    padding: 0;
+    row-gap: 6px;
+  }
+  .compact .location-label {
+    font-size: 0.75rem;
+  }
+  .compact .connector :global(svg) {
+    width: 16px;
+  }
+  @media (width < 44rem) {
+    .locations.compact {
+      --dot-pitch: 1.8px;
+      row-gap: 4px;
+    }
+    .compact .location-label {
+      font-size: 0.6875rem;
+    }
+  }
+</style>
