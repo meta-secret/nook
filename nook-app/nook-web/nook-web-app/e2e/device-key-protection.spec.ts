@@ -523,7 +523,9 @@ test.describe('passkey device-key protection', () => {
       await expect(page.getByTestId('help-page')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      await page.getByTestId('help-header-close').click()
+      await expect(page.getByTestId('help-navigation-sentinel')).toBeVisible()
+      await expect(page.getByTestId('help-navigation-extension')).toHaveCount(0)
+      await page.getByTestId('help-close-btn').click()
       await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
       await expect(page.getByTestId('get-started-path-sentinel')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
