@@ -78,7 +78,7 @@
   <CipherField
     class="nk-terminal-armor"
     rows={3}
-    columns={34}
+    columns={128}
     crawl
     intervalMs={250}
   />

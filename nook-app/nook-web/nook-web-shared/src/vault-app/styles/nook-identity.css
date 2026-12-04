@@ -352,9 +352,9 @@
   /* The device diagram spans the terminal output and decorative ciphertext. */
   .nk-terminal-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: fit-content(56%) minmax(0, 1fr);
     align-items: center;
-    gap: 0.75rem 1.5rem;
+    gap: 0.75rem 2rem;
     padding: 0.75rem clamp(1rem, 2vw, 1.75rem);
     overflow: hidden;
     --nk-cut: 16px;
@@ -369,7 +369,20 @@
   .nk-terminal-diagram {
     grid-column: 1 / -1;
     justify-self: center;
-    width: min(100%, 35rem);
+    width: 100%;
+  }
+  @media (width >= 48rem) {
+    .nk-terminal-diagram {
+      border-top: 1px solid var(--border);
+      padding-top: 0.625rem;
+    }
+    .nk-terminal-diagram .connector {
+      justify-content: center;
+    }
+    .nk-terminal-diagram .connector::before,
+    .nk-terminal-diagram .connector::after {
+      max-width: 8rem;
+    }
   }
   .nk-terminal-prompt {
     font-size: 0.8125rem;
