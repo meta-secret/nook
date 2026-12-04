@@ -1,9 +1,9 @@
 <script lang="ts">
   import DOMPurify, { type Config } from 'dompurify'
 
-  const sanitizedFragmentConfig = {
+  const sanitizedFragmentConfig: Config & { RETURN_DOM_FRAGMENT: true } = {
     RETURN_DOM_FRAGMENT: true,
-  } satisfies Config
+  }
 
   type SanitizedMarkupProps = {
     readonly html: string
