@@ -250,16 +250,23 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('help-header-close')).toHaveCount(0)
     await expect(navigation).toBeVisible()
     await expect(help.getByTestId('help-section-how-it-works')).toBeVisible()
-    await expect(help.getByTestId('help-device-diagram')).toBeVisible()
+    const visual = help.getByTestId('help-visual')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.how_it_works.title,
+    )
+    await expect(visual.getByTestId('help-device-diagram')).toBeVisible()
     await expect(articles).toHaveCount(1)
     await navigation.getByTestId('help-navigation-sync').press('Enter')
     await expect(help.getByTestId('help-section-sync')).toBeVisible()
-    await expect(help.getByTestId('help-device-diagram')).toHaveCount(0)
+    await expect(visual).toHaveAccessibleName(enLocale.help.articles.sync.title)
+    await expect(visual).toContainText(enLocale.first_run.guide.my_device)
+    await expect(visual.getByTestId('help-device-diagram')).toHaveCount(0)
     await expect(articles).toHaveCount(1)
 
     await search.fill('no-matching-help-topic')
     await expect(help.getByTestId('help-no-results')).toBeVisible()
     await expect(articles).toHaveCount(0)
+    await expect(visual).toHaveCount(0)
     await search.press('Escape')
     await expect(search).toHaveValue('')
     await expect(search).toBeFocused()
@@ -291,6 +298,42 @@ test.describe('vault connect flow', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('help-open-btn')).toBeFocused()
+  })
+
+  test('finds visual labels and export formats in Help on a phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/help')
+    const help = page.getByTestId('help-page')
+    const search = help.getByTestId('help-search')
+    await expect(search).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    const visual = help.getByTestId('help-visual')
+    await search.fill(enLocale.help.visual.other_domain)
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.extension.title,
+    )
+    await expect(visual).toContainText(enLocale.help.visual.other_domain)
+    await search.fill('data.pgp')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.export.title,
+    )
+    await expect(visual).toContainText('data.pgp')
+    await expect(page).toHaveURL(/\/help$/)
+    await search.press('Escape')
+    const topics = help.getByTestId('help-topic-toggle')
+    await topics.click()
+    await help.getByTestId('help-navigation-invite').click()
+    await expect(topics).toHaveAttribute('aria-expanded', 'false')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.invite.title,
+    )
+    await expect(visual).toContainText(enLocale.help.visual.separate_channels)
+    expect(
+      await help.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true)
   })
 
   test('loads Help directly and returns to the locked vault without unlocking', async ({

@@ -35,6 +35,8 @@ describe('help topics', () => {
       expect(groups[0]?.articles[1]?.id).toBe(onboarding)
       expect(articles[0]?.related).toContain(onboarding)
       for (const article of articles) {
+        expect(article.visual.id).toBe(article.id)
+        expect(Object.values(article.visual.labels).length).toBeGreaterThan(0)
         expect(article.related.length).toBeGreaterThan(0)
         expect(article.related).not.toContain(article.id)
         for (const related of article.related) expect(ids).toContain(related)
@@ -54,6 +56,10 @@ describe('help topics', () => {
 
 describe('local help search', () => {
   const copy: Partial<Record<I18nKey, string>> = {
+    [I18N_KEYS.HelpVisualEnterWords]: 'Введите кодовое слово',
+    [I18N_KEYS.HelpVisualManagerFile]: 'Recovery file',
+    [I18N_KEYS.HelpVisualProton]: 'Armored data.pgp',
+    [I18N_KEYS.ProtonPassImportSource]: 'Proton Pass',
     [I18N_KEYS.HelpGroupsDevices]: 'Устройства',
     [I18N_KEYS.HelpArticlesReceiveTitle]: 'Приглашение',
     [I18N_KEYS.HelpArticlesReceiveIntro]: 'Откройте ссылку',
@@ -92,6 +98,12 @@ describe('local help search', () => {
     expect(matches('учетная')).toEqual([HelpArticleId.Sync])
   })
 
+  test('indexes the localized illustration, including source names and formats', () => {
+    expect(matches('КОДОВОЕ ссылку')).toEqual([HelpArticleId.Receive])
+    expect(matches('PROTON data.pgp')).toEqual([HelpArticleId.Export])
+    expect(matches('armored')).toEqual([HelpArticleId.Export])
+  })
+
   test('ranks the strongest title match first across groups and within the same group', () => {
     expect(matches('ИМПОРТ')).toEqual([
       HelpArticleId.Import,
@@ -105,6 +117,7 @@ describe('local help search', () => {
     expect(matches('recovery')).toEqual([
       HelpArticleId.Recover,
       HelpArticleId.Save,
+      HelpArticleId.Import,
     ])
   })
 

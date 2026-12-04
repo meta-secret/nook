@@ -1,4 +1,5 @@
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
+import { HELP_EXPORT_FORMATS } from "./help-data";
 
 export enum HelpGroupId {
   Start = "start",
@@ -29,6 +30,7 @@ export enum HelpArticleId {
 }
 
 export type HelpArticle = {
+  readonly visual: HelpVisual;
   readonly id: HelpArticleId;
   readonly title: string;
   readonly intro: string;
@@ -52,6 +54,199 @@ export type HelpSearchRequest = {
   readonly groups: readonly HelpGroup[];
   readonly query: string;
 };
+
+type HelpVisualRequest = Pick<HelpCatalogRequest, "translate"> & {
+  readonly id: HelpArticleId;
+};
+
+// Rendering and local search share the same localized words, including format names.
+function helpVisual({ id, translate }: HelpVisualRequest) {
+  switch (id) {
+    case HelpArticleId.HowItWorks:
+      return {
+        id,
+        labels: {
+          deviceKey: translate(I18N_KEYS.HelpVisualDeviceKey),
+          keyring: translate(I18N_KEYS.HelpVisualKeyring),
+          vaults: translate(I18N_KEYS.HelpVisualVaults),
+        },
+      } as const;
+    case HelpArticleId.Create:
+      return {
+        id,
+        labels: {
+          passkey: translate(I18N_KEYS.HelpVisualPasskey),
+          cloudSync: translate(I18N_KEYS.HelpVisualCloudSync),
+          or: translate(I18N_KEYS.HelpVisualOr),
+          localOnly: translate(I18N_KEYS.HelpVisualLocalOnly),
+        },
+      } as const;
+    case HelpArticleId.Sentinel:
+      return {
+        id,
+        labels: {
+          threshold: translate(I18N_KEYS.HelpVisualThreshold),
+          unlocked: translate(I18N_KEYS.HelpVisualUnlocked),
+        },
+      } as const;
+    case HelpArticleId.Unlock:
+      return {
+        id,
+        labels: {
+          browserProfile: translate(I18N_KEYS.HelpVisualBrowserProfile),
+          and: translate(I18N_KEYS.HelpVisualAnd),
+          originalPasskey: translate(I18N_KEYS.HelpVisualOriginalPasskey),
+        },
+      } as const;
+    case HelpArticleId.Switch:
+      return {
+        id,
+        labels: {
+          selectedKeyring: translate(I18N_KEYS.HelpVisualSelectedKeyring),
+          otherKeyring: translate(I18N_KEYS.HelpVisualOtherKeyring),
+        },
+      } as const;
+    case HelpArticleId.Save:
+      return {
+        id,
+        labels: {
+          login: translate(I18N_KEYS.HelpVisualLogin),
+          savedLogin: translate(I18N_KEYS.HelpVisualSavedLogin),
+        },
+      } as const;
+    case HelpArticleId.Import:
+      return {
+        id,
+        labels: {
+          managerFile: translate(I18N_KEYS.HelpVisualManagerFile),
+          googleAuthenticatorImportSource: translate(
+            I18N_KEYS.GoogleAuthenticatorImportSource,
+          ),
+          qrSet: translate(I18N_KEYS.HelpVisualQrSet),
+          or: translate(I18N_KEYS.HelpVisualOr),
+          destination: translate(I18N_KEYS.HelpVisualDestination),
+        },
+      } as const;
+    case HelpArticleId.Export:
+      return {
+        id,
+        labels: {
+          source: translate(I18N_KEYS.HelpVisualSource),
+          format: translate(I18N_KEYS.HelpVisualFormat),
+        },
+        formats: HELP_EXPORT_FORMATS.map((row) => ({
+          sources: row.sources.map((source) => translate(source)),
+          format: translate(row.format),
+        })),
+      } as const;
+    case HelpArticleId.Extension:
+      return {
+        id,
+        labels: {
+          savedLogin: translate(I18N_KEYS.HelpVisualSavedLogin),
+          exampleSite: translate(I18N_KEYS.HelpVisualExampleSite),
+          matchingSite: translate(I18N_KEYS.HelpVisualMatchingSite),
+          fillAvailable: translate(I18N_KEYS.HelpVisualFillAvailable),
+          otherSite: translate(I18N_KEYS.HelpVisualOtherSite),
+          otherDomain: translate(I18N_KEYS.HelpVisualOtherDomain),
+          noFill: translate(I18N_KEYS.HelpVisualNoFill),
+        },
+      } as const;
+    case HelpArticleId.Sync:
+      return {
+        id,
+        labels: {
+          myDevice: translate(I18N_KEYS.FirstRunGuideMyDevice),
+          myCloud: translate(I18N_KEYS.FirstRunGuideMyCloud),
+          myOtherDevices: translate(I18N_KEYS.FirstRunGuideAnotherDevice),
+        },
+      } as const;
+    case HelpArticleId.Invite:
+      return {
+        id,
+        labels: {
+          inviteLink: translate(I18N_KEYS.HelpVisualInviteLink),
+          inviteWords: translate(I18N_KEYS.HelpVisualInviteWords),
+          separateChannels: translate(I18N_KEYS.HelpVisualSeparateChannels),
+        },
+      } as const;
+    case HelpArticleId.Receive:
+      return {
+        id,
+        labels: {
+          openLink: translate(I18N_KEYS.HelpVisualOpenLink),
+          enterWords: translate(I18N_KEYS.HelpVisualEnterWords),
+          syncVault: translate(I18N_KEYS.HelpVisualSyncVault),
+        },
+      } as const;
+    case HelpArticleId.Join:
+      return {
+        id,
+        labels: {
+          requestDevice: translate(I18N_KEYS.HelpVisualRequestDevice),
+          approvingDevice: translate(I18N_KEYS.HelpVisualApprovingDevice),
+          request: translate(I18N_KEYS.HelpVisualRequest),
+          approve: translate(I18N_KEYS.HelpVisualApprove),
+          checkAccess: translate(I18N_KEYS.HelpVisualCheckAccess),
+        },
+      } as const;
+    case HelpArticleId.Conflicts:
+      return {
+        id,
+        labels: {
+          original: translate(I18N_KEYS.HelpVisualOriginal),
+          edits: translate(I18N_KEYS.HelpVisualEdits),
+          keepOne: translate(I18N_KEYS.HelpVisualKeepOne),
+        },
+      } as const;
+    case HelpArticleId.Recover:
+      return {
+        id,
+        labels: {
+          recoveryWords: translate(I18N_KEYS.HelpVisualRecoveryWords),
+          and: translate(I18N_KEYS.HelpVisualAnd),
+          encryptedData: translate(I18N_KEYS.HelpVisualEncryptedData),
+          keyring: translate(I18N_KEYS.HelpVisualKeyring),
+        },
+      } as const;
+    case HelpArticleId.Lost:
+      return {
+        id,
+        labels: {
+          trustedDevice: translate(I18N_KEYS.HelpVisualTrustedDevice),
+          removeAccess: translate(I18N_KEYS.HelpVisualRemoveAccess),
+          lostDevice: translate(I18N_KEYS.HelpVisualLostDevice),
+        },
+      } as const;
+    case HelpArticleId.Privacy:
+      return {
+        id,
+        labels: {
+          onDevice: translate(I18N_KEYS.HelpVisualOnDevice),
+          inCloud: translate(I18N_KEYS.HelpVisualInCloud),
+        },
+      } as const;
+    case HelpArticleId.Technical:
+      return {
+        id,
+        labels: {
+          encryptHere: translate(I18N_KEYS.HelpVisualEncryptHere),
+          signedChanges: translate(I18N_KEYS.HelpVisualSignedChanges),
+          verifyHere: translate(I18N_KEYS.HelpVisualVerifyHere),
+        },
+      } as const;
+  }
+}
+type HelpVisual = ReturnType<typeof helpVisual>;
+
+function visualText(visual: HelpVisual): readonly string[] {
+  const labels = Object.values(visual.labels);
+  if (visual.id !== HelpArticleId.Export) return labels;
+  return [
+    ...labels,
+    ...visual.formats.flatMap((row) => [...row.sources, row.format]),
+  ];
+}
 
 type ArticleContent = {
   readonly id: HelpArticleId;
@@ -342,14 +537,18 @@ export function helpGroups({
     title: translate(group.title),
     articles: group.articles
       .filter((article) => !excluded.has(article.id))
-      .map((article) => ({
-        id: article.id,
-        title: translate(article.title),
-        intro: translate(article.intro),
-        steps: article.steps.map((step) => translate(step)),
-        tip: translate(article.tip),
-        related: article.related.filter((id) => !excluded.has(id)),
-      })),
+      .map((article) => {
+        const request: HelpVisualRequest = { id: article.id, translate };
+        return {
+          id: article.id,
+          visual: helpVisual(request),
+          title: translate(article.title),
+          intro: translate(article.intro),
+          steps: article.steps.map((step) => translate(step)),
+          tip: translate(article.tip),
+          related: article.related.filter((id) => !excluded.has(id)),
+        };
+      }),
   }));
 }
 
@@ -395,6 +594,7 @@ export function searchHelp({
           article.intro,
           ...article.steps,
           article.tip,
+          ...visualText(article.visual),
         ].join(" "),
       );
       return terms.every((term) => content.includes(term));

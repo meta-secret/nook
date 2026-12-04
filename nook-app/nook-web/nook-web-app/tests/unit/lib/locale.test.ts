@@ -247,6 +247,8 @@ describe('locale', () => {
       }
       const groups = helpGroups(request)
       const tasks = [
+        { en: 'data.pgp', ru: 'data.pgp', id: HelpArticleId.Export },
+        { en: 'example.org', ru: 'example.org', id: HelpArticleId.Extension },
         { en: 'import', ru: 'импорт', id: HelpArticleId.Import },
         { en: 'sync', ru: 'синхронизация', id: HelpArticleId.Sync },
         { en: 'recovery', ru: 'восстановление', id: HelpArticleId.Recover },
