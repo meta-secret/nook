@@ -376,13 +376,6 @@
       border-top: 1px solid var(--border);
       padding-top: 0.625rem;
     }
-    .nk-terminal-diagram .connector {
-      justify-content: center;
-    }
-    .nk-terminal-diagram .connector::before,
-    .nk-terminal-diagram .connector::after {
-      max-width: 8rem;
-    }
   }
   .nk-terminal-prompt {
     font-size: 0.8125rem;
@@ -430,6 +423,7 @@
     animation: nk-terminal-lamp 1.6s ease-in-out infinite;
   }
   .nk-cipher.nk-terminal-armor {
+    mask-image: linear-gradient(to right, black calc(100% - 1rem), transparent);
     font-size: 0.75rem;
     line-height: 1.5;
     letter-spacing: 0.04em;
