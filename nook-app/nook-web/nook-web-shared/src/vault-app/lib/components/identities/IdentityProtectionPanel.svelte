@@ -12,6 +12,11 @@
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
 
+  type SecondaryTask = {
+    readonly step: NookIdentityProtectionStep
+    readonly number: number
+  }
+
   let {
     vault,
     health,
@@ -157,7 +162,7 @@
     </button>
   </header>
 
-  {#snippet secondaryRow(task?: { step: NookIdentityProtectionStep; number: number })}
+  {#snippet secondaryRow(task?: SecondaryTask)}
     {@const step = task?.step}
     {@const description = `${panelId}-${step ? taskId(step) : 'import'}`}
     {@const showNote = !step || step.task === NookIdentityProtectionTask.BrowserExtension}
@@ -168,8 +173,9 @@
       data-testid={step ? 'identity-protection-later-action' : 'identity-protection-import'}
       aria-label={step ? `${taskTitle(step)} — ${label}` : label}
       aria-describedby={showNote ? `${description}-note ${description}` : description}
-      aria-expanded={step ? undefined : importChooser?.expanded}
-      aria-controls={step ? undefined : importChooser?.id}
+      {...!step && importChooser
+        ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id }
+        : {}}
       disabled={busy}
       onclick={step ? () => onAction(step.action) : onImport}
     >
@@ -217,7 +223,7 @@
         {...lead ? { 'aria-current': 'step' } : {}}
       >
         {#if !lead && step.state === NookIdentityProtectionTaskState.Open}
-          {@const row = { step, number: index + 1 }}
+          {@const row: SecondaryTask = { step, number: index + 1 }}
           {@render secondaryRow(row)}
         {:else}
           <span class="marker" aria-hidden="true">

@@ -55,6 +55,7 @@ band, the scrolling page and the status line.
     IdentitySectionTarget,
     IdentityVaultTarget,
   } from '$lib/components/identities/identity-card-model'
+  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
   import { IdentitySwitch } from '$lib/components/identities/identity-switch'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
@@ -538,7 +539,7 @@ band, the scrolling page and the status line.
     onUseIdentity={useIdentity}
     currentHealth={identityHealth}
     {...activeSetupVault
-      ? { onSetupCloud: ({ location }) => openRoute(location) }
+      ? { onSetupCloud: ({ location }: CloudSetupTarget) => openRoute(location) }
       : {}}
     overview={identityOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}

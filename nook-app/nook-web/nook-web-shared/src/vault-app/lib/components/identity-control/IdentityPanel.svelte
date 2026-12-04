@@ -350,7 +350,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
           "identity-action-add-sync",
           vault.t(I18N_KEYS.IdentityProtectionActionAddSync),
           cloudIcon,
-          onSetupCloud ?? onAddSyncProvider,
+          onSetupCloud || onAddSyncProvider,
         )}
       {:else}
         <!-- The place the next provider takes, as the card's add rows look. -->

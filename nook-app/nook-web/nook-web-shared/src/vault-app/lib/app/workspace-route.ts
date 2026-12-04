@@ -107,7 +107,7 @@ export class WorkspaceLocation {
   constructor(readonly route: WorkspaceRoute) {}
 
   get cloudPicker(): boolean {
-    return this.route === WorkspaceRoute.Setup && this.origin !== undefined;
+    return this.route === WorkspaceRoute.Setup && Boolean(this.origin);
   }
 
   get fromKeyring(): boolean {
