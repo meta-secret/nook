@@ -837,7 +837,7 @@
         "intro": "The dashboard shows one keyring at a time. Switching changes which vaults, devices and sync settings you see.",
         "step1": "Open Switch keyring. If names repeat, compare the three-word identifiers or IDs and check the status.",
         "step2": "Select a keyring and unlock it if asked. Choose New vault below its vault list to use the same access rules.",
-        "step3": "For separate membership, use Create keyring in the switcher. Choose Join keyring to request access to an existing one.",
+        "step3": "In the keyring switcher, choose Create for a separate group of members. Choose Join to request access to an existing keyring.",
         "tip": "If a vault seems to be missing, check which keyring is active before creating another vault."
       },
       "save": {
@@ -2235,6 +2235,9 @@
     "switch_identity": "Switch keyring",
     "join_identity": "Join keyring",
     "create_identity": "Create keyring",
+    "switch_create": "Create",
+    "switch_join": "Join",
+    "switch_check": "Check access",
     "identities_title": "Keyrings",
     "identities_prompt_path": "~/nook",
     "identities_prompt_command": "age --decrypt keyrings.age",

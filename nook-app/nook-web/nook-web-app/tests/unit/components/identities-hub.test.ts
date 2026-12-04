@@ -8,6 +8,7 @@ import {
   IdentityDirectorySelectionKind,
 } from '$lib/components/devices-access/identity-directory-view'
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import {
   DeviceProtectionStatus,
   NookVaultManager,
@@ -203,6 +204,8 @@ test('a local vault without a keyring retains compact create, join and check act
   expect(view.queryByTestId('identity-switcher')).toBeFalsy()
   const actions = view.getByTestId('keyring-actions')
   expect(actions.classList.contains('max-w-[22rem]')).toBe(true)
+  expect(actions.textContent).toContain(en.workspace.create_identity)
+  expect(actions.textContent).toContain(en.workspace.join_identity)
   expect(
     Array.from(
       actions.querySelectorAll('button'),
@@ -351,6 +354,27 @@ test('only the first uncommitted key resumes guided setup after unlock', () => {
   flushSync()
   expect(view.queryByTestId('identity-card')).toBeFalsy()
 })
+
+test.each([en, ru])(
+  'short switcher labels keep full accessible action names',
+  async (locale) => {
+    const { view, props } = workspace()
+    props.vault.translations = JSON.stringify(locale)
+    await fireEvent.click(view.getByTestId('identity-switcher'))
+    const { workspace: labels, access_check: access } = locale
+    const actions = view.getByTestId('keyring-actions')
+    expect(Array.from(actions.querySelectorAll('button'))).toEqual([
+      view.getByRole('button', { name: labels.create_identity }),
+      view.getByRole('button', { name: labels.join_identity }),
+      view.getByRole('button', { name: access.open }),
+    ])
+    expect(
+      Array.from(actions.querySelectorAll('button'), (button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual([labels.switch_create, labels.switch_join, labels.switch_check])
+  },
+)
 
 test('a single keyring retains create and join actions with Escape focus return', async () => {
   const { view, props, current } = workspace()

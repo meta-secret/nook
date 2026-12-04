@@ -340,19 +340,25 @@
 </script>
 
 {#snippet keyringActions(dismiss: () => void)}
+  {@const alignment = displayed
+    ? 'flex-col gap-1 px-1 py-2 text-xs @2xl:flex-row @2xl:gap-2 @2xl:text-sm'
+    : 'justify-start gap-3 px-3 py-2 text-left'}
   <div
     class={[
-      'grid w-full min-w-0 grid-cols-1 gap-2',
-      displayed ? '@2xl:grid-cols-[1fr_1fr_auto]' : 'max-w-[22rem]',
+      'grid w-full min-w-0 divide-border border border-border bg-background',
+      displayed
+        ? 'grid-cols-[1fr_1fr_1.28fr] divide-x @md:grid-cols-3'
+        : 'max-w-[22rem] grid-cols-1 divide-y',
     ]}
     data-testid="keyring-actions"
   >
     <Button
       type="button"
       size="sm"
-      variant="outline"
-      class="h-auto min-h-11 min-w-0 justify-start gap-3 py-2 text-left whitespace-normal"
+      variant="ghost"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
       data-testid="identity-new"
+      aria-label={vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
       title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
       disabled={busy}
       onclick={() => {
@@ -361,14 +367,15 @@
       }}
     >
       <Plus class="size-4" aria-hidden="true" />
-      {vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+      {vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCreate : I18N_KEYS.WorkspaceCreateIdentity)}
     </Button>
     <Button
       type="button"
       size="sm"
-      variant="outline"
-      class="h-auto min-h-11 min-w-0 justify-start gap-3 py-2 text-left whitespace-normal"
+      variant="ghost"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
       data-testid="identity-recover"
+      aria-label={vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
       title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
       disabled={busy}
       onclick={() => {
@@ -377,13 +384,13 @@
       }}
     >
       <LogIn class="size-4" aria-hidden="true" />
-      {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
+      {vault.t(displayed ? I18N_KEYS.WorkspaceSwitchJoin : I18N_KEYS.WorkspaceJoinIdentity)}
     </Button>
     <Button
       type="button"
       size="sm"
-      variant="outline"
-      class="h-auto min-h-11 min-w-0 justify-start gap-3 border-dashed bg-transparent py-2 text-left whitespace-normal text-muted-foreground"
+      variant="ghost"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal text-muted-foreground focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
       data-testid="access-check-open-btn"
       aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
       disabled={busy}
@@ -393,7 +400,7 @@
       }}
     >
       <ShieldCheck class="size-4" aria-hidden="true" />
-      <span class="min-w-0">{vault.t(I18N_KEYS.AccessCheckOpen)}</span>
+      <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
 {/snippet}
