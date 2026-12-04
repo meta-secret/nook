@@ -1,5 +1,4 @@
-<!-- The Rust checklist owns progress. Optional import and the extension
-     preview never count as setup actions. -->
+<!-- The Rust checklist owns progress. Optional import is separate. -->
 <script lang="ts">
   import { ArrowRight, Check, Download, Lock, X } from '@lucide/svelte'
   import {
@@ -10,7 +9,6 @@
     type NookIdentityProtectionStep,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import ExtensionSetupPreview from './ExtensionSetupPreview.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -225,11 +223,6 @@
             </Button>
           {/if}
         </div>
-        {#if extension}
-          <div class="sample-row">
-            <ExtensionSetupPreview {vault} />
-          </div>
-        {/if}
       </li>
     {/each}
   </ol>
@@ -321,16 +314,10 @@
     gap: 0.125rem;
     overflow-wrap: anywhere;
   }
-  .sample-row {
-    grid-column: 2;
-  }
   @container (width < 33rem) {
     .step-body {
       grid-template-columns: minmax(0, 1fr);
       gap: 0.5rem;
-    }
-    .sample-row {
-      grid-column: 1 / -1;
     }
   }
 </style>

@@ -180,7 +180,7 @@ describe('identity protection checklist', () => {
     )
   })
 
-  test('the preview switches sample illustrations locally while a second device is pending', async () => {
+  test('the extension explains its benefits and offers only install while a second device is pending', async () => {
     const view = renderPanel(
       assess_identity_health(
         1,
@@ -195,29 +195,10 @@ describe('identity protection checklist', () => {
     expect(extension?.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionRecommended),
     )
-    const sample = view.getByTestId('identity-protection-example')
-    expect(sample.textContent).toContain('example.com')
-    expect(sample.textContent).toContain('••••••••')
-    expect(sample.querySelectorAll('img')).toHaveLength(2)
-    expect(sample.textContent).toContain('alex@example.com')
-    const preview = view.getByTestId('identity-protection-preview')
-    expect(
-      preview.querySelector('input, form, a, [contenteditable]'),
-    ).toBeFalsy()
-    await fireEvent.click(view.getByTestId('identity-protection-preview-save'))
-    expect(sample.textContent).not.toContain('••••••••')
-    expect(sample.querySelector('[data-example=save]')).toBeTruthy()
-    expect(sample.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionExampleSave),
+    expect(extension?.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
-    const passkey = view.getByTestId('identity-protection-preview-passkey')
-    await fireEvent.click(passkey)
-    expect(passkey.getAttribute('aria-pressed')).toBe('true')
-    expect(sample.querySelector('[data-example=passkey]')).toBeTruthy()
-    expect(sample.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionExamplePasskey),
-    )
-    expect(view.onAction).not.toHaveBeenCalled()
+    expect(extension?.querySelectorAll('button')).toHaveLength(1)
     expect(
       view
         .getAllByTestId('identity-protection-step')
@@ -258,7 +239,6 @@ describe('identity protection checklist', () => {
     const action = view.getByTestId('identity-protection-import')
     expect(action.textContent).toContain('Workshop')
     expect(action.closest('ol')).toBeFalsy()
-    expect(view.queryByTestId('identity-protection-preview')).toBeFalsy()
     await fireEvent.click(action)
     expect(onImport).toHaveBeenCalledOnce()
     expect(view.onAction).not.toHaveBeenCalled()

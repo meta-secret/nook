@@ -2659,7 +2659,7 @@
     "device_why": "Use a separate key on another device.",
     "device_blocked": "Set up cloud sync to invite a device.",
     "extension_title": "Nook browser extension",
-    "extension_why": "Use Nook directly on websites.",
+    "extension_why": "Save and autofill logins, or sign in with passkeys.",
     "extension_connect_why": "Installed. Connect this keyring to start.",
     "action_add_sync": "Set up cloud sync",
     "action_add_cloud": "Add cloud sync",
@@ -2670,16 +2670,7 @@
     "done": "Done",
     "recommended": "Recommended",
     "extension_connected": "Connected to this keyring.",
-    "import_passwords": "Import passwords",
-    "preview": "Example",
-    "preview_autofill": "Autofill",
-    "preview_save": "Save logins",
-    "preview_passkey": "Passkeys",
-    "example_site": "example.com",
-    "example_account": "alex@example.com",
-    "example_autofill": "Username and password filled",
-    "example_save": "Login saved to Nook",
-    "example_passkey": "Signed in with a passkey"
+    "import_passwords": "Import passwords"
   },
   "identity_overview": {
     "resilience_heading": "Devices and sync",
