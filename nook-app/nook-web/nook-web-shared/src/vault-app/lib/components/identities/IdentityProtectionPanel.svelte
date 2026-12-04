@@ -1,15 +1,7 @@
-<!--
-Setting up the identity, beside its card, drawn as a journey: what is at
-risk now, then each step in order on one rail. A finished step stays ticked
-and its rail turns solid, so the path shows how far the identity has come; a
-blocked step waits for the copy it joins through. Only the first open step
-leads with the primary action; a later open one offers its action quietly.
-Until a second device joins, a kept copy also offers another provider,
-quietly. The browser extension comes last where the app offers it.
-nook-core decides every row.
--->
+<!-- The Rust checklist owns progress. Optional import and the extension
+     preview never count as setup actions. -->
 <script lang="ts">
-  import { Check, Lock, X } from '@lucide/svelte'
+  import { ArrowRight, Check, Download, Lock, X } from '@lucide/svelte'
   import {
     NookIdentityNextStep,
     NookIdentityProtectionTask,
@@ -18,6 +10,7 @@ nook-core decides every row.
     type NookIdentityProtectionStep,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import ExtensionSetupPreview from './ExtensionSetupPreview.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -27,6 +20,9 @@ nook-core decides every row.
     identityName,
     busy = false,
     onAction,
+    onImport,
+    importVaultName,
+    importChooser,
     onClose,
   }: {
     vault: VaultState
@@ -35,6 +31,9 @@ nook-core decides every row.
     busy?: boolean
     /** Take the step that finishes an open task. */
     onAction: (action: NookIdentityNextStep) => void
+    onImport?: () => void
+    importVaultName?: string
+    importChooser?: { id: string; expanded: boolean }
     onClose: () => void
   } = $props()
 
@@ -104,6 +103,8 @@ nook-core decides every row.
       case NookIdentityProtectionTask.SecondDevice:
         return vault.t(I18N_KEYS.IdentityProtectionDeviceWhy)
       case NookIdentityProtectionTask.BrowserExtension:
+        if (step.state === NookIdentityProtectionTaskState.Done)
+          return vault.t(I18N_KEYS.IdentityProtectionExtensionConnected)
         return vault.t(
           step.action === NookIdentityNextStep.ConnectExtension
             ? I18N_KEYS.IdentityProtectionExtensionConnectWhy
@@ -130,10 +131,10 @@ nook-core decides every row.
   }
 </script>
 
-<div class="grid min-w-0 content-start gap-5" data-testid="identity-protection">
+<div class="guide grid min-w-0 grid-cols-1 content-start gap-4" data-testid="identity-protection">
   <header class="flex items-start justify-between gap-3">
     <div class="grid min-w-0 gap-1.5">
-      <h2 class="text-lg font-semibold tracking-tight text-foreground">
+      <h2 class="wrap-anywhere text-lg font-semibold tracking-tight text-foreground">
         {title}
       </h2>
       {#if risk}
@@ -157,38 +158,20 @@ nook-core decides every row.
     </button>
   </header>
 
-  <ol class="grid">
+  <ol class="grid min-w-0 grid-cols-1">
     {#each steps as step, index (step.task)}
       {@const done = step.state === NookIdentityProtectionTaskState.Done}
       {@const blocked = step.state === NookIdentityProtectionTaskState.Blocked}
       {@const lead = index === leadIndex}
-      {@const last = index === steps.length - 1}
+      {@const extension = step.task === NookIdentityProtectionTask.BrowserExtension}
       <li
-        class="relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-4 {last
-          ? ''
-          : 'pb-3'}"
+        class="step"
         data-testid="identity-protection-step"
         data-task={taskId(step)}
         data-state={done ? 'done' : blocked ? 'blocked' : 'open'}
         {...lead ? { 'aria-current': 'step' } : {}}
       >
-        {#if !last}
-          <!-- The rail to the next step: solid once this one is done. -->
-          <span
-            class="absolute top-12 -bottom-4 left-4 -translate-x-1/2 border-l {done
-              ? 'border-success/60'
-              : 'border-dashed border-border'}"
-            aria-hidden="true"
-          ></span>
-        {/if}
-        <span
-          class="relative mt-4 grid size-8 place-items-center border bg-background font-mono text-xs {done
-            ? 'border-success text-success'
-            : lead
-              ? 'border-foreground text-foreground'
-              : 'border-border text-muted-foreground'}"
-          aria-hidden="true"
-        >
+        <span class="marker" aria-hidden="true">
           {#if done}
             <Check class="size-4" />
           {:else if blocked}
@@ -197,52 +180,43 @@ nook-core decides every row.
             {index + 1}
           {/if}
         </span>
-        <div
-          class="grid gap-3 border p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center {lead
-            ? 'border-warning/50 bg-warning/5'
-            : 'border-border'}"
-        >
-          <span class="grid min-w-0 gap-0.5">
-            <span
-              class="text-[0.9375rem] font-medium {done
-                ? 'text-muted-foreground'
-                : 'text-foreground'}"
-            >
+        <div class="step-body">
+          <div class="step-copy">
+            <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] font-semibold">
               {taskTitle(step)}
-            </span>
-            <span class="text-xs text-pretty text-muted-foreground">
-              {taskDetail(step)}
-            </span>
-          </span>
-          {#if lead}
+              {#if done}
+                <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
+              {:else if extension}
+                <span class="border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                  {vault.t(I18N_KEYS.IdentityProtectionRecommended)}
+                </span>
+              {/if}
+            </h3>
+            {#if !done || extension}
+              <span class="text-[0.8125rem] text-pretty text-muted-foreground">
+                {taskDetail(step)}
+              </span>
+            {/if}
+          </div>
+          {#if step.state === NookIdentityProtectionTaskState.Open}
             <Button
               type="button"
               size="sm"
-              class="justify-self-start sm:justify-self-end"
-              data-testid="identity-protection-action"
+              variant={lead ? 'default' : 'outline'}
+              class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere {lead ? '' : 'border-muted-foreground'}"
+              data-testid={lead ? 'identity-protection-action' : 'identity-protection-later-action'}
               disabled={busy}
               onclick={() => onAction(step.action)}
             >
               {actionLabel(step.action)}
-            </Button>
-          {:else if step.state === NookIdentityProtectionTaskState.Open}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              class="justify-self-start sm:justify-self-end"
-              data-testid="identity-protection-later-action"
-              disabled={busy}
-              onclick={() => onAction(step.action)}
-            >
-              {actionLabel(step.action)}
+              <ArrowRight aria-hidden="true" />
             </Button>
           {:else if done && step.action !== NookIdentityNextStep.Done}
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              class="justify-self-start sm:justify-self-end"
+              variant="link"
+              class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
               data-testid="identity-protection-add-another"
               disabled={busy}
               onclick={() => onAction(step.action)}
@@ -251,7 +225,112 @@ nook-core decides every row.
             </Button>
           {/if}
         </div>
+        {#if extension}
+          <div class="sample-row">
+            <ExtensionSetupPreview {vault} />
+          </div>
+        {/if}
       </li>
     {/each}
   </ol>
+  {#if onImport}
+    <div class="border-t border-border pt-3">
+      <button
+        type="button"
+        class="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+        data-testid="identity-protection-import"
+        aria-expanded={importChooser?.expanded}
+        aria-controls={importChooser?.id}
+        disabled={busy}
+        onclick={onImport}
+      >
+        <Download class="size-4 shrink-0" aria-hidden="true" />
+        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+          <span class="text-xs font-normal text-muted-foreground">{vault.t(I18N_KEYS.CommonOptional)}</span>
+          {#if importVaultName}
+            <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <ArrowRight class="size-3 shrink-0" aria-hidden="true" />
+              <bdi class="wrap-anywhere">{importVaultName}</bdi>
+            </span>
+          {/if}
+        </span>
+        <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+      </button>
+    </div>
+  {/if}
 </div>
+
+<style>
+  .guide {
+    container-type: inline-size;
+  }
+  .step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+  }
+  .step:not(:last-child) {
+    padding-bottom: 1.25rem;
+  }
+  .step:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    top: 2.25rem;
+    bottom: -0.25rem;
+    left: 1rem;
+    border-left: 1px dashed var(--border);
+  }
+  .step[data-state='done']::before {
+    border-left-style: solid;
+    border-color: var(--muted-foreground);
+  }
+  .marker {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    margin-top: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    font: 500 0.8125rem var(--font-mono);
+  }
+  .step[aria-current] .marker {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+  .step[data-state='done'] .marker {
+    color: var(--success);
+    border-color: currentColor;
+  }
+  .step[data-state='blocked'] {
+    color: var(--muted-foreground);
+  }
+  .step-body {
+    display: grid;
+    align-items: center;
+    min-height: 2.5rem;
+    grid-template-columns: minmax(0, 1fr) fit-content(47%);
+    gap: 0.75rem;
+  }
+  .step-copy {
+    display: grid;
+    gap: 0.125rem;
+    overflow-wrap: anywhere;
+  }
+  .sample-row {
+    grid-column: 2;
+  }
+  @container (width < 33rem) {
+    .step-body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5rem;
+    }
+    .sample-row {
+      grid-column: 1 / -1;
+    }
+  }
+</style>
