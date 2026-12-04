@@ -308,8 +308,12 @@
     cursor: pointer;
   }
   .row-action:enabled:is(:hover, :focus-visible) {
-    /* Leave the marker rail clear, with half a rem before the copy. */
-    background: linear-gradient(to right, transparent 2.25rem, var(--accent) 2.25rem);
+    background:
+      radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
+      radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker {
+    background: var(--accent);
   }
   .row-action .marker,
   .row-action :global(.row-chevron) {
