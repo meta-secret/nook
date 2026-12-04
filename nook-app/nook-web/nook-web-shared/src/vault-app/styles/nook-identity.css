@@ -443,7 +443,7 @@
     align-items: center;
     gap: calc(2 * var(--dot-pitch));
     height: var(--symbol-height);
-    color: var(--success);
+    color: var(--primary);
   }
   .nk-terminal-link {
     flex: 0 1 6rem;

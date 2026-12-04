@@ -117,6 +117,7 @@
       >
         <VaultPictogram kind={PictogramKind.Device} />
         <svg
+          class="text-muted-foreground"
           width="calc(5 * var(--dot-pitch))"
           viewBox="0 0 15 3"
           fill="currentColor"
@@ -126,7 +127,7 @@
           <circle cx="7.5" cy="1.5" r="1.3" />
           <circle cx="13.5" cy="1.5" r="1.3" />
         </svg>
-        <span class="opacity-60"><VaultPictogram kind={PictogramKind.Device} /></span>
+        <span class="text-dim"><VaultPictogram kind={PictogramKind.Device} /></span>
       </span>
       {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
     </span>
