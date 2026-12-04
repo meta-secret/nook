@@ -76,7 +76,7 @@ describe('local help search', () => {
   }
   const request: HelpCatalogRequest = {
     sentinel: false,
-    translate: (key) => copy[key] ?? '',
+    translate: (key) => copy[key] || '',
   }
   const groups = helpGroups(request)
 

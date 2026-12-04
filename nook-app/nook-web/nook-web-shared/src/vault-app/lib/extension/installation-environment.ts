@@ -20,8 +20,8 @@ export function canOfferExtensionInstallation({
 }: ExtensionInstallContext): boolean {
   if (compact) return false;
   if (environment.userAgentData?.mobile) return false;
-  if (/^(Android|iOS|iPadOS)$/i.test(environment.userAgentData?.platform ?? ""))
-    return false;
+  const platform = environment.userAgentData?.platform;
+  if (platform && /^(Android|iOS|iPadOS)$/i.test(platform)) return false;
   if (
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobi|Tablet|Kindle|Silk\//i.test(
       environment.userAgent,
