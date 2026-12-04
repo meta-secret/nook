@@ -49,11 +49,11 @@ PIN and this browser's PIN recovery show here too.
   }
 </script>
 
-<form class:guided class="grid gap-2" data-testid="card-pin-unlock" onsubmit={submit}>
+<form class:guided class="grid min-w-0 gap-2" data-testid="card-pin-unlock" onsubmit={submit}>
   <label class="text-xs font-medium text-foreground" for="card-pin-input">
     {vault.t(I18N_KEYS.DeviceProtectionPinLabel)}
   </label>
-  <div class="flex gap-2">
+  <div class="controls flex gap-2">
     <input
       id="card-pin-input"
       type="password"
@@ -67,7 +67,7 @@ PIN and this browser's PIN recovery show here too.
       type="submit"
       size="sm"
       variant={guided ? "ghost" : "default"}
-      class={guided ? "device-setup-primary" : "h-9"}
+      class={guided ? "device-setup-primary" : "h-auto min-h-9 whitespace-normal"}
       disabled={isVerifying || !pin}
       data-testid="card-pin-submit"
     >
@@ -104,6 +104,11 @@ PIN and this browser's PIN recovery show here too.
 </form>
 
 <style>
+  form:not(.guided) { container-type: inline-size; }
+  @container (width < 30rem) {
+    form:not(.guided) .controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+    form:not(.guided) input { height: 44px; }
+  }
   .guided input { min-height: 44px; }
   .guided > button { min-height: 44px; }
   .guided :global(.device-setup-primary) { width: auto; }

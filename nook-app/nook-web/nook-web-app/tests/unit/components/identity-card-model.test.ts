@@ -219,14 +219,12 @@ describe('identity card projection', () => {
     ])
   })
 
-  test('derives a stable monogram and hue, and shows the identity words', () => {
+  test('derives a stable monogram and shows the identity words', () => {
     const first = new IdentityCardProjection(source(false)).cards[0]
     const again = new IdentityCardProjection(source(true)).cards[0]
     expect(first?.monogram).toBe('P')
     expect(first?.fingerprint).toEqual(['amber', 'falcon', 'tide'])
-    expect(first?.hue).toBe(again?.hue)
-    expect(first?.hue).toBeGreaterThanOrEqual(0)
-    expect(first?.hue).toBeLessThan(360)
+    expect(again?.monogram).toBe(first?.monogram)
   })
 
   test('puts the identity this browser uses first, keeping the rest in order', () => {

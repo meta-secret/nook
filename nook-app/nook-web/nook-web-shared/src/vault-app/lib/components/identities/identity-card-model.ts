@@ -47,7 +47,6 @@ export type IdentityCardView = {
   readonly identityId: string;
   readonly label: string;
   readonly monogram: string;
-  readonly hue: number;
   readonly fingerprint: readonly string[];
   readonly setupState: IdentityDirectoryEntry["setupState"];
   readonly keyCount: number;
@@ -109,15 +108,6 @@ type IdentityVaultRowsRequest = {
   readonly entry: IdentityDirectoryEntry;
   readonly current: boolean;
 };
-
-/** Stable, decorative hue so each identity keeps its monogram colour. */
-function identityHue(identityId: string): number {
-  let hash = 0;
-  for (const character of identityId) {
-    hash = (hash * 31 + character.charCodeAt(0)) % 360;
-  }
-  return hash;
-}
 
 function keyKind(entry: IdentityDirectoryEntry): IdentityKeyKind {
   let passkeys = 0;
@@ -383,7 +373,6 @@ export class IdentityCardProjection {
       identityId: entry.identityId,
       label,
       monogram: (label.length > 0 ? label.charAt(0) : "?").toUpperCase(),
-      hue: identityHue(entry.identityId),
       fingerprint: entry.words,
       setupState: entry.setupState,
       keyCount: entry.members.length,

@@ -1,28 +1,35 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import HelpPage from '$lib/components/HelpPage.svelte'
   import VaultStatusBar from '$lib/components/VaultStatusBar.svelte'
-  import { ColorMode } from '$lib/app/theme'
-  import { MermaidTheme } from '$lib/content/mermaid-diagram'
   import type { VaultState } from '$lib/vault.svelte'
   import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
 
   let {
     vault,
-    colorMode,
     appVersion,
   }: {
     vault: VaultState
-    colorMode: ColorMode
     appVersion: string
   } = $props()
-
-  const helpTheme = $derived(
-    colorMode === ColorMode.Dark ? MermaidTheme.Dark : MermaidTheme.Light,
-  )
+  async function closeHelp(): Promise<void> {
+    vault.closeHelp()
+    if (vault.helpOpen) return
+    await tick()
+    // The mobile tools menu closes when Help opens. Return to its visible trigger.
+    for (const button of document.querySelectorAll<HTMLButtonElement>(
+      '[data-help-return]',
+    )) {
+      if (button.getClientRects().length) {
+        button.focus()
+        break
+      }
+    }
+  }
 </script>
 
 <div class="space-y-4">
-  <HelpPage {vault} onClose={() => vault.closeHelp()} colorMode={helpTheme} />
+  <HelpPage {vault} onClose={closeHelp} />
   <VaultStatusBar
     {vault}
     lastSync={vault.lastSync}

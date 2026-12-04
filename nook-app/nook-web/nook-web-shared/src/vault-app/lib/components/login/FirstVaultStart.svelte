@@ -158,7 +158,7 @@
     gap: 0.25rem 0.5rem;
     min-height: 44px;
     padding: 1rem;
-    border: 1px solid var(--setup-rule);
+    border: 1px solid var(--input);
     background: var(--setup-action);
     color: var(--setup-ink);
     text-align: start;

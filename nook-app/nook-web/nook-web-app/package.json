@@ -85,12 +85,11 @@
     "@lucide/svelte": "1.64.0",
     "@xyflow/svelte": "1.7.0",
     "clsx": "2.1.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "effect": "4.1.0",
     "fflate": "0.8.3",
     "github-markdown-css": "5.9.0",
     "markdown-it": "15.0.3",
-    "mermaid": "^12.2.0",
     "neverthrow": "8.2.0",
     "openpgp": "6.3.3",
     "qr-code-styling": "1.9.2",
@@ -110,6 +109,6 @@
   },
   "overrides": {
     "devalue": "5.9.4",
-    "dompurify": "3.4.17"
+    "dompurify": "3.5.1"
   }
 }

@@ -1,5 +1,9 @@
 import { I18N_KEYS } from "../../../generated/i18n-keys";
-import { LoginSetupKind } from "$lib/vault/state/provider.svelte";
+import {
+  LoginSetupKind,
+  LoginVaultSelectionKind,
+  ActiveVaultKind,
+} from "$lib/vault/state/provider.svelte";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import type { VaultState } from "$lib/vault.svelte";
 import {
@@ -23,6 +27,29 @@ export type AddedKeyring = {
  */
 export class IdentityPages {
   constructor(private readonly vault: VaultState) {}
+
+  /** Only route to Import after this keyring selected the requested vault. */
+  async selectImportVault(storeId: string): Promise<boolean> {
+    const vault = this.vault;
+    const epoch = vault.sessionEpoch;
+    if (
+      vault.isAuthenticated ||
+      !vault.deviceProtectionReady ||
+      vault.isVerifying
+    )
+      return false;
+    return (
+      (await vault.chooseLoginVault(storeId)) &&
+      vault.sessionEpoch === epoch &&
+      vault.localVaultPresent &&
+      vault.deviceProtectionReady &&
+      !vault.isAuthenticated &&
+      vault.selectedLoginVault.kind === LoginVaultSelectionKind.Selected &&
+      vault.selectedLoginVault.storeId === storeId &&
+      vault.activeVault.kind === ActiveVaultKind.Open &&
+      vault.activeVault.storeId === storeId
+    );
+  }
 
   /** The pages that open without a vault. */
   private static readonly sections: readonly WorkspaceSection[] = [

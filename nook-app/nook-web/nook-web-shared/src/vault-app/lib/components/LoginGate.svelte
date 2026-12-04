@@ -18,7 +18,7 @@
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
-  import { onDestroy, onMount, tick, untrack, type ComponentProps } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
@@ -182,14 +182,6 @@
     ) => void | Promise<void>
   } = $props()
 
-  type CreateVaultChooserOptionalProps = Partial<
-    Pick<
-      ComponentProps<typeof LoginCreateVaultChooser>,
-      | 'onAcceptSentinelOnboardingPackage'
-      | 'onFinishSentinelInvitation'
-      | 'onUseEnrollmentCode'
-    >
-  >
   const sentinelGenesisHandlers = $derived.by(() => {
     const bindingRequest: ConstructorParameters<
       typeof SentinelGenesisChooserBinding
@@ -203,32 +195,6 @@
         : {}),
     }
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
-  })
-  type SentinelCeremonyOptionalProps = Partial<
-    Pick<ComponentProps<typeof SentinelCeremonyPanel>, 'onUnlocked'>
-  >
-  type ProviderManagementOptionalProps = Partial<
-    Pick<ComponentProps<typeof LoginProviderManagement>, 'onCancelAddProvider'>
-  >
-  const createVaultChooserOptionalProps = $derived.by(() => {
-    const props: CreateVaultChooserOptionalProps = {}
-    if (onUseEnrollmentCode) props.onUseEnrollmentCode = onUseEnrollmentCode
-    if (onAcceptSentinelOnboardingPackage)
-      props.onAcceptSentinelOnboardingPackage =
-        onAcceptSentinelOnboardingPackage
-    if (onSentinelUnlocked)
-      props.onFinishSentinelInvitation = onSentinelUnlocked
-    return props
-  })
-  const sentinelCeremonyOptionalProps = $derived.by(() => {
-    const props: SentinelCeremonyOptionalProps = {}
-    if (onSentinelUnlocked) props.onUnlocked = onSentinelUnlocked
-    return props
-  })
-  const providerManagementOptionalProps = $derived.by(() => {
-    const props: ProviderManagementOptionalProps = {}
-    if (onCancelAddProvider) props.onCancelAddProvider = onCancelAddProvider
-    return props
   })
 
   let newVaultOpen = $state(false)
@@ -352,6 +318,7 @@
     if (vault.deviceProtectionReady || isVerifying) return
     if (pinProtected) {
       pinPrompt = { kind: PinPromptKind.Identity }
+      void focusAfterRender('card-pin-input')
       return
     }
     const identityOnly: Parameters<
@@ -430,6 +397,12 @@
   async function unlockTo(destination: UnlockDestination): Promise<void> {
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
+    const importing =
+      destination.page.kind === UnlockPageKind.Route &&
+      destination.page.route === WorkspaceRoute.Import &&
+      vault.deviceProtectionReady
+    if (importing && !(await identityPages.selectImportVault(destination.storeId)))
+      return
     if (destination.page.kind === UnlockPageKind.Route) {
       const navigation = WorkspaceLocation.current(destination.page.route).navigate()
       if (navigation.isErr()) {
@@ -441,11 +414,7 @@
       >[0] = { route: destination.page.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
     }
-    // Opening a vault reads it with the device key. A PIN is asked for on
-    // the card. Choosing another vault reads it, so the key is unlocked
-    // first. The selected vault unlocks through the card unlock, with this
-    // browser's passkey; a failure and its recovery stay on the card. A
-    // browser without a key yet (after a reset) sets one up in the sheet.
+    if (importing) return onUnlockOnCard()
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (pinProtected) {
         pinPrompt = { kind: PinPromptKind.Vault, destination }
@@ -694,7 +663,9 @@
     {sentinelParticipantResponsePending}
     {sentinelParticipantResponse}
     {sentinelOnboardingPackage}
-    {...createVaultChooserOptionalProps}
+    {...onUseEnrollmentCode ? { onUseEnrollmentCode } : {}}
+    {...onAcceptSentinelOnboardingPackage ? { onAcceptSentinelOnboardingPackage } : {}}
+    {...onSentinelUnlocked ? { onFinishSentinelInvitation: onSentinelUnlocked } : {}}
     onConnectStorage={beginWelcomeRecovery}
   />
 {/snippet}
@@ -715,7 +686,11 @@
     {vault}
     {isVerifying}
     onUnlock={unlockWithPin}
-    onCancel={() => (pinPrompt = { kind: PinPromptKind.Closed })}
+    onCancel={() => {
+      const fromIdentity = pinPrompt.kind === PinPromptKind.Identity
+      pinPrompt = { kind: PinPromptKind.Closed }
+      if (fromIdentity) void focusAfterRender('identity-unlock-action')
+    }}
   />
 {/snippet}
 {#snippet vaultPicker()}
@@ -758,7 +733,7 @@
           {vault}
           {isVerifying}
           {isInitializing}
-          {...sentinelCeremonyOptionalProps}
+          {...onSentinelUnlocked ? { onUnlocked: onSentinelUnlocked } : {}}
         />
       {:else if showSetup}
         {#if vault.remoteVaultChoices.identities.length > 0}
@@ -844,7 +819,7 @@
         <LoginProviderManagement
           {vault}
           addingProvider={addProviderOpen}
-          {...providerManagementOptionalProps}
+          {...onCancelAddProvider ? { onCancelAddProvider } : {}}
           {guidedBackup}
           onBeginSetup={pickRecoveryProvider}
         />

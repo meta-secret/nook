@@ -13,21 +13,24 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Device setup and the workspace share a canvas, quiet labels and action
- * surfaces. Reserve color for status, charts and provider marks. */
+ * surfaces. Keep selection and action colors separate from status colors. */
 :root {
   --radius: 0;
   color-scheme: light;
-  --background: oklch(0.975 0.003 255);
-  --foreground: oklch(0.16 0.008 260);
-  --card: oklch(0.995 0.001 255);
-  --primary: oklch(0.2 0.008 260);
-  --secondary: oklch(0.948 0.004 255);
-  --muted-foreground: oklch(0.47 0.016 258);
+  --background: #edf1f5;
+  --foreground: #1f2c36;
+  --card: #fff;
+  --primary: #105e67;
+  --primary-foreground: #fff;
+  --secondary: #f3f6f9;
+  --accent: #daeeef;
+  --accent-foreground: #104f58;
+  --muted-foreground: #526474;
   --dim: var(--muted-foreground);
-  --border: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --border: #c2cdd6;
+  --input: #748594;
   --recess: color-mix(in srgb, var(--foreground) 7%, transparent);
   --steel-hi: white;
-  --terminal: #286321;
   --success: #16634e;
   --warning: #884d09;
   --destructive: #b52c35;
@@ -49,13 +52,16 @@
   --primary: #e5e7e1;
   --recess: #232526;
   --secondary: #343638;
+  --primary-foreground: var(--background);
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
   --card: var(--secondary);
   --steel-hi: var(--foreground);
-  --terminal: #b7ff95;
   --success: #92d5bf;
   --warning: #efc178;
   --destructive: #ff9c99;
-  --pocket-shade: rgb(0 0 0 / 45%);
+  --pocket-shade: var(--recess);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -76,15 +82,13 @@
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary-foreground: var(--background);
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
-  --accent-foreground: var(--foreground);
   --destructive-foreground: var(--background);
-  --input: var(--border);
   --ring: var(--primary);
   --titanium: var(--primary);
+  --terminal: var(--primary);
+  --tile: var(--background);
   --sidebar: var(--background);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
@@ -197,7 +201,7 @@
     background:
       radial-gradient(
         circle at 50% 42%,
-        color-mix(in oklch, var(--card) 82%, transparent) 0,
+        color-mix(in srgb, var(--card) 82%, transparent) 0,
         transparent 18rem
       ),
       var(--background);
@@ -224,7 +228,7 @@
     width: 1.25rem;
     height: 1.25rem;
     border: 2px solid
-      color-mix(in oklch, var(--muted-foreground) 22%, transparent);
+      color-mix(in srgb, var(--muted-foreground) 22%, transparent);
     border-top-color: var(--foreground);
     border-radius: 9999px;
     animation: vault-startup-spin 800ms linear infinite;
@@ -238,7 +242,7 @@
   }
 
   .vault-startup-shell[data-state="unavailable"] .vault-startup-indicator {
-    border-color: color-mix(in oklch, var(--destructive) 55%, transparent);
+    border-color: color-mix(in srgb, var(--destructive) 55%, transparent);
     animation: none;
   }
 
@@ -264,49 +268,10 @@
     @apply text-[0.6875rem] font-medium tracking-[0.14em] uppercase;
   }
 
-  /* The stage: two ground planes and their edges cross the page, fixed to
-   * the viewport; the dark theme adds one soft spotlight from above. */
-  .nk-stage {
-    --nk-stage-planes:
-      linear-gradient(
-        112deg,
-        transparent 0 57%,
-        color-mix(in oklch, var(--foreground) 1.2%, transparent) 57% 71%,
-        transparent 71%
-      ),
-      linear-gradient(
-        112deg,
-        transparent calc(57% - 1px),
-        color-mix(in oklch, var(--foreground) 3.5%, transparent) calc(57% - 1px)
-          57%,
-        transparent 57%
-      ),
-      linear-gradient(
-        112deg,
-        transparent calc(71% - 1px),
-        color-mix(in oklch, var(--foreground) 3.5%, transparent) calc(71% - 1px)
-          71%,
-        transparent 71%
-      );
-    background-image: var(--nk-stage-planes);
-    background-attachment: fixed;
-    background-repeat: no-repeat;
-  }
-  .nk-stage.dark {
-    background-image:
-      radial-gradient(
-        ellipse 64rem 34rem at 50% -8rem,
-        color-mix(in oklch, var(--steel-hi) 6%, transparent),
-        transparent 72%
-      ),
-      var(--nk-stage-planes);
-  }
-
   .app-header {
     position: sticky;
     top: 0;
     z-index: 40;
-    background-image: var(--nk-g10);
   }
 
   /* Phones: the shell fills the screen under the sticky header (a 2.5rem
@@ -332,7 +297,7 @@
   .shell-scroll {
     scrollbar-width: thin;
     scrollbar-color: color-mix(
-        in oklch,
+        in srgb,
         var(--muted-foreground) 40%,
         transparent
       )
@@ -348,12 +313,12 @@
   }
 
   .shell-scroll::-webkit-scrollbar-thumb {
-    background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
     border-radius: 9999px;
   }
 
   .shell-scroll::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+    background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
   }
 }
 

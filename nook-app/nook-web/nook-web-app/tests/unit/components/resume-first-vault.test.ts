@@ -216,7 +216,11 @@ test('an open management checklist survives unlock and the signed vault list arr
 
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   await tick()
-  await fireEvent.click(view.getByTestId('identity-protection-toggle'))
+  expect(
+    view
+      .getByTestId('identity-protection-toggle')
+      .getAttribute('aria-expanded'),
+  ).toBe('true')
   const action = view.getByTestId('identity-protection-action')
   vault.identityControl.view = signed
   await tick()

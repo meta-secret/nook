@@ -23,6 +23,7 @@ import {
   createFirstCloudVault,
   openIdentitiesPage,
   openManagePage,
+  openOpenVaultPanel,
   openVaultAfterIdentityJoin,
   openReturningVaultRoutes,
   readLocalVaultYamlFromIdb,
@@ -66,6 +67,10 @@ async function expectScannableInvitation(
   prepareZXingModule({
     overrides: { wasmBinary: Uint8Array.from(reader).buffer },
   })
+  // Keep the entire symbol clear of the sticky header after copying the link.
+  await qr.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  )
   const codes = await readBarcodes(await qr.screenshot(), {
     formats: ['QRCode'],
   })
@@ -95,7 +100,11 @@ async function expectWorkspaceDevices(
   const toggle = page.getByTestId('identity-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
-  await toggle.click()
+  // Returning from an explicitly selected vault can leave its panel active.
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click()
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   const protection = page.getByTestId('identity-protection')
   await expect(protection.locator('[data-task="device"]')).toHaveAttribute(
     'data-state',
@@ -109,6 +118,23 @@ async function expectWorkspaceDevices(
   await expect(page.getByTestId('vault-member-row')).toHaveCount(
     expected.members,
   )
+}
+
+const phoneViewport = { width: 390, height: 844 }
+
+async function expectLinkedPhone(page: Page): Promise<void> {
+  // Cloud and device are both complete. The phone has no extension task.
+  await openOpenVaultPanel(page)
+  const install = page.getByTestId('vault-extension-install')
+  await expect(install).toHaveCount(0)
+  await expect(page.getByTestId('identity-protection-toggle')).toHaveCount(0)
+  await expect(page.getByTestId('identity-protection')).toHaveCount(0)
+
+  // Widen the same workspace to verify the two completed tasks and roster.
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await expect(install).toBeVisible()
+  await expectWorkspaceDevices(page, linkedDevices)
+  await page.setViewportSize(phoneViewport)
 }
 
 test('hands the same invitation to a second device and counts it only after joining', async ({
@@ -275,7 +301,7 @@ test('hands the same invitation to a second device and counts it only after join
       (await recipient.storageState({ indexedDB: true })).origins.length,
     ).toBe(0)
     const receiver = await recipient.newPage()
-    await receiver.setViewportSize({ width: 390, height: 844 })
+    await receiver.setViewportSize(phoneViewport)
     // This only installs Google's API and sign-in boundary. Nook receives no
     // preconfigured mount, stored account, vault or device identity.
     await shared.install(receiver, drive)
@@ -396,7 +422,7 @@ test('hands the same invitation to a second device and counts it only after join
       .toBe(vaultName)
     await enter.click()
     await waitForSecretOnDevice(receiver, secret.label)
-    await expectWorkspaceDevices(receiver, linkedDevices)
+    await expectLinkedPhone(receiver)
     const encrypted = await readLocalVaultYamlFromIdb(receiver)
     expect(encrypted.length).toBeGreaterThan(0)
     expect(encrypted.includes(secret.value)).toBe(false)
@@ -416,7 +442,7 @@ test('hands the same invitation to a second device and counts it only after join
     expect(
       (await revealSecretValue(receiver, secret.label)) === secret.value,
     ).toBe(true)
-    await expectWorkspaceDevices(receiver, linkedDevices)
+    await expectLinkedPhone(receiver)
     await sender.bringToFront()
     await expect(count).toHaveText('2 devices linked', {
       timeout: NOTIFICATION_TIMEOUT_MS,

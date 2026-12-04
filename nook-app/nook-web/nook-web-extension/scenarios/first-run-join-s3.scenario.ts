@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   connectS3InFirstRun,
-  openIdentitiesPage,
   openVaultPage,
   uniqueS3KeyPrefix,
 } from '../../nook-web-app/e2e/helpers'
@@ -10,6 +9,7 @@ import { firstPage } from './dev-browser'
 import {
   issueInvite,
   joinWithInvite,
+  prepareDeviceInvite,
   runScenario,
   saveLogin,
   startVaultWithPin,
@@ -29,12 +29,14 @@ test('the third setup step opens the same vault on another device', async () => 
     )
     await openVaultPage(vault)
     await saveLogin(vault)
-    await openIdentitiesPage(vault)
+    await prepareDeviceInvite(vault, '1 of 3 done')
 
     const link = await issueInvite(vault)
     // Issuing a link leaves the third step current until another device joins.
     await expect(
-      vault.getByTestId('setup-guide').locator('[aria-current="step"]'),
+      vault
+        .getByRole('list', { name: 'Setup progress' })
+        .locator('[aria-current="step"]'),
     ).toContainText('Link ready')
     const second = await devices.open('second-device')
     const joiner = await firstPage(second)

@@ -123,6 +123,63 @@ test.describe('legal pages', () => {
     )
   })
 
+  test('offers the extension only while the desktop window is wide enough', async ({
+    page,
+  }) => {
+    let requests = 0
+    await page.route('**/downloads/extension.json', async (route) => {
+      requests += 1
+      await route.fulfill({ status: 404 })
+    })
+    await page.setViewportSize({ width: 767, height: 900 })
+    await page.goto(`${PUBLIC_SITE_PATH}/`)
+    const hero = page.getByTestId('hero-extension-link')
+    const footer = page.locator('footer a[href="#browser-extension"]')
+    const install = page.locator('#browser-extension')
+    await expect(hero).toBeHidden()
+    await expect(footer).toBeHidden()
+    await expect(install).toBeHidden()
+    await expect(page.getByTestId('hero-cta-simple')).toBeVisible()
+    await expect(page.getByTestId('hero-cta-sentinel')).toBeVisible()
+    expect(requests).toBe(0)
+
+    await page.setViewportSize({ width: 768, height: 900 })
+    await expect(hero).toBeVisible()
+    await expect(footer).toBeVisible()
+    await expect(install).toBeVisible()
+    await expect.poll(() => requests).toBe(1)
+    await page.setViewportSize({ width: 375, height: 800 })
+    await expect(hero).toBeHidden()
+    await expect(footer).toBeHidden()
+    await expect(install).toBeHidden()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(install).toBeVisible()
+    expect(requests).toBe(1)
+  })
+
+  test.describe('wide tablet', () => {
+    test.use({
+      userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Mobile/15E148',
+      viewport: { width: 1180, height: 820 },
+    })
+
+    test('keeps vault and legal links without promoting installation', async ({
+      page,
+    }) => {
+      await page.goto(`${PUBLIC_SITE_PATH}/#browser-extension`)
+      await expect(
+        page.locator('a[href="#browser-extension"]:visible'),
+      ).toHaveCount(0)
+      await expect(page.locator('#browser-extension')).toBeHidden()
+      await expect(page.getByTestId('hero-cta-simple')).toBeVisible()
+      await expect(page.getByTestId('hero-cta-sentinel')).toBeVisible()
+      await expect(
+        page.locator('footer a[href="./privacy.html"]'),
+      ).toBeVisible()
+      await expect(page.locator('footer a[href="./terms.html"]')).toBeVisible()
+    })
+  })
+
   test('uses the Chrome Web Store for production extension installs', async ({
     page,
   }) => {

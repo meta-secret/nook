@@ -51,7 +51,7 @@ serves several vaults).
 {#if offer.kind === ExtensionSetupOfferKind.Visible}
   <button
     type="button"
-    class="nk-identity-menu-item nk-plate disabled:cursor-default disabled:opacity-45"
+    class="nk-identity-menu-item nk-frame-tab nk-plate"
     data-testid={notInstalled
       ? "vault-extension-install"
       : "vault-pair-extension-btn"}
@@ -62,12 +62,12 @@ serves several vaults).
       <Puzzle class="size-4" />
     </span>
     <span class="flex min-w-0 flex-1 flex-col">
-      <span class="truncate text-sm font-medium text-foreground"
+      <span class="wrap-anywhere text-sm font-medium text-foreground"
         >{notInstalled
           ? vault.t(I18N_KEYS.ExtensionSetupInstallCta)
           : vault.t(I18N_KEYS.ExtensionSetupVaultConnect)}</span
       >
-      <span class="truncate text-xs text-muted-foreground"
+      <span class="wrap-anywhere text-xs text-muted-foreground"
         >{notInstalled
           ? vault.t(I18N_KEYS.ExtensionSetupVaultInstallTitle)
           : vault.t(I18N_KEYS.ExtensionSetupVaultConnectTitle)}</span
@@ -75,12 +75,12 @@ serves several vaults).
     </span>
     {#if notInstalled}
       <ArrowUpRight
-        class="size-4 flex-none text-muted-foreground opacity-60"
+        class="size-4 flex-none stroke-[2.5]"
         aria-hidden="true"
       />
     {:else}
       <ChevronRight
-        class="size-4 flex-none text-muted-foreground opacity-60"
+        class="size-4 flex-none stroke-[2.5]"
         aria-hidden="true"
       />
     {/if}

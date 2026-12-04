@@ -302,7 +302,25 @@ test.describe('persistent workspace routing', () => {
     await mobileToolsButton.click()
     await page.getByTestId('header-mobile-help-open-btn').click()
     await expect(page.getByTestId('help-page')).toBeVisible()
-    await page.getByTestId('help-header-close').click()
+    await expect(page).toHaveURL(/\/help$/)
+    await expect(page.getByTestId('help-header-close')).toHaveCount(0)
+    const topics = page.getByTestId('help-topic-toggle')
+    await expect(topics).toHaveAttribute('aria-expanded', 'false')
+    await topics.click()
+    await expect(topics).toHaveAttribute('aria-expanded', 'true')
+    const sync = page.getByTestId('help-navigation-sync')
+    await sync.press('Escape')
+    await expect(topics).toBeFocused()
+    await expect(topics).toHaveAttribute('aria-expanded', 'false')
+    await topics.press('Enter')
+    await sync.click()
+    await expect(topics).toHaveAttribute('aria-expanded', 'false')
+    await expect(
+      page.getByTestId('help-section-sync').getByRole('heading', { level: 2 }),
+    ).toBeFocused()
+    await page.getByTestId('help-close-btn').click()
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    await expect(mobileToolsButton).toBeFocused()
 
     await headerIdentities.click()
     await expect(page.getByTestId('identities-workspace')).toBeVisible({

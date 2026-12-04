@@ -265,7 +265,7 @@
     position: relative;
     width: min(3rem, 100%);
     height: 3rem;
-    border: 1px solid var(--setup-rule);
+    border: 1px solid var(--input);
     background: var(--setup-canvas);
   }
   .service:hover .mark,

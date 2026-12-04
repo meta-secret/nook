@@ -131,7 +131,7 @@
 </script>
 
 <header
-  class="app-header border-b border-border/50 bg-card/80 backdrop-blur-md"
+  class="app-header border-b border-border bg-card"
 >
   <div
     class="mx-auto flex items-center justify-between gap-4 px-4 py-2 sm:px-6 {shellWidth}"
@@ -203,6 +203,7 @@
             bind:this={mobileToolsTrigger}
             type="button"
             class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            data-help-return
             data-testid="header-mobile-tools-btn"
             aria-label={vault.t(I18N_KEYS.SettingsTitle)}
             aria-haspopup="true"
@@ -350,19 +351,13 @@
           testId="legal-header-back"
           onBack={onNavigateHome}
         />
-      {:else if vault.helpOpen}
-        <BackButton
-          label={vault.t(I18N_KEYS.AppBack)}
-          testId="help-header-close"
-          onBack={() => vault.closeHelp()}
-        />
       {:else if vault.accessCheckOpen}
         <BackButton
           label={vault.t(I18N_KEYS.AppBack)}
           testId="access-check-header-close"
           onBack={() => new VaultWorkspaceActions(vault).closeAccessCheck()}
         />
-      {:else}
+      {:else if !vault.helpOpen}
         <Button
           type="button"
           variant="outline"
@@ -371,6 +366,7 @@
             ? 'hidden sm:inline-flex'
             : ''}"
           aria-label={vault.t(I18N_KEYS.AppHelp)}
+          data-help-return
           data-testid="help-open-btn"
           onclick={() => vault.openHelp()}
         >

@@ -541,7 +541,7 @@
     padding: 0.8rem 1rem;
     text-align: start;
     color: var(--setup-ink);
-    border: 1px solid var(--setup-rule);
+    border: 1px solid var(--input);
     text-decoration: none;
   }
   .inventory-count {

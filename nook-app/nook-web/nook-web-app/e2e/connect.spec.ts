@@ -223,7 +223,9 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('vault-panel')).not.toBeVisible()
   })
 
-  test('opens help page from header', async ({ page }) => {
+  test('searches Help locally and opens one topic at a time from the login gate', async ({
+    page,
+  }) => {
     await page.goto('/app/')
 
     await expect(page.getByTestId('help-open-btn')).toBeVisible({
@@ -236,19 +238,58 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('help-page')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(page.getByTestId('help-navigation')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await expect(page.getByTestId('help-section-local-first')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
-    await expect(page.getByTestId('help-section-join')).toBeVisible()
-    await page.getByTestId('help-navigation-sync').click()
-    await expect(page.getByTestId('help-section-sync')).toBeVisible()
-    const diagram = page.getByTestId('help-diagram-local-first')
-    await expect(diagram).toBeVisible()
-    await expect(diagram.locator('svg')).toBeVisible({ timeout: 10_000 })
-    await expect(diagram).not.toContainText('flowchart TB')
+    await expect(page).toHaveURL(/\/help$/)
+    const help = page.getByTestId('help-page')
+    const navigation = help.getByTestId('help-navigation')
+    const search = help.getByTestId('help-search')
+    const articles = help.getByTestId(/^help-section-/)
+    await expect(help.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(
+      page.getByRole('button', { name: 'Back', exact: true }),
+    ).toHaveCount(1)
+    await expect(page.getByTestId('help-header-close')).toHaveCount(0)
+    await expect(navigation).toBeVisible()
+    await expect(help.getByTestId('help-section-how-it-works')).toBeVisible()
+    const visual = help.getByTestId('help-visual')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.how_it_works.title,
+    )
+    await expect(visual.getByTestId('help-device-diagram')).toBeVisible()
+    await expect(articles).toHaveCount(1)
+    await navigation.getByTestId('help-navigation-sync').press('Enter')
+    await expect(help.getByTestId('help-section-sync')).toBeVisible()
+    await expect(visual).toHaveAccessibleName(enLocale.help.articles.sync.title)
+    await expect(visual).toContainText(enLocale.first_run.guide.my_device)
+    await expect(visual.getByTestId('help-device-diagram')).toHaveCount(0)
+    await expect(articles).toHaveCount(1)
+
+    await search.fill('no-matching-help-topic')
+    await expect(help.getByTestId('help-no-results')).toBeVisible()
+    await expect(articles).toHaveCount(0)
+    await expect(visual).toHaveCount(0)
+    await search.press('Escape')
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+    await expect(help.getByTestId('help-no-results')).toHaveCount(0)
+    await search.fill('kDbX')
+    await expect(navigation.getByTestId('help-navigation-export')).toBeVisible()
+    await expect(navigation.getByTestId('help-navigation-join')).toHaveCount(0)
+    const article = help.getByTestId('help-section-export')
+    await expect(article).toContainText('KDBX')
+    await search.press('Enter')
+    await expect(article.getByRole('heading', { level: 2 })).toBeFocused()
+    await expect(page).toHaveURL(/\/help$/)
+    await help.getByTestId('help-search-clear').click()
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+    await article.getByTestId('help-related-import').press('Enter')
+    await expect(
+      help
+        .getByTestId('help-section-import')
+        .getByRole('heading', { level: 2 }),
+    ).toBeFocused()
+    await navigation.getByTestId('help-navigation-join').click()
+    await expect(help.getByTestId('help-section-join')).toBeVisible()
     await page.getByTestId('help-close-btn').click({
       noWaitAfter: true,
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -256,6 +297,61 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('login-gate')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await expect(page.getByTestId('help-open-btn')).toBeFocused()
+  })
+
+  test('finds visual labels and export formats in Help on a phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/help')
+    const help = page.getByTestId('help-page')
+    const search = help.getByTestId('help-search')
+    await expect(search).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    const visual = help.getByTestId('help-visual')
+    await search.fill(enLocale.help.visual.other_domain)
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.extension.title,
+    )
+    await expect(visual).toContainText(enLocale.help.visual.other_domain)
+    await search.fill('data.pgp')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.export.title,
+    )
+    await expect(visual).toContainText('data.pgp')
+    await expect(page).toHaveURL(/\/help$/)
+    await search.press('Escape')
+    const topics = help.getByTestId('help-topic-toggle')
+    await topics.click()
+    await help.getByTestId('help-navigation-invite').click()
+    await expect(topics).toHaveAttribute('aria-expanded', 'false')
+    await expect(visual).toHaveAccessibleName(
+      enLocale.help.articles.invite.title,
+    )
+    await expect(visual).toContainText(enLocale.help.visual.separate_channels)
+    expect(
+      await help.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBe(true)
+  })
+
+  test('loads Help directly and returns to the locked vault without unlocking', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createLocalVaultOnLogin(page)
+    await page.getByTestId('header-lock-vault-btn').click()
+    await expectLoginGateAfterLoad(page)
+    await page.goto('/help')
+    await expect(page.getByTestId('help-search')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page).toHaveURL(/\/help$/)
+    await page.getByTestId('help-close-btn').click()
+    await expectLoginGateAfterLoad(page)
+    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
   })
 
   test('add provider from storage settings while connected', async ({

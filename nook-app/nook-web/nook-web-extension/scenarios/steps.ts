@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import path from 'node:path'
 import { MOCK_AUTH_DEFAULT_PIN } from '../e2e/mock-auth/accounts'
 import { approveExtensionConnect } from '../e2e/helpers/extension-approval'
@@ -265,7 +265,6 @@ const SCENARIO_INVITE_PASSPHRASE = 'scenario invite passphrase'
 export async function issueInvite(page: Page): Promise<string> {
   // As a person does it: the app keeps syncing on its own timers, which the
   // e2e invite helpers pause.
-  await page.getByTestId('setup-prepare-invite').click()
   await expect(page.getByTestId('onboard-device-panel')).toBeVisible()
   await page.getByTestId('onboard-customize-passphrase').click()
   await page
@@ -356,17 +355,41 @@ export type ExpectedJourney = {
   readonly lead: string
 }
 
-/** Open the keyring's set-up journey from its card and check every step
- * and the one action it leads with, then close it. */
-export async function expectJourney(
+/** Open the guide unless it already expanded after unlock. */
+async function openJourney(
   page: Page,
-  expected: ExpectedJourney,
-): Promise<void> {
+  expected: Pick<ExpectedJourney, 'keyringName' | 'progress'>,
+): Promise<Locator> {
   await openIdentitiesPage(page)
   const card = page.getByRole('article', { name: expected.keyringName })
   const toggle = card.getByTestId('identity-protection-toggle')
   await expect(toggle).toContainText(expected.progress, { timeout: 90_000 })
-  await toggle.click()
+  // An explicitly selected vault takes precedence over automatic setup.
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click()
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  return toggle
+}
+
+/** Enter the device invite from an existing keyring's setup guide. */
+export async function prepareDeviceInvite(
+  page: Page,
+  progress: string,
+): Promise<void> {
+  await openJourney(page, { keyringName: 'Personal', progress })
+  const addDevice = page.getByTestId('identity-protection-action')
+  await expect(addDevice).toHaveText('Add a second device')
+  await addDevice.click()
+  await expect(page.getByTestId('onboard-device-submit')).toBeEnabled()
+}
+
+/** Check the setup steps and leading action, then leave the panel closed. */
+export async function expectJourney(
+  page: Page,
+  expected: ExpectedJourney,
+): Promise<void> {
+  const toggle = await openJourney(page, expected)
   const steps = page.getByTestId('identity-protection-step')
   await expect(steps).toHaveCount(expected.steps.length)
   for (const [index, [task, state]] of expected.steps.entries()) {
@@ -377,6 +400,7 @@ export async function expectJourney(
     expected.lead,
   )
   await page.getByTestId('identity-protection-close').click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
 }
 
 /** The keyring on this device knows both devices without being asked to

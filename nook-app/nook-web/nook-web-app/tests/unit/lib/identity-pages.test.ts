@@ -337,3 +337,25 @@ describe('adding a sync provider from the keyring overview', () => {
     expect(vault.identityPage).toBe(WorkspaceSection.Sync)
   })
 })
+
+describe('choosing a vault before routing to import', () => {
+  test.each(['failed', 'stale', 'other', 'missing', 'selected'])(
+    'the vault selection is %s',
+    async (outcome) => {
+      const vault = unlocked()
+      const pages = new IdentityPages(vault)
+      vi.spyOn(vault, 'chooseLoginVault').mockImplementation(
+        async (storeId) => {
+          vault.selectLoginVault(storeId)
+          vault.localVaultPresent = outcome !== 'missing'
+          vault.openActiveVault(outcome === 'other' ? 'other' : storeId)
+          if (outcome === 'stale') vault.sessionEpoch += 1
+          return outcome !== 'failed'
+        },
+      )
+      expect(await pages.selectImportVault('requested')).toBe(
+        outcome === 'selected',
+      )
+    },
+  )
+})

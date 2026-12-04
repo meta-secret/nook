@@ -1,4 +1,10 @@
-import { NookIdentitySetupState } from '$app-wasm'
+import {
+  assess_identity_health,
+  DeviceProtectionStatus,
+  NookBrowserExtensionInstallation,
+  NookBrowserExtensionMembership,
+  NookIdentitySetupState,
+} from '$app-wasm'
 import { describe, expect, test, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
@@ -17,13 +23,14 @@ import {
 } from '$lib/runtime/storage-failure'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 
 function card(status: IdentityCardStatus): IdentityCardView {
   const view: IdentityCardView = {
     identityId: 'identity-personal',
     label: 'Personal',
     monogram: 'P',
-    hue: 285,
     fingerprint: [],
     setupState: NookIdentitySetupState.Established,
     keyCount: 1,
@@ -74,6 +81,7 @@ describe('identity card on lock', () => {
     const view = renderCard(IdentityCardStatus.Locked, true)
 
     expect(view.queryByTestId('identity-card-fold')).not.toBeTruthy()
+    expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
   })
 })
 
@@ -183,6 +191,74 @@ describe('vault panel beside the identity card', () => {
 })
 
 describe('identity card unlock', () => {
+  test.each([en, ru])(
+    'the locked tip follows protection and opens Help without unlocking',
+    async (locale) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+      const openHelp = vi.spyOn(vault, 'openHelp').mockReturnValue()
+      const onUnlock = vi.fn()
+      const props: ComponentProps<typeof IdentityCard> = {
+        vault,
+        card: card(IdentityCardStatus.Locked),
+        onOpenVault: () => {},
+        onUnlock,
+      }
+      const view = render(IdentityCard, props)
+      const copy = locale.workspace
+      const tip = view.getByRole('region', { name: copy.tip_pin_title })
+      expect(
+        tip.querySelector('form, input, details, ol, [role=tablist]'),
+      ).toBeFalsy()
+      expect(tip.querySelectorAll('button')).toHaveLength(1)
+      expect(tip.textContent).toContain(copy.tip_pin)
+      expect(
+        view.getByTestId('identity-tip-art').getAttribute('aria-hidden'),
+      ).toBe('true')
+      await fireEvent.click(
+        view.getByRole('button', { name: copy.tip_open_help }),
+      )
+      expect(openHelp).toHaveBeenCalledOnce()
+      expect(onUnlock).not.toHaveBeenCalled()
+      expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
+      const unlock = view.getByRole('button', { name: copy.unlock })
+      expect(unlock.closest('.nk-card-actions')).toBeTruthy()
+      await fireEvent.click(unlock)
+      expect(onUnlock).toHaveBeenCalledExactlyOnceWith('identity-personal')
+
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+      await view.rerender({ busy: true })
+      expect(unlock.hasAttribute('disabled')).toBe(true)
+      expect(
+        view.getByRole('region', { name: copy.tip_passkey_title }).textContent,
+      ).toContain(copy.tip_passkey)
+
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
+      await tick()
+      expect(
+        view.getByRole('region', { name: copy.tip_profile_title }).textContent,
+      ).toContain(copy.tip_profile)
+      await view.rerender({
+        card: card(IdentityCardStatus.Unlocked),
+        busy: false,
+      })
+      expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
+      await view.rerender({ card: card(IdentityCardStatus.Locked) })
+      expect(view.getByTestId('identity-card-locked')).toBeTruthy()
+    },
+  )
+
+  test('the vault panel takes precedence and closes back to one unlock action', async () => {
+    const { view } = renderLocked(IdentityCardStatus.Locked, 'store-qwe')
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    expect(view.getByTestId('identity-card-vault')).toBeTruthy()
+    expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    expect(view.getByTestId('identity-card-locked')).toBeTruthy()
+    expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
+  })
+
   function renderLocked(status: IdentityCardStatus, selectedStoreId: string) {
     const onUnlock = vi.fn()
     const props: ComponentProps<typeof IdentityCard> = {
@@ -300,5 +376,156 @@ describe('a vault of the unlocked keyring that is not on this browser', () => {
     expect(vault.errorMsg).not.toBe('')
     expect(vault.vaultPanelStoreId).toBe('')
     expect(view.queryByTestId('vault-panel-beside')).not.toBeTruthy()
+  })
+})
+
+describe('setup guide on the active keyring', () => {
+  type Props = ReturnType<typeof guide>
+  function guide() {
+    return {
+      vault: VaultStateTestFixture.create(),
+      card: card(IdentityCardStatus.Unlocked),
+      health: assess_identity_health(
+        0,
+        0,
+        1,
+        3,
+        NookBrowserExtensionInstallation.NotOffered,
+        NookBrowserExtensionMembership.NotJoined,
+      ),
+      onOpenVault: vi.fn(),
+      onManageVault: vi.fn(),
+      onProtect: vi.fn(),
+    }
+  }
+
+  test('dismissal lasts through a health refresh until the next unlock', async () => {
+    const props = guide()
+    const view = render(IdentityCard, props)
+    const toggle = view.getByTestId('identity-protection-toggle')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await fireEvent.click(view.getByTestId('identity-protection-close'))
+    await tick()
+    expect(document.activeElement).toBe(toggle)
+    const refreshed: Props = { ...guide(), vault: props.vault }
+    await view.rerender(refreshed)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const locked: Props = { ...props, card: card(IdentityCardStatus.Locked) }
+    await view.rerender(locked)
+    expect(view.queryByTestId('identity-protection-toggle')).toBeFalsy()
+    await view.rerender(props)
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
+  test('viewing vault details while locked does not dismiss the next unlock guide', async () => {
+    const props = guide()
+    const locked: Props = { ...props, card: card(IdentityCardStatus.Locked) }
+    const view = render(IdentityCard, locked)
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    await fireEvent.click(view.getByTestId('vault-panel-close'))
+    expect(view.getByTestId('identity-card-locked')).toBeTruthy()
+    await view.rerender(props)
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
+  test('a complete keyring has no guide or toggle', () => {
+    const props: Props = {
+      ...guide(),
+      health: assess_identity_health(
+        1,
+        1,
+        2,
+        3,
+        NookBrowserExtensionInstallation.Installed,
+        NookBrowserExtensionMembership.Joined,
+      ),
+    }
+    expect(props.health.isComplete).toBe(true)
+    const view = render(IdentityCard, props)
+    expect(view.queryByTestId('identity-protection-toggle')).toBeFalsy()
+    expect(view.queryByTestId('identity-card-protection')).toBeFalsy()
+  })
+
+  test('a vault panel takes priority, while another keyring’s stale selection does not', async () => {
+    const props = guide()
+    props.vault.vaultPanelStoreId = 'store-qwe'
+    const view = render(IdentityCard, props)
+    expect(view.queryByTestId('identity-card-protection')).toBeFalsy()
+    props.vault.vaultPanelStoreId = 'store-other'
+    await tick()
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
+  test('a checklist action that stays on the dashboard keeps the guide visible', async () => {
+    const props = guide()
+    const view = render(IdentityCard, props)
+    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    expect(props.onProtect).toHaveBeenCalledOnce()
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
+  test('offers only the named open vault when another vault is available', async () => {
+    const base = guide()
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          ...base.card.vaults,
+          {
+            storeId: 'store-two',
+            label: 'Work',
+            state: IdentityVaultRowState.Open,
+          },
+        ],
+      },
+    }
+    const view = render(IdentityCard, props)
+    const button = view.getByTestId('identity-protection-import')
+    expect(button.textContent).toContain('Work')
+    await fireEvent.click(button)
+    expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
+      identityId: props.card.identityId,
+      storeId: 'store-two',
+      section: WorkspaceSection.Import,
+    })
+  })
+
+  test('without an open vault, asks which local vault should receive the import', async () => {
+    const base = guide()
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          ...base.card.vaults,
+          {
+            storeId: 'store-two',
+            label: 'qwe',
+            state: IdentityVaultRowState.Available,
+          },
+        ],
+      },
+    }
+    const view = render(IdentityCard, props)
+    const button = view.getByTestId('identity-protection-import')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(props.onManageVault).not.toHaveBeenCalled()
+    const target = view.getByRole('button', { name: /qwe · store-two/ })
+    await fireEvent.click(target)
+    expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
+      identityId: props.card.identityId,
+      storeId: 'store-two',
+      section: WorkspaceSection.Import,
+    })
+  })
+
+  test('without a local vault there is no import destination', () => {
+    const base = guide()
+    const props: Props = { ...base, card: { ...base.card, vaults: [] } }
+    const view = render(IdentityCard, props)
+    expect(view.queryByTestId('identity-protection-import')).toBeFalsy()
   })
 })

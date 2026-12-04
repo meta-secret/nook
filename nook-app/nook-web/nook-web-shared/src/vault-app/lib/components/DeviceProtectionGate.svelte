@@ -660,7 +660,7 @@
   .device-setup-secondary.enroll-submit {
     width: 100%;
     padding-inline: 0.8rem;
-    border: 1px solid var(--setup-rule);
+    border: 1px solid var(--input);
     text-decoration: none;
   }
   .device-setup-secondary.enroll-disclosure {

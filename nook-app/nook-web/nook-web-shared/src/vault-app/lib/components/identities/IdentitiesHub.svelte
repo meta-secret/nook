@@ -2,8 +2,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import {
-    CloudDownload,
     FolderKey,
+    LogIn,
     Plus,
     RefreshCw,
     ShieldCheck,
@@ -340,12 +340,57 @@
 </script>
 
 {#snippet keyringActions(dismiss: () => void)}
-  <div class="flex min-w-0 flex-wrap items-center gap-2">
+  {@const alignment = displayed
+    ? 'flex-col gap-1 px-1 py-2 text-xs @2xl:flex-row @2xl:gap-2 @2xl:text-sm'
+    : 'justify-start gap-3 px-3 py-2 text-left'}
+  <div
+    class={[
+      'grid w-full min-w-0 divide-border border border-border bg-background',
+      displayed
+        ? 'grid-cols-[1fr_1fr_1.28fr] divide-x @md:grid-cols-3'
+        : 'max-w-[22rem] grid-cols-1 divide-y',
+    ]}
+    data-testid="keyring-actions"
+  >
     <Button
       type="button"
       size="sm"
       variant="ghost"
-      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
+      data-testid="identity-new"
+      aria-label={vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+      title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        onNewIdentity()
+      }}
+    >
+      <Plus class="size-4" aria-hidden="true" />
+      {vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCreate : I18N_KEYS.WorkspaceCreateIdentity)}
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
+      data-testid="identity-recover"
+      aria-label={vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
+      title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
+      disabled={busy}
+      onclick={() => {
+        dismiss()
+        onRecoverIdentity()
+      }}
+    >
+      <LogIn class="size-4" aria-hidden="true" />
+      {vault.t(displayed ? I18N_KEYS.WorkspaceSwitchJoin : I18N_KEYS.WorkspaceJoinIdentity)}
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal text-muted-foreground focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
       data-testid="access-check-open-btn"
       aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
       disabled={busy}
@@ -355,39 +400,7 @@
       }}
     >
       <ShieldCheck class="size-4" aria-hidden="true" />
-      <span class="min-w-0">{vault.t(I18N_KEYS.AccessCheckOpen)}</span>
-    </Button>
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      class="h-auto min-h-10 max-w-full whitespace-normal text-muted-foreground"
-      data-testid="identity-recover"
-      title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
-      disabled={busy}
-      onclick={() => {
-        dismiss()
-        onRecoverIdentity()
-      }}
-    >
-      <CloudDownload class="size-4" aria-hidden="true" />
-      {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
-    </Button>
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      class="h-auto min-h-10 max-w-full whitespace-normal"
-      data-testid="identity-new"
-      title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
-      disabled={busy}
-      onclick={() => {
-        dismiss()
-        onNewIdentity()
-      }}
-    >
-      <Plus class="size-4" aria-hidden="true" />
-      {vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+      <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
 {/snippet}
@@ -615,7 +628,7 @@
                     card.identityId === setupIdentityId
                   ? { unlockPanel: vaultSetup }
                   : identityPrompt && card.current
-                    ? { unlockPanel: identityPrompt }
+                    ? { unlockPanel: identityPrompt, pinPromptOpen: true }
                     : unlockPanel && card.identityId === unlockingIdentityId
                       ? { unlockPanel }
                       : {}}

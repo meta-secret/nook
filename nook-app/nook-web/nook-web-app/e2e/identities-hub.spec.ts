@@ -110,21 +110,27 @@ test.describe('identities hub', () => {
       0,
     )
 
-    // Unlock opens the identity's key without opening a vault; the card
-    // offers its protection checklist here too, before any vault opens.
+    // Unlock shows unfinished setup without opening a vault.
     await current.getByTestId('identity-unlock').click()
     await expect(current).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('login-gate')).toBeVisible()
-    await expect(
-      current.getByTestId('identity-protection-toggle'),
-    ).toContainText('0 of 3 done')
-    await current.getByTestId('identity-protection-toggle').click()
-    await expect(page.getByTestId('identity-protection-risk')).toContainText(
-      'Only this browser has your vaults',
+    const setup = current.getByTestId('identity-protection-toggle')
+    await expect(setup).toContainText('0 of 3 done')
+    await expect(setup).toHaveAttribute('aria-expanded', 'true')
+    const panel = current.getByTestId('identity-protection')
+    await expect(panel.getByTestId('identity-protection-risk')).toHaveText(
+      enLocale.identity_protection.risk_local,
     )
-    await current.getByTestId('identity-protection-close').click()
+    await expect(panel.getByTestId('identity-protection-import')).toBeEnabled()
+    await panel.getByTestId('identity-protection-close').click()
+    await expect(setup).toHaveAttribute('aria-expanded', 'false')
+    await expect(panel).toHaveCount(0)
+    await setup.click()
+    await expect(panel).toBeVisible()
+    await setup.click()
+    await expect(panel).toHaveCount(0)
     await current.getByTestId('identity-lock').click()
     await expect(current).toHaveAttribute('data-status', 'locked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -138,11 +144,34 @@ test.describe('identities hub', () => {
     await expect(current).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await expect(setup).toHaveAttribute('aria-expanded', 'true')
     await current.getByTestId('identity-overview-toggle').click()
+    await expect(panel).toHaveCount(0)
     await expect(page.getByTestId('identity-overview')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page).toHaveURL(/\/identity$/)
+  })
+
+  test('opens password import for the only local vault from the unlocked checklist', async ({
+    page,
+  }) => {
+    const savedId = await openStoreId(page)
+    await openIdentitiesPage(page)
+    await page.getByTestId('header-lock-vault-btn').click()
+    const card = page.getByTestId('identity-card')
+    await expect(card).toHaveAttribute('data-status', 'locked')
+    await card.getByTestId('identity-unlock').click()
+    await expect(
+      card.getByTestId('identity-protection-toggle'),
+    ).toHaveAttribute('aria-expanded', 'true', {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await card.getByTestId('identity-protection-import').click()
+    await expect(page.getByTestId('vault-import-export-section')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    expect(await openStoreId(page)).toBe(savedId)
   })
 
   test('switches between same-name keyrings using their fingerprints and separate keys', async ({

@@ -1,4 +1,8 @@
 import { Effect } from 'effect'
+import {
+  canOfferExtensionInstallation,
+  COMPACT_VIEWPORT,
+} from '../../../nook-web-shared/src/vault-app/lib/extension/installation-environment'
 import { LANDING_MESSAGE_KEYS } from './generated-message-keys'
 import './shell-and-hero.css'
 import './vault-visual.css'
@@ -91,6 +95,10 @@ const readoutCode = LandingDocument.element('.readout-code')
 const readoutTitle = LandingDocument.element('.readout-title')
 const readoutDetail = LandingDocument.element('.readout-detail')
 const themeToggle = LandingDocument.element('.theme-toggle')
+const compactViewport = matchMedia(COMPACT_VIEWPORT)
+const extensionPromotions = LandingDocument.elements(
+  '#browser-extension, a[href="#browser-extension"]',
+)
 const extensionInstallAction = LandingDocument.anchor(
   '.extension-install-action',
 )
@@ -249,6 +257,19 @@ function updateExtensionInstallState(locale = LandingDocument.locale()) {
   extensionStoreNote.hidden = !storeInstall
   extensionManual.hidden = storeInstall
   extensionInstallStatus.textContent = `${messages[LANDING_MESSAGE_KEYS.ExtensionChannel]}: ${extensionMetadata.channel} · ${messages[LANDING_MESSAGE_KEYS.ExtensionVersion]}: ${extensionMetadata.version}`
+}
+
+let extensionMetadataRequested = false
+
+function updateExtensionPromotions() {
+  /** @type {import('../../../nook-web-shared/src/vault-app/lib/extension/installation-environment').ExtensionInstallContext} */
+  const context = { environment: navigator, compact: compactViewport.matches }
+  const offer = canOfferExtensionInstallation(context)
+  for (const element of extensionPromotions) element.hidden = !offer
+  if (offer && !extensionMetadataRequested) {
+    extensionMetadataRequested = true
+    void loadExtensionMetadata()
+  }
 }
 
 async function loadExtensionMetadata() {
@@ -460,7 +481,8 @@ try {
 }
 
 applyLandingLocale(resolveLandingLocale())
-void loadExtensionMetadata()
+compactViewport.addEventListener('change', updateExtensionPromotions)
+updateExtensionPromotions()
 void loadGitHubStars()
 
 for (const button of LandingDocument.elements('[data-locale]')) {

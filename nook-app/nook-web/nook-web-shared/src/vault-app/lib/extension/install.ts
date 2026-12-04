@@ -1,3 +1,7 @@
+import {
+  canOfferExtensionInstallation,
+  type ExtensionInstallContext,
+} from "./installation-environment";
 import { DEFAULT_SITE_URL } from "$lib/content/sitemap";
 import {
   ExtensionPackageHost,
@@ -34,13 +38,6 @@ export enum ExtensionSetupStatus {
 }
 
 export type ExtensionSetupState = { status: ExtensionSetupStatus };
-
-type BrowserExtensionEnvironment = {
-  maxTouchPoints: number;
-  platform: string;
-  userAgent: string;
-  userAgentData?: { mobile?: boolean };
-};
 
 type ExtensionDeploymentMetadata = {
   channel: string;
@@ -170,9 +167,8 @@ type ExtensionMetadataFetch =
       metadata: ExtensionDeploymentMetadata;
     };
 
-type ExtensionSetupOfferContext = {
+type ExtensionSetupOfferContext = ExtensionInstallContext & {
   readonly status: ExtensionSetupStatus;
-  readonly environment: BrowserExtensionEnvironment;
 };
 
 /**
@@ -222,40 +218,10 @@ class ExtensionInstallationBrowser {
     return `${this.marketingSiteBaseUrl()}/#browser-extension`;
   }
 
-  browserSupportsExtensionInstallation(
-    environment: BrowserExtensionEnvironment,
-  ): boolean {
-    const userAgentData = environment.userAgentData;
-    if (
-      userAgentData &&
-      "mobile" in userAgentData &&
-      userAgentData.mobile === true
-    ) {
-      return false;
-    }
-
-    if (
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobi/i.test(
-        environment.userAgent,
-      )
-    ) {
-      return false;
-    }
-
-    const isDesktopModeIPad =
-      /Macintosh/i.test(environment.userAgent) &&
-      environment.platform === "MacIntel" &&
-      environment.maxTouchPoints > 1;
-    return !isDesktopModeIPad;
-  }
-
-  shouldOfferExtensionSetup({
-    status,
-    environment,
-  }: ExtensionSetupOfferContext): boolean {
+  shouldOfferExtensionSetup(context: ExtensionSetupOfferContext): boolean {
     return (
-      status !== ExtensionSetupStatus.NotInstalled ||
-      this.browserSupportsExtensionInstallation(environment)
+      context.status === ExtensionSetupStatus.Installed ||
+      canOfferExtensionInstallation(context)
     );
   }
 

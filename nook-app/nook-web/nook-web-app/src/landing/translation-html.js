@@ -13,6 +13,9 @@ const TRANSLATION_MARKUP = {
  */
 export function replaceWithSafeTranslationHtml(element, html) {
   const fragment = DOMPurify.sanitize(html, TRANSLATION_MARKUP)
-  const sanitizedNodes = Array.from(fragment.childNodes)
-  element.replaceChildren(...sanitizedNodes)
+  if (!fragment) {
+    element.replaceChildren()
+    return
+  }
+  element.replaceChildren(fragment)
 }

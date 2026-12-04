@@ -1,16 +1,12 @@
-<!--
-The one big header in the product, as a terminal decrypting the identities
-file: a prompt with a blinking caret, the title decrypting into place, the
-totals as the command's key=value output, and beside them the age-armored
-ciphertext, its BEGIN line and 64-column rows re-encrypting with a lit run.
-Inner pages use quiet page bars instead.
--->
 <script lang="ts">
+  import { ArrowRightLeft } from '@lucide/svelte'
+  import VaultPictogram from '../login/VaultPictogram.svelte'
+  import { PictogramKind } from '../login/pictogram-kind'
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../../generated/i18n-keys'
-  import { CipherField, scramble } from '$lib/components/ui/cipher'
+  import { CipherField } from '$lib/components/ui/cipher'
   import type { VaultState } from '$lib/vault.svelte'
   import type { IdentityTotals } from './identity-card-model'
 
@@ -27,7 +23,6 @@ Inner pages use quiet page bars instead.
   type OutputPair = {
     readonly label: I18nKey
     readonly value: number
-    /** Lit, with a pulsing lamp, while the count is above zero. */
     readonly live: boolean
   }
 
@@ -57,6 +52,9 @@ Inner pages use quiet page bars instead.
   aria-labelledby="identities-hero-title"
   data-testid="identities-hero"
 >
+  <h1 id="identities-hero-title" class="sr-only">
+    {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+  </h1>
   <div class="nk-terminal-main">
     <p class="nk-terminal-prompt">
       <span class="nk-terminal-path"
@@ -67,15 +65,6 @@ Inner pages use quiet page bars instead.
         >{vault.t(I18N_KEYS.WorkspaceIdentitiesPromptCommand)}</span
       ><span class="nk-caret" aria-hidden="true"></span>
     </p>
-    {#key vault.locale}
-      <h1
-        id="identities-hero-title"
-        class="font-sans text-[clamp(1.75rem,4.5vw,2.75rem)] leading-[1.05] font-light tracking-[-0.045em] text-foreground"
-        use:scramble
-      >
-        {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
-      </h1>
-    {/key}
     {#if showStats}
       <dl class="nk-terminal-output" data-testid="identities-stats">
         {#each output as pair (pair.label)}
@@ -87,13 +76,60 @@ Inner pages use quiet page bars instead.
       </dl>
     {/if}
   </div>
-  <!-- age wraps armored output at 64 columns: the BEGIN line and four rows.
-       The lit run jumps, then crawls a stretch along its row. -->
   <CipherField
     class="nk-terminal-armor"
-    rows={5}
-    columns={64}
+    rows={3}
+    columns={128}
     crawl
     intervalMs={250}
   />
+  <figure
+    class="nk-terminal-diagram"
+    aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
+  >
+    {#snippet connector()}
+      <span class="nk-terminal-link" aria-hidden="true">
+        <ArrowRightLeft size={14} />
+      </span>
+    {/snippet}
+    <span class="nk-terminal-location">
+      <span class="nk-terminal-symbol">
+        <VaultPictogram
+          kind={PictogramKind.Device}
+          label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+        />
+      </span>
+      {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
+    </span>
+    {@render connector()}
+    <span class="nk-terminal-location">
+      <span class="nk-terminal-symbol">
+        <VaultPictogram kind={PictogramKind.Cloud} />
+      </span>
+      {vault.t(I18N_KEYS.FirstRunGuideMyCloud)}
+    </span>
+    {@render connector()}
+    <span class="nk-terminal-location">
+      <span
+        class="nk-terminal-symbol"
+        role="img"
+        aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
+      >
+        <VaultPictogram kind={PictogramKind.Device} />
+        <svg
+          class="text-muted-foreground"
+          width="calc(5 * var(--dot-pitch))"
+          viewBox="0 0 15 3"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="1.5" cy="1.5" r="1.3" />
+          <circle cx="7.5" cy="1.5" r="1.3" />
+          <circle cx="13.5" cy="1.5" r="1.3" />
+        </svg>
+        <span class="text-dim"><VaultPictogram kind={PictogramKind.Device} /></span>
+      </span>
+      {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
+    </span>
+  </figure>
 </section>
