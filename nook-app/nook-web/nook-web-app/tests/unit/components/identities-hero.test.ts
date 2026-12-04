@@ -28,11 +28,29 @@ test.each([en, ru])(
       view.getByText(locale.workspace.identities_prompt_command),
     ).toBeTruthy()
     const counts = within(view.getByTestId('identities-stats'))
+    expect(counts.getAllByRole('term').map((term) => term.textContent)).toEqual(
+      [
+        locale.workspace.stats_identities,
+        locale.workspace.stats_keys,
+        locale.workspace.stats_vaults,
+        locale.workspace.stats_unlocked,
+      ],
+    )
     expect(
       counts.getAllByRole('definition').map((count) => count.textContent),
     ).toEqual(['01', '02', '12', '01'])
   },
 )
+
+test('shows large totals and a locked directory without implying a connected device', () => {
+  const vault = VaultStateTestFixture.create()
+  const locked = { ...totals, keys: 125, unlocked: 0 }
+  const view = render(IdentitiesHero, { vault, totals: locked })
+  const counts = within(view.getByTestId('identities-stats'))
+  expect(counts.getByText('125')).toBeTruthy()
+  expect(counts.getByText('00')).toBeTruthy()
+  expect(within(view.getByRole('figure')).queryByRole('status')).toBeFalsy()
+})
 
 test('keeps the diagram when an empty keyring directory hides totals', () => {
   const vault = VaultStateTestFixture.create()

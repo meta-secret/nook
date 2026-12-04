@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { ArrowRightLeft, Cloud, Laptop, MonitorSmartphone } from '@lucide/svelte'
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../../generated/i18n-keys'
-  import DeviceLocations from '../login/DeviceLocations.svelte'
   import { CipherField } from '$lib/components/ui/cipher'
   import type { VaultState } from '$lib/vault.svelte'
   import type { IdentityTotals } from './identity-card-model'
@@ -21,7 +21,6 @@
   type OutputPair = {
     readonly label: I18nKey
     readonly value: number
-    /** Lit, with a pulsing lamp, while the count is above zero. */
     readonly live: boolean
   }
 
@@ -86,6 +85,24 @@
     class="nk-terminal-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
   >
-    <DeviceLocations {vault} compact />
+    {#snippet connector()}
+      <span class="nk-terminal-link" aria-hidden="true">
+        <ArrowRightLeft size={14} />
+      </span>
+    {/snippet}
+    <span class="nk-terminal-location">
+      <Laptop aria-hidden="true" size={21} />
+      {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
+    </span>
+    {@render connector()}
+    <span class="nk-terminal-location">
+      <Cloud aria-hidden="true" size={21} />
+      {vault.t(I18N_KEYS.FirstRunGuideMyCloud)}
+    </span>
+    {@render connector()}
+    <span class="nk-terminal-location">
+      <MonitorSmartphone aria-hidden="true" size={21} />
+      {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
+    </span>
   </figure>
 </section>
