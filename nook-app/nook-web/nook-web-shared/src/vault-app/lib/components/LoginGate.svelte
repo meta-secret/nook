@@ -352,6 +352,7 @@
     if (vault.deviceProtectionReady || isVerifying) return
     if (pinProtected) {
       pinPrompt = { kind: PinPromptKind.Identity }
+      void focusAfterRender('card-pin-input')
       return
     }
     const identityOnly: Parameters<
@@ -717,7 +718,11 @@
     {vault}
     {isVerifying}
     onUnlock={unlockWithPin}
-    onCancel={() => (pinPrompt = { kind: PinPromptKind.Closed })}
+    onCancel={() => {
+      const fromIdentity = pinPrompt.kind === PinPromptKind.Identity
+      pinPrompt = { kind: PinPromptKind.Closed }
+      if (fromIdentity) void focusAfterRender('identity-unlock-action')
+    }}
   />
 {/snippet}
 {#snippet vaultPicker()}

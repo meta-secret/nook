@@ -8,6 +8,7 @@ panel sits inside the card, which then spans the full row.
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
+  import LockedIdentityPanel from './LockedIdentityPanel.svelte'
   import { focusAfterRender } from '../login/focus-after-render'
   import VaultPanel from './VaultPanel.svelte'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
@@ -70,6 +71,7 @@ panel sits inside the card, which then spans the full row.
     onProtect,
     onManageSection,
     unlockPanel,
+    pinPromptOpen = false,
     overviewPanel,
     overviewOpen = false,
     vaultExtension,
@@ -110,6 +112,7 @@ panel sits inside the card, which then spans the full row.
     onManageSection?: (section: WorkspaceSection) => void
     /** Setup panel (a new vault), shown beside the card's rows. */
     unlockPanel?: Snippet
+    pinPromptOpen?: boolean
     /** The identity's overview, opened beside the card. */
     overviewPanel?: Snippet
     /** The overview is open; Overview on the footer closes it. */
@@ -124,7 +127,7 @@ panel sits inside the card, which then spans the full row.
   } = $props()
 
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
-  /** Unlock at the foot of a locked card: the identity unlocks alone. With a
+  /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
    * click on its row would, so the panel offers its actions. */
   async function unlockIdentity(): Promise<void> {
@@ -202,7 +205,7 @@ panel sits inside the card, which then spans the full row.
   /** One panel beside the card at a time: opening one closes the rest,
    * including what the page opened there (New vault, an import). */
   function closeOthers(): void {
-    dismissGuide()
+    if (live) dismissGuide()
     vault.vaultPanelStoreId = ''
     if (overviewOpen) onManageSection?.(WorkspaceSection.Identities)
     onClosePanels()
@@ -278,18 +281,25 @@ panel sits inside the card, which then spans the full row.
         row.state !== IdentityVaultRowState.Unavailable,
     ),
   )
-  const protectionOpen = $derived(
-    Boolean(protection) &&
-      !guideDismissed &&
-      !unlockPanel &&
+  const idle = $derived(
+    !unlockPanel &&
       !overviewOpen &&
       !overviewPanel &&
       !requestPanel &&
       !vaultOpenRow,
   )
+  const protectionOpen = $derived(Boolean(protection) && !guideDismissed && idle)
+  const lockedOpen = $derived(
+    idle &&
+      !preview &&
+      card.current &&
+      card.status === IdentityCardStatus.Locked &&
+      vault.deviceProtectionStatus !== DeviceProtectionStatus.Error,
+  )
   /** A panel beside the card: the card spreads across its whole row. */
   const spread = $derived(
     Boolean(
+      lockedOpen ||
       unlockPanel ||
       overviewPanel ||
       requestPanel ||
@@ -701,7 +711,7 @@ panel sits inside the card, which then spans the full row.
       </section>
     {/if}
 
-    {#if !preview}
+    {#if !preview && !lockedOpen && !pinPromptOpen}
       <div class="nk-card-actions">
         {#if card.status === IdentityCardStatus.Locked && vault.deviceProtectionStatus === DeviceProtectionStatus.Error}
           <button
@@ -720,7 +730,10 @@ panel sits inside the card, which then spans the full row.
           <button
             type="button"
             data-testid="identity-unlock"
-            title={vault.t(I18N_KEYS.WorkspaceUnlockIdentityTitle)}
+            id="identity-unlock-action"
+            title={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey
+              ? I18N_KEYS.WorkspaceUnlockIdentityTitle
+              : I18N_KEYS.WorkspaceUnlock)}
             disabled={busy}
             onclick={() => void unlockIdentity()}
           >
@@ -860,6 +873,8 @@ panel sits inside the card, which then spans the full row.
     >
       {@render requestPanel(card)}
     </div>
+  {:else if lockedOpen}
+    <LockedIdentityPanel {vault} {busy} onUnlock={unlockIdentity} />
   {/if}
 </article>
 

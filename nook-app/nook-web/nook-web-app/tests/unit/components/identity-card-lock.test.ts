@@ -1,5 +1,6 @@
 import {
   assess_identity_health,
+  DeviceProtectionStatus,
   NookBrowserExtensionInstallation,
   NookBrowserExtensionMembership,
   NookIdentitySetupState,
@@ -22,6 +23,8 @@ import {
 } from '$lib/runtime/storage-failure'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 
 function card(status: IdentityCardStatus): IdentityCardView {
   const view: IdentityCardView = {
@@ -78,6 +81,7 @@ describe('identity card on lock', () => {
     const view = renderCard(IdentityCardStatus.Locked, true)
 
     expect(view.queryByTestId('identity-card-fold')).not.toBeTruthy()
+    expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
   })
 })
 
@@ -187,6 +191,71 @@ describe('vault panel beside the identity card', () => {
 })
 
 describe('identity card unlock', () => {
+  test.each([en, ru])(
+    'the idle panel follows this browser’s unlock method and leaves after unlock',
+    async (locale) => {
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+      const onUnlock = vi.fn()
+      const props: ComponentProps<typeof IdentityCard> = {
+        vault,
+        card: card(IdentityCardStatus.Locked),
+        onOpenVault: () => {},
+        onUnlock,
+      }
+      const view = render(IdentityCard, props)
+      const copy = locale.workspace
+      expect(view.getByTestId('identity-card-locked').textContent).toContain(
+        copy.locked_keyring,
+      )
+      expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
+      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
+        copy.unlock_help_pin,
+      )
+      await fireEvent.click(
+        view.getByRole('button', { name: copy.vault_panel_unlock_pin }),
+      )
+      expect(onUnlock).toHaveBeenCalledExactlyOnceWith('identity-personal')
+
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+      await view.rerender({ busy: true })
+      const passkey = view.getByRole('button', {
+        name: copy.vault_panel_unlock_passkey,
+      })
+      expect(passkey.hasAttribute('disabled')).toBe(true)
+      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
+        copy.unlock_help_passkey,
+      )
+
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
+      await tick()
+      expect(view.getByTestId('identity-unlock').textContent?.trim()).toBe(
+        copy.unlock,
+      )
+      expect(view.getByTestId('identity-unlock-help').textContent).toContain(
+        copy.unlock_help_profile,
+      )
+      await view.rerender({
+        card: card(IdentityCardStatus.Unlocked),
+        busy: false,
+      })
+      expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
+      await view.rerender({ card: card(IdentityCardStatus.Locked) })
+      expect(view.getByTestId('identity-card-locked')).toBeTruthy()
+    },
+  )
+
+  test('the vault panel takes precedence and closes back to one unlock action', async () => {
+    const { view } = renderLocked(IdentityCardStatus.Locked, 'store-qwe')
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    expect(view.getByTestId('identity-card-vault')).toBeTruthy()
+    expect(view.queryByTestId('identity-card-locked')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    expect(view.getByTestId('identity-card-locked')).toBeTruthy()
+    expect(view.getAllByTestId('identity-unlock')).toHaveLength(1)
+  })
+
   function renderLocked(status: IdentityCardStatus, selectedStoreId: string) {
     const onUnlock = vi.fn()
     const props: ComponentProps<typeof IdentityCard> = {
@@ -341,6 +410,17 @@ describe('setup guide on the active keyring', () => {
     const locked: Props = { ...props, card: card(IdentityCardStatus.Locked) }
     await view.rerender(locked)
     expect(view.queryByTestId('identity-protection-toggle')).toBeFalsy()
+    await view.rerender(props)
+    expect(view.getByTestId('identity-card-protection')).toBeTruthy()
+  })
+
+  test('viewing vault details while locked does not dismiss the next unlock guide', async () => {
+    const props = guide()
+    const locked: Props = { ...props, card: card(IdentityCardStatus.Locked) }
+    const view = render(IdentityCard, locked)
+    await fireEvent.click(view.getByTestId('identity-vault-row'))
+    await fireEvent.click(view.getByTestId('vault-panel-close'))
+    expect(view.getByTestId('identity-card-locked')).toBeTruthy()
     await view.rerender(props)
     expect(view.getByTestId('identity-card-protection')).toBeTruthy()
   })

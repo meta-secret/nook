@@ -615,7 +615,7 @@
                     card.identityId === setupIdentityId
                   ? { unlockPanel: vaultSetup }
                   : identityPrompt && card.current
-                    ? { unlockPanel: identityPrompt }
+                    ? { unlockPanel: identityPrompt, pinPromptOpen: true }
                     : unlockPanel && card.identityId === unlockingIdentityId
                       ? { unlockPanel }
                       : {}}
