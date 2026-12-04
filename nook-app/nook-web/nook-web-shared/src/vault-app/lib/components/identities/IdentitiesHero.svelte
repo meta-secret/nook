@@ -75,17 +75,17 @@
       </dl>
     {/if}
   </div>
+  <CipherField
+    class="nk-terminal-armor"
+    rows={3}
+    columns={34}
+    crawl
+    intervalMs={250}
+  />
   <figure
     class="nk-terminal-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
   >
     <DeviceLocations {vault} compact />
   </figure>
-  <CipherField
-    class="nk-terminal-armor"
-    rows={4}
-    columns={34}
-    crawl
-    intervalMs={250}
-  />
 </section>
