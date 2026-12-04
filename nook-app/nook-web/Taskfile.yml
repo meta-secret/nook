@@ -535,8 +535,9 @@ tasks:
       - task: _web:test:e2e:parallel
 
   _web:test:e2e:sync-live:parallel:
-    desc: Live sync Playwright project when wasm/dist already built (manual).
+    desc: Build the E2E preview if needed and run manual live sync checks.
     cmds:
+      - task: _web:e2e:build-if-needed
       - echo "==> Playwright sync-live project (CI=${CI:-}, provider=${NOOK_E2E_SYNC_PROVIDER:-github}, repo=${NOOK_GITHUB_E2E_REPO:-unset})"
       - cd "{{.WEB_ROOT}}" && bun run test:e2e:sync-live
       - defer: cd "{{.WEB_ROOT}}" && bun run test:e2e:cleanup

@@ -158,6 +158,7 @@ test.each(['refresh', 'close'])(
     await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
     if (exit === 'close') inventory.close()
     else await inventory.read()
+    expect(inventory.isClosed).toBe(exit === 'close')
     expect(clear).not.toHaveBeenCalled()
     pending.resolve({ credential: { fingerprint: 'test' }, identities: [] })
     expect((await action).isErr()).toBe(true)

@@ -23,6 +23,14 @@ import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
 
 afterEach(() => vi.restoreAllMocks())
 
+function localBackupName(locale: typeof en) {
+  const hint = locale.cloud_inventory.local_vault.replace(
+    '{vault}',
+    'Travel documents',
+  )
+  return locale.cloud_inventory.connect_local + ' ' + hint
+}
+
 function show(draft = ProviderDraftFixture.googleDriveSignedIn()) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
@@ -83,7 +91,7 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('button', {
-      name: en.cloud_inventory.set_up_keyring,
+      name: localBackupName(en),
     }),
   )
   expect(onBackup).toHaveBeenCalledOnce()
@@ -364,6 +372,11 @@ test('a pending join checks its existing request and never offers a second reque
   expect(act.mock.calls).toMatchObject([
     [{ choice: { identity: row.identity }, decision: 'finishJoining' }],
   ])
+  expect(
+    (await view.findByTestId('guided-inventory-backup')).hasAttribute(
+      'disabled',
+    ),
+  ).toBe(false)
 })
 
 test('duplicate, unique and unnamed keyrings use distinct readable headings without repeating identifiers', async () => {
@@ -560,10 +573,10 @@ test.each([en, ru])(
     await tick()
     expect(
       view.getByRole('button', {
-        name: locale.cloud_inventory.set_up_keyring,
+        name: localBackupName(locale),
       }),
     ).toBe(action)
-    expect(action.querySelectorAll('svg')).toHaveLength(1)
+    expect(action.querySelectorAll('svg')).toHaveLength(2)
     const active = vault.identityControl.view.snapshot
     vault.identityControl.view = {
       kind: IdentityControlViewKind.Ready,
@@ -763,7 +776,9 @@ test.each(['requested', 'notAsked'] as const)(
     expect(await view.findByTestId('setup-identity-check')).toBeTruthy()
     expect(view.queryByTestId('setup-identity-join')).toBeFalsy()
     const create = view.getByTestId('guided-inventory-backup')
-    expect(create.textContent).toContain(en.cloud_inventory.set_up_keyring)
+    expect(
+      view.getByRole('button', { name: en.cloud_inventory.set_up_keyring }),
+    ).toBe(create)
     expect(create.hasAttribute('disabled')).toBe(false)
     expect(view.getByText(en.first_run.or)).toBeTruthy()
     read.mockResolvedValue({

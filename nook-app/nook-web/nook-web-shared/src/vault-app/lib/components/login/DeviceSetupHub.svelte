@@ -47,6 +47,7 @@
     onOpenVault,
     onManageAccounts,
     onCloudDockChange,
+    onCloudKeptChange,
     freshDiscovery = false,
     onBackToStorage,
   }: {
@@ -58,6 +59,7 @@
     freshDiscovery?: boolean
     onBackToStorage?: () => void
     onCloudDockChange?: (open: boolean) => void
+    onCloudKeptChange?: (kept: boolean) => void
   } = $props()
 
   const drive = setContext(
@@ -185,6 +187,7 @@
   onDestroy(() => {
     mounted = false
     onCloudDockChange?.(false)
+    onCloudKeptChange?.(false)
     vault.clearEnrollmentCode()
   })
 
@@ -347,6 +350,7 @@
     }
     syncCloudIntent()
     pickedId = mount.id
+    onCloudKeptChange?.(true)
     focusPicker = false
     revisiting = false
     void tick().then(() =>

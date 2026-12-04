@@ -1,3 +1,5 @@
+import { on } from "svelte/events";
+import { createSubscriber } from "svelte/reactivity";
 import { err, ok, type Result } from "neverthrow";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import { ApplicationRoutePresentation } from "$lib/content/legal";
@@ -80,6 +82,11 @@ export class WorkspaceNavigationFailure {
 /** Build a canonical workspace URL while respecting a configured Vite base. */
 export type KeyringInviteLocation = { identityId: string; mountId: string };
 export class WorkspaceLocation {
+  /** History can change the setup step without changing the workspace section. */
+  private static readonly trackNavigation = createSubscriber((update) =>
+    on(window, "popstate", update),
+  );
+
   private origin?:
     WorkspaceRoute.Setup | WorkspaceRoute.Identities | WorkspaceRoute.Overview;
   private invite: { identityId: string; mountId: string } | false = false;
@@ -119,6 +126,7 @@ export class WorkspaceLocation {
   }
 
   static current(route: WorkspaceRoute): WorkspaceLocation {
+    WorkspaceLocation.trackNavigation();
     if (route === WorkspaceRoute.Import || route === WorkspaceRoute.AddDevice) {
       const from = new URLSearchParams(window.location.search).get("from");
       if (route === WorkspaceRoute.Import && from === "keyring")

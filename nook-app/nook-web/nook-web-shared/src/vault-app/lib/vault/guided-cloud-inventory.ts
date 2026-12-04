@@ -146,6 +146,10 @@ export class GuidedCloudInventory {
     this.checkedReports = [];
   }
 
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   get discovering(): boolean {
     return (
       this.vault.firstRun === FirstRunStage.Discover &&

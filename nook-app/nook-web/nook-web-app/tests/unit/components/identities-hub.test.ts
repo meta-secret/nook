@@ -1,4 +1,6 @@
-import { WorkspaceLocation } from '$lib/app/workspace-route'
+import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
+import { ExtensionSetupOfferKind } from '$lib/app/extension-setup'
+import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
 import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
@@ -25,6 +27,7 @@ import {
   IdentityControlViewKind,
   type IdentityControlView,
 } from '$lib/vault/identity-control.svelte'
+import { ProviderRowFixture } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import IdentitiesHub from '../../../../nook-web-shared/src/vault-app/lib/components/identities/IdentitiesHub.svelte'
 
@@ -75,7 +78,7 @@ describe('identities hub', () => {
   })
 })
 
-function workspace() {
+function workspaceState() {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(en)
   const current = {
@@ -114,6 +117,11 @@ function workspace() {
       identities: [inactive, remote, current],
     },
   }
+  return { vault, current, inactive, remote }
+}
+
+function workspace() {
+  const { vault, current, inactive, remote } = workspaceState()
   const props = {
     vault,
     onOpenVault: vi.fn(),
@@ -196,6 +204,95 @@ function workspaceWithLocalVault() {
   props.vault.localVaults = [localEntry('local')]
   return { view, props }
 }
+
+describe('cloud setup with two local vaults', () => {
+  const initialUrl = window.location.href
+
+  afterEach(() => {
+    window.history.replaceState({}, '', initialUrl)
+  })
+
+  function setupWorkspace() {
+    window.history.replaceState({}, '', '/setup')
+    const { vault } = workspaceState()
+    vault.workspaceSection = WorkspaceSection.Setup
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    vault.isInitializing = false
+    vault.isAuthenticated = true
+    vault.openActiveVault('local')
+    vault.localVaults = [localEntry('local'), localEntry('other')]
+    vault.providersLoaded = true
+    const props = {
+      vault,
+      identityHealth: assess_identity_health(
+        0,
+        0,
+        1,
+        0,
+        NookBrowserExtensionInstallation.NotOffered,
+        NookBrowserExtensionMembership.NotJoined,
+      ),
+      extensionSetupState: { kind: ExtensionSetupOfferKind.Hidden },
+      onExtensionOpenPanel: vi.fn(),
+      onSettingsReconnect: vi.fn(),
+      onEditorOpenChange: vi.fn(),
+    } satisfies ComponentProps<typeof AuthenticatedVaultWorkspace>
+    const view = render(AuthenticatedVaultWorkspace, props)
+    return { vault, view }
+  }
+
+  test('the active vault opens its cloud picker from plain setup and Back restores the hub', async () => {
+    const { vault, view } = setupWorkspace()
+    const original = vault.activeVault
+    expect(view.queryByTestId('setup-workspace')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    expect(window.location.search).toBe('?step=cloud&from=keyring')
+    expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
+
+    // Returning to plain setup changes only the query and must restore the hub.
+    expect(new WorkspaceLocation(WorkspaceRoute.Setup).navigate().isOk()).toBe(
+      true,
+    )
+    flushSync()
+    expect(view.queryByTestId('setup-workspace')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+    expect(window.location.pathname).toBe('/identities')
+    expect(window.location.search).toBe('')
+    expect(view.getByTestId('identity-protection')).toBeTruthy()
+    expect(vault.activeVault).toEqual(original)
+  })
+
+  test('keeping a synced provider retains the device step only until leaving setup', async () => {
+    const { vault, view } = setupWorkspace()
+    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    const provider = ProviderRowFixture.s3(
+      ProviderRowFixture.unscoped('bucket'),
+    )
+    vault.providers = [
+      {
+        ...provider,
+        syncCheckpoint: {
+          state: 'synced',
+          version: { state: 'unknown' },
+          synced_at: '2026-01-01T00:00:00Z',
+          revision: { state: 'unknown' },
+          common_content_hash: 'fixture',
+        },
+      },
+    ]
+    flushSync()
+    await fireEvent.click(view.getByTestId('provider-option-s3'))
+    expect(window.location.search).toBe('')
+    expect(view.getByTestId('add-device-page')).toBeTruthy()
+    vault.openSection(WorkspaceSection.Identities)
+    flushSync()
+    vault.openSection(WorkspaceSection.Setup)
+    flushSync()
+    expect(view.getByTestId('identities-hub')).toBeTruthy()
+    expect(view.queryByTestId('setup-workspace')).toBeFalsy()
+  })
+})
 
 async function protectionPicker({
   copies,

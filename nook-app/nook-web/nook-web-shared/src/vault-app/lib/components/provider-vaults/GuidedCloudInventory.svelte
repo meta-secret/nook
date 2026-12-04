@@ -135,9 +135,8 @@
   const localKeyring = $derived.by(() => {
     if (discovering) return 'new'
     const active = vault.identityControl.snapshot
-    if (!active || active.standing !== 'member')
-      return listed.length ? 'unknown' : 'new'
-    if (!result || result.kind !== GuidedInventoryKind.Loaded) return 'unknown'
+    if (!active || active.standing !== 'member') return 'local'
+    if (!result || result.kind !== GuidedInventoryKind.Loaded) return 'local'
     // Both a legacy vault and an empty control-log directory can name the
     // keyring. Only a log Rust actually read confirms it already exists here.
     const matches = [
@@ -146,7 +145,7 @@
     ].filter(({ identity }) => identity.identityId === active.identityId)
     if (matches.some(({ identity }) => identity.log.state === 'read'))
       return 'existing'
-    return matches.length ? 'referenced' : 'new'
+    return matches.length ? 'referenced' : 'local'
   })
   const creatingKeyring = $derived(!newShare && localKeyring === 'new')
   const localActionLabel = $derived.by(() => {
@@ -165,7 +164,7 @@
       }
       case 'referenced':
         return vault.t(I18N_KEYS.CloudInventoryConnectKeyring)
-      case 'unknown':
+      case 'local':
         return vault.t(I18N_KEYS.CloudInventoryConnectLocal)
     }
   })
@@ -243,7 +242,9 @@
       return outcome.kind === GuidedInventoryKind.Connected
     } finally {
       if (version === generation) working = ''
-      if (reader === source) inventoryBusy = false
+      // Refresh advances the generation on this reader. A replacement or
+      // unmount closes it, and its derived source can no longer be read.
+      if (!reader.isClosed) inventoryBusy = false
     }
   }
 
@@ -314,13 +315,13 @@
     inventoryBusy = true
     failure = ''
     try {
-      const checked = await source.check(choice)
+      const checked = await reader.check(choice)
       if (version !== generation) return
       if (checked.isErr()) failure = checked.error
       else checks = [checked.value]
     } finally {
       if (version === generation) working = ''
-      if (reader === source) inventoryBusy = false
+      if (!reader.isClosed) inventoryBusy = false
     }
   }
 </script>
