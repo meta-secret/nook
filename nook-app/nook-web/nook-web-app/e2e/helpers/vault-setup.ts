@@ -174,9 +174,10 @@ export async function createFirstLocalVault(
 ): Promise<void> {
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, vaultName)
-  await expect(page.getByTestId('vault-panel')).toBeVisible({
+  await expect(openVaultRow(page)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  await openVaultPage(page)
 }
 
 /** Explicitly create in the selected cloud after discovery has completed. */

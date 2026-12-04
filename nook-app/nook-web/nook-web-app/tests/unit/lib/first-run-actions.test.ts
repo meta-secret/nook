@@ -207,7 +207,7 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('explicit local creation names the keyring separately and goes straight to the vault', async () => {
+  test('explicit local creation names the keyring separately and opens the identities hub', async () => {
     window.history.replaceState({}, '', '/setup')
     const setup = new Setup().at(FirstRunStage.LocalVault)
     const { vault } = setup
@@ -223,7 +223,8 @@ describe('first-run setup settles the identity before any vault', () => {
     expect(names).toEqual([enLocale.first_run.name_placeholder])
     expect(setup.created).toEqual(['Custom Label'])
     expect(vault.firstRun).toBe(FirstRunStage.Off)
-    expect(window.location.pathname).toBe('/vault')
+    expect(window.location.pathname).toBe('/identities')
+    expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
   })
 
   test('a cancelled separate passkey leaves the applicant and name available for retry', async () => {

@@ -20,7 +20,7 @@ import {
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
-  test('opens the guided offline vault and manages it from its ordinary workspace', async ({
+  test('shows the keyring checklist before opening the new offline vault', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -57,6 +57,14 @@ test.describe('persistent workspace routing', () => {
     await open.click()
     await expect(draft).toHaveValue(name)
     await guide.getByTestId('login-create-device-vault-btn').click()
+    await expect(page).toHaveURL(/\/identities$/)
+    const checklist = page.getByTestId('identity-protection')
+    await expect(checklist).toBeVisible()
+    await expect(page.getByTestId('identity-vault-row')).toContainText(name)
+    await expect(page.getByTestId('vault-panel')).toHaveCount(0)
+    await checklist.getByTestId('identity-protection-close').click()
+    await expect(checklist).toHaveCount(0)
+    await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
     const secret = { label: 'Offline access', value: 'synthetic-local-value' }
