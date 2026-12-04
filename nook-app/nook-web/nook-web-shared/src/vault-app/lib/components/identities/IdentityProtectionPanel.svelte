@@ -297,12 +297,19 @@
     grid-template-columns: 2rem minmax(0, 1fr) auto;
     align-items: start;
     gap: 0.75rem;
-    min-height: 2.75rem;
+    /* Extend the hit area into the gap without moving the step markers. */
+    min-height: 3.75rem;
+    margin-block: -0.5rem;
+    padding-block: 0.5rem;
     padding-right: 0.5rem;
     text-align: start;
   }
   .row-action:enabled {
     cursor: pointer;
+  }
+  .row-action:enabled:is(:hover, :focus-visible) {
+    /* Leave the marker rail clear, with half a rem before the copy. */
+    background: linear-gradient(to right, transparent 2.25rem, var(--accent) 2.25rem);
   }
   .row-action .marker,
   .row-action :global(.row-chevron) {
@@ -315,7 +322,7 @@
   }
   .row-action:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 3px;
+    outline-offset: 2px;
   }
   .row-action:disabled {
     opacity: 0.5;
