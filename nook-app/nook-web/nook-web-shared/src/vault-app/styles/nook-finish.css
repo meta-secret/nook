@@ -32,26 +32,8 @@
     transform: rotate(45deg);
   }
 
-  /* Primary fill: brushed black oxide with one soft sheen (light theme);
-   * the dark theme's brushed steel is defined unlayered at the end of this
-   * file. The tip is cut like a tanto, square again while focused so the
-   * ring shows. */
-  .nk-steel {
-    background-image:
-      linear-gradient(
-        105deg,
-        transparent 22%,
-        color-mix(in srgb, white 9%, transparent) 46%,
-        transparent 70%
-      ),
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, white 8%, transparent),
-        transparent 60%
-      );
-    box-shadow: inset 0 1px 0 color-mix(in srgb, white 16%, transparent);
-  }
-  /* A go action keeps its pointed edge (nk-go) instead of the tanto tip. */
+  /* Keep light actions solid. Dark actions get their brushed finish below.
+   * Keep the pointed edge on go actions and square the tip on focus. */
   .nk-steel:not(.nk-go) {
     clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
   }

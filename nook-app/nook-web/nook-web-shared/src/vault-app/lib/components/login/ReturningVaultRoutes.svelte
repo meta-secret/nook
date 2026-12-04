@@ -99,7 +99,7 @@
     min-width: 0;
     min-height: 44px;
     padding: 0.55rem 0.65rem;
-    border: 1px solid var(--setup-rule);
+    border: 1px solid var(--input);
     text-align: start;
     color: var(--setup-ink);
     font-size: 0.9375rem;

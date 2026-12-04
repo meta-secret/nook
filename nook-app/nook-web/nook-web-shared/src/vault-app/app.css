@@ -13,18 +13,22 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Device setup and the workspace share a canvas, quiet labels and action
- * surfaces. Reserve color for status, charts and provider marks. */
+ * surfaces. Keep selection and action colors separate from status colors. */
 :root {
   --radius: 0;
   color-scheme: light;
-  --background: oklch(0.975 0 0);
-  --foreground: oklch(0.16 0 0);
-  --card: oklch(0.995 0 0);
-  --primary: oklch(0.2 0 0);
-  --secondary: oklch(0.948 0 0);
-  --muted-foreground: oklch(0.47 0 0);
+  --background: #edf1f5;
+  --foreground: #1f2c36;
+  --card: #fff;
+  --primary: #105e67;
+  --primary-foreground: #fff;
+  --secondary: #f3f6f9;
+  --accent: #daeeef;
+  --accent-foreground: #104f58;
+  --muted-foreground: #526474;
   --dim: var(--muted-foreground);
-  --border: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --border: #c2cdd6;
+  --input: #748594;
   --recess: color-mix(in srgb, var(--foreground) 7%, transparent);
   --steel-hi: white;
   --success: #16634e;
@@ -48,6 +52,10 @@
   --primary: #e5e7e1;
   --recess: #232526;
   --secondary: #343638;
+  --primary-foreground: var(--background);
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
   --card: var(--secondary);
   --steel-hi: var(--foreground);
   --success: #92d5bf;
@@ -74,13 +82,9 @@
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary-foreground: var(--background);
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
-  --accent-foreground: var(--foreground);
   --destructive-foreground: var(--background);
-  --input: var(--border);
   --ring: var(--primary);
   --titanium: var(--primary);
   --terminal: var(--primary);

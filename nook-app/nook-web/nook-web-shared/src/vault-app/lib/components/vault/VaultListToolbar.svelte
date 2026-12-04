@@ -117,7 +117,7 @@ field, the item count and add button, and the section's type filters.
         data-testid="search-secrets"
         placeholder={vault.t(definition.copy.searchKey)}
         aria-label={vault.t(definition.copy.searchKey)}
-        class="flex h-10 w-full rounded-none border border-border bg-card py-2 pl-9 pr-3 text-sm focus:border-foreground/40 focus:outline-hidden focus:ring-2 focus:ring-ring"
+        class="flex h-10 w-full rounded-none border border-input bg-card py-2 pl-9 pr-3 text-sm focus:border-foreground/40 focus:outline-hidden focus:ring-2 focus:ring-ring"
       />
     </label>
     <div class="ml-auto flex items-center gap-3">

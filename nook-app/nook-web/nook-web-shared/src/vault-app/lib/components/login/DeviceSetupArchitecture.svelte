@@ -221,12 +221,14 @@
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
     padding-block: 6px clamp(16px, 2.4vw, 24px);
+    text-align: center;
+  }
+  :global(.dark) .locations {
     background: radial-gradient(
       ellipse closest-side,
-      var(--setup-shadow) 24%,
+      var(--recess) 24%,
       transparent
     );
-    text-align: center;
   }
   .receiving .locations {
     grid-template-columns: var(--receiver-columns);

@@ -556,7 +556,7 @@
   }
   /* A card row whose panel is open beside the card. */
   .nk-vault-row[aria-expanded="true"] {
-    box-shadow: inset 2px 0 0 var(--foreground);
+    box-shadow: inset 2px 0 0 var(--accent-foreground);
   }
   /* The passphrase key at the end of a locked vault row. */
   .nk-vault-passphrase {
