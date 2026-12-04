@@ -28,8 +28,8 @@ export type AddedKeyring = {
 export class IdentityPages {
   constructor(private readonly vault: VaultState) {}
 
-  /** Only route to Import after this keyring selected the requested vault. */
-  async selectImportVault(storeId: string): Promise<boolean> {
+  /** Confirm the card's vault before navigating to cloud setup or import. */
+  async selectCardVault(storeId: string): Promise<boolean> {
     const vault = this.vault;
     const epoch = vault.sessionEpoch;
     if (
@@ -73,6 +73,11 @@ export class IdentityPages {
 
   /** Open a page or the overview; Identities leaves for the hub. */
   show(section: WorkspaceSection): void {
+    if (section === WorkspaceSection.AddDevice)
+      this.vault.deviceInviteOrigin =
+        this.vault.identityPage === WorkspaceSection.Identities
+          ? WorkspaceSection.Identities
+          : WorkspaceSection.Overview;
     this.vault.identityPage = section;
   }
 
@@ -113,8 +118,8 @@ export class IdentityPages {
     }
   }
 
-  /** Back returns to the overview the page was opened from; leaving Sync
-   * while adding a provider drops that provider. */
+  /** An invitation returns to its entry point. Management returns to the
+   * overview, dropping any unfinished provider setup. */
   back(): void {
     const vault = this.vault;
     vault.providerAddReturn = ProviderAddReturns.STAY;
@@ -125,7 +130,11 @@ export class IdentityPages {
       vault.cancelProviderSetup();
       vault.cancelAddProvider();
     }
-    this.show(WorkspaceSection.Overview);
+    this.show(
+      vault.identityPage === WorkspaceSection.AddDevice
+        ? vault.deviceInviteOrigin
+        : WorkspaceSection.Overview,
+    );
   }
 
   /** Save the provider just set up, then copy the identity's log to every

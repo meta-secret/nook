@@ -293,20 +293,6 @@
                   {vault.t(I18N_KEYS.AuthStorageNoSyncProviders)}
                 </p>
               </div>
-              {#if onBeginAddProvider}
-                <div class="mt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="add-provider-btn"
-                    onclick={() => onBeginAddProvider?.()}
-                  >
-                    <Plus class="size-4" />
-                    {vault.t(I18N_KEYS.SettingsAddSyncProvider)}
-                  </Button>
-                </div>
-              {/if}
             </div>
           {:else}
             <!-- Each provider is its own card; what belongs to it (its
@@ -450,8 +436,20 @@
                 </li>
               {/each}
             </ul>
-            <!-- Adding a provider starts from the identity panel; this list
-                 manages the providers it has, with their accounts. -->
+          {/if}
+          {#if onBeginAddProvider}
+            <div class="mt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="add-provider-btn"
+                onclick={() => onBeginAddProvider?.()}
+              >
+                <Plus class="size-4" />
+                {vault.t(I18N_KEYS.SettingsAddSyncProvider)}
+              </Button>
+            </div>
           {/if}
           {#if !cloudSetup}
             <!-- Which passkey opens what these providers

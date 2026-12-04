@@ -160,6 +160,10 @@ export class VaultUiState {
   /** The page of an identity unlocked without an open vault: its overview
    * beside its card, or one of its pages; Identities is the hub alone. */
   identityPage = $state<WorkspaceSection>(WorkspaceSection.Identities);
+  /** An unlocked keyring can invite a device from either its card or overview. */
+  deviceInviteOrigin = $state<
+    WorkspaceSection.Identities | WorkspaceSection.Overview
+  >(WorkspaceSection.Overview);
   /** Where adding a sync provider returns once it adds one. */
   providerAddReturn = $state.raw<ProviderAddReturn>(ProviderAddReturns.STAY);
   /** Where a new identity created during setup is kept. */

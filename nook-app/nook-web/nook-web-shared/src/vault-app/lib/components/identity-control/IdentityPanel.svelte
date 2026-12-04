@@ -43,11 +43,13 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     health,
     onOpen,
     onAddSyncProvider,
+    onSetupCloud,
   }: {
     vault: VaultState;
     health: NookIdentityHealth;
     onOpen: (section: WorkspaceSection) => void;
     onAddSyncProvider: () => void;
+    onSetupCloud?: () => void;
   } = $props();
 
   const control = $derived(vault.identityControl);
@@ -197,7 +199,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   <li>
     <button
       type="button"
-      class="group flex w-full min-w-0 items-center gap-3 px-1 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      class="nk-vault-row px-2 py-2.5"
       data-testid={testId}
       data-risk={risk ? "true" : "false"}
       onclick={() => onOpen(section)}
@@ -215,7 +217,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         <span class="truncate text-xs text-muted-foreground">{detail}</span>
       </span>
       <ChevronRight
-        class="size-4 flex-none text-muted-foreground opacity-60 transition-transform group-hover:translate-x-0.5"
+        class="nk-action-arrow size-4"
         aria-hidden="true"
       />
     </button>
@@ -266,7 +268,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
 )}
   <Button
     type="button"
-    class="justify-self-start"
+    class="h-auto min-h-10 max-w-full justify-self-start whitespace-normal"
     data-lead="true"
     data-testid={testId}
     onclick={onSelect}
@@ -293,9 +295,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       data-state={copiesAtRisk ? "risk" : "ok"}
       data-testid="identity-panel-providers"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span
-          class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
+          class="flex min-w-min flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
         >
           {vault.t(I18N_KEYS.IdentityOverviewProvidersHeading)}
           {#if copiesAtRisk}
@@ -305,7 +307,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             </span>
           {/if}
         </span>
-        {#if vault.syncProviders.length > 0}
+        {#if vault.syncProviders.length > 0 || (needsCloud && onSetupCloud)}
           <Button
             type="button"
             size="sm"
@@ -346,9 +348,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
              no device can join: adding one is what the panel leads with. -->
         {@render leadAction(
           "identity-action-add-sync",
-          vault.t(I18N_KEYS.AddDeviceCloudAction),
+          vault.t(I18N_KEYS.IdentityProtectionActionAddSync),
           cloudIcon,
-          onAddSyncProvider,
+          onSetupCloud || onAddSyncProvider,
         )}
       {:else}
         <!-- The place the next provider takes, as the card's add rows look. -->
@@ -363,7 +365,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             <Cloud class="size-4" />
           </span>
           <span class="min-w-0 flex-1 truncate text-sm font-medium"
-            >{vault.t(I18N_KEYS.AddDeviceCloudAction)}</span
+            >{vault.t(vault.syncProviders.length
+              ? I18N_KEYS.IdentityProtectionActionAddAnotherSync
+              : I18N_KEYS.AddDeviceCloudAction)}</span
           >
           <Plus class="size-4 flex-none" aria-hidden="true" />
         </button>
@@ -377,9 +381,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       data-state={devicesAtRisk ? "risk" : "ok"}
       data-testid="identity-panel-devices"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span
-          class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
+          class="flex min-w-min flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
         >
           {`${vault.t(I18N_KEYS.WorkspaceSectionDevices)} · ${deviceCount}`}
           {#if devicesAtRisk}
@@ -472,23 +476,25 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
           <span class="nk-vault-icon" aria-hidden="true">
             <MonitorSmartphone class="size-4" />
           </span>
-          <span class="min-w-0 flex-1 truncate text-sm font-medium"
-            >{vault.t(I18N_KEYS.AddDeviceTitle)}</span
-          >
-          {#if needsCloud}
-            <span class="nk-tag nk-tag-warning min-w-0 shrink">
-              <Lock class="size-3 flex-none" aria-hidden="true" />
-              <span class="truncate"
-                >{vault.t(I18N_KEYS.IdentityMenuAddDeviceNeedsCloud)}</span
-              >
-            </span>
-          {:else}
-            <span
-              class="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
-              >{vault.t(I18N_KEYS.IdentityMenuAddDeviceHint)}</span
+          <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <span class="min-w-0 flex-auto text-sm font-medium"
+              >{vault.t(I18N_KEYS.AddDeviceTitle)}</span
             >
-            <Plus class="size-4 flex-none" aria-hidden="true" />
-          {/if}
+            {#if needsCloud}
+              <span class="nk-tag nk-tag-warning min-w-0">
+                <Lock class="size-3 flex-none" aria-hidden="true" />
+                <span class="whitespace-normal"
+                  >{vault.t(I18N_KEYS.IdentityMenuAddDeviceNeedsCloud)}</span
+                >
+              </span>
+            {:else}
+              <span
+                class="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
+                >{vault.t(I18N_KEYS.IdentityMenuAddDeviceHint)}</span
+              >
+              <Plus class="size-4 flex-none" aria-hidden="true" />
+            {/if}
+          </span>
         </button>
       {/if}
     </div>

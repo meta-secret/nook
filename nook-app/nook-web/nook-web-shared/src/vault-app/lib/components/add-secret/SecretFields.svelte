@@ -148,7 +148,7 @@
         />
         <button
           type="button"
-          class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
           aria-label={state.showPasswordValue
             ? vault.t(I18N_KEYS.VaultHideValue)
             : vault.t(I18N_KEYS.VaultShowValue)}
@@ -404,7 +404,7 @@
       />
       <button
         type="button"
-        class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
         aria-label={state.showCardNumber
           ? vault.t(I18N_KEYS.VaultHideValue)
           : vault.t(I18N_KEYS.VaultShowValue)}
@@ -469,7 +469,7 @@
         />
         <button
           type="button"
-          class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          class="nk-icon-btn absolute right-2 top-1/2 size-6 -translate-y-1/2"
           aria-label={state.showCvv
             ? vault.t(I18N_KEYS.VaultHideValue)
             : vault.t(I18N_KEYS.VaultShowValue)}

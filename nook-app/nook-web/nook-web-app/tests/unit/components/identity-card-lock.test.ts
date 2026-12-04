@@ -481,8 +481,7 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(IdentityCard, props)
-    const button = view.getByTestId('identity-protection-import')
-    expect(button.textContent).toContain('Work')
+    const button = view.getByRole('button', { description: /Work/ })
     await fireEvent.click(button)
     expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
       identityId: props.card.identityId,

@@ -19,12 +19,14 @@ and one unlocked without any.
     health,
     onOpen,
     onAddSyncProvider,
+    onSetupCloud,
     onClose,
   }: {
     vault: VaultState
     health: NookIdentityHealth
     onOpen: (section: WorkspaceSection) => void
     onAddSyncProvider: () => void
+    onSetupCloud?: () => void
     onClose: () => void
   } = $props()
 
@@ -59,7 +61,7 @@ and one unlocked without any.
 </script>
 
 <div class="grid gap-4">
-  <header class="flex items-center justify-between gap-3">
+  <header class="flex flex-wrap items-center justify-between gap-3">
     <h2 class="text-lg font-semibold tracking-tight text-foreground">
       {vault.t(I18N_KEYS.IdentityOverviewEyebrow)}
     </h2>
@@ -78,7 +80,7 @@ and one unlocked without any.
       {/if}
       <button
         type="button"
-        class="grid size-8 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        class="nk-icon-btn"
         aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         data-testid="identity-overview-close"
@@ -133,5 +135,11 @@ and one unlocked without any.
       {/if}
     </form>
   {/if}
-  <IdentityPanel {vault} {health} {onOpen} {onAddSyncProvider} />
+  <IdentityPanel
+    {vault}
+    {health}
+    {onOpen}
+    {onAddSyncProvider}
+    {...onSetupCloud ? { onSetupCloud } : {}}
+  />
 </div>

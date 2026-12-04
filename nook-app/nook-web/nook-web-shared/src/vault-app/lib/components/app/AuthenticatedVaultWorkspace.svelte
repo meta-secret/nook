@@ -55,6 +55,7 @@ band, the scrolling page and the status line.
     IdentitySectionTarget,
     IdentityVaultTarget,
   } from '$lib/components/identities/identity-card-model'
+  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
   import { IdentitySwitch } from '$lib/components/identities/identity-switch'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
@@ -132,8 +133,6 @@ band, the scrolling page and the status line.
   /** The page management was entered from; Back returns there. */
   let manageOrigin = $state(WorkspaceSection.Vault)
   let manageOriginRecorded = $state(false)
-  /** Where "Add a device" was opened from; the flow returns there. A link
-   * straight to the flow returns to the Devices page. */
   const secretsNoteEditorOpen = $derived(
     secretsAddOpen &&
       secretsAddFormType.kind === SecretEditorModeKind.Adding &&
@@ -171,15 +170,17 @@ band, the scrolling page and the status line.
   const simpleVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Simple,
   )
-  const singleSetupVault = $derived(
+  const activeSetupVault = $derived(
     simpleVault &&
       !consentPending &&
       Boolean(activeStoreId) &&
-      vault.localVaults.length === 1 &&
-      vault.localVaults[0]?.storeId === activeStoreId,
+      vault.localVaults.some((entry) => entry.storeId === activeStoreId),
   )
+  const singleSetupVault = $derived(activeSetupVault && vault.localVaults.length === 1)
   const guidedVault = $derived(
-    section === WorkspaceSection.Setup && singleSetupVault,
+    section === WorkspaceSection.Setup &&
+      activeSetupVault &&
+      (singleSetupVault || WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
   )
   const offerCloudSetup = $derived.by(() => {
     if (
@@ -249,6 +250,8 @@ band, the scrolling page and the status line.
   }
 
   function openSection(next: WorkspaceSection): void {
+    if (next === WorkspaceSection.AddDevice && section === WorkspaceSection.Overview)
+      return openRoute(WorkspaceLocation.overviewAddDevice)
     const nextManaging =
       new WorkspaceSectionScope(next).scope !== ManageSectionScope.None
     // Adding a device is a detour: leaving it keeps the way back the
@@ -261,20 +264,26 @@ band, the scrolling page and the status line.
     vault.openSection(next)
   }
 
-  const backDestination = $derived(
-    !managing
-      ? WorkspaceSection.Identities
-      : manageOriginRecorded
-        ? manageOrigin
-        : scope === ManageSectionScope.Vault
-          ? WorkspaceSection.Vault
-          : WorkspaceSection.Identities,
-  )
+  const backDestination = $derived.by(() => {
+    if (section === WorkspaceSection.AddDevice)
+      return WorkspaceLocation.current(WorkspaceRoute.AddDevice).fromOverview
+        ? WorkspaceSection.Overview
+        : WorkspaceSection.Identities
+    if (!managing) return WorkspaceSection.Identities
+    if (section === WorkspaceSection.Import && WorkspaceLocation.current(WorkspaceRoute.Import).fromKeyring)
+      return WorkspaceSection.Identities
+    if (manageOriginRecorded) return manageOrigin
+    return scope === ManageSectionScope.Vault
+      ? WorkspaceSection.Vault
+      : WorkspaceSection.Identities
+  })
 
   const backLabel = $derived(
-    backDestination === WorkspaceSection.Vault
-      ? vault.t(I18N_KEYS.WorkspaceBackToVault)
-      : vault.t(I18N_KEYS.WorkspaceBackToIdentities),
+    vault.t(backDestination === WorkspaceSection.Vault
+      ? I18N_KEYS.WorkspaceBackToVault
+      : backDestination === WorkspaceSection.Identities
+        ? I18N_KEYS.WorkspaceBackToIdentities
+        : I18N_KEYS.CommonBack),
   )
 
   /** Back leaves management for the page it was entered from. */
@@ -529,6 +538,9 @@ band, the scrolling page and the status line.
     onRecoverIdentity={recoverKeyringFromProvider}
     onUseIdentity={useIdentity}
     currentHealth={identityHealth}
+    {...activeSetupVault
+      ? { onSetupCloud: ({ location }: CloudSetupTarget) => openRoute(location) }
+      : {}}
     overview={identityOverview}
     overviewOpen={!consentPending && section === WorkspaceSection.Overview}
     {...consentPending ? { requestPanel: extensionConsent } : {}}
@@ -542,12 +554,15 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
-{#snippet identityOverview()}
+{#snippet identityOverview(storeId: string)}
   <IdentityOverviewPanel
     {vault}
     health={identityHealth}
     onOpen={openSection}
     onAddSyncProvider={addSyncProvider}
+    {...activeSetupVault && activeStoreId === storeId
+      ? { onSetupCloud: () => openRoute(WorkspaceLocation.overviewCloudSetup) }
+      : {}}
     onClose={() => openSection(WorkspaceSection.Identities)}
   />
 {/snippet}
@@ -662,7 +677,8 @@ band, the scrolling page and the status line.
     {vault}
     {identityName}
     {...simpleVault ? { vaultName: vaultLabel } : {}}
-    onBack={() => openSection(WorkspaceSection.Identities)}
+    {backLabel}
+    onBack={() => openSection(backDestination)}
     onOpenSync={addSyncProvider}
     onManageAccounts={() => openSection(WorkspaceSection.Sync)}
   />

@@ -9,10 +9,12 @@ import {
   NookIdentityLocalAccessKind,
   NookIdentitySetupState,
   VaultApplication,
+  NookLocalVaultUnlockState,
 } from '$app-wasm'
 import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
 import type { IdentityVaultView } from '$app-wasm'
 import { LockedIdentitySwitch } from '$lib/components/identities/identity-switch'
+import { UnknownDashboardText } from '$lib/components/devices-access-dashboard-state'
 import LoginGate from '$lib/components/LoginGate.svelte'
 import {
   IdentityDirectoryLoadKind,
@@ -67,6 +69,7 @@ function renderReturningDevice(
     },
   }
   const onCreateDeviceVault = vi.fn()
+  const onUnlockOnCard = vi.fn()
   const view = render(LoginGate, {
     vault,
     appKind: VaultApplication.Simple,
@@ -82,14 +85,14 @@ function renderReturningDevice(
     isVerifying: false,
     isInitializing: false,
     onUnlock: vi.fn(),
-    onUnlockOnCard: vi.fn(),
+    onUnlockOnCard,
     onBeginSetup: vi.fn(),
     onCancelSetup: vi.fn(),
     onCreateDeviceVault,
     onStartSentinelGenesis: vi.fn(),
   })
 
-  return { view, vault, onCreateDeviceVault }
+  return { view, vault, onCreateDeviceVault, onUnlockOnCard }
 }
 
 test('a protected key with no committed keyring resumes the storage choice', async () => {
@@ -188,6 +191,70 @@ test('switching keyrings dismisses the previous PIN prompt and its destination',
   await fireEvent.click(view.getByRole('button', { name: /Other keyring/ }))
   expect(change).toHaveBeenCalledWith('idn_other')
   expect(view.queryByTestId('card-pin-unlock')).toBeFalsy()
+})
+
+test('cloud setup unlocks the current keyring’s only local vault even when another keyring comes first', async () => {
+  const { view, vault, onUnlockOnCard, onCreateDeviceVault } =
+    renderReturningDevice([])
+  const directory = vault.identityDirectory
+  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+    throw new Error('Missing test directory')
+  const [current] = directory.view.identities
+  if (!current) throw new Error('Missing test keyring')
+  const stores = ['other', 'mine']
+  vault.localVaults = stores.map((storeId) => ({
+    storeId,
+    label: storeId,
+    lastUnlockedAt: '',
+    unlockState: NookLocalVaultUnlockState.Unlocked,
+    display_label: () => storeId,
+    free: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  }))
+  vault.identityDirectory = {
+    ...directory,
+    view: {
+      ...directory.view,
+      identities: stores.map((storeId) => ({
+        ...current,
+        identityId: storeId === 'mine' ? current.identityId : 'idn_other',
+        localAccess:
+          storeId === 'mine'
+            ? NookIdentityLocalAccessKind.CurrentBrowser
+            : NookIdentityLocalAccessKind.ThisBrowser,
+        vaults: [
+          {
+            storeId,
+            label: storeId,
+            verified: true,
+            verifiedAt: new UnknownDashboardText(),
+            lastLocalUpdateAt: new UnknownDashboardText(),
+          },
+        ],
+      })),
+    },
+  }
+  const select = vi
+    .spyOn(vault, 'chooseLoginVault')
+    .mockImplementation(async (storeId) => {
+      vault.localVaultPresent = true
+      vault.selectLoginVault(storeId)
+      vault.openActiveVault(storeId)
+      return true
+    })
+  await tick()
+  const previous = window.location.href
+  try {
+    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    await waitFor(() => expect(onUnlockOnCard).toHaveBeenCalledOnce())
+    expect(select).toHaveBeenCalledExactlyOnceWith('mine')
+    expect(window.location.pathname + window.location.search).toBe(
+      '/setup?step=cloud&from=keyring',
+    )
+    expect(onCreateDeviceVault).not.toHaveBeenCalled()
+  } finally {
+    window.history.replaceState({}, '', previous)
+  }
 })
 
 test('a receiver sees its granted vault before the first local download', () => {

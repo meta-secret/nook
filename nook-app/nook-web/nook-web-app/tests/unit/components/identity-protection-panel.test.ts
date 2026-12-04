@@ -138,11 +138,16 @@ describe('identity protection checklist', () => {
     // One lead on the journey: the copy. The extension is offered quietly.
     expect(view.getAllByTestId('identity-protection-action')).toHaveLength(1)
     expect(steps[0]?.getAttribute('aria-current')).toBe('step')
-    const install = view.getByTestId('identity-protection-later-action')
-    expect(install.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
+    expect(steps[1]?.querySelector('button')).toBeFalsy()
+    const install = view.getByRole('button', {
+      name: `${view.vault.t(I18N_KEYS.IdentityProtectionExtensionTitle)} — ${view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension)}`,
+    })
+    const detail = view.getByText(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
-    await fireEvent.click(install)
+    expect(install.hasAttribute('title')).toBe(false)
+    expect(install.contains(detail)).toBe(true)
+    await fireEvent.click(detail)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.InstallExtension,
     )
@@ -230,16 +235,26 @@ describe('identity protection checklist', () => {
     expect(view.queryByTestId('identity-protection-import')).toBeFalsy()
   })
 
-  test('optional import targets the named vault without changing the checklist', async () => {
+  test('optional import comes last without counting toward protection progress', async () => {
     const onImport = vi.fn()
     const view = renderPanel(
       assess_identity_health(0, 0, 1, 0, NOT_OFFERED, NOT_JOINED),
       { onImport, importVaultName: 'Workshop' },
     )
-    const action = view.getByTestId('identity-protection-import')
-    expect(action.textContent).toContain('Workshop')
-    expect(action.closest('ol')).toBeFalsy()
-    await fireEvent.click(action)
+    const action = view.getByRole('button', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionImportPasswords),
+      description: /Workshop/,
+    })
+    expect(action.hasAttribute('title')).toBe(false)
+    const items = view.getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items.at(-1)).toBe(action.closest('li'))
+    expect(items.at(-1)?.textContent).toContain(
+      view.vault.t(I18N_KEYS.CommonOptional),
+    )
+    const destination = view.getByText('Workshop')
+    expect(action.contains(destination)).toBe(true)
+    await fireEvent.click(destination)
     expect(onImport).toHaveBeenCalledOnce()
     expect(view.onAction).not.toHaveBeenCalled()
     expect(view.getAllByTestId('identity-protection-step')).toHaveLength(2)

@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    WorkspaceLocation,
     WorkspacePath,
     WorkspaceRouteLookupKind,
   } from '$lib/app/workspace-route'
@@ -73,10 +72,12 @@
     NewIdentityStage,
     WorkspaceSection,
   } from '$lib/vault/state/ui.svelte'
+  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
   import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import {
     PinPromptKind,
     UnlockPageKind,
+    unlockLocation,
     type PinPrompt,
     type UnlockDestination,
     type UnlockPage,
@@ -295,10 +296,12 @@
     if (!target.storeId) return identityPages.manage(target.section)
     const destination: UnlockDestination = {
       storeId: target.storeId,
-      page: {
-        kind: UnlockPageKind.Route,
-        route: new WorkspaceSectionRoute(target.section).route,
-      },
+      page: target.section === WorkspaceSection.Import
+        ? { kind: UnlockPageKind.KeyringImport }
+        : {
+            kind: UnlockPageKind.Route,
+            route: new WorkspaceSectionRoute(target.section).route,
+          },
     }
     void unlockTo(destination)
   }
@@ -397,24 +400,26 @@
   async function unlockTo(destination: UnlockDestination): Promise<void> {
     // A new attempt replaces the last failure shown on the card.
     vault.errorMsg = ''
-    const importing =
-      destination.page.kind === UnlockPageKind.Route &&
-      destination.page.route === WorkspaceRoute.Import &&
-      vault.deviceProtectionReady
-    if (importing && !(await identityPages.selectImportVault(destination.storeId)))
-      return
-    if (destination.page.kind === UnlockPageKind.Route) {
-      const navigation = WorkspaceLocation.current(destination.page.route).navigate()
+    if (destination.page.kind !== UnlockPageKind.Stay) {
+      const location = unlockLocation(destination.page)
+      const selectBeforeUnlock =
+        destination.page.kind === UnlockPageKind.KeyringCloud ||
+        (location.route === WorkspaceRoute.Import && vault.deviceProtectionReady)
+      if (
+        selectBeforeUnlock &&
+        !(await identityPages.selectCardVault(destination.storeId))
+      ) return
+      const navigation = location.navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(navigation.error.translationKey)
         return
       }
       const routeRequest: Parameters<
         VaultWorkspaceActions['applyWorkspaceRoute']
-      >[0] = { route: destination.page.route }
+      >[0] = { route: location.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(routeRequest)
+      if (selectBeforeUnlock) return onUnlockOnCard()
     }
-    if (importing) return onUnlockOnCard()
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (pinProtected) {
         pinPrompt = { kind: PinPromptKind.Vault, destination }
@@ -495,6 +500,16 @@
   )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
   const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
+  function setupCloud({ storeId, location }: CloudSetupTarget): void {
+    const destination: UnlockDestination = {
+      storeId,
+      page: {
+        kind: UnlockPageKind.KeyringCloud,
+        location,
+      },
+    }
+    void unlockTo(destination)
+  }
   const standaloneSetup = $derived(
     appKind !== VaultApplication.Sentinel &&
       (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
@@ -874,6 +889,7 @@
       onUnlockVault={unlockVaultInPlace}
       onManageVault={manageSection}
       onManageSection={manageSection}
+      {...appKind !== VaultApplication.Sentinel ? { onSetupCloud: setupCloud } : {}}
       {...identityHealth ? { currentHealth: identityHealth } : {}}
       onUnlock={() => unlockIdentity()}
       onLock={lockIdentity}

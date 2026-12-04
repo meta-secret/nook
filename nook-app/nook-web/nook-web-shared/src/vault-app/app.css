@@ -175,6 +175,15 @@
     font: inherit;
   }
 
+  :where(button:enabled:not([aria-disabled="true"])) {
+    cursor: pointer;
+  }
+
+  :where(button:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   /* Dark fields sit recessed, like pockets milled into the guard. */
   .dark
     :is(

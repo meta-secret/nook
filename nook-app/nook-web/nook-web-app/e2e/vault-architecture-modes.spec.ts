@@ -600,7 +600,7 @@ test.describe('vault architecture modes', () => {
     )
     await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    await expect(page.getByTestId('vault-panel')).toBeVisible({
+    await expect(page.getByTestId('identity-protection')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)

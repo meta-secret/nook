@@ -39,14 +39,19 @@ function cloudProvider(): StorageProvider {
   }
 }
 
+type PanelOptions = {
+  prepare?: (vault: VaultState) => void
+  onSetupCloud?: () => void
+}
+
 function renderPanel(
   providers: StorageProvider[],
-  prepare: (vault: VaultState) => void = () => {},
+  { prepare, onSetupCloud }: PanelOptions = {},
 ) {
   const vault = VaultStateTestFixture.create()
   vault.providers = providers
   vault.providersLoaded = true
-  prepare(vault)
+  prepare?.(vault)
   vi.spyOn(vault.identityControl, 'followOpenVault').mockResolvedValue(
     ok(IdentityActionOutcome.Completed),
   )
@@ -64,6 +69,7 @@ function renderPanel(
     ),
     onOpen,
     onAddSyncProvider,
+    ...(onSetupCloud ? { onSetupCloud } : {}),
   } satisfies ComponentProps<typeof IdentityPanel>
   return { view: render(IdentityPanel, props), onOpen, onAddSyncProvider }
 }
@@ -115,6 +121,26 @@ describe('identity panel', () => {
     ])
     await fireEvent.click(view.getByTestId('identity-action-add-sync'))
 
+    expect(onAddSyncProvider).toHaveBeenCalledOnce()
+  })
+
+  test('the cloud lead opens setup while Manage retains access to every provider', async () => {
+    const setup = vi.fn()
+    const options: PanelOptions = { onSetupCloud: setup }
+    const { view, onOpen, onAddSyncProvider } = renderPanel([], options)
+    await fireEvent.click(view.getByTestId('identity-action-add-sync'))
+    expect(setup).toHaveBeenCalledOnce()
+    expect(onAddSyncProvider).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('overview-open-sync'))
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(WorkspaceSection.Sync)
+  })
+
+  test('an existing cloud copy keeps adding providers in management', async () => {
+    const setup = vi.fn()
+    const options: PanelOptions = { onSetupCloud: setup }
+    const { view, onAddSyncProvider } = renderPanel([cloudProvider()], options)
+    await fireEvent.click(view.getByTestId('identity-action-add-sync'))
+    expect(setup).not.toHaveBeenCalled()
     expect(onAddSyncProvider).toHaveBeenCalledOnce()
   })
 
@@ -263,7 +289,7 @@ describe('identity panel devices', () => {
   }
 
   test('groups the apps on one device into one row with their keys', () => {
-    const { view } = renderPanel([cloudProvider()], (vault) => {
+    function prepare(vault: VaultState) {
       const here = [
         app('app_web', 'Chrome on Mac', true),
         app('app_ext', 'Nook Extension', true),
@@ -290,7 +316,9 @@ describe('identity panel devices', () => {
         snapshot,
       }
       vault.identityControl.view = ready
-    })
+    }
+    const options: PanelOptions = { prepare }
+    const { view } = renderPanel([cloudProvider()], options)
 
     const rows = view.getAllByTestId('identity-panel-device')
     expect(rows).toHaveLength(2)

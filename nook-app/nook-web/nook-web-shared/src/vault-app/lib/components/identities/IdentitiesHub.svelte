@@ -8,6 +8,7 @@
     RefreshCw,
     ShieldCheck,
   } from '@lucide/svelte'
+  import { WorkspaceLocation } from '$lib/app/workspace-route'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -29,13 +30,14 @@
   import { IdentityCards } from './identity-cards.svelte'
   import {
     takeProtectionStep,
+    type ProtectionSelection,
+    type CloudSetupTarget,
     type ProtectionStepRequest,
   } from './protection-step'
   import {
     configured_vault_application,
     VaultApplication,
     type NookIdentityHealth,
-    type NookIdentityNextStep,
   } from '$app-wasm'
   import {
     IdentityCardStatus,
@@ -64,6 +66,7 @@
     onCardsShown = () => {},
     onClosePanels = () => {},
     currentHealth,
+    onSetupCloud,
     onManageSection,
     overview,
     overviewOpen = false,
@@ -107,10 +110,12 @@
      * checklist until every row is done, and a step opens its page
      * through `onManageSection`. */
     currentHealth?: NookIdentityHealth
+    /** The vault the guided picker can connect without choosing a different one. */
+    onSetupCloud?: (target: CloudSetupTarget) => void
     /** Open one of the current identity's pages from Manage on its card. */
     onManageSection?: (target: IdentitySectionTarget) => void
     /** The current identity's overview, shown beside its card. */
-    overview?: Snippet
+    overview?: Snippet<[string]>
     /** The current identity's overview is open. */
     overviewOpen?: boolean
     onLock?: () => void
@@ -405,9 +410,20 @@
   </div>
 {/snippet}
 
-{#snippet unlockedIdentityOverview()}
+{#snippet unlockedIdentityOverview(storeId: string)}
   {#if currentHealth}
-    <UnlockedIdentityOverview {vault} health={currentHealth} {onNewVault} />
+    {@const target: CloudSetupTarget = {
+      storeId,
+      location: WorkspaceLocation.overviewCloudSetup,
+    }}
+    <UnlockedIdentityOverview
+      {vault}
+      health={currentHealth}
+      {onNewVault}
+      {...storeId && onSetupCloud
+        ? { onSetupCloud: () => onSetupCloud?.(target) }
+        : {}}
+    />
   {/if}
 {/snippet}
 
@@ -579,11 +595,25 @@
               {...card.current && currentHealth && onManageSection
                 ? {
                     health: currentHealth,
-                    onProtect: (action: NookIdentityNextStep) => {
+                    onProtect: ({ action, storeId }: ProtectionSelection) => {
                       const step: ProtectionStepRequest = {
                         action,
                         vault,
                         openSection: (section: WorkspaceSection) => {
+                          // A completed copy also offers Add another. Only the
+                          // pending cloud step belongs to the setup guide.
+                          if (
+                            section === WorkspaceSection.Sync &&
+                            action === currentHealth?.nextStep &&
+                            storeId &&
+                            onSetupCloud
+                          ) {
+                            const setup: CloudSetupTarget = {
+                              storeId,
+                              location: WorkspaceLocation.keyringCloudSetup,
+                            }
+                            return onSetupCloud(setup)
+                          }
                           const target: IdentitySectionTarget = {
                             ...targetFor(card.identityId),
                             section,

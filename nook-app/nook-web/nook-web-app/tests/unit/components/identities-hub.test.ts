@@ -1,3 +1,4 @@
+import { WorkspaceLocation } from '$lib/app/workspace-route'
 import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
@@ -10,6 +11,9 @@ import {
 import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
 import {
+  assess_identity_health,
+  NookBrowserExtensionInstallation,
+  NookBrowserExtensionMembership,
   DeviceProtectionStatus,
   NookVaultManager,
   NookIdentityLocalAccessKind,
@@ -175,21 +179,100 @@ test('a remote preview does not switch the session and can be dismissed', async 
   expect(props.onRecoverIdentity).toHaveBeenCalledOnce()
 })
 
+function localEntry(storeId: string) {
+  return {
+    storeId,
+    label: 'Local vault',
+    lastUnlockedAt: '',
+    unlockState: NookLocalVaultUnlockState.Unlocked,
+    display_label: () => 'Local vault',
+    free: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  }
+}
+
 function workspaceWithLocalVault() {
   const { view, props } = workspace()
-  props.vault.localVaults = [
-    {
-      storeId: 'local',
-      label: 'Local vault',
-      lastUnlockedAt: '',
-      unlockState: NookLocalVaultUnlockState.Unlocked,
-      display_label: () => 'Local vault',
-      free: vi.fn(),
-      [Symbol.dispose]: vi.fn(),
-    },
-  ]
+  props.vault.localVaults = [localEntry('local')]
   return { view, props }
 }
+
+async function protectionPicker({
+  copies,
+  cloud,
+}: {
+  copies: number
+  cloud: number
+}) {
+  const { view, props } = workspaceWithLocalVault()
+  props.vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  const open = vi.fn()
+  const onManageSection = vi.fn()
+  await view.rerender({
+    ...props,
+    onManageSection,
+    onSetupCloud: open,
+    currentHealth: assess_identity_health(
+      copies,
+      cloud,
+      1,
+      0,
+      NookBrowserExtensionInstallation.NotOffered,
+      NookBrowserExtensionMembership.NotJoined,
+    ),
+  })
+  return { view, open, onManageSection, vault: props.vault }
+}
+
+test.each([0, 1])(
+  'the current keyring opens its guide with %i non-cloud copies',
+  async (copies) => {
+    const setup = await protectionPicker({ copies, cloud: 0 })
+    await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
+    expect(setup.open).toHaveBeenCalledExactlyOnceWith({
+      storeId: 'local',
+      location: WorkspaceLocation.keyringCloudSetup,
+    })
+    expect(setup.onManageSection).not.toHaveBeenCalled()
+  },
+)
+
+test('the unlocked overview opens setup with the same unambiguous local vault', async () => {
+  const setup = await protectionPicker({ copies: 0, cloud: 0 })
+  setup.vault.providersLoaded = true
+  setup.vault.identityPage = WorkspaceSection.Overview
+  flushSync()
+  await fireEvent.click(setup.view.getByTestId('identity-action-add-sync'))
+  expect(setup.open).toHaveBeenCalledExactlyOnceWith({
+    storeId: 'local',
+    location: WorkspaceLocation.overviewCloudSetup,
+  })
+})
+
+test('a completed copy adds another provider through management', async () => {
+  const setup = await protectionPicker({ copies: 1, cloud: 1 })
+  await fireEvent.click(
+    setup.view.getByTestId('identity-protection-add-another'),
+  )
+  expect(setup.open).not.toHaveBeenCalled()
+  expect(setup.onManageSection).toHaveBeenCalledWith(
+    expect.objectContaining({ section: WorkspaceSection.Sync }),
+  )
+})
+
+test('the checklist does not choose between two available vaults', async () => {
+  const setup = await protectionPicker({ copies: 0, cloud: 0 })
+  setup.vault.localVaults = [localEntry('local'), localEntry('other')]
+  flushSync()
+  await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
+  expect(setup.open).not.toHaveBeenCalled()
+  expect(setup.onManageSection).toHaveBeenCalledWith(
+    expect.objectContaining({
+      storeId: 'local',
+      section: WorkspaceSection.Sync,
+    }),
+  )
+})
 
 test('a local vault without a keyring retains compact create, join and check actions', async () => {
   const { view, props } = workspaceWithLocalVault()

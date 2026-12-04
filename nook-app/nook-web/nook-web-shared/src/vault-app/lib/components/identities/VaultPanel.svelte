@@ -203,7 +203,7 @@ extension), usable once it is open.
             {#if open}
               <button
                 type="button"
-                class="grid size-7 flex-none place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                class="nk-icon-btn size-7 flex-none"
                 aria-label={vault.t(I18N_KEYS.CommonRename)}
                 title={vault.t(I18N_KEYS.CommonRename)}
                 data-testid="vault-panel-rename"
@@ -233,7 +233,7 @@ extension), usable once it is open.
       />
       <button
         type="button"
-        class="grid size-8 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        class="nk-icon-btn"
         aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         data-testid="vault-panel-close"

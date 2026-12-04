@@ -82,6 +82,19 @@ describe('IdentityPages', () => {
     expect(vault.identityPage).toBe(WorkspaceSection.AddDevice)
   })
 
+  test.each([WorkspaceSection.Identities, WorkspaceSection.Overview])(
+    'leaving an invitation restores %s without opening a vault',
+    (origin) => {
+      const vault = unlocked()
+      const pages = new IdentityPages(vault)
+      pages.show(origin)
+      pages.manage(WorkspaceSection.AddDevice)
+      new IdentityPages(vault).back()
+      expect(vault.identityPage).toBe(origin)
+      expect(vault.isAuthenticated).toBe(false)
+    },
+  )
+
   test('Back returns to the overview and drops a provider being added', () => {
     const vault = unlocked()
     const cancelSetup = vi.spyOn(vault, 'cancelProviderSetup')
@@ -338,7 +351,7 @@ describe('adding a sync provider from the keyring overview', () => {
   })
 })
 
-describe('choosing a vault before routing to import', () => {
+describe('choosing a vault before routing from the keyring checklist', () => {
   test.each(['failed', 'stale', 'other', 'missing', 'selected'])(
     'the vault selection is %s',
     async (outcome) => {
@@ -353,7 +366,7 @@ describe('choosing a vault before routing to import', () => {
           return outcome !== 'failed'
         },
       )
-      expect(await pages.selectImportVault('requested')).toBe(
+      expect(await pages.selectCardVault('requested')).toBe(
         outcome === 'selected',
       )
     },

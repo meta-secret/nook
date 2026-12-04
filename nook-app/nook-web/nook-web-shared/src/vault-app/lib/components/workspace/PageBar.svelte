@@ -56,7 +56,7 @@ state, and the page's own actions. Only the identities hub gets a hero.
     <div class="min-w-0 flex-1">
       {#if eyebrow}
         <p
-          class="nk-eyebrow truncate {band ? 'md:hidden' : ''}"
+          class="nk-eyebrow block max-w-full truncate {band ? 'md:hidden' : ''}"
           data-testid="page-bar-eyebrow"
         >
           {eyebrow}

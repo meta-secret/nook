@@ -33,7 +33,7 @@ lists them (for example while the identity directory cannot be read).
       <li class="[&+&]:border-t [&+&]:border-border">
         <button
           type="button"
-          class="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-accent/60 disabled:opacity-60"
+          class="nk-vault-row px-3.5 py-3 disabled:opacity-60"
           data-testid="login-vault-option"
           data-store-id={entry.storeId}
           disabled={isBusy}
@@ -43,7 +43,7 @@ lists them (for example while the identity directory cannot be read).
             <LoginVaultCard {vault} {entry} />
           </span>
           <ChevronRight
-            class="size-4 flex-none text-muted-foreground"
+            class="nk-action-arrow size-4"
             aria-hidden="true"
           />
         </button>

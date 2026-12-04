@@ -37,6 +37,7 @@ Every place that offers "Add a device" opens this.
     keyringId,
     vaultName,
     onBack,
+    backLabel,
     onOpenSync,
     onBackToCloud,
     skipLabel,
@@ -53,6 +54,7 @@ Every place that offers "Add a device" opens this.
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
+    backLabel?: string
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
     onBackToCloud?: () => void
@@ -69,6 +71,13 @@ Every place that offers "Add a device" opens this.
   let surface: HTMLElement
   const guideLabel = $derived(keyringId ? identityName : vaultName)
   const guided = $derived(typeof guideLabel === 'string')
+  const returnLabel = $derived(
+    backLabel || vault.t(
+      guided && !keyringId
+        ? I18N_KEYS.FirstRunGuideBackToVaults
+        : I18N_KEYS.WorkspaceBackToIdentities,
+    ),
+  )
   const guidedMount = $derived(Boolean(onBackToCloud || keyringId))
   const control = $derived(vault.identityControl)
   const snapshot = $derived(control.snapshot)
@@ -222,7 +231,7 @@ Every place that offers "Add a device" opens this.
     >
       <div class="flex min-w-0 items-start gap-4">
         <BackButton
-          label={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
+          label={returnLabel}
           testId="add-device-back"
           {onBack}
         />
@@ -368,11 +377,7 @@ Every place that offers "Add a device" opens this.
 >
   {#if guided && snapshot === false}
     <BackButton
-      label={vault.t(
-        keyringId
-          ? I18N_KEYS.WorkspaceBackToIdentities
-          : I18N_KEYS.FirstRunGuideBackToVaults,
-      )}
+      label={returnLabel}
       testId="add-device-back"
       disabled={isBusy}
       {onBack}
@@ -401,11 +406,7 @@ Every place that offers "Add a device" opens this.
           {@render cloudBack()}
         {:else if !showSkip}
           <SetupDockBack
-            label={vault.t(
-              keyringId
-                ? I18N_KEYS.WorkspaceBackToIdentities
-                : I18N_KEYS.FirstRunGuideBackToVaults,
-            )}
+            label={returnLabel}
             testId="add-device-back"
             disabled={isBusy}
             {onBack}

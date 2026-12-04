@@ -153,6 +153,24 @@ test.describe('identities hub', () => {
     await expect(page).toHaveURL(/\/identity$/)
   })
 
+  test('an unlocked keyring opens cloud setup for its existing local vault', async ({
+    page,
+  }) => {
+    const savedId = await openStoreId(page)
+    await openIdentitiesPage(page)
+    await page.getByTestId('header-lock-vault-btn').click()
+    const card = page.getByTestId('identity-card')
+    await expect(card).toHaveAttribute('data-status', 'locked')
+    await card.getByTestId('identity-unlock').click()
+    await card.getByTestId('identity-protection-action').click()
+    await expect(page.getByTestId('setup-cloud-overview')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await page.getByTestId('setup-back-to-ready').click()
+    await expect(card.getByTestId('identity-protection')).toBeVisible()
+    expect(await openStoreId(page)).toBe(savedId)
+  })
+
   test('opens password import for the only local vault from the unlocked checklist', async ({
     page,
   }) => {
@@ -172,6 +190,10 @@ test.describe('identities hub', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     expect(await openStoreId(page)).toBe(savedId)
+    await expect(page).toHaveURL(/\/vault\/import\?from=keyring$/)
+    await page.getByTestId('page-bar-back').click()
+    await expect(page).toHaveURL(/\/identities$/)
+    await expect(card.getByTestId('identity-protection')).toBeVisible()
   })
 
   test('switches between same-name keyrings using their fingerprints and separate keys', async ({

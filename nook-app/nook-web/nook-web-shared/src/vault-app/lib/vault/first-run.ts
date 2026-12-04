@@ -620,8 +620,8 @@ export class FirstRunActions {
       if (!vault.isAuthenticated) return;
     }
     vault.firstRun = FirstRunStage.Off;
-    // Local-only setup opens the vault. Other URLs own the next
-    // screen, including the extension's pending consent request.
+    // Show the keyring checklist after local-only setup. Preserve other
+    // destinations, including the extension's pending consent request.
     const current = new WorkspacePath(window.location.pathname).route;
     if (
       current.kind === WorkspaceRouteLookupKind.Workspace &&
@@ -629,7 +629,7 @@ export class FirstRunActions {
         current.route === WorkspaceRoute.Setup)
     ) {
       vault.openSection(
-        localOnly ? WorkspaceSection.Vault : WorkspaceSection.Setup,
+        localOnly ? WorkspaceSection.Identities : WorkspaceSection.Setup,
       );
     }
   }

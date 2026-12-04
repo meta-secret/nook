@@ -1,6 +1,6 @@
-<!-- The Rust checklist owns progress. Optional import is separate. -->
+<!-- Optional import is part of setup but does not count toward protection progress. -->
 <script lang="ts">
-  import { ArrowRight, Check, Download, Lock, X } from '@lucide/svelte'
+  import { ArrowRight, Check, ChevronRight, Download, Lock, X } from '@lucide/svelte'
   import {
     NookIdentityNextStep,
     NookIdentityProtectionTask,
@@ -11,6 +11,11 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
+
+  type SecondaryTask = {
+    readonly step: NookIdentityProtectionStep
+    readonly number: number
+  }
 
   let {
     vault,
@@ -35,6 +40,7 @@
     onClose: () => void
   } = $props()
 
+  const panelId = $props.id()
   const steps = $derived(health.checklist)
 
   /** The step the journey is at: the first one that can be done now, or -1
@@ -146,7 +152,7 @@
     </div>
     <button
       type="button"
-      class="grid size-8 flex-none place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      class="nk-icon-btn flex-none"
       aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
       title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
       data-testid="identity-protection-close"
@@ -156,7 +162,54 @@
     </button>
   </header>
 
-  <ol class="grid min-w-0 grid-cols-1">
+  {#snippet secondaryRow(task?: SecondaryTask)}
+    {@const step = task?.step}
+    {@const description = `${panelId}-${step ? taskId(step) : 'import'}`}
+    {@const showNote = !step || step.task === NookIdentityProtectionTask.BrowserExtension}
+    {@const label = step ? actionLabel(step.action) : vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+    <button
+      type="button"
+      class="row-action"
+      data-testid={step ? 'identity-protection-later-action' : 'identity-protection-import'}
+      aria-label={step ? `${taskTitle(step)} — ${label}` : label}
+      aria-describedby={showNote ? `${description}-note ${description}` : description}
+      {...!step && importChooser
+        ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id }
+        : {}}
+      disabled={busy}
+      onclick={step ? () => onAction(step.action) : onImport}
+    >
+      <span class="marker" aria-hidden="true">
+        {#if task}
+          {task.number}
+        {:else}
+          <Download class="size-3.5" />
+        {/if}
+      </span>
+      <span class="step-copy">
+        <span class="step-title">
+          {step ? taskTitle(step) : label}
+          {#if showNote}
+            <span class="note" id={`${description}-note`}>
+              {vault.t(step ? I18N_KEYS.IdentityProtectionRecommended : I18N_KEYS.CommonOptional)}
+            </span>
+          {/if}
+        </span>
+        <span id={description} class="detail">
+          {#if step}
+            {taskDetail(step)}
+          {:else if importVaultName}
+            {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
+          {:else}
+            {vault.t(I18N_KEYS.ReceiverChooseVault)}
+          {/if}
+        </span>
+      </span>
+      <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
+    </button>
+  {/snippet}
+
+  <ol class="grid min-w-0 grid-cols-1 gap-5">
     {#each steps as step, index (step.task)}
       {@const done = step.state === NookIdentityProtectionTaskState.Done}
       {@const blocked = step.state === NookIdentityProtectionTaskState.Blocked}
@@ -169,89 +222,68 @@
         data-state={done ? 'done' : blocked ? 'blocked' : 'open'}
         {...lead ? { 'aria-current': 'step' } : {}}
       >
-        <span class="marker" aria-hidden="true">
-          {#if done}
-            <Check class="size-4" />
-          {:else if blocked}
-            <Lock class="size-3.5" />
-          {:else}
-            {index + 1}
-          {/if}
-        </span>
-        <div class="step-body">
-          <div class="step-copy">
-            <h3 class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] font-semibold">
-              {taskTitle(step)}
-              {#if done}
-                <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
-              {:else if extension}
-                <span class="border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                  {vault.t(I18N_KEYS.IdentityProtectionRecommended)}
-                </span>
+        {#if !lead && step.state === NookIdentityProtectionTaskState.Open}
+          {@const row: SecondaryTask = { step, number: index + 1 }}
+          {@render secondaryRow(row)}
+        {:else}
+          <span class="marker" aria-hidden="true">
+            {#if done}
+              <Check class="size-4" />
+            {:else if blocked}
+              <Lock class="size-3.5" />
+            {:else}
+              {index + 1}
+            {/if}
+          </span>
+          <div class="step-body">
+            <div class="step-copy">
+              <h3 class="step-title">
+                {taskTitle(step)}
+                {#if done}
+                  <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
+                {:else if extension}
+                  <span class="note">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>
+                {/if}
+              </h3>
+              {#if !done || extension}
+                <span class="detail">{taskDetail(step)}</span>
               {/if}
-            </h3>
-            {#if !done || extension}
-              <span class="text-[0.8125rem] text-pretty text-muted-foreground">
-                {taskDetail(step)}
-              </span>
+            </div>
+            {#if lead}
+              <Button
+                type="button"
+                size="sm"
+                class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
+                data-testid="identity-protection-action"
+                disabled={busy}
+                onclick={() => onAction(step.action)}
+              >
+                {actionLabel(step.action)}
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            {:else if done && step.action !== NookIdentityNextStep.Done}
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
+                data-testid="identity-protection-add-another"
+                disabled={busy}
+                onclick={() => onAction(step.action)}
+              >
+                {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
+              </Button>
             {/if}
           </div>
-          {#if step.state === NookIdentityProtectionTaskState.Open}
-            <Button
-              type="button"
-              size="sm"
-              variant={lead ? 'default' : 'outline'}
-              class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere {lead ? '' : 'border-muted-foreground'}"
-              data-testid={lead ? 'identity-protection-action' : 'identity-protection-later-action'}
-              disabled={busy}
-              onclick={() => onAction(step.action)}
-            >
-              {actionLabel(step.action)}
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          {:else if done && step.action !== NookIdentityNextStep.Done}
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
-              data-testid="identity-protection-add-another"
-              disabled={busy}
-              onclick={() => onAction(step.action)}
-            >
-              {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
-            </Button>
-          {/if}
-        </div>
+        {/if}
       </li>
     {/each}
+    {#if onImport}
+      <li class="step">
+        {@render secondaryRow()}
+      </li>
+    {/if}
   </ol>
-  {#if onImport}
-    <div class="border-t border-border pt-3">
-      <button
-        type="button"
-        class="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
-        data-testid="identity-protection-import"
-        aria-expanded={importChooser?.expanded}
-        aria-controls={importChooser?.id}
-        disabled={busy}
-        onclick={onImport}
-      >
-        <Download class="size-4 shrink-0" aria-hidden="true" />
-        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
-          <span class="text-xs font-normal text-muted-foreground">{vault.t(I18N_KEYS.CommonOptional)}</span>
-          {#if importVaultName}
-            <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <ArrowRight class="size-3 shrink-0" aria-hidden="true" />
-              <bdi class="wrap-anywhere">{importVaultName}</bdi>
-            </span>
-          {/if}
-        </span>
-        <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-      </button>
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -265,15 +297,74 @@
     align-items: start;
     gap: 0.75rem;
   }
-  .step:not(:last-child) {
-    padding-bottom: 1.25rem;
+  .row-action {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.75rem;
+    /* Extend the hit area into the gap without moving the step markers. */
+    min-height: 3.75rem;
+    margin-block: -0.5rem;
+    padding-block: 0.5rem;
+    padding-right: 0.5rem;
+    text-align: start;
+  }
+  .row-action:enabled {
+    cursor: pointer;
+  }
+  .row-action:enabled:is(:hover, :focus-visible) {
+    background:
+      radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
+      radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker {
+    background: var(--accent);
+  }
+  .row-action .marker,
+  .row-action :global(.row-chevron) {
+    color: var(--muted-foreground);
+  }
+  .row-action:enabled:is(:hover, :focus-visible) .marker,
+  .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
+    color: var(--foreground);
+    border-color: currentColor;
+  }
+  .row-action:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .row-action:disabled {
+    opacity: 0.5;
+  }
+  .step-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .note {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .note::first-letter {
+    text-transform: uppercase;
+  }
+  .detail {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-wrap: pretty;
   }
   .step:not(:last-child)::before {
     content: '';
     position: absolute;
     top: 2.25rem;
-    bottom: -0.25rem;
+    bottom: -1.5rem;
     left: 1rem;
+    pointer-events: none;
     border-left: 1px dashed var(--border);
   }
   .step[data-state='done']::before {

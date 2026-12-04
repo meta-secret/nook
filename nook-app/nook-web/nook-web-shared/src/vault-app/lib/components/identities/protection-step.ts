@@ -1,3 +1,4 @@
+import type { WorkspaceLocation } from "$lib/app/workspace-route";
 import { NookIdentityNextStep } from "$app-wasm";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import { extensionSetupBrowser } from "$lib/app/extension-setup";
@@ -50,6 +51,18 @@ export function protectionStepPage(
       return { kind: ProtectionStepPageKind.Done };
   }
 }
+
+/** The card selects an existing vault and preserves the page opening setup. */
+export type CloudSetupTarget = {
+  readonly storeId: string;
+  readonly location: WorkspaceLocation;
+};
+
+/** A checklist action has a vault target only when the card identifies one. */
+export type ProtectionSelection = {
+  readonly action: NookIdentityNextStep;
+  readonly storeId: string;
+};
 
 /** Named values required by `takeProtectionStep`. */
 export type ProtectionStepRequest = {
