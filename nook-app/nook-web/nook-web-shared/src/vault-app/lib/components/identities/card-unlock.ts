@@ -1,9 +1,12 @@
-import type { WorkspaceRoute } from "$lib/app/workspace-route";
+import type {
+  WorkspaceLocation,
+  WorkspaceRoute,
+} from "$lib/app/workspace-route";
 
 export enum UnlockPageKind {
   /** Open the workspace on this page. */
   Route = "route",
-  /** Connect the existing vault from its keyring checklist. */
+  /** Connect the existing vault from its keyring checklist or overview. */
   KeyringCloud = "keyring-cloud",
   /** Stay where the URL is (an extension consent or another non-workspace
    * page that waits for the unlock). */
@@ -12,7 +15,10 @@ export enum UnlockPageKind {
 
 export type UnlockPage =
   | { readonly kind: UnlockPageKind.Route; readonly route: WorkspaceRoute }
-  | { readonly kind: UnlockPageKind.KeyringCloud }
+  | {
+      readonly kind: UnlockPageKind.KeyringCloud;
+      readonly location: WorkspaceLocation;
+    }
   | { readonly kind: UnlockPageKind.Stay };
 
 /** Where unlocking from a card leads: a vault, and the page it opens on. */

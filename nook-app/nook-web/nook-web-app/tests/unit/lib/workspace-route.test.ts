@@ -51,6 +51,32 @@ describe('workspace routes', () => {
   })
 
   test.each([
+    [WorkspaceLocation.overviewCloudSetup, '/setup?step=cloud&from=overview'],
+    [WorkspaceLocation.keyringImport, '/vault/import?from=keyring'],
+    [
+      WorkspaceLocation.overviewAddDevice,
+      '/identity/devices/add?from=overview',
+    ],
+  ] as const)(
+    'retains a supported return destination at %s',
+    (location, path) => {
+      expect(location.navigate().isOk()).toBe(true)
+      expect(WorkspaceLocation.current(location.route).path).toBe(path)
+    },
+  )
+
+  test('direct imports and unknown return destinations keep the vault default', () => {
+    window.history.replaceState({}, '', '/vault/import?from=overview')
+    expect(WorkspaceLocation.current(WorkspaceRoute.Import).path).toBe(
+      '/vault/import',
+    )
+    window.history.replaceState({}, '', '/setup?step=cloud&from=elsewhere')
+    expect(WorkspaceLocation.current(WorkspaceRoute.Setup).path).toBe(
+      '/setup?step=cloud',
+    )
+  })
+
+  test.each([
     ['/', WorkspaceRoute.Vault],
     ['/app/', WorkspaceRoute.Vault],
     ['/vault', WorkspaceRoute.Vault],

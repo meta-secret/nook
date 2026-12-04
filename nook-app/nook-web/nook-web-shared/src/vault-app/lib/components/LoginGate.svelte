@@ -73,6 +73,7 @@
     NewIdentityStage,
     WorkspaceSection,
   } from '$lib/vault/state/ui.svelte'
+  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
   import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
   import {
     PinPromptKind,
@@ -406,8 +407,10 @@
       return
     if (destination.page.kind !== UnlockPageKind.Stay) {
       const location = destination.page.kind === UnlockPageKind.KeyringCloud
-        ? WorkspaceLocation.keyringCloudSetup
-        : WorkspaceLocation.current(destination.page.route)
+        ? destination.page.location
+        : destination.page.route === WorkspaceRoute.Import
+          ? WorkspaceLocation.keyringImport
+          : WorkspaceLocation.current(destination.page.route)
       const navigation = location.navigate()
       if (navigation.isErr()) {
         vault.errorMsg = vault.t(navigation.error.translationKey)
@@ -499,10 +502,13 @@
   )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
   const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
-  function setupCloud(storeId: string): void {
+  function setupCloud({ storeId, location }: CloudSetupTarget): void {
     const destination: UnlockDestination = {
       storeId,
-      page: { kind: UnlockPageKind.KeyringCloud },
+      page: {
+        kind: UnlockPageKind.KeyringCloud,
+        location,
+      },
     }
     void unlockTo(destination)
   }

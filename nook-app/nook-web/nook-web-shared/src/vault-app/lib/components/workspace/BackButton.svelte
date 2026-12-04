@@ -1,7 +1,6 @@
 <!--
-The way back from an inner page: a full-size square button that sits on
-the same row as the page's title, so going back costs no line of its own.
-Every Back control in the app uses it.
+A square Back button beside a page title. Show the destination when
+nested navigation leaves two Back controls on screen.
 -->
 <script lang="ts">
   import { ArrowLeft } from "@lucide/svelte";
@@ -10,24 +9,27 @@ Every Back control in the app uses it.
     label,
     testId,
     disabled = false,
+    showLabel = false,
     onBack,
   }: {
     /** Where Back goes, for screen readers and the tooltip. */
     label: string;
     testId: string;
     disabled?: boolean;
+    showLabel?: boolean;
     onBack: () => void;
   } = $props();
 </script>
 
 <button
   type="button"
-  class="inline-flex size-11 shrink-0 items-center justify-center border border-border bg-background/60 text-foreground transition-colors hover:border-foreground/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+  class="inline-flex {showLabel ? 'min-h-11 gap-2 px-3 text-sm' : 'size-11'} shrink-0 items-center justify-center border border-border bg-background/60 text-foreground transition-colors hover:border-foreground/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
   aria-label={label}
-  title={label}
+  title={showLabel ? undefined : label}
   data-testid={testId}
   {disabled}
   onclick={onBack}
 >
   <ArrowLeft class="size-5" aria-hidden="true" />
+  {#if showLabel}{label}{/if}
 </button>

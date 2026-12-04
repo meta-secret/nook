@@ -300,9 +300,12 @@
     if (backDisabled) return
     if (discovering) onBackToStorage?.()
     else if (freshDiscovery) finishCreation()
-    else if (WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring)
-      vault.openSection(WorkspaceSection.Identities)
-    else showCloudPicker(false)
+    else {
+      const location = WorkspaceLocation.current(WorkspaceRoute.Setup)
+      if (location.fromOverview) vault.openSection(WorkspaceSection.Overview)
+      else if (location.fromKeyring) vault.openSection(WorkspaceSection.Identities)
+      else showCloudPicker(false)
+    }
   }
 
   function finishCreation(): void {

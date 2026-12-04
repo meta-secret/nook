@@ -56,6 +56,20 @@ test.describe('identity onboarding provider picker', () => {
     })
   })
 
+  test('the device invitation remembers its overview across browser navigation', async ({
+    page,
+  }) => {
+    await seedOauthFileSyncProvidersWhileUnlocked(page)
+    await openOnboardDevicePanel(page)
+    await expect(page).toHaveURL(/\/identity\/devices\/add\?from=overview$/)
+    await page.goBack()
+    await expect(page.getByTestId('identity-overview')).toBeVisible()
+    await page.goForward()
+    await page.getByTestId('add-device-back').click()
+    await expect(page).toHaveURL(/\/identity$/)
+    await expect(page.getByTestId('identity-overview')).toBeVisible()
+  })
+
   test('creates codes through an identity mount with a generated passphrase', async ({
     page,
   }) => {

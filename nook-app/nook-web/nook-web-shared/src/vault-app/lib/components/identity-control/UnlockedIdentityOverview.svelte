@@ -15,10 +15,12 @@ list, so it offers New vault on the card instead.
     vault,
     health,
     onNewVault,
+    onSetupCloud,
   }: {
     vault: VaultState
     health: NookIdentityHealth
     onNewVault: () => void
+    onSetupCloud?: () => void
   } = $props()
 
   const pages = new IdentityPages(untrack(() => vault))
@@ -38,5 +40,6 @@ list, so it offers New vault on the card instead.
   {health}
   onOpen={open}
   onAddSyncProvider={() => pages.addSyncProvider()}
+  {...onSetupCloud ? { onSetupCloud } : {}}
   onClose={() => pages.show(WorkspaceSection.Identities)}
 />

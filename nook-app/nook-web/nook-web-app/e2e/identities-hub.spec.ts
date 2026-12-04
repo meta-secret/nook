@@ -190,6 +190,9 @@ test.describe('identities hub', () => {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     expect(await openStoreId(page)).toBe(savedId)
+    await page.getByTestId('page-bar-back').click()
+    await expect(page).toHaveURL(/\/identities$/)
+    await expect(card.getByTestId('identity-protection')).toBeVisible()
   })
 
   test('switches between same-name keyrings using their fingerprints and separate keys', async ({

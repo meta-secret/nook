@@ -1,3 +1,4 @@
+import { WorkspaceLocation } from '$lib/app/workspace-route'
 import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { fireEvent, render } from '@testing-library/svelte'
 import { flushSync, type ComponentProps } from 'svelte'
@@ -228,10 +229,25 @@ test.each([0, 1])(
   async (copies) => {
     const setup = await protectionPicker({ copies, cloud: 0 })
     await fireEvent.click(setup.view.getByTestId('identity-protection-action'))
-    expect(setup.open).toHaveBeenCalledExactlyOnceWith('local')
+    expect(setup.open).toHaveBeenCalledExactlyOnceWith({
+      storeId: 'local',
+      location: WorkspaceLocation.keyringCloudSetup,
+    })
     expect(setup.onManageSection).not.toHaveBeenCalled()
   },
 )
+
+test('the unlocked overview opens setup with the same unambiguous local vault', async () => {
+  const setup = await protectionPicker({ copies: 0, cloud: 0 })
+  setup.vault.providersLoaded = true
+  setup.vault.identityPage = WorkspaceSection.Overview
+  flushSync()
+  await fireEvent.click(setup.view.getByTestId('identity-action-add-sync'))
+  expect(setup.open).toHaveBeenCalledExactlyOnceWith({
+    storeId: 'local',
+    location: WorkspaceLocation.overviewCloudSetup,
+  })
+})
 
 test('a completed copy adds another provider through management', async () => {
   const setup = await protectionPicker({ copies: 1, cloud: 1 })

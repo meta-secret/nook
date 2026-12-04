@@ -115,7 +115,7 @@ panel sits inside the card, which then spans the full row.
     unlockPanel?: Snippet
     pinPromptOpen?: boolean
     /** The identity's overview, opened beside the card. */
-    overviewPanel?: Snippet
+    overviewPanel?: Snippet<[string]>
     /** The overview is open; Overview on the footer closes it. */
     overviewOpen?: boolean
     /** The browser extension for the open vault, in its panel. */
@@ -235,10 +235,14 @@ panel sits inside the card, which then spans the full row.
     )
   })
 
+  const setupStoreId = $derived(
+    setupTargets.length === 1 && setupTargets[0] ? setupTargets[0].storeId : '',
+  )
+
   function protect(action: NookIdentityNextStep): void {
     const selection: ProtectionSelection = {
       action,
-      storeId: setupTargets.length === 1 && setupTargets[0] ? setupTargets[0].storeId : '',
+      storeId: setupStoreId,
     }
     onProtect?.(selection)
   }
@@ -873,7 +877,7 @@ panel sits inside the card, which then spans the full row.
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-overview"
     >
-      {@render overviewPanel()}
+      {@render overviewPanel(setupStoreId)}
     </div>
   {:else if requestPanel}
     <div
