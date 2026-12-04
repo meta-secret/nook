@@ -292,13 +292,27 @@ describe('identity card unlock', () => {
       'store-qwe',
     )
     const tabs = view.getAllByRole('tab')
+    expect(view.getByRole('tablist').getAttribute('aria-orientation')).toBe(
+      'horizontal',
+    )
     const first = view.getByRole('tab', { selected: true })
     expect(first).toBe(tabs[0])
     first.focus()
+    for (const key of ['ArrowUp', 'ArrowDown']) {
+      const scroll = new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+      })
+      await fireEvent(first, scroll)
+      expect(scroll.defaultPrevented).toBe(false)
+      expect(view.getByRole('tab', { selected: true })).toBe(first)
+      expect(document.activeElement).toBe(first)
+    }
     for (const [key, index] of [
-      ['ArrowUp', 2],
+      ['ArrowLeft', 2],
       ['ArrowRight', 0],
-      ['ArrowDown', 1],
+      ['ArrowRight', 1],
       ['ArrowLeft', 0],
       ['End', 2],
       ['Home', 0],
