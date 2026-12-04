@@ -4,7 +4,7 @@
   import { HelpArticleId, type HelpArticle } from '$lib/content/help'
   import type { VaultState } from '$lib/vault.svelte'
   import { ApplicationRoutePresentation } from '$lib/content/legal'
-  import DeviceLocations from '../login/DeviceLocations.svelte'
+  import HelpVisual from './HelpVisual.svelte'
 
   let {
     vault,
@@ -41,15 +41,7 @@
   >
     {article.intro}
   </p>
-  {#if article.id === HelpArticleId.HowItWorks}
-    <figure
-      class="mx-auto my-6 max-w-[35rem]"
-      aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
-      data-testid="help-device-diagram"
-    >
-      <DeviceLocations {vault} compact />
-    </figure>
-  {/if}
+  <HelpVisual {vault} {article} />
   <ol class="my-6 grid gap-4">
     {#each article.steps as step, index (index)}
       <li class="flex items-start gap-3 sm:gap-4">
