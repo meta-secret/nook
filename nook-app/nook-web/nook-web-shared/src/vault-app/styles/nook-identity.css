@@ -113,9 +113,26 @@
       0 var(--nk-cut-in)
     );
   }
-  .nk-frame-interactive:hover,
-  .nk-frame-interactive:focus-within {
+  .nk-frame-interactive:where(:not(button)):is(:hover, :focus-within) {
     --nk-edge: var(--muted-foreground);
+  }
+
+  .nk-frame-interactive:where(button:enabled):is(:hover, :focus-visible) {
+    --nk-edge: var(--muted-foreground);
+    --nk-face: var(--accent);
+  }
+  /* A clipped frame would also clip the keyboard focus ring. */
+  button.nk-frame-interactive:focus-visible {
+    --nk-cut-in: 0px;
+    clip-path: none;
+  }
+
+  .nk-action-arrow {
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  :where(button:enabled:is(:hover, :focus-visible)) > .nk-action-arrow {
+    color: var(--foreground);
   }
 
   /* Lists and banners: square, heavy left edge. */
@@ -600,7 +617,7 @@
     color: var(--foreground);
     cursor: pointer;
   }
-  .nk-vault-row:hover:not(:disabled) {
+  .nk-vault-row:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--accent) 70%, transparent);
   }
   /* Stacked rows: a hairline between neighbours, inset past the icon. */
@@ -723,7 +740,7 @@
   .nk-card-actions > button + button {
     border-left: 1px solid var(--border);
   }
-  .nk-card-actions > button:hover:not(:disabled) {
+  .nk-card-actions > button:enabled:is(:hover, :focus-visible) {
     background: var(--accent);
     color: var(--foreground);
   }

@@ -315,7 +315,7 @@
       <button
         type="button"
         id="first-run-s3-option"
-        class="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60"
+        class="nk-vault-row px-4 py-3 disabled:opacity-60"
         data-testid="first-run-s3-option"
         disabled={vault.googleOAuthBusy}
         onclick={() => actions.beginS3()}
@@ -327,7 +327,7 @@
           {vault.t(I18N_KEYS.ProviderPickerS3)}
         </span>
         <ArrowRight
-          class="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          class="nk-action-arrow size-4"
           aria-hidden="true"
         />
       </button>

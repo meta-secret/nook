@@ -78,7 +78,7 @@ and one unlocked without any.
       {/if}
       <button
         type="button"
-        class="grid size-8 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        class="nk-icon-btn"
         aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
         data-testid="identity-overview-close"

@@ -635,7 +635,7 @@
                             {#if appKind !== VaultApplication.Simple}
                               <button
                                 type="button"
-                                class="group grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground transition-colors hover:bg-accent/40 disabled:opacity-60"
+                                class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
                                 data-testid="get-started-path-sentinel"
                                 disabled={isBusy}
                                 onclick={chooseSentinelCreatePath}
@@ -660,7 +660,8 @@
                                   </span>
                                 </span>
                                 <ArrowRight
-                                  class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                                  class="nk-action-arrow size-4"
+                                  aria-hidden="true"
                                 />
                               </button>
                             {/if}

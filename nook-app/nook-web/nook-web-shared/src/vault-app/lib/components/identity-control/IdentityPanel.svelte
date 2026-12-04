@@ -197,7 +197,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   <li>
     <button
       type="button"
-      class="group flex w-full min-w-0 items-center gap-3 px-1 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      class="nk-vault-row px-2 py-2.5"
       data-testid={testId}
       data-risk={risk ? "true" : "false"}
       onclick={() => onOpen(section)}
@@ -215,7 +215,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         <span class="truncate text-xs text-muted-foreground">{detail}</span>
       </span>
       <ChevronRight
-        class="size-4 flex-none text-muted-foreground opacity-60 transition-transform group-hover:translate-x-0.5"
+        class="nk-action-arrow size-4"
         aria-hidden="true"
       />
     </button>

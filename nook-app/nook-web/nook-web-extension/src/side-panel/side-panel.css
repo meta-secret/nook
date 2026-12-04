@@ -162,12 +162,17 @@ html:has(.side-panel-body) {
   white-space: nowrap;
 }
 
-.side-panel .side-panel-text-button:hover:not(:disabled) {
+.side-panel
+  .side-panel-text-button:is(:hover, :focus-visible):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
   background: var(--accent);
   color: var(--foreground);
 }
 
-.side-panel .side-panel-text-button:active:not(:disabled) {
+.side-panel
+  .side-panel-text-button:active:not(:disabled, [aria-disabled='true']) {
   background: var(--secondary);
 }
 
@@ -184,7 +189,11 @@ html:has(.side-panel-body) {
   color: var(--muted-foreground);
 }
 
-.side-panel .side-panel-icon-button:hover:not(:disabled) {
+.side-panel
+  .side-panel-icon-button:is(:hover, :focus-visible):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
   background: var(--accent);
   color: var(--foreground);
 }
@@ -775,7 +784,11 @@ html:has(.side-panel-body) {
   cursor: pointer;
 }
 
-.side-panel .side-panel-quiet-action:hover {
+.side-panel
+  .side-panel-quiet-action:is(:hover, :focus-visible):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
   background: var(--secondary);
   color: var(--foreground);
 }

@@ -93,7 +93,7 @@
   .dark .nk-plate {
     --nk-face: var(--background);
   }
-  .nk-plate:hover:enabled {
+  .nk-plate:enabled:is(:hover, :focus-visible) {
     --nk-edge: var(--foreground);
     --nk-face: var(--accent);
   }
@@ -102,7 +102,7 @@
     --nk-face: var(--primary);
     color: var(--primary-foreground);
   }
-  .nk-plate.nk-identity-menu-lead:hover:enabled {
+  .nk-plate.nk-identity-menu-lead:enabled:is(:hover, :focus-visible) {
     --nk-face: var(--foreground);
   }
   .nk-plate .nk-vault-icon {

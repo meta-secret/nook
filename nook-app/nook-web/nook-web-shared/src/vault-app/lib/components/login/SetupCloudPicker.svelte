@@ -241,7 +241,9 @@
     font-weight: 550;
     line-height: 1.2;
     overflow-wrap: anywhere;
-    cursor: pointer;
+  }
+  .service[aria-busy='true'] {
+    cursor: progress;
   }
   .accounts {
     display: grid;
@@ -268,7 +270,7 @@
     border: 1px solid var(--input);
     background: var(--setup-canvas);
   }
-  .service:hover .mark,
+  .service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible) .mark,
   .service[aria-current] .mark,
   .service[aria-expanded='true'] .mark {
     border-color: var(--setup-quiet);

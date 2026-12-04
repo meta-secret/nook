@@ -147,7 +147,7 @@
     </div>
     <button
       type="button"
-      class="grid size-8 flex-none place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      class="nk-icon-btn flex-none"
       aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
       title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
       data-testid="identity-protection-close"

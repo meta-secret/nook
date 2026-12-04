@@ -130,7 +130,7 @@
     color: var(--muted-foreground);
     cursor: pointer;
   }
-  .nk-chip:hover {
+  .nk-chip:where(:enabled):is(:hover, :focus-visible) {
     background: var(--accent);
     color: var(--foreground);
   }
@@ -187,7 +187,7 @@
     color: var(--muted-foreground);
     cursor: pointer;
   }
-  .nk-section-tab:hover {
+  .nk-section-tab:where(:enabled):is(:hover, :focus-visible) {
     color: var(--foreground);
   }
   .nk-section-tab[aria-selected="true"] {
@@ -291,7 +291,7 @@
     text-align: left;
     cursor: pointer;
   }
-  .nk-vault-item:hover {
+  .nk-vault-item:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--muted) 50%, var(--card));
   }
   .nk-vault-item[aria-expanded="true"] {
@@ -446,7 +446,7 @@
     color: var(--muted-foreground);
     cursor: pointer;
   }
-  .nk-icon-btn:hover:not(:disabled) {
+  .nk-icon-btn:enabled:is(:hover, :focus-visible) {
     background: var(--accent);
     color: var(--foreground);
   }

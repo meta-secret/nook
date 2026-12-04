@@ -51,7 +51,7 @@ sync provider that keeps it is the path when no other app is at hand.
     {:else if onUseEnrollmentCode}
       <button
         type="button"
-        class="group grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground transition-colors hover:bg-accent/40 disabled:opacity-60"
+        class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
         data-testid="login-join-identity-btn"
         disabled={isBusy}
         onclick={() => (joinOpen = true)}
@@ -68,13 +68,14 @@ sync provider that keeps it is the path when no other app is at hand.
           </span>
         </span>
         <ArrowRight
-          class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          class="nk-action-arrow size-4"
+          aria-hidden="true"
         />
       </button>
     {/if}
     <button
       type="button"
-      class="group grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground transition-colors hover:bg-accent/40 disabled:opacity-60"
+      class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
       data-testid="login-connect-storage-btn"
       disabled={isBusy}
       onclick={onConnectStorage}
@@ -91,7 +92,8 @@ sync provider that keeps it is the path when no other app is at hand.
         </span>
       </span>
       <ArrowRight
-        class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+        class="nk-action-arrow size-4"
+        aria-hidden="true"
       />
     </button>
   </div>

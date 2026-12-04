@@ -133,7 +133,9 @@
   background: var(--accent);
 }
 
-.side-panel .side-panel-action-bar > button:hover:not(:disabled) {
+.side-panel
+  .side-panel-action-bar
+  > button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
   background: var(--secondary);
 }
 
@@ -197,7 +199,8 @@
   --side-panel-pointer-travel: 10px;
 }
 
-.side-panel .side-panel-tab-pointer:hover:not(:disabled) {
+.side-panel
+  .side-panel-tab-pointer:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--card);
   --side-panel-pointer-cycle: 0.8s;
 }
@@ -366,7 +369,11 @@
   white-space: nowrap;
 }
 
-.side-panel .side-panel-vault-make-default:hover:not(:disabled) {
+.side-panel
+  .side-panel-vault-make-default:is(:hover, :focus-visible):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
   background: var(--accent);
   color: var(--foreground);
 }
