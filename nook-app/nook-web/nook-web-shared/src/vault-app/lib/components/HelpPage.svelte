@@ -1,143 +1,178 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte'
+  import { Search, SearchX, X } from '@lucide/svelte'
+  import { configured_vault_application_is_sentinel } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { BookOpen } from '@lucide/svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import { HELP_SECTIONS } from '$lib/content/help'
-  import HelpMermaidDiagram from '$lib/components/HelpMermaidDiagram.svelte'
-  import { ApplicationRoutePresentation } from '$lib/content/legal'
+  import HelpTopics from './help/HelpTopics.svelte'
+  import HelpArticleView from './help/HelpArticleView.svelte'
   import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from '$lib/components/ui/card'
-  import { MermaidTheme } from '$lib/content/mermaid-diagram'
+    type HelpArticleId,
+    type HelpCatalogRequest,
+    type HelpSearchRequest,
+    helpGroups,
+    searchHelp,
+  } from '$lib/content/help'
   import type { VaultState } from '$lib/vault.svelte'
 
-  let {
-    vault,
-    onClose,
-    colorMode = MermaidTheme.Dark,
-  }: {
-    vault: VaultState
-    onClose: () => void
-    colorMode?: MermaidTheme
-  } = $props()
+  let { vault, onClose }: { vault: VaultState; onClose: () => void } = $props()
 
-  function scrollToSection(id: string) {
-    const scrollIntoViewArgs: ScrollIntoViewOptions = {
-      behavior: 'smooth',
-      block: 'start',
+  const sentinel = configured_vault_application_is_sentinel()
+  const groups = $derived.by(() => {
+    const catalog: HelpCatalogRequest = {
+      translate: (key) => vault.t(key),
+      sentinel,
     }
-    document.getElementById(`help-${id}`)?.scrollIntoView(scrollIntoViewArgs)
+    return helpGroups(catalog)
+  })
+  const articles = $derived(groups.flatMap((group) => group.articles))
+  // Search belongs to this mounted reader only, including when Help is opened from a locked vault.
+  let query = $state('')
+  let expanded = $state(false)
+  let choice = $state<{ query: string; id: HelpArticleId }>()
+  const matches = $derived.by(() => {
+    const request: HelpSearchRequest = { groups, query }
+    return searchHelp(request)
+  })
+  const results = $derived(matches.flatMap((group) => group.articles))
+  const current = $derived(
+    (choice?.query === query &&
+      results.find((article) => article.id === choice?.id)) ||
+      results[0],
+  )
+  let title: HTMLHeadingElement
+  let input: HTMLInputElement
+  let reader: HTMLDivElement
+
+  onMount(() => title.focus())
+
+  function clearSearch(): void {
+    expanded = false
+    if (current) choice = { id: current.id, query: '' }
+    query = ''
+    input.focus()
+  }
+
+  async function openTopic(id: HelpArticleId): Promise<void> {
+    expanded = false
+    if (!results.some((article) => article.id === id)) query = ''
+    choice = { id, query }
+    await tick()
+    const heading = reader.querySelector<HTMLHeadingElement>('article h2')
+    const focus: FocusOptions = { preventScroll: true }
+    const scroll: ScrollIntoViewOptions = { block: 'nearest' }
+    heading?.focus(focus)
+    heading?.scrollIntoView(scroll)
+  }
+
+  function searchKey(event: KeyboardEvent): void {
+    if (event.isComposing) return
+    if (event.key === 'Escape' && query) {
+      event.preventDefault()
+      clearSearch()
+    } else if (event.key === 'Enter' && current) {
+      event.preventDefault()
+      void openTopic(current.id)
+    }
   }
 </script>
 
-<div class="w-full animate-in fade-in duration-300" data-testid="help-page">
-  <Card
-    class="gap-0 border-border bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm overflow-hidden"
-  >
-    <CardHeader
-      class="border-b border-border/60 space-y-0 gap-0 px-4 pb-2 pt-3 sm:px-5"
-    >
-      <div class="flex items-center gap-3">
-        <BackButton
-          label={vault.t(I18N_KEYS.CommonBack)}
-          testId="help-close-btn"
-          onBack={onClose}
-        />
-        <div class="min-w-0 flex-1 space-y-0.5">
-          <CardTitle
-            class="text-base font-semibold tracking-tight text-foreground inline-flex items-center gap-1.5"
-          >
-            <BookOpen class="size-4 shrink-0" />
-            {vault.t(I18N_KEYS.HelpTitle)}
-          </CardTitle>
-          <CardDescription class="text-pretty text-xs leading-snug">
-            {vault.t(I18N_KEYS.HelpSubtitle)}
-          </CardDescription>
-        </div>
-      </div>
-    </CardHeader>
-
-    <CardContent class="space-y-2 px-4 pb-3 pt-2 sm:px-5">
-      <div class="space-y-0.5">
-        <p
-          class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-        >
-          {vault.t(I18N_KEYS.HelpInThisGuide)}
-        </p>
-        <nav
-          class="flex flex-wrap gap-1.5"
-          aria-label={vault.t(I18N_KEYS.HelpInThisGuide)}
-          data-testid="help-navigation"
-        >
-          {#each HELP_SECTIONS as section (section.id)}
-            <button
-              type="button"
-              class="inline-flex h-8 items-center border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-              data-testid="help-navigation-{section.id}"
-              onclick={() => scrollToSection(section.id)}
-            >
-              {vault.t(section.titleKey)}
-            </button>
-          {/each}
-        </nav>
-      </div>
-
-      <div class="space-y-2">
-        {#each HELP_SECTIONS as section (section.id)}
-          <section
-            id="help-{section.id}"
-            class="scroll-mt-20 space-y-1 rounded-lg border border-border bg-muted/20 p-3"
-            data-testid="help-section-{section.id}"
-          >
-            <h2 class="text-sm font-semibold leading-tight text-foreground">
-              {vault.t(section.titleKey)}
-            </h2>
-            <p class="text-sm leading-snug text-muted-foreground text-pretty">
-              {vault.t(section.summaryKey)}
-            </p>
-            <ul
-              class="list-disc space-y-0.5 pl-4 text-sm leading-snug text-muted-foreground text-pretty"
-            >
-              {#each section.bulletKeys as bulletKey, index (section.id + index)}
-                <li>
-                  {vault.t(bulletKey)}
-                </li>
-              {/each}
-            </ul>
-            {#if section.diagram}
-              <HelpMermaidDiagram
-                {vault}
-                source={section.diagram(vault.t)}
-                sectionId={section.id}
-                theme={colorMode}
-              />
-            {/if}
-          </section>
-        {/each}
-      </div>
-
-      <nav
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground"
-        aria-label={vault.t(I18N_KEYS.LegalDocumentsLabel)}
+<div data-testid="help-page" class="space-y-4">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <BackButton
+        label={vault.t(I18N_KEYS.CommonBack)}
+        testId="help-close-btn"
+        onBack={onClose}
+      />
+      <h1
+        bind:this={title}
+        tabindex="-1"
+        class="text-2xl font-semibold tracking-tight outline-none sm:text-3xl"
       >
-        <a
-          href={new ApplicationRoutePresentation('/privacy.html').appPath()}
-          class="font-medium underline-offset-4 hover:text-foreground hover:underline"
+        {vault.t(I18N_KEYS.HelpTitle)}
+      </h1>
+    </div>
+    <div
+      class="flex min-h-11 w-full items-center gap-2 border border-input bg-card pl-3 focus-within:ring-2 focus-within:ring-ring md:max-w-sm"
+    >
+      <Search
+        class="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <input
+        type="search"
+        class="min-w-0 flex-1 bg-transparent py-2 pr-2 outline-none placeholder:text-muted-foreground md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        aria-label={vault.t(I18N_KEYS.HelpSearch)}
+        placeholder={vault.t(I18N_KEYS.HelpSearch)}
+        data-testid="help-search"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        bind:this={input}
+        bind:value={query}
+        onkeydown={searchKey}
+      />
+      {#if query}
+        <button
+          class="grid size-11 shrink-0 place-items-center text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          type="button"
+          data-testid="help-search-clear"
+          aria-label={vault.t(I18N_KEYS.HelpClearSearch)}
+          onclick={clearSearch}
         >
-          {vault.t(I18N_KEYS.LegalPrivacyPolicy)}
-        </a>
-        <span aria-hidden="true">·</span>
-        <a
-          href={new ApplicationRoutePresentation('/terms.html').appPath()}
-          class="font-medium underline-offset-4 hover:text-foreground hover:underline"
+          <X class="size-4" aria-hidden="true" />
+        </button>
+      {/if}
+    </div>
+  </header>
+  <div class="sr-only" role="status" aria-atomic="true">
+    {#if query.trim()}
+      {results.length
+        ? vault.t(I18N_KEYS.HelpResults) + ' ' + results.length
+        : vault.t(I18N_KEYS.HelpNoResults)}
+    {/if}
+  </div>
+  <div bind:this={reader} class="min-w-0">
+    {#if current}
+      <div
+        class="grid min-w-0 grid-cols-1 items-start gap-3 md:grid-cols-[minmax(14rem,17rem)_minmax(0,1fr)] md:gap-5"
+      >
+        <HelpTopics
+          {vault}
+          groups={matches}
+          resultCount={query.trim() ? results.length : 0}
+          active={current.id}
+          bind:expanded
+          onSelect={openTopic}
+        />
+        <HelpArticleView
+          {vault}
+          article={current}
+          {articles}
+          onSelect={openTopic}
+        />
+      </div>
+    {:else}
+      <section
+        class="nk-frame-tab grid justify-items-center gap-3 px-6 py-12 text-center"
+        data-testid="help-no-results"
+      >
+        <SearchX class="size-7 text-muted-foreground" aria-hidden="true" />
+        <h2 class="text-xl font-semibold">
+          {vault.t(I18N_KEYS.HelpNoResults)}
+        </h2>
+        <p class="text-sm text-muted-foreground">
+          {vault.t(I18N_KEYS.HelpSearchHint)}
+        </p>
+        <button
+          type="button"
+          class="min-h-11 px-3 font-medium text-primary underline underline-offset-4"
+          onclick={clearSearch}
         >
-          {vault.t(I18N_KEYS.LegalTermsOfService)}
-        </a>
-      </nav>
-    </CardContent>
-  </Card>
+          {vault.t(I18N_KEYS.HelpClearSearch)}
+        </button>
+      </section>
+    {/if}
+  </div>
 </div>

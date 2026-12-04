@@ -172,7 +172,7 @@
           onClose={onNavigateHome}
         />
       {:else if vault.helpOpen}
-        <AppHelpWorkspace {vault} {colorMode} {appVersion} />
+        <AppHelpWorkspace {vault} {appVersion} />
       {:else if vault.accessCheckOpen}
         <AccessCheckPage
           {vault}
