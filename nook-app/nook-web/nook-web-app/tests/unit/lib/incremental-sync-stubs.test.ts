@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { driveAccount } from '../../../e2e/google-identity-stub'
 import { githubBlobSha, GithubTreeStub } from '../../../e2e/github-tree-stub'
 import { parseDriveEventQuery } from '../../../e2e/event-log-stub'
 import { CloudKitZoneChanges, requestZone } from '../../../e2e/icloud-stub'
@@ -76,6 +77,17 @@ test('CloudKit pages stay scoped and report deletions only to returning readers'
   })
   expect(changes.page(differentOwner, 10)).toMatchObject({ records: [] })
   expect(changes.incrementalZoneReads).toBe(3)
+})
+
+test('Drive permission identity is stable per account across sign-ins', () => {
+  const owner = driveAccount('owner@example.com')
+  expect(owner.permissionId).toMatch(/^[0-9]{20}$/)
+  expect(driveAccount('Owner@example.com').permissionId).toBe(
+    owner.permissionId,
+  )
+  expect(driveAccount('other@example.com').permissionId).not.toBe(
+    owner.permissionId,
+  )
 })
 
 test('Drive exposes old-writer uploads, paginated removals, and a stable no-change cursor', () => {

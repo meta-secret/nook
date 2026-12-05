@@ -16,6 +16,7 @@ import {
   DRIVE_STUB_CREATED_TIME,
 } from './drive-folder-stub'
 import {
+  driveAccount,
   E2E_GOOGLE_ACCOUNT_EMAIL,
   installGoogleIdentityTokenMock,
 } from './google-identity-stub'
@@ -302,7 +303,7 @@ export function createLocalE2eGoogleDriveVaultStub(
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              user: { emailAddress: accountEmail },
+              user: driveAccount(accountEmail),
             }),
           })
           return

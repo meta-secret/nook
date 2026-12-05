@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   githubBlobSha,
   githubCommitRepository,
@@ -187,6 +188,13 @@ export function listGithubStubDir(
   ]
 }
 
+function githubResourceId(name: string) {
+  return createHash('sha256')
+    .update(name.toLowerCase())
+    .digest()
+    .readUIntBE(0, 6)
+}
+
 /** In-memory GitHub vault stub with GET/PUT support for local multi-device e2e. */
 export function createLocalE2eGithubVaultStub(initialYaml = '') {
   let vaultYaml = initialYaml
@@ -248,6 +256,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
       }
       const [owner = 'e2e-user'] = [opts.username]
       const fullRepo = `${owner}/${opts.repoName}`
+      const ownerId = githubResourceId(owner)
       const context = page.context()
       const repos = githubRepos.get(context) || new Set<string>()
       repos.add(fullRepo)
@@ -286,7 +295,11 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ login: owner }),
+            body: JSON.stringify({
+              login: owner,
+              id: ownerId,
+              node_id: Buffer.from('04:User' + ownerId).toString('base64'),
+            }),
           })
           return
         }
@@ -295,7 +308,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              id: 1,
+              id: githubResourceId(fullRepo),
               name: opts.repoName,
               private: true,
               default_branch: 'main',
