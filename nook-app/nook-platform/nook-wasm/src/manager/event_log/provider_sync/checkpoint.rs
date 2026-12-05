@@ -1,13 +1,18 @@
 //! Reuse a projected session only when its complete validated inputs still match.
 //! No announced ID, provider cursor, or persisted heads alone prove this.
 use super::{
-    EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
+    Admission, EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
     VaultSnapshotLookup,
 };
 use crate::storage::event_db::{InventoryCoverage, LocalInventory};
 use crate::storage::indexed_db::StoredStringRecord;
-use nook_core::{DeviceId, LocalEventStore, Sha256Hex};
+use nook_core::{DeviceId, LocalEventStore, Sha256Hex, StorageMode};
 use std::collections::BTreeMap;
+
+pub(in crate::manager) enum Coverage {
+    Manifest,
+    Ordinary,
+}
 
 #[derive(Default)]
 pub(in crate::manager) enum PullCheckpoint {
@@ -17,6 +22,7 @@ pub(in crate::manager) enum PullCheckpoint {
         store: StoreId,
         device: DeviceId,
         bodies: BTreeMap<EventId, Sha256Hex>,
+        coverage: Coverage,
         heads: Vec<String>,
         epoch: String,
         projection: Sha256Hex,
@@ -27,6 +33,7 @@ impl NookVaultManager {
     pub(super) fn projected_checkpoint(
         &self,
         local: &LocalEventStore,
+        admission: &Admission<'_>,
     ) -> Result<PullCheckpoint, NookError> {
         if !self.vault.crypto.is_unlocked() || self.event_log.heads.is_empty() {
             return Ok(PullCheckpoint::Unverified);
@@ -41,7 +48,14 @@ impl NookVaultManager {
             };
             bodies.insert(id, Sha256Hex::from_bytes(bytes.as_ref()));
         }
+        let coverage = match admission {
+            Admission::Manifest(ids) if ids.iter().eq(bodies.keys()) => Coverage::Manifest,
+            Admission::Ordinary | Admission::LocalFolder | Admission::Manifest(_) => {
+                Coverage::Ordinary
+            }
+        };
         Ok(PullCheckpoint::Projected {
+            coverage,
             store: StoreId::parse(&self.vault.store_id)?,
             device: identity.device_id().clone(),
             bodies,
@@ -59,6 +73,7 @@ impl NookVaultManager {
             store,
             device,
             bodies,
+            coverage,
             heads,
             epoch,
             projection,
@@ -66,7 +81,8 @@ impl NookVaultManager {
         else {
             return Ok(false);
         };
-        if inventory.coverage != InventoryCoverage::Complete
+        if (self.storage.mode() == StorageMode::S3 && !matches!(coverage, Coverage::Manifest))
+            || inventory.coverage != InventoryCoverage::Complete
             || !self.vault.crypto.is_unlocked()
             || store.as_str() != self.vault.store_id
             || self.event_log.heads != *heads
@@ -133,7 +149,9 @@ mod tests {
             .set_vault_name("  Named test vault  ")
             .await
             .map_err(|_| anyhow::anyhow!("name fixture"))?;
-        manager.persist_merged_remote_events(&[], false).await?;
+        manager
+            .persist_merged_remote_events(&[], Admission::Ordinary)
+            .await?;
         let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
             .inventory()
             .await?;

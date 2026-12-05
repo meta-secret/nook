@@ -1,15 +1,16 @@
 //! Pull inventories survive provider re-preparation, never authorization or a lock.
 //! Write and repair paths keep using the provider's authoritative listing.
+use super::S3Pull;
 use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore};
-use crate::storage::event_store::EventStore;
 use crate::storage::github_events::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubRepository,
 };
 use crate::storage::icloud::{
     ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation,
 };
+use crate::storage::s3::{S3EventStore, S3Storage, SegmentCache};
 use nook_core::{EventId, EventLogLocation, ProviderSecretText, Sha256Hex, VaultPlacement};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -139,26 +140,29 @@ impl PreparedRemote {
                 return store.discover_event_ids(discovery).await;
             }
             RemoteProvider::S3(s3) => {
-                let placement = self.placement(location).await;
-                if matches!(location, EventLogLocation::Vault(_))
-                    && !matches!(placement, Ok(VaultPlacement::Filed(_)))
+                if let Some(placed) = inventories.s3.prior_placement(&provider, &s3.connection)
+                    && placed.location() == location
                 {
-                    inventories.s3.forget(&provider);
+                    self.remember(placed);
                 }
-                let VaultPlacement::Filed(placed) = placement? else {
+                let inventory = inventories.s3.inventory(provider.clone(), location);
+                let VaultPlacement::Filed(placed) = self.placement(location).await? else {
+                    if let EventLogLocation::Vault(store) = location {
+                        SegmentCache::require_unfiled(&s3.connection, store).await?;
+                    }
                     return Ok(BTreeSet::new());
                 };
-                let store = crate::storage::s3::S3EventStore {
-                    storage: crate::storage::s3::S3Storage {
+                let store = S3EventStore {
+                    storage: S3Storage {
                         connection: &s3.connection,
                     },
                     placed: &placed,
                 };
+                let ids = store.discover_event_ids(inventory).await?;
                 if matches!(location, EventLogLocation::Vault(_)) {
-                    inventories.s3.pending =
-                        self.observe_publishers(store, &mut inventories.s3).await;
+                    inventories.s3.pending = S3Pull::Observed { provider, placed };
                 }
-                return store.event_ids().await;
+                return Ok(ids);
             }
         };
         match placement {
