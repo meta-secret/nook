@@ -433,8 +433,8 @@ pub(crate) use conversion::{
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use storage::event_db::EventDbRemoveEventFixture;
 pub(crate) use storage::event_db::{
-    EventDbAppendOutboxIndex, EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry,
-    EventDbSaveEventBytes, EventDbSaveHeads, EventDbSaveKeyEpoch,
+    EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry, EventDbSaveEventBytes, EventDbSaveHeads,
+    EventDbSaveKeyEpoch,
 };
 
 #[cfg(test)]

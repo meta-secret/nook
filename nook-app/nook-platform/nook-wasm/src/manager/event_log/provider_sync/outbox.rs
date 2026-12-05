@@ -67,8 +67,8 @@ impl PublishedOutboxEvent<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EventDbQueueOutboxEntry;
     use crate::manager::PreparedProvider;
-    use crate::{EventDbAppendOutboxIndex, EventDbQueueOutboxEntry};
     use wasm_bindgen_test::wasm_bindgen_test;
     impl OutboxFixture {
         async fn queue(&self) -> Result<PendingOutboxEvent<'_>, NookError> {
@@ -76,11 +76,6 @@ mod tests {
                 provider_id: &self.provider_id,
                 event_id: self.event_id.as_str(),
                 bytes: &self.bytes,
-            })
-            .await?;
-            NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
-                provider_id: &self.provider_id,
-                event_id: self.event_id.as_str(),
             })
             .await?;
             Ok(PendingOutboxEvent {

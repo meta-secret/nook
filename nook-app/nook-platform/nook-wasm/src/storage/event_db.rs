@@ -113,12 +113,6 @@ pub(crate) struct EventDbQueueOutboxEntry<'a> {
     pub(crate) bytes: &'a [u8],
 }
 
-/// Named values required by `NookDatabase::append_outbox_index`.
-pub(crate) struct EventDbAppendOutboxIndex<'a> {
-    pub(crate) provider_id: &'a str,
-    pub(crate) event_id: &'a str,
-}
-
 /// Named values required by `NookDatabase::remove_outbox_entry`.
 pub(crate) struct EventDbRemoveOutboxEntry<'a> {
     pub(crate) provider_id: &'a str,

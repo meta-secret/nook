@@ -4,7 +4,6 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::EventDbAppendOutboxIndex;
 use crate::EventDbQueueOutboxEntry;
 use crate::EventDbRemoveOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
@@ -144,13 +143,7 @@ impl NookVaultManager {
             event_id: event_id.as_str(),
             bytes,
         })
-        .await?;
-        NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
-            provider_id: &provider_id,
-            event_id: event_id.as_str(),
-        })
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Sync goes on only when the vault's folder holds this vault's events.
