@@ -436,4 +436,42 @@ mod tests {
         );
         Ok(())
     }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn cloud_checkpoint_omission_and_direct_writes_require_fresh_discovery()
+    -> anyhow::Result<()> {
+        let mut data = Fixture::new()?;
+        let writer = data.floor(data.restart().await?.guard);
+        writer.admit_checkpoint(data.proposal("cursor")).await?;
+        let stale = data.saved("cursor").await?;
+        writer.omit_checkpoint(&data.ids).await?;
+        assert!(matches!(
+            data.restart().await?.restored,
+            ResumeEvidence::Cold
+        ));
+        assert!(stale.omit_checkpoint(&data.ids).await.is_err());
+        writer.admit_unchanged(&data.ids).await?;
+        assert!(writer.check(&BTreeSet::new()).await.is_err());
+        writer.admit_checkpoint(data.proposal("new")).await?;
+        data.saved("new").await?;
+        let old = data.ids.clone();
+        data.ids.insert(EventId::from_sha256_hex(&"ef".repeat(32))?);
+        let direct = CloudFloor::new(&data.target, &data.placed);
+        direct.published(&data.ids).await?;
+        let fresh = data.restart().await?;
+        assert!(matches!(fresh.restored, ResumeEvidence::Cold));
+        assert!(data.floor(fresh.guard).check(&old).await.is_err());
+        assert!(matches!(
+            writer.admit_unchanged(&old).await,
+            Err(NookError::CloudInventoryConflict)
+        ));
+        Ok(())
+    }
 }
