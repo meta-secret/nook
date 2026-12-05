@@ -11,8 +11,9 @@
 Replace mutable projection replication with an **immutable, content-addressed event log** synchronized by **set union** across providers. Rebuild the encrypted materialized vault with a **causal DAG** and a **deterministic Nook-specific reducer**.
 
 Nook validates the signed graph, authorizes edits and applies the rules
-for secrets and security epochs. Automerge tracks concurrent replacement
-versions during projection. A scalar revision, wall clock or hash
+for secrets and security epochs. Automerge merges published event IDs
+on S3 and tracks concurrent secret versions in a separate projection.
+A scalar revision, wall clock or hash
 ordering cannot choose a winning secret or security state.
 
 ### Identity-owned DEKs
@@ -455,11 +456,13 @@ digest, so the same bytes are a success and any other bytes are corruption.
 Each vault has one claim at
 `[prefix/]meta-secret-nook/placements/{store_id}.json`. This `V1`
 object names the vault in `store` and its owning identity in `identity`.
-Cold discovery reads that key directly. Warm discovery can reuse the
-validated placement while listing the current publisher manifests.
+Each regular vault discovery reads that exact key before listing
+publisher manifests, even with a warm cache. It skips the namespace
+listing. An admitted write in the same operation can reuse that
+placement once. A later operation must check it again.
 Identity logs already have an unambiguous path and need no claim.
 
-Before publishing a vault pointer, create its claim with
+To establish a new vault’s placement, create its claim with
 `If-None-Match: *`. If the key already exists, verify its contents.
 Two identities racing to publish the same vault cannot both claim it.
 The claim locates the log. It grants no access and commits no events.
@@ -473,13 +476,42 @@ mount prefix. The publisher ID is SHA-256 of the hexadecimal placement
 digest followed by the device ID. Each device has a separate pointer
 in each log.
 
-- A `V1` manifest contains `placement`, `publisher` and the segment digest
-  in `tip`. Its size stays constant as the publisher adds events.
-- A `V1` segment contains `placement`, `publisher`, one signed event ID
-  in `event` and a `previous` link. The first segment uses `First`.
-  Later segments use `Prior` with the preceding segment’s digest.
-- The chain orders publication by one device. Only signed event parents
-  establish causal relationships across devices.
+- A `V2` manifest contains `placement`, `publisher`, the latest segment
+  digest in `tip` and the Automerge `head` for that publisher. The head
+  contains the change hash and sequence number. Pointer size stays
+  bounded as the publisher adds events.
+- A `V2` segment contains `placement`, `publisher`, one event ID in
+  `event`, the encoded Automerge `change` and a `previous` link. The
+  first segment uses `First`. Later segments use `Prior` with the
+  preceding segment’s `digest` and `head`.
+- Each publisher extends its own chain. A publication sequence orders
+  changes to the inventory. Only signed event parents establish
+  causality between vault edits.
+
+#### Merging the discovery inventory
+
+Each log has one Automerge inventory. Every publisher adds event IDs
+to the root map. If a laptop and a phone independently publish different
+events, both keys survive the merge. If they relay the same event, the
+map still names one ID. A secret deletion publishes another event and
+leaves the earlier IDs in the inventory.
+
+The protocol admits one deterministic Automerge change per segment.
+
+- Hash the ASCII bytes of `nook:manifest:automerge:v1:` followed by
+  the placement and publisher digests in lowercase hexadecimal, with no
+  separators between them. Use the 32 raw SHA-256 bytes as the actor.
+- Start the sequence and operation number at one. Increment both once
+  per segment. The first change has no dependencies. Each subsequent
+  change depends only on the preceding change from that publisher.
+- Put the Boolean `true` under the full `EventId::as_str()` key at the
+  root, with no predecessors. Set the timestamp to zero. Omit the
+  author, message and extra bytes.
+
+The S3 segments carry these changes across devices. The reader
+materializes the document in memory. The separate
+[secret conflict projection](#resolving-a-partial-view) uses signed
+vault ancestry and never sends its Automerge changes to S3.
 
 #### Discovering committed events
 
@@ -489,9 +521,17 @@ in each log.
    the listing. Follow segment links backward to a known tip or the start
    of the chain. Check each segment’s canonical serialization, digest,
    placement and publisher. Even different whitespace changes the bytes.
-3. Take the union of event IDs across publishers. Retrieve missing bodies
-   by their exact keys. Verify each event against its log, signature,
-   membership and epoch rules before using it.
+3. Rebuild each change locally from the placement, publisher, event ID
+   and predecessor. Compare its standard Base64 encoding and resulting
+   head with the advertised values. Never pass provider-supplied change
+   bytes directly to Automerge.
+4. Apply verified changes oldest first along each publisher’s chain.
+   Publishers can interleave. An exact replay has no effect. Reject a
+   missing dependency or any difference between the document’s heads
+   and the set of publisher heads.
+5. Read the event IDs from the document’s root keys. Retrieve missing
+   bodies by their exact keys. Verify the signed history, membership
+   and epoch rules before admitting the inventory.
 
 The reader accepts at most 4,096 publishers across 128 listing pages
 of up to 1 MiB each. A claim, manifest or segment can occupy at most
@@ -501,12 +541,26 @@ Duplicate publishers, repeated continuation tokens and incomplete
 listings fail the read. Each chain must reach its previously observed
 tip, if any. Cycles and repeated event IDs within one chain fail the read.
 
-A cold read can visit the entire published history. A warm read lists
-publishers and traverses only new segments when the cached tips match.
-Regular sync never enumerates `events/` or `segments/`. An object with
-no path from a manifest is unpublished. All writers must publish
-manifests. Nook neither imports loose event files nor supports mixing
-writers that only upload event objects with manifest publishers.
+#### Cost and compatibility
+
+- **Cold read.** Rebuild the document from the published history. A
+  restart can reuse [verified local segments](#reusing-s3-segments-after-restart)
+  after checking the live pointers.
+- **Warm read.** List publishers. Unchanged heads allow reuse of the
+  document and its event IDs. For changed publishers, fetch only the
+  suffix since each known tip. Applying it locally still copies the
+  document and reads all root keys. Regular sync never lists the
+  `events/` or `segments/` prefixes.
+- **Interoperability.** All readers and writers must agree on the V2
+  manifest and segment format. The separate placement claim stays at
+  V1. There is no fallback for older pointers or loose event files.
+  An object unreachable from any manifest is unpublished.
+
+`ManifestChange::build` in `nook-event-log/src/manifest.rs` defines the
+canonical bytes. Clients must reproduce the exact raw Automerge change
+and its hash. A semantically equivalent assignment with a different
+encoding fails verification. Clients exchange immutable segments and
+conditional pointers over S3 without an Automerge sync session.
 
 #### Publishing a batch
 
@@ -515,16 +569,20 @@ writers that only upload event objects with manifest publishers.
 2. Extend this publisher’s chain with immutable segments. Use
    `If-None-Match: *` on new objects and verify existing bytes before
    reusing an object.
-3. Create the first manifest with `If-None-Match: *` or update an existing
-   one with `If-Match` and its observed ETag. The successful conditional
+3. Apply the proposed changes to an isolated document. Its keys must
+   equal the union of the admitted IDs and the batch. A lost race
+   leaves the admitted document untouched.
+4. Create the first manifest with `If-None-Match: *` or update
+   it with `If-Match` and its observed ETag. The successful conditional
    write commits the batch. Acknowledge delivery only after confirmation.
 
 Different devices advance independent pointers. Two sessions on one
 device can read the same tip. If one wins the conditional write, the
 other must read the winning tip before appending missing events.
 An event outside the approved history and pending batch could revoke
-access. In that case publication stops until a later sync validates the
-new history. Missing approved events also stop publication.
+access. The vault manager handles a manifest conflict by refreshing
+the history once and rechecking authorization before it tries again.
+Missing approved events stop publication.
 
 The adapter allows three attempts. A changed pointer read (`404`, `409`
 or `412`), a segment create conflict (`409`) or a conditional pointer
@@ -534,8 +592,9 @@ budget. Exhaustion leaves delivery pending.
 #### Interruptions and trust
 
 - **Before commit.** A crash can leave unreferenced bodies or segments.
-  Readers ignore them. The next sync can publish the pending local
-  events and verify any objects already present.
+  Readers ignore them. The next unlocked vault sync can publish missing
+  events from durable local history, even without an outbox entry,
+  and verify any objects already present.
 - **Lost response.** The pointer may already have advanced. A fresh read
   determines which events are committed. A retry can verify existing
   bodies and skip events already on this publisher’s chain. If all are
@@ -753,7 +812,7 @@ key ID. Neither stores credentials, vault contents or access decisions.
 The database version stays at `2`.
 
 - **Segments** bind the immutable segment bytes to the placement,
-  publisher and segment digest.
+  publisher, segment digest and Automerge head.
 - **Observed tips** track the last accepted publisher tips for the logical
   identity or vault log. Each tip also binds its publisher and placement.
   A new observation must include the previous tips in its chains.
