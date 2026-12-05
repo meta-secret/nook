@@ -76,32 +76,27 @@ function loginSurface(): MountedLogin | false {
       return false
   } else if (!focusedCredentialInteraction.canRetainPassiveSurface())
     return false
-  const inputs = Array.from(document.querySelectorAll('input'))
-  const visibleInputs = inputs.filter((field) => field.type !== 'hidden')
-  const query: Parameters<typeof passwordFieldDiscovery.findUsernameFields>[0] =
-    { root: document }
-  if (
-    inputs.some((field) => field.form !== form) ||
-    visibleInputs.length !== 2 ||
-    visibleInputs.some(
-      (field) =>
-        passwordFieldDiscovery.inputRendering(field) !==
-          PageInputRendering.Rendered ||
-        authenticationSubmissionControls.controlIsInert(field),
-    ) ||
-    passwordFieldDiscovery.findUsernameFields(query).length !== 1 ||
-    passwordFieldDiscovery.findPasswordFields(query).length !== 1 ||
-    passwordFieldDiscovery.findOneTimeCodeFields(query).length !== 0
-  )
-    return false
+  let inputCount = 0
+  let fieldRoot: ParentNode = form
   const dependencies: Element[] = [form]
   const controls: HTMLElement[] = []
   for (const control of document.querySelectorAll<HTMLElement>(
     'input,' + authenticationAdvanceControlSelector,
   )) {
-    if (control instanceof HTMLInputElement && control.type === 'hidden') {
-      dependencies.push(control)
-      continue
+    if (control instanceof HTMLInputElement) {
+      if (control.form !== form) return false
+      // A form= association can put real credential fields outside the form.
+      if (!form.contains(control)) fieldRoot = document
+      if (control.type === 'hidden') {
+        dependencies.push(control)
+        continue
+      }
+      if (
+        passwordFieldDiscovery.inputRendering(control) !==
+        PageInputRendering.Rendered
+      )
+        return false
+      inputCount++
     }
     const scope =
       authenticationSubmissionControls.associatedAuthenticationForm(control)
@@ -119,7 +114,15 @@ function loginSurface(): MountedLogin | false {
   }
   // The comparison deliberately excludes multiple candidate actions: policy
   // input de-duplication would otherwise hide a duplicate or reordering.
-  if (controls.length !== 3) return false
+  if (controls.length !== 3 || inputCount !== 2) return false
+  const query: Parameters<typeof passwordFieldDiscovery.findUsernameFields>[0] =
+    { root: fieldRoot }
+  if (
+    passwordFieldDiscovery.findUsernameFields(query).length !== 1 ||
+    passwordFieldDiscovery.findPasswordFields(query).length !== 1 ||
+    passwordFieldDiscovery.findOneTimeCodeFields(query).length !== 0
+  )
+    return false
   for (const control of controls) {
     if (
       control instanceof HTMLInputElement ||
