@@ -223,7 +223,9 @@ impl NookVaultManager {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
+    use super::super::VaultPull;
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::StoreId;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -270,8 +272,28 @@ mod tests {
                 .events
                 .is_empty()
         );
+        // This local-only edit was never queued. An unchanged remote genesis
+        // still requires repair when a later session re-enters manual sync.
+        manager
+            .set_vault_name("Durable edit".to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("rename fixture"))?;
+        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        let location = manager.current_vault_location()?;
+        assert!(
+            NookDatabase::load_outbox(&manager.local_cache_ref())
+                .await?
+                .is_empty()
+        );
+        let outcome = manager.merge_provider_inventory(&location, &listed).await?;
+        assert!(matches!(outcome, VaultPull::ManifestRepair));
         manager.event_log.key_epoch.clear();
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());
+        manager.clear_vault_keys();
+        assert!(matches!(
+            outcome.finish(&mut manager).await,
+            Err(NookError::Encryption(_))
+        ));
         manager
             .delete_local_browser_data()
             .await
