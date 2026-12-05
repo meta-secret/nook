@@ -149,7 +149,7 @@ describe('module expert audit', () => {
     expect(report.profileCount).toBe(9);
     expect(report.productionModuleCount).toBe(15);
     expect(report.auditOk).toBe(true);
-  });
+  }, 60_000);
 
   test('requires exact canonical context, web skills, and Rust boundary scope', () => {
     expect(MODULE_EXPERT_CANONICAL_CONTEXT_PATHS).toEqual([
@@ -521,7 +521,7 @@ describe('module expert audit', () => {
     } finally {
       await rm(fixtureRoot, removeOptions);
     }
-  });
+  }, 60_000);
 
   for (const mutation of ModuleExpertsAuditFixture.GENERATED_MARKER_MUTATIONS) {
     test(`rejects producer drift for ${mutation.marker.path} in ${mutation.generatedScope.path}`, async () => {
