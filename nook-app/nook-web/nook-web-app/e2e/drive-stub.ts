@@ -1,3 +1,4 @@
+import { DriveChangesStub } from './drive-changes-stub'
 import type { Page } from '@playwright/test'
 import {
   EVENT_DIGEST_PATTERN,
@@ -76,6 +77,7 @@ export function createLocalE2eGoogleDriveVaultStub(
   let md5Checksum = 'e2e-stub-md5'
   /** parentId → digest → yaml content. */
   const eventFilesByParent = new Map<string, Map<string, string>>()
+  const changes = new DriveChangesStub()
   const vaultFolders = createDriveVaultFolders('e2e-drive')
   let namespaceFolders: NamespaceFolderResource[] = []
 
@@ -219,6 +221,8 @@ export function createLocalE2eGoogleDriveVaultStub(
       ),
     getEventFileContents: () => [...vaultEventFiles().values()],
     clearEventFiles: () => {
+      for (const digest of allEventFiles().keys())
+        changes.remove(eventFileId(digest))
       eventFilesByParent.clear()
     },
     /** Vault folders on the stub with the emails that can write to them. */
@@ -286,6 +290,20 @@ export function createLocalE2eGoogleDriveVaultStub(
         const fullUrl = request.url()
         const bodyText = ((v) => (v ? v : ''))(request.postData())
 
+        if (
+          method === 'GET' &&
+          url.startsWith('https://www.googleapis.com/drive/v3/changes')
+        ) {
+          const response = changes.read(new URL(fullUrl))
+          if (response) {
+            await route.fulfill({
+              ...response,
+              headers: { 'access-control-allow-origin': '*' },
+            })
+            return
+          }
+        }
+
         if (url === 'https://www.googleapis.com/drive/v3/about') {
           await route.fulfill({
             status: 200,
@@ -336,6 +354,7 @@ export function createLocalE2eGoogleDriveVaultStub(
               mimeType: DRIVE_FOLDER_MIME_TYPE,
               parents: [folderParent],
             }
+            changes.record(folder)
             namespaceFolders = namespaceFolders
               .filter((existing) => existing.id !== folder.id)
               .concat(folder)
@@ -482,6 +501,11 @@ export function createLocalE2eGoogleDriveVaultStub(
           const event = parseEventMultipart(bodyText)
           if (event.kind === DriveEventUploadParseKind.Valid) {
             eventFilesFor(event.parentId).set(event.digest, event.content)
+            changes.upload(
+              eventFileId(event.digest),
+              event.parentId,
+              event.digest,
+            )
             await route.fulfill({
               status: 200,
               contentType: 'application/json',

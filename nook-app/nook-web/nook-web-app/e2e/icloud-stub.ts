@@ -142,6 +142,13 @@ function requestZone(body: Record<string, unknown>): string {
   return typeof zone.zoneName === 'string' ? zone.zoneName : ''
 }
 
+type ZoneEvent = {
+  recordName: string
+  recordType: string
+  fields: { location: { value: string }; event_id: { value: string } }
+}
+type ZoneChange = ZoneEvent | { recordName: string; deleted: true }
+
 /** In-memory CloudKit shared-zone stub (CloudKit Web Services REST). Event
  * records live in the share's zone: the owner reaches it through
  * `/private/`, a participant through `/shared/`, and both see the same
@@ -163,6 +170,67 @@ export function createLocalE2eICloudVaultStub(
       zone: string
     }
   >()
+
+  const zoneChanges = new Map<string, ZoneChange[]>()
+  let incrementalZoneReads = 0
+
+  function changesFor(zone: string) {
+    const existing = zoneChanges.get(zone)
+    if (existing) return existing
+    const changes: ZoneChange[] = []
+    zoneChanges.set(zone, changes)
+    return changes
+  }
+
+  function removeEvent(zone: string, recordName: string) {
+    if (eventRecords.get(recordName)?.zone !== zone) return
+    eventRecords.delete(recordName)
+    changesFor(zone).push({ recordName, deleted: true })
+  }
+
+  function zonePage(request: Record<string, unknown>, limit: number) {
+    const zone = requestZone(request)
+    const { zoneID, syncToken } = request
+    if (!zone) return { zoneID, serverErrorCode: 'ZONE_NOT_FOUND' }
+    const changes = changesFor(zone)
+    const token = (index: number) => `${zone}:${index}`
+    let start = 0
+    if ('syncToken' in request) {
+      if (typeof syncToken !== 'string')
+        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
+      start = Number(syncToken.slice(zone.length + 1))
+      if (
+        !Number.isSafeInteger(start) ||
+        start < 0 ||
+        start > changes.length ||
+        syncToken !== token(start)
+      )
+        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
+      incrementalZoneReads++
+    }
+    // Return each record's latest revision, ordered by the cursor that produced it.
+    const latest = new Map<string, number>()
+    for (const [index, change] of changes.entries())
+      latest.set(change.recordName, index)
+    const records: ZoneChange[] = []
+    let end = start
+    while (end < changes.length && records.length < limit) {
+      const change = changes[end]
+      if (
+        change &&
+        latest.get(change.recordName) === end &&
+        ('syncToken' in request || !('deleted' in change))
+      )
+        records.push(change)
+      end++
+    }
+    return {
+      zoneID,
+      records,
+      syncToken: token(end),
+      moreComing: end < changes.length,
+    }
+  }
 
   function eventRecordName(eventId: string) {
     return `nook-event-${eventId.replace(/^sha256u:/, '')}`
@@ -204,6 +272,7 @@ export function createLocalE2eICloudVaultStub(
   }
 
   return {
+    getIncrementalZoneReadCount: () => incrementalZoneReads,
     getVaultYaml: () => vaultYaml,
     setVaultYaml: (yaml: string) => {
       vaultYaml = yaml
@@ -212,7 +281,7 @@ export function createLocalE2eICloudVaultStub(
     getEventFileContents: () =>
       [...eventRecords.values()].map((event) => event.content),
     clearEventFiles: () => {
-      eventRecords.clear()
+      for (const [name, event] of eventRecords) removeEvent(event.zone, name)
     },
     getFileName: () => fileName,
     async install(
@@ -258,6 +327,29 @@ export function createLocalE2eICloudVaultStub(
               reason: 'e2e CloudKit stub requires the share zone',
             }),
           })
+          return
+        }
+
+        if (url.endsWith('/changes/zone') && method === 'POST') {
+          const body = requireRecord(requestBody, 'CloudKit changes request')
+          if (!Array.isArray(body.zones) || !body.zones.length) {
+            await route.fulfill({
+              status: 400,
+              json: { serverErrorCode: 'BAD_REQUEST' },
+            })
+            return
+          }
+          let limit = 200
+          if (
+            typeof body.resultsLimit === 'number' &&
+            Number.isSafeInteger(body.resultsLimit) &&
+            body.resultsLimit > 0
+          )
+            limit = body.resultsLimit
+          const zones = body.zones.map((item: unknown) =>
+            zonePage(requireRecord(item, 'CloudKit changes zone'), limit),
+          )
+          await route.fulfill({ json: { zones } })
           return
         }
 
@@ -343,7 +435,7 @@ export function createLocalE2eICloudVaultStub(
                   ? requireRecord(deleted.record, 'CloudKit deleted record')
                   : {}
               if (typeof target.recordName === 'string')
-                eventRecords.delete(target.recordName)
+                removeEvent(zone, target.recordName)
             }
             await route.fulfill({
               status: 200,
@@ -393,6 +485,14 @@ export function createLocalE2eICloudVaultStub(
               typeof record.recordName === 'string'
                 ? record.recordName
                 : eventRecordName(eventId)
+            changesFor(zone).push({
+              recordName: name,
+              recordType,
+              fields: {
+                location: { value: location },
+                event_id: { value: eventId },
+              },
+            })
             eventRecords.set(name, {
               eventId,
               location,

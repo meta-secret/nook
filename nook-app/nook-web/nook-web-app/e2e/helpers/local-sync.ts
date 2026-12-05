@@ -193,7 +193,16 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
   }> = []
   const eventFiles = new Map<string, string>()
   const eventShas = new Map<string, string>()
+  // Pin a copy only when a client observes HEAD. Later writes cannot change it.
+  let treeRevision = 0
+  const snapshots = new Map<string, string[]>()
+  function headTree() {
+    const id = (treeRevision + 1).toString(16).padStart(40, '0')
+    if (!snapshots.has(id)) snapshots.set(id, [...eventFiles.keys()])
+    return id
+  }
   const bumpSha = () => {
+    treeRevision++
     revision += 1
     sha = `e2e-stub-sha-${revision}`
   }
@@ -224,6 +233,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
       failureResponses.length = 0
     },
     clearEventFiles: () => {
+      if (eventFiles.size) treeRevision++
       eventFiles.clear()
       eventShas.clear()
     },
@@ -277,18 +287,36 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
           return
         }
         if (
-          url.startsWith(`https://api.github.com/repos/${fullRepo}/git/trees/`)
+          method === 'GET' &&
+          url === `https://api.github.com/repos/${fullRepo}/commits`
         ) {
+          if (!treeRevision && !vaultYaml && !eventFiles.size) {
+            await route.fulfill({
+              status: 409,
+              json: { message: 'Git Repository is empty.' },
+            })
+            return
+          }
           await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              tree: Array.from(eventFiles.keys()).map((path) => ({
-                path,
-                type: 'blob',
-              })),
+            json: [{ commit: { tree: { sha: headTree() } } }],
+          })
+          return
+        }
+        const trees = `https://api.github.com/repos/${fullRepo}/git/trees/`
+        if (method === 'GET' && url.startsWith(trees)) {
+          let id = url.slice(trees.length)
+          if (id === 'main') id = headTree()
+          const paths = snapshots.get(id)
+          if (!paths) {
+            await route.fulfill({ status: 404, body: '{}' })
+            return
+          }
+          await route.fulfill({
+            json: {
+              sha: id,
+              tree: paths.map((path) => ({ path, type: 'blob' })),
               truncated: false,
-            }),
+            },
           })
           return
         }
@@ -391,6 +419,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
               const decoded = Buffer.from(body.content, 'base64').toString(
                 'utf8',
               )
+              if (eventFiles.get(relativePath) !== decoded) treeRevision++
               eventFiles.set(relativePath, decoded)
               eventShas.set(
                 relativePath,
