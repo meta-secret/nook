@@ -290,7 +290,7 @@ mod browser_tests {
         DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
         S3ManifestPage, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
-    use std::{collections::BTreeSet, str};
+    use std::{collections::BTreeSet, mem, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -438,6 +438,7 @@ mod browser_tests {
         pub(super) pointer: String,
         pub(super) segment: String,
         path: String,
+        marker_path: String,
     }
 
     impl Published {
@@ -459,16 +460,25 @@ mod browser_tests {
                 pointer: str::from_utf8(request.body())?.to_owned(),
                 segment: str::from_utf8(segment.body())?.to_owned(),
                 path: segment.uri().path().to_owned(),
+                marker_path: request.uri().path().to_owned(),
             })
         }
 
         pub(super) fn marker(store: &S3EventStore<'_>, page: &str) -> anyhow::Result<S3HeadMarker> {
+            Self::publisher(store, page, DEVICE)
+        }
+
+        fn publisher(
+            store: &S3EventStore<'_>,
+            page: &str,
+            device: &str,
+        ) -> anyhow::Result<S3HeadMarker> {
             let namespace = store.head_namespace();
             let S3ManifestPage::Complete(heads) = namespace.pages().accept(Self::response(page))?
             else {
                 anyhow::bail!("test listing incomplete")
             };
-            Ok(namespace.publisher(&heads, &DeviceId::parse(DEVICE)?)?)
+            Ok(namespace.publisher(&heads, &DeviceId::parse(device)?)?)
         }
 
         fn response(body: &str) -> S3Response {
@@ -481,7 +491,7 @@ mod browser_tests {
         pub(super) fn routes(&self) -> [FetchRoute; 3] {
             [
                 FetchRoute::ok("GET", LIST, &self.page),
-                FetchRoute::ok("GET", "/manifests/", &self.pointer),
+                FetchRoute::ok("GET", &self.marker_path, &self.pointer),
                 FetchRoute::ok("GET", &self.path, &self.segment),
             ]
         }
@@ -634,9 +644,13 @@ mod browser_tests {
     )]
     async fn a_conditional_conflict_rebases_the_batch_on_the_winning_verified_tip()
     -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
+        let mut fixture = Fixture::new()?;
+        let mut rival = EventFixture::new()?;
+        // The first attempted actor sequence must differ from the winner.
+        if fixture.event.event_id > rival.event_id {
+            mem::swap(&mut fixture.event, &mut rival);
+        }
         let store = fixture.store();
-        let rival = EventFixture::new()?;
         let first = Published::new(
             &store,
             &Published::marker(&store, EMPTY)?.first(&rival.event_id)?,
@@ -660,18 +674,29 @@ mod browser_tests {
             FetchRoute::failing("PUT", &rebased.path, 412),
             FetchRoute::ok("GET", &rebased.path, &rebased.segment),
             FetchRoute::ok("PUT", "/manifests/", ""),
+            FetchRoute::ok("GET", LIST, &rebased.page),
+            FetchRoute::ok("GET", &rebased.marker_path, &rebased.pointer),
         ]);
         let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         let location = fixture.vault.location();
+        let mut discovery = S3Discovery::default();
         store
             .publish_events(S3Publication {
                 publisher: &DeviceId::parse(DEVICE)?,
                 events: &[fixture.event.checked(location)?, rival.checked(location)?],
                 approved: &BTreeSet::new(),
-                discovery: &mut S3Discovery::default(),
+                discovery: &mut discovery,
             })
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let ids = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(
+            ids,
+            BTreeSet::from([fixture.event.event_id.clone(), rival.event_id])
+        );
         let calls = stub.calls();
         assert_eq!(
             calls
@@ -869,6 +894,79 @@ mod browser_tests {
         assert_eq!(calls.len(), 6);
         assert!(calls[4].starts_with("PUT ") && calls[4].contains("/events/"));
         assert!(calls[5].starts_with("GET ") && calls[5].contains("/placements/"));
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn automerge_replays_only_new_suffixes_and_merges_overlapping_publishers()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let a = fixture.published()?;
+        let next = EventFixture::new()?;
+        let peer = EventFixture::new()?;
+        let marker = Published::marker(&store, &a.page)?;
+        let tip = marker.decode(Published::response(&a.pointer))?;
+        let a2 = Published::new(&store, &marker.append(&tip, &next.event_id)?)?;
+        // Both devices published the same first event. The second device's
+        // own dependency must be replayed despite the existing event ID.
+        let other = Published::publisher(&store, EMPTY, "fedcba9876543210")?;
+        let base = other.first(&fixture.event.event_id)?;
+        let b = Published::new(&store, &base)?;
+        let b2 = Published::new(&store, &other.append(&base.segment(), &peer.event_id)?)?;
+        let merged = a2.page.replace("quot;v1", "quot;v2").replace(
+            "</ListBucketResult>",
+            &b2.page
+                .replace("<ListBucketResult><IsTruncated>false</IsTruncated>", ""),
+        );
+        let mut routes = Vec::from(a.routes());
+        routes.extend([
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),
+            FetchRoute::ok("GET", &a2.path, &a2.segment),
+            FetchRoute::ok("GET", &b2.marker_path, &b2.pointer),
+            FetchRoute::ok("GET", &b2.path, &b2.segment),
+            FetchRoute::ok("GET", &b.path, &b.segment),
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", &b2.marker_path, &b2.pointer),
+            FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut discovery = S3Discovery::default();
+        let initial = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(initial.len(), 1);
+        let expected =
+            BTreeSet::from([fixture.event.event_id.clone(), next.event_id, peer.event_id]);
+        for count in [9, 10] {
+            let ids = store
+                .discover_event_ids(&mut discovery)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            assert_eq!(ids, expected);
+            assert_eq!(stub.calls().len(), count);
+        }
+        discovery
+            .admit(&store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(
+            store
+                .event_ids()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?,
+            expected
+        );
+        assert_eq!(stub.calls().len(), 13);
         Ok(())
     }
 }
