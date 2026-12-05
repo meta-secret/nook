@@ -2,8 +2,6 @@
 
 use super::NookIdentityLogSyncOutcome;
 use crate::manager::NookVaultManager;
-#[cfg(test)]
-use crate::manager::PreparedProvider;
 use crate::manager::event_log::ManifestWrite;
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::remote_event::RemoteEventRead;
@@ -135,6 +133,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use crate::manager::PreparedProvider;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use nook_core::{
