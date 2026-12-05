@@ -60,7 +60,10 @@ impl VaultPull {
             {
                 Ok(())
             }
-            Self::ManifestCurrent | Self::ManifestRepair => manager.flush_s3_manifest().await,
+            Self::ManifestCurrent | Self::ManifestRepair => {
+                manager.vault.crypto.get()?;
+                manager.flush_s3_manifest().await
+            }
         }
     }
 }
