@@ -95,21 +95,6 @@ impl ICloudEventStore<'_> {
         )
     }
 
-    /// Create the event's record unless the namespace already holds it; the
-    /// record's text is the checked event's UTF-8 bytes.
-    pub(super) async fn put_icloud_event(
-        &self,
-        checked: CheckedEventWrite<'_>,
-    ) -> Result<(), NookError> {
-        if checked.location() != self.placed.location() {
-            return Err(NookError::CloudInventoryConflict);
-        }
-        match self.existing_event(&checked).await? {
-            RecordLookup::Loaded(record) => self.verify_record(&record, &checked),
-            RecordLookup::Missing => self.create_event(&checked).await,
-        }
-    }
-
     /// Each create is an independent immutable operation. A successful HTTP
     /// status alone cannot acknowledge an operation inside a `CloudKit` reply.
     pub(super) async fn create_event(
@@ -253,7 +238,6 @@ mod tests {
 mod fetch_tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -287,7 +271,7 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn put_creates_absent_events_and_accepts_identical_ones() -> anyhow::Result<()> {
+    async fn publication_creates_once_and_confirms_only_identical_replays() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = nook_core::PlacedNamespace::vault(
             nook_core::IdentityId::parse("idn_abcdefghijk")?,
@@ -299,18 +283,15 @@ mod fetch_tests {
             target: &super::super::owner_share_fixture()?,
             placed: &location,
         };
-        let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
-            FetchRoute::ok(
-                "POST",
-                MODIFY,
-                &existing(&fixture, str::from_utf8(&fixture.bytes)?)?,
-            ),
-        ])?;
+        let stub = FetchStub::install(vec![FetchRoute::ok(
+            "POST",
+            MODIFY,
+            &existing(&fixture, str::from_utf8(&fixture.bytes)?)?,
+        )])?;
         store
-            .put_checked(fixture.checked(location.location())?)
+            .create_event(&fixture.checked(location.location())?)
             .await?;
-        assert_eq!(stub.calls().len(), 2);
+        assert_eq!(stub.calls().len(), 1);
         drop(stub);
 
         let content = str::from_utf8(&fixture.bytes)?;
@@ -320,7 +301,7 @@ mod fetch_tests {
             &existing(&fixture, content)?,
         )])?;
         store
-            .put_checked(fixture.checked(location.location())?)
+            .confirm_event(&fixture.checked(location.location())?)
             .await?;
         assert_eq!(stub.calls().len(), 1);
         drop(stub);
@@ -332,7 +313,7 @@ mod fetch_tests {
         )])?;
         assert!(
             store
-                .put_checked(fixture.checked(location.location())?)
+                .confirm_event(&fixture.checked(location.location())?)
                 .await
                 .is_err()
         );
@@ -365,14 +346,13 @@ mod fetch_tests {
         let exists =
             format!(r#"{{"records":[{{"serverErrorCode":"EXISTS","recordName":"{name}"}}]}}"#);
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
             FetchRoute::ok("POST", MODIFY, &exists),
             FetchRoute::ok("POST", LOOKUP, &existing(&fixture, content)?),
         ])?;
         store
-            .put_checked(fixture.checked(location.location())?)
+            .create_event(&fixture.checked(location.location())?)
             .await?;
-        assert_eq!(stub.calls().len(), 3);
+        assert_eq!(stub.calls().len(), 2);
         drop(stub);
 
         let conflict = FetchRoute {
@@ -382,14 +362,13 @@ mod fetch_tests {
             body: r#"{"serverErrorCode":"ALREADY_EXISTS"}"#.to_owned(),
         };
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
             conflict,
             FetchRoute::ok("POST", LOOKUP, &existing(&fixture, content)?),
         ])?;
         store
-            .put_checked(fixture.checked(location.location())?)
+            .create_event(&fixture.checked(location.location())?)
             .await?;
-        assert_eq!(stub.calls().len(), 3);
+        assert_eq!(stub.calls().len(), 2);
         drop(stub);
 
         let conflict = FetchRoute {
@@ -399,25 +378,21 @@ mod fetch_tests {
             body: r#"{"serverErrorCode":"ALREADY_EXISTS"}"#.to_owned(),
         };
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
             conflict,
             FetchRoute::ok("POST", LOOKUP, &existing(&fixture, "different")?),
         ])?;
         assert!(
             store
-                .put_checked(fixture.checked(location.location())?)
+                .create_event(&fixture.checked(location.location())?)
                 .await
                 .is_err()
         );
         drop(stub);
 
-        let _stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
-            FetchRoute::failing("POST", MODIFY, 500),
-        ])?;
+        let _stub = FetchStub::install(vec![FetchRoute::failing("POST", MODIFY, 500)])?;
         assert!(
             store
-                .put_checked(fixture.checked(location.location())?)
+                .create_event(&fixture.checked(location.location())?)
                 .await
                 .is_err()
         );
