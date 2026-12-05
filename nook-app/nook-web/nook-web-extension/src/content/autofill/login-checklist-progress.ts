@@ -22,7 +22,10 @@ import {
   AuthenticationOutcomeReadKind,
   type AuthenticationOutcomeObservationContext,
 } from './authentication-outcome-observation'
-import { OUTCOME_EVIDENCE_POLL_MS } from './workflow-ui'
+import {
+  OUTCOME_EVIDENCE_POLL_MS,
+  OUTCOME_EVIDENCE_TIMEOUT_MS,
+} from './workflow-ui'
 import {
   PilotAttemptLoadKind,
   PilotAttemptMessageType,
@@ -67,6 +70,7 @@ type ChecklistWatch =
       kind: ChecklistWatchKind.Watching
       timer: number
       observer: MutationObserver
+      expiresAt: number
     }
 enum ChecklistMountLifecycle {
   Mounted = 'mounted',
@@ -111,7 +115,31 @@ class LoginChecklistAction {
     return new LoginChecklistAction(context)
   }
 
+  get watchLifecycle(): ChecklistActionLifecycle {
+    switch (
+      this.resources.kind === ChecklistWatchKind.Watching &&
+      Date.now() >= this.resources.expiresAt
+    ) {
+      case true:
+        return ChecklistActionLifecycle.Cancelled
+      case false:
+        return this.lifecycle
+    }
+  }
   watch(evaluate: () => void): void {
+    switch (this.resources.kind) {
+      case ChecklistWatchKind.Watching:
+        return
+      case ChecklistWatchKind.Stopped:
+        break
+    }
+    // Rust owns the outcome at the evidence deadline. Allow one more window
+    // for delayed ticks and transport, including on resumed submissions.
+    const now = Date.now()
+    const evidenceDeadline =
+      Math.min(now, this.context.startedAt) + OUTCOME_EVIDENCE_TIMEOUT_MS
+    const expiresAt =
+      Math.max(now, evidenceDeadline) + OUTCOME_EVIDENCE_TIMEOUT_MS
     const observer = new MutationObserver(() => {
       this.context.sawMutation = true
       evaluate()
@@ -123,7 +151,12 @@ class LoginChecklistAction {
     }
     observer.observe(document.documentElement, options)
     const timer = window.setInterval(evaluate, OUTCOME_EVIDENCE_POLL_MS)
-    this.resources = { kind: ChecklistWatchKind.Watching, timer, observer }
+    this.resources = {
+      kind: ChecklistWatchKind.Watching,
+      timer,
+      observer,
+      expiresAt,
+    }
     evaluate()
   }
   stop(): void {
@@ -285,6 +318,12 @@ export class LoginChecklistProgress {
   }
 
   private invalidated(action: LoginChecklistAction): void {
+    switch (action.lifecycle) {
+      case ChecklistActionLifecycle.Cancelled:
+        return
+      case ChecklistActionLifecycle.Active:
+        break
+    }
     switch (this.action === action) {
       case false:
         action.cancel()
@@ -309,7 +348,7 @@ export class LoginChecklistProgress {
       case ChecklistMountLifecycle.Mounted:
         break
     }
-    switch (action.lifecycle) {
+    switch (action.watchLifecycle) {
       case ChecklistActionLifecycle.Cancelled:
         return ChecklistOwnership.Disposed
       case ChecklistActionLifecycle.Active:
