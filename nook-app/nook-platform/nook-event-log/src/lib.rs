@@ -78,8 +78,8 @@ pub use location::{
     VaultPlacement,
 };
 pub use manifest::{
-    ManifestAddition, ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement,
-    ManifestPublisher,
+    CloudInventory, CloudInventoryUpdate, ManifestAddition, ManifestChange, ManifestDocument,
+    ManifestHead, ManifestPlacement, ManifestPublisher,
 };
 pub use nook_replication::CausalGraphEventCount as EventCount;
 pub use projection::{

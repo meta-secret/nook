@@ -274,6 +274,10 @@ pub enum NookError {
     #[error("GitHub error: {0}")]
     GitHub(String),
 
+    /// A publisher advanced beyond the graph this operation admitted.
+    #[error("Cloud inventory changed during publication.")]
+    CloudInventoryConflict,
+
     /// Its message is its translation key, which the web classifies through
     /// `provider_failure_code` like every other refusal.
     #[error("{}", i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED)]

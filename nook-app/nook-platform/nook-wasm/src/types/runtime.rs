@@ -317,6 +317,21 @@ impl NookRuntimeConfig {
             .resolve_vault_sync_interval_ms(RuntimeConfigValue::Unset)
             .into()
     }
+
+    #[wasm_bindgen]
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: converts sync durations to and from JavaScript Number scalars"
+        )
+    )]
+    pub fn next_vault_sync_interval_ms(&self, base_ms: u32, current_ms: u32) -> u32 {
+        self.policy
+            .next_vault_sync_interval_ms(base_ms.into(), current_ms.into())
+            .into()
+    }
 }
 
 #[cfg(test)]
@@ -373,6 +388,7 @@ mod tests {
         assert!(!prod.is_local());
         assert!(!prod.is_dev());
         assert!(prod.is_prod());
+        assert_eq!(prod.next_vault_sync_interval_ms(60_000, 120_000), 240_000);
         assert_eq!(
             prod.resolve_vault_idle_timeout_ms("bad"),
             prod.resolve_default_vault_idle_timeout_ms()

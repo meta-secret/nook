@@ -323,6 +323,10 @@ pub use nook_event_log::{
     VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
+    CloudInventory, CloudInventoryUpdate, ManifestAddition, ManifestChange, ManifestDocument,
+    ManifestHead, ManifestPlacement, ManifestPublisher,
+};
+pub use nook_event_log::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, IdentityApprovalRequest,
     IdentityControlInsertion, IdentityControlLog, IdentityControlMember, IdentityControlOperation,
     IdentityControlRejection, IdentityControlState, IdentityControlVault, IdentityEvent,
@@ -335,10 +339,6 @@ pub use nook_event_log::{
     IdentityVaultRegistration, MemberDevice, MemberSealedName, MemberVaultDek, OpenedVaultDek,
     PROVIDER_ROOT_DIR, PlacedNamespace, ProviderMountId, S3MountTarget, VaultAuthorizedRoster,
     VaultPlacement, VaultRosterMember,
-};
-pub use nook_event_log::{
-    ManifestAddition, ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement,
-    ManifestPublisher,
 };
 pub use password::{
     MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet, PasswordGeneration,

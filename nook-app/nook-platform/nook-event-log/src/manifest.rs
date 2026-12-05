@@ -1,5 +1,8 @@
 //! Append-only discovery metadata. Only locally constructed Automerge changes
 //! enter a document. The signed event graphs still authorize every event.
+mod cloud;
+pub use cloud::{CloudInventory, CloudInventoryUpdate};
+
 use crate::{EventError, EventId, EventResult, Sha256Hex};
 use automerge::ObjId;
 use automerge::legacy::{Key, ObjectId, Op, OpType, SortedVec};
@@ -257,10 +260,11 @@ impl ManifestDocument {
     }
 
     pub fn event_ids(&self) -> EventResult<BTreeSet<EventId>> {
-        self.document
-            .keys(ROOT)
-            .map(|key| EventId::parse(&key))
-            .collect()
+        self.event_keys().collect()
+    }
+
+    fn event_keys(&self) -> impl Iterator<Item = EventResult<EventId>> + '_ {
+        self.document.keys(ROOT).map(|key| EventId::parse(&key))
     }
 }
 

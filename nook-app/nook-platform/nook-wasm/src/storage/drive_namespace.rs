@@ -26,6 +26,8 @@ const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NamespaceFolderList {
+    #[serde(default)]
+    incomplete_search: bool,
     files: OmittableList<NamespaceFolderRow>,
     next_page_token: PageCompletion,
 }
@@ -142,6 +144,7 @@ impl DriveNamespace<'_> {
         let q = Self::query(parent, &query);
         let mut page_token = DrivePageRequest::FirstPage;
         let mut folders = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         loop {
             let mut request = client
                 .get("https://www.googleapis.com/drive/v3/files")
@@ -150,7 +153,7 @@ impl DriveNamespace<'_> {
                     ("q", q.as_str()),
                     (
                         "fields",
-                        "nextPageToken,files(id,name,mimeType,createdTime)",
+                        "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime)",
                     ),
                     ("pageSize", "1000"),
                 ]);
@@ -165,12 +168,20 @@ impl DriveNamespace<'_> {
                 )));
             }
             let NamespaceFolderList {
+                incomplete_search,
                 files,
                 next_page_token,
             } = response
                 .json()
                 .await
                 .map_err(|error| NookError::Serialization(error.to_string()))?;
+            if incomplete_search
+                || matches!(&next_page_token, PageCompletion::Continue(token) if token.trim().is_empty() || !seen.insert(token.clone()))
+            {
+                return Err(NookError::Drive(
+                    "Incomplete Google Drive namespace listing".to_owned(),
+                ));
+            }
             for row in files.into_rows() {
                 if let NamespaceFolderRow::Folder(folder) = row
                     && folder.mime_type == DRIVE_FOLDER_MIME_TYPE
@@ -681,8 +692,28 @@ mod fetch_tests {
             parent: DriveEventParent::shared_folder_id("vault"),
             location: &location,
         };
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Metadata<'a> {
+            id: &'static str,
+            name: String,
+            created_time: &'static str,
+            app_properties: Properties<'a>,
+        }
+        #[derive(Serialize)]
+        struct Properties<'a> {
+            event_id: &'a EventId,
+        }
+        let metadata = Metadata {
+            id: "event-file",
+            name: format!("{}.yaml", fixture.event_id.encoded_digest()),
+            created_time: "2026-01-01T00:00:00Z",
+            app_properties: Properties {
+                event_id: &fixture.event_id,
+            },
+        };
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", LIST, r#"{"files":[{"id":"event-file"}]}"#),
+            FetchRoute::ok("GET", LIST, &listing(&[serde_json::to_string(&metadata)?])),
             FetchRoute::ok(
                 "GET",
                 "files/event-file?alt=media",
