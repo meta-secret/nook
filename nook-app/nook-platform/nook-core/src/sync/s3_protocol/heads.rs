@@ -5,10 +5,11 @@
 )]
 //! Optional S3 wake hints. A marker may be lost, overwritten or forged.
 //! It nominates immutable events for verification, never a complete inventory.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use http::Request;
+use quick_xml::de;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -23,6 +24,26 @@ const MAX_HEADS: usize = 128;
 const MAX_LIST_BYTES: usize = 256 * 1024;
 const MAX_MARKER_BYTES: usize = 16 * 1024;
 
+/// The adapter checks the budget before appending each response chunk.
+#[derive(Clone, Copy)]
+pub enum S3HeadPayload {
+    Listing,
+    Marker,
+}
+
+impl S3HeadPayload {
+    pub fn check_chunk(self, received: &[u8], next: &[u8]) -> Result<(), S3RequestFailure> {
+        let limit = match self {
+            Self::Listing => MAX_LIST_BYTES,
+            Self::Marker => MAX_MARKER_BYTES,
+        };
+        if received.len().saturating_add(next.len()) > limit {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Placement(String);
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -31,6 +52,7 @@ struct Publisher(String);
 struct Validator([u8; 32]);
 
 /// Inputs from the authenticated local session after confirmed event uploads.
+#[derive(Clone, Copy)]
 pub struct S3HeadPublication<'a> {
     pub publisher: &'a DeviceId,
     pub heads: &'a [EventId],
@@ -131,11 +153,8 @@ impl S3HeadNamespace<'_> {
     pub fn inventory(self, response: S3Response) -> Result<S3PublisherHeads, S3RequestFailure> {
         let malformed = S3RequestFailure::MalformedResponse;
         let body = response.successful_body()?;
-        if body.len() > MAX_LIST_BYTES {
-            return Err(malformed);
-        }
-        let listing: Listing =
-            quick_xml::de::from_reader(body.as_ref()).map_err(|_| malformed.clone())?;
+        S3HeadPayload::Listing.check_chunk(&[], &body)?;
+        let listing: Listing = de::from_reader(body.as_ref()).map_err(|_| malformed.clone())?;
         if listing.truncated || listing.entries.len() > MAX_HEADS {
             return Err(malformed);
         }
@@ -186,6 +205,20 @@ impl S3HeadNamespace<'_> {
             })
             .collect())
     }
+
+    /// Explicit removal can address only the validated publishers from this scope.
+    pub fn removal(
+        self,
+        current: &S3PublisherHeads,
+    ) -> Result<Vec<S3HeadMarker>, S3RequestFailure> {
+        self.changed(
+            current,
+            &S3PublisherHeads {
+                generation: self.generation(),
+                validators: BTreeMap::new(),
+            },
+        )
+    }
 }
 
 impl S3PublisherHeads {
@@ -201,6 +234,11 @@ impl S3PublisherHeads {
 }
 
 impl S3HeadMarker {
+    pub fn delete(self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        signer
+            .sign(Request::delete(signer.key_url(&self.key(signer.connection))).body(Bytes::new()))
+    }
+
     fn key(&self, connection: &S3Connection) -> String {
         connection.key_prefix.key_of(&format!(
             "meta-secret-nook-heads/{}/{}.json",
@@ -216,12 +254,10 @@ impl S3HeadMarker {
     pub fn collect(
         self,
         response: S3Response,
-        mut candidates: BTreeSet<EventId>,
-    ) -> Result<BTreeSet<EventId>, S3RequestFailure> {
+        mut candidates: Vec<EventId>,
+    ) -> Result<Vec<EventId>, S3RequestFailure> {
         let body = response.successful_body()?;
-        if body.len() > MAX_MARKER_BYTES {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
+        S3HeadPayload::Marker.check_chunk(&[], &body)?;
         let marker: Announcement =
             serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
         if marker.placement != self.placement
@@ -286,6 +322,7 @@ mod tests {
     use crate::{IdentityId, S3ConnectionDraft, StoreId};
     use http::StatusCode;
     use std::time::{Duration, UNIX_EPOCH};
+    use std::{slice, str};
 
     struct Fixture {
         connection: S3Connection,
@@ -326,7 +363,7 @@ mod tests {
                 &self.placed,
                 S3HeadPublication {
                     publisher: &self.device,
-                    heads: std::slice::from_ref(&self.head),
+                    heads: slice::from_ref(&self.head),
                 },
             )
         }
@@ -368,7 +405,7 @@ mod tests {
             fixture.connection.secret_access_key.expose(),
         ] {
             assert!(!first.uri().path().contains(value));
-            assert!(!std::str::from_utf8(first.body())?.contains(value));
+            assert!(!str::from_utf8(first.body())?.contains(value));
         }
         let old = fixture.entry("v1")?;
         let new = fixture.entry("v2")?;
@@ -388,9 +425,9 @@ mod tests {
                 status: StatusCode::OK,
                 body: next.into_body(),
             },
-            BTreeSet::new(),
+            Vec::new(),
         )?;
-        assert_eq!(candidates, BTreeSet::from([fixture.head]));
+        assert_eq!(candidates, Vec::from([fixture.head]));
         Ok(())
     }
 
@@ -459,14 +496,14 @@ mod tests {
                             status: StatusCode::OK,
                             body
                         },
-                        BTreeSet::new()
+                        Vec::new()
                     )
                     .is_err()
             );
         }
         let candidates = (0..MAX_HEADS)
             .map(|index| EventId::from_sha256_hex(&format!("{index:064x}")))
-            .collect::<Result<BTreeSet<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         let marker = fixture
             .scope()
             .changed(&latest, &baseline)?
