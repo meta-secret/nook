@@ -5,7 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::replacements::{ReplacementHistory, Resolution};
+use super::replacements::{Change, ReplacementHistory, Resolution};
 use super::{
     ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName,
     VaultProjection,
@@ -92,6 +92,11 @@ impl VaultProjection {
                         from: old_id.clone(),
                     },
                 )?;
+                history.changes.push(Change::Replace {
+                    event: event_id.clone(),
+                    from: old_id.clone(),
+                    to: new_secret.id.clone(),
+                });
                 history
                     .by_old
                     .entry(old_id.clone())
@@ -103,12 +108,12 @@ impl VaultProjection {
                 chosen_secret_id,
                 rejected_secret_ids,
             } => {
-                history.resolutions.push(Resolution {
+                history.changes.push(Change::Resolve(Resolution {
                     event: event_id.clone(),
                     old: old_id.clone(),
                     chosen: chosen_secret_id.clone(),
                     rejected: rejected_secret_ids.clone(),
-                });
+                }));
             }
             VaultOperation::VaultNamed { name } => {
                 self.vault_name = ProjectedVaultName::Named(name.clone());
