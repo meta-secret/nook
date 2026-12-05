@@ -300,7 +300,29 @@ impl PreparedRemote {
                     }
                 })
             }
-            RemoteProvider::Github(_) | RemoteProvider::GoogleDrive(_) => {
+            RemoteProvider::GoogleDrive(drive) => {
+                let location = EventLogLocation::Vault(store_id.clone());
+                let matches = DriveNamespace::list_folders(
+                    &drive.token,
+                    &drive.root,
+                    EventLogNamespaceKind::Vault,
+                )
+                .await?
+                .into_iter()
+                .filter(|folder| folder.placed.location() == &location)
+                .collect::<Vec<_>>();
+                // Both directory levels were checked for duplicates in this
+                // listing. Reuse only its single match until the next discovery
+                // invalidates that operation's placement and folder together.
+                if let [folder] = matches.as_slice() {
+                    drive
+                        .folders
+                        .borrow_mut()
+                        .insert(folder.placed.clone(), folder.folder.clone());
+                }
+                Ok(matches.into_iter().map(|folder| folder.placed).collect())
+            }
+            RemoteProvider::Github(_) => {
                 let location = EventLogLocation::Vault(store_id.clone());
                 Ok(self
                     .namespaces(EventLogNamespaceKind::Vault)
@@ -508,6 +530,102 @@ mod tests {
             anyhow::bail!("an S3 fixture is remote");
         };
         assert!(matches!(s3.location(), OpenedLocation::S3(_)));
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod drive_tests {
+    use super::*;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use serde::Serialize;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Folder {
+        id: &'static str,
+        name: &'static str,
+        mime_type: &'static str,
+        created_time: &'static str,
+    }
+
+    #[derive(Serialize)]
+    struct Listing {
+        files: Vec<Folder>,
+    }
+
+    impl Listing {
+        fn route(name: &'static str, ids: &[&'static str]) -> anyhow::Result<FetchRoute> {
+            let files = ids
+                .iter()
+                .map(|&id| Folder {
+                    id,
+                    name,
+                    mime_type: "application/vnd.google-apps.folder",
+                    created_time: "2026-11-01T12:00:00Z",
+                })
+                .collect();
+            Ok(FetchRoute::ok(
+                "GET",
+                "drive/v3/files?",
+                &serde_json::to_string(&Self { files })?,
+            ))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn drive_placement_reuses_only_a_unique_folder_in_the_current_discovery()
+    -> anyhow::Result<()> {
+        const IDENTITY: &str = "idn_abcdefghijk";
+        const VAULT: &str = "store_abcdefghijk";
+        let PreparedProvider::Remote(remote) =
+            PreparedProvider::drive_fixture("drive-token", "root")?
+        else {
+            anyhow::bail!("expected Drive provider")
+        };
+        let location = EventLogLocation::Vault(StoreId::parse(VAULT)?);
+        for id in ["original", "moved"] {
+            remote.forget_placement(&location);
+            let stub = FetchStub::install(vec![
+                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(VAULT, &[id])?,
+            ])?;
+            let VaultPlacement::Filed(placed) = remote.placement(&location).await? else {
+                anyhow::bail!("expected filed vault")
+            };
+            let RemoteEventStore::GoogleDrive(store) = remote.event_store(&placed).await? else {
+                anyhow::bail!("expected Drive event store")
+            };
+            assert_eq!(store.parent.folder_id, id);
+            assert_eq!(stub.calls().len(), 2);
+        }
+        for routes in [
+            vec![
+                Listing::route(IDENTITY, &["one", "two"])?,
+                Listing::route(VAULT, &["first"])?,
+                Listing::route(VAULT, &[])?,
+            ],
+            vec![
+                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(VAULT, &["one", "two"])?,
+            ],
+        ] {
+            remote.forget_placement(&location);
+            let _stub = FetchStub::install(routes)?;
+            assert!(remote.placement(&location).await.is_err());
+            assert_eq!(
+                remote.observed_placement(&location),
+                VaultPlacement::Unfiled
+            );
+        }
         Ok(())
     }
 }

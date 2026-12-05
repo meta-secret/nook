@@ -282,13 +282,20 @@ impl DriveNamespace<'_> {
         })
         .await?;
         let mut listed = Vec::new();
+        let mut identity_names = BTreeSet::new();
         for identity in identities {
             // Only a folder named exactly by an identity id is an identity's.
             match IdentityId::parse(&identity.name) {
                 Ok(id) if id.as_str() == identity.name => {}
                 Ok(_) | Err(_) => continue,
             }
+            if identity.id.trim().is_empty() || !identity_names.insert(identity.name.clone()) {
+                return Err(NookError::Drive(
+                    "Ambiguous Drive identity folder".to_owned(),
+                ));
+            }
             let identity_folder = Self::child_parent(identity.id.trim().to_owned());
+            let mut namespace_names = BTreeSet::new();
             for folder in Self::folders(FolderLookup {
                 token,
                 parent: &identity_folder,
@@ -301,7 +308,12 @@ impl DriveNamespace<'_> {
                     continue;
                 };
                 let folder_id = folder.id.trim();
-                if placed.location().kind() == kind && !folder_id.is_empty() {
+                if placed.location().kind() == kind {
+                    if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
+                        return Err(NookError::Drive(
+                            "Ambiguous Drive namespace folder".to_owned(),
+                        ));
+                    }
                     listed.push(ListedNamespaceFolder {
                         placed,
                         folder: Self::child_parent(folder_id.to_owned()),
