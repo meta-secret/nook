@@ -13,9 +13,10 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 use super::ICloudLocation;
-use super::wire::{EventIdentity, FieldText, ICloudRecord, ICloudZone};
+use super::wire::{EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone};
 use super::{
-    ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore,
+    ICLOUD_CONTENT_FIELD, ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD,
+    ICloudEventStore,
 };
 use crate::NookError;
 use crate::storage::event_store::EventStore;
@@ -78,7 +79,7 @@ impl ZoneHistory {
 #[serde(rename_all = "camelCase")]
 struct ChangesRequest<'a> {
     zones: [RequestedZone<'a>; 1],
-    desired_keys: [&'static str; 2],
+    desired_keys: [&'static str; 3],
     desired_record_types: [&'static str; 1],
     results_limit: u16,
 }
@@ -188,8 +189,49 @@ struct ChangedRecord {
     kind: RecordKind,
     #[serde(default)]
     deleted: bool,
+    #[serde(default)]
+    parent: RecordParent,
     #[serde(flatten)]
     record: ICloudRecord,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(untagged)]
+enum RecordParent {
+    Named(ICloudRecordReference),
+    #[serde(skip)]
+    #[default]
+    Missing,
+}
+
+impl ChangedRecord {
+    /// An id excludes the signature. Verify the full signed envelope even
+    /// after expiry or restart when the new feed repeats a known id.
+    fn verify(
+        record: &ICloudRecord,
+        placed: &PlacedNamespace,
+        expected: &EventId,
+    ) -> Result<(), NookError> {
+        let FieldText::Text(content) = record.content() else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        let bytes = content.into_bytes().into();
+        let id = match placed.location() {
+            EventLogLocation::Identity(identity) => {
+                nook_core::IdentityEvent::parse_storage_bytes(&bytes)
+                    .and_then(|event| event.validate_envelope(identity))
+            }
+            EventLogLocation::Vault(store) => {
+                nook_core::VaultEvent::parse_remote_event_storage_bytes(&bytes)
+                    .and_then(|event| event.validate_envelope(store))
+            }
+        }
+        .map_err(|_| NookError::CloudInventoryConflict)?;
+        if &id != expected {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(())
+    }
 }
 
 /// Tombstones can omit the type; live records must match the requested projection.
@@ -226,7 +268,11 @@ impl ZoneIndex {
                 zone: ICloudEventStore::icloud_zone_id(&self.target),
                 since: &self.since,
             }],
-            desired_keys: [ICLOUD_LOCATION_FIELD, ICLOUD_EVENT_ID_FIELD],
+            desired_keys: [
+                ICLOUD_LOCATION_FIELD,
+                ICLOUD_EVENT_ID_FIELD,
+                ICLOUD_CONTENT_FIELD,
+            ],
             desired_record_types: [ICLOUD_EVENT_RECORD_TYPE],
             results_limit: 200,
         }
@@ -246,6 +292,9 @@ impl ZoneIndex {
             };
             let record = change.record;
             if change.deleted {
+                if record.record_name == self.target.root_record_name {
+                    return Err(NookError::CloudInventoryConflict);
+                }
                 let name = RecordName(record.record_name);
                 for records in self.records.values_mut() {
                     records.remove(&name);
@@ -262,6 +311,14 @@ impl ZoneIndex {
                     "CloudKit event is missing its location".into(),
                 ));
             };
+            // The SDK creates one NookLogEvent as the share root. It is
+            // deliberately outside all event logs and has no event id.
+            if record.record_name == self.target.root_record_name {
+                if location == "share-root" && record.event_id() == EventIdentity::Missing {
+                    continue;
+                }
+                return Err(NookError::CloudInventoryConflict);
+            }
             let Some(placed) = PlacedNamespace::from_cloudkit_tag(&location) else {
                 return Err(NookError::ICloud("Invalid CloudKit event location".into()));
             };
@@ -279,10 +336,21 @@ impl ZoneIndex {
             if placed.location() != &self.location {
                 continue;
             }
-            self.records
+            if !matches!(change.parent, RecordParent::Named(parent) if parent.record_name == self.target.root_record_name)
+            {
+                return Err(NookError::CloudInventoryConflict);
+            }
+            ChangedRecord::verify(&record, &placed, &id)?;
+            if self
+                .records
                 .entry(placed)
                 .or_default()
-                .insert(RecordName(record.record_name), id);
+                .insert(RecordName(record.record_name), id)
+                .is_some()
+            {
+                // An immutable record may not be modified under a known id.
+                return Err(NookError::CloudInventoryConflict);
+            }
         }
         self.records.retain(|_, records| !records.is_empty());
         self.since = ZoneHistory::Since(page.sync_token);
@@ -431,6 +499,7 @@ mod tests {
             #[serde(rename = "recordType")]
             kind: &'static str,
             fields: Metadata,
+            parent: ICloudRecordReference,
         },
         Removed {
             #[serde(rename = "recordName")]
@@ -443,16 +512,19 @@ mod tests {
     struct Metadata {
         location: ICloudTextField,
         event_id: ICloudTextField,
+        content: ICloudTextField,
     }
 
     struct Fixture {
         target: ICloudSharedTarget,
         vault: PlacedNamespace,
         event: EventId,
+        body: String,
     }
 
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
+            let event = crate::storage::checked_event_write::tests::EventFixture::new()?;
             Ok(Self {
                 target: ICloudSharedTarget::new(
                     ICloudShareRole::Owner,
@@ -463,9 +535,10 @@ mod tests {
                 )?,
                 vault: PlacedNamespace::vault(
                     IdentityId::parse("idn_abcdefghijk")?,
-                    StoreId::parse("store_abcdefghijk")?,
+                    StoreId::parse("store_testtoken11")?,
                 ),
-                event: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
+                event: event.event_id,
+                body: String::from_utf8(event.bytes)?,
             })
         }
 
@@ -474,7 +547,13 @@ mod tests {
             Change::Event {
                 name: ICloudEventStore::icloud_event_record_name(&tag, &self.event),
                 kind: ICLOUD_EVENT_RECORD_TYPE,
+                parent: ICloudRecordReference {
+                    record_name: self.target.root_record_name.clone(),
+                },
                 fields: Metadata {
+                    content: ICloudTextField {
+                        value: self.body.clone(),
+                    },
                     location: ICloudTextField { value: tag },
                     event_id: ICloudTextField {
                         value: self.event.to_string(),
@@ -521,7 +600,7 @@ mod tests {
         let f = Fixture::new()?;
         let index = f.start();
         let initial = serde_json::to_string(&index.request())?;
-        assert!(initial.contains(r#""desiredKeys":["location","event_id"]"#));
+        assert!(initial.contains(r#""desiredKeys":["location","event_id","content"]"#));
         assert!(initial.contains(r#""desiredRecordTypes":["NookLogEvent"]"#));
         assert!(
             initial
@@ -566,7 +645,7 @@ mod tests {
         let f = Fixture::new()?;
         let other = PlacedNamespace::vault(
             IdentityId::parse("idn_zyxwvutsrqp")?,
-            StoreId::parse("store_abcdefghijk")?,
+            StoreId::parse("store_testtoken11")?,
         );
         let index = f.start().apply(Fixture::decode(
             &f.page("next", vec![f.event(&f.vault), f.event(&other)]),
@@ -578,6 +657,30 @@ mod tests {
         assert!(Fixture::decode(&f.page(" ", vec![])).is_err());
         assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[]}"#).is_err());
         assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"syncToken":"next","moreComing":false}]}"#).is_err());
+        let mut forged = f.event(&f.vault);
+        if let Change::Event { fields, .. } = &mut forged {
+            fields.content.value = Fixture::new()?.body;
+        }
+        let history = f
+            .start()
+            .apply(Fixture::decode(&f.page("before", vec![f.event(&f.vault)]))?)?;
+        assert!(
+            history
+                .apply(Fixture::decode(
+                    &f.page("after", vec![f.deletion(), forged])
+                )?)
+                .is_err()
+        );
+
+        let mut foreign = f.event(&f.vault);
+        if let Change::Event { parent, .. } = &mut foreign {
+            parent.record_name = "unrelated-root".into();
+        }
+        assert!(
+            f.start()
+                .apply(Fixture::decode(&f.page("next", vec![foreign]))?)
+                .is_err()
+        );
         let mut bad = f.event(&f.vault);
         if let Change::Event { name, .. } = &mut bad {
             *name = "unexpected".into();
