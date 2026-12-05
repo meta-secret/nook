@@ -24,7 +24,6 @@ import {
   revealSecretValue,
   seedExtraICloudProviders,
   submitOnboardEnrollmentCode,
-  triggerVaultSyncRefresh,
   uniqueSecretKey,
   waitForLoadedSyncProviders,
   waitForVaultOperationsIdle,
@@ -413,12 +412,24 @@ test.describe('iCloud provider setup', () => {
     await pauseVaultBackgroundSync(page)
     await openVaultPage(page)
     await addSecret(page, uniqueSecretKey('zone-sync'), 'sync-test-value')
-    await triggerVaultSyncRefresh(page)
-    await triggerVaultSyncRefresh(page)
+    // Await the completed operation. A busy flag alone also covers the frame
+    // before the first request, when the change-token count is still stale.
+    const refresh = () =>
+      page.evaluate(async () => {
+        const vault = window.__nookVault
+        if (!vault) throw new Error('Missing vault session')
+        const result = await vault.manualSync()
+        if (result.isErr()) throw new Error(result.error.translationKey)
+        if (result.value !== 'synced') throw new Error(result.value)
+        return vault.lastSync.syncedAtUnixMilliseconds
+      })
+    const first = await refresh()
+    const warmed = await refresh()
+    expect(warmed).toBeGreaterThan(first)
     const stored = remote.getEventFileCount()
     expect(stored).toBeGreaterThan(0)
     const reads = remote.getIncrementalZoneReadCount()
-    await triggerVaultSyncRefresh(page)
+    expect(await refresh()).toBeGreaterThan(warmed)
     expect(remote.getIncrementalZoneReadCount()).toBeGreaterThan(reads)
     expect(remote.getEventFileCount()).toBe(stored)
     await assertVaultReady(page)
