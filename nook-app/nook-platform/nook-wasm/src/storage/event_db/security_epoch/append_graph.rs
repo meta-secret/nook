@@ -8,7 +8,9 @@
 
 use super::EpochPairAppend;
 use crate::NookError;
-use nook_core::{EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultEvent};
+use nook_core::{
+    EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultEvent, VaultOperation,
+};
 
 pub(super) struct VaultAppendGraph<'a> {
     graph: EventGraph,
@@ -63,6 +65,16 @@ impl VaultAppendGraph<'_> {
                     "Refusing to append vault event with unresolved parents: {reason:?}"
                 )));
             }
+        }
+        // A new ID can collide with a tombstoned version absent from the live
+        // catalog. Validate all writes in this event before storing any bytes.
+        if event.body.operations.iter().any(|op| {
+            matches!(
+                op,
+                VaultOperation::SecretCreated { .. } | VaultOperation::SecretReplaced { .. }
+            )
+        }) {
+            nook_core::VaultProjection::from_graph(graph, store_id)?;
         }
         Ok((self.graph, event_id))
     }
