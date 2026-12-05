@@ -39,7 +39,8 @@ function idle(): boolean {
     !widgetState.dismissed &&
     widgetState.selectionAdmission() === WidgetSelectionAdmission.Available &&
     widgetState.googleLoginContinuation.idle &&
-    widgetState.loginChecklist.kind === LoginChecklistMountKind.Unmounted &&
+    (widgetState.loginChecklist.kind === LoginChecklistMountKind.Unmounted ||
+      widgetState.loginChecklist.progress.canRetainPassiveSurface) &&
     pickerState.login.kind === LoginPickerKind.Closed &&
     pickerState.authenticator.kind === AuthenticatorPickerKind.Closed &&
     !saveOfferState.confirmationActive &&
@@ -71,13 +72,14 @@ function loginSurface(): MountedLogin | false {
   } else if (!focusedCredentialInteraction.canRetainPassiveSurface())
     return false
   const inputs = Array.from(document.querySelectorAll('input'))
+  const visibleInputs = inputs.filter((field) => field.type !== 'hidden')
   const query: Parameters<typeof passwordFieldDiscovery.findUsernameFields>[0] =
     { root: document }
   if (
-    inputs.length !== 2 ||
-    inputs.some(
+    inputs.some((field) => field.form !== form) ||
+    visibleInputs.length !== 2 ||
+    visibleInputs.some(
       (field) =>
-        field.form !== form ||
         passwordFieldDiscovery.inputRendering(field) !==
           PageInputRendering.Rendered ||
         authenticationSubmissionControls.controlIsInert(field),
@@ -87,10 +89,15 @@ function loginSurface(): MountedLogin | false {
     passwordFieldDiscovery.findOneTimeCodeFields(query).length !== 0
   )
     return false
+  const dependencies: Element[] = [form]
   const controls: HTMLElement[] = []
   for (const control of document.querySelectorAll<HTMLElement>(
     'input,' + authenticationAdvanceControlSelector,
   )) {
+    if (control instanceof HTMLInputElement && control.type === 'hidden') {
+      dependencies.push(control)
+      continue
+    }
     const scope =
       authenticationSubmissionControls.associatedAuthenticationForm(control)
     if (scope.kind === PasswordFormScopeKind.Unowned) {
@@ -103,11 +110,11 @@ function loginSurface(): MountedLogin | false {
     )
       return false
     controls.push(control)
+    dependencies.push(control)
   }
   // The comparison deliberately excludes multiple candidate actions: policy
   // input de-duplication would otherwise hide a duplicate or reordering.
   if (controls.length !== 3) return false
-  const dependencies: Element[] = [form, ...controls]
   for (const control of controls) {
     if (
       control instanceof HTMLInputElement ||

@@ -393,8 +393,12 @@ class ChecklistLifecycleTests {
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
   }
   async manualAndRejected(): Promise<void> {
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
     await this.mounted.progress.initialize()
-    await this.mounted.progress.activity('Filling')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(true)
+    const filling = this.mounted.progress.activity('Filling')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
+    await filling
     await this.mounted.progress.activity('SubmissionUnobserved')
     expect(this.mounted.currentRows[0]?.getAttribute('data-step')).toBe(
       'SubmitForm',
@@ -446,6 +450,7 @@ class ChecklistLifecycleTests {
   async attributableError(): Promise<void> {
     this.mounted.addError(this.mounted.form)
     await this.mounted.progress.activity('Submitted')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
     await vi.waitFor(this.mounted.assertAttention.bind(this.mounted))
     expect(this.mounted.currentRows).toHaveLength(0)
     expect(

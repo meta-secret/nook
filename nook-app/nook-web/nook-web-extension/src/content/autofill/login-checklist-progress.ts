@@ -201,12 +201,21 @@ export class LoginChecklistProgress {
   private lifecycle = ChecklistMountLifecycle.Mounted
   // The last state sent to the service worker, so polling does not resend it.
   private remembered = ''
+  private initialReady = false
+
+  get canRetainPassiveSurface(): boolean {
+    return (
+      this.initialReady &&
+      this.ownership(this.action) === ChecklistOwnership.Current
+    )
+  }
 
   constructor(private readonly mount: LoginChecklistMount) {
     this.rendering = new LoginChecklistRendering(mount.surface)
   }
 
   async initialize(): Promise<void> {
+    this.initialReady = false
     const load: PilotAttemptMessage = { type: PilotAttemptMessageType.Load }
     const saved = await sendPilotAttempt(load)
     const ready: ChecklistPresentationRequest = {
@@ -265,6 +274,7 @@ export class LoginChecklistProgress {
   }
 
   activity(activity: AuthenticationLoginChecklistActivity): Promise<void> {
+    this.initialReady = false
     switch (this.ownership(this.action)) {
       case ChecklistOwnership.Replaced:
         return Promise.resolve()
@@ -380,6 +390,11 @@ export class LoginChecklistProgress {
         break
     }
     this.state = presentation.state
+    this.initialReady =
+      mode === ChecklistPresentationMode.Initial &&
+      presentation.outcome_polling === 'Stop' &&
+      this.state.kind === 'Activity' &&
+      this.state.activity === 'Ready'
     this.remember(action)
     switch (mode) {
       case ChecklistPresentationMode.Initial:

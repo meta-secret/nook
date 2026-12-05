@@ -31,6 +31,7 @@ import {
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import {
   CompanionWasmLabelKind,
+  completeUsernameEvidence,
   CompanionWasmSessionMessageType,
   type CompanionWasmLabelRequest,
   type CompanionWasmPageInputFieldObservation,
@@ -264,7 +265,10 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
         looksLikeOneTimeCodeField: field.looksLikeOneTimeCodeField,
       });
     }
-    if ("usernameEvidenceByStrength" in response) {
+    if (
+      "usernameEvidenceByStrength" in response &&
+      completeUsernameEvidence(response)
+    ) {
       this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
       if (
         response.fields.every(

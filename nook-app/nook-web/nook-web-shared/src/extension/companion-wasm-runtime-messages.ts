@@ -16,6 +16,7 @@ import type {
   BrowserPageInput,
   LoginContextObservation,
   PageInputClassification,
+  AuthenticationUsernameEvidence,
   PageInputsClassification,
   PageInputsObservation,
   PageInputLabel,
@@ -146,6 +147,37 @@ export type CompanionWasmPersonalFillScope = {
 };
 
 export type CompanionWasmLabelRequest = PageInputLabel;
+
+// Check only transport completeness. Rust supplies the strength ordering.
+const usernameEvidenceKinds: Readonly<
+  Record<AuthenticationUsernameEvidence, true>
+> = {
+  absent: true,
+  generic: true,
+  "standards-based-email": true,
+  "mixed-phone-or-email": true,
+  "web-authn-email": true,
+  strong: true,
+  explicit: true,
+};
+
+export function completeUsernameEvidence(
+  response: PageInputsClassification,
+): boolean {
+  const order = response.usernameEvidenceByStrength;
+  return (
+    Array.isArray(order) &&
+    order.length === Object.keys(usernameEvidenceKinds).length &&
+    new Set(order).size === order.length &&
+    order.every(
+      (item) =>
+        typeof item === "string" && Object.hasOwn(usernameEvidenceKinds, item),
+    ) &&
+    response.fields.every((field) =>
+      order.includes(field.authenticationUsernameEvidence),
+    )
+  );
+}
 
 export type CompanionWasmSessionMessage =
   | {

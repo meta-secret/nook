@@ -91,6 +91,10 @@ import {
   widgetState,
 } from './autofill/state'
 import { runAfterCompanionWasmReady } from './autofill/companion-wasm-gate'
+import {
+  WidgetVaultPresentationProjection,
+  WidgetVaultPresentationKind,
+} from './autofill/widget-presentation-state'
 import { authenticationWidgetRenderer } from './autofill/widget-rendering'
 import { authenticationWidgetPosition } from './autofill/widget-position'
 import { workflowUi } from './autofill/workflow-ui'
@@ -477,13 +481,13 @@ export class AuthenticationScanRenderLifecycle {
       return AuthenticationScanOutcome.Removed
     }
     const { response } = delivery
-    passive.snapshotDelivered()
     const { verdict, loginMatches } = response
     if (
       verdict.kind !== AuthenticationWorkflowSnapshotResponseKind.Matched ||
       !('snapshot' in verdict) ||
       response.selectedFacts.state !== 'selected'
     ) {
+      passive.snapshotDelivered()
       const diagnostic: AuthenticationDiagnosticObservation = {
         gate: AuthenticationDiagnosticGate.RustAdmission,
         outcome: AuthenticationDiagnosticGateOutcome.Rejected,
@@ -530,6 +534,11 @@ export class AuthenticationScanRenderLifecycle {
       factsBindingToken: response.factsBindingToken,
       savedLoginActionAvailable: response.savedLoginActionAvailable,
     }
+    if (
+      new WidgetVaultPresentationProjection(nookTypedArgs0_1).state().kind !==
+      WidgetVaultPresentationKind.Unavailable
+    )
+      passive.snapshotDelivered()
     await authenticationWidgetRenderer.renderWidget(nookTypedArgs0_1)
     const diagnostic: AuthenticationDiagnosticObservation = {
       gate: AuthenticationDiagnosticGate.WidgetRendering,
