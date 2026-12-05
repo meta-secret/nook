@@ -155,6 +155,23 @@ test('an unavailable transport still accepts a subsequent staging wake', async (
   expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
 })
 
+test('a missing offscreen reply after staging retries only on the next scan', async () => {
+  const { lookup, send, staged, schedule } = await newDocument()
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  staged()
+  const missing: PendingDelivery = {
+    kind: RuntimeMessageDeliveryKind.Delivered,
+    response: { ok: false, reason: 'extension-session-response-missing' },
+  }
+  send.mockResolvedValueOnce(missing).mockResolvedValue(available)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(schedule).toHaveBeenCalledTimes(1)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
+  expect(send).toHaveBeenCalledTimes(3)
+})
+
 test('a failed lookup releases all waiting scans without retaining the failure', async () => {
   const { lookup, send } = await newDocument()
   send.mockRejectedValueOnce(new Error('transport closed'))
@@ -177,6 +194,8 @@ test('a missing password grant stops polling without suppressing offers after pa
   const first = lookup()
   await vi.advanceTimersByTimeAsync(8000)
   expect((await first).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
   expect(send).toHaveBeenCalledTimes(1)
   loginSaveInteraction.resetPendingSaveLookup()
   send.mockResolvedValue(available)

@@ -8,6 +8,7 @@ import {
   AuthenticationOutcomeReadKind,
   type AuthenticationOutcomeObservationContext,
 } from './authentication-outcome-observation'
+import { ExtensionSessionTransportFailureKind } from '../../lib/extension-session-document'
 import { BROWSER_MESSAGE_KEYS } from '../../lib/browser-message-keys'
 import type { LoginCredentials } from '../../../../nook-web-shared/src/extension/password-forms'
 import { LoginCredentialsLookupKind } from '../../../../nook-web-shared/src/extension/password-forms'
@@ -518,6 +519,17 @@ class LoginSaveInteraction {
               return { kind: PendingSaveOfferLoadKind.Absent }
             }
             const { response } = delivery
+            // Delivery to the worker can succeed while its offscreen read fails.
+            // Keep this lookup retryable without scheduling another scan.
+            if (
+              !response.ok &&
+              'reason' in response &&
+              Object.values(ExtensionSessionTransportFailureKind).some(
+                (kind) => kind === response.reason,
+              )
+            ) {
+              return { kind: PendingSaveOfferLoadKind.Absent }
+            }
             if (
               response.ok &&
               'state' in response &&
