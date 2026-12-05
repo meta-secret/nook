@@ -7,7 +7,6 @@ use super::{
 use futures_util::future::try_join;
 use rexie::{Rexie, Store, Transaction, TransactionMode};
 use std::str;
-use wasm_bindgen::JsValue;
 
 enum OutboxMutation<'a> {
     Queue(&'a str),
@@ -61,15 +60,18 @@ impl OutboxTransaction {
     async fn read(&self, key: &str) -> Result<StoredStringRecord, NookError> {
         match self
             .store
-            .get(JsValue::from_str(key))
+            .get(
+                serde_wasm_bindgen::to_value(key).map_err(|error| {
+                    NookError::IndexedDb(format!("Outbox key error: {error:?}"))
+                })?,
+            )
             .await
             .map_err(|error| Self::error(&error))?
         {
             None => Ok(StoredStringRecord::MissingKey),
-            Some(value) => value
-                .as_string()
+            Some(value) => serde_wasm_bindgen::from_value::<String>(value)
                 .map(StoredStringRecord::Stored)
-                .ok_or_else(|| NookError::IndexedDb("Invalid outbox text record".to_owned())),
+                .map_err(|_| NookError::IndexedDb("Invalid outbox text record".to_owned())),
         }
     }
 
@@ -121,18 +123,22 @@ impl OutboxTransaction {
                 StoredStringRecord::Stored(_) | StoredStringRecord::MissingKey => return Ok(()),
             },
         }
-        let index = JsValue::from_str(
+        let encode = |text: &str| {
+            serde_wasm_bindgen::to_value(text)
+                .map_err(|error| NookError::IndexedDb(format!("Outbox text error: {error:?}")))
+        };
+        let index = encode(
             &serde_json::to_string(&ids)
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
-        );
-        let index_key = JsValue::from_str(&index_key);
-        let row_key = JsValue::from_str(&row_key);
+        )?;
+        let index_key = encode(&index_key)?;
+        let row_key = encode(&row_key)?;
         // Issue both requests before yielding. Dropping the future cannot leave
         // just the first request queued for the browser to auto-commit.
         let save_index = self.store.put(&index, Some(&index_key));
         match change {
             OutboxMutation::Queue(text) => {
-                let value = JsValue::from_str(text);
+                let value = encode(text)?;
                 try_join(self.store.put(&value, Some(&row_key)), save_index)
                     .await
                     .map_err(|error| Self::error(&error))?;
