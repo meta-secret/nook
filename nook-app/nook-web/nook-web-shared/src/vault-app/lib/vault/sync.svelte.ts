@@ -1,4 +1,10 @@
-import { VaultSyncTrigger } from "$lib/vault/sync-schedule";
+import {
+  ActiveVaultSyncSchedule,
+  type VaultSyncAvailability,
+  VaultSyncTick,
+  VaultSyncTrigger,
+} from "$lib/vault/sync-schedule";
+import { ActiveVaultKind } from "$lib/vault/state/provider.svelte";
 import { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
@@ -35,6 +41,7 @@ import {
 } from "$lib/nook";
 import {
   NookManagerStoreScope,
+  JoinEnrollmentState,
   ProviderSyncFailureHandling,
   ProviderSyncFreshness,
   ProviderSyncVisibility,
@@ -304,6 +311,11 @@ export class VaultSyncActions {
     }
     if (!shouldSync) return storageOk(ProviderSyncOutcome.Skipped);
     const rosterRound = new ProviderRosterRound(state);
+    const confirmIdle =
+      freshness === ProviderSyncFreshness.Scheduled &&
+      trigger === VaultSyncTrigger.Periodic &&
+      state.activeSyncSchedule &&
+      state.activeSyncSchedule.idleConfirmation();
     state.isSyncing = true;
     try {
       await PaintOpportunity.next();
@@ -324,8 +336,18 @@ export class VaultSyncActions {
       ).publishExtensionEventLogUpdateForVault();
       if (publication.isErr()) return storageErr(publication.error);
       if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
-      if (synchronized.value === ProviderSyncOutcome.Synced)
+      if (synchronized.value === ProviderSyncOutcome.Synced) {
         state.markSynced(Date.now());
+        if (
+          confirmIdle &&
+          state.isAuthenticated &&
+          state.joinEnrollmentPrompt === JoinEnrollmentState.None &&
+          !state.awaitingJoinApproval &&
+          state.pendingJoins.length === 0 &&
+          rosterRound.allUnchanged
+        )
+          confirmIdle();
+      }
       return synchronized;
     } finally {
       state.isSyncing = false;
@@ -387,6 +409,10 @@ export class VaultSyncActions {
     Result<LocalSaveFanOutOutcome, StorageOperationFailure>
   > {
     const state = this.state;
+    const schedule = state.activeSyncSchedule;
+    if (schedule) schedule.localChange();
+    const epoch = state.sessionEpoch;
+    const vault = state.activeVault;
     const publication = await new ExtensionSyncPublication(
       state,
     ).publishExtensionEventLogUpdateForVault();
@@ -418,6 +444,19 @@ export class VaultSyncActions {
       if (flushed.isErr()) return storageErr(flushed.error);
       outboxFlushes.push(flushed.value);
     }
+    if (
+      schedule &&
+      schedule === state.activeSyncSchedule &&
+      epoch === state.sessionEpoch &&
+      vault === state.activeVault &&
+      state.isAuthenticated &&
+      state.deviceProtectionReady &&
+      !state.localDataDeletionStarted &&
+      outboxFlushes.some(
+        (flush) => flush.kind !== EventOutboxFlushKind.Unavailable,
+      )
+    )
+      schedule.notifyPeers();
     const outcome: LocalSaveFanOutOutcome = {
       publishedEventRecordCount: publication.value.publishedRecordCount,
       outboxFlushes,
@@ -608,7 +647,20 @@ export class VaultSyncActions {
         ? state.runtimeConfig.resolve_vault_sync_interval_ms(syncIntervalConfig)
         : state.runtimeConfig.resolve_default_vault_sync_interval_ms();
     log.info("vault sync timer started");
-    if (state.isAuthenticated) {
+    const activeVault = state.activeVault;
+    const availability: VaultSyncAvailability = {
+      localOnly: () => {
+        const providers = state.syncProviders;
+        return (
+          providers.length > 0 &&
+          providers.every((row) => row.provider.type === "local-folder")
+        );
+      },
+    };
+    if (
+      state.isAuthenticated &&
+      ActiveVaultSyncSchedule.available(availability)
+    ) {
       const sessionEpoch = state.sessionEpoch;
       const errorMsgRevision = state.errorMsgRevision;
       void state
@@ -624,12 +676,19 @@ export class VaultSyncActions {
     }
     const scheduledEpoch = state.sessionEpoch;
     const scheduleSyncArgs: Parameters<typeof state.scheduleSync>[0] = {
+      ...availability,
+      ...(state.isAuthenticated && activeVault.kind === ActiveVaultKind.Open
+        ? { storeId: activeVault.storeId }
+        : {}),
+      nextIdleInterval: (current) =>
+        state.runtimeConfig.next_vault_sync_interval_ms(intervalMs, current),
       callback: (trigger = VaultSyncTrigger.Periodic) => {
         if (
           state.localDataDeletionStarted ||
+          activeVault !== state.activeVault ||
           !this.automaticSyncBelongsToCurrentSession(scheduledEpoch)
         )
-          return;
+          return VaultSyncTick.Skipped;
         const tickDecision = state.clientPolicy.vault_sync_timer_tick_decision(
           state.isVerifying,
           state.isSaving,
@@ -640,8 +699,10 @@ export class VaultSyncActions {
           state.awaitingJoinApproval,
           state.syncProviders.length,
         );
+        if (tickDecision === VaultSyncTimerTickDecision.SkipBusy)
+          return VaultSyncTick.Busy;
         if (tickDecision !== VaultSyncTimerTickDecision.Sync) {
-          return;
+          return VaultSyncTick.Skipped;
         }
         const sessionEpoch = state.sessionEpoch;
         const errorMsgRevision = state.errorMsgRevision;
@@ -661,6 +722,7 @@ export class VaultSyncActions {
           };
           this.handleAutomaticSyncResult(automaticSyncResult);
         });
+        return VaultSyncTick.Started;
       },
       intervalMs,
     };

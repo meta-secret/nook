@@ -10,6 +10,7 @@ export class ProviderRosterRound {
   readonly providers: readonly StorageProvider[];
   private readonly pulled = new SvelteSet<string>();
   private readonly deferred = new SvelteSet<string>();
+  private readonly unchanged = new SvelteSet<string>();
   private readonly authenticated: boolean;
   private readonly epoch: number;
   private readonly vault: SyncActionsContext["activeVault"];
@@ -65,6 +66,19 @@ export class ProviderRosterRound {
   record(provider: StorageProvider): void {
     if (this.accepts(provider.id) && this.sameMount(provider))
       this.pulled.add(provider.id);
+  }
+
+  recordUnchanged(provider: StorageProvider): void {
+    if (this.accepts(provider.id) && this.sameMount(provider))
+      this.unchanged.add(provider.id);
+  }
+
+  get allUnchanged(): boolean {
+    return (
+      this.providers.length > 0 &&
+      this.unchanged.size === this.providers.length &&
+      this.mountsCurrent
+    );
   }
 
   deferWake(provider: StorageProvider): void {

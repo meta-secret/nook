@@ -152,6 +152,13 @@ export class VaultLifecycleState extends VaultStateSlices {
 
   private syncSchedule: SyncSchedule = { kind: SyncScheduleKind.Stopped };
 
+  get activeSyncSchedule(): ActiveVaultSyncSchedule | false {
+    return (
+      this.syncSchedule.kind === SyncScheduleKind.Scheduled &&
+      this.syncSchedule.schedule
+    );
+  }
+
   isSyncScheduled(): boolean {
     return this.syncSchedule.kind === SyncScheduleKind.Scheduled;
   }
