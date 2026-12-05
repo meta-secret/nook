@@ -6,6 +6,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+mod changes;
+pub(crate) use changes::DriveDiscovery;
+
 use futures_util::{StreamExt, TryStreamExt, stream};
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
@@ -89,8 +92,20 @@ pub(crate) struct DriveEventStore<'a> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DriveEventListResponse {
+    #[serde(default)]
+    incomplete_search: bool,
     files: OmittableList<DriveEventListRow>,
     next_page_token: PageCompletion,
+}
+/// A malformed row remains ignorable for ordinary reads, but a partial
+/// observation must never be promoted to a durable baseline for a changes feed.
+enum ListingQuality {
+    Complete,
+    SkippedRows,
+}
+struct DriveListing {
+    events: Vec<ListedDriveEvent>,
+    quality: ListingQuality,
 }
 /// An event file row with every field the listing asks for.
 #[derive(Deserialize)]
@@ -249,6 +264,10 @@ impl DriveEventStore<'_> {
     }
 
     async fn list_drive_events(&self) -> Result<Vec<ListedDriveEvent>, NookError> {
+        Ok(self.drive_listing().await?.events)
+    }
+
+    async fn drive_listing(&self) -> Result<DriveListing, NookError> {
         let token = self.token;
         let parent = &self.parent;
         let token = token.expose();
@@ -257,12 +276,14 @@ impl DriveEventStore<'_> {
             Self::parent_query_fragment(parent)
         );
         let url = format!(
-            "https://www.googleapis.com/drive/v3/files?q={}&fields=nextPageToken,files(id,name,appProperties,createdTime)&pageSize=1000",
+            "https://www.googleapis.com/drive/v3/files?q={}&fields=nextPageToken,incompleteSearch,files(id,name,appProperties,createdTime)&pageSize=1000",
             urlencoding::encode(&query)
         );
         let client = Client::new();
         let mut event_ids = Vec::new();
         let mut page_token = DrivePageRequest::FirstPage;
+        let mut seen = BTreeSet::new();
+        let mut quality = ListingQuality::Complete;
 
         loop {
             let mut request_url = url.clone();
@@ -279,18 +300,41 @@ impl DriveEventStore<'_> {
             }
             let DriveEventListResponse {
                 files,
+                incomplete_search,
                 next_page_token,
             } = response
                 .json()
                 .await
                 .map_err(|e| NookError::Serialization(e.to_string()))?;
-            event_ids.extend(Self::listed_events_from_rows(files.into_rows())?);
+            if incomplete_search {
+                return Err(NookError::Drive(
+                    "Drive event listing was incomplete".to_owned(),
+                ));
+            }
+            let rows = files.into_rows();
+            if rows
+                .iter()
+                .any(|row| matches!(row, DriveEventListRow::Unrelated(_)))
+            {
+                quality = ListingQuality::SkippedRows;
+            }
+            event_ids.extend(Self::listed_events_from_rows(rows)?);
+            if let PageCompletion::Continue(token) = &next_page_token
+                && (token.trim().is_empty() || !seen.insert(token.clone()))
+            {
+                return Err(NookError::Drive(
+                    "Invalid Drive listing continuation".to_owned(),
+                ));
+            }
             page_token = match DrivePageRequest::after(next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
             };
         }
-        Ok(event_ids)
+        Ok(DriveListing {
+            events: event_ids,
+            quality,
+        })
     }
 
     /// Every event in this namespace, from one listing: each event downloads
