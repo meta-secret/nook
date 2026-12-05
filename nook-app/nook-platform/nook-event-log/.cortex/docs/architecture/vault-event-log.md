@@ -316,8 +316,9 @@ ID with a different payload, fingerprint or origin fails projection.
 
 An authorized epoch checkpoint replaces the encrypted snapshot. It
 preserves the lineage of replacement versions it carries forward under
-the new key. Omitted records leave the projection. Clearing the vault
-resets the replacement history.
+the new key. The reducer discards omitted ciphertext and rejects reuse
+of the retired secret IDs. Rotation cannot confirm a surviving branch
+on the user’s behalf. Clearing the vault resets the replacement history.
 
 #### Reviewing a choice
 
@@ -326,7 +327,7 @@ unlocked session. The browser discards a queued choice when the session
 or dialog changes. If Rust rejects a stale choice, the browser refreshes
 the candidates for review without replaying the click.
 
-The fork fixture in `nook-event-log/src/projection/partial_visibility.rs`
+The `partial_visibility` fixture in `nook-event-log/src/projection.rs`
 checks all 24 delivery orders of the four events after `C`, with the
 phone clock behind, matching or ahead of the laptop clock. The cases
 in `nook-event-log/src/projection/replacements.rs` cover later edits
