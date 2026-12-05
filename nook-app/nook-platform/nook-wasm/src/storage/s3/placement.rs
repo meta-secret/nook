@@ -20,10 +20,24 @@ impl S3Storage<'_> {
 }
 
 impl S3EventStore<'_> {
+    pub(super) async fn verify_placement(&self) -> Result<(), NookError> {
+        if let S3Placement::Vault(claim) = self.head_namespace().placement() {
+            let request = claim.read(self.storage.signer())?;
+            claim.verify(S3Storage::receive_head(request, S3HeadPayload::Marker).await?)?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn ensure_placement(&self) -> Result<(), NookError> {
         let S3Placement::Vault(claim) = self.head_namespace().placement() else {
             return Ok(());
         };
+        let get = claim.read(self.storage.signer())?;
+        let response = S3Storage::receive_head(get, S3HeadPayload::Marker).await?;
+        if response.status != StatusCode::NOT_FOUND {
+            claim.verify(response)?;
+            return Ok(());
+        }
         for _ in 0..3 {
             let response = S3Storage::head_status(claim.create(self.storage.signer())?).await?;
             if response.status == StatusCode::CONFLICT {
