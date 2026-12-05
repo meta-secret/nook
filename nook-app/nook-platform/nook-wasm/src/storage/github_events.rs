@@ -166,12 +166,12 @@ struct Unpinned {}
 
 impl<Metadata> GitTreeResponse<Metadata> {
     fn complete(self) -> Result<Self, NookError> {
-        match self.truncated {
-            true => Err(NookError::GitHub(
+        if self.truncated {
+            return Err(NookError::GitHub(
                 "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
-            )),
-            false => Ok(self),
+            ));
         }
+        Ok(self)
     }
 }
 
