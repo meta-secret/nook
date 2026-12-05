@@ -897,12 +897,38 @@ provider sync path.
 
 ### Pulls and roster refresh
 
-While sync is active, the browser requests a pull when it regains focus,
-becomes visible or comes online. The first signal starts a 200 ms timer.
-Further signals share that timer. A periodic tick cancels a pending wake.
-Rust still decides whether sync may run, and the periodic timer keeps its
-original schedule (60 seconds by default). Stopping sync removes the
-listeners and cancels any pending wake.
+The browser starts with the interval Rust supplies, normally 60
+seconds. A successful scheduled check can double the delay when every
+mount reports no changes, the session and mounts still match and no
+join is pending. With the default setting, successive idle checks wait
+60, 120 and then 240 seconds. The delay stops growing at four times the
+base interval. A change, failed scheduled check or resume returns to
+the base interval.
+
+#### Browser wake signals
+
+- **Resume.** Focus, visibility and online events request a pull.
+  Hidden tabs suspend automatic checks. Offline tabs pause batches
+  that include a cloud provider, even if the batch also contains a
+  local folder. A visible tab can still check a local folder alone.
+- **Another tab.** After a successful local write fan-out with at least
+  one available outbox, the same active session and schedule can send
+  `changed` on the same-origin `BroadcastChannel` named
+  `nook-vault-sync:${storeId}`. The message carries no event or credential.
+  Receiving it resets the delay and requests a check. Pulls do not
+  rebroadcast.
+- **Coalescing.** The first signal starts a 200 ms timer. Further
+  signals share it. If sync stays busy, the wake retries after 500 ms,
+  then 1 second, then 2 seconds. A scheduled check that can run cancels
+  a pending wake. Stopping sync cancels the timers, closes the channel
+  and removes the listeners.
+
+These signals request a fresh check under the current session. They
+cannot authorize a sync. Browsers without `BroadcastChannel` still poll.
+Remote providers do not send push notifications to this browser. A
+change on another device can wait for the next poll or resume.
+
+#### Checking each mount
 
 Authenticated all-provider pulls, including **Sync all**, background
 pulls and `runFanOutSyncToProviders`, check each mount separately.
