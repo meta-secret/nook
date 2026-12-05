@@ -152,11 +152,23 @@ export function requestZone(body: Record<string, unknown>): string {
 }
 
 type ZoneEvent = {
+  parent?: { recordName: string }
   recordName: string
   recordType: string
-  fields: { location: { value: string }; event_id: { value: string } }
+  fields: {
+    location: { value: string }
+    event_id: { value: string }
+    content?: { value: string }
+  }
 }
-type ZoneChange = ZoneEvent | { recordName: string; deleted: true }
+type ZoneChange =
+  | ZoneEvent
+  | { recordName: string; deleted: true }
+  | {
+      recordName: string
+      recordType: string
+      fields: { location: { value: string } }
+    }
 
 export class CloudKitZoneChanges {
   private readonly zoneChanges = new Map<string, ZoneChange[]>()
@@ -245,6 +257,12 @@ export function createLocalE2eICloudVaultStub(
   >()
 
   const changes = new CloudKitZoneChanges()
+  const sharedZone = requestZone({ zoneID: E2E_ICLOUD_SHARE })
+  changes.record(sharedZone, {
+    recordName: E2E_ICLOUD_SHARE.rootRecordName,
+    recordType: 'NookLogEvent',
+    fields: { location: { value: 'share-root' } },
+  })
   function removeEvent(zone: string, recordName: string) {
     if (!eventRecords.delete(`${zone}:${recordName}`)) return
     changes.record(zone, { recordName, deleted: true })
@@ -280,6 +298,7 @@ export function createLocalE2eICloudVaultStub(
     return {
       recordName,
       recordType: 'NookLogEvent',
+      parent: { recordName: E2E_ICLOUD_SHARE.rootRecordName },
       recordChangeTag: event.recordChangeTag,
       fields: {
         location: { value: event.location },
@@ -305,7 +324,7 @@ export function createLocalE2eICloudVaultStub(
     getFileName: () => fileName,
     async install(
       page: Page,
-      opts?: { vaultYaml?: string; fileName?: string },
+      opts?: { vaultYaml?: string; fileName?: string; pageSize?: number },
     ) {
       if (typeof opts?.vaultYaml === 'string') {
         vaultYaml = opts.vaultYaml
@@ -336,7 +355,8 @@ export function createLocalE2eICloudVaultStub(
           method === 'POST' ? request.postDataJSON() : {}
         if (
           recordsPath &&
-          !requestZone(requireRecord(requestBody, 'CloudKit request'))
+          requestZone(requireRecord(requestBody, 'CloudKit request')) !==
+            sharedZone
         ) {
           await route.fulfill({
             status: 400,
@@ -358,16 +378,20 @@ export function createLocalE2eICloudVaultStub(
             })
             return
           }
-          let limit = 200
+          const [pageSize = 200] = [opts?.pageSize]
+          let limit = pageSize
           if (
             typeof body.resultsLimit === 'number' &&
             Number.isSafeInteger(body.resultsLimit) &&
             body.resultsLimit > 0
           )
-            limit = body.resultsLimit
-          const zones = body.zones.map((item: unknown) =>
-            changes.page(requireRecord(item, 'CloudKit changes zone'), limit),
-          )
+            limit = Math.min(limit, body.resultsLimit)
+          const zones = body.zones.map((item: unknown) => {
+            const request = requireRecord(item, 'CloudKit changes zone')
+            if (requestZone(request) !== sharedZone)
+              return { serverErrorCode: 'ZONE_NOT_FOUND' }
+            return changes.page(request, limit)
+          })
           await route.fulfill({ json: { zones } })
           return
         }
@@ -503,12 +527,30 @@ export function createLocalE2eICloudVaultStub(
               typeof record.recordName === 'string'
                 ? record.recordName
                 : eventRecordName(eventId)
+            if (eventRecords.has(`${zone}:${name}`)) {
+              return route.fulfill({
+                status: 409,
+                json: { serverErrorCode: 'CONFLICT' },
+              })
+            }
+            if (
+              operationType !== 'create' ||
+              !record.parent ||
+              requireRecord(record.parent, 'CloudKit parent').recordName !==
+                E2E_ICLOUD_SHARE.rootRecordName
+            )
+              return route.fulfill({
+                status: 400,
+                json: { serverErrorCode: 'BAD_REQUEST' },
+              })
             changes.record(zone, {
               recordName: name,
+              parent: { recordName: E2E_ICLOUD_SHARE.rootRecordName },
               recordType,
               fields: {
                 location: { value: location },
                 event_id: { value: eventId },
+                content: { value: content },
               },
             })
             eventRecords.set(`${zone}:${name}`, {
@@ -518,6 +560,9 @@ export function createLocalE2eICloudVaultStub(
               content,
               recordChangeTag: `e2e-event-change-tag-${Date.now()}`,
               zone,
+            })
+            return route.fulfill({
+              json: { records: [eventRecord(zone, name)] },
             })
           } else if (content) {
             vaultYaml = content

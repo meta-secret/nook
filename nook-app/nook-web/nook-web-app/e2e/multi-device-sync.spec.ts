@@ -1,3 +1,4 @@
+import { IncrementalSyncRequests } from './incremental-sync-requests'
 import { Effect, Latch } from 'effect'
 import {
   test,
@@ -144,7 +145,19 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
   })
 
   test('both devices can add secrets and see shared vault state', async () => {
+    // Both devices have completed enrollment. Bring the writer and reader
+    // up to the same frontier, then measure their next real operations.
+    await triggerVaultSyncRefresh(deviceA)
+    await triggerVaultSyncRefresh(deviceB)
+    const idle = new IncrementalSyncRequests(deviceB)
+    await triggerVaultSyncRefresh(deviceB)
+    idle.expectUnchanged()
+
+    const write = new IncrementalSyncRequests(deviceB)
+    const pull = new IncrementalSyncRequests(deviceA)
     await addSecret(deviceB, joinerSecretKey, joinerSecretValue, target)
+    write.expectIncremental()
+    expect(write.writes).toBeGreaterThan(0)
 
     const yaml = await waitForGithubVaultState(
       target,
@@ -156,6 +169,9 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     await waitForSecretOnDevice(deviceA, joinerSecretKey, target)
     const revealed = await revealSecretValue(deviceA, joinerSecretKey)
     expect(revealed).toBe(joinerSecretValue)
+    pull.expectIncremental()
+    expect(pull.deltas).toBeGreaterThan(0)
+    expect(pull.eventReads).toBeGreaterThan(0)
   })
 
   async function overlapUploads(
@@ -167,7 +183,7 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     // Hold each upload before the shared provider stub can observe it. Starting
     // two UI actions together alone can still produce two sequential writes.
     const upload =
-      /\/upload\/drive\/v3\/files\?|\/records\/modify\?|\/repos\/[^/]+\/[^/]+\/contents\//
+      /\/upload\/drive\/v3\/files\?|\/records\/modify\?|\/repos\/[^/]+\/[^/]+\/contents\/|api\.github\.com\/graphql/
     for (const page of [deviceA, deviceB]) {
       await waitForVaultOperationsIdle(page)
       await page.route(upload, async (route) => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { DRIVE_STUB_CREATED_TIME } from './drive-folder-stub'
 
 type ChangedDriveFile = {
@@ -5,6 +6,7 @@ type ChangedDriveFile = {
   name: string
   parents: string[]
   mimeType: string
+  sha256Checksum?: string
   appProperties?: { event_id: string }
 }
 type DriveChange =
@@ -28,10 +30,11 @@ export class DriveChangesStub {
     })
   }
 
-  upload(id: string, parent: string, digest: string) {
+  upload(id: string, parent: string, digest: string, content: string) {
     const file: ChangedDriveFile = {
       id,
       name: `${digest}.yaml`,
+      sha256Checksum: driveEventChecksum(content),
       parents: [parent],
       mimeType: 'application/octet-stream',
       appProperties: { event_id: `sha256u:${digest}` },
@@ -73,4 +76,31 @@ export class DriveChangesStub {
       return { json: { changes, nextPageToken: String(end) } }
     return { json: { changes, newStartPageToken: String(end) } }
   }
+}
+
+export function driveEventChecksum(content: string) {
+  return createHash('sha256').update(content).digest('hex')
+}
+
+/** Drive honors the requested page size up to its one-thousand-file limit. */
+export function driveEventPage<T>(url: URL, entries: readonly T[]) {
+  const [token = '0'] = url.searchParams.getAll('pageToken')
+  const [requested = '100'] = url.searchParams.getAll('pageSize')
+  const start = Number(token)
+  const size = Number(requested)
+  if (
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    start > entries.length ||
+    !Number.isSafeInteger(size) ||
+    size < 1
+  )
+    return { status: 400, body: '{}' }
+  const files = entries.slice(start, start + Math.min(size, 1000))
+  const end = start + files.length
+  if (end < entries.length)
+    return {
+      json: { files, incompleteSearch: false, nextPageToken: String(end) },
+    }
+  return { json: { files, incompleteSearch: false } }
 }

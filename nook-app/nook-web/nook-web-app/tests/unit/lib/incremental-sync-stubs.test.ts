@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest'
-import { GithubTreeStub } from '../../../e2e/github-tree-stub'
+import { githubBlobSha, GithubTreeStub } from '../../../e2e/github-tree-stub'
 import { parseDriveEventQuery } from '../../../e2e/event-log-stub'
 import { CloudKitZoneChanges, requestZone } from '../../../e2e/icloud-stub'
-import { DriveChangesStub } from '../../../e2e/drive-changes-stub'
+import {
+  driveEventPage,
+  DriveChangesStub,
+} from '../../../e2e/drive-changes-stub'
 
 test('GitHub tree reads stay pinned across concurrent uploads and removal', () => {
   const trees = new GithubTreeStub()
@@ -81,7 +84,7 @@ test('Drive exposes old-writer uploads, paginated removals, and a stable no-chan
   expect(feed.read(new URL(url + '/startPageToken'))).toMatchObject({
     json: { startPageToken: '0' },
   })
-  feed.upload('file', 'parent', 'digest')
+  feed.upload('file', 'parent', 'digest', 'abc')
   feed.remove('file')
   const first = new URL(url + '?pageToken=0&pageSize=1')
   expect(feed.read(first)).toMatchObject({
@@ -92,6 +95,8 @@ test('Drive exposes old-writer uploads, paginated removals, and a stable no-chan
           removed: false,
           file: {
             parents: ['parent'],
+            sha256Checksum:
+              'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
             appProperties: { event_id: 'sha256u:digest' },
           },
         },
@@ -127,4 +132,107 @@ test('Drive lists one parent or one exact file, rejecting the misleading suffix 
     parseDriveEventQuery(`name contains '.yaml' and ${scope}`),
   ).toMatchObject({ status: 400 })
   expect(parseDriveEventQuery('trashed=false')).toBe(false)
+})
+
+test('GitHub compares pinned commits and rejects a stale publisher atomically', () => {
+  const trees = new GithubTreeStub()
+  const files = new Map([['meta-secret-nook/base', 'one']])
+  trees.changed(files)
+  const initial = trees.latest(files)
+  const repo = 'owner/name'
+  const path = 'meta-secret-nook/new'
+  const publish = (expectedHeadOid: string, value: string) => {
+    const body = {
+      variables: {
+        input: {
+          branch: { repositoryNameWithOwner: repo, branchName: 'main' },
+          expectedHeadOid,
+          fileChanges: {
+            additions: [
+              { path, contents: Buffer.from(value).toString('base64') },
+            ],
+          },
+          message: { headline: 'event' },
+        },
+      },
+    }
+    return trees.publish(repo, files, body)
+  }
+  const published = publish(initial.sha, 'two')
+  const second = trees.latest(files)
+  expect(published).toMatchObject({
+    json: {
+      data: { createCommitOnBranch: { commit: { oid: second.sha } } },
+    },
+  })
+  expect(publish(initial.sha, 'stale')).toMatchObject({
+    json: { errors: [{ type: 'UNPROCESSABLE' }] },
+  })
+  expect(trees.latest(files)).toEqual(second)
+  expect(files.get(path)).toBe('two')
+  expect(trees.compare(initial.sha + '...' + second.sha)).toMatchObject({
+    json: {
+      status: 'ahead',
+      ahead_by: 1,
+      behind_by: 0,
+      total_commits: 1,
+      base_commit: { sha: initial.sha },
+      merge_base_commit: { sha: initial.sha },
+      commits: [{ sha: second.sha }],
+      files: [
+        {
+          filename: path,
+          status: 'added',
+          sha: githubBlobSha('two'),
+        },
+      ],
+    },
+  })
+  // GraphQL additions can overwrite on a matching head. A permissive stub must not hide this risk.
+  publish(second.sha, 'replacement')
+  const third = trees.latest(files)
+  expect(trees.content(second.sha, path)).toBe('two')
+  expect(trees.blob(githubBlobSha('two'))).toMatchObject({
+    json: { encoding: 'base64', content: 'dHdv' },
+  })
+  expect(trees.content(third.sha, path)).toBe('replacement')
+  expect(trees.compare(second.sha + '...' + third.sha)).toMatchObject({
+    json: { files: [{ filename: path, status: 'modified' }] },
+  })
+  files.clear()
+  trees.changed(files)
+  const last = trees.latest(files)
+  expect(trees.compare(third.sha + '...' + last.sha)).toMatchObject({
+    json: {
+      files: [
+        {
+          filename: 'meta-secret-nook/base',
+          status: 'removed',
+          sha: githubBlobSha('one'),
+        },
+        {
+          filename: path,
+          status: 'removed',
+          sha: githubBlobSha('replacement'),
+        },
+      ],
+    },
+  })
+  expect(trees.compare('missing...' + last.sha)).toMatchObject({ status: 404 })
+})
+
+test('Drive exact-name lookup reports duplicate files on subsequent pages', () => {
+  const name = 'duplicate.yaml'
+  const entries = [
+    { name, id: 'first' },
+    { name, id: 'second' },
+  ]
+  const url = new URL('https://www.googleapis.com/drive/v3/files?pageSize=1')
+  expect(driveEventPage(url, entries)).toEqual({
+    json: { files: [entries[0]], incompleteSearch: false, nextPageToken: '1' },
+  })
+  url.searchParams.set('pageToken', '1')
+  expect(driveEventPage(url, entries)).toEqual({
+    json: { files: [entries[1]], incompleteSearch: false },
+  })
 })

@@ -1,3 +1,4 @@
+import { IncrementalSyncRequests } from './incremental-sync-requests'
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   beginAddSyncProvider,
@@ -395,7 +396,7 @@ test.describe('iCloud provider setup', () => {
     page,
   }) => {
     const remote = createLocalE2eICloudVaultStub('', 'icloud-sync')
-    await remote.install(page)
+    await remote.install(page, { pageSize: 2 })
     await page.goto('/app/')
     await waitForVaultAppMount(page)
     await createLocalVaultOnLogin(page, 'iCloud sync vault')
@@ -429,9 +430,16 @@ test.describe('iCloud provider setup', () => {
     const stored = remote.getEventFileCount()
     expect(stored).toBeGreaterThan(0)
     const reads = remote.getIncrementalZoneReadCount()
+    const idle = new IncrementalSyncRequests(page)
     expect(await refresh()).toBeGreaterThan(warmed)
     expect(remote.getIncrementalZoneReadCount()).toBeGreaterThan(reads)
     expect(remote.getEventFileCount()).toBe(stored)
+    idle.expectUnchanged()
+    const save = new IncrementalSyncRequests(page)
+    await addSecret(page, uniqueSecretKey('zone-warm'), 'warm-test-value')
+    save.expectIncremental()
+    expect(save.writes).toBe(1)
+    expect(remote.getEventFileCount()).toBe(stored + 1)
     await assertVaultReady(page)
   })
 
