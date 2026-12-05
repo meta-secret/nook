@@ -170,7 +170,8 @@ impl ManifestDocument {
             let ObjId::Id(1, actor, _) = entry.id() else {
                 return Err(EventError::InvalidManifestChange);
             };
-            if entry.conflict
+            if entry.key.as_ref() != event.as_str()
+                || entry.conflict
                 || entry.value != ScalarValue::Boolean(true).into()
                 || actor != publisher.actor(placement)
                 || Partition::for_publisher(&publisher)?.0 != snapshot.prefix
@@ -338,7 +339,7 @@ mod tests {
             .ok_or(EventError::InvalidManifestChange)?;
         let actor = ManifestPublisher::for_event(key)
             .actor(&ManifestPlacement::for_namespace(&fixture.placement));
-        let mut document = Automerge::new().with_actor(actor);
+        let mut document = Automerge::new().with_actor(actor.clone());
         for marker in [false, true] {
             let mut transaction = document.transaction();
             transaction.put(ROOT, key.as_str(), marker)?;
@@ -355,6 +356,21 @@ mod tests {
             shard.document = STANDARD.encode(bytes);
             assert!(CloudInventory::restore(saved, fixture.update()).is_err());
         }
+        let mut noncanonical = Automerge::new().with_actor(actor);
+        let mut transaction = noncanonical.transaction();
+        transaction.put(ROOT, format!(" {} ", key.as_str()), true)?;
+        transaction.commit();
+        let mut saved = CloudInventory::default()
+            .observe(fixture.update())?
+            .checkpoint()?;
+        let shard = saved
+            .partitions
+            .first_mut()
+            .ok_or(EventError::InvalidManifestChange)?;
+        let bytes = noncanonical.save_nocompress();
+        shard.checksum = Sha256Hex::from_bytes(&bytes);
+        shard.document = STANDARD.encode(bytes);
+        assert!(CloudInventory::restore(saved, fixture.update()).is_err());
         Ok(())
     }
 
