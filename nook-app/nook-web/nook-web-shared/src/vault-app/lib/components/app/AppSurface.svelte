@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { DeviceProtectionStatus } from '$app-wasm'
   import {
     WorkspaceHistoryMethod,
     WorkspaceLocation,
@@ -92,7 +91,7 @@
     ) return
     const route = new WorkspacePath(window.location.pathname).route
     if (
-      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing &&
+      vault.deviceKeyMissing &&
       route.kind === WorkspaceRouteLookupKind.Workspace &&
       route.route === WorkspaceRoute.Setup &&
       new URLSearchParams(window.location.search).has('step')
