@@ -11,7 +11,7 @@ use super::{
 use quick_xml::de;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-const MAX_PUBLISHERS: usize = 4096;
+pub(super) const MAX_PUBLISHERS: usize = 4096;
 const MAX_PAGES: usize = 128;
 #[derive(Deserialize)]
 struct Listing {

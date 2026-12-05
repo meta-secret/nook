@@ -387,9 +387,10 @@ pub use s3_protocol::{
     S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
     S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent, S3ListedKey,
     S3ListedNamespace, S3ListingContinuation, S3ManifestPage, S3ManifestPages, S3ObjectDeletion,
-    S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3PreviousSegment,
-    S3PublisherHeads, S3RequestFailure, S3RequestSigner, S3Response, S3Segment, S3SegmentEntry,
-    S3SegmentSize, S3SegmentWrite, S3SigningError,
+    S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Placement, S3PlacementClaim,
+    S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
+    S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
+    S3SigningError,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{

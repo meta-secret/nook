@@ -10,7 +10,9 @@ use bytes::Bytes;
 use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
 mod directory;
+mod placement;
 pub use directory::{S3ManifestPage, S3ManifestPages};
+pub use placement::{S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -285,6 +287,9 @@ impl S3HeadNamespace<'_> {
         ));
         let condition = match current.validators.get(&publisher) {
             Some(tag) => Condition::Existing(tag.clone()),
+            None if current.validators.len() >= directory::MAX_PUBLISHERS => {
+                return Err(S3RequestFailure::ManifestConflict);
+            }
             None => Condition::Missing,
         };
         Ok(self.marker(publisher, condition))
@@ -660,5 +665,268 @@ impl S3SegmentWrite {
             Condition::Existing(tag) => request.header(IF_MATCH, tag.0.as_str()),
         };
         signer.sign(conditional.body(Bytes::from(body)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{IdentityId, S3ConnectionDraft};
+    use http::StatusCode;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    struct Fixture {
+        connection: S3Connection,
+        placed: PlacedNamespace,
+        device: DeviceId,
+        first: EventId,
+        other: EventId,
+    }
+
+    impl Fixture {
+        fn new() -> anyhow::Result<Self> {
+            Ok(Self {
+                connection: S3Connection::fixture()?,
+                placed: PlacedNamespace::vault(
+                    IdentityId::parse("idn_abcdefghijk")?,
+                    StoreId::parse("store_abcdefghijk")?,
+                ),
+                device: DeviceId::parse("0123456789abcdef")?,
+                first: EventId::from_sha256_hex(&"ac".repeat(32))?,
+                other: EventId::from_sha256_hex(&"de".repeat(32))?,
+            })
+        }
+
+        fn scope(&self) -> S3HeadNamespace<'_> {
+            S3HeadNamespace {
+                connection: &self.connection,
+                placed: &self.placed,
+            }
+        }
+
+        fn signer(&self) -> S3RequestSigner<'_> {
+            S3RequestSigner {
+                connection: &self.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+
+        fn page(entries: &str) -> S3Response {
+            Self::ok(Bytes::from(format!(
+                "<ListBucketResult><IsTruncated>false</IsTruncated>{entries}</ListBucketResult>"
+            )))
+        }
+
+        fn ok(body: Bytes) -> S3Response {
+            S3Response {
+                status: StatusCode::OK,
+                body,
+            }
+        }
+
+        fn inventory(&self, entries: &str) -> anyhow::Result<S3PublisherHeads> {
+            match self.scope().pages().accept(Self::page(entries))? {
+                S3ManifestPage::More(_) => anyhow::bail!("unexpected continuation"),
+                S3ManifestPage::Complete(directory) => Ok(directory),
+            }
+        }
+
+        fn new_marker(&self) -> anyhow::Result<S3HeadMarker> {
+            Ok(self.scope().publisher(&self.inventory("")?, &self.device)?)
+        }
+
+        fn entry(&self, tag: &str) -> anyhow::Result<String> {
+            let publisher = self.new_marker()?.address.publisher;
+            Ok(format!(
+                "<Contents><Key>{}{}.json</Key><ETag>{tag}</ETag></Contents>",
+                self.scope().listing().prefix,
+                publisher.0
+            ))
+        }
+
+        fn existing(&self, tag: &str) -> anyhow::Result<S3HeadMarker> {
+            let directory = self.inventory(&self.entry(tag)?)?;
+            Ok(self.scope().publisher(&directory, &self.device)?)
+        }
+    }
+
+    #[test]
+    fn competing_initial_publications_rebase_on_the_winning_immutable_segment() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let empty = fixture.new_marker()?;
+        let winner = empty.first(&fixture.first)?;
+        let loser = empty.first(&fixture.other)?;
+        let initial = winner.publish(fixture.signer())?;
+        let stale = loser.publish(fixture.signer())?;
+        assert_eq!(initial.uri(), stale.uri());
+        assert!(initial.uri().path().contains("/manifests/"));
+        assert!(!initial.uri().path().contains(fixture.device.as_str()));
+        assert_eq!(
+            initial.headers().get(IF_NONE_MATCH),
+            Some(&http::HeaderValue::from_static("*"))
+        );
+        let installed = fixture.existing("&#34;winner&#34;")?;
+        let tip = installed.decode(Fixture::ok(initial.into_body()))?;
+        assert!(tip == winner.segment());
+        assert!(installed.first(&fixture.other).is_err());
+        assert!(installed.append(&loser.segment(), &fixture.other).is_err());
+        let rebased = installed.append(&tip, &fixture.other)?;
+        let put = rebased.publish(fixture.signer())?;
+        for request in [
+            installed.read(fixture.signer())?,
+            put,
+            installed.delete(fixture.signer())?,
+        ] {
+            assert_eq!(
+                request.headers().get(IF_MATCH),
+                Some(&http::HeaderValue::from_static("\"winner\""))
+            );
+            let auth = request
+                .headers()
+                .get("authorization")
+                .ok_or_else(|| anyhow::anyhow!("unsigned condition"))?;
+            assert!(auth.to_str()?.contains("if-match"));
+        }
+        let segment = rebased.create(fixture.signer())?;
+        assert!(segment.uri().path().contains("/segments/"));
+        assert_eq!(
+            segment.headers().get(IF_NONE_MATCH),
+            Some(&http::HeaderValue::from_static("*"))
+        );
+        let bytes = segment.into_body();
+        rebased.verify(Fixture::ok(bytes.clone()))?;
+        assert!(
+            rebased
+                .verify(Fixture::ok(Bytes::from_static(b"corrupt")))
+                .is_err()
+        );
+        let read = rebased.segment().decode_cached(&bytes)?;
+        assert_eq!(read.event, fixture.other);
+        let S3PreviousSegment::Prior(previous) = read.previous else {
+            anyhow::bail!("lost winning branch")
+        };
+        assert!(previous == tip);
+        assert!(installed.append(&previous, &fixture.first).is_err());
+        assert!(
+            fixture
+                .existing("\"newer\"")?
+                .append(&tip, &fixture.first)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn batch_publishes_one_constant_size_pointer_after_all_immutable_writes() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let marker = fixture.new_marker()?;
+        let first = marker.first(&fixture.first)?;
+        let last = marker.append(&first.segment(), &fixture.other)?;
+        let pointer = last.publish(fixture.signer())?;
+        assert_eq!(
+            pointer.body().len(),
+            first.publish(fixture.signer())?.body().len()
+        );
+        let installed = fixture.existing("\"tag\"")?;
+        let tip = installed.decode(Fixture::ok(pointer.into_body()))?;
+        assert!(tip == last.segment());
+        assert!(
+            tip.decode_cached(first.create(fixture.signer())?.body())
+                .is_err()
+        );
+        let bytes = first.create(fixture.signer())?.into_body();
+        let event = first.segment().decode(Fixture::ok(bytes))?;
+        assert_eq!(event.event, fixture.first);
+        assert!(matches!(event.previous, S3PreviousSegment::First));
+        Ok(())
+    }
+
+    #[test]
+    fn placement_and_publisher_swaps_reject_even_hash_valid_foreign_segments() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let first = fixture.new_marker()?.first(&fixture.first)?;
+        let pointer = first.publish(fixture.signer())?.into_body();
+        let bytes = first.create(fixture.signer())?.into_body();
+        let mut other = Fixture::new()?;
+        other.device = DeviceId::parse("fedcba9876543210")?;
+        let mut moved = Fixture::new()?;
+        moved.placed = PlacedNamespace::vault(
+            IdentityId::parse("idn_lmnopqrstuv")?,
+            StoreId::parse("store_abcdefghijk")?,
+        );
+        assert_eq!(moved.scope().cache_key(), fixture.scope().cache_key());
+        for foreign in [&other, &moved] {
+            let marker = foreign.existing("\"tag\"")?;
+            assert!(marker.decode(Fixture::ok(pointer.clone())).is_err());
+            let swapped = S3Segment {
+                address: marker.address,
+                ..first.segment()
+            };
+            assert_ne!(swapped.cache_key(), first.segment().cache_key());
+            assert!(swapped.decode_cached(&bytes).is_err());
+        }
+        let mut draft = S3ConnectionDraft::fixture();
+        draft.secret_access_key.push('x');
+        let rotated = S3Connection::try_from(draft)?;
+        let changed = S3HeadNamespace {
+            connection: &rotated,
+            placed: &fixture.placed,
+        };
+        assert!(!changed.matches_scope(&fixture.inventory("")?));
+        Ok(())
+    }
+
+    #[test]
+    fn directory_tags_must_be_strong_and_existing_publishers_cannot_vanish() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for tag in ["*", "weak", "W/\"v1\"", "\"one\",\"two\"", "\"\""] {
+            assert!(fixture.inventory(&fixture.entry(tag)?).is_err());
+        }
+        let entry = fixture.entry("\"valid\"")?;
+        let prior = fixture.inventory(&entry)?;
+        assert!(fixture.scope().changed(&prior, &prior)?.is_empty());
+        assert!(matches!(
+            fixture.scope().changed(&fixture.inventory("")?, &prior),
+            Err(S3RequestFailure::ManifestRollback)
+        ));
+        let mut truncated = Fixture::page(&entry);
+        truncated.body = Bytes::from(String::from_utf8(truncated.body.to_vec())?.replace(
+            "<IsTruncated>false</IsTruncated>",
+            "<IsTruncated>true</IsTruncated><NextContinuationToken>abc</NextContinuationToken>",
+        ));
+        let S3ManifestPage::More(pages) = fixture.scope().pages().accept(truncated.clone())? else {
+            anyhow::bail!("missing continuation")
+        };
+        assert!(pages.accept(Fixture::page(&entry)).is_err());
+        let S3ManifestPage::More(pages) = fixture.scope().pages().accept(truncated)? else {
+            anyhow::bail!("missing continuation")
+        };
+        assert!(
+            matches!(pages.accept(Fixture::page(""))?, S3ManifestPage::Complete(current) if current == prior)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
+        for (payload, limit) in [
+            (S3HeadPayload::Listing, MAX_LIST_BYTES),
+            (S3HeadPayload::Marker, MAX_MARKER_BYTES),
+            (S3HeadPayload::Segment, MAX_MARKER_BYTES),
+        ] {
+            let chunk = Bytes::from_static(b"x");
+            let full = payload
+                .body()
+                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
+                .with_chunk(&chunk)?;
+            assert!(matches!(
+                full.with_chunk(&chunk),
+                Err(S3RequestFailure::MalformedResponse)
+            ));
+        }
+        Ok(())
     }
 }
