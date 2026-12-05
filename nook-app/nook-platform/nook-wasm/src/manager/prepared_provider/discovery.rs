@@ -8,7 +8,7 @@ use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::checked_event_write::CheckedEventWrite;
-use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
+use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DriveProbe, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
 use crate::storage::github_events::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication, GitHubRepository,
@@ -184,7 +184,13 @@ impl PreparedRemote {
                             parent: drive.namespace_folder(placed).await?,
                             location: placed.location(),
                         }
-                        .discover_event_ids(discovery)
+                        .discover_with_probe(
+                            discovery,
+                            DriveProbe::Mounted {
+                                root: &drive.root,
+                                placed,
+                            },
+                        )
                         .await?
                     }
                 };

@@ -8,7 +8,7 @@
 
 mod changes;
 mod publication;
-pub(crate) use changes::{DriveCheckpoint, DriveDiscovery};
+pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
 pub(crate) use publication::DrivePublication;
 
 use crate::DriveStorageClient;
