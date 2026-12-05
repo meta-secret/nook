@@ -58,22 +58,22 @@ impl PendingManifest {
         // and checkpoint. Establish a complete genesis floor before that risk.
         let genesis;
         let baseline = if approved.is_empty()
-            && events.len() > 1
+            && let Some((first, rest)) = events.split_first()
+            && !rest.is_empty()
             && matches!(
                 manager.storage.mode(),
                 StorageMode::GoogleDrive | StorageMode::ICloud
             ) {
-            let (first, rest) = events.split_at(1);
             manager
                 .publish_events_at(
                     &location,
                     ManifestWrite {
                         approved,
-                        events: first,
+                        events: std::slice::from_ref(first),
                     },
                 )
                 .await?;
-            genesis = BTreeSet::from([first[0].0.clone()]);
+            genesis = BTreeSet::from([first.0.clone()]);
             events = rest;
             &genesis
         } else {
@@ -95,6 +95,56 @@ impl PendingManifest {
             })
             .await?;
         }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::EventDbQueueOutboxEntry;
+    use crate::manager::PreparedProvider;
+    use nook_core::StoreId;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn rejected_publication_does_not_acknowledge_the_outbox() -> anyhow::Result<()> {
+        let mut manager = NookVaultManager::new();
+        manager.storage.provider = PreparedProvider::github_fixture("token", "fixture/pending")?;
+        manager.vault.store_id = StoreId::generate()?.to_string();
+        let provider_id = manager.local_cache_ref();
+        let id = EventId::from_sha256_hex(&"c2".repeat(32))?;
+        let bytes = b"not a signed event".to_vec();
+        NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
+            provider_id: &provider_id,
+            event_id: id.as_str(),
+            bytes: &bytes,
+        })
+        .await?;
+        let pending = PendingManifest {
+            pending: BTreeSet::from([id.clone()]),
+            events: vec![(id.clone(), bytes.clone().into())],
+        };
+        assert!(matches!(
+            pending.publish(&mut manager, &BTreeSet::new()).await,
+            Err(NookError::Serialization(_))
+        ));
+        assert_eq!(
+            NookDatabase::load_outbox(&provider_id).await?,
+            vec![(id.to_string(), bytes)]
+        );
+        NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
+            provider_id: &provider_id,
+            event_id: id.as_str(),
+        })
+        .await?;
         Ok(())
     }
 }

@@ -149,6 +149,7 @@ mod tests {
 
     #[derive(Serialize)]
     struct BranchTip {
+        sha: &'static str,
         commit: Commit,
     }
 
@@ -171,12 +172,16 @@ mod tests {
 
     #[derive(Serialize)]
     struct Blob {
+        sha: String,
+        mode: &'static str,
         path: String,
         r#type: &'static str,
     }
 
     #[derive(Serialize)]
     struct File {
+        sha: String,
+        encoding: &'static str,
         content: String,
     }
 
@@ -225,6 +230,7 @@ mod tests {
 
         fn tip() -> anyhow::Result<FetchRoute> {
             let tip = BranchTip {
+                sha: TREE_SHA,
                 commit: Commit {
                     tree: TreeRef { sha: TREE_SHA },
                 },
@@ -241,7 +247,10 @@ mod tests {
             let tree = self
                 .events
                 .iter()
-                .map(|(id, _)| Blob {
+                .enumerate()
+                .map(|(i, (id, _))| Blob {
+                    sha: format!("{i:040x}"),
+                    mode: "100644",
                     path: placed.event_path(id),
                     r#type: "blob",
                 })
@@ -258,13 +267,15 @@ mod tests {
             ))
         }
 
-        fn file(bytes: &EventStorageBytes) -> anyhow::Result<FetchRoute> {
+        fn file(i: usize, bytes: &EventStorageBytes) -> anyhow::Result<FetchRoute> {
             let file = File {
+                sha: format!("{i:040x}"),
+                encoding: "base64",
                 content: STANDARD.encode(bytes.as_ref()),
             };
             Ok(FetchRoute::ok(
                 "GET",
-                "/contents/",
+                "/git/blobs/",
                 &serde_json::to_string(&file)?,
             ))
         }
@@ -282,12 +293,12 @@ mod tests {
         let stub = FetchStub::install(vec![
             MembershipHistory::tip()?,
             history.tree()?,
-            MembershipHistory::file(first)?,
-            FetchRoute::failing("GET", "/contents/", 404),
+            MembershipHistory::file(0, first)?,
+            FetchRoute::failing("GET", "/git/blobs/", 404),
             MembershipHistory::tip()?,
             history.tree()?,
-            MembershipHistory::file(first)?,
-            MembershipHistory::file(second)?,
+            MembershipHistory::file(0, first)?,
+            MembershipHistory::file(1, second)?,
             MembershipHistory::tip()?,
             history.tree()?,
             MembershipHistory::tip()?,
@@ -296,7 +307,7 @@ mod tests {
             manager
                 .union_identity_log_with_current_provider(&history.id)
                 .await,
-            Err(NookError::Database(_))
+            Err(NookError::GitHub(message)) if message.contains("404")
         ));
         assert!(
             NookDatabase::load_identity_log(&history.id)
@@ -334,7 +345,7 @@ mod tests {
         assert_eq!(
             calls
                 .iter()
-                .filter(|call| call.contains("/contents/"))
+                .filter(|call| call.contains("/git/blobs/"))
                 .count(),
             4
         );

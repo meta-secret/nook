@@ -35,6 +35,7 @@ pub(super) struct NativeInventories {
 
 #[derive(Default)]
 pub(super) struct NativeLog {
+    in_flight: bool,
     admitted: CloudInventory,
     staged: Option<CloudInventory>,
     floor: Option<CloudFloor>,
@@ -59,6 +60,13 @@ impl NativeInventories {
 }
 
 impl NativeLog {
+    // A dropped or failed operation can leave an advanced native cursor
+    // without signed admission. Never reuse that cursor as a known copy.
+    pub(super) fn begin(&mut self) -> bool {
+        self.staged = None;
+        std::mem::replace(&mut self.in_flight, true)
+    }
+
     pub(super) async fn unfiled(
         &mut self,
         target: &str,
@@ -66,7 +74,9 @@ impl NativeLog {
     ) -> Result<(), NookError> {
         self.staged = None;
         self.admitted.require_empty()?;
-        CloudFloor::require_unfiled(target, location).await
+        CloudFloor::require_unfiled(target, location).await?;
+        self.in_flight = false;
+        Ok(())
     }
 
     fn floor(&mut self, scope: NativeScope<'_>) -> Result<&CloudFloor, NookError> {
@@ -95,6 +105,7 @@ impl NativeLog {
         self.floor(scope)?.check(ids).await?;
         let observed = next.event_ids();
         self.staged = Some(next);
+        self.in_flight = !ids.is_empty();
         Ok(observed)
     }
 
@@ -112,6 +123,7 @@ impl NativeLog {
         }
         self.floor(scope)?.admit(ids).await?;
         self.admitted = staged;
+        self.in_flight = false;
         Ok(())
     }
 
@@ -121,6 +133,7 @@ impl NativeLog {
         approved: &BTreeSet<EventId>,
         batch: &BTreeSet<EventId>,
     ) -> Result<CloudInventory, NookError> {
+        self.in_flight = true;
         let base = if self.admitted.event_ids() == *approved {
             self.floor(scope)?.check(approved).await?;
             &self.admitted
@@ -151,7 +164,65 @@ impl NativeLog {
             .ok_or(NookError::CloudInventoryConflict)?;
         floor.published(&next.event_ids()).await?;
         self.admitted = next;
+        self.in_flight = false;
         self.staged = None;
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use nook_core::{IdentityId, StoreId};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn staged_observations_never_authorize_a_restart_or_advance_the_floor()
+    -> anyhow::Result<()> {
+        let placed = PlacedNamespace::vault(IdentityId::generate()?, StoreId::generate()?);
+        let scope = NativeScope {
+            target: "github:owner/test:",
+            placed: &placed,
+        };
+        let ids = BTreeSet::from([EventId::from_sha256_hex(&"42".repeat(32))?]);
+        let batch = BTreeSet::from([EventId::from_sha256_hex(&"da".repeat(32))?]);
+        let complete = ids.union(&batch).cloned().collect::<BTreeSet<_>>();
+        let mut log = NativeLog::default();
+        assert!(!log.begin());
+        assert_eq!(log.observe(scope, &ids).await?, ids);
+        assert!(log.prepare(scope, &ids, &batch).await.is_err());
+        // Interrupted after discovery: the next operation must discard its cursor.
+        assert!(log.begin());
+        assert!(log.admit(scope, &ids).await.is_err());
+        CloudFloor::require_unfiled(scope.target, placed.location()).await?;
+        log.observe(scope, &ids).await?;
+        log.admit(scope, &ids).await?;
+        assert!(!log.begin());
+        let candidate = log.prepare(scope, &ids, &batch).await?;
+        assert_eq!(candidate.event_ids(), complete);
+        // The confirmed first batch, but not the staged addition, survived.
+        let mut restarted = NativeLog::default();
+        assert!(
+            restarted
+                .unfiled(scope.target, placed.location())
+                .await
+                .is_err()
+        );
+        restarted.observe(scope, &ids).await?;
+        restarted.admit(scope, &ids).await?;
+        log.published(candidate).await?;
+        assert!(restarted.observe(scope, &ids).await.is_err());
+        assert!(restarted.prepare(scope, &ids, &batch).await.is_err());
+        restarted.observe(scope, &complete).await?;
+        restarted.admit(scope, &complete).await?;
+        assert_eq!(restarted.admitted.event_ids(), complete);
         Ok(())
     }
 }
