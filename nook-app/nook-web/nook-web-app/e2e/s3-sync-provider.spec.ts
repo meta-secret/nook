@@ -37,9 +37,8 @@ import {
   waitForSecretOnDevice,
   disableLoginAutoUnlock,
   saveApiKeyInVault,
-  triggerVaultSyncRefresh,
+  waitForVaultSyncIdle,
   unlockVaultOnLogin,
-  waitForVaultOperationsIdle,
 } from './helpers'
 import type { S3KeptKeyring } from './helpers'
 import {
@@ -62,6 +61,7 @@ function observeSync(page: Page) {
     segmentReads: 0,
     namespaceLists: 0,
     eventWrites: 0,
+    vaultAttempts: 0,
     unconditionalWrites: 0,
     vaultPublishers: new Set<string>(),
     identityPublishers: new Set<string>(),
@@ -80,6 +80,7 @@ function observeSync(page: Page) {
       else if (url.pathname.includes('/segments/')) traffic.segmentReads++
     }
     if (request.method() === 'PUT' && url.pathname.includes('/manifests/')) {
+      if (vaultManifest(url)) traffic.vaultAttempts++
       const headers = request.headers()
       if (!headers['if-match'] && headers['if-none-match'] !== '*')
         traffic.unconditionalWrites++
@@ -87,8 +88,10 @@ function observeSync(page: Page) {
   })
   page.on('response', (response) => {
     if (!response.ok() || response.request().method() !== 'PUT') return
-    const path = new URL(response.url()).pathname
-    if (path.includes('/events/')) traffic.eventWrites++
+    const url = new URL(response.url())
+    if (url.origin !== new URL(LOCAL_S3_ENDPOINT).origin) return
+    const path = url.pathname
+    if (/\/store_[^/]+\/events\//.test(path)) traffic.eventWrites++
     if (!path.includes('/manifests/')) return
     const publishers = path.includes('/log/manifests/')
       ? traffic.identityPublishers
@@ -105,14 +108,23 @@ function expectManifestSync(traffic: ReturnType<typeof observeSync>) {
   expect(traffic.unconditionalWrites).toBe(0)
 }
 
-async function settleSync(page: Page) {
-  await waitForVaultOperationsIdle(page)
-  await expect
-    .poll(() => page.evaluate(() => Boolean(window.__nookVault?.isSyncing)))
-    .toBe(false)
+async function completedSync(page: Page) {
+  await waitForVaultSyncIdle(page)
+  await page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Missing vault session')
+    const result = await vault.manualSync()
+    if (result.isErr()) throw new Error(result.error.translationKey)
+    if (result.value !== 'synced') throw new Error(result.value)
+  })
 }
 
-const vaultManifest = /\/store_[^/]+\/manifests\/[a-f0-9]+\.json$/
+function vaultManifest(url: URL) {
+  return (
+    url.origin === new URL(LOCAL_S3_ENDPOINT).origin &&
+    /\/store_[^/]+\/manifests\/[a-f0-9]+\.json$/.test(url.pathname)
+  )
+}
 
 /** The keyring this spec keeps on S3 under `keyPrefix`, with its secret. */
 function keptKeyring(keyPrefix: string): S3KeptKeyring {
@@ -155,14 +167,13 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     const traffic = observeSync(page)
     await keepSecretOnS3(page, keptKeyring(uniqueS3KeyPrefix('steady')))
-    await triggerVaultSyncRefresh(page)
-    await settleSync(page)
+    await completedSync(page)
     const before = { ...traffic }
-    await triggerVaultSyncRefresh(page)
+    await completedSync(page)
     await expect
       .poll(() => traffic.manifestLists)
       .toBeGreaterThan(before.manifestLists)
-    await settleSync(page)
+    await waitForVaultSyncIdle(page)
     expect(traffic.segmentReads).toBe(before.segmentReads)
     expect(traffic.namespaceLists).toBe(before.namespaceLists)
     expect(traffic.eventReads).toBe(before.eventReads)
@@ -191,8 +202,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       })
       await waitForSecretOnDevice(peer, initial.key)
       await openVaultPage(page)
-      await triggerVaultSyncRefresh(page)
-      await waitForVaultOperationsIdle(page)
+      await completedSync(page)
       const before = traffic.eventWrites
       const key = uniqueSecretKey('interrupted')
       const manifest = vaultManifest
@@ -207,16 +217,15 @@ test.describe('S3-compatible storage as the sync provider', () => {
         .poll(() => failed, { timeout: UI_TIMEOUT_MS })
         .toBeGreaterThan(0)
       expect(traffic.eventWrites).toBeGreaterThan(before)
-      await waitForVaultOperationsIdle(page)
-      await triggerVaultSyncRefresh(peer)
-      await settleSync(peer)
+      await waitForVaultSyncIdle(page)
+      await completedSync(peer)
       const row = peer.getByTestId('secret-row').filter({ hasText: key })
       await expect(row).toHaveCount(0)
       await disableLoginAutoUnlock(page)
-      await page.unroute(manifest)
       await page.reload()
+      await page.unroute(manifest)
       await unlockVaultOnLogin(page)
-      await triggerVaultSyncRefresh(page)
+      await completedSync(page)
       await waitForSecretOnDevice(peer, key)
       await expect(row).toHaveCount(1)
       expect(await revealSecretValue(peer, key)).toBe(SECRET_VALUE)
@@ -232,7 +241,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
   }) => {
     const traffic = observeSync(page)
     await keepSecretOnS3(page, keptKeyring(uniqueS3KeyPrefix('lost-ack')))
-    await settleSync(page)
+    await waitForVaultSyncIdle(page)
+    const attempts = traffic.vaultAttempts
     let committed = 0
     await page.route(vaultManifest, async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback()
@@ -244,15 +254,11 @@ test.describe('S3-compatible storage as the sync provider', () => {
     const key = uniqueSecretKey('lost-ack')
     await saveApiKeyInVault(page, key, SECRET_VALUE)
     await expect.poll(() => committed).toBe(1)
-    await settleSync(page)
+    await waitForVaultSyncIdle(page)
     await page.unroute(vaultManifest)
-    const published = traffic.vaultPublishers.size
-    traffic.vaultPublishers.clear()
-    await triggerVaultSyncRefresh(page)
-    await settleSync(page)
-    expect(published).toBe(1)
+    await completedSync(page)
+    expect(traffic.vaultAttempts).toBe(attempts + 1)
     expect(committed).toBe(1)
-    expect(traffic.vaultPublishers.size).toBe(0)
     expect(await revealSecretValue(page, key)).toBe(SECRET_VALUE)
     expectManifestSync(traffic)
   })
