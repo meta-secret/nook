@@ -16,6 +16,7 @@ mod log_creation;
 mod membership;
 mod passkey_addition;
 mod provider_share;
+mod provider_union;
 mod recovery_passphrase;
 mod vault_access;
 mod vault_names;
@@ -24,21 +25,19 @@ mod vault_removal;
 use crate::{TypedInput, TypedOutput};
 use nook_core::i18n_keys;
 use nook_core::{
-    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, EventLogLocation, IdentityControlLog,
-    IdentityControlOperation, IdentityControlSnapshot, IdentityControlSnapshotRequest,
-    IdentityControlState, IdentityEventInsertStatus, IdentityEventSigning, IdentityId,
-    IdentityMemberKeys, IsoTimestamp, MemberLabel, MemberLabelState, ReplicatedIdentityStanding,
-    ReplicatedMembershipRequest, StorageConnection, StorageMode,
+    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlOperation,
+    IdentityControlSnapshot, IdentityControlSnapshotRequest, IdentityControlState,
+    IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
+    MemberLabel, MemberLabelState, ReplicatedIdentityStanding, ReplicatedMembershipRequest,
+    StorageConnection, StorageMode,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
-use super::{NookVaultManager, PreparedProvider};
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use super::NookVaultManager;
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::identity_record::ReplicatedIdentityDirectoryWrite;
-use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
 
 /// Events moved between this installation and one identity mount.
@@ -166,67 +165,6 @@ impl NookVaultManager {
             membership: projection,
         })
         .await
-    }
-
-    /// Union one identity log with the prepared provider's identity namespace.
-    pub(in crate::manager) async fn union_identity_log_with_current_provider(
-        &mut self,
-        identity_id: &IdentityId,
-    ) -> Result<(IdentityControlLog, NookIdentityLogSyncOutcome), NookError> {
-        let location = EventLogLocation::Identity(identity_id.clone());
-        let mut log = NookDatabase::load_identity_log(identity_id).await?;
-        let remote_ids = self.list_provider_event_ids_at(&location).await?;
-        let mut pulled = Vec::new();
-        let missing = remote_ids
-            .iter()
-            .filter(|id| !log.contains(id))
-            .cloned()
-            .collect::<Vec<_>>();
-        for event_id in &missing {
-            let RemoteEventRead::Retrieved(bytes) =
-                self.read_provider_event_at(&location, event_id).await?
-            else {
-                continue;
-            };
-            let event = nook_core::IdentityEvent::parse_storage_bytes(&bytes)?;
-            if &event.id()? != event_id {
-                return Err(NookError::Database(format!(
-                    "Identity event {event_id} does not match its content."
-                )));
-            }
-            log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
-            pulled.push((event_id.clone(), bytes));
-        }
-        NookDatabase::save_identity_events(IdentityLogWrite {
-            identity_id,
-            events: &pulled,
-        })
-        .await?;
-        let mut pushed = false;
-        for (event_id, bytes) in log.storage_bytes()? {
-            if remote_ids.contains(&event_id) {
-                continue;
-            }
-            // This browser's own store accepts and drops the event; each is
-            // checked before any request.
-            if let PreparedProvider::Remote(remote) = &self.storage.provider {
-                let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
-                    event_id: &event_id,
-                    location: &location,
-                    provider: remote.label(),
-                })?;
-                self.put_provider_event_at(remote, event).await?;
-            }
-            pushed = true;
-        }
-        Ok((
-            log,
-            NookIdentityLogSyncOutcome {
-                pulled_new_events: !pulled.is_empty(),
-                pushed_new_events: pushed,
-            },
-        ))
     }
 }
 
