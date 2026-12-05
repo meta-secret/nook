@@ -22,12 +22,16 @@ struct OutboxTransaction {
 
 impl OutboxTransaction {
     fn begin(db: &Rexie, mode: TransactionMode) -> Result<Self, NookError> {
-        let transaction = db.transaction(&[STORE_OUTBOX], mode).map_err(Self::error)?;
-        let store = transaction.store(STORE_OUTBOX).map_err(Self::error)?;
+        let transaction = db
+            .transaction(&[STORE_OUTBOX], mode)
+            .map_err(|error| Self::error(&error))?;
+        let store = transaction
+            .store(STORE_OUTBOX)
+            .map_err(|error| Self::error(&error))?;
         Ok(Self { transaction, store })
     }
 
-    fn error(error: rexie::Error) -> NookError {
+    fn error(error: &rexie::Error) -> NookError {
         NookError::IndexedDb(format!("Outbox transaction error: {error:?}"))
     }
 
@@ -44,7 +48,7 @@ impl OutboxTransaction {
             .transaction
             .done()
             .await
-            .map_err(Self::error)?
+            .map_err(|error| Self::error(&error))?
             .is_committed()
         {
             return Err(NookError::IndexedDb(
@@ -59,7 +63,7 @@ impl OutboxTransaction {
             .store
             .get(JsValue::from_str(key))
             .await
-            .map_err(Self::error)?
+            .map_err(|error| Self::error(&error))?
         {
             None => Ok(StoredStringRecord::MissingKey),
             Some(value) => value
@@ -112,7 +116,7 @@ impl OutboxTransaction {
             OutboxMutation::IndexExisting if indexed => return Ok(()),
             OutboxMutation::IndexExisting => match self.read(&row_key).await? {
                 StoredStringRecord::Stored(text) if !text.is_empty() => {
-                    ids.push(key.event_id.to_owned())
+                    ids.push(key.event_id.to_owned());
                 }
                 StoredStringRecord::Stored(_) | StoredStringRecord::MissingKey => return Ok(()),
             },
@@ -131,15 +135,15 @@ impl OutboxTransaction {
                 let value = JsValue::from_str(text);
                 try_join(self.store.put(&value, Some(&row_key)), save_index)
                     .await
-                    .map_err(Self::error)?;
+                    .map_err(|error| Self::error(&error))?;
             }
             OutboxMutation::Remove => {
                 try_join(self.store.delete(row_key), save_index)
                     .await
-                    .map_err(Self::error)?;
+                    .map_err(|error| Self::error(&error))?;
             }
             OutboxMutation::IndexExisting => {
-                save_index.await.map_err(Self::error)?;
+                save_index.await.map_err(|error| Self::error(&error))?;
             }
         }
         Ok(())
