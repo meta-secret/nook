@@ -32,6 +32,8 @@ pub(crate) use changes::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing}
 mod diagnostics;
 mod event_write;
 mod namespace;
+mod publication;
+pub(crate) use publication::ICloudPublication;
 mod vault_listing;
 pub(crate) use vault_listing::ICloudLocation;
 mod wire;
@@ -153,29 +155,20 @@ impl ICloudEventStore<'_> {
         for (name, value) in Self::icloud_auth_query(web_auth_token) {
             request = request.query(&[(name, value)]);
         }
-        let response = request.json(&body).send().await?;
+        let response = request
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| NookError::ICloud("CloudKit lookup request failed".into()))?;
         let status = response.status();
-        Self::log_icloud_response(OPERATION, PATH, status);
-        if !response.status().is_success() {
-            let body = response.text().await.unwrap_or_default();
-            Self::log_icloud_error_body(OPERATION, PATH, status, &body, web_auth_token);
-            return Err(Self::icloud_error(status, &body));
+        if !status.is_success() {
+            return Err(Self::icloud_error(status, ""));
         }
-        let parsed: ICloudRecordsResponse = response.json().await.map_err(|e| {
-            NookError::Serialization(format!("Failed to parse CloudKit lookup: {e}"))
-        })?;
-        tracing::info!(
-            scope = "wasm-icloud",
-            operation = OPERATION,
-            path = PATH,
-            record_name,
-            returned_records = parsed.records.len(),
-            "CloudKit lookup parsed"
-        );
-        Ok(match parsed.records.into_iter().next() {
-            Some(record) => RecordLookup::Loaded(record),
-            None => RecordLookup::Missing,
-        })
+        let reply: ICloudRecordsResponse = response
+            .json()
+            .await
+            .map_err(|_| NookError::ICloud("Invalid CloudKit lookup response".into()))?;
+        reply.lookup(target, record_name)
     }
 
     async fn lookup_record(request: CloudKitRecordQuery<'_>) -> Result<RecordLookup, NookError> {
@@ -312,6 +305,9 @@ impl ICloudEventStore<'_> {
             RecordLookup::Loaded(record) => record,
             RecordLookup::Missing => return Ok(RemoteEventRead::Unavailable),
         };
+        if record.location() != FieldText::Text(self.namespace()) {
+            return Err(NookError::ICloud("CloudKit event location mismatch".into()));
+        }
         let stored_event_id = match record.event_id() {
             EventIdentity::Declared(id) => id,
             EventIdentity::Missing => {
@@ -550,7 +546,8 @@ mod fetch_tests {
 
     fn event_record(event_id: &str, content: &str) -> String {
         format!(
-            r#"{{"recordName":"r-{event_id}","fields":{{"event_id":{{"value":"{event_id}"}},"content":{{"value":"{content}"}}}}}}"#
+            r#"{{"recordName":"nook.vault.store_abcdefghijk.idn_abcdefghijk.{}","recordType":"NookLogEvent","parent":{{"recordName":"root"}},"fields":{{"location":{{"value":"vault:store_abcdefghijk:idn_abcdefghijk"}},"event_id":{{"value":"{event_id}"}},"content":{{"value":"{content}"}}}}}}"#,
+            event_id.trim_start_matches("sha256u:")
         )
     }
 

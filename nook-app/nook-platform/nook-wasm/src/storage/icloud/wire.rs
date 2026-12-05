@@ -188,8 +188,78 @@ pub(super) struct ICloudQueryResponse {
 /// A `records/lookup` or `records/modify` answer: one result per requested
 /// record or operation, so `records` is always there.
 #[derive(Deserialize)]
-pub(super) struct ICloudRecordsResponse {
-    pub(super) records: Vec<ICloudRecord>,
+#[serde(untagged)]
+pub(super) enum ICloudRecordsResponse {
+    Refused {
+        #[serde(rename = "serverErrorCode")]
+        _code: String,
+    },
+    Results {
+        records: Vec<RecordResult>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum RecordResult {
+    Refused {
+        #[serde(rename = "serverErrorCode")]
+        code: String,
+        #[serde(rename = "recordName")]
+        name: String,
+    },
+    Event {
+        #[serde(rename = "recordType")]
+        kind: String,
+        parent: ICloudRecordReference,
+        #[serde(flatten)]
+        record: ICloudRecord,
+    },
+}
+
+impl ICloudRecordsResponse {
+    pub(super) fn create_conflict(&self, name: &str) -> bool {
+        matches!(self, Self::Results { records }
+            if matches!(records.as_slice(), [RecordResult::Refused { code, name: returned }]
+                if returned == name && matches!(code.as_str(), "ALREADY_EXISTS" | "CONFLICT" | "SERVER_RECORD_CHANGED")))
+    }
+
+    pub(super) fn lookup(
+        self,
+        target: &nook_core::ICloudSharedTarget,
+        name: &str,
+    ) -> Result<RecordLookup, NookError> {
+        if let Self::Results { records } = self {
+            let mut rows = records.into_iter();
+            match (rows.next(), rows.next()) {
+                (None, None) => return Ok(RecordLookup::Missing),
+                (
+                    Some(RecordResult::Refused {
+                        code,
+                        name: returned,
+                    }),
+                    None,
+                ) if returned == name && code == "NOT_FOUND" => return Ok(RecordLookup::Missing),
+                (
+                    Some(RecordResult::Event {
+                        kind,
+                        parent,
+                        record,
+                    }),
+                    None,
+                ) if kind == super::ICLOUD_EVENT_RECORD_TYPE
+                    && parent.record_name == target.root_record_name
+                    && record.record_name == name =>
+                {
+                    return Ok(RecordLookup::Loaded(record));
+                }
+                _ => {}
+            }
+        }
+        Err(NookError::ICloud(
+            "Unexpected CloudKit record response".into(),
+        ))
+    }
 }
 pub(super) enum RecordLookup {
     Missing,
