@@ -189,7 +189,7 @@ impl CloudFloor {
             return Err(Self::rollback());
         }
         let mut ids = BTreeSet::new();
-        for chunk in data.chunks_exact(DIGEST_BYTES) {
+        for chunk in data.as_chunks::<DIGEST_BYTES>().0 {
             let id = EventId::from_sha256_hex(&hex::encode(chunk)).map_err(|_| Self::rollback())?;
             if !ids.insert(id) {
                 return Err(Self::rollback());
