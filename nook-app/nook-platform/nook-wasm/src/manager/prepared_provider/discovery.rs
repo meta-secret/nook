@@ -128,11 +128,8 @@ impl PreparedRemote {
         mut request: PullDiscovery<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
         self.begin_discovery(&mut request).await?;
-        let PullDiscovery {
-            device: _,
-            location,
-            inventories,
-        } = request;
+        let location = request.location;
+        let inventories = request.inventories;
         let provider = self.cache_ref();
         let log = inventories.logs.entry(location.clone()).or_default();
         self.forget_placement(location);
@@ -233,11 +230,8 @@ impl PreparedRemote {
         connection: &nook_core::S3Connection,
         request: PullDiscovery<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
-        let PullDiscovery {
-            device: _,
-            location,
-            inventories,
-        } = request;
+        let location = request.location;
+        let inventories = request.inventories;
         let provider = self.cache_ref();
         let inventory = inventories.s3.inventory(provider.clone(), location);
         let storage = S3Storage { connection };
