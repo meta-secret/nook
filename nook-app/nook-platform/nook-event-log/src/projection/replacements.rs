@@ -3,7 +3,7 @@
 mod register;
 
 use super::{ProjectedSecretLifecycle, SecretReplacementConflict, VaultProjection};
-use crate::{EventGraph, EventId};
+use crate::{EventGraph, EventId, EventResult};
 use nook_auth2::SecretId;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,10 +82,14 @@ impl ReplacementHistory {
         forks
     }
 
-    pub(super) fn project(self, graph: &EventGraph, projection: &mut VaultProjection) {
+    pub(super) fn project(
+        self,
+        graph: &EventGraph,
+        projection: &mut VaultProjection,
+    ) -> EventResult<()> {
         let mut forks = self.forks(graph).into_iter().collect::<Vec<_>>();
         if forks.is_empty() {
-            return;
+            return Ok(());
         }
         // Every enclosing fork has strictly more members than its nested
         // forks. Assign outer owners first, independent of secret ID order.
@@ -114,15 +118,16 @@ impl ReplacementHistory {
             }
         }
         for group in groups.into_values() {
-            group.project(graph, projection);
+            group.project(graph, projection)?;
         }
+        Ok(())
     }
 }
 
 impl Lineage<'_> {
-    fn project(&self, graph: &EventGraph, projection: &mut VaultProjection) {
-        let register = self.register(graph, projection);
-        let survivors = register.read();
+    fn project(&self, graph: &EventGraph, projection: &mut VaultProjection) -> EventResult<()> {
+        let register = self.register(graph, projection)?;
+        let survivors = register.read()?;
         for decision in &register.choices {
             let Some(fork) = self.forks.get(&decision.old) else {
                 continue;
@@ -189,6 +194,7 @@ impl Lineage<'_> {
                 );
             }
         }
+        Ok(())
     }
 }
 
@@ -501,6 +507,71 @@ mod tests {
             projected
                 .secrets
                 .get(&Fixture::sid(RIGHT))
+                .map(|version| &version.lifecycle),
+            Some(crate::ProjectedSecretLifecycle::Deleted { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn confirming_a_survivor_twice_keeps_its_context_against_a_later_fork() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let first = fork.resolve(LEFT)?;
+        let confirm = Fixture::signed_operation(
+            &fork.key,
+            vec![first.id()?],
+            VaultOperation::SecretConflictResolved {
+                old_id: Fixture::sid(ROOT),
+                chosen_secret_id: Fixture::sid(LEFT),
+                rejected_secret_ids: vec![],
+            },
+        )?;
+        let late = Fixture::replacement_event(&fork.key, &fork.base, THIRD)?;
+        assert_eq!(
+            fork.candidates(&[first, confirm, late])?,
+            BTreeSet::from([Fixture::sid(LEFT), Fixture::sid(THIRD)])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_outer_choice_also_settles_the_rejected_nested_fork() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let edit = |to| {
+            Edit {
+                parent: &fork.left,
+                from: LEFT,
+                to,
+                timestamp: "2030-01-01T00:00:00Z",
+            }
+            .sign(&fork.key)
+        };
+        let first = edit(LEFT_TIP)?;
+        let second = edit(RIGHT_TIP)?;
+        let outer = Fixture::signed_operation(
+            &fork.key,
+            vec![first.id()?, second.id()?, fork.right.id()?],
+            VaultOperation::SecretConflictResolved {
+                old_id: Fixture::sid(ROOT),
+                chosen_secret_id: Fixture::sid(RIGHT),
+                rejected_secret_ids: vec![Fixture::sid(LEFT_TIP), Fixture::sid(RIGHT_TIP)],
+            },
+        )?;
+        let stale = Fixture::signed_operation(
+            &fork.key,
+            vec![outer.id()?],
+            VaultOperation::SecretConflictResolved {
+                old_id: Fixture::sid(LEFT),
+                chosen_secret_id: Fixture::sid(LEFT_TIP),
+                rejected_secret_ids: vec![Fixture::sid(RIGHT_TIP)],
+            },
+        )?;
+        let resolved = fork.project(&[first, second, outer, stale])?;
+        assert!(resolved.replacement_conflicts.is_empty());
+        assert!(matches!(
+            resolved
+                .secrets
+                .get(&Fixture::sid(LEFT_TIP))
                 .map(|version| &version.lifecycle),
             Some(crate::ProjectedSecretLifecycle::Deleted { .. })
         ));

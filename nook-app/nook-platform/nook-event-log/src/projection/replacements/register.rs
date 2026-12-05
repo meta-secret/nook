@@ -1,110 +1,150 @@
-//! The signed DAG supplies observation contexts. MVReg owns concurrent values
-//! and causal supersession. Neither clocks nor register internals are persisted.
-use super::{
-    Change, Fork, ProjectedSecretLifecycle, ReplacementHistory, Resolution, VaultProjection,
+//! One ephemeral Automerge document per forked lineage. The signed DAG supplies
+//! observation heads. Automerge decides which concurrent assignments survive.
+use super::{Change, Fork, Lineage, ProjectedSecretLifecycle, Resolution, VaultProjection};
+use crate::{EventError, EventGraph, EventId, EventResult};
+use automerge::{
+    ActorId, Automerge, ChangeHash, PatchLog, ROOT, ReadDoc, transaction::Transactable,
 };
-use crate::{EventGraph, EventId};
-use crdts::{CmRDT, CvRDT, MVReg, VClock};
-use nook_auth2::SecretId;
+use nook_auth2::{SecretId, Sha256Hex};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Two offline writers can share signing material. A batch can also edit two
-// branches at once, so a signer or even an event alone is not a unique dot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Writer<'a> {
-    Version(&'a EventId, &'a SecretId),
-    Choice(&'a EventId, &'a SecretId),
-}
-
-type Values<'a> = MVReg<&'a SecretId, Writer<'a>>;
-struct Write<'a> {
-    event: &'a EventId,
-    value: Values<'a>,
-}
+const VERSION: &str = "version";
 
 #[derive(Default)]
 pub(super) struct Register<'a> {
-    values: Values<'a>,
-    writes: BTreeMap<&'a SecretId, Vec<Write<'a>>>,
+    document: Automerge,
+    versions: BTreeMap<String, &'a SecretId>,
+    writes: BTreeMap<&'a SecretId, Vec<(&'a EventId, ChangeHash)>>,
     pub(super) choices: Vec<&'a Resolution>,
 }
 
+struct Assignment<'a> {
+    event: &'a EventId,
+    id: &'a SecretId,
+    heads: Vec<ChangeHash>,
+}
+
 impl<'a> Register<'a> {
-    fn write(&mut self, writer: Writer<'a>, observed: VClock<Writer<'a>>) {
-        let (event, id) = match writer {
-            Writer::Version(event, id) | Writer::Choice(event, id) => (event, id),
-        };
-        let mut value = Values::new();
-        let mut read = value.read_ctx();
-        read.add_clock = observed;
-        value.apply(value.write(id, read.derive_add_ctx(writer)));
-        self.values.merge(value.clone());
-        self.writes
-            .entry(id)
-            .or_default()
-            .push(Write { event, value });
+    fn write(&mut self, assignment: Assignment<'a>) -> EventResult<()> {
+        let Assignment { event, id, heads } = assignment;
+        // The same signer may fork and one batch can advance two versions.
+        // A distinct opaque scalar also prevents a repeated Keep from being
+        // optimized away when the chosen secret ID has not changed.
+        let writes = self.writes.entry(id).or_default();
+        let ordinal = writes
+            .iter()
+            .rev()
+            .take_while(|(prior, _)| *prior == event)
+            .count();
+        let token = Sha256Hex::from_bytes(
+            format!("{}:{}:{ordinal}", event.as_str(), id.as_str()).as_bytes(),
+        )
+        .into_inner();
+        self.document.set_actor(ActorId::from(token.as_bytes()));
+        let mut txn = self
+            .document
+            .transaction_at(PatchLog::inactive(), &heads)
+            .map_err(|_| EventError::ConflictProjectionFailed)?;
+        txn.put(ROOT, VERSION, token.as_str())
+            .map_err(|_| EventError::ConflictProjectionFailed)?;
+        let (hash, _) = txn.commit();
+        writes.push((event, hash.ok_or(EventError::ConflictProjectionFailed)?));
+        self.versions.insert(token, id);
+        Ok(())
     }
 
-    pub(super) fn read(&self) -> BTreeSet<&'a SecretId> {
-        self.values.read().val.into_iter().collect()
+    pub(super) fn read(&self) -> EventResult<BTreeSet<&'a SecretId>> {
+        self.document
+            .get_all(ROOT, VERSION)
+            .map_err(|_| EventError::ConflictProjectionFailed)?
+            .into_iter()
+            .map(|(value, _)| {
+                value
+                    .as_str()
+                    .and_then(|key| self.versions.get(key))
+                    .copied()
+                    .ok_or(EventError::ConflictProjectionFailed)
+            })
+            .collect()
     }
 
-    // Reconstruct the register as this signed decision saw it. Merging the
-    // current replay state here would let the decision erase unseen edits.
-    fn choose(&mut self, decision: &'a Resolution, graph: &EventGraph, fork: &Fork<'_>) {
-        let mut visible = Values::new();
-        let mut context = VClock::new();
+    // Check eligibility against all writes this decision observed, including
+    // outer choices that may already have rejected a nested branch. The
+    // assignment itself may supersede only named members of this fork.
+    fn choose(
+        &mut self,
+        decision: &'a Resolution,
+        graph: &EventGraph,
+        fork: &Fork<'_>,
+    ) -> EventResult<()> {
+        if !fork.branches.contains_key(&decision.chosen) {
+            return Ok(());
+        }
+        let mut visible = Vec::new();
+        let mut heads = Vec::new();
         for (id, writes) in &self.writes {
-            if !fork.branches.contains_key(id) {
-                continue;
-            }
-            for write in writes {
-                if !graph.is_ancestor(write.event, &decision.event) {
+            for &(event, hash) in writes {
+                if !graph.is_ancestor(event, &decision.event) {
                     continue;
                 }
-                visible.merge(write.value.clone());
-                if *id == &decision.chosen || decision.rejected.contains(id) {
-                    context.merge(write.value.read_ctx().add_clock);
+                visible.push(hash);
+                if fork.branches.contains_key(id)
+                    && (*id == &decision.chosen || decision.rejected.contains(id))
+                {
+                    heads.push(hash);
                 }
             }
         }
-        if visible.read().val.contains(&&decision.chosen) {
-            self.write(Writer::Choice(&decision.event, &decision.chosen), context);
+        let eligible = self
+            .document
+            .get_all_at(ROOT, VERSION, &visible)
+            .map_err(|_| EventError::ConflictProjectionFailed)?
+            .iter()
+            .any(|(value, _)| {
+                value
+                    .as_str()
+                    .and_then(|key| self.versions.get(key))
+                    .copied()
+                    == Some(&decision.chosen)
+            });
+        if eligible {
+            self.write(Assignment {
+                event: &decision.event,
+                id: &decision.chosen,
+                heads,
+            })?;
             self.choices.push(decision);
         }
+        Ok(())
     }
 }
 
-impl ReplacementHistory {
-    pub(super) fn register<'a>(
-        &'a self,
+impl<'a> Lineage<'a> {
+    pub(super) fn register(
+        &self,
         graph: &EventGraph,
-        forks: &BTreeMap<&SecretId, Fork<'a>>,
         projection: &VaultProjection,
-    ) -> Register<'a> {
-        let members = forks
-            .values()
-            .flat_map(|fork| fork.branches.keys().copied())
-            .collect::<BTreeSet<_>>();
+    ) -> EventResult<Register<'a>> {
         let mut register = Register::default();
-        for change in &self.changes {
+        for &change in &self.changes {
             match change {
                 Change::Replace { event, from, to } => {
-                    if !members.contains(to) {
-                        continue;
-                    }
-                    let mut context = VClock::new();
-                    // A replacement advances only its referenced version,
-                    // including any observed choice that retained it.
-                    for write in register.writes.get(from).into_iter().flatten() {
-                        if graph.is_ancestor(write.event, event) {
-                            context.merge(write.value.read_ctx().add_clock);
-                        }
-                    }
-                    register.write(Writer::Version(event, to), context);
+                    let heads = register
+                        .writes
+                        .get(from)
+                        .into_iter()
+                        .flatten()
+                        .filter(|(prior, _)| graph.is_ancestor(prior, event))
+                        .map(|(_, hash)| *hash)
+                        .collect();
+                    register.write(Assignment {
+                        event,
+                        id: to,
+                        heads,
+                    })?;
                 }
                 Change::Resolve(decision) => {
-                    let Some(fork) = forks.get(&decision.old) else {
+                    let Some(fork) = self.forks.get(&decision.old) else {
                         continue;
                     };
                     let Some(chosen) = projection.secrets.get(&decision.chosen) else {
@@ -115,6 +155,7 @@ impl ReplacementHistory {
                         continue;
                     }
                     let observed = self
+                        .history
                         .by_old
                         .get(&decision.old)
                         .into_iter()
@@ -128,10 +169,10 @@ impl ReplacementHistory {
                     {
                         continue;
                     }
-                    register.choose(decision, graph, fork);
+                    register.choose(decision, graph, fork)?;
                 }
             }
         }
-        register
+        Ok(register)
     }
 }
