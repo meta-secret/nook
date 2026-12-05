@@ -140,3 +140,60 @@ describe('passive website session status transport', () => {
     }
   })
 })
+
+test('pending login save rejects missing password access but checks again after pairing', async () => {
+  Object.assign(globalThis, {
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
+    chrome: { runtime: { id: 'nook-extension' } },
+  })
+  const { websiteLoginSavePending } =
+    await import('../src/background/service-worker/login-operations')
+  const { extensionPairingIdentity } =
+    await import('../src/background/service-worker/pairing-identity')
+  const { extensionPairingGrantPolicyReady } =
+    await import('../src/background/pairing-grants')
+  const { decode_website_login_save_pending_response } =
+    await import('../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js')
+  const policy = await extensionPairingGrantPolicyReady
+  const key = policy.pairingGrantStorageKey(storedPasswordGrant.vaultStoreId)
+  const request: Parameters<typeof websiteLoginSavePending>[0] = {
+    message: { payload: { origin: 'https://example.test' } },
+    sender: { ...authorizedWebsiteSender(), frameId: 0 },
+  }
+  const read = spyOn(extensionPairingIdentity, 'getPairingStorage')
+  const waiting: ExtensionSessionResponse = { ok: true, state: 'unavailable' }
+  const session = spyOn(
+    extensionPairingIdentity,
+    'sendSessionMessage',
+  ).mockResolvedValue(ok(waiting))
+  try {
+    const foreign: typeof request = {
+      ...request,
+      sender: { ...request.sender, url: 'https://foreign.test/login' },
+    }
+    expect(await websiteLoginSavePending(foreign)).toEqual({
+      ok: false,
+      reason: 'login-save-forbidden-origin',
+    })
+    expect(read).not.toHaveBeenCalled()
+    read.mockRejectedValueOnce(new Error('storage read failed'))
+    expect(websiteLoginSavePending(request)).rejects.toThrow(
+      'storage read failed',
+    )
+
+    read.mockResolvedValueOnce({})
+    const denied = await websiteLoginSavePending(request)
+    expect(decode_website_login_save_pending_response(denied)).toEqual({
+      ok: false,
+      reason: 'login-vault-not-granted',
+    })
+    expect(session).not.toHaveBeenCalled()
+
+    read.mockResolvedValueOnce({ [key]: storedPasswordGrant })
+    expect(await websiteLoginSavePending(request)).toEqual(waiting)
+    expect(session).toHaveBeenCalledTimes(1)
+  } finally {
+    session.mockRestore()
+    read.mockRestore()
+  }
+})
