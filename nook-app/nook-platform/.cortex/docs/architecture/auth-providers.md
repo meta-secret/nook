@@ -911,15 +911,17 @@ the base interval.
   Hidden tabs suspend automatic checks. Offline tabs pause batches
   that include a cloud provider, even if the batch also contains a
   local folder. A visible tab can still check a local folder alone.
-- **Another tab.** After a successful local write fan-out, the browser
-  sends `changed` on the same-origin `BroadcastChannel` named
+- **Another tab.** After a successful local write fan-out with at least
+  one available outbox, the same active session and schedule can send
+  `changed` on the same-origin `BroadcastChannel` named
   `nook-vault-sync:${storeId}`. The message carries no event or credential.
   Receiving it resets the delay and requests a check. Pulls do not
   rebroadcast.
 - **Coalescing.** The first signal starts a 200 ms timer. Further
-  signals share it. If sync is busy, the wake waits another 500 ms.
-  A scheduled check cancels a pending wake. Stopping sync cancels the
-  timers, closes the channel and removes the listeners.
+  signals share it. If sync stays busy, the wake retries after 500 ms,
+  then 1 second, then 2 seconds. A scheduled check that can run cancels
+  a pending wake. Stopping sync cancels the timers, closes the channel
+  and removes the listeners.
 
 These signals request a fresh check under the current session. They
 cannot authorize a sync. Browsers without `BroadcastChannel` still poll.

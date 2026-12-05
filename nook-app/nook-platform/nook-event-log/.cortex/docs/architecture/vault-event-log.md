@@ -751,10 +751,10 @@ changes to the native providers.
 - **Limits.** The first two hexadecimal digits of the publisher select
   one of 256 documents. Each allows up to 8,192 actors. A log allows
   up to 1,000,000 IDs in total. Exceeding either limit fails discovery.
-- **Cost.** The manager reads the root keys to compare membership.
-  It adds only unseen IDs and shares unchanged documents with the
-  previous view. A small network response can still require checking
-  the full local ID set.
+- **Cost.** The manager caches membership from the root keys. It adds
+  only unseen IDs, reads the keys of changed documents and reuses
+  unchanged documents. It still checks that the resulting ID set
+  matches the complete provider inventory.
 
 For example, a Drive listing that adds two files for one event contributes
 one key. Deleting one file leaves the key visible. If a later complete
@@ -788,9 +788,10 @@ page. The inventory and sync token advance together. A failed
 `records/query` for discovery.
 
 The writer verifies any records already present in a retried batch
-before creating missing records. It keeps the cursor from the preflight
-read. Advancing it from the write response could skip another writer’s
-changes.
+before creating missing records. It then drains the feed again and
+checks that the placement still matches and the inventory contains
+exactly the approved IDs and the batch. The write response alone
+cannot advance the cursor.
 
 #### GitHub
 
@@ -803,10 +804,11 @@ comparison shows a non-additive change, diverging history, at least
 tree again. An inconsistent comparison, an access failure, a truncated
 tree or ambiguous placement fails discovery.
 
-For an existing branch, `createCommitOnBranch` adds missing event paths
-only when `expectedHeadOid` matches. A competing commit invalidates that
-expectation. An empty repository needs an initial create through the
-Contents API. No write force-updates a branch.
+For an existing branch, the writer verifies any replayed bytes against
+the listed blob SHA. The GraphQL mutation `createCommitOnBranch` adds
+missing event paths only when `expectedHeadOid` matches. A competing
+commit invalidates that expectation. An empty repository needs an
+initial create through the Contents API. No write force-updates a branch.
 
 #### Admission and publication
 
@@ -818,12 +820,20 @@ Discovery only identifies candidate events. The manager checks current
 access and fetches missing bodies for validation under the signed graph
 and epoch rules above. A remote deletion does not remove local history.
 
-Before publishing, the manager refreshes the provider inventory and
-validates newly discovered events, including revocations. A previously
-admitted event disappearing stops the write. An unlocked vault can
-repair missing publications from local history. A new concurrent event
-can require a fresh authorization check. If the retry fails, the next
-sync can resume from durable local events.
+- **Save.** Refresh the inventory and validate new events, including
+  revocations, before writing. Check the current epoch, device access
+  and signing key. A previously admitted event disappearing stops the
+  write.
+- **Pull.** Read-only callers stop after admission. An authorized sync
+  of an unlocked vault can also publish local events absent from the
+  provider, even after the original tab closes.
+- **Identity.** Before publishing identity events, reload the local
+  identity log and recheck revocations and the member’s encryption
+  and signing keys. Another tab may have revoked the writer during
+  the pull.
+- **Race.** A vault or identity inventory conflict triggers one fresh
+  discovery and authorization check. A second failure leaves delivery
+  pending. The next sync can retry with durable local event bytes.
 
 ### Unchanged vault pulls
 
