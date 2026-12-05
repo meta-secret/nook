@@ -732,11 +732,12 @@ The inventory tells the manager which signed events to fetch.
 It cannot grant access or select a winning secret.
 
 Each mount tracks the identity control log separately from the vault
-log. Switching mounts preserves their in-memory inventories. Reusing
-a provider cursor requires matching credentials, target, log and
-placement. Locking or resetting the manager clears its in-memory
-inventories. [Previously admitted IDs](#checking-native-cloud-history-after-restart)
-can still detect missing history after a credential change.
+log. Switching mounts preserves their in-memory inventories. Locking
+or resetting the manager clears those inventories. After unlock, an
+[encrypted checkpoint](#resuming-native-cloud-discovery) can supply
+a starting point for a fresh provider request. The manager still
+checks [previously admitted IDs](#checking-native-cloud-history-after-restart)
+to detect missing history.
 
 #### Native cloud inventories
 
@@ -764,8 +765,9 @@ signed event from the vault.
 
 #### Google Drive
 
-Drive takes a start token before listing the resolved folder, then drains
-changes through the final start token. It tracks each file ID separately,
+Cold discovery takes a start token before listing the resolved Drive
+folder, then drains changes through the final start token. It tracks
+each file ID separately,
 so removing one duplicate leaves the others. Subsequent pulls and saves
 consume additions, moves, trash and removals from the changes feed.
 An ambiguous folder change requires a fresh folder listing.
@@ -814,9 +816,8 @@ create through the Contents API. No write force-updates a branch.
 
 #### Admission and publication
 
-A failed change feed surfaces an error and invalidates its cursor. The
-next ordinary sync starts without that cursor. No partial page sequence
-establishes a new baseline. Local folders still use a full listing.
+No partial page sequence establishes a new baseline. Local folders
+still use a full listing.
 
 Discovery only identifies candidate events. The manager checks current
 access and fetches missing bodies for validation under the signed graph
@@ -868,8 +869,8 @@ cost of rebuilding the graph, projecting events and rewriting local state.
 - **`projections`**
   - **Purpose:** Projection heads and key-epoch markers
 - **`provider_receipts`**
-  - **Purpose:** Admitted cloud event IDs, verified S3 segments and
-    previously observed S3 tips
+  - **Purpose:** Admitted cloud event IDs, encrypted discovery
+    checkpoints, verified S3 segments and previously observed S3 tips
 - **`vault`**
   - **Purpose:** Local projection cache plus device/signing identity material
 
@@ -880,11 +881,10 @@ event source.
 
 ### Checking native cloud history after restart
 
-Drive, iCloud and GitHub start with fresh authenticated discovery
-after a restart. The browser retains no native change cursor. The
-`provider_receipts` store keeps a lower bound on the signed history that
-the manager previously accepted. Two rows share a key suffix derived
-from the provider target and logical log. The `cloud_floor_v1` row holds
+For Drive, iCloud and GitHub, the `provider_receipts` store keeps a
+lower bound on the signed history that the manager previously accepted.
+Two rows share a suffix derived from the provider target and
+logical log. The `cloud_floor_v1` row holds
 a revision digest. The `cloud_ids_v1` row holds the event digests bound
 to the exact placement.
 
@@ -905,6 +905,106 @@ target starts without previous observations.
   Successful administrative deletion can retire it only if it has
   not changed since deletion began. Wiping the local database removes
   all receipts.
+
+### Resuming native cloud discovery
+
+After unlock, Rust can restore the last admitted Automerge inventory
+and provider state for a vault or identity log. The checkpoint saves
+discovery work. It cannot grant membership, unlock the vault, establish
+freshness or acknowledge an outbox entry. A current authenticated
+provider read and signed event checks still govern sync.
+
+Reuse requires a nonempty admitted ID set covered by the verified
+local log. The manager checks for revocation and matches the device’s
+encryption key against the identity membership, vault roster or
+Sentinel participants as applicable. Pending local edits can
+make the local log larger than the checkpoint. Restart can still
+require reading and verifying the full local history even when the
+network returns no changes.
+
+This applies to regular sync for logs the browser holds. Explicit
+discovery, joining, recovery and passkey enrollment can still require
+a fresh inventory. At startup an identity card can also fetch the name
+of a granted vault that this browser does not yet hold.
+
+#### Storage and protection
+
+The existing `provider_receipts` store uses two additional row prefixes
+with the same target and log digest as `cloud_floor_v1`. The database
+stays at version 2. No provider credential enters either row.
+
+- **`cloud_resume_v1`** holds the encrypted checkpoint. Rust derives
+  an AES-256-GCM key from the device’s private app key with HKDF-SHA256.
+  The salt is `nook/local/cloud-checkpoint/v1`. The digest of the target
+  and log supplies the HKDF context. Each encryption uses a fresh
+  12-byte nonce and the exact history revision as associated data.
+  The stored bytes contain the nonce, ciphertext and 16-byte tag.
+- **`cloud_stamp_v1`** holds the SHA-256 digest of the stored bytes.
+  A writer checks both the history revision and the stamp before
+  replacing a checkpoint.
+  Two tabs can observe the same event IDs but different change tokens.
+  Checking the stamp prevents a stale tab from overwriting the newer
+  cursor in that case.
+
+After graph admission or confirmed publication, a changed cursor or
+event set can advance the checkpoint. An unchanged cursor and inventory
+need no rewrite. Empty inventories and providers without reusable
+cursors produce no checkpoint. Advancing the history alone invalidates
+a stale checkpoint. Successful remote deletion checks both the stamp
+and the history revision before retiring all four local rows.
+
+#### Restoring the inventory
+
+Rust authenticates the local envelope before decoding any Automerge
+document. Each nonempty [inventory partition](#native-cloud-inventories) contributes
+its ID, a checksum and an uncompressed Automerge document. The reader
+checks the target and placement and rejects duplicate partitions. It
+requires exactly the previously admitted event IDs, with one independent
+addition per event under the expected actor and partition. Unexpected
+operations, missing dependencies and values other than `true` invalidate
+the checkpoint.
+
+The JSON checkpoint can occupy at most 16 MiB before encryption,
+including the Base64 documents and provider state. Each decoded
+partition can occupy at most 2 MiB. An inventory that cannot fit
+must use authenticated discovery again.
+
+#### Refreshing provider state
+
+- **Drive.** An authenticated `about` request supplies the account’s
+  `permissionId`. The manager checks its digest, resolves the folder
+  again and resumes the changes feed. The checkpoint binds the log and
+  folder to the cursor, file IDs of duplicate copies and event file
+  checksums. It excludes unrelated file metadata.
+- **GitHub.** The checkpoint binds the authenticated account, repository
+  and placement to the commit, tree and event blob SHAs. It follows
+  the current default branch, even after a rename. A fresh tip read can
+  confirm the tree or start a [pinned comparison](#github). The stored
+  revision has no time limit. An unavailable comparison base can
+  require a recursive tree read that preserves all previously admitted
+  blobs.
+- **iCloud.** A custom zone can reuse its sync token only for the same
+  share, caller and admitted inventory. A fresh `users/caller` request
+  checks the principal before `changes/zone` checks current visibility.
+  If the caller endpoint cannot identify a stable account, discovery
+  starts without the saved cursor. A different identified caller cannot
+  reuse it. The default zone uses queries and has no saved change token.
+
+#### Interruption and failure
+
+- **Interrupted update.** Commit the checkpoint and accepted history
+  in one transaction. A crash before commit leaves the previous pair
+  available for the next authenticated read. If encryption fails, abort
+  the update without writing plaintext.
+- **Unreadable checkpoint.** Missing, oversized, corrupt or undecryptable
+  state requires a fresh provider bootstrap. Losing a checkpoint does
+  not erase the admitted history. A corrupt history record blocks sync,
+  as do orphaned rows without a history revision.
+- **Provider failure.** An authorization error cannot turn a cached
+  inventory into a successful read. Drive allows one fresh bootstrap
+  for an expired cursor (`410`). Other feed errors fail the read.
+  If CloudKit rejects a zone token, report the failure and discard
+  that cursor. The next independent attempt can start without it.
 
 ### Reusing S3 segments after restart
 
