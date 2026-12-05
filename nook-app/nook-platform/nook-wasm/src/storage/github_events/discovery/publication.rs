@@ -67,7 +67,11 @@ impl Addition {
         {
             count -= 1;
         }
-        if count == 0 || matches!(pending[0].boundary, CommitBoundary::WithParent) {
+        if count == 0
+            || pending
+                .first()
+                .is_none_or(|file| matches!(file.boundary, CommitBoundary::WithParent))
+        {
             return Err(NookError::GitHub(
                 "GitHub event group exceeds the upload budget.".into(),
             ));
@@ -569,7 +573,10 @@ mod tests {
             ));
         }
         assert_eq!(stub.calls().len(), 2);
-        assert_eq!(stub.calls()[1], "POST https://api.github.com/graphql");
+        assert_eq!(
+            stub.calls().last().map(String::as_str),
+            Some("POST https://api.github.com/graphql")
+        );
         Ok(())
     }
     #[wasm_bindgen_test]
@@ -588,11 +595,20 @@ mod tests {
                 boundary: CommitBoundary::Independent,
             })
             .collect::<Vec<_>>();
-        changes[200].boundary = CommitBoundary::WithParent;
+        changes
+            .last_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing addition"))?
+            .boundary = CommitBoundary::WithParent;
         let (first, last) = Addition::batch(&changes)?;
         assert_eq!(first.len(), 199);
         assert_eq!(Addition::batch(last)?.0.len(), 2);
-        assert!(Addition::batch(&last[1..]).is_err());
+        assert!(
+            Addition::batch(
+                last.get(1..)
+                    .ok_or_else(|| anyhow::anyhow!("missing checkpoint"))?
+            )
+            .is_err()
+        );
         Ok(())
     }
 }

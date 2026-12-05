@@ -205,9 +205,17 @@ mod tests {
         let mut divergent = reply();
         divergent.status = Direction::Diverged;
         let mut changed = reply();
-        changed.files[0].status = Change::Modified;
+        changed
+            .files
+            .first_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing comparison file"))?
+            .status = Change::Modified;
         let mut removed = reply();
-        removed.files[0].status = Change::Removed;
+        removed
+            .files
+            .first_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing comparison file"))?
+            .status = Change::Removed;
         let mut long = reply();
         long.total_commits = 251;
         for comparison in [truncated, divergent, changed, removed, long] {
