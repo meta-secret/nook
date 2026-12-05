@@ -63,12 +63,14 @@ artifact for event-log vaults.
 
 - **Event ID**
   - **Rule:** SHA-256 of canonical body bytes (`sha256u:{base64url_no_pad}`)
-- **Remote path**
-  - **Rule:** `meta-secret-nook/{identity_id}/{store_id}/events/{digest}.yaml`,
-    in the folder of the identity that filed the vault. `PlacedNamespace` owns
-    the shape; see [the identity control log](identity-control-log.md). An S3
-    location uses the same path as the object key, below the mount's optional
-    key prefix.
+- **Provider addresses**
+  - GitHub and local folders use
+    `meta-secret-nook/{identity_id}/{store_id}/events/{digest}.yaml`.
+    S3 prepends the mount’s optional key prefix to this path.
+  - Drive uses `{digest}.yaml` in the resolved event folder and checks
+    `appProperties.event_id` against the name.
+  - CloudKit combines the log namespace and event digest in its record name.
+    See [Shared provider targets](#shared-provider-targets) for placement.
 - **Writes**
   - **Rule:** append-only; `put_event_if_absent`
 - **Duplicate identical event**
@@ -161,13 +163,25 @@ Events are hashed and signed over **canonical JSON**:
 
 - object keys sorted lexicographically at every level;
 - array order preserved (`parents` sorted before signing);
-- `created_at` is audit/UI only — never used for merge correctness.
+- `created_at` contributes to the digest, but the reducer never compares
+  timestamps to choose between edits.
+
+SHA-256 and Ed25519 operate on the same canonical body bytes. The body
+includes the schema, vault `store_id`, actor ID and public key, parent
+hashes, timestamp, key epoch and operations. Changing a parent changes
+the event ID and invalidates the original signature. The signature does
+not bind a provider, folder or keyring placement. Readers check the
+target and namespace separately, then verify the digest, vault,
+signature and actor authorization.
 
 Implementation: `nook-app/nook-platform/nook-event-log/src/canonical.rs`.
 
 ## Causal model
 
-Each event lists all locally observed heads in `parents`. Therefore:
+The writer records the heads it observed in `parents`. These signed
+parent hashes and their transitive ancestors form the event’s causal
+context. A signature binds that claim about history. It cannot prove
+the writer saw every event.
 
 - **before:** ancestor in the DAG;
 - **concurrent:** neither event is an ancestor of the other;
@@ -182,9 +196,10 @@ and actor authorization live in `nook-app/nook-platform/nook-event-log/src/graph
 
 ### Merge guarantees
 
-The immutable events in a vault form a grow-only set, a conflict-free
-replicated data type (CRDT). Replicas merge valid events by taking the
-union of their content-derived IDs.
+For an accepted vault history, the immutable signed events form a
+state-based conflict-free replicated data type (CRDT) called a
+grow-only set (G-Set). Each replica holds events keyed by content hash.
+Replicas merge by set union, even when they transfer only missing events.
 
 - **Associative** — grouping a batch differently gives the same result.
 - **Commutative** — exchanging the two inputs gives the same result.
@@ -194,7 +209,8 @@ Replicas converge when they receive the same valid events and apply the
 same schema and reducer rules. Readers can disagree while one sees only
 part of the history or uses older conflict rules. The merge laws apply
 to the event set. The reducer determines which secrets are live and
-which conflicts require a decision.
+which conflicts require a decision. A tombstone changes that projection
+without removing the signed event it references.
 
 ### Concurrent writers
 
@@ -216,8 +232,8 @@ Timestamps contribute to event identity, but a later timestamp cannot
 make one branch a descendant of another. Event IDs break ties in
 deterministic traversal. Joining the heads alone does not choose a
 winning secret. Offline writes require an unlocked vault and remain
-subject to membership and key-epoch checks. They need no consensus,
-so a local view carries no guarantee of global freshness.
+subject to membership and key-epoch checks. No quorum certifies a write.
+A local choice has no global finality while other branches can arrive.
 
 Writers publish separate event objects without locking a shared manifest.
 Two sessions on one device can overwrite the same publisher hint. A
@@ -259,6 +275,12 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
+For valid replacements of one secret, the live branch tips behave like
+a causal multi-value register. An edit supersedes the version it names.
+Concurrent replacements remain separate values until an explicit
+decision settles them. This rule applies to secret versions. Membership
+and security epochs have their own authorization and conflict checks.
+
 A resolution records a choice among observed versions. A version counts
 as observed when its creation event is an ancestor of the resolution
 through signed parent links. Merely storing its bytes locally is
@@ -270,19 +292,39 @@ insufficient. Consider the competing replacements of `C` above.
 - **Unseen edit.** A choice between `Fa` and `Fb` cannot reject a third
   concurrent replacement `Fc` that the signer has never seen. If the
   signer chose `Fa`, the remaining conflict is between `Fa` and `Fc`.
-- **Opposite choices.** If two devices independently choose opposite
-  versions, both remain candidates. A later resolution can settle the
-  conflict after observing both decisions.
+- **Unseen successor.** If the phone edits `Fb` to `Fb2` while the laptop
+  rejects `Fb`, the laptop’s choice cannot reject `Fb2`. The conflict
+  now offers `Fa` and `Fb2`.
+- **Nested conflict.** Suppose two writers replace `Fa` concurrently.
+  A choice between those edits can resolve the fork at `Fa`. To resolve
+  the fork at `C`, the decision must have observed competing direct
+  replacements of `C`. Discovering `Fb` later cannot supply that context
+  retroactively.
+- **Concurrent choices.** Independent choices of the same version agree.
+  Opposite choices leave both versions as candidates. A later resolution
+  can settle the conflict after observing both decisions.
 - **Explicit deletion.** Deleting one candidate cannot by itself approve
   the other. The surviving version still needs confirmation. A resolution
   cannot restore a deleted version.
 
-An epoch checkpoint or vault clear resets the preceding replacement
-history. A choice made in the web dialog belongs to the displayed
-conflict and unlocked session. The browser discards a queued choice
-when the session or dialog changes. If Rust rejects a stale choice,
-the browser refreshes the candidates for review without replaying the
-click.
+#### Version identity across edits and rotation
+
+The reducer identifies each candidate by its creating event ID and
+secret ID. One event can advance several branches. Reimporting an
+identical version preserves any tombstone. Reusing an existing secret
+ID with a different payload, fingerprint or origin fails projection.
+
+An authorized epoch checkpoint replaces the encrypted snapshot. It
+preserves the lineage of replacement versions it carries forward under
+the new key. Omitted records leave the projection. Clearing the vault
+resets the replacement history.
+
+#### Reviewing a choice
+
+A choice in the web dialog belongs to the displayed conflict and
+unlocked session. The browser discards a queued choice when the session
+or dialog changes. If Rust rejects a stale choice, the browser refreshes
+the candidates for review without replaying the click.
 
 The fork fixture in `nook-event-log/src/projection/partial_visibility.rs`
 checks all 24 delivery orders of the four events after `C`, with the
