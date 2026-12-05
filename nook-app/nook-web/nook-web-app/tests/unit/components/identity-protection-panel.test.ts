@@ -174,7 +174,7 @@ describe('identity protection checklist', () => {
     expect(guide?.open).toBe(true)
     expect(
       Array.from(
-        guide?.querySelectorAll('figcaption h5') ?? [],
+        anytime.querySelectorAll('figcaption h5'),
         (heading) => heading.textContent,
       ),
     ).toEqual([

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DeviceProtectionStatus } from '$app-wasm'
   import {
+    WorkspaceHistoryMethod,
     WorkspaceLocation,
     WorkspacePath,
     WorkspaceRoute,
@@ -96,7 +97,7 @@
       route.route === WorkspaceRoute.Setup &&
       new URLSearchParams(window.location.search).has('step')
     ) {
-      const reset = new WorkspaceLocation(WorkspaceRoute.Setup).navigate('replaceState')
+      const reset = new WorkspaceLocation(WorkspaceRoute.Setup).navigate(WorkspaceHistoryMethod.Replace)
       if (reset.isErr()) vault.errorMsg = vault.t(reset.error.translationKey)
       return
     }
