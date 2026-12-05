@@ -20,9 +20,11 @@ import {
   createFirstRunKey,
   openOnboardDevicePanel,
   openStorageSettings,
+  pauseVaultBackgroundSync,
   revealSecretValue,
   seedExtraICloudProviders,
   submitOnboardEnrollmentCode,
+  triggerVaultSyncRefresh,
   uniqueSecretKey,
   waitForLoadedSyncProviders,
   waitForVaultOperationsIdle,
@@ -390,6 +392,38 @@ async function openFirstRunICloud(page: Page): Promise<void> {
 }
 
 test.describe('iCloud provider setup', () => {
+  test('returns to the same CloudKit zone with its change token', async ({
+    page,
+  }) => {
+    const remote = createLocalE2eICloudVaultStub('', 'icloud-sync')
+    await remote.install(page)
+    await page.goto('/app/')
+    await waitForVaultAppMount(page)
+    await createLocalVaultOnLogin(page, 'iCloud sync vault')
+    await seedExtraICloudProviders(page, [
+      {
+        id: 'e2e-icloud-sync',
+        label: 'iCloud sync',
+        webAuthToken: 'ck-web-auth-e2e-sync',
+        shareTarget: e2eICloudShareTarget('owner'),
+      },
+    ])
+    await invokeInitializedVaultProviderReload(page)
+    await waitForLoadedSyncProviders(page, 1)
+    await pauseVaultBackgroundSync(page)
+    await openVaultPage(page)
+    await addSecret(page, uniqueSecretKey('zone-sync'), 'sync-test-value')
+    await triggerVaultSyncRefresh(page)
+    await triggerVaultSyncRefresh(page)
+    const stored = remote.getEventFileCount()
+    expect(stored).toBeGreaterThan(0)
+    const reads = remote.getIncrementalZoneReadCount()
+    await triggerVaultSyncRefresh(page)
+    expect(remote.getIncrementalZoneReadCount()).toBeGreaterThan(reads)
+    expect(remote.getEventFileCount()).toBe(stored)
+    await assertVaultReady(page)
+  })
+
   test('always offers the CloudKit share step', async ({ page }) => {
     await page.addInitScript(() => {
       const container = {
