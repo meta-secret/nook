@@ -20,6 +20,12 @@ function conflict(...leaves: string[]): NookReplacementConflict {
 function mount(observed: NookReplacementConflict) {
   const vault = VaultStateTestFixture.create()
   const manager = new NookVaultManager()
+  const managers = [manager]
+  function switchManager() {
+    const next = new NookVaultManager()
+    managers.push(next)
+    vault.openManager(next)
+  }
   vault.openManager(manager)
   vault.openActiveVault('store')
   vault.isAuthenticated = true
@@ -43,7 +49,9 @@ function mount(observed: NookReplacementConflict) {
   const list = vi
     .spyOn(manager, 'list_projection_conflicts')
     .mockResolvedValue([])
-  vi.spyOn(manager, 'list_projection_security_conflicts').mockResolvedValue([])
+  const security = vi
+    .spyOn(manager, 'list_projection_security_conflicts')
+    .mockResolvedValue([])
   const replace = (next: NookReplacementConflict) => {
     const snapshot: Parameters<typeof vault.replaceProjectionConflicts>[0] = {
       replacementConflicts: [next],
@@ -58,9 +66,20 @@ function mount(observed: NookReplacementConflict) {
     view.unmount()
     vault.clearProjectionConflicts()
     vault.clearManager()
-    manager.free()
+    for (const entry of managers) entry.free()
   }
-  return { vault, resolve, publish, success, list, replace, view, dispose }
+  return {
+    vault,
+    resolve,
+    publish,
+    success,
+    list,
+    replace,
+    view,
+    dispose,
+    switchManager,
+    security,
+  }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -107,18 +126,26 @@ describe('secret conflict choices', () => {
     }
   })
 
-  test.each(['conflict', 'session', 'vault'])(
+  test.each(['conflict', 'session', 'vault', 'manager'])(
     'a queued choice cannot write after the %s changes',
     async (kind) => {
       const observed = conflict('retained', 'old')
-      const { vault, replace, resolve, publish, success, dispose } =
-        mount(observed)
+      const {
+        vault,
+        replace,
+        resolve,
+        publish,
+        success,
+        dispose,
+        switchManager,
+      } = mount(observed)
       try {
         vault.enqueueStorage = async <T, E>(
           operation: () => Result<T, E> | Promise<Result<T, E>>,
         ) => {
           if (kind === 'conflict') replace(conflict('retained', 'new'))
           if (kind === 'session') vault.sessionEpoch++
+          if (kind === 'manager') switchManager()
           if (kind === 'vault') vault.openActiveVault('other-store')
           return operation()
         }
@@ -138,24 +165,30 @@ describe('secret conflict choices', () => {
     },
   )
 
-  test('a late projection cannot install stale handles in the next session', async () => {
-    const observed = conflict('retained')
-    const next = conflict('new')
-    const stale = conflict('late')
-    const { vault, list, replace, dispose } = mount(observed)
-    try {
-      list.mockImplementationOnce(async () => {
-        vault.sessionEpoch++
-        replace(next)
-        return [stale]
-      })
-      expect((await vault.refreshReplacementConflicts()).isErr()).toBe(true)
-      expect(stale.free).toHaveBeenCalledOnce()
-      expect(vault.replacementConflicts[0]).toBe(next)
-    } finally {
-      dispose()
-    }
-  })
+  test.each(['session', 'manager'])(
+    'a late projection cannot install stale handles in the next %s',
+    async (kind) => {
+      const observed = conflict('retained')
+      const next = conflict('new')
+      const stale = conflict('late')
+      const { vault, list, replace, dispose, switchManager, security } =
+        mount(observed)
+      try {
+        list.mockImplementationOnce(async () => {
+          if (kind === 'session') vault.sessionEpoch++
+          else switchManager()
+          replace(next)
+          return [stale]
+        })
+        expect((await vault.refreshReplacementConflicts()).isErr()).toBe(true)
+        expect(stale.free).toHaveBeenCalledOnce()
+        expect(security).not.toHaveBeenCalled()
+        expect(vault.replacementConflicts[0]).toBe(next)
+      } finally {
+        dispose()
+      }
+    },
+  )
 
   test('a rejected native snapshot refreshes the choices without retrying the write', async () => {
     const observed = conflict('retained', 'old')
