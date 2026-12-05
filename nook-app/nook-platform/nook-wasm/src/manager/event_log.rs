@@ -267,13 +267,63 @@ impl NookVaultManager {
             self.vault.store_id = nook_core::StoreId::generate()?.to_string();
         }
         self.activate_event_log_mode().await?;
-        let parents = self.load_event_heads().await?;
-        let key_epoch = self.ensure_key_epoch().await?;
-        let key_epoch = EventId::parse(&key_epoch)?;
-        let parents: Vec<EventId> = parents
+        let targets = operations
             .iter()
-            .map(|parent| EventId::parse(parent).map_err(NookError::from))
-            .collect::<Result<_, _>>()?;
+            .filter_map(|operation| match operation {
+                VaultOperation::SecretReplaced { old_id, .. } => Some(old_id),
+                VaultOperation::SecretDeleted { secret_id } => Some(secret_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let parents = if targets.is_empty() {
+            self.load_event_heads()
+                .await?
+                .iter()
+                .map(|parent| EventId::parse(parent))
+                .collect::<Result<_, _>>()?
+        } else {
+            self.edit_parents(&targets).await?
+        };
+        self.append_observed_operations(operations, parents).await
+    }
+
+    /// A reload of the durable heads must not turn a stale edit into a successor
+    /// of an edit the author never saw. Admission rechecks these signed parents
+    /// inside the write transaction, including any intervening revocation.
+    async fn edit_parents(
+        &self,
+        targets: &[&nook_core::SecretId],
+    ) -> Result<Vec<EventId>, NookError> {
+        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
+        let graph = store.load_graph(&self.vault.store_id)?;
+        let heads = graph.heads();
+        let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
+        if (!self.event_log.heads.is_empty()
+            && !heads.iter().map(EventId::as_str).eq(self
+                .event_log
+                .heads
+                .iter()
+                .map(String::as_str)))
+            || targets.iter().any(|target| {
+                !projection
+                    .secrets
+                    .get(*target)
+                    .is_some_and(|secret| secret.is_live(&graph))
+            })
+        {
+            return Err(NookError::Database(
+                "Vault changed before the event could commit.".to_owned(),
+            ));
+        }
+        Ok(heads)
+    }
+
+    pub(super) async fn append_observed_operations(
+        &mut self,
+        operations: Vec<VaultOperation>,
+        parents: Vec<EventId>,
+    ) -> Result<EventId, NookError> {
+        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
         let built = self
             .build_vault_operations_event(operations, parents, key_epoch)
             .await?;
