@@ -13,14 +13,13 @@ use crate::storage::identity_record::StoredIdentityRecord;
 use crate::storage::remote_event::RemoteEventRead;
 
 use crate::manager::{PreparedProvider, PreparedRemote};
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::identity_record;
 use nook_core::{
     EventLogLocation, EventLogNamespaceKind, IsoTimestamp, MemberLabel, PlacedNamespace, StoreId,
     SymmetricKey, VaultEvent, VaultEventSchemaVersion, VaultPlacement, VaultType,
 };
-use std::collections::BTreeSet;
 
 use super::{EventId, NookError, NookVaultManager, VaultOperation};
 
@@ -102,7 +101,7 @@ impl NookVaultManager {
         remote: &PreparedRemote,
         location: &EventLogLocation,
     ) -> Result<PlacedNamespace, NookError> {
-        match (remote.placement(location).await?, location) {
+        match (remote.observed_placement(location), location) {
             (VaultPlacement::Filed(placed), _) => Ok(placed),
             (VaultPlacement::Unfiled, EventLogLocation::Vault(store_id)) => {
                 let writer = Self::current_identity_id(&self.unlocked_app_key()?).await?;
@@ -114,19 +113,6 @@ impl NookVaultManager {
                 Ok(PlacedNamespace::identity_log(identity.clone()))
             }
         }
-    }
-
-    pub(in crate::manager) async fn list_provider_event_ids_at(
-        &self,
-        location: &EventLogLocation,
-    ) -> Result<BTreeSet<EventId>, NookError> {
-        let PreparedProvider::Remote(remote) = &self.storage.provider else {
-            return Ok(BTreeSet::new());
-        };
-        let VaultPlacement::Filed(placed) = remote.placement(location).await? else {
-            return Ok(BTreeSet::new());
-        };
-        remote.event_store(&placed).await?.event_ids().await
     }
 
     pub(in crate::manager) async fn read_provider_event_at(
@@ -143,30 +129,31 @@ impl NookVaultManager {
         remote.event_store(&placed).await?.read(event_id).await
     }
 
-    /// Write one checked event at the prepared provider, in the namespace
-    /// that files its log.
-    pub(in crate::manager) async fn put_provider_event_at(
-        &self,
-        remote: &PreparedRemote,
-        event: CheckedEventWrite<'_>,
-    ) -> Result<(), NookError> {
-        let placed = self.placed_for_write(remote, event.location()).await?;
-        remote.event_store(&placed).await?.put_checked(event).await
-    }
-
     /// Delete one namespace (a vault deleted everywhere) at the prepared
     /// provider. A namespace the provider does not hold leaves nothing to do.
     pub(in crate::manager) async fn delete_provider_namespace_at(
-        &self,
+        &mut self,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         let PreparedProvider::Remote(remote) = &self.storage.provider else {
             return Ok(());
         };
-        let VaultPlacement::Filed(placed) = remote.placement(location).await? else {
+        let placement = remote.placement(location).await?;
+        if remote.mode() == nook_core::StorageMode::S3 {
+            if let VaultPlacement::Filed(placed) = placement {
+                remote.event_store(&placed).await?.delete_events().await?;
+            }
             return Ok(());
+        }
+        let target = remote.floor_ref()?;
+        let VaultPlacement::Filed(placed) = placement else {
+            return CloudFloor::require_unfiled(&target, location).await;
         };
-        remote.event_store(&placed).await?.delete_events().await
+        let removal = CloudFloor::new(&target, &placed).before_removal().await?;
+        remote.event_store(&placed).await?.delete_events().await?;
+        removal.retire().await?;
+        self.event_log.inventories.retire(target, location);
+        Ok(())
     }
 
     /// Every namespace of one kind at the prepared provider, each in the
@@ -199,39 +186,12 @@ impl NookVaultManager {
         Ok(store_ids)
     }
 
-    pub(super) async fn list_current_provider_event_ids(
-        &self,
-    ) -> Result<BTreeSet<EventId>, NookError> {
-        let location = self.current_vault_location()?;
-        self.list_provider_event_ids_at(&location).await
-    }
-
     pub(super) async fn read_current_provider_event(
         &self,
         event_id: &EventId,
     ) -> Result<RemoteEventRead, NookError> {
         let location = self.current_vault_location()?;
         self.read_provider_event_at(&location, event_id).await
-    }
-
-    pub(in crate::manager) async fn put_current_provider_event_if_absent(
-        &self,
-        event_id: &EventId,
-        bytes: &[u8],
-    ) -> Result<(), NookError> {
-        let location = self.current_vault_location()?;
-        // This browser's own store accepts and drops the event; a malformed
-        // event is refused before placement or any request.
-        let PreparedProvider::Remote(remote) = &self.storage.provider else {
-            return Ok(());
-        };
-        let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-            bytes,
-            event_id,
-            location: &location,
-            provider: remote.label(),
-        })?;
-        self.put_provider_event_at(remote, event).await
     }
 
     pub(in crate::manager) async fn bootstrap_event_log_genesis(
@@ -517,14 +477,17 @@ mod tests {
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
 
-        assert!(manager.list_current_provider_event_ids().await?.is_empty());
+        assert!(
+            manager
+                .discover_provider_event_ids_at(&manager.current_vault_location()?)
+                .await?
+                .is_empty()
+        );
         assert_eq!(
             manager.read_current_provider_event(&event_id).await?,
             RemoteEventRead::Unavailable
         );
-        manager
-            .put_current_provider_event_if_absent(&event_id, b"ignored")
-            .await?;
+        manager.flush_event_outbox().await?;
         assert!(!manager.sync_event_log_from_storage().await?);
         Ok(())
     }

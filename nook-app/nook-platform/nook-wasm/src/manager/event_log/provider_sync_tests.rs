@@ -1,4 +1,5 @@
 use super::*;
+use crate::EventDbRemoveOutboxEntry;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
 use nook_core::{
     DeviceIdentity, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody,

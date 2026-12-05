@@ -1,9 +1,10 @@
 //! Pull the complete advertised membership history before any identity write.
 
 use super::NookIdentityLogSyncOutcome;
+use crate::manager::NookVaultManager;
+#[cfg(test)]
+use crate::manager::PreparedProvider;
 use crate::manager::event_log::ManifestWrite;
-use crate::manager::{NookVaultManager, PreparedProvider};
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
@@ -20,7 +21,10 @@ impl NookVaultManager {
         let log = NookDatabase::load_identity_log(identity_id).await?;
         let before = log.event_ids().len();
         let result = match self.union_provider_identity_events(log).await {
-            Err(NookError::S3Request(S3RequestFailure::ManifestConflict)) => {
+            Err(
+                NookError::S3Request(S3RequestFailure::ManifestConflict)
+                | NookError::CloudInventoryConflict,
+            ) => {
                 let durable = NookDatabase::load_identity_log(identity_id).await?;
                 self.union_provider_identity_events(durable)
                     .await
@@ -65,22 +69,9 @@ impl NookVaultManager {
         mut log: IdentityControlLog,
     ) -> Result<(IdentityControlLog, NookIdentityLogSyncOutcome), NookError> {
         let location = EventLogLocation::Identity(log.identity_id().clone());
-        let mut remote_ids = self.discover_provider_event_ids_at(&location).await?;
+        let remote_ids = self.discover_provider_event_ids_at(&location).await?;
         let mut outgoing = log.event_ids();
         outgoing.retain(|id| !remote_ids.contains(id));
-        // Only a fresh full listing can authorize a write. A concurrent
-        // change may also have introduced a new revocation to pull first.
-        if !outgoing.is_empty() && self.storage.mode() != StorageMode::S3 {
-            let current = self.list_provider_event_ids_at(&location).await?;
-            if let Some(_removed) = remote_ids.difference(&current).next() {
-                return Err(NookError::Database(
-                    "Identity events disappeared during sync.".to_owned(),
-                ));
-            }
-            outgoing.retain(|id| !current.contains(id));
-            remote_ids = current;
-        }
-
         let mut pulled = Vec::new();
         for event_id in &remote_ids {
             if let Some(_known) = log.event(event_id) {
@@ -102,10 +93,10 @@ impl NookVaultManager {
             log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
             pulled.push((event_id.clone(), bytes));
         }
-        if self.storage.mode() == StorageMode::S3 {
+        if self.storage.mode() != StorageMode::Local {
             if !remote_ids.is_empty() {
                 log.validate_manifest(&remote_ids)?;
-                self.admit_s3_manifest(&location).await?;
+                self.admit_manifest(&location, &remote_ids).await?;
             }
             log.validate_manifest(&log.event_ids().into_iter().collect())?;
         }
@@ -114,20 +105,20 @@ impl NookVaultManager {
             events: &pulled,
         })
         .await?;
-        if self.storage.mode() == StorageMode::S3 {
+        if self.storage.mode() != StorageMode::Local {
             if !outgoing.is_empty() {
+                // A second tab can commit a revocation while this pull is in flight.
+                log = NookDatabase::load_identity_log(log.identity_id()).await?;
+                log.validate_manifest(&log.event_ids().into_iter().collect())?;
                 self.authorize_identity_publisher(&log).await?;
             }
-            let events = outgoing
-                .iter()
-                .map(|id| {
-                    let event = log.event(id).ok_or_else(|| {
-                        NookError::Database("Local identity event is unavailable.".to_owned())
-                    })?;
-                    Ok((id.clone(), event.serialize_storage_yaml()?))
-                })
+            let events = log
+                .ordered_applicable_events()?
+                .into_iter()
+                .filter(|(id, _)| !remote_ids.contains(*id))
+                .map(|(id, event)| Ok((id.clone(), event.serialize_storage_yaml()?)))
                 .collect::<Result<Vec<_>, NookError>>()?;
-            self.publish_s3_events_at(
+            self.publish_events_at(
                 &location,
                 ManifestWrite {
                     approved: &remote_ids,
@@ -135,22 +126,6 @@ impl NookVaultManager {
                 },
             )
             .await?;
-        } else if let PreparedProvider::Remote(remote) = &self.storage.provider {
-            for event_id in &outgoing {
-                let bytes = log
-                    .event(event_id)
-                    .ok_or_else(|| {
-                        NookError::Database("Local identity event is unavailable.".to_owned())
-                    })?
-                    .serialize_storage_yaml()?;
-                let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
-                    event_id,
-                    location: &location,
-                    provider: remote.label(),
-                })?;
-                self.put_provider_event_at(remote, event).await?;
-            }
         }
         Ok((
             log,
