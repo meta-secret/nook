@@ -5,7 +5,6 @@
 )]
 
 use crate::EventDbQueueOutboxEntry;
-use crate::EventDbRemoveOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::manager::prepared_provider::S3Pull;
@@ -31,7 +30,6 @@ mod manifest;
 pub(in crate::manager) use checkpoint::PullCheckpoint;
 pub(in crate::manager) use manifest::ManifestWrite;
 mod outbox;
-use outbox::{OutboxIndexScope, PendingOutboxEvent};
 
 /// Whether a provider vault was chosen for a session that had none.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +59,7 @@ impl VaultPull {
             }
             Self::ManifestCurrent | Self::ManifestRepair => {
                 manager.vault.crypto.get()?;
-                manager.flush_s3_manifest().await
+                manager.flush_manifest().await
             }
         }
     }
@@ -195,13 +193,12 @@ impl NookVaultManager {
     ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
         let mut events = Vec::new();
         for event_id in event_ids {
-            // Listed names can outlive readable content (Drive junk duplicates).
-            // Skip absent ids so sync/assess can recover by publishing local bytes.
+            // Never acknowledge an advertised but unreadable security change.
             if let RemoteEventRead::Retrieved(bytes) =
                 self.read_current_provider_event(&event_id).await?
             {
                 events.push((event_id, bytes));
-            } else if self.storage.mode() == StorageMode::S3 {
+            } else {
                 return Err(EventError::MissingEvent {
                     event_id: event_id.into_inner(),
                 }
@@ -209,35 +206,6 @@ impl NookVaultManager {
             }
         }
         Ok(events)
-    }
-
-    async fn guard_current_provider_writable_for_active_store(
-        &mut self,
-        remote_ids: &BTreeSet<EventId>,
-    ) -> Result<(), NookError> {
-        if self.vault.store_id.trim().is_empty() || remote_ids.is_empty() {
-            return Ok(());
-        }
-        let local_ids: BTreeSet<EventId> =
-            NookDatabase::load_local_event_store(&self.vault.store_id)
-                .await?
-                .event_ids()
-                .into_iter()
-                .collect();
-        // Already-local remote ids share this store (content-addressed). Only fetch
-        // missing ids — foreign-store events never match local ids.
-        let missing = remote_ids
-            .difference(&local_ids)
-            .cloned()
-            .collect::<Vec<_>>();
-        if missing.is_empty() {
-            return Ok(());
-        }
-        let remote_events = self.fetch_current_provider_events(missing).await?;
-        let classification = RemoteEventBatch::new(&remote_events).classify(
-            RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
-        )?;
-        Self::guard_remote_event_log_classification(&classification)
     }
 
     pub(in crate::manager) async fn flush_sync_event_outbox(&mut self) -> Result<(), NookError> {
@@ -263,70 +231,7 @@ impl NookVaultManager {
         if self.storage.mode() == StorageMode::Local {
             return Ok(());
         }
-        if self.storage.mode() == StorageMode::S3 {
-            return self.flush_s3_manifest().await;
-        }
-        let provider_id = self.local_cache_ref();
-        let mut remote_ids = self.list_current_provider_event_ids().await?;
-        self.guard_current_provider_writable_for_active_store(&remote_ids)
-            .await?;
-        let local_ids = if self.vault.store_id.is_empty() {
-            OutboxIndexScope::Unrestricted
-        } else {
-            OutboxIndexScope::CurrentVault(
-                NookDatabase::load_local_event_store(&self.vault.store_id)
-                    .await?
-                    .event_ids()
-                    .into_iter()
-                    .collect::<BTreeSet<_>>(),
-            )
-        };
-        let mut pending = NookDatabase::load_outbox(&provider_id)
-            .await?
-            .into_iter()
-            .map(|(event_id, bytes)| Ok((EventId::parse(&event_id)?, bytes.into())))
-            .collect::<Result<Vec<_>, NookError>>()?;
-        RemoteEventWrites::new(&mut pending).order()?;
-        for (event_id, bytes) in pending {
-            let pending = PendingOutboxEvent {
-                provider_id: &provider_id,
-                event_id,
-                bytes,
-                local_ids: &local_ids,
-            };
-            if !pending.is_current() {
-                pending.discard().await?;
-                continue;
-            }
-            let event_id = pending.publish(self).await?.acknowledge().await?;
-            remote_ids.insert(event_id);
-        }
-
-        if !self.vault.store_id.is_empty() {
-            let local = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-            let mut missing = local
-                .missing_event_ids(&remote_ids)
-                .into_iter()
-                .map(|event_id| {
-                    let bytes = match local.get_bytes(&event_id) {
-                        LocalEventBytes::Stored(bytes) => bytes,
-                        LocalEventBytes::UnknownEvent => {
-                            return Err(NookError::Database(format!(
-                                "Local event {event_id} is missing"
-                            )));
-                        }
-                    };
-                    Ok((event_id, bytes))
-                })
-                .collect::<Result<Vec<_>, NookError>>()?;
-            RemoteEventWrites::new(&mut missing).order()?;
-            for (event_id, bytes) in missing {
-                self.put_current_provider_event_if_absent(&event_id, bytes.as_ref())
-                    .await?;
-                remote_ids.insert(event_id);
-            }
-        }
-        Ok(())
+        self.flush_manifest().await
     }
 
     /// Choose the vault a provider holds when none is chosen yet. Nothing
@@ -416,8 +321,8 @@ impl NookVaultManager {
     ) -> Result<VaultPull, NookError> {
         let remote_ids = self.discover_provider_event_ids_at(location).await?;
         let outcome = self.merge_provider_inventory(location, &remote_ids).await?;
-        if self.storage.mode() == StorageMode::S3 && !remote_ids.is_empty() {
-            self.admit_s3_manifest(location).await?;
+        if self.storage.mode() != StorageMode::Local && !remote_ids.is_empty() {
+            self.admit_manifest(location, &remote_ids).await?;
         }
         Ok(outcome)
     }
@@ -431,10 +336,10 @@ impl NookVaultManager {
             .inventory()
             .await?;
         let local_ids = inventory.available();
-        if self.storage.mode() == StorageMode::S3 && remote_ids.is_empty() {
+        if self.storage.mode() != StorageMode::Local && remote_ids.is_empty() {
             if local_ids.is_empty() {
                 return Err(NookError::Database(
-                    "No committed S3 vault history.".to_owned(),
+                    "No committed cloud vault history.".to_owned(),
                 ));
             }
             // A never-published local log is eligible for bootstrap, not a
@@ -442,7 +347,7 @@ impl NookVaultManager {
             self.event_log.inventories.s3.pending = S3Pull::Ordinary;
             return Ok(VaultPull::ManifestRepair);
         }
-        let outcome = if self.storage.mode() != StorageMode::S3 {
+        let outcome = if self.storage.mode() == StorageMode::Local {
             VaultPull::Ordinary
         } else if local_ids.is_subset(remote_ids) {
             VaultPull::ManifestCurrent
@@ -454,11 +359,7 @@ impl NookVaultManager {
         }
         self.event_log.checkpoint = PullCheckpoint::default();
         let missing_ids = remote_ids.difference(&local_ids).cloned();
-        let mut fetched = self.fetch_current_provider_events(missing_ids).await?;
-        if fetched.len() != remote_ids.difference(&local_ids).count() {
-            self.event_log.inventories.invalidate(location);
-            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
-        }
+        let fetched = self.fetch_current_provider_events(missing_ids).await?;
         let classification = RemoteEventBatch::new(&fetched).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
         )?;
@@ -468,9 +369,9 @@ impl NookVaultManager {
         if let RemoteEventLogClassification::SameStore { store_id } = classification
             && store_id != self.vault.store_id
         {
-            fetched.clear();
+            return Err(NookError::VaultFolderHoldsAnotherVault);
         }
-        let admission = if self.storage.mode() == StorageMode::S3 {
+        let admission = if self.storage.mode() != StorageMode::Local {
             Admission::Manifest(remote_ids)
         } else {
             Admission::Ordinary

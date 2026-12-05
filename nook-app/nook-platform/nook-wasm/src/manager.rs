@@ -797,7 +797,13 @@ mod tests {
         let stub = FetchStub::install(Vec::new()).map_err(|error| anyhow::anyhow!("{error}"))?;
         let event_id = nook_core::EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         match manager
-            .put_current_provider_event_if_absent(&event_id, b"not an event")
+            .publish_events_at(
+                &manager.current_vault_location()?,
+                super::event_log::ManifestWrite {
+                    approved: &std::collections::BTreeSet::new(),
+                    events: &[(event_id, b"not an event".to_vec().into())],
+                },
+            )
             .await
         {
             Err(NookError::Serialization(message)) => {

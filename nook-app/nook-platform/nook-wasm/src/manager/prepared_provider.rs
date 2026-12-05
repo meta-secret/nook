@@ -1,7 +1,9 @@
 //! The storage a session reads and writes: this browser's own store, or one
 //! sync provider prepared with exactly its own credential and target.
 
+mod cloud;
 mod discovery;
+pub(in crate::manager) use discovery::{CloudPublication, NativeAdmission};
 mod wake;
 pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
 use std::borrow::Cow;
@@ -333,6 +335,26 @@ impl PreparedRemote {
             self.remember(placed);
         }
         Ok(placement)
+    }
+
+    /// A manager publication follows the same operation's authenticated
+    /// discovery. An unfiled vault is placed by its writer, then the adapter
+    /// checks that the provider still permits creation in this namespace.
+    pub(in crate::manager) fn observed_placement(
+        &self,
+        location: &EventLogLocation,
+    ) -> VaultPlacement {
+        match location {
+            EventLogLocation::Identity(id) => {
+                VaultPlacement::Filed(PlacedNamespace::identity_log(id.clone()))
+            }
+            EventLogLocation::Vault(id) => self
+                .placements
+                .borrow()
+                .get(id)
+                .cloned()
+                .map_or(VaultPlacement::Unfiled, VaultPlacement::Filed),
+        }
     }
 
     /// Remember the folder a vault is filed under here.

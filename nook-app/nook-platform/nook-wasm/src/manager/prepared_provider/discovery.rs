@@ -1,17 +1,22 @@
-//! Pull inventories survive provider re-preparation, never authorization or a lock.
-//! Write and repair paths keep using the provider's authoritative listing.
+//! Native feeds survive re-preparation, never authorization or a lock.
+//! A fresh observation is required for every pull and publication.
 use super::S3Pull;
+use super::cloud::{NativeInventories, NativeScope};
 use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
-use crate::storage::drive_events::{DriveDiscovery, DriveEventStore};
+use crate::storage::checked_event_write::CheckedEventWrite;
+use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
+use crate::storage::event_store::RemoteEventStore;
 use crate::storage::github_events::{
-    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubRepository,
+    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication, GitHubRepository,
 };
 use crate::storage::icloud::{
-    ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation,
+    ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation, ICloudPublication,
 };
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
-use nook_core::{EventId, EventLogLocation, ProviderSecretText, Sha256Hex, VaultPlacement};
+use nook_core::{
+    EventId, EventLogLocation, PlacedNamespace, ProviderSecretText, Sha256Hex, VaultPlacement,
+};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::manager) struct ProviderInventories {
     pub(in crate::manager) s3: super::wake::S3Wakes,
     logs: BTreeMap<EventLogLocation, LogInventories>,
+    native: NativeInventories,
 }
 
 impl ProviderInventories {
@@ -122,60 +128,215 @@ impl PreparedRemote {
                 (listing.placement, listing.ids)
             }
             RemoteProvider::GoogleDrive(drive) => {
-                let VaultPlacement::Filed(placed) = self.placement(location).await? else {
-                    return Ok(BTreeSet::new());
-                };
-                drive.folders.borrow_mut().remove(&placed);
-                let store = DriveEventStore {
-                    token: &drive.token,
-                    parent: drive.namespace_folder(&placed).await?,
-                    location: placed.location(),
-                };
                 let discovery = InventoryRequest {
                     inventories: &mut log.drive,
                     provider,
                     token: &drive.token,
                 }
                 .scoped();
-                return store.discover_event_ids(discovery).await;
+                let placement = self.placement(location).await?;
+                let ids = match &placement {
+                    VaultPlacement::Unfiled => BTreeSet::new(),
+                    VaultPlacement::Filed(placed) => {
+                        drive.folders.borrow_mut().remove(placed);
+                        DriveEventStore {
+                            token: &drive.token,
+                            parent: drive.namespace_folder(placed).await?,
+                            location: placed.location(),
+                        }
+                        .discover_event_ids(discovery)
+                        .await?
+                    }
+                };
+                (placement, ids)
             }
             RemoteProvider::S3(s3) => {
-                let inventory = inventories.s3.inventory(provider.clone(), location);
-                let storage = S3Storage {
-                    connection: &s3.connection,
-                };
-                // The authenticated claim may be consumed once by this operation's
-                // publication. Never carry it forward to a subsequent discovery.
-                let placement = match location {
-                    EventLogLocation::Identity(_) => self.placement(location).await?,
-                    EventLogLocation::Vault(id) => {
-                        S3Discovery::vault_placement(inventory, &storage, id).await?
-                    }
-                };
-                let VaultPlacement::Filed(placed) = placement else {
-                    if let EventLogLocation::Vault(id) = location {
-                        SegmentCache::require_unfiled(&s3.connection, id).await?;
-                    }
-                    return Ok(BTreeSet::new());
-                };
-                self.remember(&placed);
-                let store = S3EventStore {
-                    storage,
-                    placed: &placed,
-                };
-                let ids = store.discover_event_ids(inventory).await?;
-                if matches!(location, EventLogLocation::Vault(_)) {
-                    inventories.s3.pending = S3Pull::Observed { provider, placed };
-                }
-                return Ok(ids);
+                return self
+                    .discover_s3(
+                        &s3.connection,
+                        PullDiscovery {
+                            location,
+                            inventories,
+                        },
+                    )
+                    .await;
             }
         };
+        let target = self.floor_ref()?;
+        let state = inventories.native.log(&target, location);
         match placement {
-            VaultPlacement::Filed(placed) => self.remember(&placed),
-            VaultPlacement::Unfiled => return Ok(BTreeSet::new()),
+            VaultPlacement::Filed(placed) => {
+                self.remember(&placed);
+                state
+                    .observe(
+                        NativeScope {
+                            target: &target,
+                            placed: &placed,
+                        },
+                        &ids,
+                    )
+                    .await
+            }
+            VaultPlacement::Unfiled => {
+                state.unfiled(&target, location).await?;
+                Ok(BTreeSet::new())
+            }
+        }
+    }
+
+    async fn discover_s3(
+        &self,
+        connection: &nook_core::S3Connection,
+        request: PullDiscovery<'_>,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        let PullDiscovery {
+            location,
+            inventories,
+        } = request;
+        let provider = self.cache_ref();
+        let inventory = inventories.s3.inventory(provider.clone(), location);
+        let storage = S3Storage { connection };
+        // The authenticated claim may be consumed once by this operation's
+        // publication. Never carry it forward to a subsequent discovery.
+        let placement = match location {
+            EventLogLocation::Identity(_) => self.placement(location).await?,
+            EventLogLocation::Vault(id) => {
+                S3Discovery::vault_placement(inventory, &storage, id).await?
+            }
+        };
+        let VaultPlacement::Filed(placed) = placement else {
+            if let EventLogLocation::Vault(id) = location {
+                SegmentCache::require_unfiled(connection, id).await?;
+            }
+            return Ok(BTreeSet::new());
+        };
+        self.remember(&placed);
+        let store = S3EventStore {
+            storage,
+            placed: &placed,
+        };
+        let ids = store.discover_event_ids(inventory).await?;
+        if matches!(location, EventLogLocation::Vault(_)) {
+            inventories.s3.pending = S3Pull::Observed { provider, placed };
         }
         Ok(ids)
     }
+}
+
+pub(in crate::manager) struct CloudPublication<'a> {
+    pub(in crate::manager) placed: &'a PlacedNamespace,
+    pub(in crate::manager) events: &'a [CheckedEventWrite<'a>],
+    pub(in crate::manager) approved: &'a BTreeSet<EventId>,
+    pub(in crate::manager) remote: &'a PreparedRemote,
+}
+
+impl ProviderInventories {
+    pub(in crate::manager) async fn admit_native(
+        &mut self,
+        request: NativeAdmission<'_>,
+    ) -> Result<(), NookError> {
+        let NativeAdmission {
+            target,
+            placed,
+            ids,
+        } = request;
+        self.native
+            .log(target, placed.location())
+            .admit(NativeScope { target, placed }, ids)
+            .await
+    }
+
+    pub(in crate::manager) fn retire(&mut self, target: String, location: &EventLogLocation) {
+        self.native.retire(target, location);
+        self.invalidate(location);
+    }
+
+    pub(in crate::manager) async fn publish_native(
+        &mut self,
+        request: CloudPublication<'_>,
+    ) -> Result<(), NookError> {
+        let CloudPublication {
+            remote,
+            placed,
+            approved,
+            events,
+        } = request;
+        let target = remote.floor_ref()?;
+        let slot = self.native.log(&target, placed.location());
+        let batch = events
+            .iter()
+            .map(|event| event.event_id().clone())
+            .collect::<BTreeSet<_>>();
+        let next = slot
+            .prepare(
+                NativeScope {
+                    target: &target,
+                    placed,
+                },
+                approved,
+                &batch,
+            )
+            .await?;
+        let log = self
+            .logs
+            .get_mut(placed.location())
+            .ok_or(NookError::CloudInventoryConflict)?;
+        let provider = remote.cache_ref();
+        match (&remote.provider, remote.event_store(placed).await?) {
+            (RemoteProvider::Github(github), RemoteEventStore::Github(store)) => {
+                let discovery = InventoryRequest {
+                    inventories: &mut log.github,
+                    provider,
+                    token: &github.token,
+                }
+                .scoped();
+                store
+                    .publish_events(GitHubPublication {
+                        events,
+                        approved,
+                        discovery,
+                    })
+                    .await?;
+            }
+            (RemoteProvider::GoogleDrive(drive), RemoteEventStore::GoogleDrive(store)) => {
+                let discovery = InventoryRequest {
+                    inventories: &mut log.drive,
+                    provider,
+                    token: &drive.token,
+                }
+                .scoped();
+                store
+                    .publish_events(DrivePublication {
+                        events,
+                        approved,
+                        discovery,
+                    })
+                    .await?;
+            }
+            (RemoteProvider::ICloud(icloud), RemoteEventStore::ICloud(store)) => {
+                let discovery = InventoryRequest {
+                    inventories: &mut log.icloud,
+                    provider,
+                    token: &icloud.token,
+                }
+                .scoped();
+                store
+                    .publish_events(ICloudPublication {
+                        events,
+                        approved,
+                        discovery,
+                    })
+                    .await?;
+            }
+            _ => return Err(NookError::CloudInventoryConflict),
+        }
+        slot.published(next).await
+    }
+}
+pub(in crate::manager) struct NativeAdmission<'a> {
+    pub(in crate::manager) target: &'a str,
+    pub(in crate::manager) placed: &'a PlacedNamespace,
+    pub(in crate::manager) ids: &'a BTreeSet<EventId>,
 }
 
 #[cfg(test)]
