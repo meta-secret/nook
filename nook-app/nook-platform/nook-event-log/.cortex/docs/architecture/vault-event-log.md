@@ -785,9 +785,10 @@ participant’s shared database. For a custom zone it tracks records by
 name, groups them by location and applies deletions. The same scan
 resolves placement and event IDs. Ambiguous placement fails discovery.
 Before publishing, CloudKit refreshes the inventory through the final
-page. In a custom zone the inventory and sync token advance together. A failed
-`changes/zone` request stops the operation. Only `_defaultZone` uses
-`records/query` for discovery.
+page. In a custom zone the inventory and sync token advance together.
+A `changes/zone` failure stops the operation except for
+[explicit expiry of a restored token](#interruption-and-failure).
+Only `_defaultZone` uses `records/query` for discovery.
 
 The writer verifies any records already present in a retried batch
 before creating missing records. It then refreshes the inventory and
@@ -1003,8 +1004,11 @@ must use authenticated discovery again.
 - **Provider failure.** An authorization error cannot turn a cached
   inventory into a successful read. Drive allows one fresh bootstrap
   for an expired cursor (`410`). Other feed errors fail the read.
-  If CloudKit rejects a zone token, report the failure and discard
-  that cursor. The next independent attempt can start without it.
+- **CloudKit expiry.** If CloudKit explicitly reports an expired
+  restored token, discard the partial index and restart the zone
+  feed once in the same operation. Keep the same authenticated caller
+  and history checks. A second expiry, an expired in-memory token during
+  ordinary sync or another refusal fails the read.
 
 ### Reusing S3 segments after restart
 
