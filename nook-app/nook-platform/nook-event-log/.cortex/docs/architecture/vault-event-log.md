@@ -278,19 +278,24 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
-When replacements fork, the reducer uses Automerge 0.12.0 to build a
-temporary document for each secret lineage. It holds opaque version
-IDs. Secret payloads stay outside Automerge. Nook rebuilds this state
-from signed events without storing or transmitting Automerge documents.
+When replacements fork, the reducer builds one temporary Automerge
+0.12.0 document per connected secret lineage. It derives an opaque token
+from the signed event ID, secret ID and an ordinal for repeated writes.
+The token identifies the Automerge actor and the value assigned to
+`version`. Secret payloads stay outside Automerge. Nook rebuilds this
+state from signed events without storing or transmitting the document.
 
-Each transaction starts from the changes the operation observed
-through signed parent links. An edit supersedes the version it names.
-A resolution writes its chosen ID in the context of the named versions
-the signer observed. Unseen concurrent versions remain available.
+The reducer in `nook-event-log/src/projection/replacements/register.rs`
+uses the signed ancestry to select the Automerge changes for each step.
 
-The reducer reads all concurrent values with `get_all`. Nook checks
-their lineage and excludes deleted or retired versions. Membership and
-security epochs keep their own authorization and conflict checks.
+- **Edit.** `transaction_at` starts from the observed changes to the
+  version the edit replaces. An unseen branch remains concurrent.
+- **Choice.** `get_all_at` checks that the chosen version was still
+  available in the signer’s view. Only the observed versions named in
+  the choice within that fork supply the transaction’s dependencies.
+- **Result.** `get_all` returns all surviving assignments. Nook maps
+  them back to secret IDs and excludes deleted or retired versions.
+  Membership and security epochs keep their own authorization checks.
 
 #### What a resolution can reject
 
