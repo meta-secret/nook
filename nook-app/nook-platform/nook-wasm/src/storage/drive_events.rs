@@ -271,10 +271,9 @@ impl DriveEventStore<'_> {
         let token = self.token;
         let parent = &self.parent;
         let token = token.expose();
-        let query = format!(
-            "name contains '.yaml' and {} and trashed=false",
-            Self::parent_query_fragment(parent)
-        );
+        // Drive name contains is prefix-only. List this folder and validate
+        // the digest, extension and app properties together in Rust.
+        let query = format!("{} and trashed=false", Self::parent_query_fragment(parent));
         let url = format!(
             "https://www.googleapis.com/drive/v3/files?q={}&fields=nextPageToken,incompleteSearch,files(id,name,appProperties,createdTime)&pageSize=1000",
             urlencoding::encode(&query)

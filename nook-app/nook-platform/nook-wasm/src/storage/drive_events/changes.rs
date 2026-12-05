@@ -403,14 +403,21 @@ mod tests {
         assert_eq!(store.discover_event_ids(&mut discovery).await?, both);
         assert_eq!(store.discover_event_ids(&mut discovery).await?, both);
         let calls = stub.calls();
-        assert_eq!(calls.len(), 6);
-        assert!(calls[0].contains(START));
-        assert!(calls[1].contains(FILES));
-        assert!(calls[2].contains("pageToken=second"));
-        assert!(calls[3].contains("pageToken=initial"));
-        assert!(calls[4].contains("pageToken=drain"));
-        assert!(calls[5].contains("pageToken=warm"));
-        assert!(calls[5].contains("includeRemoved=true"));
+        let [start, first, second, initial, drain, warm] = calls.as_slice() else {
+            anyhow::bail!("expected two listing pages and three changes pages")
+        };
+        assert!(start.contains(START));
+        for list in [first, second] {
+            assert!(list.contains(FILES));
+            let decoded = urlencoding::decode(list)?;
+            assert!(decoded.contains("?q='vault' in parents and trashed=false&"));
+            assert!(!decoded.contains("name contains"));
+        }
+        assert!(second.contains("pageToken=second"));
+        assert!(initial.contains("pageToken=initial"));
+        assert!(drain.contains("pageToken=drain"));
+        assert!(warm.contains("pageToken=warm"));
+        assert!(warm.contains("includeRemoved=true"));
         Ok(())
     }
 
@@ -427,7 +434,9 @@ mod tests {
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
         let mut trash = Fixture::file("new", SECOND, "vault");
-        trash["trashed"] = json!(true);
+        *trash
+            .get_mut("trashed")
+            .ok_or_else(|| anyhow::anyhow!("missing trash flag"))? = json!(true);
         let stub = FetchStub::install(vec![
             Fixture::start(),
             Fixture::list(),
@@ -511,7 +520,7 @@ mod tests {
             assert!(matches!(discovery.0, DiscoveryState::Cold));
             assert_eq!(stub.calls().len(), 5);
             assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
-            assert!(stub.calls()[5].contains(START));
+            assert!(stub.calls().get(5).is_some_and(|call| call.contains(START)));
         }
         Ok(())
     }
@@ -528,12 +537,17 @@ mod tests {
         let fixture = Fixture::new()?;
         let store = fixture.store("vault");
         let mut folder = Fixture::file("root", FIRST, "another");
-        folder["mimeType"] = json!("application/vnd.google-apps.folder");
+        *folder
+            .get_mut("mimeType")
+            .ok_or_else(|| anyhow::anyhow!("missing mime type"))? =
+            json!("application/vnd.google-apps.folder");
         if let Some(fields) = folder.as_object_mut() {
             fields.remove("appProperties");
         }
         let mut invisible = Fixture::file("a", FIRST, "vault");
-        invisible["parents"] = json!([]);
+        *invisible
+            .get_mut("parents")
+            .ok_or_else(|| anyhow::anyhow!("missing parent list"))? = json!([]);
         for change in [
             json!({"fileId":"root","removed":false,"file":folder}),
             json!({"fileId":"a","removed":false,"file":invisible}),
@@ -556,7 +570,7 @@ mod tests {
             );
             assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
             assert!(matches!(discovery.0, DiscoveryState::Cold));
-            assert!(stub.calls()[4].contains(FILES));
+            assert!(stub.calls().last().is_some_and(|call| call.contains(FILES)));
         }
         Ok(())
     }
