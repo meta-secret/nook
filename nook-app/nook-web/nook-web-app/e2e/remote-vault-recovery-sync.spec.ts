@@ -1,114 +1,171 @@
+import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test, type Page } from './fixtures'
+import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
 import {
   addSecret,
   assertVaultReady,
-  clearBrowserVault,
-  connectLocalVault,
+  connectGithubSyncProviderFromSettings,
+  createFirstRunKey,
+  nameFirstVault,
+  ManagePage,
+  openManagePage,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  installPasskeyMock,
-  keepVaultIdleLockDisabled,
   disableLoginAutoUnlock,
-  removeE2eDummyGithubSyncProvider,
-  reloadUnlockWithSyncProvider,
-  revealSecretInRow,
+  keepVaultIdleLockDisabled,
+  reconnectSyncVault,
+  revealSecretValue,
+  saveApiKeyInVault,
   UI_TIMEOUT_MS,
   uniqueSecretKey,
-  reconnectSyncVault,
   waitForLoadedSyncProviders,
-  waitForSecretOnDevice,
   waitForVaultOperationsIdle,
-  E2E_UNKNOWN_ACCOUNT,
+  waitForVaultSyncIdle,
 } from './helpers'
 import {
   createSyncTarget,
   E2eSyncProviderId,
-  installSyncRemote,
   resetSyncRemote,
   waitForSyncRemoteState,
   type LocalFileSyncE2eTarget,
 } from './sync-provider'
 
-test.describe('an emptied provider receives the vault again (local-first sync)', () => {
-  test.describe.configure({ mode: 'serial' })
+async function connectBackup(page: Page, target: LocalFileSyncE2eTarget) {
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-open-vault').click()
+  await nameFirstVault(page, 'Local recovery')
+  await page.getByTestId('identity-protection-action').click()
+  const guide = page.getByTestId('setup-guide')
+  await guide.getByTestId('provider-option-oauth-file').click()
+  await guide
+    .getByTestId('guided-inventory-backup')
+    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await guide
+    .getByTestId('add-device-skip')
+    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await disableLoginAutoUnlock(page)
+  await waitForLoadedSyncProviders(page)
+}
 
-  let vaultPage: Page
-  let target: LocalFileSyncE2eTarget
-
-  test.beforeAll(async ({ browser }) => {
-    target = createSyncTarget('', 'remote-recovery', E2eSyncProviderId.File)
-    vaultPage = await browser.newPage()
-    await installPasskeyMock(vaultPage)
-    await installSyncRemote(vaultPage, target)
-    await vaultPage.goto('/app/')
-    await clearBrowserVault(vaultPage)
-    await vaultPage.reload()
-    await connectLocalVault(vaultPage)
-    await disableLoginAutoUnlock(vaultPage)
-    await reloadUnlockWithSyncProvider(vaultPage, {
-      providers: [
-        {
-          id: 'e2e-remote-recovery',
-          label: 'File',
-          fileName: target.repoName,
-          accessToken: target.pat,
-          account: E2E_UNKNOWN_ACCOUNT,
-        },
-      ],
-      sharedStub: target.stub,
-    })
-    await waitForLoadedSyncProviders(vaultPage)
+function observeDrive(page: Page) {
+  const attempts = { reads: 0, writes: new Array<string>() }
+  page.on('request', (request) => {
+    if (new URL(request.url()).hostname !== 'www.googleapis.com') return
+    const method = request.method()
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      attempts.writes.push(method)
+    }
   })
-
-  test.afterAll(async () => {
-    await vaultPage?.close()
+  page.on('response', (response) => {
+    const url = new URL(response.url())
+    if (
+      url.hostname === 'www.googleapis.com' &&
+      ['/drive/v3/files', '/drive/v3/changes'].includes(url.pathname) &&
+      response.request().method() === 'GET' &&
+      response.ok()
+    )
+      attempts.reads++
   })
+  return attempts
+}
 
-  test('unlocks from local vault and re-syncs after remote file was deleted', async () => {
-    const key = uniqueSecretKey('e2e-recover')
-    const value = 'recovered-from-local-vault'
-
-    await addSecret(vaultPage, key, value, target)
-    resetSyncRemote(target)
-
-    await vaultPage.reload()
-    await installSyncRemote(vaultPage, target)
-    // The reload drops the page's idle guard; a slow sync after unlock
-    // must not let the 2.5s e2e idle lock close the vault mid-test.
-    await keepVaultIdleLockDisabled(vaultPage)
-
-    await expect(vaultPage.getByTestId('login-gate')).toBeVisible({
-      timeout: UI_TIMEOUT_MS,
-    })
-
-    await reconnectSyncVault(vaultPage)
-    await assertVaultReady(vaultPage)
-    await waitForLoadedSyncProviders(vaultPage)
-
-    await waitForSecretOnDevice(vaultPage, key)
-    const row = vaultPage.getByTestId('secret-row').filter({ hasText: key })
-    await revealSecretInRow(row)
-    await row.getByText(value).waitFor()
-
-    await removeE2eDummyGithubSyncProvider(vaultPage)
-    await expect
-      .poll(
-        async () => {
-          await waitForVaultOperationsIdle(vaultPage)
-          await vaultPage.evaluate(async () => {
-            const vault = window.__nookVault
-            await vault?.runFanOutSyncAfterLocalSave?.()
-            await vault?.manualSync?.()
-          })
-          await waitForVaultOperationsIdle(vaultPage)
-          const snapshot = await waitForSyncRemoteState(
-            target,
-            (state) => state.secretIds.length >= 1,
-            { timeoutMs: 1_000 },
-          ).catch(() => {})
-          return ((v) => (v ? v : 0))(snapshot?.secretIds.length)
-        },
-        { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-      )
-      .toBeGreaterThanOrEqual(1)
+async function retryOutbox(page: Page) {
+  return page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Expected an unlocked vault')
+    const flushed = await vault.runFanOutSyncAfterLocalSave()
+    if (flushed.isErr()) return flushed.error.translationKey
+    return flushed.value.outboxFlushes.map((flush) => flush.kind)
   })
+}
+
+async function manualSync(page: Page) {
+  return page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Expected an unlocked vault')
+    const result = await vault.manualSync()
+    if (result.isErr()) return result.error.translationKey
+    return result.value
+  })
+}
+
+test('retains local secrets and refuses to refill an erased provider after restart', async ({
+  page,
+}) => {
+  const target = createSyncTarget('', 'remote-recovery', E2eSyncProviderId.File)
+  await connectBackup(page, target)
+  const saved = uniqueSecretKey('backed-up')
+  await addSecret(page, saved, 'local-copy', target)
+  await waitForVaultOperationsIdle(page)
+  expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  const published = target.stub.getEventFileCount()
+  expect(published).toBeGreaterThan(0)
+
+  // Leave an actual local edit in the durable outbox before the remote loss.
+  const pending = uniqueSecretKey('offline')
+  target.stub.partitionPage(page)
+  await saveApiKeyInVault(page, pending, 'queued-copy')
+  await waitForVaultOperationsIdle(page)
+  await expect(
+    page.getByTestId('secret-row').filter({ hasText: pending }),
+  ).toBeVisible()
+
+  expect(target.stub.getEventFileCount()).toBe(published)
+  const attempts = observeDrive(page)
+  resetSyncRemote(target)
+  target.stub.healPage(page)
+  await page.reload()
+  await keepVaultIdleLockDisabled(page)
+  await expect(page.getByTestId('login-gate')).toBeVisible({
+    timeout: UI_TIMEOUT_MS,
+  })
+  await reconnectSyncVault(page)
+  await assertVaultReady(page)
+  await waitForLoadedSyncProviders(page)
+  expect(await revealSecretValue(page, saved)).toBe('local-copy')
+  expect(await revealSecretValue(page, pending)).toBe('queued-copy')
+
+  await waitForVaultSyncIdle(page)
+  await waitForVaultOperationsIdle(page)
+  const beforeRetry = attempts.reads
+  expect(await retryOutbox(page)).toBe(I18N_KEYS.AuthStorageSyncFailed)
+  expect(attempts.reads).toBeGreaterThan(beforeRetry)
+  const beforeRefresh = attempts.reads
+  expect(await manualSync(page)).toBe(I18N_KEYS.AuthStorageSyncFailed)
+  await expect(page.getByTestId('vault-error')).toContainText(
+    enLocale.auth_storage.sync_failed,
+  )
+  await waitForVaultOperationsIdle(page)
+  expect(attempts.reads).toBeGreaterThan(beforeRefresh)
+  expect(attempts.writes).toEqual([])
+  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getEventFileCount()).toBe(0)
+
+  await openManagePage(page, ManagePage.Sync)
+  await waitForVaultSyncIdle(page)
+  await waitForVaultOperationsIdle(page)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByTestId(/^remove-provider-/).click()
+  await expect(page.getByTestId('sync-providers-empty')).toBeVisible()
+
+  // Only an explicitly selected, distinct target may receive the retained log.
+  const fresh = createSyncTarget(
+    '',
+    'explicit-recovery',
+    E2eSyncProviderId.GitHub,
+  )
+  if (!fresh.stub)
+    throw new Error('Recovery requires an isolated GitHub fixture')
+  await fresh.stub.install(page, { repoName: fresh.repoName })
+  await connectGithubSyncProviderFromSettings(page, fresh.repoName, fresh.pat)
+  await waitForSyncRemoteState(
+    fresh,
+    (snapshot) => snapshot.secretIds.length === 2,
+  )
+  expect(fresh.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  await waitForVaultOperationsIdle(page)
+  expect(attempts.writes).toEqual([])
+  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getEventFileCount()).toBe(0)
 })
