@@ -16,7 +16,7 @@ use nook_core::{
     EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace, ProviderVaultObservation,
 };
 
-use super::{S3EventStore, S3Storage};
+use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
 use crate::storage::provider_vault_listing::{
     CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
@@ -90,7 +90,11 @@ impl ProviderLocation for S3VaultListing<'_> {
             storage: self.storage,
             placed: write.namespace,
         }
-        .put_checked(write.event)
+        .publish_events(S3Publication {
+            publisher: write.publisher,
+            events: std::slice::from_ref(&write.event),
+            discovery: &mut S3Discovery::default(),
+        })
         .await
     }
 }
@@ -192,6 +196,7 @@ mod browser_tests {
             location
                 .put_identity_event(IdentityEventPut {
                     identity_id: &stranger,
+                    publisher: &nook_core::DeviceId::parse("0123456789abcdef")?,
                     event_id: &event_id,
                     bytes: &EventStorageBytes::from(b"kind: join\n".to_vec()),
                 })
