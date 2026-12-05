@@ -17,6 +17,7 @@ import {
 import {
   scanState,
   widgetState,
+  WidgetCredentialActuation,
 } from '../../../../nook-web-extension/src/content/autofill/state'
 import { workflowUi } from '../../../../nook-web-extension/src/content/autofill/workflow-ui'
 import { PilotVaultConnectionKind } from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
@@ -99,9 +100,124 @@ beforeEach(() => {
 })
 afterEach(() => {
   workflowUi.removeWidget()
+  widgetState.busy = false
+  widgetState.credentialActuation = WidgetCredentialActuation.Idle
   interaction.clear()
   document.body.replaceChildren()
   vi.restoreAllMocks()
+})
+
+describe('retaining a focused presentation between unrelated changes', () => {
+  test('checks the mounted field without messaging or inspecting its value', async () => {
+    const scan = new PassiveScan()
+    expect(interaction.canRetainPassiveSurface()).toBe(false)
+    await scan.mount()
+    scan.field.focus()
+    const value = vi.spyOn(scan.field, 'value', 'get')
+    document.body.append(document.createElement('button'))
+    expect(interaction.canRetainPassiveSurface()).toBe(true)
+    expect(interaction.canRetainPassiveSurface()).toBe(true)
+    expect(value).not.toHaveBeenCalled()
+    expect(scan.messages()).toEqual([])
+    expect(workflowUi.loadPilotVaultConnection).toHaveBeenCalledOnce()
+  })
+  test.each([
+    'blur',
+    'new target',
+    'new origin',
+    'detached',
+    'disabled',
+    'readonly',
+    'hidden ancestor',
+    'metadata',
+    'busy',
+    'selection',
+    'dismissed',
+    'detached widget',
+    'cleared',
+  ])('rejects %s without messaging', async (change) => {
+    const scan = new PassiveScan()
+    await scan.mount()
+    const container = document.createElement('section')
+    document.body.append(container)
+    container.append(scan.field)
+    scan.field.focus()
+    expect(interaction.canRetainPassiveSurface()).toBe(true)
+    switch (change) {
+      case 'blur':
+        scan.field.blur()
+        break
+      case 'new target':
+        sensor.retain(scan.field)
+        break
+      case 'new origin':
+        vi.spyOn(location, 'origin', 'get').mockReturnValue(
+          'https://other.example',
+        )
+        break
+      case 'detached':
+        scan.field.remove()
+        break
+      case 'disabled':
+        scan.field.disabled = true
+        break
+      case 'readonly':
+        scan.field.readOnly = true
+        break
+      case 'hidden ancestor':
+        container.style.display = 'none'
+        break
+      case 'metadata':
+        scan.field.autocomplete = 'one-time-code'
+        break
+      case 'busy':
+        widgetState.busy = true
+        break
+      case 'selection':
+        widgetState.credentialActuation =
+          WidgetCredentialActuation.FocusedSelection
+        break
+      case 'dismissed':
+        widgetState.dismissed = true
+        break
+      case 'detached widget':
+        document.querySelector('aside')?.remove()
+        break
+      case 'cleared':
+        interaction.clear()
+        break
+    }
+    expect(interaction.canRetainPassiveSurface()).toBe(false)
+    expect(scan.messages()).toEqual([])
+  })
+  test('a changed form owner needs a live scan even if the field metadata matches', async () => {
+    const scan = new PassiveScan()
+    await scan.mount()
+    scan.field.focus()
+    const form = document.createElement('form')
+    form.id = 'other-login'
+    document.body.append(form)
+    scan.field.setAttribute('form', form.id)
+    expect(scan.field.form).toBe(form)
+    expect(interaction.canRetainPassiveSurface()).toBe(false)
+    expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+    expect(scan.messages()).toEqual([Message.RevalidateFocusedCredentialField])
+    expect(interaction.canRetainPassiveSurface()).toBe(true)
+  })
+  test('opening the picker always revalidates and prevents passive reuse', async () => {
+    const scan = new PassiveScan()
+    await scan.mount()
+    scan.field.focus()
+    expect(interaction.canRetainPassiveSurface()).toBe(true)
+    const response = Effect.runSync(Deferred.make<Delivery>())
+    scan.send.mockReturnValueOnce(Effect.runPromise(Deferred.await(response)))
+    const pending = interaction.choose()
+    expect(interaction.canRetainPassiveSurface()).toBe(false)
+    expect(scan.messages()).toEqual([Message.RevalidateFocusedCredentialField])
+    Effect.runSync(Deferred.succeed(response, unavailable))
+    await pending
+    expect(interaction.canRetainPassiveSurface()).toBe(false)
+  })
 })
 
 describe('passive focused credential scans', () => {

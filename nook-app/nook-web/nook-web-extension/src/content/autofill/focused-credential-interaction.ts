@@ -16,7 +16,11 @@ import {
   type WebsiteLoginSelectedMessage,
 } from '../../lib/login-picker-messages'
 import { BROWSER_MESSAGE_KEYS } from '../../lib/browser-message-keys'
-import { passwordFormCredentialInteraction } from '../../../../nook-web-shared/src/extension/password-forms'
+import { PageInputRendering } from '../../../../nook-web-shared/src/extension/authentication-input-surface'
+import {
+  passwordFieldDiscovery,
+  passwordFormCredentialInteraction,
+} from '../../../../nook-web-shared/src/extension/password-forms'
 import { FocusedCredentialObservation } from './focused-credential-observation'
 import {
   FocusedCredentialTargetSensor,
@@ -42,6 +46,7 @@ import {
   scanState,
   widgetState,
   WidgetCredentialActuation,
+  WidgetHostKind,
   WidgetSelectionAdmission,
 } from './state'
 import { workflowUi } from './workflow-ui'
@@ -94,6 +99,8 @@ type FocusedSurface =
       readonly kind: FocusedSurfaceKind.Visible
       observation: FocusedCredentialObservation
       metadata: string
+      owner: HTMLInputElement['form']
+      readonly epoch: number
       readonly opportunity: FocusedCredentialOpportunity
       readonly selection: FocusedCredentialSelection
       readonly widget: FocusedFieldWidget
@@ -112,6 +119,7 @@ type FocusedRenderRequest = {
   readonly epoch: number
   readonly sequence: number
   readonly metadata: string
+  readonly owner: HTMLInputElement['form']
 }
 type FocusedPickerMount = {
   readonly surface: VisibleFocusedSurface
@@ -165,6 +173,33 @@ export class FocusedCredentialInteraction {
   constructor(private readonly dependencies: FocusedInteractionDependencies) {}
   get hasSurface(): FocusedSurfaceKind {
     return this.surface.kind
+  }
+  /** Presentation only. Choosing, revealing and filling still revalidate with Rust. */
+  canRetainPassiveSurface(): boolean {
+    const surface = this.surface
+    switch (surface.kind) {
+      case FocusedSurfaceKind.Empty:
+        return false
+      case FocusedSurfaceKind.Visible:
+        break
+    }
+    const { target } = surface.observation
+    const host = widgetState.host
+    return (
+      surface.epoch === this.epoch &&
+      this.picker.kind === FocusedPickerKind.Closed &&
+      widgetState.selectionAdmission() === WidgetSelectionAdmission.Available &&
+      host.kind === WidgetHostKind.Attached &&
+      host.mountedElement === surface.widget.shell.host &&
+      this.dependencies.sensor.target === target &&
+      this.localDisposition(surface) === FocusedUiDisposition.Ready &&
+      target.input.ownerDocument.activeElement === target.input &&
+      target.input.form === surface.owner &&
+      passwordFieldDiscovery.inputRendering(target.input) ===
+        PageInputRendering.Rendered &&
+      JSON.stringify(surface.observation.classificationRequest) ===
+        surface.metadata
+    )
   }
   private scanCurrentness(
     generation: FocusedScanGeneration,
@@ -342,6 +377,7 @@ export class FocusedCredentialInteraction {
           // A refocus can replace the retained target without replacing the widget.
           surface.observation = request.observation
           surface.metadata = request.metadata
+          surface.owner = request.owner
           return FocusedUiDisposition.Ready
       }
     },
@@ -377,6 +413,8 @@ export class FocusedCredentialInteraction {
         kind: FocusedSurfaceKind.Visible,
         observation: request.observation,
         metadata: request.metadata,
+        owner: request.owner,
+        epoch: request.epoch,
         opportunity: request.recognition.focusedOpportunity,
         selection: request.recognition.focusedSelection,
         widget,
@@ -411,6 +449,7 @@ export class FocusedCredentialInteraction {
         const observation = new FocusedCredentialObservation(target)
         const classification = observation.classificationRequest
         const metadata = JSON.stringify(classification)
+        const owner = target.input.form
         const generation: FocusedScanGeneration = { epoch, sequence }
         const surface = this.surface
         // Rust revalidates the live field against the retained opportunity.
@@ -437,6 +476,7 @@ export class FocusedCredentialInteraction {
                 this.clear()
                 break
               case FocusedUiDisposition.Ready:
+                surface.owner = owner
                 break
             }
             return disposition
@@ -479,6 +519,7 @@ export class FocusedCredentialInteraction {
           epoch,
           sequence,
           metadata,
+          owner,
         }
         switch (this.renderDisposition(request)) {
           case FocusedUiDisposition.Unavailable:
