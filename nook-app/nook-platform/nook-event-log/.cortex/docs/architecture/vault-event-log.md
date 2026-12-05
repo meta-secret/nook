@@ -782,13 +782,13 @@ CloudKit reads zone changes in the owner’s private database or a
 participant’s shared database. For a custom zone it tracks records by
 name, groups them by location and applies deletions. The same scan
 resolves placement and event IDs. Ambiguous placement fails discovery.
-Before publishing, CloudKit drains fresh changes through the final
-page. The inventory and sync token advance together. A failed
+Before publishing, CloudKit refreshes the inventory through the final
+page. In a custom zone the inventory and sync token advance together. A failed
 `changes/zone` request stops the operation. Only `_defaultZone` uses
 `records/query` for discovery.
 
 The writer verifies any records already present in a retried batch
-before creating missing records. It then drains the feed again and
+before creating missing records. It then refreshes the inventory and
 checks that the placement still matches and the inventory contains
 exactly the approved IDs and the batch. The write response alone
 cannot advance the cursor.
@@ -807,8 +807,10 @@ tree or ambiguous placement fails discovery.
 For an existing branch, the writer verifies any replayed bytes against
 the listed blob SHA. The GraphQL mutation `createCommitOnBranch` adds
 missing event paths only when `expectedHeadOid` matches. A competing
-commit invalidates that expectation. An empty repository needs an
-initial create through the Contents API. No write force-updates a branch.
+commit invalidates that expectation. For a large upload, each batch
+uses the previous commit’s result as its expected parent. An interruption
+can leave earlier batches committed. An empty repository needs an initial
+create through the Contents API. No write force-updates a branch.
 
 #### Admission and publication
 
