@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import type { Request } from '@playwright/test'
+import { Effect, Latch, Option, Schema } from 'effect'
 import { expect, test, type Page } from './fixtures'
 import {
   addSecret,
@@ -51,9 +54,110 @@ import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' wi
 const KEYRING_NAME = 'S3 keyring'
 const SECRET_VALUE = 's3-sync-provider-secret-value'
 
+const head = Schema.Struct({ hash: Schema.String, sequence: Schema.Number })
+const address = {
+  version: Schema.Literal('V2'),
+  publisher: Schema.String,
+  placement: Schema.String,
+}
+const pointer = Schema.Struct({ ...address, tip: Schema.String, head })
+const segment = Schema.Struct({
+  ...address,
+  change: Schema.String,
+  event: Schema.String,
+  previous: Schema.Union([
+    Schema.Literal('First'),
+    Schema.Struct({
+      Prior: Schema.Struct({ digest: Schema.String, head }),
+    }),
+  ]),
+})
+const readPointer = Schema.decodeUnknownOption(Schema.fromJsonString(pointer))
+const readSegment = Schema.decodeUnknownOption(Schema.fromJsonString(segment))
+
+/** Retain only digests and sequence numbers, never raw S3 bodies or signed URLs. */
+class VaultPublications {
+  private readonly segments = new Map<string, typeof pointer.Type>()
+  private readonly parents = new Map<string, string>()
+  private readonly attempts: Array<Option.Option<typeof pointer.Type>> = []
+
+  uploaded(path: string, body: string) {
+    const parsed = readSegment(body)
+    if (Option.isNone(parsed)) return
+    const { placement, publisher, previous, change } = parsed.value
+    const tip = createHash('sha256').update(body).digest('hex')
+    if (!path.endsWith('/segments/' + tip + '.json')) return
+    const bytes = Buffer.from(change, 'base64')
+    // An uncompressed Automerge change has a four-byte magic, the first
+    // four bytes of its SHA-256 checksum, then chunk type 1 and its data.
+    if (bytes.toString('hex', 0, 4) !== '856f4a83' || bytes[8] !== 1) return
+    const hash = createHash('sha256').update(bytes.subarray(8)).digest('hex')
+    if (bytes.toString('hex', 4, 8) !== hash.slice(0, 8)) return
+    let sequence = 1
+    if (previous !== 'First') {
+      const parent = this.segments.get(previous.Prior.digest)
+      if (
+        !parent ||
+        parent.publisher !== publisher ||
+        parent.placement !== placement ||
+        parent.head.hash !== previous.Prior.head.hash ||
+        parent.head.sequence !== previous.Prior.head.sequence
+      )
+        return
+      this.parents.set(tip, parent.tip)
+      sequence = parent.head.sequence + 1
+    }
+    const expected: typeof pointer.Type = {
+      version: 'V2',
+      placement,
+      publisher,
+      tip,
+      head: { hash, sequence },
+    }
+    this.segments.set(tip, expected)
+  }
+
+  attempted(path: string, body: string) {
+    this.attempts.push(
+      Option.filter(readPointer(body), (value) =>
+        path.endsWith('/manifests/' + value.publisher + '.json'),
+      ),
+    )
+  }
+
+  expectAdditionSince(before: number) {
+    const writes = this.attempts.slice(before)
+    expect(writes.length).toBeGreaterThan(0)
+    const prior = this.attempts.at(before - 1)
+    const tips = new Set<string>()
+    for (const write of writes) {
+      expect(Option.isSome(write), 'V2 pointer with an Automerge head').toBe(
+        true,
+      )
+      if (Option.isNone(write)) throw new Error('Invalid vault pointer')
+      const expected = this.segments.get(write.value.tip)
+      expect(
+        expected,
+        'pointer references a verified Automerge change',
+      ).toEqual(write.value)
+      if (before > 0) {
+        if (!prior || Option.isNone(prior))
+          throw new Error('Missing prior Automerge head')
+        expect(this.parents.get(write.value.tip)).toBe(prior.value.tip)
+      } else {
+        expect(write.value.head.sequence).toBe(1)
+      }
+      tips.add(write.value.tip)
+    }
+    // Recovery after an interrupted PUT may retry the same change, never append it twice.
+    expect(tips.size).toBe(1)
+  }
+}
+
 /** Count object classes only. Signed URLs, headers and payloads stay out of diagnostics. */
 function observeSync(page: Page) {
   const traffic = {
+    publications: new VaultPublications(),
     eventLists: 0,
     segmentLists: 0,
     manifestLists: 0,
@@ -80,7 +184,10 @@ function observeSync(page: Page) {
       else if (url.pathname.includes('/segments/')) traffic.segmentReads++
     }
     if (request.method() === 'PUT' && url.pathname.includes('/manifests/')) {
-      if (vaultManifest(url)) traffic.vaultAttempts++
+      if (vaultManifest(url)) {
+        traffic.vaultAttempts++
+        traffic.publications.attempted(url.pathname, request.postData() || '')
+      }
       const headers = request.headers()
       if (!headers['if-match'] && headers['if-none-match'] !== '*')
         traffic.unconditionalWrites++
@@ -92,6 +199,8 @@ function observeSync(page: Page) {
     if (url.origin !== new URL(LOCAL_S3_ENDPOINT).origin) return
     const path = url.pathname
     if (/\/store_[^/]+\/events\//.test(path)) traffic.eventWrites++
+    if (/\/store_[^/]+\/segments\//.test(path))
+      traffic.publications.uploaded(path, response.request().postData() || '')
     if (!path.includes('/manifests/')) return
     const publishers = path.includes('/log/manifests/')
       ? traffic.identityPublishers
@@ -211,6 +320,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await waitForSecretOnDevice(peer, initial.key)
       await openVaultPage(page)
       await completedSync(page)
+      const attempts = traffic.vaultAttempts
       const before = traffic.eventWrites
       const key = uniqueSecretKey('interrupted')
       const manifest = vaultManifest
@@ -240,6 +350,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
       await unlockVaultOnLogin(page)
       await completedSync(page)
       expect(traffic.vaultAttempts).toBeGreaterThan(priorAttempts)
+      traffic.publications.expectAdditionSince(attempts)
       await completedSync(peer)
       await waitForSecretOnDevice(peer, key)
       await expect(row).toHaveCount(1)
@@ -282,8 +393,97 @@ test.describe('S3-compatible storage as the sync provider', () => {
     await completedSync(page)
     expect(traffic.vaultAttempts).toBe(attempts + 1)
     expect(committed).toBe(1)
+    traffic.publications.expectAdditionSince(attempts)
     expect(await revealSecretValue(page, key)).toBe(SECRET_VALUE)
     expectManifestSync(traffic)
+  })
+
+  test('overlapping publishers converge through distinct Automerge heads', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(180_000)
+    const owner = observeSync(page)
+    const initial = await keepSecretOnS3(
+      page,
+      keptKeyring(uniqueS3KeyPrefix('overlap')),
+    )
+    const context = await createIsolatedContext(browser)
+    try {
+      const peer = await context.newPage()
+      const joiner = observeSync(peer)
+      await joinIdentityThroughCode({
+        member: page,
+        joiner: peer,
+        expectedMembers: 2,
+      })
+      await waitForSecretOnDevice(peer, initial.key)
+      await openVaultPage(page)
+      const devices = [page, peer]
+      for (const device of devices) await completedSync(device)
+      const ownerBefore = owner.vaultAttempts
+      const joinerBefore = joiner.vaultAttempts
+      const keyA = uniqueSecretKey('publisher-a')
+      const keyB = uniqueSecretKey('publisher-b')
+      const writers = new Map<Page, Request>()
+      const bothReady = Latch.makeUnsafe()
+      // Neither pointer may become visible to S3 before both devices have
+      // independently uploaded their segment and prepared a conditional PUT.
+      for (const device of devices) {
+        await device.route(vaultManifest, async (route) => {
+          if (route.request().method() !== 'PUT') return route.fallback()
+          if (!writers.has(device)) writers.set(device, route.request())
+          if (writers.size === 2) bothReady.openUnsafe()
+          await bothReady.await.pipe(Effect.runPromise)
+          await route.fallback()
+        })
+      }
+      try {
+        await Effect.runPromise(
+          Effect.all(
+            [
+              Effect.promise(() => saveApiKeyInVault(page, keyA, 'value-a')),
+              Effect.promise(() => saveApiKeyInVault(peer, keyB, 'value-b')),
+              bothReady.await,
+            ],
+            { concurrency: 3 },
+          ).pipe(Effect.timeout('15 seconds')),
+        )
+        const publishers = new Set<string>()
+        for (const request of writers.values()) {
+          publishers.add(new URL(request.url()).pathname)
+          expect((await request.response())?.ok()).toBe(true)
+        }
+        expect(publishers.size).toBe(2)
+        for (const device of devices) {
+          await expect(device.getByTestId('add-secret-panel')).toBeHidden({
+            timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+          })
+          await waitForVaultSyncIdle(device)
+        }
+      } finally {
+        bothReady.openUnsafe()
+        for (const device of devices) await device.unroute(vaultManifest)
+      }
+      for (const device of devices) {
+        await completedSync(device)
+        for (const [key, value] of [
+          [keyA, 'value-a'],
+          [keyB, 'value-b'],
+        ] as const) {
+          await expect(
+            device.getByTestId('secret-row').filter({ hasText: key }),
+          ).toHaveCount(1)
+          expect(await revealSecretValue(device, key)).toBe(value)
+        }
+      }
+      owner.publications.expectAdditionSince(ownerBefore)
+      joiner.publications.expectAdditionSince(joinerBefore)
+      expectManifestSync(owner)
+      expectManifestSync(joiner)
+    } finally {
+      await context.close()
+    }
   })
 
   test('first run creates a keyring on S3, and its vault opens and keeps a secret', async ({
