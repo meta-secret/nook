@@ -19,6 +19,7 @@ import {
   PasswordFormScopeKind,
   passwordFormInteraction,
 } from '../../nook-web-shared/src/extension/password-forms'
+import { BROWSER_MESSAGE_KEYS } from '../src/lib/browser-message-keys'
 import { ExtensionRuntimeRequestType } from '../src/lib/extension-runtime-request-type'
 import type {
   WebsiteLoginSaveActionResponse,
@@ -663,6 +664,9 @@ test('keeps a submitted login offer when the success page advances the scan', as
   const initialSequence = scanState.sequence
   const staging = native.capture(loginSaveInteraction)
   scanState.sequence = initialSequence + 1
+  loginSaveInteraction.pendingSaveStaged()
+  await loginSaveInteraction.loadPendingSaveOffer()
+  expect(scanState.sequence).toBe(initialSequence + 1)
 
   resolveDeferredRuntimeResponse({
     response: {
@@ -672,6 +676,8 @@ test('keeps a submitted login offer when the success page advances the scan', as
     subsequentResponse: { kind: 'unavailable' },
   })
   await staging
+  loginSaveInteraction.pendingSaveStaged()
+  await loginSaveInteraction.loadPendingSaveOffer()
 
   expect(saveOfferState.watch.kind).toBe(SavePageWatchKind.Watching)
   const expectedClearedCapture: ClearedLoginCaptureExpectation = {
@@ -899,8 +905,18 @@ test('validates before publishing an authenticator picker and accepts its select
     description: document.createElement('p'),
     continueButton,
   }
+  const { companionWasmReadiness } =
+    await import('../src/content/autofill/companion-wasm-readiness')
+  const warming = Promise.withResolvers<void>()
+  const readiness = spyOn(companionWasmReadiness, 'wait').mockReturnValueOnce(
+    warming.promise,
+  )
   const opening = authenticatorInteraction.continueWithAuthenticator(request)
   try {
+    expect(readiness).toHaveBeenCalledOnce()
+    expect(validate).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    warming.resolve()
     await validationEntered.promise
     expect(open).not.toHaveBeenCalled()
     validation.resolve(LiveAuthenticationWorkflowDisposition.Current)
@@ -921,7 +937,30 @@ test('validates before publishing an authenticator picker and accepts its select
     expect(open).toHaveBeenCalledTimes(1)
     expect(fill).toHaveBeenCalledTimes(1)
     expect(pickerState.authenticator.kind).toBe(AuthenticatorPickerKind.Closed)
+
+    validate.mockResolvedValue(LiveAuthenticationWorkflowDisposition.Current)
+    readiness.mockRejectedValueOnce(new Error('Local matcher unavailable'))
+    await authenticatorInteraction.continueWithAuthenticator(request)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(continueButton.disabled).toBe(false)
+    expect(progress.mock.calls.at(-1)?.[0]).toMatchObject({
+      ...authentication_workflow_activity_progress(
+        AuthenticationWorkflowActivity.FillingAuthenticator,
+      ),
+      titleKey: BROWSER_MESSAGE_KEYS.WidgetAuthenticatorTitle,
+    })
+
+    const pending = Promise.withResolvers<void>()
+    readiness.mockReturnValueOnce(pending.promise)
+    const detached = authenticatorInteraction.continueWithAuthenticator(request)
+    continueButton.remove()
+    pending.resolve()
+    await detached
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(pickerState.authenticator.kind).toBe(AuthenticatorPickerKind.Closed)
   } finally {
+    warming.resolve()
+    readiness.mockRestore()
     validation.resolve(LiveAuthenticationWorkflowDisposition.Current)
     await opening
     authenticatorInteraction.cancelPendingAuthenticatorPickerRequest()

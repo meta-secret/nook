@@ -621,6 +621,13 @@ export class GoogleLoginDocumentContinuation {
         }
     }
   }
+  get idle(): boolean {
+    return (
+      this.state.kind === GoogleLoginDocumentState.Idle &&
+      this.phase === GoogleLoginObservationPhase.Ready
+    )
+  }
+
   async observe(workflows: GoogleLoginObservedWorkflows): Promise<void> {
     switch (this.phase) {
       case GoogleLoginObservationPhase.Actuating:

@@ -8,12 +8,10 @@ import {
   AuthenticationOutcomeReadKind,
   type AuthenticationOutcomeObservationContext,
 } from './authentication-outcome-observation'
+import { ExtensionSessionTransportFailureKind } from '../../lib/extension-session-document'
 import { BROWSER_MESSAGE_KEYS } from '../../lib/browser-message-keys'
 import type { LoginCredentials } from '../../../../nook-web-shared/src/extension/password-forms'
-import {
-  LoginCredentialsLookupKind,
-  passwordFormInteraction,
-} from '../../../../nook-web-shared/src/extension/password-forms'
+import { LoginCredentialsLookupKind } from '../../../../nook-web-shared/src/extension/password-forms'
 import {
   AuthenticationWorkflowActivity,
   type AuthenticationDisplayProgress,
@@ -63,12 +61,9 @@ import {
   type LoginSubmissionCaptureRuntime,
 } from './login-submission-capture'
 import type { LoginSubmissionDomSnapshot } from './login-submission-dom-sensor'
-import {
-  OUTCOME_EVIDENCE_POLL_MS,
-  OUTCOME_EVIDENCE_TIMEOUT_MS,
-  workflowUi,
-} from './workflow-ui'
+import { workflowUi } from './workflow-ui'
 import { WIDGET_HOST_ID } from '../in-page-surface'
+import { PendingSaveEvidenceMonitor } from './pending-save-evidence-monitor'
 
 type StageSaveOfferRequest = {
   credentials: LoginCredentials
@@ -89,8 +84,32 @@ export type PendingSaveOfferLoad =
   | { kind: PendingSaveOfferLoadKind.Absent }
   | { kind: PendingSaveOfferLoadKind.Loaded; offer: WebsiteLoginSaveOfferView }
 
+enum PendingSaveLookupKind {
+  Navigation = 'navigation',
+  Checking = 'checking',
+  Retry = 'retry',
+  Idle = 'idle',
+  LocalSubmission = 'local-submission',
+}
+
+type PendingSaveLookup =
+  | {
+      kind:
+        | PendingSaveLookupKind.Navigation
+        | PendingSaveLookupKind.Retry
+        | PendingSaveLookupKind.Idle
+        | PendingSaveLookupKind.LocalSubmission
+    }
+  | {
+      kind: PendingSaveLookupKind.Checking
+      result: Promise<PendingSaveOfferLoad>
+    }
+
 /** Owns the browser runtime resources shared by these interactions. */
 class LoginSaveInteraction {
+  private pendingLookup: PendingSaveLookup = {
+    kind: PendingSaveLookupKind.Navigation,
+  }
   private readonly offerSensors = new Map<string, LoginSaveOutcomeSensor>()
   private pendingSaveOfferRequests = new Set<Promise<void>>()
   private readonly captureRuntime: LoginSubmissionCaptureRuntime = {
@@ -160,7 +179,10 @@ class LoginSaveInteraction {
     const request: StageSaveOfferRequest = { credentials, snapshot }
     return this.trackSaveOffer(request)
   }
+  private evidenceMonitor: PendingSaveEvidenceMonitor | false = false
+
   stopPendingSaveWatch(): void {
+    this.evidenceMonitor = false
     if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
     const { watch } = saveOfferState.watch
     if ('timer' in watch) {
@@ -208,23 +230,33 @@ class LoginSaveInteraction {
   }
 
   async evaluatePendingSaveEvidence(): Promise<void> {
-    if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
-    const { watch } = saveOfferState.watch
+    const monitor = this.evidenceMonitor
+    if (!monitor) return
+    await monitor.run(this.evaluateWatch.bind(this))
+  }
+
+  private async evaluateWatch(
+    monitor: PendingSaveEvidenceMonitor,
+  ): Promise<void> {
+    const { watch } = monitor
     const evidence = await watch.sensor.collect()
     switch (evidence.kind) {
       case 'SubmittedLogin': {
+        const { authFieldsPresent } = evidence.observation.observation
+        if (
+          !monitor.current &&
+          !(authFieldsPresent && monitor.canConfirmWaiting)
+        )
+          return
         const decision = await watch.sensor.eligibility(evidence)
-        switch (
-          saveOfferState.watch.kind === SavePageWatchKind.Watching &&
-          saveOfferState.watch.watch === watch
-        ) {
-          case false:
-            return
-          case true:
-            break
+        if (decision.eligibility === 'Waiting') {
+          if (authFieldsPresent) monitor.waitForFormChange()
+          return
         }
+        if (!monitor.current) return
         switch (decision.eligibility) {
           case 'Eligible':
+            if (watch.sensor.submissionSurfaceChanged(evidence)) return
             this.stopPendingSaveWatch()
             widgetState.dismissed = false
             saveOfferState.showOffer(watch.offer)
@@ -235,12 +267,11 @@ class LoginSaveInteraction {
             this.stopPendingSaveWatch()
             await this.dismissSaveOffer(watch.offer)
             return
-          case 'Waiting':
-            return
         }
         break
       }
       case 'ExplicitAuthentication':
+        if (!monitor.current) return
         break
     }
     const observationContext: AuthenticationOutcomeObservationContext = {
@@ -256,12 +287,9 @@ class LoginSaveInteraction {
       await authenticationOutcomeObservation.classifyOutcomeEvidence(
         observation,
       )
-    if (
-      verdictRead.kind === AuthenticationOutcomeReadKind.Unavailable ||
-      saveOfferState.watch.kind !== SavePageWatchKind.Watching ||
-      saveOfferState.watch.watch.offer.offerId !== watch.offer.offerId
-    ) {
-      return
+    if (!monitor.current) return
+    if (verdictRead.kind === AuthenticationOutcomeReadKind.Unavailable) {
+      throw new Error('Authentication outcome unavailable')
     }
     const { verdict } = verdictRead
     if (verdict.allowsCredentialCommit) {
@@ -318,29 +346,43 @@ class LoginSaveInteraction {
       authPath,
       sawMutation: false,
     }
-    watch.observer = new MutationObserver(() => {
-      if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
-      saveOfferState.watch.watch.sawMutation = true
-      sensor.sawMutation = true
-      void this.evaluatePendingSaveEvidence()
-    })
-    const nookTypedArgs0_2: Parameters<typeof watch.observer.observe>[1] = {
-      childList: true,
-      subtree: true,
-      attributes: true,
-    }
-    watch.observer.observe(document.documentElement, nookTypedArgs0_2)
-    watch.timer = window.setInterval(() => {
-      void this.evaluatePendingSaveEvidence()
-    }, OUTCOME_EVIDENCE_POLL_MS)
+    const request: ConstructorParameters<typeof PendingSaveEvidenceMonitor>[0] =
+      {
+        watch,
+        poll: () => {
+          void this.evaluatePendingSaveEvidence()
+        },
+        fail: () => {
+          this.stopPendingSaveWatch()
+          this.offerSensors.delete(offer.offerId)
+          saveOfferState.dismissedOfferIds.add(offer.offerId)
+        },
+      }
+    this.evidenceMonitor = new PendingSaveEvidenceMonitor(request)
     saveOfferState.watchPage(watch)
-    void this.evaluatePendingSaveEvidence()
+    this.evidenceMonitor.start()
   }
 
   private trackSaveOffer(stageRequest: StageSaveOfferRequest): Promise<void> {
-    const operation = this.stageSaveOfferForCredentials(stageRequest)
+    // An unrelated search or OTP submission may be ignored by Rust.
+    // Defer navigation recovery until we know who owns the evidence.
+    if (this.pendingLookup.kind === PendingSaveLookupKind.Checking) {
+      this.resetPendingSaveLookup()
+    }
+    const operation = this.stageSaveOfferForCredentials(stageRequest).catch(
+      (failure) => {
+        this.pendingLookup = { kind: PendingSaveLookupKind.LocalSubmission }
+        throw failure
+      },
+    )
     const trackedOperation = operation.finally(() => {
       this.pendingSaveOfferRequests.delete(trackedOperation)
+      if (
+        this.pendingSaveOfferRequests.size === 0 &&
+        this.pendingLookup.kind === PendingSaveLookupKind.Navigation
+      ) {
+        scanState.schedule()
+      }
     })
     this.pendingSaveOfferRequests.add(trackedOperation)
     return trackedOperation
@@ -372,6 +414,8 @@ class LoginSaveInteraction {
         message.payload.capturedValues.fill('')
       })
     if (delivery.kind === RuntimeMessageDeliveryKind.Unavailable) {
+      // A lost staging reply cannot prove that this document navigated.
+      this.pendingLookup = { kind: PendingSaveLookupKind.LocalSubmission }
       return
     }
     const { response } = delivery
@@ -390,11 +434,24 @@ class LoginSaveInteraction {
         }
         return
       }
-      case 'locked':
       case 'rejected':
+        // The offscreen host may have stored the offer before its reply
+        // was lost. Only a new document can supply navigation evidence.
+        if (
+          response.reason ===
+            ExtensionSessionTransportFailureKind.ResponseMissing ||
+          response.reason ===
+            ExtensionSessionTransportFailureKind.DeliveryFailed ||
+          response.reason === ExtensionSessionTransportFailureKind.Closed
+        ) {
+          this.pendingLookup = { kind: PendingSaveLookupKind.LocalSubmission }
+        }
+        return
+      case 'locked':
       case 'unavailable':
         return
       case 'offer-available':
+        this.pendingLookup = { kind: PendingSaveLookupKind.LocalSubmission }
         break
     }
     const { offer } = response
@@ -427,57 +484,101 @@ class LoginSaveInteraction {
     this.beginPendingSaveWatchWithSensor(watchRequest)
   }
 
-  async loadPendingSaveOffer(): Promise<PendingSaveOfferLoad> {
-    const recoveryStartedAt = Date.now()
-    for (;;) {
-      const message: Parameters<
-        typeof authenticationRuntimeTransport.sendLoginSavePendingRuntimeMessage
-      >[0] = {
-        type: WebsiteLoginSavePendingMessageType.NookWebsiteLoginSavePending,
-        payload: { origin: location.origin },
-      }
-      const delivery =
-        await authenticationRuntimeTransport.sendLoginSavePendingRuntimeMessage(
-          message,
-        )
-      if (
-        delivery.kind === RuntimeMessageDeliveryKind.Delivered &&
-        delivery.response.ok &&
-        'state' in delivery.response &&
-        delivery.response.state === 'available' &&
-        'offer' in delivery.response
-      ) {
-        const { offer } = delivery.response
-        if (saveOfferState.dismissedOfferIds.has(offer.offerId)) {
-          return { kind: PendingSaveOfferLoadKind.Absent }
-        }
-        return { kind: PendingSaveOfferLoadKind.Loaded, offer }
-      }
-      if (
-        delivery.kind === RuntimeMessageDeliveryKind.Unavailable ||
-        !delivery.response.ok ||
-        !('state' in delivery.response) ||
-        delivery.response.state !== 'unavailable' ||
-        passwordFormInteraction
-          .summarizeAuthenticationWorkflowForms()
-          .some(
-            (form) =>
-              form.summary.passwordFieldCount > 0 ||
-              form.summary.usernameFieldCount > 0 ||
-              form.summary.oneTimeCodeFieldCount > 0,
-          ) ||
-        Date.now() - recoveryStartedAt >= OUTCOME_EVIDENCE_TIMEOUT_MS
-      ) {
-        return { kind: PendingSaveOfferLoadKind.Absent }
-      }
-      await this.waitForPendingSaveOffer()
+  resetPendingSaveLookup(): void {
+    if (this.pendingLookup.kind !== PendingSaveLookupKind.LocalSubmission) {
+      this.pendingLookup = { kind: PendingSaveLookupKind.Navigation }
     }
   }
 
-  private waitForPendingSaveOffer(): Promise<void> {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, OUTCOME_EVIDENCE_POLL_MS)
-    })
+  pendingSaveStaged(): void {
+    if (
+      this.pendingLookup.kind === PendingSaveLookupKind.LocalSubmission ||
+      this.pendingLookup.kind === PendingSaveLookupKind.Navigation ||
+      saveOfferState.watch.kind === SavePageWatchKind.Watching ||
+      saveOfferState.display.kind === SaveOfferDisplayKind.Visible
+    )
+      return
+    this.resetPendingSaveLookup()
+    if (this.pendingSaveOfferRequests.size > 0) return
+    scanState.invalidatePendingScan()
+    scanState.schedule()
+  }
+
+  // The first scan covers offers staged before the listener was installed.
+  // A notification racing a read detaches it and schedules one fresh lookup.
+  loadPendingSaveOffer(): Promise<PendingSaveOfferLoad> {
+    const lookup: PendingSaveLookup =
+      this.pendingSaveOfferRequests.size > 0
+        ? { kind: PendingSaveLookupKind.LocalSubmission }
+        : this.pendingLookup
+    switch (lookup.kind) {
+      case PendingSaveLookupKind.Checking:
+        return lookup.result
+      case PendingSaveLookupKind.LocalSubmission:
+      case PendingSaveLookupKind.Idle: {
+        const absent: PendingSaveOfferLoad = {
+          kind: PendingSaveOfferLoadKind.Absent,
+        }
+        return Promise.resolve(absent)
+      }
+      case PendingSaveLookupKind.Retry:
+      case PendingSaveLookupKind.Navigation: {
+        const message: Parameters<
+          typeof authenticationRuntimeTransport.sendLoginSavePendingRuntimeMessage
+        >[0] = {
+          type: WebsiteLoginSavePendingMessageType.NookWebsiteLoginSavePending,
+          payload: { origin: location.origin },
+        }
+        const result = authenticationRuntimeTransport
+          .sendLoginSavePendingRuntimeMessage(message)
+          .then((delivery): PendingSaveOfferLoad => {
+            if (
+              this.pendingLookup !== checking ||
+              delivery.kind === RuntimeMessageDeliveryKind.Unavailable
+            ) {
+              return { kind: PendingSaveOfferLoadKind.Absent }
+            }
+            const { response } = delivery
+            // Delivery to the worker can succeed while its offscreen read fails.
+            // Keep this lookup retryable without scheduling another scan.
+            if (
+              !response.ok &&
+              'reason' in response &&
+              Object.values(ExtensionSessionTransportFailureKind).some(
+                (kind) => kind === response.reason,
+              )
+            ) {
+              return { kind: PendingSaveOfferLoadKind.Absent }
+            }
+            if (
+              response.ok &&
+              'state' in response &&
+              response.state === 'available' &&
+              !saveOfferState.dismissedOfferIds.has(response.offer.offerId)
+            ) {
+              return {
+                kind: PendingSaveOfferLoadKind.Loaded,
+                offer: response.offer,
+              }
+            }
+            this.pendingLookup = { kind: PendingSaveLookupKind.Idle }
+            return { kind: PendingSaveOfferLoadKind.Absent }
+          })
+          .finally(() => {
+            // A stale scan can discard a loaded offer before starting its watch.
+            // Re-read it on the next scan instead of caching sensitive state.
+            if (this.pendingLookup === checking) {
+              this.pendingLookup = { kind: PendingSaveLookupKind.Retry }
+            }
+          })
+        const checking: PendingSaveLookup = {
+          kind: PendingSaveLookupKind.Checking,
+          result,
+        }
+        this.pendingLookup = checking
+        return result
+      }
+    }
   }
 
   private async freshSaveEvidence(

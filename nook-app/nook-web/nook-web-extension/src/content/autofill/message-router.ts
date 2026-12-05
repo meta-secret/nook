@@ -102,6 +102,17 @@ export const routeAutofillMessage: AutofillMessageListener = (
 ) => {
   if (!runtimeMessage || typeof runtimeMessage !== 'object') return false
   const message = runtimeMessage
+  if (
+    sender.id === chrome.runtime.id &&
+    !sender.tab &&
+    'type' in message &&
+    message.type === ExtensionRuntimeRequestType.LoginSaveStaged
+  ) {
+    loginSaveInteraction.pendingSaveStaged()
+    const response: Parameters<typeof sendResponse>[0] = { ok: true }
+    sendResponse(response)
+    return false
+  }
   const sidePanelFill: SidePanelLoginFillDelivery = {
     message,
     sender,
@@ -175,6 +186,7 @@ export const routeAutofillMessage: AutofillMessageListener = (
     'type' in message &&
     message.type === ExtensionRuntimeRequestType.RefreshAuthenticationSurfaces
   ) {
+    loginSaveInteraction.resetPendingSaveLookup()
     scanState.sequence += 1
     widgetState.busy = false
     sidePanelLoginFill.withdraw()

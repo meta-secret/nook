@@ -2,6 +2,12 @@ import { GoogleLoginContinuationMessageType } from '../../../../nook-web-shared/
 import { Deferred, Effect, Fiber } from 'effect'
 import { afterEach, expect, test, vi } from 'vitest'
 
+const localStartup = vi.hoisted(() => ({ count: 0 }))
+vi.mock('../../../../nook-web-shared/src/extension/companion-ready', () => {
+  localStartup.count += 1
+  return { companionWasmReady: Promise.resolve() }
+})
+
 vi.hoisted(() => {
   vi.stubGlobal('chrome', {
     runtime: {
@@ -76,21 +82,33 @@ const lifecycleRequest: ConstructorParameters<
   typeof AuthenticationScanRenderLifecycle
 >[0] = { scanState }
 
-test('schedules discovery without walking the page for a widget to invalidate', () => {
-  widgetState.clearRenderedWidget()
-  const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
-  const schedule = vi.spyOn(lifecycle, 'schedule').mockImplementation(() => {})
-  const checkpoint = vi.spyOn(passwordFieldDiscovery, 'pageHasManualCheckpoint')
-  const observer = new MutationObserver(() => {})
-  const options: MutationObserverInit = { childList: true }
-  observer.observe(document.body, options)
-  document.body.append(document.createElement('button'))
-  lifecycle.handleMutations(observer.takeRecords())
-  observer.disconnect()
+test.each(['button', 'input'])(
+  'an idle frame discovers a later %s without starting local WASM or walking the page',
+  (tag) => {
+    widgetState.clearRenderedWidget()
+    const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)
+    const schedule = vi
+      .spyOn(lifecycle, 'schedule')
+      .mockImplementation(() => {})
+    const checkpoint = vi.spyOn(
+      passwordFieldDiscovery,
+      'pageHasManualCheckpoint',
+    )
+    const observer = new MutationObserver(() => {})
+    const options: MutationObserverInit = { childList: true }
+    observer.observe(document.body, options)
+    expect(localStartup.count).toBe(0)
+    const field = document.createElement(tag)
+    if (field instanceof HTMLInputElement) field.type = 'password'
+    document.body.append(field)
+    lifecycle.handleMutations(observer.takeRecords())
+    observer.disconnect()
 
-  expect(schedule).toHaveBeenCalledOnce()
-  expect(checkpoint).not.toHaveBeenCalled()
-})
+    expect(schedule).toHaveBeenCalledOnce()
+    expect(localStartup.count).toBe(0)
+    expect(checkpoint).not.toHaveBeenCalled()
+  },
+)
 
 test('removes the live authentication widget as soon as a checkpoint appears', () => {
   const lifecycle = new AuthenticationScanRenderLifecycle(lifecycleRequest)

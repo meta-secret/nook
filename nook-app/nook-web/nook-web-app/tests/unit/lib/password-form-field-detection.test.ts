@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   AuthenticationWorkflowScopeDiagnosticDisposition,
+  AuthenticationWorkflowScopeDiagnosticBuilder,
   DisabledAuthenticationWorkflowScopeDiagnosticSink,
   type AuthenticationWorkflowScopeDiagnostic,
 } from '../../../../nook-web-shared/src/extension/password-form-scope-diagnostics'
@@ -10,10 +11,12 @@ import {
   AuthenticationFieldCandidateSelectorMatch,
   AuthenticationFieldCandidateTypeCategory,
   AuthenticationFieldCandidateAutocompleteCategory,
+  AuthenticationFieldCandidateDiagnosticBuilder,
   DisabledAuthenticationFieldCandidateDiagnosticSink,
   type AuthenticationFieldCandidateDiagnostic,
 } from '../../../../nook-web-shared/src/extension/password-form-field-candidate-diagnostics'
 import {
+  AuthenticationSelectorEntryDiagnosticBuilder,
   DisabledAuthenticationSelectorEntryDiagnosticSink,
   type AuthenticationSelectorEntryDiagnostic,
   type AuthenticationSelectorEntryDiagnosticSink,
@@ -47,6 +50,7 @@ function observedAuthenticationWorkflow(): PasswordFormObservation {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.body.replaceChildren()
   passwordFieldDiscovery.setWorkflowScopeDiagnosticSink(
     new DisabledAuthenticationWorkflowScopeDiagnosticSink(),
@@ -60,6 +64,41 @@ afterEach(() => {
 })
 
 describe('authentication field detection', () => {
+  test('production discovery skips diagnostic projections and their extra document queries', () => {
+    const candidates = vi.spyOn(
+      AuthenticationFieldCandidateDiagnosticBuilder.prototype,
+      'build',
+    )
+    const entries = vi.spyOn(
+      AuthenticationSelectorEntryDiagnosticBuilder.prototype,
+      'build',
+    )
+    const scopes = vi.spyOn(
+      AuthenticationWorkflowScopeDiagnosticBuilder.prototype,
+      'build',
+    )
+    document.body.innerHTML =
+      '<form><input autocomplete="username" name="username"><input type="password" autocomplete="current-password"></form>'
+    const query = vi.spyOn(document, 'querySelector')
+    const queryAll = vi.spyOn(document, 'querySelectorAll')
+    const request: Parameters<
+      typeof passwordFieldDiscovery.findUsernameFields
+    >[0] = {}
+    expect(passwordFieldDiscovery.findUsernameFields(request)).toEqual([
+      PasswordFieldTestFixture.input('[name=username]'),
+    ])
+    expect(query).not.toHaveBeenCalledWith('#identifierId')
+    expect(queryAll).not.toHaveBeenCalledWith('input')
+    document.body.innerHTML =
+      '<section><input id="identifierId" name="identifier" type="text" autocomplete="username webauthn"><button type="button">Review profile</button></section>'
+    expect(
+      passwordFormInteraction.summarizeAuthenticationWorkflowForms(),
+    ).toEqual([])
+    expect(candidates).not.toHaveBeenCalled()
+    expect(entries).not.toHaveBeenCalled()
+    expect(scopes).not.toHaveBeenCalled()
+  })
+
   test('records selector-entry facts before filtering Google identifier fields', () => {
     const diagnostics: AuthenticationSelectorEntryDiagnostic[] = []
     const selectorEntryDiagnosticSink: AuthenticationSelectorEntryDiagnosticSink =
