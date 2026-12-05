@@ -1,6 +1,6 @@
 <!-- Optional import is part of setup but does not count toward protection progress. -->
 <script lang="ts">
-  import { ArrowRight, Check, ChevronRight, Download, Lock, X } from '@lucide/svelte'
+  import { ArrowRight, Check, ChevronRight, Download, Lock, Puzzle, X } from '@lucide/svelte'
   import {
     NookIdentityNextStep,
     NookIdentityProtectionTask,
@@ -11,11 +11,6 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
-
-  type SecondaryTask = {
-    readonly step: NookIdentityProtectionStep
-    readonly number: number
-  }
 
   let {
     vault,
@@ -41,7 +36,12 @@
   } = $props()
 
   const panelId = $props.id()
-  const steps = $derived(health.checklist)
+  const steps = $derived(health.checklist.filter(
+    (step) => step.task !== NookIdentityProtectionTask.BrowserExtension,
+  ))
+  const extension = $derived(health.checklist.find(
+    (step) => step.task === NookIdentityProtectionTask.BrowserExtension,
+  ))
 
   /** The step the journey is at: the first one that can be done now, or -1
    * when none can. */
@@ -162,17 +162,15 @@
     </button>
   </header>
 
-  {#snippet secondaryRow(task?: SecondaryTask)}
-    {@const step = task?.step}
+  {#snippet anytimeRow(step?: NookIdentityProtectionStep)}
     {@const description = `${panelId}-${step ? taskId(step) : 'import'}`}
-    {@const showNote = !step || step.task === NookIdentityProtectionTask.BrowserExtension}
     {@const label = step ? actionLabel(step.action) : vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
     <button
       type="button"
       class="row-action"
       data-testid={step ? 'identity-protection-later-action' : 'identity-protection-import'}
       aria-label={step ? `${taskTitle(step)} — ${label}` : label}
-      aria-describedby={showNote ? `${description}-note ${description}` : description}
+      aria-describedby={`${description}-note ${description}`}
       {...!step && importChooser
         ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id }
         : {}}
@@ -180,8 +178,8 @@
       onclick={step ? () => onAction(step.action) : onImport}
     >
       <span class="marker" aria-hidden="true">
-        {#if task}
-          {task.number}
+        {#if step}
+          <Puzzle class="size-3.5" />
         {:else}
           <Download class="size-3.5" />
         {/if}
@@ -189,11 +187,9 @@
       <span class="step-copy">
         <span class="step-title">
           {step ? taskTitle(step) : label}
-          {#if showNote}
-            <span class="note" id={`${description}-note`}>
-              {vault.t(step ? I18N_KEYS.IdentityProtectionRecommended : I18N_KEYS.CommonOptional)}
-            </span>
-          {/if}
+          <span class="note" id={`${description}-note`}>
+            {vault.t(step ? I18N_KEYS.IdentityProtectionRecommended : I18N_KEYS.CommonOptional)}
+          </span>
         </span>
         <span id={description} class="detail">
           {#if step}
@@ -214,7 +210,6 @@
       {@const done = step.state === NookIdentityProtectionTaskState.Done}
       {@const blocked = step.state === NookIdentityProtectionTaskState.Blocked}
       {@const lead = index === leadIndex}
-      {@const extension = step.task === NookIdentityProtectionTask.BrowserExtension}
       <li
         class="step"
         data-testid="identity-protection-step"
@@ -222,68 +217,88 @@
         data-state={done ? 'done' : blocked ? 'blocked' : 'open'}
         {...lead ? { 'aria-current': 'step' } : {}}
       >
-        {#if !lead && step.state === NookIdentityProtectionTaskState.Open}
-          {@const row: SecondaryTask = { step, number: index + 1 }}
-          {@render secondaryRow(row)}
-        {:else}
-          <span class="marker" aria-hidden="true">
-            {#if done}
-              <Check class="size-4" />
-            {:else if blocked}
-              <Lock class="size-3.5" />
-            {:else}
-              {index + 1}
-            {/if}
-          </span>
-          <div class="step-body">
-            <div class="step-copy">
-              <h3 class="step-title">
-                {taskTitle(step)}
-                {#if done}
-                  <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
-                {:else if extension}
-                  <span class="note">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>
-                {/if}
-              </h3>
-              {#if !done || extension}
-                <span class="detail">{taskDetail(step)}</span>
+        <span class="marker" aria-hidden="true">
+          {#if done}
+            <Check class="size-4" />
+          {:else if blocked}
+            <Lock class="size-3.5" />
+          {:else}
+            {index + 1}
+          {/if}
+        </span>
+        <div class="step-body">
+          <div class="step-copy">
+            <h3 class="step-title">
+              {taskTitle(step)}
+              {#if done}
+                <span class="sr-only">{vault.t(I18N_KEYS.IdentityProtectionDone)}</span>
               {/if}
-            </div>
-            {#if lead}
-              <Button
-                type="button"
-                size="sm"
-                class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
-                data-testid="identity-protection-action"
-                disabled={busy}
-                onclick={() => onAction(step.action)}
-              >
-                {actionLabel(step.action)}
-                <ArrowRight aria-hidden="true" />
-              </Button>
-            {:else if done && step.action !== NookIdentityNextStep.Done}
-              <Button
-                type="button"
-                size="sm"
-                variant="link"
-                class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
-                data-testid="identity-protection-add-another"
-                disabled={busy}
-                onclick={() => onAction(step.action)}
-              >
-                {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
-              </Button>
+            </h3>
+            {#if !done}
+              <span class="detail">{taskDetail(step)}</span>
             {/if}
           </div>
-        {/if}
+          {#if lead}
+            <Button
+              type="button"
+              size="sm"
+              class="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
+              data-testid="identity-protection-action"
+              disabled={busy}
+              onclick={() => onAction(step.action)}
+            >
+              {actionLabel(step.action)}
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          {:else if done && step.action !== NookIdentityNextStep.Done}
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
+              data-testid="identity-protection-add-another"
+              disabled={busy}
+              onclick={() => onAction(step.action)}
+            >
+              {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
+            </Button>
+          {/if}
+        </div>
       </li>
     {/each}
-    {#if onImport}
-      <li class="step">
-        {@render secondaryRow()}
-      </li>
-    {/if}
   </ol>
+
+  {#if extension || onImport}
+    <section class="grid gap-3 border-t border-border pt-4" aria-labelledby={`${panelId}-anytime`}>
+      <div>
+        <h3 class="text-sm font-semibold" id={`${panelId}-anytime`}>
+          {vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle)}
+        </h3>
+        {#if extension && extension.state !== NookIdentityProtectionTaskState.Done && onImport}
+          <p class="detail">{vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail)}</p>
+        {/if}
+      </div>
+      <ul class="grid gap-3">
+        {#if extension}
+          {@const done = extension.state === NookIdentityProtectionTaskState.Done}
+          <li class="step" data-testid="identity-protection-step" data-task="extension" data-state={done ? 'done' : 'open'}>
+            {#if done}
+              <span class="marker" aria-hidden="true"><Check class="size-4" /></span>
+              <div class="step-copy">
+                <span class="step-title">{taskTitle(extension)}</span>
+                <span class="detail">{taskDetail(extension)}</span>
+              </div>
+            {:else}
+              {@render anytimeRow(extension)}
+            {/if}
+          </li>
+        {/if}
+        {#if onImport}
+          <li class="step">{@render anytimeRow()}</li>
+        {/if}
+      </ul>
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -358,7 +373,7 @@
     font-size: 0.8125rem;
     text-wrap: pretty;
   }
-  .step:not(:last-child)::before {
+  ol > .step:not(:last-child)::before {
     content: '';
     position: absolute;
     top: 2.25rem;

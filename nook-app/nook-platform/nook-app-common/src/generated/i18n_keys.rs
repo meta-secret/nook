@@ -1833,6 +1833,8 @@ pub const IDENTITY_PROTECTION_ACTION_CONNECT_EXTENSION: &str =
     "identity_protection.action_connect_extension";
 pub const IDENTITY_PROTECTION_ACTION_INSTALL_EXTENSION: &str =
     "identity_protection.action_install_extension";
+pub const IDENTITY_PROTECTION_ANYTIME_DETAIL: &str = "identity_protection.anytime_detail";
+pub const IDENTITY_PROTECTION_ANYTIME_TITLE: &str = "identity_protection.anytime_title";
 pub const IDENTITY_PROTECTION_COPY_TITLE: &str = "identity_protection.copy_title";
 pub const IDENTITY_PROTECTION_COPY_WHY: &str = "identity_protection.copy_why";
 pub const IDENTITY_PROTECTION_DEVICE_BLOCKED: &str = "identity_protection.device_blocked";

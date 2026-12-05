@@ -1594,6 +1594,8 @@ export const I18N_KEYS = {
   IdentityProtectionActionAddSync: 'identity_protection.action_add_sync',
   IdentityProtectionActionConnectExtension: 'identity_protection.action_connect_extension',
   IdentityProtectionActionInstallExtension: 'identity_protection.action_install_extension',
+  IdentityProtectionAnytimeDetail: 'identity_protection.anytime_detail',
+  IdentityProtectionAnytimeTitle: 'identity_protection.anytime_title',
   IdentityProtectionCopyTitle: 'identity_protection.copy_title',
   IdentityProtectionCopyWhy: 'identity_protection.copy_why',
   IdentityProtectionDeviceBlocked: 'identity_protection.device_blocked',

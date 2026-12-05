@@ -2723,6 +2723,8 @@
     "row_title": "Set up this keyring",
     "row_progress": "{done} of {total} done",
     "panel_title": "Set up {identity}",
+    "anytime_title": "Available anytime",
+    "anytime_detail": "Start with either action, even before setting up cloud sync.",
     "risk_local": "Your vaults are only in this browser. Clearing its data can erase them.",
     "risk_one_device": "Only one device key is linked to this keyring.",
     "copy_title": "Vault sync",
