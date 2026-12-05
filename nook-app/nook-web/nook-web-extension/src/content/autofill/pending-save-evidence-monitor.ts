@@ -14,11 +14,24 @@ type PendingSaveMonitorRequest = {
   fail: () => void
 }
 
+enum InvalidatedEvidence {
+  None = 'none',
+  Page = 'page',
+  SubmittedForm = 'submitted-form',
+}
+
+enum EvidenceRetry {
+  Available = 'available',
+  Trailing = 'trailing',
+  Deferred = 'deferred',
+}
+
 /** Serializes one offer's evidence reads and discards superseded replies. */
 export class PendingSaveEvidenceMonitor {
   private running = false
   private waitingForFormChange = false
-  private dirty = false
+  private invalidation = InvalidatedEvidence.None
+  private retry = EvidenceRetry.Available
   private href = location.href
   private readonly deadline: number
   private readonly transportDeadline: number
@@ -37,8 +50,25 @@ export class PendingSaveEvidenceMonitor {
     return this.request.watch
   }
 
+  // Only Rust Waiting can survive an unrelated page mutation. A decision
+  // that shows or dismisses an offer always needs strictly current evidence.
+  get canConfirmWaiting(): boolean {
+    return (
+      this.live &&
+      this.invalidation !== InvalidatedEvidence.SubmittedForm &&
+      this.watch.sensor.submittedFormStillVisible()
+    )
+  }
+
   waitForFormChange(): void {
-    this.waitingForFormChange = this.watch.sensor.submittedFormStillVisible()
+    if (!this.canConfirmWaiting) return
+    this.waitingForFormChange = true
+    this.invalidation = InvalidatedEvidence.None
+  }
+
+  private observeRestoration(): void {
+    if (this.watch.sensor.observeSubmittedRestoration())
+      this.invalidation = InvalidatedEvidence.SubmittedForm
   }
 
   private get attached(): boolean {
@@ -56,8 +86,9 @@ export class PendingSaveEvidenceMonitor {
       this.watch.sawMutation = true
       this.watch.sensor.sawMutation = true
     }
-    this.dirty ||=
-      this.running ||
+    this.observeRestoration()
+    if (this.invalidation === InvalidatedEvidence.SubmittedForm) return
+    if (
       records.some((record) =>
         this.watch.sensor.request.submittedNodes.some((field) =>
           record.type === 'attributes'
@@ -65,17 +96,21 @@ export class PendingSaveEvidenceMonitor {
             : [...record.removedNodes].some((node) => node.contains(field)),
         ),
       )
+    )
+      this.invalidation = InvalidatedEvidence.SubmittedForm
+    else if (this.running) this.invalidation = InvalidatedEvidence.Page
   }
 
   get current(): boolean {
+    return this.live && this.invalidation === InvalidatedEvidence.None
+  }
+
+  private get live(): boolean {
     if (!this.attached) return false
+    this.observeRestoration()
     const records = this.watch.observer?.takeRecords()
     if (records?.length) this.changed(records)
-    return (
-      !this.dirty &&
-      this.href === location.href &&
-      Date.now() < this.transportDeadline
-    )
+    return this.href === location.href && Date.now() < this.transportDeadline
   }
 
   start(): void {
@@ -95,7 +130,9 @@ export class PendingSaveEvidenceMonitor {
     watch.timer = window.setInterval(() => {
       if (!this.attached) return
       if (Date.now() >= this.transportDeadline) return fail()
-      if (!this.running) poll()
+      this.retry = EvidenceRetry.Available
+      if (this.running) this.observeRestoration()
+      else poll()
     }, OUTCOME_EVIDENCE_POLL_MS)
     poll()
   }
@@ -103,7 +140,8 @@ export class PendingSaveEvidenceMonitor {
   async run(
     evaluate: (monitor: PendingSaveEvidenceMonitor) => Promise<void>,
   ): Promise<void> {
-    if (!this.attached || this.running) return
+    if (!this.attached || this.running || this.retry === EvidenceRetry.Deferred)
+      return
     const finalObservation = Date.now() >= this.deadline
     this.running = true
     try {
@@ -117,7 +155,7 @@ export class PendingSaveEvidenceMonitor {
       )
         return
       this.waitingForFormChange = false
-      this.dirty = false
+      this.invalidation = InvalidatedEvidence.None
       this.href = location.href
       await evaluate(this)
     } catch {
@@ -127,7 +165,14 @@ export class PendingSaveEvidenceMonitor {
       if (this.attached) {
         if (finalObservation || Date.now() >= this.transportDeadline)
           this.request.fail()
-        else if (!this.current) this.request.poll()
+        else if (!this.current) {
+          // One immediate trailing pass per poll. A still-busy page yields
+          // to the elapsed-time monitor instead of chaining IPC indefinitely.
+          if (this.retry === EvidenceRetry.Available) {
+            this.retry = EvidenceRetry.Trailing
+            this.request.poll()
+          } else this.retry = EvidenceRetry.Deferred
+        }
       }
     }
   }

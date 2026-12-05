@@ -238,10 +238,19 @@ class LoginSaveInteraction {
   ): Promise<void> {
     const { watch } = monitor
     const evidence = await watch.sensor.collect()
-    if (!monitor.current) return
     switch (evidence.kind) {
       case 'SubmittedLogin': {
+        const { authFieldsPresent } = evidence.observation.observation
+        if (
+          !monitor.current &&
+          !(authFieldsPresent && monitor.canConfirmWaiting)
+        )
+          return
         const decision = await watch.sensor.eligibility(evidence)
+        if (decision.eligibility === 'Waiting') {
+          if (authFieldsPresent) monitor.waitForFormChange()
+          return
+        }
         if (!monitor.current) return
         switch (decision.eligibility) {
           case 'Eligible':
@@ -256,14 +265,11 @@ class LoginSaveInteraction {
             this.stopPendingSaveWatch()
             await this.dismissSaveOffer(watch.offer)
             return
-          case 'Waiting':
-            if (evidence.observation.observation.authFieldsPresent)
-              monitor.waitForFormChange()
-            return
         }
         break
       }
       case 'ExplicitAuthentication':
+        if (!monitor.current) return
         break
     }
     const observationContext: AuthenticationOutcomeObservationContext = {

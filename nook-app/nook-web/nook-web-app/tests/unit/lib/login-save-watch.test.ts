@@ -247,17 +247,32 @@ test.each(['collect', 'eligibility', 'unavailable verdict', 'dismissal'])(
   },
 )
 
-async function unchangedSubmission() {
+async function unchangedSubmission(delay = 0) {
   const observations = fixture()
   if (submitted.kind !== 'SubmittedLogin')
     throw new Error('Expected submitted evidence')
-  observations.collect.mockResolvedValue({
+  const present: LoginSaveCommitEvidence = {
     kind: 'SubmittedLogin',
     observation: {
       ...submitted.observation,
       observation: { ...observation, authFieldsPresent: true },
     },
-  })
+  }
+  observations.collect.mockResolvedValue(present)
+  if (delay > 0) {
+    observations.collect.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          window.setTimeout(() => resolve(present), delay)
+        }),
+    )
+    observations.eligibility.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          window.setTimeout(() => resolve({ eligibility: 'Waiting' }), delay)
+        }),
+    )
+  }
   document.body.innerHTML =
     '<form><input autocomplete="username" value="user"><input type="password" autocomplete="current-password" value="example"><button>Sign in</button></form><p>Feed</p>'
   const form = document.querySelector('form')
@@ -276,7 +291,7 @@ async function unchangedSubmission() {
   form.dispatchEvent(event)
   await loginSaveInteraction.captureSubmission(event)
   await vi.advanceTimersByTimeAsync(0)
-  expect(observations.eligibility).toHaveBeenCalledTimes(1)
+  if (delay === 0) expect(observations.eligibility).toHaveBeenCalledTimes(1)
   return { ...observations, form, feed }
 }
 
@@ -386,4 +401,35 @@ test('text edits invalidate evidence without adding a submission transition', as
     throw new Error('Expected a live watch')
   expect(state.watch.sawMutation).toBe(false)
   expect(state.watch.sensor.sawMutation).toBe(false)
+})
+
+test('a slow Waiting decision can settle through unrelated updates without starving the watch', async () => {
+  const { collect, eligibility, feed, render } = await unchangedSubmission(75)
+  for (let i = 0; i < 100; i++) {
+    feed.textContent = String(i)
+    await vi.advanceTimersByTimeAsync(10)
+  }
+  expect(collect).toHaveBeenCalledTimes(1)
+  expect(eligibility).toHaveBeenCalledTimes(1)
+  expect(render).not.toHaveBeenCalled()
+  expect(saveOfferState.watch.kind).toBe(SavePageWatchKind.Watching)
+})
+
+test('constant invalidation cannot spin or accept stale authorization while submitted fields are absent', async () => {
+  const { collect, eligibility, render } = fixture()
+  eligibility.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        window.setTimeout(() => resolve({ eligibility: 'Eligible' }), 25)
+      }),
+  )
+  loginSaveInteraction.beginPendingSaveWatch(offer)
+  for (let i = 0; i < 100; i++) {
+    await vi.advanceTimersByTimeAsync(10)
+    document.body.textContent = String(i)
+  }
+  expect(render).not.toHaveBeenCalled()
+  expect(collect.mock.calls.length).toBeLessThanOrEqual(9)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(render).toHaveBeenCalledTimes(1)
 })

@@ -349,8 +349,20 @@ export class LoginSaveOutcomeSensor extends AuthenticationInputSurface {
     return this.request.submittedNodes.some((field) => this.rendered(field))
   }
 
+  /** A visible submitted field breaks a continuous absence, even between reads. */
+  observeSubmittedRestoration(): boolean {
+    if (
+      this.absence.kind !== LoginSaveAuthenticationAbsenceKind.Absent ||
+      !this.submittedFieldPresent()
+    )
+      return false
+    this.absence = { kind: LoginSaveAuthenticationAbsenceKind.Present }
+    return true
+  }
+
   /** CSS changes can restore the original form or an error without a mutation. */
   submissionSurfaceChanged(evidence: SubmittedLoginSaveEvidence): boolean {
+    this.observeSubmittedRestoration()
     const { authFieldsPresent, errorMarkerPresent } =
       evidence.observation.observation
     return (
