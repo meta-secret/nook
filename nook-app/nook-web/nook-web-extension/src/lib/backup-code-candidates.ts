@@ -9,6 +9,7 @@ import {
   type CompanionWasmRuntimeMessage,
 } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import { Effect, Schema } from 'effect'
+import { AuthenticationObservationPurpose } from './authentication-observation-purpose'
 import {
   CompanionWasmRuntimeDeliveryKind,
   sendCompanionWasmRuntimeMessage,
@@ -23,6 +24,14 @@ const MAX_RECOVERY_COPY_ELEMENTS = 128
 type RecoveryCopyTexts = string[]
 
 type RecoveryCopyEvidence = AuthenticationRecoveryCopyEvidence
+
+const recoveryEvidenceDecoder: Schema.Codec<RecoveryCopyEvidence> =
+  Schema.Struct({
+    copy: Schema.String,
+    hint: Schema.Literals(['present', 'absent']),
+  })
+
+const isRecoveryEvidence = Schema.is(recoveryEvidenceDecoder)
 
 enum RecoveryCopyCollectionScope {
   Instructions = 'instructions',
@@ -39,6 +48,7 @@ export type DocumentBackupCodeCandidates = string[]
 /** Owns this browser host’s resources and interaction lifecycle. */
 class RecoveryCopyObservation {
   private evidence: RecoveryCopyEvidence = { copy: '', hint: 'absent' }
+  private preparedEmptyInstructions = false
 
   constructor(private readonly browser: typeof globalThis) {}
 
@@ -81,26 +91,39 @@ class RecoveryCopyObservation {
     return texts
   }
 
-  async prepareAuthenticationRecoveryEvidence(): Promise<void> {
+  async prepareAuthenticationRecoveryEvidence(
+    purpose = AuthenticationObservationPurpose.Fresh,
+  ): Promise<void> {
     const collection: RecoveryCopyCollectionRequest = {
       scope: RecoveryCopyCollectionScope.Instructions,
     }
+    const texts = this.recoveryTexts(collection)
+    // The initial UI default is not a projection. Reuse only an empty
+    // instruction list that the companion has already classified.
+    switch (
+      purpose === AuthenticationObservationPurpose.PassiveScan &&
+      texts.length === 0 &&
+      this.preparedEmptyInstructions
+    ) {
+      case true:
+        return
+      case false:
+        this.preparedEmptyInstructions = false
+    }
     const delivery = await sendCompanionWasmRuntimeMessage(this.browser, {
       type: CompanionWasmSessionMessageType.AuthenticationRecoveryCopyEvidence,
-      payload: { texts: this.recoveryTexts(collection) },
+      payload: { texts },
       origin: this.browser.location.origin,
     })
-    if (
-      delivery.kind === CompanionWasmRuntimeDeliveryKind.Delivered &&
-      delivery.response &&
-      typeof delivery.response === 'object' &&
-      'copy' in delivery.response &&
-      'hint' in delivery.response
-    ) {
-      this.evidence = delivery.response
-      return
+    switch (true) {
+      case delivery.kind === CompanionWasmRuntimeDeliveryKind.Delivered &&
+        isRecoveryEvidence(delivery.response):
+        this.evidence = delivery.response
+        this.preparedEmptyInstructions = texts.length === 0
+        return
+      case true:
+        throw new Error('Recovery instruction observation runtime unavailable.')
     }
-    throw new Error('Recovery instruction observation runtime unavailable.')
   }
 
   private currentEvidence(): RecoveryCopyEvidence {
