@@ -1,7 +1,7 @@
 //! Google Drive account verification for event-log sync.
 pub(crate) mod wire;
 
-use nook_core::ProviderSecretText;
+use nook_core::{ProviderSecretText, Sha256Hex};
 use reqwest::header::USER_AGENT;
 use reqwest::{Client, StatusCode};
 
@@ -30,7 +30,18 @@ impl<'a> DriveStorageClient<'a> {
     }
 }
 
-use serde::de::IgnoredAny;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct DriveAbout {
+    user: DriveUser,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveUser {
+    permission_id: String,
+}
 
 impl DriveStorageClient<'_> {
     fn drive_error(request: DriveStorageClientDriveError<'_>) -> NookError {
@@ -47,11 +58,11 @@ impl DriveStorageClient<'_> {
 }
 
 impl DriveStorageClient<'_> {
-    pub(crate) async fn verify_drive_access(&self) -> Result<(), NookError> {
+    pub(crate) async fn verify_drive_access(&self) -> Result<Sha256Hex, NookError> {
         let response = self
             .client
             .get("https://www.googleapis.com/drive/v3/about")
-            .query(&[("fields", "user")])
+            .query(&[("fields", "user(permissionId)")])
             .bearer_auth(self.as_str())
             .header(USER_AGENT, "nook-wasm")
             .send()
@@ -71,12 +82,17 @@ impl DriveStorageClient<'_> {
                 },
             ));
         }
-        // Only that Drive answered with JSON matters; nothing reads the user.
-        let _about: IgnoredAny = response
+        let about: DriveAbout = response
             .json()
             .await
             .map_err(|e| NookError::Serialization(format!("Failed to parse Drive about: {e}")))?;
-        Ok(())
+        let id = about.user.permission_id;
+        if id.is_empty() || id.trim() != id {
+            return Err(NookError::Drive(
+                "Invalid Drive account identifier".to_owned(),
+            ));
+        }
+        Ok(Sha256Hex::from_bytes(id.as_bytes()))
     }
 }
 

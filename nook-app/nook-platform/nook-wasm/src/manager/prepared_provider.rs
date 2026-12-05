@@ -13,8 +13,8 @@ pub(in crate::manager) use wake::S3Pull;
 
 use nook_core::{
     DriveEventParent, EventLogLocation, EventLogNamespaceKind, GithubRepoName, ICloudShareTargetId,
-    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, StorageConnection,
-    StorageMode, StoreId, VaultPlacement,
+    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, Sha256Hex,
+    StorageConnection, StorageMode, StoreId, VaultPlacement,
 };
 
 use crate::NookError;
@@ -77,6 +77,7 @@ impl GithubRepositoryPath {
 
 /// The account's Nook root on Google Drive.
 pub(in crate::manager) struct PreparedGoogleDrive {
+    pub(in crate::manager) account: Sha256Hex,
     pub(in crate::manager) token: ProviderSecretText,
     pub(in crate::manager) root: DriveEventParent,
     /// The Drive folder of each namespace, resolved or created while
@@ -156,8 +157,9 @@ impl PreparedProvider {
             }
             StorageConnection::GoogleDrive { token, folder_id } => {
                 drop(status.send("DRIVE_VERIFY".to_owned()));
-                DriveStorageClient::new(token).verify_drive_access().await?;
+                let account = DriveStorageClient::new(token).verify_drive_access().await?;
                 RemoteProvider::GoogleDrive(PreparedGoogleDrive {
+                    account,
                     token: token.clone(),
                     root: DriveEventParent::shared_folder_id(folder_id.as_str()),
                     folders: RefCell::default(),
@@ -466,6 +468,7 @@ impl PreparedProvider {
     ) -> Result<Self, ValidationError> {
         Ok(Self::remote_fixture(RemoteProvider::GoogleDrive(
             PreparedGoogleDrive {
+                account: Sha256Hex::from_bytes(b"fixture Drive account"),
                 token: WasmFixture::secret(token)?,
                 root: DriveEventParent::shared_folder_id(root),
                 folders: RefCell::default(),

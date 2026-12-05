@@ -3,17 +3,23 @@ use super::{DriveEventStore, DriveIndex, IndexedEvent, NookError};
 use crate::storage::drive_events::{DriveEventFile, ListedEvent, PageCompletion};
 use nook_core::EventId;
 use reqwest::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
 #[serde(try_from = "String")]
 pub(super) struct ChangeToken(String);
+
+impl ChangeToken {
+    pub(super) fn revision(&self) -> nook_core::Sha256Hex {
+        nook_core::Sha256Hex::from_bytes(self.0.as_bytes())
+    }
+}
 
 impl TryFrom<String> for ChangeToken {
     type Error = &'static str;
 
     fn try_from(token: String) -> Result<Self, Self::Error> {
-        if token.trim().is_empty() {
+        if token.is_empty() || token.trim() != token {
             return Err("Missing Drive change token");
         }
         Ok(Self(token))
@@ -76,7 +82,13 @@ enum PageAdvance {
     Finish(ChangeToken),
 }
 
+enum PageRead {
+    Expired,
+    Received(Page),
+}
+
 pub(super) enum FeedResult {
+    Expired(DriveIndex),
     Current(DriveIndex),
     // Folder updates can change inherited visibility without one child change
     // per event. An unidentified removal could itself have been a folder.
@@ -152,7 +164,7 @@ impl DriveEventStore<'_> {
         &self,
         client: &Client,
         token: &ChangeToken,
-    ) -> Result<Page, NookError> {
+    ) -> Result<PageRead, NookError> {
         let response = client
             .get("https://www.googleapis.com/drive/v3/changes")
             .bearer_auth(self.token.expose())
@@ -164,6 +176,9 @@ impl DriveEventStore<'_> {
             ])
             .send()
             .await.map_err(|_| NookError::Drive("Drive changes request failed".to_owned()))?;
+        if response.status() == reqwest::StatusCode::GONE {
+            return Ok(PageRead::Expired);
+        }
         if !response.status().is_success() {
             return Err(NookError::Drive(format!(
                 "Drive changes failed: {}",
@@ -173,6 +188,7 @@ impl DriveEventStore<'_> {
         response
             .json()
             .await
+            .map(PageRead::Received)
             .map_err(|_| NookError::Drive("Invalid Drive changes response".to_owned()))
     }
 
@@ -187,7 +203,10 @@ impl DriveEventStore<'_> {
             if !seen.insert(index.cursor.clone()) {
                 return Err(NookError::Drive("Repeated Drive change page".to_owned()));
             }
-            let page = self.drive_change_page(client, &index.cursor).await?;
+            let PageRead::Received(page) = self.drive_change_page(client, &index.cursor).await?
+            else {
+                return Ok(FeedResult::Expired(index));
+            };
             let continuation = match (page.next_page_token, page.new_start_page_token) {
                 (PageCompletion::Continue(next), PageCompletion::Complete) => {
                     PageAdvance::Continue(
@@ -208,7 +227,9 @@ impl DriveEventStore<'_> {
                 }
                 index = match index.apply(change)? {
                     FeedResult::Current(updated) => updated,
-                    FeedResult::InspectFolder => return Ok(FeedResult::InspectFolder),
+                    other @ (FeedResult::InspectFolder | FeedResult::Expired(_)) => {
+                        return Ok(other);
+                    }
                 };
                 if let Some(file) = index.files.get(&file_id) {
                     dirty.insert(file.id.clone());
