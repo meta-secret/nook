@@ -7,9 +7,10 @@ use crate::event::VaultEvent;
 use crate::{EventCount, EventError, EventResult};
 use nook_replication::{
     CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus, CausalQuarantine,
+    EventParents,
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why an event is not yet applicable to projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,34 @@ pub struct EventGraph {
     causal: CausalGraph<EventId>,
 }
 
+/// Both identity and vault graphs populate their causal index from verified,
+/// signed envelopes. Inspect every advertised edge once, including on warm
+/// devices where an omitted parent might happen to exist in local storage.
+pub(crate) struct ManifestClosure<'a>(pub(crate) &'a CausalGraph<EventId>);
+
+impl ManifestClosure<'_> {
+    pub(crate) fn validate(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
+        let mut roots = 0;
+        for id in ids {
+            let EventParents::Known(parents) = self.0.parents(id) else {
+                return Err(EventError::IncompleteEventManifest);
+            };
+            if self.0.quarantined().contains_key(id)
+                || parents.iter().any(|parent| !ids.contains(parent))
+            {
+                return Err(EventError::IncompleteEventManifest);
+            }
+            if parents.is_empty() {
+                roots += 1;
+            }
+        }
+        if roots != 1 {
+            return Err(EventError::IncompleteEventManifest);
+        }
+        Ok(())
+    }
+}
+
 /// Complete accepted history with one unambiguous genesis root.
 #[derive(Clone, Copy)]
 pub enum EventGraphReplacementEvidence<'a> {
@@ -83,6 +112,11 @@ pub enum EventLookup<'a> {
 }
 
 impl EventGraph {
+    /// Require one admitted, parent-closed history within the advertised IDs.
+    pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
+        ManifestClosure(&self.causal).validate(ids)
+    }
+
     #[must_use]
     pub fn replacement_evidence(&self) -> EventGraphReplacementEvidence<'_> {
         if self.is_empty() || !self.pending_events().is_empty() || !self.quarantined().is_empty() {
@@ -341,6 +375,38 @@ mod tests {
             },
             signing_key,
         )
+    }
+
+    #[test]
+    fn a_manifest_must_include_every_signed_parent_even_when_already_local() -> anyhow::Result<()> {
+        let key = signing_key();
+        let root = VaultEvent::fixture_genesis(&key)?;
+        let middle = ChildSecret {
+            parents: vec![root.id()?],
+            secret_id: "secret_child00001",
+        }
+        .sign(&key)?;
+        let tip = ChildSecret {
+            parents: vec![middle.id()?, root.id()?],
+            secret_id: "secret_child00002",
+        }
+        .sign(&key)?;
+        let complete = BTreeSet::from([root.id()?, middle.id()?, tip.id()?]);
+        let missing_middle = BTreeSet::from([root.id()?, tip.id()?]);
+        let prefix = BTreeSet::from([root.id()?]);
+        let graph = EventGraph::new()
+            .insert_fixture_event(tip)?
+            .graph
+            .insert_fixture_event(root)?
+            .graph;
+        assert!(graph.validate_manifest(&complete).is_err());
+        assert!(graph.validate_manifest(&missing_middle).is_err());
+        let graph = graph.insert_fixture_event(middle)?.graph;
+        graph.validate_manifest(&complete)?;
+        graph.validate_manifest(&prefix)?;
+        assert!(graph.validate_manifest(&missing_middle).is_err());
+        assert!(graph.validate_manifest(&BTreeSet::new()).is_err());
+        Ok(())
     }
 
     #[test]

@@ -13,6 +13,7 @@ use nook_auth2::{AppId, AuthKeyId, IdentityId};
 use nook_replication::{CausalEventInsertion, CausalGraph, CausalInsertStatus, CausalQuarantine};
 
 use super::wire::{IdentityControlOperation, IdentityEvent, MemberDevice};
+use crate::graph::ManifestClosure;
 use crate::{EventError, EventId, EventResult, EventStorageBytes};
 
 /// Outcome of inserting one identity control event.
@@ -86,6 +87,11 @@ pub(super) struct EffectiveMember {
 }
 
 impl IdentityControlLog {
+    /// A local ancestor cannot make a partial remote identity history complete.
+    pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
+        ManifestClosure(&self.causal).validate(ids)
+    }
+
     #[must_use]
     pub fn new(identity_id: IdentityId) -> Self {
         Self {
@@ -550,6 +556,37 @@ mod tests {
 
     use crate::identity_control::test_fixtures::*;
     use nook_auth2::{IdentityPublicName, PublicKeyringLabel};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn identity_manifest_requires_admitted_ancestry_even_on_a_warm_device() -> anyhow::Result<()> {
+        let mut fixture = Fixture::new()?;
+        let mut incomplete = fixture.log.event_ids().into_iter().collect::<BTreeSet<_>>();
+        let joiner = Installation::new()?;
+        fixture.request_join(&joiner)?;
+        let founder = fixture.founder();
+        let (renamed, _) = fixture.append(
+            &founder,
+            vec![rename(fixture.founder.app.app_id(), "New label")],
+        )?;
+        incomplete.insert(renamed.id()?);
+        assert!(fixture.log.validate_manifest(&incomplete).is_err());
+        let complete = fixture.log.event_ids().into_iter().collect();
+        fixture.log.validate_manifest(&complete)?;
+        let outsider = Installation::new()?;
+        fixture.append(
+            &outsider,
+            vec![rename(fixture.founder.app.app_id(), "Taken over")],
+        )?;
+        fixture.log.validate_manifest(&complete)?;
+        assert!(
+            fixture
+                .log
+                .validate_manifest(&fixture.log.event_ids().into_iter().collect())
+                .is_err()
+        );
+        Ok(())
+    }
 
     #[test]
     fn outsiders_can_only_request_to_join() -> anyhow::Result<()> {
