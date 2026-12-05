@@ -58,13 +58,13 @@ pub(crate) struct IdentityLogWrite<'a> {
 
 /// Named values required by `NookDatabase::identity_event_key`.
 #[derive(Clone, Copy)]
-struct IdentityEventKey<'a> {
-    identity_id: &'a IdentityId,
-    event_id: &'a str,
+pub(super) struct IdentityEventKey<'a> {
+    pub(super) identity_id: &'a IdentityId,
+    pub(super) event_id: &'a str,
 }
 
 impl NookDatabase {
-    fn identity_event_key(request: IdentityEventKey<'_>) -> String {
+    pub(super) fn identity_event_key(request: IdentityEventKey<'_>) -> String {
         format!(
             "identity_event:{}:{}",
             request.identity_id, request.event_id
