@@ -45,12 +45,14 @@ impl VaultEvent {
 }
 
 /// Admission status of a native feed as a prefix of a verified local graph.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeHistory {
     Complete,
     /// Publication may finish the exact signed pair. This is not an admissible
     /// snapshot and must never advance the provider's rollback floor.
-    RepairEpochPair,
+    RepairEpochPair {
+        visible: EventId,
+    },
 }
 
 /// Native feeds expose individual writes. Publish parents before children.
@@ -99,16 +101,19 @@ impl crate::EventGraph {
         let state = if observed.is_empty() || self.validate_manifest(observed).is_ok() {
             NativeHistory::Complete
         } else {
-            let repaired = self.repaired_prefix(observed)?;
+            let (repaired, visible) = self.repaired_prefix(observed)?;
             // The repaired prefix is parent-closed. Finish its missing half
             // before starting any other writes, even across independent forks.
             order.sort_by_key(|id| !repaired.contains(id));
-            NativeHistory::RepairEpochPair
+            NativeHistory::RepairEpochPair { visible }
         };
         Ok(NativePublication { order, state })
     }
 
-    fn repaired_prefix(&self, observed: &BTreeSet<EventId>) -> EventResult<BTreeSet<EventId>> {
+    fn repaired_prefix(
+        &self,
+        observed: &BTreeSet<EventId>,
+    ) -> EventResult<(BTreeSet<EventId>, EventId)> {
         let mut partial = self.events().filter_map(|(id, event)| {
             let CheckpointCommit::Commits(parent) = event.committed_epoch_parent() else {
                 return None;
@@ -146,7 +151,12 @@ impl crate::EventGraph {
         }
         prefix.insert(trigger.clone());
         prefix.insert(checkpoint.clone());
-        Ok(prefix)
+        let visible = if observed.contains(trigger) {
+            trigger
+        } else {
+            checkpoint
+        };
+        Ok((prefix, visible.clone()))
     }
 }
 
@@ -484,7 +494,9 @@ mod tests {
             let prefix = BTreeSet::from([root.clone(), half.clone()]);
             assert_eq!(
                 graph.native_publication(&prefix)?.state,
-                NativeHistory::RepairEpochPair
+                NativeHistory::RepairEpochPair {
+                    visible: half.clone()
+                }
             );
             assert!(graph.validate_manifest(&prefix).is_err());
             assert!(graph.native_publication(&BTreeSet::from([half])).is_err());
