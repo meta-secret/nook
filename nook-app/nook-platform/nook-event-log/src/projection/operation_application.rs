@@ -27,6 +27,7 @@ impl VaultProjection {
         match operation {
             VaultOperation::VaultImported { secrets, .. } => {
                 for secret in secrets {
+                    history.require_available(&secret.id)?;
                     self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?;
                 }
             }
@@ -43,6 +44,7 @@ impl VaultProjection {
                     crate::EpochVaultName::Unnamed => ProjectedVaultName::Unnamed,
                 };
                 for secret in secrets {
+                    history.require_available(&secret.id)?;
                     // Re-encryption changes the payload, not the branch that created it.
                     match previous.get(&secret.id) {
                         Some(entry)
@@ -58,8 +60,15 @@ impl VaultProjection {
                         }
                     }
                 }
+                history.retired.extend(
+                    previous
+                        .into_iter()
+                        .filter(|(id, _)| !self.secrets.contains_key(id))
+                        .map(|(id, entry)| (id, entry.lifecycle)),
+                );
             }
             VaultOperation::SecretCreated { secret } => {
+                history.require_available(&secret.id)?;
                 self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?;
             }
             VaultOperation::SecretDeleted { secret_id } => {
@@ -70,6 +79,7 @@ impl VaultProjection {
                 }
             }
             VaultOperation::SecretReplaced { old_id, new_secret } => {
+                history.require_available(&new_secret.id)?;
                 if let Some(entry) = self.secrets.get_mut(old_id) {
                     entry.lifecycle = ProjectedSecretLifecycle::Deleted {
                         by: event_id.clone(),
