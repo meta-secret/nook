@@ -6,7 +6,7 @@ use super::{
     GitSha, Inventory, NookError, Revision, Scope,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use nook_core::{EventId, VaultPlacement};
+use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -268,7 +268,7 @@ impl GitHubEventStore<'_> {
                 return Err(NookError::CloudInventoryConflict);
             }
             if let Some(sha) = inventory.blobs.get(id) {
-                if self.blob(sha).await? != event.bytes() {
+                if !event.matches(self.blob(sha).await?.as_ref()) {
                     return Err(NookError::CloudInventoryConflict);
                 }
             } else {
@@ -341,7 +341,7 @@ impl GitHubEventStore<'_> {
         }
         Ok(())
     }
-    pub(super) async fn blob(&self, sha: &GitSha) -> Result<Vec<u8>, NookError> {
+    pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
         let url = format!(
             "https://api.github.com/repos/{}/git/blobs/{}",
             self.repo, sha.0
@@ -364,9 +364,14 @@ impl GitHubEventStore<'_> {
         if blob.sha != *sha || blob.encoding != "base64" {
             return Err(NookError::CloudInventoryConflict);
         }
-        STANDARD
+        let bytes: EventStorageBytes = STANDARD
             .decode(blob.content.replace(['\r', '\n'], ""))
-            .map_err(|_| NookError::CloudInventoryConflict)
+            .map_err(|_| NookError::CloudInventoryConflict)?
+            .into();
+        if GitBlobChecksum::of(&bytes).as_str() != sha.0 {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(bytes)
     }
 }
 
@@ -427,7 +432,11 @@ mod tests {
         let work = Workspace::new()?;
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
-        let sha = GitSha("f".repeat(40));
+        let sha = GitSha(
+            GitBlobChecksum::of(&work.event.bytes.clone().into())
+                .as_str()
+                .to_owned(),
+        );
         let mut discovery =
             work.observed(&repo, [(work.event.event_id.clone(), sha.clone())].into())?;
         let approved = BTreeSet::from([work.event.event_id.clone()]);
