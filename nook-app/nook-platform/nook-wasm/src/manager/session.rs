@@ -298,9 +298,12 @@ pub(in crate::manager) struct EventLogSessionState {
 }
 
 impl EventLogSessionState {
+    pub(in crate::manager) fn clear_discovery(&mut self) {
+        self.checkpoint = super::event_log::PullCheckpoint::Unverified;
+        self.inventories = super::prepared_provider::ProviderInventories::default();
+    }
     pub(in crate::manager) fn reset(&mut self) {
-        self.checkpoint = Default::default();
-        self.inventories = Default::default();
+        self.clear_discovery();
         self.enabled = false;
         self.signing_seed.zeroize();
         self.key_epoch.zeroize();

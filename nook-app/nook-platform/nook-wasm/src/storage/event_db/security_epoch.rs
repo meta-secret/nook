@@ -54,7 +54,7 @@ struct PreparedRemoteUnion<'a> {
     vault: VaultEventPersistence<'a>,
     transaction: EventTransaction,
     persisted_ids: Vec<String>,
-    stored: std::collections::BTreeSet<EventId>,
+    imported: Vec<EventId>,
     local: LocalEventStore,
     heads: Vec<String>,
 }
@@ -167,18 +167,17 @@ impl<'a> VaultEventPersistence<'a> {
         }
         .load()
         .await?;
-        let stored = local.event_ids().into_iter().collect();
         let typed_events = remote_events
             .iter()
             .map(|(event_id, bytes)| (event_id.clone(), bytes.clone().into()))
             .collect::<Vec<_>>();
-        let heads = match local.union_remote(nook_core::LocalRemoteUnion {
+        let (heads, imported) = match local.union_remote(nook_core::LocalRemoteUnion {
             remote_events: &typed_events,
             store_id,
         }) {
             Ok(outcome) => {
                 local = outcome.store;
-                Ok(outcome.heads)
+                Ok((outcome.heads, outcome.imported))
             }
             Err(rejected) => {
                 local = rejected.store;
@@ -198,7 +197,7 @@ impl<'a> VaultEventPersistence<'a> {
             vault: *self,
             transaction,
             persisted_ids,
-            stored,
+            imported,
             local,
             heads,
         })
@@ -267,17 +266,16 @@ impl PreparedRemoteUnion<'_> {
             vault,
             transaction,
             persisted_ids,
-            stored,
+            imported,
             local,
             heads,
         } = self;
         let store_id = vault.store_id;
         let events = &transaction.events;
         let projections = &transaction.projections;
-        for event_id in local.event_ids() {
-            if stored.contains(&event_id) {
-                continue;
-            }
+        // The domain excludes quarantined, pending security and already stored rows.
+        // A missing indexed body is an addition and must be written again.
+        for event_id in imported {
             let bytes = match local.get_bytes(&event_id) {
                 LocalEventBytes::Stored(bytes) => bytes,
                 LocalEventBytes::UnknownEvent => {
@@ -775,6 +773,53 @@ mod browser {
             _ => anyhow::bail!("expected UTF-8 rejection before the first event write"),
         }
         fixture.snapshot().await?.assert_empty();
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn remote_union_inventory_pages_require_every_indexed_body_and_no_orphans()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        let mut ids = Vec::new();
+        let transaction = EventTransaction::begin(AppendKind::Single).await?;
+        for ordinal in 0..65 {
+            let id = EventId::from_sha256_hex(&format!("{ordinal:064x}"))?;
+            EventString {
+                store: &transaction.events,
+                key: &vault.event_key(id.as_str()),
+                context: "Test inventory row",
+            }
+            .put(&ordinal.to_string())
+            .await?;
+            ids.push(id.into_inner());
+        }
+        transaction.complete().await?;
+        ids.sort();
+        fixture.seed_index(&ids).await?;
+        let inventory = vault.inventory().await?;
+        assert!(matches!(inventory.coverage, InventoryCoverage::Complete));
+        assert_eq!(inventory.bodies.len(), ids.len());
+        for ordinal in 0..65 {
+            let id = EventId::from_sha256_hex(&format!("{ordinal:064x}"))?;
+            assert_eq!(
+                inventory.bodies.get(&id),
+                Some(&Sha256Hex::from_bytes(ordinal.to_string().as_bytes()))
+            );
+        }
+        ids.pop();
+        fixture.seed_index(&ids).await?;
+        assert!(matches!(
+            vault.inventory().await?.coverage,
+            InventoryCoverage::Repair
+        ));
         Ok(())
     }
 

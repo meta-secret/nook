@@ -7,6 +7,7 @@ pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+pub(in crate::manager) use wake::S3Pull;
 
 use nook_core::{
     DriveEventParent, EventLogLocation, EventLogNamespaceKind, GithubRepoName, ICloudShareTargetId,
