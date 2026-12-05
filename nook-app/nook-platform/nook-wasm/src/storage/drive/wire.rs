@@ -3,8 +3,6 @@
 //! state.
 use serde::Deserialize;
 
-use crate::storage::omittable_list::OmittableList;
-
 /// Boundary conversion: Drive's optional `nextPageToken`, read here as the next page or the end.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "Option<String>")]
@@ -66,12 +64,6 @@ impl CreatedTime {
 #[derive(Debug, Deserialize)]
 pub(in crate::storage) struct DriveFileId {
     pub(in crate::storage) id: String,
-}
-
-/// A `files.list` page of file ids.
-#[derive(Debug, Deserialize)]
-pub(in crate::storage) struct DriveFileIds {
-    pub(in crate::storage) files: OmittableList<DriveFileId>,
 }
 
 /// A folder Drive created: its id and name, which the request asks back.
