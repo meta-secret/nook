@@ -264,8 +264,11 @@ export function createLocalE2eICloudVaultStub(
     fields: { location: { value: 'share-root' } },
   })
   function removeEvent(zone: string, recordName: string) {
-    if (!eventRecords.delete(`${zone}:${recordName}`)) return
-    changes.record(zone, { recordName, deleted: true })
+    if (!eventRecords.delete(`${zone}:${recordName}`))
+      return { recordName, serverErrorCode: 'UNKNOWN_ITEM' }
+    const tombstone = { recordName, deleted: true } as const
+    changes.record(zone, tombstone)
+    return tombstone
   }
 
   function eventRecordName(eventId: string) {
@@ -469,6 +472,7 @@ export function createLocalE2eICloudVaultStub(
               ? requireRecord(operation, 'CloudKit operation').operationType
               : ''
           if (operationType === 'forceDelete' && Array.isArray(operations)) {
+            const records = []
             for (const deletion of operations) {
               const deleted = requireRecord(deletion, 'CloudKit deletion')
               const target =
@@ -476,13 +480,20 @@ export function createLocalE2eICloudVaultStub(
                 Object(deleted.record) === deleted.record
                   ? requireRecord(deleted.record, 'CloudKit deleted record')
                   : {}
-              if (typeof target.recordName === 'string')
-                removeEvent(zone, target.recordName)
+              if (
+                deleted.operationType !== 'forceDelete' ||
+                typeof target.recordName !== 'string'
+              )
+                return route.fulfill({
+                  status: 400,
+                  json: { serverErrorCode: 'BAD_REQUEST' },
+                })
+              records.push(removeEvent(zone, target.recordName))
             }
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
-              body: JSON.stringify({ records: [] }),
+              body: JSON.stringify({ records }),
             })
             return
           }
