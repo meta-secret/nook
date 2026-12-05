@@ -70,7 +70,7 @@ function observeSync(page: Page) {
     const url = new URL(request.url())
     if (url.origin !== new URL(LOCAL_S3_ENDPOINT).origin) return
     if (request.method() === 'GET') {
-      const prefix = url.searchParams.get('prefix') ?? ''
+      const prefix = url.searchParams.getAll('prefix').join('')
       if (url.searchParams.has('list-type')) {
         if (prefix.endsWith('/events/')) traffic.eventLists++
         if (prefix.endsWith('/segments/')) traffic.segmentLists++
