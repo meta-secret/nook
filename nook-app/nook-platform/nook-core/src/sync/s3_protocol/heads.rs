@@ -11,12 +11,15 @@ use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
 mod directory;
 mod placement;
+mod wire;
 pub use directory::{S3ManifestPage, S3ManifestPages};
+use nook_event_log::{ManifestChange, ManifestHead};
 pub use placement::{S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use wire::{ManifestVersion, Pointer, Previous, SegmentWire};
 use zeroize::Zeroizing;
 
 use super::{
@@ -378,35 +381,11 @@ enum Version {
     V1,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Pointer {
-    version: Version,
-    placement: DigestKey,
-    publisher: DigestKey,
-    tip: DigestKey,
-}
-
-#[derive(Serialize, Deserialize)]
-enum Previous {
-    First,
-    Prior(DigestKey),
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SegmentWire {
-    version: Version,
-    placement: DigestKey,
-    publisher: DigestKey,
-    event: EventId,
-    previous: Previous,
-}
-
 #[derive(Clone)]
 pub struct S3Segment {
     address: Address,
     digest: DigestKey,
+    head: ManifestHead,
     origin: SegmentOrigin,
 }
 
@@ -420,7 +399,7 @@ enum SegmentOrigin {
 // Immutable content identity survives a new validator and a walk from a newer tip.
 impl Ord for S3Segment {
     fn cmp(&self, other: &Self) -> Ordering {
-        (&self.address, &self.digest).cmp(&(&other.address, &other.digest))
+        (&self.address, &self.digest, &self.head).cmp(&(&other.address, &other.digest, &other.head))
     }
 }
 
@@ -440,6 +419,7 @@ impl Eq for S3Segment {}
 
 pub struct S3SegmentEntry {
     pub event: EventId,
+    pub change: ManifestChange,
     pub previous: S3PreviousSegment,
 }
 
@@ -451,6 +431,7 @@ pub enum S3PreviousSegment {
 pub struct S3SegmentWrite {
     marker: S3HeadMarker,
     segment: S3Segment,
+    change: ManifestChange,
     body: Bytes,
 }
 
@@ -516,12 +497,15 @@ impl S3HeadMarker {
         if self.is_missing()
             || wire.placement != self.address.placement
             || wire.publisher != self.address.publisher
+            || serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
+                != body.as_ref()
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
         Ok(S3Segment {
             address: self.address.clone(),
             digest: wire.tip,
+            head: wire.head,
             origin: SegmentOrigin::Tip(self.condition.clone()),
         })
     }
@@ -544,7 +528,13 @@ impl S3HeadMarker {
         if prior.origin != SegmentOrigin::Tip(self.condition.clone()) {
             return Err(S3RequestFailure::ManifestRollback);
         }
-        self.prepare(Previous::Prior(prior.digest.clone()), event)
+        self.prepare(
+            Previous::Prior {
+                digest: prior.digest.clone(),
+                head: prior.head.clone(),
+            },
+            event,
+        )
     }
 
     fn prepare(
@@ -552,8 +542,10 @@ impl S3HeadMarker {
         previous: Previous,
         event: &EventId,
     ) -> Result<S3SegmentWrite, S3RequestFailure> {
+        let change = previous.addition(&self.address, event)?;
         let wire = SegmentWire {
-            version: Version::V1,
+            version: ManifestVersion::V2,
+            change: change.encoded(),
             placement: self.address.placement.clone(),
             publisher: self.address.publisher.clone(),
             event: event.clone(),
@@ -562,13 +554,16 @@ impl S3HeadMarker {
         let body = Bytes::from(
             serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?,
         );
+        S3HeadPayload::Segment.check_chunk(&[], &body)?;
         let segment = S3Segment {
+            head: change.head().clone(),
             address: self.address.clone(),
             digest: DigestKey::hash(&body),
             origin: SegmentOrigin::Tip(self.condition.clone()),
         };
         Ok(S3SegmentWrite {
             marker: self.clone(),
+            change,
             segment,
             body,
         })
@@ -597,6 +592,7 @@ impl S3Segment {
                 .chain_update(&self.address.placement.0)
                 .chain_update(&self.address.publisher.0)
                 .chain_update(&self.digest.0)
+                .chain_update(self.head.hash())
                 .finalize(),
         )
     }
@@ -619,15 +615,22 @@ impl S3Segment {
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
+        // The network supplies an assertion, never input to an Automerge decoder.
+        let change = wire.previous.addition(&self.address, &wire.event)?;
+        if change.head() != &self.head || change.encoded() != wire.change {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
         let previous = match wire.previous {
             Previous::First => S3PreviousSegment::First,
-            Previous::Prior(digest) => S3PreviousSegment::Prior(Self {
+            Previous::Prior { digest, head } => S3PreviousSegment::Prior(Self {
+                head,
                 address: self.address.clone(),
                 digest,
                 origin: SegmentOrigin::Ancestor,
             }),
         };
         Ok(S3SegmentEntry {
+            change,
             event: wire.event,
             previous,
         })
@@ -635,6 +638,11 @@ impl S3Segment {
 }
 
 impl S3SegmentWrite {
+    #[must_use]
+    pub fn change(&self) -> ManifestChange {
+        self.change.clone()
+    }
+
     #[must_use]
     pub fn segment(&self) -> S3Segment {
         self.segment.clone()
@@ -659,12 +667,16 @@ impl S3SegmentWrite {
     /// fresh listing, conditional pointer read, and rebasing the pending IDs.
     pub fn publish(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
         let pointer = Pointer {
-            version: Version::V1,
+            version: ManifestVersion::V2,
+            head: self.segment.head.clone(),
             placement: self.marker.address.placement.clone(),
             publisher: self.marker.address.publisher.clone(),
             tip: self.segment.digest.clone(),
         };
         let body = serde_json::to_vec(&pointer).map_err(|_| S3SigningError::Unsignable)?;
+        S3HeadPayload::Marker
+            .check_chunk(&[], &body)
+            .map_err(|_| S3SigningError::Unsignable)?;
         let request = Request::put(self.marker.url(signer)?);
         let conditional = match &self.marker.condition {
             Condition::Missing => request.header(IF_NONE_MATCH, "*"),
@@ -846,6 +858,41 @@ mod tests {
         let event = first.segment().decode(Fixture::ok(bytes))?;
         assert_eq!(event.event, fixture.first);
         assert!(matches!(event.previous, S3PreviousSegment::First));
+        Ok(())
+    }
+
+    #[test]
+    fn rehashed_segments_cannot_substitute_a_change_dependency_or_head() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let marker = fixture.new_marker()?;
+        let first = marker.first(&fixture.first)?;
+        let second = marker.append(&first.segment(), &fixture.other)?;
+        let segment = second.segment();
+        let body = second.create(fixture.signer())?.into_body();
+        let entry = segment.decode_cached(&body)?;
+        assert_eq!(entry.change.head(), second.change().head());
+        let doc =
+            nook_event_log::ManifestDocument::default().apply([first.change(), entry.change])?;
+        assert_eq!(doc.event_ids()?, [fixture.first, fixture.other].into());
+        let mut altered = segment.clone();
+        altered.head = first.segment().head;
+        assert!(altered != segment);
+        assert_ne!(altered.cache_key(), segment.cache_key());
+        assert!(altered.decode_cached(&body).is_err());
+        for tamper in ["invalid-base64!".to_owned(), first.change().encoded()] {
+            let mut wire: SegmentWire = serde_json::from_slice(&body)?;
+            wire.change = tamper;
+            let forged = Bytes::from(serde_json::to_vec(&wire)?);
+            let mut target = segment.clone();
+            target.digest = DigestKey::hash(&forged);
+            assert!(target.decode_cached(&forged).is_err());
+        }
+        let mut wire: SegmentWire = serde_json::from_slice(&body)?;
+        wire.previous = Previous::First;
+        let forged = Bytes::from(serde_json::to_vec(&wire)?);
+        let mut target = segment;
+        target.digest = DigestKey::hash(&forged);
+        assert!(target.decode_cached(&forged).is_err());
         Ok(())
     }
 
