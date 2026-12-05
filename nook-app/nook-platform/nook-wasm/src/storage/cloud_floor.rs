@@ -119,6 +119,7 @@ pub(crate) struct CloudRemoval {
 
 enum Operation {
     Check,
+    RequirePrior,
     Admit,
     Publish,
 }
@@ -245,22 +246,27 @@ impl CloudFloor {
             return Err(Self::rollback());
         }
         let mode = match operation {
-            Operation::Check => TransactionMode::ReadOnly,
+            Operation::Check | Operation::RequirePrior => TransactionMode::ReadOnly,
             Operation::Admit | Operation::Publish => TransactionMode::ReadWrite,
         };
         let db = Receipt::open(mode).await?;
         let prior = self.read(&db).await?;
+        if matches!(operation, Operation::RequirePrior) && prior.ids.is_empty() {
+            return Err(Self::rollback());
+        }
         if !prior.ids.is_subset(ids) {
             return Err(match operation {
                 Operation::Publish => NookError::CloudInventoryConflict,
-                Operation::Admit | Operation::Check => Self::rollback(),
+                Operation::Admit | Operation::Check | Operation::RequirePrior => Self::rollback(),
             });
         }
         let current = match operation {
             Operation::Admit | Operation::Publish if ids.len() != prior.ids.len() => {
                 self.save(&db, ids.clone()).await?
             }
-            Operation::Check | Operation::Admit | Operation::Publish => prior,
+            Operation::Check | Operation::RequirePrior | Operation::Admit | Operation::Publish => {
+                prior
+            }
         };
         db.finish().await?;
         self.cached.replace(current);
@@ -269,6 +275,12 @@ impl CloudFloor {
 
     pub(crate) async fn check(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
         self.apply(Operation::Check, ids).await
+    }
+
+    /// Reject interrupted epoch-pair repair without a previously observed
+    /// prefix. The caller still validates the signed graph and publisher.
+    pub(crate) async fn require_prior(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
+        self.apply(Operation::RequirePrior, ids).await
     }
 
     pub(crate) async fn admit(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
@@ -335,8 +347,10 @@ mod tests {
         let mut updated = observed.clone();
         updated.insert(EventId::from_sha256_hex(&"de".repeat(32))?);
         first.check(&updated).await?;
+        assert!(first.require_prior(&updated).await.is_err());
         CloudFloor::require_unfiled(target, placed.location()).await?;
         first.admit(&observed).await?;
+        first.require_prior(&updated).await?;
         let initial = Rc::clone(&first.cached.borrow());
         first.check(&observed).await?;
         first.admit(&observed).await?;
@@ -367,6 +381,8 @@ mod tests {
         assert!(stale.retire().await.is_err());
         let restart = CloudFloor::new(target, &placed);
         assert!(restart.check(&observed).await.is_err());
+        assert!(restart.require_prior(&observed).await.is_err());
+        restart.require_prior(&updated).await?;
         assert!(restart.admit(&observed).await.is_err());
         restart.admit(&updated).await?;
         restart.before_removal().await?.retire().await?;
@@ -397,6 +413,8 @@ mod tests {
         db.finish().await?;
         let restart = CloudFloor::new(&target, &placed);
         assert!(restart.check(&observed).await.is_err());
+        assert!(restart.require_prior(&observed).await.is_err());
+        restart.require_prior(&updated).await?;
         assert!(restart.before_removal().await.is_err());
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
