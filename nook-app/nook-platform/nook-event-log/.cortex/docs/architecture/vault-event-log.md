@@ -10,10 +10,10 @@
 
 Replace mutable projection replication with an **immutable, content-addressed event log** synchronized by **set union** across providers. Rebuild the encrypted materialized vault with a **causal DAG** and a **deterministic Nook-specific reducer**.
 
-The Rust `crdts` crate (7.3.2) supplies set union and multi-value registers. Nook
-validates the signed graph, authorizes edits and applies the rules
-for secrets and security epochs. A scalar revision, wall clock or
-hash ordering cannot choose a winning secret or security state.
+Nook validates the signed graph, authorizes edits and applies the rules
+for secrets and security epochs. Automerge tracks concurrent replacement
+versions during projection. A scalar revision, wall clock or hash
+ordering cannot choose a winning secret or security state.
 
 ### Identity-owned DEKs
 
@@ -199,12 +199,10 @@ For an accepted vault history, the immutable signed events form a
 state-based conflict-free replicated data type (CRDT) called a
 grow-only set (G-Set). Each replica holds events keyed by content hash.
 Replicas merge by set union, even when they transfer only missing events.
-`LocalEventStore::union_remote` delegates the join to
-`nook-event-log/src/remote_epoch_visibility.rs`. It verifies each incoming
-envelope, including duplicates, before merging the remote and local
-event IDs with `crdts::GSet`. A repeated ID keeps its local bytes.
+`LocalEventStore::union_remote` verifies each incoming envelope,
+including duplicates, before joining immutable IDs with ordinary Rust
+collections. A repeated ID keeps its local bytes.
 The graph still determines authorization, pending ancestry and quarantine.
-The library’s internal state stays out of storage and the wire format.
 
 - **Associative** — grouping a batch differently gives the same result.
 - **Commutative** — exchanging the two inputs gives the same result.
@@ -280,20 +278,19 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
-When replacements fork, the reducer uses `crdts::MVReg`, a multi-value
-register, to keep the concurrent version IDs of a secret. An edit
-supersedes the version it names. To choose a version, the reducer writes
-its ID with the causal context of the named versions the signer observed.
+When replacements fork, the reducer uses Automerge 0.12.0 to build a
+temporary document for each secret lineage. It holds opaque version
+IDs. Secret payloads stay outside Automerge. Nook rebuilds this state
+from signed events without storing or transmitting Automerge documents.
 
-The reducer derives each `VClock` from the signed history. Event and
-secret IDs distinguish two forks signed by one device and separate
-edits in one event. These clocks exist only in the projection. No actor
-counter, vector clock or register enters the signed event format.
+Each transaction starts from the changes the operation observed
+through signed parent links. An edit supersedes the version it names.
+A resolution writes its chosen ID in the context of the named versions
+the signer observed. Unseen concurrent versions remain available.
 
-Register reads supply candidate versions. Nook also checks that they
-belong to the right lineage and excludes deleted or retired versions.
-Membership and security epochs keep their own authorization and
-conflict checks.
+The reducer reads all concurrent values with `get_all`. Nook checks
+their lineage and excludes deleted or retired versions. Membership and
+security epochs keep their own authorization and conflict checks.
 
 #### What a resolution can reject
 
