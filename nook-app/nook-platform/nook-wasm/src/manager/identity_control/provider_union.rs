@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[derive(Serialize)]
-    struct Tree {
+    struct RepositoryTree {
         sha: &'static str,
         tree: Vec<Blob>,
         truncated: bool,
@@ -211,7 +211,7 @@ mod tests {
                     r#type: "blob",
                 })
                 .collect();
-            let reply = Tree {
+            let reply = RepositoryTree {
                 sha: TREE_SHA,
                 tree,
                 truncated: false,
