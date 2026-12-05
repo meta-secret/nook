@@ -1,4 +1,8 @@
-import { DriveChangesStub } from './drive-changes-stub'
+import {
+  driveEventChecksum,
+  driveEventPage,
+  DriveChangesStub,
+} from './drive-changes-stub'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -181,6 +185,7 @@ export function createLocalE2eFileSyncVaultStub(
       id: string
       name: string
       md5Checksum: string
+      sha256Checksum: string
       appProperties: { event_id: string }
       createdTime: string
     }> = []
@@ -189,6 +194,9 @@ export function createLocalE2eFileSyncVaultStub(
       entries.push({
         id: eventFileId(key),
         name: `${key}.yaml`,
+        sha256Checksum: driveEventChecksum(
+          fs.readFileSync(eventPath(key, dir), 'utf8'),
+        ),
         md5Checksum: `e2e-file-event-md5-${key}`,
         // Match Drive list filtering: digest filenames without appProperties are ignored.
         appProperties: { event_id: `sha256u:${key}` },
@@ -386,17 +394,12 @@ export function createLocalE2eFileSyncVaultStub(
             return
           }
           if (events) {
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                incompleteSearch: false,
-                files: eventListEntries(
-                  events.digest,
-                  eventDirFor(events.parent),
-                ),
-              }),
-            })
+            await route.fulfill(
+              driveEventPage(
+                new URL(fullUrl),
+                eventListEntries(events.digest, eventDirFor(events.parent)),
+              ),
+            )
             return
           }
           await route.fulfill({
@@ -544,7 +547,12 @@ export function createLocalE2eFileSyncVaultStub(
               await route.fulfill({ status: 409, body: '{}' })
               return
             }
-            changes.upload(eventFileId(event.digest), writeParent, event.digest)
+            changes.upload(
+              eventFileId(event.digest),
+              writeParent,
+              event.digest,
+              event.content,
+            )
             await route.fulfill({
               status: 200,
               contentType: 'application/json',

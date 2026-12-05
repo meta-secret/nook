@@ -1,4 +1,8 @@
-import { DriveChangesStub } from './drive-changes-stub'
+import {
+  driveEventChecksum,
+  driveEventPage,
+  DriveChangesStub,
+} from './drive-changes-stub'
 import type { Page } from '@playwright/test'
 import {
   parseDriveEventQuery,
@@ -165,14 +169,16 @@ export function createLocalE2eGoogleDriveVaultStub(
       id: string
       name: string
       md5Checksum: string
+      sha256Checksum: string
       appProperties: { event_id: string }
       createdTime: string
     }> = []
-    for (const key of eventFilesFor(parentId).keys()) {
+    for (const [key, content] of eventFilesFor(parentId)) {
       if (digest && key !== digest) continue
       entries.push({
         id: eventFileId(key),
         name: `${key}.yaml`,
+        sha256Checksum: driveEventChecksum(content),
         md5Checksum: `e2e-event-md5-${key}`,
         appProperties: { event_id: `sha256u:${key}` },
         createdTime: DRIVE_STUB_CREATED_TIME,
@@ -398,14 +404,12 @@ export function createLocalE2eGoogleDriveVaultStub(
             return
           }
           if (events) {
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                incompleteSearch: false,
-                files: eventListEntries(events.parent, events.digest),
-              }),
-            })
+            await route.fulfill(
+              driveEventPage(
+                new URL(fullUrl),
+                eventListEntries(events.parent, events.digest),
+              ),
+            )
             return
           }
           const files = vaultFileExists ? [{ id: fileId, md5Checksum }] : []
@@ -489,6 +493,7 @@ export function createLocalE2eGoogleDriveVaultStub(
               eventFileId(event.digest),
               event.parentId,
               event.digest,
+              event.content,
             )
             await route.fulfill({
               status: 200,
