@@ -56,7 +56,7 @@ pub(crate) struct SegmentCache;
 
 enum Cached {
     Missing,
-    Verified(S3SegmentEntry),
+    Verified(Box<S3SegmentEntry>),
 }
 
 impl SegmentCache {
@@ -85,7 +85,7 @@ impl SegmentCache {
                 if let Some(bytes) = value.dyn_ref::<Uint8Array>()
                     && let Ok(entry) = Self::decode(segment, bytes)
                 {
-                    Ok(Cached::Verified(entry))
+                    Ok(Cached::Verified(Box::new(entry)))
                 } else {
                     db.rows.delete(key.into()).await.map_err(Receipts::failed)?;
                     Err(NookError::IndexedDb(
@@ -122,7 +122,7 @@ impl SegmentCache {
         segment: &S3Segment,
     ) -> Result<S3SegmentEntry, NookError> {
         match Self::load(segment).await? {
-            Cached::Verified(entry) => Ok(entry),
+            Cached::Verified(entry) => Ok(*entry),
             Cached::Missing => {
                 let request = segment.read(store.storage.signer())?;
                 let response = S3Storage::receive_head(request, S3HeadPayload::Segment).await?;

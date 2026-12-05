@@ -365,10 +365,10 @@ impl S3EventStore<'_> {
             .apply(changes)?;
         let ids = manifest.event_ids()?;
         let snapshot = Rc::new(Snapshot {
-            heads,
-            chains,
             manifest,
             ids,
+            heads,
+            chains,
         });
         snapshot.check(self).await?;
         Ok(Attempt::Complete(snapshot))
