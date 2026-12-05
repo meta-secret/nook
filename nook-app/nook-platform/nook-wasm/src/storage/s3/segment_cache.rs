@@ -65,7 +65,7 @@ impl SegmentCache {
     }
 
     fn decode(segment: &S3Segment, bytes: &Uint8Array) -> Result<S3SegmentEntry, S3RequestFailure> {
-        S3SegmentSize::try_from(bytes.length())?;
+        S3SegmentSize::from(bytes.length()).check()?;
         segment.decode_cached(&bytes.to_vec().into())
     }
 

@@ -435,16 +435,21 @@ pub struct S3SegmentWrite {
     body: Bytes,
 }
 
-/// Checked before allocating a browser cache value.
-pub struct S3SegmentSize;
+/// Observed size of a browser cache value, checked before copying it into WASM.
+pub struct S3SegmentSize(u32);
 
-impl TryFrom<u32> for S3SegmentSize {
-    type Error = S3RequestFailure;
-    fn try_from(length: u32) -> Result<Self, Self::Error> {
-        if length == 0 || length as usize > MAX_MARKER_BYTES {
+impl From<u32> for S3SegmentSize {
+    fn from(length: u32) -> Self {
+        Self(length)
+    }
+}
+
+impl S3SegmentSize {
+    pub fn check(self) -> Result<(), S3RequestFailure> {
+        if self.0 == 0 || self.0 as usize > MAX_MARKER_BYTES {
             return Err(S3RequestFailure::MalformedResponse);
         }
-        Ok(Self)
+        Ok(())
     }
 }
 
@@ -969,6 +974,10 @@ mod tests {
 
     #[test]
     fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
+        let bound = u32::try_from(MAX_MARKER_BYTES)?;
+        assert!(S3SegmentSize::from(0).check().is_err());
+        S3SegmentSize::from(bound).check()?;
+        assert!(S3SegmentSize::from(bound + 1).check().is_err());
         for (payload, limit) in [
             (S3HeadPayload::Listing, MAX_LIST_BYTES),
             (S3HeadPayload::Marker, MAX_MARKER_BYTES),
