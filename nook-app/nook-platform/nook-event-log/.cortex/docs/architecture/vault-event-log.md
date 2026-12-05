@@ -476,16 +476,19 @@ mount prefix. The publisher ID is SHA-256 of the hexadecimal placement
 digest followed by the device ID. Each device has a separate pointer
 in each log.
 
-- A `V2` manifest contains `placement`, `publisher`, the latest segment
-  digest in `tip` and the Automerge `head` for that publisher. The head
-  contains the change hash and sequence number. Pointer size stays
-  bounded as the publisher adds events.
-- A `V2` segment contains `placement`, `publisher`, one event ID in
-  `event`, the encoded Automerge `change` and a `previous` link. The
-  first segment uses `First`. Later segments use `Prior` with the
-  preceding segment’s `digest` and `head`.
-- Each publisher extends its own chain. A publication sequence orders
-  changes to the inventory. Only signed event parents establish
+Both pointers and segments must match the compact JSON bytes defined in
+`nook-core/src/sync/s3_protocol/heads/wire.rs`. Readers reject reordered
+fields, extra whitespace and trailing newlines. The field order is fixed.
+
+- **Pointer.** `version` (`"V2"`), `placement`, `publisher`, `tip`, `head`.
+  The tip names the latest segment by digest. The pointer stays bounded
+  as the publisher adds events.
+- **Segment.** `version` (`"V2"`), `placement`, `publisher`, `event`,
+  `previous`, `change`. The first link is `"First"`. Each later link is
+  an object whose sole field `Prior` contains `digest` then `head`.
+- **Head.** `hash` (64 lowercase hexadecimal characters), then
+  `sequence` (an integer from 1 to 1,000,000). This sequence orders one
+  publisher’s inventory changes. Only signed event parents establish
   causality between vault edits.
 
 #### Merging the discovery inventory
@@ -520,7 +523,7 @@ vault ancestry and never sends its Automerge changes to S3.
 2. Read each changed pointer with `If-Match` using the quoted ETag from
    the listing. Follow segment links backward to a known tip or the start
    of the chain. Check each segment’s canonical serialization, digest,
-   placement and publisher. Even different whitespace changes the bytes.
+   placement and publisher.
 3. Rebuild each change locally from the placement, publisher, event ID
    and predecessor. Compare its standard Base64 encoding and resulting
    head with the advertised values. Never pass provider-supplied change
