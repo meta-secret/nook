@@ -160,6 +160,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     CachedFieldClassification
   >();
   private readonly companionLabels = new Map<string, boolean>();
+  private requestedClassification = 0;
+  private appliedClassification = 0;
   /** Rust's username evidence order, strongest first, once classified. */
   private companionUsernameEvidenceOrder: readonly AuthenticationUsernameEvidence[] =
     [];
@@ -198,6 +200,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     // The offscreen runtime derives both page contexts from the login-context observation.
     const fieldRequests = fields.map(this.pageInputRequest.bind(this));
     const labels = this.companionLabelRequests(root);
+    const sequence = ++this.requestedClassification;
     const delivery = await sendCompanionWasmRuntimeMessage(this.browser, {
       type: CompanionWasmSessionMessageType.ClassifyPageInputs,
       payload: { fields: fieldRequests, labels },
@@ -209,10 +212,18 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       !response ||
       typeof response !== "object" ||
       !("fields" in response) ||
-      !("labels" in response)
+      !("labels" in response) ||
+      !Array.isArray(response.fields) ||
+      !Array.isArray(response.labels) ||
+      response.fields.length !== fields.length ||
+      response.labels.length !== labels.length ||
+      sequence < this.appliedClassification
     ) {
       return;
     }
+    // Document scans can overlap. A pending or failed newer
+    // request must not prevent a complete response from becoming usable.
+    this.appliedClassification = sequence;
     for (const field of response.fields) {
       const element = fields[field.index];
       if (!element) continue;
@@ -226,6 +237,9 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     if ("usernameEvidenceByStrength" in response) {
       this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
     }
+    // These keys include the visible page text. Retain one snapshot only,
+    // after the previous snapshot has helped build this request's context.
+    this.companionLabels.clear();
     for (const label of response.labels) {
       this.companionLabels.set(`${label.kind}:${label.value}`, label.matches);
     }

@@ -90,6 +90,114 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+function holdClassification(runtime: PageInputRuntime) {
+  const send = vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(() => {})
+  const applied =
+    passwordFieldDiscovery.prepareCompanionClassification(document)
+  const delivery = send.mock.calls.at(-1)
+  if (
+    !delivery ||
+    delivery[0].type !== CompanionWasmSessionMessageType.ClassifyPageInputs
+  )
+    throw new Error('Expected a page classification request')
+  const [message, reply] = delivery
+  const result = NookPageInputClassifier.classify_page_inputs(message.payload)
+  return {
+    payload: message.payload,
+    apply() {
+      reply({ ok: true, result })
+      return applied
+    },
+    incomplete() {
+      reply({ ok: true, result: { ...result, labels: [] } })
+      return applied
+    },
+    fail() {
+      reply({ ok: false })
+      return applied
+    },
+  }
+}
+
+describe('document label snapshots', () => {
+  test('keeps only the latest classified checkpoint and passkey labels across repeated page updates', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const action = document.createElement('button')
+    document.body.append(action)
+    for (let index = 0; index < 30; index += 1) {
+      action.textContent = 'Verify your email for update ' + index
+      await passwordFieldDiscovery.prepareCompanionClassification(document)
+      expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(
+        true,
+      )
+    }
+    action.textContent = 'Use passkey'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
+    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(1)
+    for (let index = 0; index < 30; index += 1) {
+      action.textContent = 'Verify your email for update ' + index
+      expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(
+        false,
+      )
+    }
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    action.textContent = 'Use passkey'
+    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(0)
+  })
+
+  test('a late response cannot restore stale body or field classifications', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const field = document.createElement('input')
+    field.autocomplete = 'username'
+    const text = document.createTextNode('Check your email')
+    document.body.append(field, text)
+    const first = holdClassification(runtime)
+    field.autocomplete = 'one-time-code'
+    text.data = 'New content'
+    const next = holdClassification(runtime)
+    await next.apply()
+    await first.apply()
+    expect(
+      passwordFieldDiscovery.findOneTimeCodeFields({ root: document }),
+    ).toEqual([field])
+    text.data = 'Check your email'
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
+  })
+
+  test('an incomplete reply leaves the previous login context and checkpoint usable', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    document.body.innerHTML =
+      '<form><input autocomplete="username"><button>Cancel</button><button>Continue</button></form><p>Verify your email</p>'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    const next = holdClassification(runtime)
+    expect(
+      next.payload.fields[0]?.loginContextObservation.advanceControlLabel,
+    ).toBe('Continue')
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    await next.incomplete()
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+  })
+
+  test('earlier success is available while a newer request is pending and after it fails', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    document.body.textContent = 'Please confirm your email'
+    const first = holdClassification(runtime)
+    document.body.textContent = 'Pending'
+    const next = holdClassification(runtime)
+    await first.apply()
+    document.body.textContent = 'Please confirm your email'
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    await next.fail()
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+  })
+})
+
 describe('workflow policy requests', () => {
   const hints = {
     authenticatorSetupHint: 'absent',
