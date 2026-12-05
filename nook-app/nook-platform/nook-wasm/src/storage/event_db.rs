@@ -7,6 +7,7 @@ use crate::{NookDatabase, NookError};
 use nook_core::VaultEvent;
 mod outbox;
 mod security_epoch;
+mod witness;
 
 use rexie::TransactionMode;
 
