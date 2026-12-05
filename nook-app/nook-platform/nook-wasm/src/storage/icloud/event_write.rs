@@ -360,6 +360,21 @@ mod fetch_tests {
             placed: &location,
         };
         let content = str::from_utf8(&fixture.bytes)?;
+        let name =
+            ICloudEventStore::icloud_event_record_name(&location.cloudkit_tag(), &fixture.event_id);
+        let exists =
+            format!(r#"{{"records":[{{"serverErrorCode":"EXISTS","recordName":"{name}"}}]}}"#);
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok("POST", LOOKUP, r#"{"records":[]}"#),
+            FetchRoute::ok("POST", MODIFY, &exists),
+            FetchRoute::ok("POST", LOOKUP, &existing(&fixture, content)?),
+        ])?;
+        store
+            .put_checked(fixture.checked(location.location())?)
+            .await?;
+        assert_eq!(stub.calls().len(), 3);
+        drop(stub);
+
         let conflict = FetchRoute {
             method: "POST",
             url_contains: MODIFY.to_owned(),

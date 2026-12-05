@@ -262,8 +262,13 @@ impl ICloudEventStore<'_> {
             );
             for record in &records {
                 if let EventIdentity::Declared(event_id) = record.event_id()
-                    && EventId::parse(&event_id).is_ok()
+                    && let Ok(id) = EventId::parse(&event_id)
                 {
+                    if record.location() != FieldText::Text(namespace.clone())
+                        || record.record_name != Self::icloud_event_record_name(&namespace, &id)
+                    {
+                        return Err(NookError::CloudInventoryConflict);
+                    }
                     event_ids.push(event_id);
                 }
             }
@@ -597,6 +602,11 @@ mod fetch_tests {
             [a.to_string(), b.to_string()]
         );
         assert_eq!(stub.calls().len(), 2);
+        drop(stub);
+
+        let forged = second.replace("nook.vault.", "wrong.vault.");
+        let stub = FetchStub::install(vec![FetchRoute::ok("POST", QUERY, &forged)])?;
+        assert!(store.list_icloud_event_ids().await.is_err());
         drop(stub);
 
         let _stub = FetchStub::install(vec![FetchRoute::failing("POST", QUERY, 503)])?;

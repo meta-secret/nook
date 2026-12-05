@@ -221,7 +221,7 @@ impl ICloudRecordsResponse {
     pub(super) fn create_conflict(&self, name: &str) -> bool {
         matches!(self, Self::Results { records }
             if matches!(records.as_slice(), [RecordResult::Refused { code, name: returned }]
-                if returned == name && matches!(code.as_str(), "ALREADY_EXISTS" | "CONFLICT" | "SERVER_RECORD_CHANGED")))
+                if returned == name && matches!(code.as_str(), "EXISTS" | "ALREADY_EXISTS" | "CONFLICT" | "SERVER_RECORD_CHANGED")))
     }
 
     pub(super) fn lookup(
