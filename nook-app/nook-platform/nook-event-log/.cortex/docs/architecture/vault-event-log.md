@@ -498,13 +498,15 @@ leaves the earlier IDs in the inventory.
 
 The protocol admits one deterministic Automerge change per segment.
 
-- Derive the actor with SHA-256 from a domain separator, placement and
-  publisher. Set the timestamp to zero.
+- Hash the ASCII bytes of `nook:manifest:automerge:v1:` followed by
+  the placement and publisher digests in lowercase hexadecimal, with no
+  separators between them. Use the 32 raw SHA-256 bytes as the actor.
 - Start the sequence and operation number at one. Increment both once
   per segment. The first change has no dependencies. Each subsequent
   change depends only on the preceding change from that publisher.
-- Assign `true` to the event ID at the root. No change can remove a key,
-  write a secret payload or grant access.
+- Put the Boolean `true` under the full `EventId::as_str()` key at the
+  root, with no predecessors. Set the timestamp to zero. Omit the
+  author, message and extra bytes.
 
 The S3 segments carry these changes across devices. The reader
 materializes the document in memory. The separate
@@ -523,10 +525,13 @@ vault ancestry and never sends its Automerge changes to S3.
    and predecessor. Compare its standard Base64 encoding and resulting
    head with the advertised values. Never pass provider-supplied change
    bytes directly to Automerge.
-4. Apply the verified changes oldest first along each publisher’s chain
-   to one Automerge document for this log. Read the resulting event IDs
-   and retrieve missing bodies by their exact keys. Verify the signed
-   history, membership and epoch rules before admitting the inventory.
+4. Apply verified changes oldest first along each publisher’s chain.
+   Publishers can interleave. An exact replay has no effect. Reject a
+   missing dependency or any difference between the document’s heads
+   and the set of publisher heads.
+5. Read the event IDs from the document’s root keys. Retrieve missing
+   bodies by their exact keys. Verify the signed history, membership
+   and epoch rules before admitting the inventory.
 
 The reader accepts at most 4,096 publishers across 128 listing pages
 of up to 1 MiB each. A claim, manifest or segment can occupy at most
@@ -543,12 +548,19 @@ tip, if any. Cycles and repeated event IDs within one chain fail the read.
   after checking the live pointers.
 - **Warm read.** List publishers. Unchanged heads allow reuse of the
   document and its event IDs. For changed publishers, fetch only the
-  suffix since each known tip. Regular sync never lists the `events/`
-  or `segments/` prefixes.
+  suffix since each known tip. Applying it locally still copies the
+  document and reads all root keys. Regular sync never lists the
+  `events/` or `segments/` prefixes.
 - **Interoperability.** All readers and writers must agree on the V2
   manifest and segment format. The separate placement claim stays at
   V1. There is no fallback for older pointers or loose event files.
   An object unreachable from any manifest is unpublished.
+
+`ManifestChange::build` in `nook-event-log/src/manifest.rs` defines the
+canonical bytes. Clients must reproduce the exact raw Automerge change
+and its hash. A semantically equivalent assignment with a different
+encoding fails verification. Clients exchange immutable segments and
+conditional pointers over S3 without an Automerge sync session.
 
 #### Publishing a batch
 
@@ -557,8 +569,10 @@ tip, if any. Cycles and repeated event IDs within one chain fail the read.
 2. Extend this publisher’s chain with immutable segments. Use
    `If-None-Match: *` on new objects and verify existing bytes before
    reusing an object.
-3. Validate the proposed Automerge inventory before advancing the
-   pointer. Create the first manifest with `If-None-Match: *` or update
+3. Apply the proposed changes to an isolated document. Its keys must
+   equal the union of the admitted IDs and the batch. A lost race
+   leaves the admitted document untouched.
+4. Create the first manifest with `If-None-Match: *` or update
    it with `If-Match` and its observed ETag. The successful conditional
    write commits the batch. Acknowledge delivery only after confirmation.
 
