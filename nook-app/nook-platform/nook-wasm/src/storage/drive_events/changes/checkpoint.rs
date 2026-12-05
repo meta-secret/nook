@@ -144,7 +144,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     impl Fixture {
-        fn placement() -> anyhow::Result<PlacedNamespace> {
+        pub(in super::super) fn placement() -> anyhow::Result<PlacedNamespace> {
             Ok(PlacedNamespace::vault(
                 IdentityId::parse("idn_abcdefghijk")?,
                 StoreId::parse("store_testtoken11")?,
@@ -169,7 +169,7 @@ mod tests {
             Ok(serde_json::from_str(&encoded)?)
         }
 
-        async fn restart(&self) -> anyhow::Result<DriveDiscovery> {
+        pub(in super::super) async fn restart(&self) -> anyhow::Result<DriveDiscovery> {
             Ok(DriveDiscovery::restore(
                 self.snapshot().await?,
                 &Self::placement()?,

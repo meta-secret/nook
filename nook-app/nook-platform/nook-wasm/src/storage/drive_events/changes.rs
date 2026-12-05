@@ -92,7 +92,7 @@ impl DriveEventStore<'_> {
                         self.reconcile_folder(&client, &mut dirty, index, probe)
                             .await?
                     }
-                    result => result,
+                    result @ FeedResult::Current(_) => result,
                 }
             }
             DiscoveryState::Current(_) | DiscoveryState::Restored(_) | DiscoveryState::Cold => {
@@ -567,6 +567,20 @@ mod tests {
                 token,
                 vec![Delta::remove(file)],
                 Continuation::NewStartPageToken(next),
+            )
+        }
+        pub(super) fn sibling(token: &str) -> anyhow::Result<FetchRoute> {
+            let folder = File {
+                name: "log".to_owned(),
+                parents: vec!["identity-folder"],
+                mime_type: "application/vnd.google-apps.folder",
+                app_properties: Properties::Empty {},
+                ..File::event("sibling", FIRST)
+            };
+            Self::page(
+                token,
+                vec![folder.change()],
+                Continuation::NewStartPageToken("after"),
             )
         }
         pub(super) fn partial_removal() -> anyhow::Result<FetchRoute> {
