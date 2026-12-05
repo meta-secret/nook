@@ -27,6 +27,8 @@ pub(crate) struct ICloudEventStore<'a> {
     pub(crate) placed: &'a PlacedNamespace,
 }
 
+mod changes;
+pub(crate) use changes::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing};
 mod diagnostics;
 mod event_write;
 mod namespace;
@@ -35,8 +37,8 @@ pub(crate) use vault_listing::ICloudLocation;
 mod wire;
 use wire::{
     EventIdentity, FieldText, ICloudFilter, ICloudLookup, ICloudQuery, ICloudQueryPage,
-    ICloudQueryResponse, ICloudRecordReference, ICloudRecordsResponse, ICloudRequest,
-    ICloudTextField, ICloudZone, QueryCompletion, QueryContinuation, RecordLookup,
+    ICloudQueryResponse, ICloudQueryResult, ICloudRecordReference, ICloudRecordsResponse,
+    ICloudRequest, ICloudTextField, ICloudZone, QueryCompletion, QueryContinuation, RecordLookup,
 };
 #[cfg(test)]
 use wire::{ICloudFieldValue, ICloudRecord, RecordFields};
@@ -244,12 +246,18 @@ impl ICloudEventStore<'_> {
                 Self::log_icloud_error_body(OPERATION, PATH, status, &body, token);
                 return Err(Self::icloud_error(status, &body));
             }
+            let reply: ICloudQueryResult = response.json().await.map_err(|_| {
+                NookError::Serialization("Failed to parse CloudKit event query".into())
+            })?;
             let ICloudQueryResponse {
                 records,
                 continuation_marker: completion,
-            } = response.json().await.map_err(|e| {
-                NookError::Serialization(format!("Failed to parse CloudKit event query: {e}"))
-            })?;
+            } = match reply {
+                ICloudQueryResult::Page(page) => page,
+                ICloudQueryResult::Refused { .. } => {
+                    return Err(NookError::ICloud("CloudKit event query refused".into()));
+                }
+            };
             let records = records.into_rows();
             tracing::info!(
                 scope = "wasm-icloud",

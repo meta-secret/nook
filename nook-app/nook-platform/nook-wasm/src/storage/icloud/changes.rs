@@ -1,0 +1,654 @@
+//! In-memory `CloudKit` custom-zone index. A cursor and the complete set of
+//! candidates it describes move together. Neither is evidence of admission.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+
+use nook_core::{
+    EventId, EventLogLocation, ICloudSharedTarget, PlacedNamespace, ProviderSecretText,
+    VaultPlacement,
+};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+
+use super::ICloudLocation;
+use super::wire::{EventIdentity, FieldText, ICloudRecord, ICloudZone};
+use super::{
+    ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore,
+};
+use crate::NookError;
+use crate::storage::event_store::EventStore;
+
+pub(crate) struct ICloudDiscoveryRequest<'a> {
+    pub(crate) location: &'a EventLogLocation,
+    pub(crate) discovery: &'a mut ICloudDiscovery,
+}
+
+pub(crate) struct ICloudListing {
+    pub(crate) placement: VaultPlacement,
+    pub(crate) ids: BTreeSet<EventId>,
+}
+
+/// The manager drops discovery on a change of authenticated connection.
+/// Within a connection a cursor is private to one share, role and logical log.
+#[derive(Default)]
+pub(crate) struct ICloudDiscovery(DiscoveryState);
+
+#[derive(Default)]
+enum DiscoveryState {
+    #[default]
+    Cold,
+    Current(Box<ZoneIndex>),
+}
+
+struct ZoneIndex {
+    target: ICloudSharedTarget,
+    location: EventLogLocation,
+    since: ZoneHistory,
+    records: BTreeMap<PlacedNamespace, BTreeMap<RecordName, EventId>>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct RecordName(String);
+
+#[derive(Serialize, PartialEq, Eq)]
+#[serde(untagged)]
+enum ZoneHistory {
+    Full,
+    Since(ProviderSecretText),
+}
+
+impl ZoneHistory {
+    fn is_full(&self) -> bool {
+        matches!(self, Self::Full)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangesRequest<'a> {
+    zones: [RequestedZone<'a>; 1],
+    desired_keys: [&'static str; 2],
+    desired_record_types: [&'static str; 1],
+    results_limit: u16,
+}
+
+#[derive(Serialize)]
+struct RequestedZone<'a> {
+    #[serde(rename = "zoneID")]
+    zone: ICloudZone,
+    #[serde(rename = "syncToken", skip_serializing_if = "ZoneHistory::is_full")]
+    since: &'a ZoneHistory,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ChangesResponse {
+    Refused(Refusal),
+    Fetched { zones: [ZoneResult; 1] },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ZoneResult {
+    Refused(Refusal),
+    Fetched(ZonePage),
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    #[serde(rename = "serverErrorCode")]
+    code: ChangeError,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum ChangeError {
+    ChangeTokenExpired,
+    SyncTokenExpired,
+    ZoneNotFound,
+    AccessDenied,
+    #[serde(other)]
+    Other,
+}
+
+impl Refusal {
+    fn error(self) -> NookError {
+        let reason = match self.code {
+            ChangeError::ChangeTokenExpired | ChangeError::SyncTokenExpired => {
+                "change token expired"
+            }
+            ChangeError::ZoneNotFound => "zone not found",
+            ChangeError::AccessDenied => "access denied",
+            ChangeError::Other => "request refused",
+        };
+        NookError::ICloud(format!("CloudKit zone changes: {reason}"))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ZonePage {
+    #[serde(rename = "zoneID")]
+    zone: ICloudZone,
+    sync_token: ProviderSecretText,
+    more_coming: bool,
+    records: Vec<RecordResult>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RecordResult {
+    Refused(Refusal),
+    Changed(ChangedRecord),
+}
+
+#[derive(Deserialize)]
+struct ChangedRecord {
+    #[serde(rename = "recordType", default)]
+    kind: RecordKind,
+    #[serde(default)]
+    deleted: bool,
+    #[serde(flatten)]
+    record: ICloudRecord,
+}
+
+/// Tombstones can omit the type; live records must match the requested projection.
+#[derive(Default, Deserialize)]
+enum RecordKind {
+    #[default]
+    Unspecified,
+    NookLogEvent,
+}
+
+impl ZoneIndex {
+    fn start(
+        target: &ICloudSharedTarget,
+        location: &EventLogLocation,
+        prior: ICloudDiscovery,
+    ) -> Self {
+        if let DiscoveryState::Current(index) = prior.0
+            && index.target == *target
+            && index.location == *location
+        {
+            return *index;
+        }
+        Self {
+            target: target.clone(),
+            location: location.clone(),
+            since: ZoneHistory::Full,
+            records: BTreeMap::new(),
+        }
+    }
+
+    fn request(&self) -> ChangesRequest<'_> {
+        ChangesRequest {
+            zones: [RequestedZone {
+                zone: ICloudEventStore::icloud_zone_id(&self.target),
+                since: &self.since,
+            }],
+            desired_keys: [ICLOUD_LOCATION_FIELD, ICLOUD_EVENT_ID_FIELD],
+            desired_record_types: [ICLOUD_EVENT_RECORD_TYPE],
+            results_limit: 200,
+        }
+    }
+
+    fn apply(mut self, page: ZonePage) -> Result<Self, NookError> {
+        if page.zone != ICloudEventStore::icloud_zone_id(&self.target) {
+            return Err(NookError::ICloud(
+                "CloudKit returned a different zone".into(),
+            ));
+        }
+
+        for result in page.records {
+            let change = match result {
+                RecordResult::Refused(failure) => return Err(failure.error()),
+                RecordResult::Changed(change) => change,
+            };
+            let record = change.record;
+            if change.deleted {
+                let name = RecordName(record.record_name);
+                for records in self.records.values_mut() {
+                    records.remove(&name);
+                }
+                continue;
+            }
+            if !matches!(change.kind, RecordKind::NookLogEvent) {
+                return Err(NookError::ICloud(
+                    "CloudKit event is missing its record type".into(),
+                ));
+            }
+            let FieldText::Text(location) = record.location() else {
+                return Err(NookError::ICloud(
+                    "CloudKit event is missing its location".into(),
+                ));
+            };
+            let Some(placed) = PlacedNamespace::from_cloudkit_tag(&location) else {
+                return Err(NookError::ICloud("Invalid CloudKit event location".into()));
+            };
+
+            let EventIdentity::Declared(id) = record.event_id() else {
+                return Err(NookError::ICloud("CloudKit event is missing its id".into()));
+            };
+            let id = EventId::parse(&id)
+                .map_err(|_| NookError::ICloud("Invalid CloudKit event id".into()))?;
+            if record.record_name != ICloudEventStore::icloud_event_record_name(&location, &id) {
+                return Err(NookError::ICloud(
+                    "CloudKit event record name mismatch".into(),
+                ));
+            }
+            if placed.location() != &self.location {
+                continue;
+            }
+            self.records
+                .entry(placed)
+                .or_default()
+                .insert(RecordName(record.record_name), id);
+        }
+        self.records.retain(|_, records| !records.is_empty());
+        self.since = ZoneHistory::Since(page.sync_token);
+        Ok(self)
+    }
+
+    fn listing(&self) -> Result<ICloudListing, NookError> {
+        let placement = match &self.location {
+            EventLogLocation::Identity(identity) => {
+                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            }
+            EventLogLocation::Vault(store) => {
+                VaultPlacement::of(store, self.records.keys().cloned().collect())?
+            }
+        };
+        let ids = self
+            .records
+            .values()
+            .flat_map(|records| records.values().cloned())
+            .collect();
+        Ok(ICloudListing { placement, ids })
+    }
+}
+
+impl ICloudLocation<'_> {
+    async fn change_page(&self, client: &Client, index: &ZoneIndex) -> Result<ZonePage, NookError> {
+        let request = client
+            .post(ICloudEventStore::icloud_database_url(
+                &self.share,
+                "changes/zone",
+            ))
+            .query(&ICloudEventStore::icloud_auth_query(self.token.expose()))
+            .json(&index.request());
+        // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
+        // opaque change token, or a provider-supplied error body.
+        let response = request
+            .send()
+            .await
+            .map_err(|_| NookError::ICloud("CloudKit zone changes request failed".into()))?;
+        if !response.status().is_success() {
+            return Err(ICloudEventStore::icloud_error(response.status(), ""));
+        }
+        let reply: ChangesResponse = response
+            .json()
+            .await
+            .map_err(|_| NookError::ICloud("Invalid CloudKit zone changes response".into()))?;
+        match reply {
+            ChangesResponse::Refused(error)
+            | ChangesResponse::Fetched {
+                zones: [ZoneResult::Refused(error)],
+            } => Err(error.error()),
+            ChangesResponse::Fetched {
+                zones: [ZoneResult::Fetched(page)],
+            } => Ok(page),
+        }
+    }
+
+    /// The default zone does not expose `CloudKit` change history.
+    async fn query_listing(&self, location: &EventLogLocation) -> Result<ICloudListing, NookError> {
+        let placement = match location {
+            EventLogLocation::Identity(identity) => {
+                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            }
+            EventLogLocation::Vault(store) => VaultPlacement::of(
+                store,
+                ICloudEventStore::find_icloud_vault(self.token, &self.share, store).await?,
+            )?,
+        };
+        let ids = match &placement {
+            VaultPlacement::Filed(placed) => self.store(placed).event_ids().await?,
+            VaultPlacement::Unfiled => BTreeSet::new(),
+        };
+        Ok(ICloudListing { placement, ids })
+    }
+
+    pub(crate) async fn discover(
+        &self,
+        request: ICloudDiscoveryRequest<'_>,
+    ) -> Result<ICloudListing, NookError> {
+        let ICloudDiscoveryRequest {
+            location,
+            discovery,
+        } = request;
+        // Taking the previous index first leaves a cold start on any error,
+        // including expiry, loss of access or cancellation between pages.
+        let prior = mem::take(discovery);
+        if self.share.zone_name == "_defaultZone" {
+            return self.query_listing(location).await;
+        }
+        let client = Client::new();
+        let mut index = ZoneIndex::start(&self.share, location, prior);
+        let mut previous = Vec::new();
+        loop {
+            let page = self.change_page(&client, &index).await?;
+            let more = page.more_coming;
+            if more {
+                previous.push(mem::replace(&mut index.since, ZoneHistory::Full));
+            }
+            index = index.apply(page)?;
+            if !more {
+                let listing = index.listing()?;
+                discovery.0 = DiscoveryState::Current(Box::new(index));
+                return Ok(listing);
+            }
+            if previous.contains(&index.since) {
+                return Err(NookError::ICloud(
+                    "CloudKit zone changes did not advance".into(),
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::icloud::wire::ICloudTextField;
+    use nook_core::{ICloudShareRole, IdentityId, StoreId};
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Serialize)]
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    struct Answer {
+        zones: [Page; 1],
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        #[serde(rename = "zoneID")]
+        zone: ICloudZone,
+        sync_token: &'static str,
+        more_coming: bool,
+        records: Vec<Change>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Change {
+        Event {
+            #[serde(rename = "recordName")]
+            name: String,
+            #[serde(rename = "recordType")]
+            kind: &'static str,
+            fields: Metadata,
+        },
+        Removed {
+            #[serde(rename = "recordName")]
+            name: String,
+            deleted: bool,
+        },
+    }
+
+    #[derive(Serialize)]
+    struct Metadata {
+        location: ICloudTextField,
+        event_id: ICloudTextField,
+    }
+
+    struct Fixture {
+        target: ICloudSharedTarget,
+        vault: PlacedNamespace,
+        event: EventId,
+    }
+
+    impl Fixture {
+        fn new() -> anyhow::Result<Self> {
+            Ok(Self {
+                target: ICloudSharedTarget::new(
+                    ICloudShareRole::Owner,
+                    "zone",
+                    "owner",
+                    "root",
+                    "guid",
+                )?,
+                vault: PlacedNamespace::vault(
+                    IdentityId::parse("idn_abcdefghijk")?,
+                    StoreId::parse("store_abcdefghijk")?,
+                ),
+                event: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
+            })
+        }
+
+        fn event(&self, placed: &PlacedNamespace) -> Change {
+            let tag = placed.cloudkit_tag();
+            Change::Event {
+                name: ICloudEventStore::icloud_event_record_name(&tag, &self.event),
+                kind: ICLOUD_EVENT_RECORD_TYPE,
+                fields: Metadata {
+                    location: ICloudTextField { value: tag },
+                    event_id: ICloudTextField {
+                        value: self.event.to_string(),
+                    },
+                },
+            }
+        }
+
+        fn deletion(&self) -> Change {
+            Change::Removed {
+                name: ICloudEventStore::icloud_event_record_name(
+                    &self.vault.cloudkit_tag(),
+                    &self.event,
+                ),
+                deleted: true,
+            }
+        }
+
+        fn page(&self, token: &'static str, records: Vec<Change>) -> Page {
+            Page {
+                zone: ICloudEventStore::icloud_zone_id(&self.target),
+                sync_token: token,
+                more_coming: false,
+                records,
+            }
+        }
+
+        fn decode(page: Page) -> anyhow::Result<ZonePage> {
+            Ok(serde_json::from_str(&serde_json::to_string(&page)?)?)
+        }
+
+        fn start(&self) -> ZoneIndex {
+            ZoneIndex::start(
+                &self.target,
+                self.vault.location(),
+                ICloudDiscovery::default(),
+            )
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn change_history_is_bound_to_its_share_and_log() -> anyhow::Result<()> {
+        let f = Fixture::new()?;
+        let index = f.start();
+        let initial = serde_json::to_string(&index.request())?;
+        assert!(initial.contains(r#""desiredKeys":["location","event_id"]"#));
+        assert!(initial.contains(r#""desiredRecordTypes":["NookLogEvent"]"#));
+        assert!(
+            initial
+                .contains(r#""zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"}}"#)
+        );
+        assert!(!initial.contains("syncToken"));
+        let identity = PlacedNamespace::identity_log(f.vault.identity().clone());
+        let index = index.apply(Fixture::decode(
+            f.page("next", vec![f.event(&identity), f.event(&f.vault)]),
+        )?)?;
+        let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
+        let index = ZoneIndex::start(&f.target, f.vault.location(), warm);
+        assert!(serde_json::to_string(&index.request())?.contains(r#""syncToken":"next""#));
+        let listing = index.listing()?;
+        assert_eq!(listing.placement, VaultPlacement::Filed(f.vault.clone()));
+        assert_eq!(listing.ids, BTreeSet::from([f.event.clone()]));
+        let index = index.apply(Fixture::decode(f.page("later", vec![f.deletion()]))?)?;
+        assert_eq!(index.listing()?.placement, VaultPlacement::Unfiled);
+        assert!(index.listing()?.ids.is_empty());
+        let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
+        let index = ZoneIndex::start(&f.target, identity.location(), warm);
+        assert!(index.since.is_full());
+        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(identity));
+        let mut participant = f.target.clone();
+        participant.role = ICloudShareRole::Participant;
+        let current = f
+            .start()
+            .apply(Fixture::decode(f.page("next", vec![f.event(&f.vault)]))?)?;
+        let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(current)));
+        let switched = ZoneIndex::start(&participant, f.vault.location(), warm);
+        assert!(switched.since.is_full());
+        assert!(switched.records.is_empty());
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn ambiguous_or_incomplete_changes_do_not_produce_a_listing() -> anyhow::Result<()> {
+        let f = Fixture::new()?;
+        let other = PlacedNamespace::vault(
+            IdentityId::parse("idn_zyxwvutsrqp")?,
+            StoreId::parse("store_abcdefghijk")?,
+        );
+        let index = f.start().apply(Fixture::decode(
+            f.page("next", vec![f.event(&f.vault), f.event(&other)]),
+        )?)?;
+        assert!(index.listing().is_err());
+        let mut page = f.page("next", vec![]);
+        page.zone.owner_record_name = "another".to_owned();
+        assert!(f.start().apply(Fixture::decode(page)?).is_err());
+        assert!(Fixture::decode(f.page(" ", vec![])).is_err());
+        assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[]}"#).is_err());
+        assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"syncToken":"next","moreComing":false}]}"#).is_err());
+        let mut bad = f.event(&f.vault);
+        if let Change::Event { name, .. } = &mut bad {
+            *name = "unexpected".into();
+        }
+        assert!(
+            f.start()
+                .apply(Fixture::decode(f.page("next", vec![bad]))?)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    impl Page {
+        fn route(self) -> anyhow::Result<crate::storage::fetch_stub::FetchRoute> {
+            use crate::storage::fetch_stub::FetchRoute;
+            Ok(FetchRoute::ok(
+                "POST",
+                "/changes/zone",
+                &serde_json::to_string(&Answer { zones: [self] })?,
+            ))
+        }
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn changes_drain_pages_retain_candidates_apply_deletes_and_expire() -> anyhow::Result<()>
+    {
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::test_fixtures::WasmFixture;
+        use std::borrow::Cow;
+
+        let f = Fixture::new()?;
+        let token = WasmFixture::secret("web-token")?;
+        let cloud = ICloudLocation {
+            token: &token,
+            share: Cow::Borrowed(&f.target),
+        };
+        let mut first = f.page("p1", vec![f.event(&f.vault)]);
+        first.more_coming = true;
+        let mut partial = f.page("p4", vec![f.event(&f.vault)]);
+        partial.more_coming = true;
+        let stub = FetchStub::install(vec![
+            first.route()?,
+            f.page("p2", vec![]).route()?,
+            f.page("p2", vec![]).route()?,
+            f.page("p3", vec![f.deletion()]).route()?,
+            partial.route()?,
+            FetchRoute::ok(
+                "POST",
+                "/changes/zone",
+                r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"serverErrorCode":"CHANGE_TOKEN_EXPIRED"}]}"#,
+            ),
+            f.page("new", vec![]).route()?,
+            FetchRoute::failing("POST", "/changes/zone", 403),
+        ])?;
+        let mut discovery = ICloudDiscovery::default();
+        let location = f.vault.location();
+        for requests in [2, 3] {
+            let listing = cloud
+                .discover(ICloudDiscoveryRequest {
+                    location,
+                    discovery: &mut discovery,
+                })
+                .await?;
+            assert_eq!(listing.ids, BTreeSet::from([f.event.clone()]));
+            assert_eq!(stub.calls().len(), requests);
+        }
+        let removed = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery: &mut discovery,
+            })
+            .await?;
+        assert!(removed.ids.is_empty());
+        assert_eq!(removed.placement, VaultPlacement::Unfiled);
+        let expired = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery: &mut discovery,
+            })
+            .await;
+        assert!(matches!(expired, Err(NookError::ICloud(reason)) if reason.contains("expired")));
+        assert!(matches!(discovery.0, DiscoveryState::Cold));
+        assert_eq!(stub.calls().len(), 6);
+        let fresh = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery: &mut discovery,
+            })
+            .await?;
+        assert!(fresh.ids.is_empty());
+        assert!(
+            cloud
+                .discover(ICloudDiscoveryRequest {
+                    location,
+                    discovery: &mut discovery
+                })
+                .await
+                .is_err()
+        );
+        assert!(matches!(discovery.0, DiscoveryState::Cold));
+        assert_eq!(stub.calls().len(), 8);
+        assert!(
+            stub.calls()
+                .iter()
+                .all(|call| call.contains("/private/changes/zone"))
+        );
+        Ok(())
+    }
+}
