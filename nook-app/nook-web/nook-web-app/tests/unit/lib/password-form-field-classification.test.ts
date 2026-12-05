@@ -231,7 +231,7 @@ describe('workflow policy requests', () => {
     backupCodesHint: false,
   } as const
 
-  test('a page without workflows keeps progress without empty follow-up requests', async () => {
+  test('only the first empty scan requests progress and each warm scan still checks the live DOM', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })
     const forms = new PasswordFormWorkflowObservation(globalThis)
@@ -239,11 +239,102 @@ describe('workflow policy requests', () => {
     await forms.prepareCompanionWorkflowPolicies(hints)
     expect(runtime.policies).toHaveLength(1)
     expect(summarize).toHaveBeenCalledTimes(2)
+    runtime.requests.length = 0
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(0)
+    expect(summarize).toHaveBeenCalledTimes(3)
     expect(
       forms.authenticationActivityProgress(
         AuthenticationWorkflowActivity.ReadyLogin,
       ),
     ).toBeTruthy()
+  })
+
+  test('incomplete progress is retried before a warm scan can skip the request', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    const send = runtime.sendMessage.bind(runtime)
+    vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
+      (message, reply) => {
+        send(message, (response) => {
+          if (
+            !response.ok ||
+            !response.result ||
+            typeof response.result !== 'object' ||
+            !('pageFactsPriorities' in response.result)
+          )
+            throw new Error('Expected policy response')
+          reply({
+            ok: true,
+            result: {
+              ...response.result,
+              activityProgress: response.result.activityProgress.slice(0, 4),
+            },
+          })
+        })
+      },
+    )
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(
+      forms.authenticationActivityProgress(
+        AuthenticationWorkflowActivity.SaveOffer,
+      ),
+    ).toBe(false)
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(2)
+    expect(
+      forms.authenticationActivityProgress(
+        AuthenticationWorkflowActivity.SaveOffer,
+      ),
+    ).toBeTruthy()
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(2)
+  })
+
+  test('an older login reply cannot repopulate decisions after a warm empty scan', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    document.body.innerHTML =
+      '<form method="post" action="/login"><input autocomplete="username"><input type="password"><button>Sign in</button></form>'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    runtime.requests.length = 0
+    const send = runtime.sendMessage.bind(runtime)
+    let release: () => void = () => {
+      throw new Error('Expected an active login request')
+    }
+    vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
+      (message, reply) => {
+        release = () => send(message, reply)
+      },
+    )
+    const active = forms.prepareCompanionWorkflowPolicies(hints)
+    document.body.replaceChildren()
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(0)
+    release()
+    await active
+    const facts = runtime.policies[0]?.pageFacts[0]
+    if (!facts) throw new Error('Expected login facts')
+    expect(forms.authenticationPageObservationFactsIsAdmissible(facts)).toBe(
+      false,
+    )
+  })
+
+  test('a late passkey control still receives native policy evaluation on a warm page', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    runtime.requests.length = 0
+    document.body.innerHTML =
+      '<form method="post" action="/login"><button type="button">Use passkey</button></form>'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies[0]?.passkeyCandidates.length).toBeGreaterThan(0)
+    expect(runtime.policies[1]?.pageFacts.length).toBeGreaterThan(0)
   })
 
   test('a form removed during settled evaluation sends no empty implicit request', async () => {
@@ -291,14 +382,25 @@ describe('workflow policy requests', () => {
     expect(runtime.policies[0]?.pageFacts).toHaveLength(1)
     expect(runtime.policies[1]?.pageFacts).toHaveLength(1)
     expect(runtime.policies[2]?.implicitSubmissions).toHaveLength(1)
+    const activeFacts = runtime.policies[1]?.pageFacts[0]
+    if (!activeFacts) throw new Error('Expected active login facts')
+    expect(
+      forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
+    ).toBe(true)
 
     login.remove()
     runtime.requests.length = 0
     await forms.prepareCompanionWorkflowPolicies(hints)
-    expect(runtime.policies).toHaveLength(1)
-    expect(forms.authenticationPageObservationFactsIsAdmissible(facts)).toBe(
-      false,
-    )
+    expect(runtime.policies).toHaveLength(0)
+    expect(
+      forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
+    ).toBe(false)
+    document.body.append(login)
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(3)
+    expect(
+      forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
+    ).toBe(true)
   })
 })
 

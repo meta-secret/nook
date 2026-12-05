@@ -40,7 +40,10 @@ import type {
   AuthenticationImplicitSubmitActuationObservation,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import { CompanionWasmRuntimeDeliveryKind } from "./companion-wasm-runtime-transport";
-import { evaluateCompanionAuthenticationPolicies } from "./companion-authentication-policy-evaluation";
+import {
+  authenticationPolicyInputsAreEmpty,
+  evaluateCompanionAuthenticationPolicies,
+} from "./companion-authentication-policy-evaluation";
 import {
   PasskeyControlLookupKind,
   PasswordFormScopeKind,
@@ -65,6 +68,14 @@ import {
   authenticationSubmissionControls,
 } from "./password-form-submission-controls";
 import { authenticationFactBounds } from "./authentication-fact-bounds";
+
+const workflowActivities = [
+  AuthenticationWorkflowActivity.ReadyLogin,
+  AuthenticationWorkflowActivity.FillingLogin,
+  AuthenticationWorkflowActivity.VerifyingLogin,
+  AuthenticationWorkflowActivity.FillingAuthenticator,
+  AuthenticationWorkflowActivity.SaveOffer,
+] as const;
 
 const passkeyControlAbsent =
   "absent" satisfies AuthenticationPasskeyControlObservation;
@@ -124,6 +135,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   private readonly pageFactsPriorities = new Map<string, number>();
   private readonly pageFactsAdmissibility = new Map<string, boolean>();
   private readonly implicitSubmissionPolicies = new Map<string, boolean>();
+  private emptyScanGeneration = 0;
   private readonly activityProgress = new Map<
     AuthenticationWorkflowActivity,
     AuthenticationDisplayProgress
@@ -216,6 +228,16 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       : authentication_implicit_submit_actuation_is_safe(request);
   }
 
+  private clearWorkflowDecisions(): void {
+    this.transportabilityPolicies.clear();
+    this.advanceControlPolicies.clear();
+    this.passwordDisclosureControlPolicies.clear();
+    this.passkeyCandidatePolicies.clear();
+    this.pageFactsPriorities.clear();
+    this.pageFactsAdmissibility.clear();
+    this.implicitSubmissionPolicies.clear();
+  }
+
   async prepareCompanionWorkflowPolicies(
     request: PrepareCompanionWorkflowPoliciesRequest,
   ): Promise<void> {
@@ -240,17 +262,25 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     } finally {
       this.collectingPolicies = false;
     }
+    // An empty request only supplies invariant Rust display progress. Clear
+    // all DOM decisions and invalidate pending replies before reusing it.
+    if (
+      authenticationPolicyInputsAreEmpty(collection) &&
+      workflowActivities.every((activity) =>
+        this.activityProgress.has(activity),
+      )
+    ) {
+      this.emptyScanGeneration++;
+      this.clearWorkflowDecisions();
+      return;
+    }
+    const generation = this.emptyScanGeneration;
     const delivery = await evaluateCompanionAuthenticationPolicies(
       this.browser,
       collection,
     );
-    this.transportabilityPolicies.clear();
-    this.advanceControlPolicies.clear();
-    this.passwordDisclosureControlPolicies.clear();
-    this.passkeyCandidatePolicies.clear();
-    this.pageFactsPriorities.clear();
-    this.pageFactsAdmissibility.clear();
-    this.implicitSubmissionPolicies.clear();
+    if (generation !== this.emptyScanGeneration) return;
+    this.clearWorkflowDecisions();
     this.activityProgress.clear();
     if (
       delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
@@ -302,13 +332,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         response.pageFactsAdmissibility[index] === true,
       );
     });
-    [
-      AuthenticationWorkflowActivity.ReadyLogin,
-      AuthenticationWorkflowActivity.FillingLogin,
-      AuthenticationWorkflowActivity.VerifyingLogin,
-      AuthenticationWorkflowActivity.FillingAuthenticator,
-      AuthenticationWorkflowActivity.SaveOffer,
-    ].forEach((activity, index) => {
+    workflowActivities.forEach((activity, index) => {
       const progress = response.activityProgress[index];
       if (progress) this.activityProgress.set(activity, progress);
     });
@@ -334,6 +358,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       },
     );
     if (
+      generation !== this.emptyScanGeneration ||
       settledDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
       !settledDelivery.response ||
       typeof settledDelivery.response !== "object" ||
@@ -381,6 +406,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       },
     );
     if (
+      generation !== this.emptyScanGeneration ||
       implicitDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
       !implicitDelivery.response ||
       typeof implicitDelivery.response !== "object" ||

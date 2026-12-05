@@ -104,8 +104,9 @@ function emptyPolicyPayloadBatch(): PolicyPayloadBatch {
   };
 }
 
-function policyPayloadBatchIsEmpty(batch: PolicyPayloadBatch): boolean {
-  const payload = batch.payload;
+export function authenticationPolicyInputsAreEmpty(
+  payload: CompanionAuthenticationPolicyEvaluationRequest,
+): boolean {
   return (
     payload.transportability.length === 0 &&
     payload.advanceControls.length === 0 &&
@@ -229,12 +230,15 @@ function policyPayloadBatches(
   let batch = emptyPolicyPayloadBatch();
   for (const entry of policyPayloadEntries(request)) {
     if (appendPolicyPayloadEntry(batch, entry)) continue;
-    if (!policyPayloadBatchIsEmpty(batch)) batches.push(batch);
+    if (!authenticationPolicyInputsAreEmpty(batch.payload)) batches.push(batch);
     batch = emptyPolicyPayloadBatch();
     // An individually oversized untrusted entry is omitted and fails closed.
     void appendPolicyPayloadEntry(batch, entry);
   }
-  if (!policyPayloadBatchIsEmpty(batch) || batches.length === 0) {
+  if (
+    !authenticationPolicyInputsAreEmpty(batch.payload) ||
+    batches.length === 0
+  ) {
     batches.push(batch);
   }
   return batches;
