@@ -1604,6 +1604,8 @@ export const I18N_KEYS = {
   IdentityProtectionDone: 'identity_protection.done',
   IdentityProtectionExtensionConnectWhy: 'identity_protection.extension_connect_why',
   IdentityProtectionExtensionConnected: 'identity_protection.extension_connected',
+  IdentityProtectionExtensionExampleDetail: 'identity_protection.extension_example_detail',
+  IdentityProtectionExtensionExampleSite: 'identity_protection.extension_example_site',
   IdentityProtectionExtensionTitle: 'identity_protection.extension_title',
   IdentityProtectionExtensionWhy: 'identity_protection.extension_why',
   IdentityProtectionImportPasswords: 'identity_protection.import_passwords',

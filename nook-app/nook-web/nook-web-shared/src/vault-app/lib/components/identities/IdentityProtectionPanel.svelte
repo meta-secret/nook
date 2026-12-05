@@ -10,6 +10,7 @@
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
+  import ExtensionLoginExample from './ExtensionLoginExample.svelte'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -162,49 +163,6 @@
     </button>
   </header>
 
-  {#snippet anytimeRow(step?: NookIdentityProtectionStep)}
-    {@const description = `${panelId}-${step ? taskId(step) : 'import'}`}
-    {@const label = step ? actionLabel(step.action) : vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
-    <button
-      type="button"
-      class="row-action"
-      data-testid={step ? 'identity-protection-later-action' : 'identity-protection-import'}
-      aria-label={step ? `${taskTitle(step)} — ${label}` : label}
-      aria-describedby={`${description}-note ${description}`}
-      {...!step && importChooser
-        ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id }
-        : {}}
-      disabled={busy}
-      onclick={step ? () => onAction(step.action) : onImport}
-    >
-      <span class="marker" aria-hidden="true">
-        {#if step}
-          <Puzzle class="size-3.5" />
-        {:else}
-          <Download class="size-3.5" />
-        {/if}
-      </span>
-      <span class="step-copy">
-        <span class="step-title">
-          {step ? taskTitle(step) : label}
-          <span class="note" id={`${description}-note`}>
-            {vault.t(step ? I18N_KEYS.IdentityProtectionRecommended : I18N_KEYS.CommonOptional)}
-          </span>
-        </span>
-        <span id={description} class="detail">
-          {#if step}
-            {taskDetail(step)}
-          {:else if importVaultName}
-            {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
-          {:else}
-            {vault.t(I18N_KEYS.ReceiverChooseVault)}
-          {/if}
-        </span>
-      </span>
-      <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
-    </button>
-  {/snippet}
-
   <ol class="grid min-w-0 grid-cols-1 gap-5">
     {#each steps as step, index (step.task)}
       {@const done = step.state === NookIdentityProtectionTaskState.Done}
@@ -280,6 +238,7 @@
       </div>
       <ul class="grid gap-3">
         {#if extension}
+          {@const extensionAction = extension.action}
           {@const done = extension.state === NookIdentityProtectionTaskState.Done}
           <li class="step" data-testid="identity-protection-step" data-task="extension" data-state={done ? 'done' : 'open'}>
             {#if done}
@@ -289,12 +248,63 @@
                 <span class="detail">{taskDetail(extension)}</span>
               </div>
             {:else}
-              {@render anytimeRow(extension)}
+              <div class="col-span-full grid min-w-0 gap-3 rounded-lg border border-border bg-muted/20 p-3">
+                <div class="grid gap-1">
+                  <h4 class="step-title">
+                    <Puzzle class="size-4 shrink-0" aria-hidden="true" />
+                    {taskTitle(extension)}
+                    <span class="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground">
+                      {vault.t(I18N_KEYS.IdentityProtectionRecommended)}
+                    </span>
+                  </h4>
+                  <p class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</p>
+                </div>
+                <ExtensionLoginExample {vault} />
+                <Button
+                  type="button"
+                  size="sm"
+                  class="h-auto min-h-10 max-w-full justify-self-start whitespace-normal"
+                  data-testid="identity-protection-later-action"
+                  aria-describedby={`${panelId}-extension`}
+                  disabled={busy}
+                  onclick={() => onAction(extensionAction)}
+                >
+                  {actionLabel(extension.action)}
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+              </div>
             {/if}
           </li>
         {/if}
         {#if onImport}
-          <li class="step">{@render anytimeRow()}</li>
+          <li class="step">
+            <button
+              type="button"
+              class="row-action"
+              data-testid="identity-protection-import"
+              aria-label={vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+              aria-describedby={`${panelId}-import-note ${panelId}-import`}
+              {...importChooser ? { 'aria-expanded': importChooser.expanded, 'aria-controls': importChooser.id } : {}}
+              disabled={busy}
+              onclick={onImport}
+            >
+              <span class="marker" aria-hidden="true"><Download class="size-3.5" /></span>
+              <span class="step-copy">
+                <span class="step-title">
+                  {vault.t(I18N_KEYS.IdentityProtectionImportPasswords)}
+                  <span class="note" id={`${panelId}-import-note`}>{vault.t(I18N_KEYS.CommonOptional)}</span>
+                </span>
+                <span id={`${panelId}-import`} class="detail">
+                  {#if importVaultName}
+                    {vault.t(I18N_KEYS.HelpVisualDestination)} · <bdi>{importVaultName}</bdi>
+                  {:else}
+                    {vault.t(I18N_KEYS.ReceiverChooseVault)}
+                  {/if}
+                </span>
+              </span>
+              <ChevronRight class="row-chevron size-4 self-center" aria-hidden="true" />
+            </button>
+          </li>
         {/if}
       </ul>
     </section>

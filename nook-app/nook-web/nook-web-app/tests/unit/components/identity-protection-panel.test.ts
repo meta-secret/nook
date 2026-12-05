@@ -151,15 +151,14 @@ describe('identity protection checklist', () => {
     expect(steps[0]?.getAttribute('aria-current')).toBe('step')
     expect(steps[1]?.querySelector('button')).toBeFalsy()
     const install = view.getByRole('button', {
-      name: `${view.vault.t(I18N_KEYS.IdentityProtectionExtensionTitle)} — ${view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension)}`,
+      name: view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
     })
-    const detail = view.getByText(
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
-    )
+    const example = view.getByRole('figure')
+    expect(example.textContent).toContain(view.vault.t(I18N_KEYS.IdentityProtectionExtensionExampleDetail))
+    expect(example.querySelector('input, button, a')).toBeFalsy()
     expect(anytime.contains(install)).toBe(true)
     expect(install.hasAttribute('title')).toBe(false)
-    expect(install.contains(detail)).toBe(true)
-    await fireEvent.click(detail)
+    await fireEvent.click(install)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.InstallExtension,
     )
@@ -188,7 +187,7 @@ describe('identity protection checklist', () => {
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionConnectWhy),
     )
     const connect = view.getByRole('button', {
-      name: `${view.vault.t(I18N_KEYS.IdentityProtectionExtensionTitle)} — ${view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension)}`,
+      name: view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension),
     })
     await fireEvent.click(connect)
     expect(view.onAction).toHaveBeenCalledWith(

@@ -1844,6 +1844,10 @@ pub const IDENTITY_PROTECTION_DONE: &str = "identity_protection.done";
 pub const IDENTITY_PROTECTION_EXTENSION_CONNECT_WHY: &str =
     "identity_protection.extension_connect_why";
 pub const IDENTITY_PROTECTION_EXTENSION_CONNECTED: &str = "identity_protection.extension_connected";
+pub const IDENTITY_PROTECTION_EXTENSION_EXAMPLE_DETAIL: &str =
+    "identity_protection.extension_example_detail";
+pub const IDENTITY_PROTECTION_EXTENSION_EXAMPLE_SITE: &str =
+    "identity_protection.extension_example_site";
 pub const IDENTITY_PROTECTION_EXTENSION_TITLE: &str = "identity_protection.extension_title";
 pub const IDENTITY_PROTECTION_EXTENSION_WHY: &str = "identity_protection.extension_why";
 pub const IDENTITY_PROTECTION_IMPORT_PASSWORDS: &str = "identity_protection.import_passwords";
