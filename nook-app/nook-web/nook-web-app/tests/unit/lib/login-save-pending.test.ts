@@ -40,6 +40,11 @@ const available: PendingDelivery = {
 
 async function newDocument() {
   vi.resetModules()
+  // The test document uses the direct classifier. Resetting modules also
+  // discards the WASM instance initialized by the shared test setup.
+  const { companionWasmReady } =
+    await import('../../../../nook-web-shared/src/extension/companion-ready')
+  await companionWasmReady
   const { loginSaveInteraction } =
     await import('../../../../nook-web-extension/src/content/autofill/login-save')
   const { authenticationRuntimeTransport } =
