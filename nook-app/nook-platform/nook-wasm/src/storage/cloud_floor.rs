@@ -8,9 +8,12 @@ use js_sys::{JsString, Uint8Array};
 use nook_core::{EventId, EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex};
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 
-type ReceiptRows = Vec<(JsValue, Option<JsValue>)>;
+enum ReceiptRow {
+    Digest(JsString, JsString),
+    Body(JsString, Uint8Array),
+}
 
 use crate::{NookDatabase, NookError};
 
@@ -35,6 +38,18 @@ impl Receipt {
             .map_err(Self::failed)?;
         let rows = transaction.store(RECEIPTS).map_err(Self::failed)?;
         Ok(Self { transaction, rows })
+    }
+
+    // Rexie queues every put before yielding, so cancellation cannot commit
+    // just the membership revision while losing the corresponding cursor.
+    async fn write(&self, rows: Vec<ReceiptRow>) -> Result<(), NookError> {
+        self.rows
+            .put_all(rows.into_iter().map(|row| match row {
+                ReceiptRow::Digest(key, value) => (value.into(), Some(key.into())),
+                ReceiptRow::Body(key, value) => (value.into(), Some(key.into())),
+            }))
+            .await
+            .map_err(Self::failed)
     }
 
     async fn finish(self) -> Result<(), NookError> {
@@ -224,7 +239,7 @@ impl CloudFloor {
     fn pack(
         &self,
         ids: BTreeSet<EventId>,
-        rows: &mut ReceiptRows,
+        rows: &mut Vec<ReceiptRow>,
     ) -> Result<Rc<Snapshot>, NookError> {
         if ids.len() > MAX_EVENTS {
             return Err(Self::rollback());
@@ -242,13 +257,13 @@ impl CloudFloor {
         }
         let revision = Sha256Hex::from_bytes(&bytes);
         rows.extend([
-            (
-                Uint8Array::from(bytes.as_slice()).into(),
-                Some(self.keys.history.clone().into()),
+            ReceiptRow::Body(
+                self.keys.history.clone(),
+                Uint8Array::from(bytes.as_slice()),
             ),
-            (
-                JsString::from(revision.as_str()).into(),
-                Some(self.keys.revision.clone().into()),
+            ReceiptRow::Digest(
+                self.keys.revision.clone(),
+                JsString::from(revision.as_str()),
             ),
         ]);
         Ok(Rc::new(Snapshot {
@@ -281,18 +296,18 @@ impl CloudFloor {
                 let mut rows = Vec::new();
                 let next = self.pack(ids.clone(), &mut rows)?;
                 // Advancing the bare floor invalidates any prior sealed body.
-                rows.push((
-                    Uint8Array::new_with_length(0).into(),
-                    Some(self.keys.resume.clone().into()),
+                rows.push(ReceiptRow::Body(
+                    self.keys.resume.clone(),
+                    Uint8Array::new_with_length(0),
                 ));
-                rows.push((
-                    JsString::from("").into(),
-                    Some(self.keys.stamp.clone().into()),
+                rows.push(ReceiptRow::Digest(
+                    self.keys.stamp.clone(),
+                    JsString::from(""),
                 ));
-                db.rows
-                    .put_all(rows.into_iter())
-                    .await
-                    .map_err(Receipt::failed)?;
+                if let Err(error) = db.write(rows).await {
+                    let _ = db.transaction.abort().await;
+                    return Err(error);
+                }
                 next
             }
             Operation::Check | Operation::RequirePrior | Operation::Admit | Operation::Publish => {

@@ -153,7 +153,9 @@ mod tests {
             assert!(other.open::<String>(&sealed).is_err());
         }
         let mut bytes = sealed.to_vec();
-        *bytes.last_mut().unwrap() ^= 1;
+        *bytes
+            .last_mut()
+            .ok_or_else(|| anyhow::anyhow!("Empty sealed checkpoint"))? ^= 1;
         assert!(cipher.open::<String>(&bytes.into()).is_err());
         assert!(cipher.open::<String>(&Bytes::new()).is_err());
         assert!(matches!(
