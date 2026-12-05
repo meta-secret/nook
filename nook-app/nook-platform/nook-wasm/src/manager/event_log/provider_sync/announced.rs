@@ -119,12 +119,37 @@ mod tests {
             remote_ids: &remote_ids,
         }
         .stage(&store, async |id| {
-            Ok(RemoteEventRead::Retrieved(records[id].clone()))
+            Ok(match records.get(id) {
+                Some(bytes) => RemoteEventRead::Retrieved(bytes.clone()),
+                None => RemoteEventRead::Unavailable,
+            })
         })
         .now_or_never()
         .ok_or_else(|| anyhow::anyhow!("unexpected pending read"))??;
         assert_eq!(staged.len(), 3);
         assert_eq!(staged.into_iter().collect::<BTreeMap<_, _>>(), records);
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_announcement_stays_in_the_ordinary_pull() -> anyhow::Result<()> {
+        let (id, _, event) = super::super::tests::event_fixture()?;
+        let remote_ids = BTreeSet::from([id]);
+        let local_ids = BTreeSet::new();
+        let staged = AnnouncedEvents {
+            heads: remote_ids.clone(),
+            local_ids: &local_ids,
+            remote_ids: &remote_ids,
+        }
+        .stage(&event.body.store_id, async |_| {
+            Ok(RemoteEventRead::Retrieved(
+                vec![0; 16 * 1024 * 1024 + 1].into(),
+            ))
+        })
+        .now_or_never()
+        .ok_or_else(|| anyhow::anyhow!("unexpected pending read"))??;
+        assert!(staged.is_empty());
+        assert_eq!(remote_ids.difference(&local_ids).count(), 1);
         Ok(())
     }
 
