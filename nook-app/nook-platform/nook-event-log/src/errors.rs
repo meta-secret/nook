@@ -11,6 +11,9 @@ pub type EventResult<T> = Result<T, EventError>;
 
 #[derive(Debug, Error)]
 pub enum EventError {
+    #[error("unable to project the signed replacement history")]
+    ConflictProjectionFailed,
+
     #[error("event manifest does not contain a complete admitted history")]
     IncompleteEventManifest,
 

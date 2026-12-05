@@ -221,7 +221,7 @@ impl VaultProjection {
         }
 
         projection.security_conflicts = Self::detect_security_conflicts(graph, &security_events);
-        replacements.project(graph, &mut projection);
+        replacements.project(graph, &mut projection)?;
         Ok(projection)
     }
 
