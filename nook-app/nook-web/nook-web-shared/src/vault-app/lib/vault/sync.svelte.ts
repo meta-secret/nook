@@ -350,7 +350,10 @@ export class VaultSyncActions {
       };
       const synchronized = await state.syncProviderById(syncRequest);
       if (synchronized.isErr()) return synchronized;
-      if (synchronized.value !== ProviderSyncOutcome.Synced)
+      if (
+        synchronized.value === ProviderSyncOutcome.FailureCaptured ||
+        outcome === ProviderSyncOutcome.Synced
+      )
         outcome = synchronized.value;
     }
     if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);

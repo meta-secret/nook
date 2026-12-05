@@ -1,6 +1,7 @@
 import { err, ok, type Result } from 'neverthrow'
 import * as wasmModule from '$app-wasm'
 import {
+  DeviceProtectionStatus,
   NookVaultManager,
   NookVaultSyncAccessState,
   ProviderSyncFailureHandling,
@@ -192,6 +193,57 @@ function wakeRound() {
 }
 
 describe('provider synchronization', () => {
+  test('only a live unlocked idle resume reaches the discretionary provider path', async () => {
+    const { state } = providerRound()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    state.localVaultPresent = true
+    const clear = vi.spyOn(state, 'clearScheduledSyncInvalidationAlert')
+    const schedule = vi
+      .spyOn(state, 'scheduleSync')
+      .mockImplementation(() => {})
+    const ordinary = vi
+      .spyOn(state, 'syncFromStorage')
+      .mockResolvedValue(ok(ProviderSyncOutcome.Skipped))
+    const providers = vi
+      .spyOn(state, 'syncFromSyncProviders')
+      .mockResolvedValue(ok(ProviderSyncOutcome.Skipped))
+    state.startVaultSync()
+    const request = schedule.mock.calls[0]?.[0]
+    if (!request) throw new Error('Missing automatic schedule')
+    request.callback(VaultSyncTrigger.Resume)
+    expect(providers).toHaveBeenCalledExactlyOnceWith({
+      freshness: ProviderSyncFreshness.Scheduled,
+      trigger: VaultSyncTrigger.Resume,
+      visibility: ProviderSyncVisibility.Quiet,
+    })
+    request.callback(VaultSyncTrigger.Periodic)
+    expect(ordinary).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(providers).toHaveResolvedTimes(1))
+    expect(clear).not.toHaveBeenCalled()
+    state.isSaving = true
+    request.callback(VaultSyncTrigger.Resume)
+    state.isSaving = false
+    state.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    request.callback(VaultSyncTrigger.Resume)
+    state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    state.sessionEpoch++
+    request.callback(VaultSyncTrigger.Resume)
+    await Promise.resolve()
+    expect(providers).toHaveBeenCalledOnce()
+  })
+
+  test('a standalone roster read cannot publish member handles after session replacement', async () => {
+    const { state, hydrate, follow, manager } = providerRound()
+    hydrate.mockImplementationOnce(async () => {
+      state.sessionEpoch++
+      return true
+    })
+    const result = await state.hydrateMultiDeviceState()
+    expect(result.isErr()).toBe(true)
+    expect(manager.list_vault_members).not.toHaveBeenCalled()
+    expect(follow).not.toHaveBeenCalled()
+  })
+
   test('an unchanged S3 wake still checks identity without certifying a sync or reading joins twice', async () => {
     const { state, hint, merge, follow, request } = wakeRound()
     const mark = vi.spyOn(state, 'markSynced')
@@ -208,6 +260,7 @@ describe('provider synchronization', () => {
 
   test('a deferred mount cannot defer its active siblings', async () => {
     const { state, other, hint, merge, follow, request } = wakeRound()
+    const mark = vi.spyOn(state, 'markSynced')
     state.providers = [...state.providers, other]
     expect(await state.syncFromSyncProviders(request)).toEqual(
       ok(ProviderSyncOutcome.Skipped),
@@ -216,18 +269,76 @@ describe('provider synchronization', () => {
     expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
     expect(merge).not.toHaveBeenCalled()
     expect(follow).toHaveBeenCalledOnce()
+    expect(state.updateProviderSyncMetadata).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ providerId: other.id }),
+    )
+    expect(mark).not.toHaveBeenCalled()
   })
 
-  test.each(['changed', 'failed'])(
-    'a %s S3 hint falls back to full synchronization',
-    async (kind) => {
-      const { state, hint, request } = wakeRound()
-      if (kind === 'changed') hint.mockResolvedValue(true)
-      else hint.mockRejectedValue(new Error('No advisory marker'))
-      expect(await state.syncFromSyncProviders(request)).toEqual(
-        ok(ProviderSyncOutcome.Synced),
+  test.each(['first', 'last'])(
+    'a deferred S3 mount %s cannot hide a sibling failure',
+    async (order) => {
+      const { state, other, merge, follow, request } = wakeRound()
+      state.providers =
+        order === 'first'
+          ? [...state.providers, other]
+          : [other, ...state.providers]
+      vi.mocked(
+        VaultStorageSynchronization.prototype.run,
+      ).mockResolvedValueOnce(
+        err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
       )
+      expect(await state.syncFromSyncProviders(request)).toEqual(
+        ok(ProviderSyncOutcome.FailureCaptured),
+      )
+      expect(merge).toHaveBeenCalledOnce()
+      expect(follow).toHaveBeenCalledOnce()
+      expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    },
+  )
+
+  test('an S3 wake requiring a full pull synchronizes normally', async () => {
+    const { state, hint, request } = wakeRound()
+    hint.mockResolvedValue(true)
+    expect(await state.syncFromSyncProviders(request)).toEqual(
+      ok(ProviderSyncOutcome.Synced),
+    )
+    expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+  })
+
+  test('an unexpected bridge exception cannot certify the S3 mount', async () => {
+    const { state, hint, request, merge, follow } = wakeRound()
+    hint.mockRejectedValue(new Error('Unexpected bridge failure'))
+    expect(await state.syncFromSyncProviders(request)).toEqual(
+      ok(ProviderSyncOutcome.FailureCaptured),
+    )
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
+    expect(merge).toHaveBeenCalledOnce()
+    expect(follow).toHaveBeenCalledOnce()
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+  })
+
+  test.each(['unconfirmed', 'legacy'])(
+    'a %s mount cannot use an S3 wake hint',
+    async (mode) => {
+      const { state, hint, request, eventLog, merge } = wakeRound()
+      if (mode === 'legacy') eventLog.mockReturnValue(false)
+      else
+        state.providers = state.providers.map((provider): StorageProvider => ({
+          ...provider,
+          syncCheckpoint: { state: 'neverSynced' },
+        }))
+      const expected =
+        mode === 'legacy'
+          ? ProviderSyncOutcome.Synced
+          : ProviderSyncOutcome.Skipped
+      expect(await state.syncFromSyncProviders(request)).toEqual(ok(expected))
+      expect(hint).not.toHaveBeenCalled()
       expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+      expect(merge).toHaveBeenCalledOnce()
+      expect(state.updateProviderSyncMetadata).toHaveBeenCalledTimes(
+        mode === 'legacy' ? 1 : 0,
+      )
     },
   )
 
