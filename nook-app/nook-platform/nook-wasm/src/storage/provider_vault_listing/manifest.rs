@@ -2,7 +2,7 @@
 use crate::NookError;
 use nook_core::PlacedNamespace;
 use nook_core::{
-    EventError, EventGraph, EventGraphInsert, EventGraphRejection, EventLogLocation,
+    EventError, EventGraph, EventGraphInsert, EventGraphRejection, EventId, EventLogLocation,
     IdentityControlLog, IdentityEvent, LocalEventWrite, VaultEvent,
 };
 use std::collections::BTreeSet;
