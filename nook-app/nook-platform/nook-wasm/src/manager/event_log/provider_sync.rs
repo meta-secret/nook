@@ -11,12 +11,12 @@ use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
 use crate::storage::remote_event::RemoteEventRead;
-use nook_core::LocalEventBytes;
 use nook_core::{
     CheckedRemoteEvent, EventLogNamespaceKind, EventStorageBytes, MultiDeviceError,
     ProjectionEpoch, RemoteEventBatch, RemoteEventWrites, RemoteStoreIdentity, StorageMode,
     StoreId, VaultCrypto, VaultEvent, VaultMetaGraphProjection, VaultType,
 };
+use nook_core::{EventError, LocalEventBytes};
 use std::collections::BTreeSet;
 
 use super::{
@@ -26,6 +26,9 @@ use super::{
 };
 use crate::manager::{PreparedProvider, SyncOutbox};
 
+mod announced;
+mod checkpoint;
+pub(in crate::manager) use checkpoint::PullCheckpoint;
 mod outbox;
 use outbox::{OutboxIndexScope, PendingOutboxEvent};
 
@@ -36,6 +39,10 @@ pub(in crate::manager) enum VaultDiscovery {
     Chosen,
     /// The provider holds several vaults and none was chosen.
     Several,
+}
+enum Publication {
+    Idle,
+    Written,
 }
 impl NookVaultManager {
     pub(in crate::manager) async fn persist_projected_key_epoch(
@@ -172,6 +179,11 @@ impl NookVaultManager {
                 self.read_current_provider_event(&event_id).await?
             {
                 events.push((event_id, bytes));
+            } else if self.storage.mode() == StorageMode::S3 {
+                return Err(EventError::MissingEvent {
+                    event_id: event_id.into_inner(),
+                }
+                .into());
             }
         }
         Ok(events)
@@ -250,6 +262,7 @@ impl NookVaultManager {
             .map(|(event_id, bytes)| Ok((EventId::parse(&event_id)?, bytes.into())))
             .collect::<Result<Vec<_>, NookError>>()?;
         RemoteEventWrites::new(&mut pending).order()?;
+        let mut publication = Publication::Idle;
         for (event_id, bytes) in pending {
             let pending = PendingOutboxEvent {
                 provider_id: &provider_id,
@@ -262,6 +275,7 @@ impl NookVaultManager {
                 continue;
             }
             let event_id = pending.publish(self).await?.acknowledge().await?;
+            publication = Publication::Written;
             remote_ids.insert(event_id);
         }
 
@@ -286,7 +300,14 @@ impl NookVaultManager {
             for (event_id, bytes) in missing {
                 self.put_current_provider_event_if_absent(&event_id, bytes.as_ref())
                     .await?;
+                publication = Publication::Written;
                 remote_ids.insert(event_id);
+            }
+        }
+        if let Publication::Written = publication {
+            // Advisory marker failure must not turn a confirmed event write into a failed flush.
+            if self.publish_s3_heads().await.is_err() {
+                tracing::warn!(scope = "wasm-sync", "S3 advisory head publication failed");
             }
         }
         Ok(())
@@ -337,6 +358,23 @@ impl NookVaultManager {
         }
     }
 
+    pub(in crate::manager) async fn discover_provider_event_ids_at(
+        &mut self,
+        location: &nook_core::EventLogLocation,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        Ok(match &self.storage.provider {
+            PreparedProvider::ThisBrowser => BTreeSet::new(),
+            PreparedProvider::Remote(remote) => {
+                remote
+                    .discover_event_ids(crate::manager::prepared_provider::PullDiscovery {
+                        location,
+                        inventories: &mut self.event_log.inventories,
+                    })
+                    .await?
+            }
+        })
+    }
+
     pub(in crate::manager) async fn sync_events_from_current_provider(
         &mut self,
     ) -> Result<(), NookError> {
@@ -345,18 +383,51 @@ impl NookVaultManager {
         {
             return Ok(());
         }
-        let remote_ids = self.list_current_provider_event_ids().await?;
-        let local_ids: BTreeSet<EventId> =
-            NookDatabase::load_local_event_store(&self.vault.store_id)
-                .await?
-                .event_ids()
-                .into_iter()
-                .collect();
-        let missing_ids = remote_ids
+        self.event_log.inventories.s3.pending = Default::default();
+        let location = self.current_vault_location()?;
+        let result = self.pull_vault_inventory(&location).await;
+        if result.is_err() {
+            self.event_log.inventories.invalidate(&location);
+            self.event_log.inventories.s3.pending = Default::default();
+        }
+        result
+    }
+
+    async fn pull_vault_inventory(
+        &mut self,
+        location: &nook_core::EventLogLocation,
+    ) -> Result<(), NookError> {
+        let remote_ids = self.discover_provider_event_ids_at(location).await?;
+        let inventory = VaultEventPersistence::new(&self.vault.store_id)
+            .inventory()
+            .await?;
+        let local_ids = inventory.available();
+        if local_ids == remote_ids && self.can_retain_projection(&inventory).await? {
+            return Ok(());
+        }
+        self.event_log.checkpoint = PullCheckpoint::default();
+        let mut missing_ids = remote_ids
             .difference(&local_ids)
             .cloned()
             .collect::<BTreeSet<_>>();
-        let fetched = self.fetch_current_provider_events(missing_ids).await?;
+        let heads = self.event_log.inventories.s3.pending.announced();
+        let mut fetched = match heads.is_empty() {
+            true => Vec::new(),
+            false => {
+                self.fetch_announced_events(announced::AnnouncedEvents {
+                    heads,
+                    local_ids: &local_ids,
+                    remote_ids: &remote_ids,
+                })
+                .await?
+            }
+        };
+        fetched.retain(|(id, _)| missing_ids.remove(id));
+        fetched.extend(self.fetch_current_provider_events(missing_ids).await?);
+        if fetched.len() != remote_ids.difference(&local_ids).count() {
+            self.event_log.inventories.invalidate(location);
+            self.event_log.inventories.s3.pending = Default::default();
+        }
         let classification = RemoteEventBatch::new(&fetched).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
         )?;
@@ -371,8 +442,7 @@ impl NookVaultManager {
             remote_events.push((event_id, bytes));
         }
 
-        let mut local = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        self.persist_merged_remote_events(&mut local, &remote_events, false)
+        self.persist_merged_remote_events(&remote_events, false)
             .await?;
         // Locked sentinel sessions keep share/join meta in memory for ceremony
         // without rewriting a keyless projection cache.
@@ -381,7 +451,6 @@ impl NookVaultManager {
 
     async fn persist_merged_remote_events(
         &mut self,
-        local: &mut nook_core::LocalEventStore,
         remote_events: &[(EventId, EventStorageBytes)],
         persist_locked_projection: bool,
     ) -> Result<(), NookError> {
@@ -394,9 +463,8 @@ impl NookVaultManager {
                 events: &storage_records,
             })
             .await?;
-        *local = persisted;
-        self.event_log.heads = heads.clone();
-        let graph = local.load_graph(&self.vault.store_id)?;
+        self.event_log.heads = heads;
+        let graph = persisted.load_graph(&self.vault.store_id)?;
         VaultMetaGraphProjection::new(&graph).materialize(&mut self.vault.meta)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
         self.ensure_sentinel_architecture_from_shares()?;
@@ -404,7 +472,7 @@ impl NookVaultManager {
             self.vault.crypto.is_unlocked() || self.ensure_vault_crypto_from_cache().await.is_ok();
         if unlocked {
             self.adopt_projected_security_epoch(&projection).await?;
-            self.apply_event_projection_to_session().await?;
+            self.apply_loaded_event_projection(&graph)?;
         } else if persist_locked_projection {
             self.persist_projected_key_epoch(&projection).await?;
             self.hydrate_locked_projection_from_events().await?;
@@ -412,6 +480,7 @@ impl NookVaultManager {
         if unlocked || persist_locked_projection {
             self.persist_projection_cache().await?;
         }
+        self.event_log.checkpoint = self.projected_checkpoint(&persisted)?;
         Ok(())
     }
 
@@ -494,8 +563,7 @@ impl NookVaultManager {
         }
 
         if !self.vault.store_id.is_empty() {
-            let mut local = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-            self.persist_merged_remote_events(&mut local, &remote_events, true)
+            self.persist_merged_remote_events(&remote_events, true)
                 .await?;
         }
 

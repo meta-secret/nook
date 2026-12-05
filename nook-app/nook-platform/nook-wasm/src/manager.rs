@@ -412,6 +412,7 @@ impl NookVaultManager {
         members_key: &str,
     ) -> Result<(), NookError> {
         self.vault.projection = VaultSessionProjection::Unhydrated;
+        self.event_log.checkpoint = Default::default();
         self.vault.secrets_key = secrets_key.to_owned();
         self.vault.members_key = members_key.to_owned();
         let parsed_secrets = SymmetricKey::parse(secrets_key)?;
@@ -420,6 +421,8 @@ impl NookVaultManager {
     }
 
     pub(in crate::manager) fn clear_vault_keys(&mut self) {
+        self.event_log.checkpoint = Default::default();
+        self.event_log.inventories = Default::default();
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.vault.secrets_key.zeroize();
         self.vault.members_key.zeroize();

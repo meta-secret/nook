@@ -1,6 +1,9 @@
 //! The storage a session reads and writes: this browser's own store, or one
 //! sync provider prepared with exactly its own credential and target.
 
+mod discovery;
+mod wake;
+pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -93,7 +96,7 @@ pub(in crate::manager) struct PreparedS3 {
 
 /// The credential-free name of the prepared storage. It keys this browser's
 /// local vault cache and the outbox rows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::manager) struct ProviderCacheRef(String);
 
 impl ProviderCacheRef {

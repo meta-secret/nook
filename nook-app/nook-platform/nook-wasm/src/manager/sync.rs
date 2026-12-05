@@ -16,6 +16,23 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl NookVaultManager {
+    /// Only for additional focus/online wakes. Periodic and explicit sync always run.
+    pub async fn should_sync_vault_on_wake(
+        &self,
+        connection: &tsify::Ts<NookStorageConnection>,
+    ) -> Result<bool, JsError> {
+        let StorageConnection::S3 { connection } = connection.decode()? else {
+            return Ok(true);
+        };
+        Ok(self.s3_wake_needed(&connection).await.unwrap_or_else(|_| {
+            tracing::warn!(
+                scope = "wasm-sync",
+                "S3 wake probe failed, using ordinary sync"
+            );
+            true
+        }))
+    }
+
     pub async fn sync_vault_from_storage(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
@@ -36,10 +53,16 @@ impl NookVaultManager {
 
         if self.event_log.enabled || NookDatabase::is_event_log_mode().await? {
             self.event_log.enabled = true;
+            self.event_log.inventories.s3.pending = Default::default();
             let sync_result = self.sync_event_log_from_storage().await;
-            return self
+            let candidate = std::mem::take(&mut self.event_log.inventories.s3.pending);
+            let result = self
                 .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
                 .await;
+            if result.is_ok() {
+                candidate.confirm(&mut self.event_log.inventories.s3);
+            }
+            return result;
         }
 
         let mut remote_content_missing = false;

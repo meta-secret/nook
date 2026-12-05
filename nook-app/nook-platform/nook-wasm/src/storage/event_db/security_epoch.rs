@@ -12,7 +12,9 @@ use nook_core::GenesisImportRequest;
 use nook_core::LocalEventBytes;
 use nook_core::{EventGraph, EventId, LocalEventStore};
 mod append_graph;
+mod inventory;
 use append_graph::VaultAppendGraph;
+pub(crate) use inventory::{InventoryCoverage, LocalInventory};
 mod requests;
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
@@ -52,6 +54,7 @@ struct PreparedRemoteUnion<'a> {
     vault: VaultEventPersistence<'a>,
     transaction: EventTransaction,
     persisted_ids: Vec<String>,
+    stored: std::collections::BTreeSet<EventId>,
     local: LocalEventStore,
     heads: Vec<String>,
 }
@@ -164,6 +167,7 @@ impl<'a> VaultEventPersistence<'a> {
         }
         .load()
         .await?;
+        let stored = local.event_ids().into_iter().collect();
         let typed_events = remote_events
             .iter()
             .map(|(event_id, bytes)| (event_id.clone(), bytes.clone().into()))
@@ -194,6 +198,7 @@ impl<'a> VaultEventPersistence<'a> {
             vault: *self,
             transaction,
             persisted_ids,
+            stored,
             local,
             heads,
         })
@@ -262,6 +267,7 @@ impl PreparedRemoteUnion<'_> {
             vault,
             transaction,
             persisted_ids,
+            stored,
             local,
             heads,
         } = self;
@@ -269,7 +275,7 @@ impl PreparedRemoteUnion<'_> {
         let events = &transaction.events;
         let projections = &transaction.projections;
         for event_id in local.event_ids() {
-            if persisted_ids.iter().any(|id| id == event_id.as_str()) {
+            if stored.contains(&event_id) {
                 continue;
             }
             let bytes = match local.get_bytes(&event_id) {
@@ -769,6 +775,39 @@ mod browser {
             _ => anyhow::bail!("expected UTF-8 rejection before the first event write"),
         }
         fixture.snapshot().await?.assert_empty();
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn remote_union_repairs_an_indexed_event_with_a_missing_body() -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        let id = fixture.genesis.event.id()?;
+        fixture.seed_index(&[id.as_str().to_owned()]).await?;
+        assert!(vault.inventory().await?.available().is_empty());
+        let remote = [fixture.genesis.remote()?];
+        vault
+            .union_remote(RemoteEventUnion { events: &remote })
+            .await?;
+        let inventory = vault.inventory().await?;
+        assert_eq!(
+            inventory.bodies.get(&id),
+            Some(&Sha256Hex::from_bytes(&fixture.genesis.bytes))
+        );
+        assert_eq!(inventory.heads, vec![id.as_str()]);
+        assert_eq!(inventory.index, inventory.heads);
+        let reloaded = crate::NookDatabase::load_local_event_store(vault.store_id).await?;
+        assert_eq!(
+            reloaded.get_bytes(&id),
+            LocalEventBytes::Stored(fixture.genesis.bytes.into())
+        );
         Ok(())
     }
 

@@ -1,0 +1,153 @@
+//! Reuse a projected session only when its complete validated inputs still match.
+//! No announced ID, provider cursor, or persisted heads alone prove this.
+use super::{
+    EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
+    VaultSnapshotLookup,
+};
+use crate::storage::event_db::LocalInventory;
+use crate::storage::indexed_db::StoredStringRecord;
+use nook_core::{DeviceId, LocalEventStore, Sha256Hex};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(in crate::manager) enum PullCheckpoint {
+    #[default]
+    Unverified,
+    Projected {
+        store: StoreId,
+        device: DeviceId,
+        bodies: BTreeMap<EventId, Sha256Hex>,
+        heads: Vec<String>,
+        epoch: String,
+        projection: Sha256Hex,
+    },
+}
+
+impl NookVaultManager {
+    pub(super) fn projected_checkpoint(
+        &self,
+        local: &LocalEventStore,
+    ) -> Result<PullCheckpoint, NookError> {
+        if !self.vault.crypto.is_unlocked() || self.event_log.heads.is_empty() {
+            return Ok(PullCheckpoint::Unverified);
+        }
+        let Ok(identity) = self.device_identity() else {
+            return Ok(PullCheckpoint::Unverified);
+        };
+        let mut bodies = BTreeMap::new();
+        for id in local.event_ids() {
+            let LocalEventBytes::Stored(bytes) = local.get_bytes(&id) else {
+                return Ok(PullCheckpoint::Unverified);
+            };
+            bodies.insert(id, Sha256Hex::from_bytes(bytes.as_ref()));
+        }
+        Ok(PullCheckpoint::Projected {
+            store: StoreId::parse(&self.vault.store_id)?,
+            device: identity.device_id().clone(),
+            bodies,
+            heads: self.event_log.heads.clone(),
+            epoch: self.event_log.key_epoch.clone(),
+            projection: Sha256Hex::from_bytes(self.vault.last_synced_content.as_bytes()),
+        })
+    }
+
+    pub(super) async fn can_retain_projection(
+        &self,
+        inventory: &LocalInventory,
+    ) -> Result<bool, NookError> {
+        let PullCheckpoint::Projected {
+            store,
+            device,
+            bodies,
+            heads,
+            epoch,
+            projection,
+        } = &self.event_log.checkpoint
+        else {
+            return Ok(false);
+        };
+        if inventory.coverage != crate::storage::event_db::InventoryCoverage::Complete
+            || !self.vault.crypto.is_unlocked()
+            || store.as_str() != self.vault.store_id
+            || self.event_log.heads != *heads
+            || inventory.heads != *heads
+            || self.event_log.key_epoch != *epoch
+            || inventory.bodies != *bodies
+            || !inventory
+                .index
+                .iter()
+                .map(String::as_str)
+                .eq(bodies.keys().map(EventId::as_str))
+            || !self
+                .device_identity()
+                .is_ok_and(|identity| identity.device_id() == device)
+            || Sha256Hex::from_bytes(self.vault.last_synced_content.as_bytes()) != *projection
+        {
+            return Ok(false);
+        }
+        match &inventory.epoch {
+            StoredStringRecord::MissingKey if !epoch.is_empty() => return Ok(false),
+            StoredStringRecord::Stored(value) if epoch != value => return Ok(false),
+            StoredStringRecord::MissingKey | StoredStringRecord::Stored(_) => {}
+        }
+        if self.session_projection_yaml()?.as_str() != self.vault.last_synced_content {
+            return Ok(false);
+        }
+        Ok(
+            matches!(NookDatabase::load_vault_blob(store.as_str()).await?,
+            VaultSnapshotLookup::Stored(yaml) if yaml == self.vault.last_synced_content),
+        )
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::storage::event_db::VaultEventPersistence;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn pull_proof_requires_the_live_durable_and_projected_session() -> anyhow::Result<()> {
+        let mut manager = NookVaultManager::new();
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+        manager
+            .finish_pin_device_protection("pull-proof-test-pin".to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+        manager.initialize_genesis_vault(&manager.device_identity()?)?;
+        manager.vault.store_id = StoreId::generate()?.to_string();
+        manager.bootstrap_event_log_genesis().await?;
+        manager.persist_merged_remote_events(&[], false).await?;
+        let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
+            .inventory()
+            .await?;
+        assert!(manager.can_retain_projection(&inventory).await?);
+        let heads = std::mem::take(&mut inventory.heads);
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        inventory.heads = heads;
+        let saved = std::mem::take(&mut manager.vault.meta);
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        manager.vault.meta = saved;
+        let id = inventory
+            .available()
+            .pop_first()
+            .ok_or_else(|| anyhow::anyhow!("missing genesis"))?;
+        inventory
+            .bodies
+            .insert(id, Sha256Hex::from_bytes(b"different body"));
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        manager.clear_vault_keys();
+        assert!(matches!(
+            manager.event_log.checkpoint,
+            PullCheckpoint::Unverified
+        ));
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+        Ok(())
+    }
+}

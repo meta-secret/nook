@@ -289,6 +289,8 @@ impl StatusChannel {
 
 #[derive(Default)]
 pub(in crate::manager) struct EventLogSessionState {
+    pub(in crate::manager) checkpoint: super::event_log::PullCheckpoint,
+    pub(in crate::manager) inventories: super::prepared_provider::ProviderInventories,
     pub(in crate::manager) enabled: bool,
     pub(in crate::manager) signing_seed: String,
     pub(in crate::manager) key_epoch: String,
@@ -297,6 +299,8 @@ pub(in crate::manager) struct EventLogSessionState {
 
 impl EventLogSessionState {
     pub(in crate::manager) fn reset(&mut self) {
+        self.checkpoint = Default::default();
+        self.inventories = Default::default();
         self.enabled = false;
         self.signing_seed.zeroize();
         self.key_epoch.zeroize();
@@ -531,6 +535,7 @@ mod tests {
             signing_seed: "signing".to_owned(),
             key_epoch: "epoch".to_owned(),
             heads: vec!["head".to_owned()],
+            ..Default::default()
         };
         state.reset();
         assert!(!state.enabled);
