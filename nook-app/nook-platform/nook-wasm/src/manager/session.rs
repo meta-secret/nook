@@ -3,9 +3,10 @@
 use super::prepared_provider::{PreparedProvider, ProviderCacheRef};
 use crate::ConfiguredVaultApplication;
 use nook_core::{
-    EventGraph, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy, StorageConnection,
-    StorageMode, StoreId, StoredSecretRecord, VaultArchitecture, VaultMetaGraphProjection,
-    VaultMetaState, VaultProjection, VaultSessionProjection, VaultType, VaultUserRecordBatch,
+    EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
+    StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
+    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
+    VaultUserRecordBatch,
 };
 
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -298,6 +299,18 @@ pub(in crate::manager) struct EventLogSessionState {
 }
 
 impl EventLogSessionState {
+    pub(in crate::manager) fn observes(&self, heads: &[EventId]) -> bool {
+        !heads.is_empty()
+            && heads
+                .iter()
+                .map(EventId::as_str)
+                .eq(self.heads.iter().map(String::as_str))
+    }
+
+    pub(in crate::manager) fn observe_graph(&mut self, graph: &EventGraph) {
+        self.heads = graph.heads().into_iter().map(EventId::into_inner).collect();
+    }
+
     pub(in crate::manager) fn clear_discovery(&mut self) {
         self.checkpoint = super::event_log::PullCheckpoint::Unverified;
         self.inventories = super::prepared_provider::ProviderInventories::default();

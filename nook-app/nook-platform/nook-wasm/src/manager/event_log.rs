@@ -298,12 +298,7 @@ impl NookVaultManager {
         let graph = store.load_graph(&self.vault.store_id)?;
         let heads = graph.heads();
         let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        if (!self.event_log.heads.is_empty()
-            && !heads.iter().map(EventId::as_str).eq(self
-                .event_log
-                .heads
-                .iter()
-                .map(String::as_str)))
+        if !self.event_log.observes(&heads)
             || targets.iter().any(|target| {
                 !projection
                     .secrets
@@ -428,6 +423,7 @@ impl NookVaultManager {
         if let Ok(identity) = self.device_identity() {
             drop(self.maybe_sync_self_into_roster(&identity));
         }
+        self.event_log.observe_graph(graph);
         Ok(())
     }
 
@@ -460,7 +456,9 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name)
+        self.adopt_projected_vault_name(projection.vault_name)?;
+        self.event_log.observe_graph(&graph);
+        Ok(())
     }
 
     /// The browser's vault list shows the name the event log carries.

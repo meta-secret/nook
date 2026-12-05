@@ -108,7 +108,9 @@ impl NookVaultManager {
             .secrets
             .get(&validated_new)
             .map(|(_, payload)| payload.as_str().to_owned())
-            .unwrap_or_default();
+            .ok_or_else(|| {
+                NookError::Database("Replacement ciphertext was not prepared.".to_owned())
+            })?;
         self.append_vault_operations(vec![VaultOperation::SecretReplaced {
             old_id: validated_old,
             new_secret: nook_core::EncryptedSecretPayload::from_armored(
@@ -451,7 +453,10 @@ impl NookVaultManager {
         let chosen_id = SecretId::parse(&chosen_secret_id)?;
         // The opaque snapshot binds the exact event-to-secret map and the heads
         // observed by the user. Never infer rejection of a newly arrived branch.
-        if !self.list_projection_conflicts().await?.contains(&observed) {
+        self.vault.crypto.get()?;
+        if !self.event_log.observes(observed.heads())
+            || !self.list_projection_conflicts().await?.contains(&observed)
+        {
             return Err(NookError::Database(
                 "Vault changed before the event could commit.".to_owned(),
             )

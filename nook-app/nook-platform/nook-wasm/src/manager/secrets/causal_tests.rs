@@ -213,7 +213,26 @@ async fn causal_choice_rejects_a_new_frontier_even_with_the_same_choices() -> an
     let mut fork = Fork::new().await?;
     let displayed = fork.conflict().await?;
     let old_heads = fork.manager.event_log.heads.clone();
+    let epoch = EventId::parse(&fork.manager.event_log.key_epoch)?;
+    let signed = fork
+        .manager
+        .build_vault_operations_event(
+            vec![VaultOperation::SecretConflictResolved {
+                old_id: fork.original.clone(),
+                chosen_secret_id: fork.left.clone(),
+                rejected_secret_ids: vec![fork.right.clone()],
+            }],
+            displayed.heads().to_vec(),
+            epoch,
+        )
+        .await?;
     fork.manager.append_vault_operations(Vec::new()).await?;
+    assert!(
+        fork.manager
+            .persist_built_vault_event(signed)
+            .await
+            .is_err()
+    );
     let current = fork.conflict().await?;
     assert_eq!(
         displayed.candidate_secret_ids(),
@@ -227,6 +246,12 @@ async fn causal_choice_rejects_a_new_frontier_even_with_the_same_choices() -> an
     );
     let durable = fork.manager.event_log.heads.clone();
     fork.manager.event_log.heads = old_heads;
+    assert!(
+        fork.manager
+            .resolve_projection_conflict(current.snapshot(), fork.left.to_string())
+            .await
+            .is_err()
+    );
     let before = fork.manager.vault.meta.secrets.clone();
     assert!(
         fork.manager
@@ -246,9 +271,52 @@ async fn causal_choice_rejects_a_new_frontier_even_with_the_same_choices() -> an
             .is_err()
     );
     assert!(fork.manager.vault.meta.secrets == before);
+    fork.manager.event_log.heads.clone_from(&durable);
+    fork.manager.clear_vault_keys();
+    assert!(
+        fork.manager
+            .resolve_projection_conflict(current, fork.left.to_string())
+            .await
+            .is_err()
+    );
     assert_eq!(
         NookDatabase::load_heads(&fork.manager.vault.store_id).await?,
         durable
     );
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+    )
+)]
+async fn causal_choice_uses_both_heads_and_rejects_only_the_other_live_tip() -> anyhow::Result<()> {
+    let mut fork = Fork::new().await?;
+    let displayed = fork.conflict().await?;
+    let parents = displayed.heads().to_vec();
+    assert_eq!(parents.len(), 2);
+    fork.manager
+        .resolve_projection_conflict(displayed, fork.left.to_string())
+        .await
+        .map_err(|_| anyhow::anyhow!("select left"))?;
+    let store_id = &fork.manager.vault.store_id;
+    let graph = NookDatabase::load_local_event_store(store_id)
+        .await?
+        .load_graph(store_id)?;
+    let heads = graph.heads();
+    let [head] = heads.as_slice() else {
+        anyhow::bail!("expected single resolution")
+    };
+    let EventLookup::Recorded(event) = graph.get(head) else {
+        anyhow::bail!("missing resolution")
+    };
+    assert_eq!(event.body.parents, parents);
+    assert!(matches!(event.body.operations.as_slice(),
+        [VaultOperation::SecretConflictResolved {old_id,chosen_secret_id,rejected_secret_ids}]
+        if *old_id == fork.original && *chosen_secret_id == fork.left && rejected_secret_ids.as_slice() == [fork.right]));
     Ok(())
 }
