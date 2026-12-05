@@ -1,4 +1,4 @@
-import { ProviderRosterRound } from "$lib/vault/provider-roster-round";
+import { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
 import {

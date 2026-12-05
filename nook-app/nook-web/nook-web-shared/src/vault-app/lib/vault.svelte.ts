@@ -1,4 +1,4 @@
-import type { ProviderRosterRound } from "$lib/vault/provider-roster-round";
+import type { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
 import { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { err, ok, type Result } from "neverthrow";
