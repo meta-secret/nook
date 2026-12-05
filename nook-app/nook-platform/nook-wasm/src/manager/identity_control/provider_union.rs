@@ -186,6 +186,7 @@ mod tests {
     }
 
     struct MembershipHistory {
+        app: AppKey,
         id: IdentityId,
         events: Vec<(EventId, EventStorageBytes)>,
     }
@@ -225,7 +226,7 @@ mod tests {
                 .map_err(|rejection| rejection.cause)?
                 .log
                 .storage_bytes()?;
-            Ok(Self { id, events })
+            Ok(Self { id, events, app })
         }
 
         fn tip() -> anyhow::Result<FetchRoute> {
@@ -278,6 +279,80 @@ mod tests {
                 &serde_json::to_string(&file)?,
             ))
         }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn restart_uses_the_signed_identity_checkpoint_only_after_a_live_probe()
+    -> anyhow::Result<()> {
+        let history = MembershipHistory::new()?;
+        let [(_, first), (_, second)] = history.events.as_slice() else {
+            anyhow::bail!("expected two signed events");
+        };
+        let stub = FetchStub::install(vec![
+            MembershipHistory::tip()?,
+            history.tree()?,
+            MembershipHistory::file(first)?,
+            MembershipHistory::file(second)?,
+            MembershipHistory::tip()?,
+            MembershipHistory::tip()?,
+            // A different authenticated device cannot resume this receipt.
+            MembershipHistory::tip()?,
+            history.tree()?,
+        ])?;
+        let mut initial = NookVaultManager::new();
+        initial.set_test_device_identity(&history.app);
+        initial.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
+        initial
+            .union_identity_log_with_current_provider(&history.id)
+            .await?;
+        drop(initial);
+        let mut restarted = NookVaultManager::new();
+        restarted.set_test_device_identity(&history.app);
+        restarted.storage.provider = PreparedProvider::github_fixture("rotated", "owner/repo")?;
+        for _ in 0..2 {
+            let (log, outcome) = restarted
+                .union_identity_log_with_current_provider(&history.id)
+                .await?;
+            assert_eq!(log.storage_bytes()?, history.events);
+            assert!(!outcome.pulled_new_events);
+            assert!(!outcome.pushed_new_events);
+        }
+        let calls = stub.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.contains("/git/trees/"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.contains("/commits?"))
+                .count(),
+            3
+        );
+        let mut other = NookVaultManager::new();
+        other.set_test_device_identity(&AppKey::generate()?);
+        other.storage.provider = PreparedProvider::github_fixture("other", "owner/repo")?;
+        other
+            .union_identity_log_with_current_provider(&history.id)
+            .await?;
+        assert_eq!(
+            stub.calls()
+                .iter()
+                .filter(|call| call.contains("/git/trees/"))
+                .count(),
+            2
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
