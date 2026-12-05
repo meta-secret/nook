@@ -114,7 +114,7 @@ impl GitHubStorageClient<'_> {
         let response = self
             .call(GitHubRequest {
                 method: Method::GET,
-                url: "https://api.github.com/user",
+                url: &Self::github_cache_bust_url("https://api.github.com/user"),
             })
             .send()
             .await?;
