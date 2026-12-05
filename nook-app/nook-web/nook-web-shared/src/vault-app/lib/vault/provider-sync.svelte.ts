@@ -1,3 +1,4 @@
+import { VaultSyncTrigger } from "$lib/vault/sync-schedule";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { err, ok, type Result } from "neverthrow";
 import {
@@ -136,6 +137,7 @@ export class ProviderSyncActions {
   }
 
   async syncProviderById({
+    trigger,
     initialConnection,
     rosterRound,
     providerId,
@@ -191,6 +193,33 @@ export class ProviderSyncActions {
             return ok(ProviderSyncOutcome.Skipped);
           const admitted = state.admitManager();
           if (admitted.isErr()) return err(admitted.error);
+          if (
+            trigger === VaultSyncTrigger.Resume &&
+            rosterRound &&
+            state.isAuthenticated &&
+            visibility === ProviderSyncVisibility.Quiet &&
+            !initialConnection &&
+            !unconfirmed &&
+            provider.provider.type === "s3"
+          ) {
+            // Only a definite negative can defer this additional wake.
+            // An absent, malformed or failed hint falls back to a full pull.
+            let defer = false;
+            try {
+              defer =
+                admitted.value.event_log_mode() &&
+                (await admitted.value.should_sync_vault_on_wake(connection)) ===
+                  false;
+            } catch {
+              defer = false;
+            }
+            if (!rosterRound.accepts(providerId))
+              return ok(ProviderSyncOutcome.Skipped);
+            if (defer) {
+              rosterRound.deferWake(provider);
+              return ok(ProviderSyncOutcome.Skipped);
+            }
+          }
           const synchronizationArgs: ConstructorParameters<
             typeof VaultStorageSynchronization
           >[0] = {
