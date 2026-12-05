@@ -33,7 +33,8 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use std::collections::BTreeSet;
 
 use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
-use super::drive_events::DriveEventStore;
+use super::cloud_floor::CloudFloor;
+use super::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
 use super::drive_namespace::{DriveNamespace, ListedNamespaceFolder};
 use super::event_store::EventStore;
 use crate::{NookDatabase, NookError};
@@ -379,13 +380,19 @@ impl ProviderLocation for DriveVaultListing<'_> {
         &self,
         folder: &ListedNamespaceFolder,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
-        DriveEventStore {
+        let events = DriveEventStore {
             token: self.token,
             parent: folder.folder.clone(),
             location: folder.placed.location(),
         }
         .events()
-        .await
+        .await?;
+        self.admit_events(DirectLog {
+            placed: &folder.placed,
+            events: &events,
+        })
+        .await?;
+        Ok(events)
     }
 
     /// The one folder under the root that holds the identity's control log.
@@ -415,13 +422,22 @@ impl ProviderLocation for DriveVaultListing<'_> {
         &self,
         write: NamespaceWrite<'_, ListedNamespaceFolder>,
     ) -> Result<(), NookError> {
+        let floor = self.floor(&write.namespace.placed);
+        floor.check(write.approved).await?;
         DriveEventStore {
             token: self.token,
             parent: write.namespace.folder.clone(),
             location: write.namespace.placed.location(),
         }
-        .put_checked(write.event)
-        .await
+        .publish_events(DrivePublication {
+            events: std::slice::from_ref(&write.event),
+            approved: write.approved,
+            discovery: &mut DriveDiscovery::default(),
+        })
+        .await?;
+        let mut confirmed = write.approved.clone();
+        confirmed.insert(write.event.event_id().clone());
+        floor.published(&confirmed).await
     }
 }
 
@@ -458,6 +474,20 @@ impl crate::DriveStorageClient<'_> {
 }
 
 impl DriveVaultListing<'_> {
+    fn floor(&self, placed: &PlacedNamespace) -> CloudFloor {
+        CloudFloor::new(&format!("drive:{}", self.root.folder_id), placed)
+    }
+
+    async fn admit_events(&self, log: DirectLog<'_>) -> Result<(), NookError> {
+        let floor = self.floor(log.placed);
+        // An empty folder may be new. It cannot erase an admitted history.
+        if log.events.is_empty() {
+            return floor.check(&BTreeSet::new()).await;
+        }
+        let ids = log.validate()?;
+        floor.admit(&ids).await
+    }
+
     /// The subfolder that holds one vault's events.
     async fn vault_folder(&self, store_id: &StoreId) -> Result<ListedNamespaceFolder, NookError> {
         let mut folders =
@@ -486,6 +516,7 @@ impl DriveVaultListing<'_> {
         &self,
         event: CheckedEventWrite<'_>,
         publisher: &DeviceId,
+        approved: &BTreeSet<EventId>,
     ) -> Result<(), NookError> {
         let EventLogLocation::Vault(store_id) = event.location() else {
             return Err(NookError::Drive(
@@ -496,8 +527,7 @@ impl DriveVaultListing<'_> {
         self.put_event(NamespaceWrite {
             namespace: &folder,
             publisher,
-            // Drive checks the requested file directly and has no publisher manifest.
-            approved: &BTreeSet::new(),
+            approved,
             event,
         })
         .await
@@ -684,6 +714,81 @@ mod tests {
         IsoTimestamp, MemberLabel, SigningIdentity,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg(feature = "browser-wasm-tests")]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn drive_admits_only_verified_history_and_rejects_a_vanished_or_moved_vault()
+    -> anyhow::Result<()> {
+        use crate::storage::checked_event_write::tests::EventFixture;
+        let token = ProviderSecretText::try_from("fixture".to_owned())?;
+        let listing = DriveVaultListing {
+            token: &token,
+            root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
+        };
+        let id = StoreId::parse("store_testtoken11")?;
+        let placed = PlacedNamespace::vault(IdentityId::generate()?, id.clone());
+        let fixture = EventFixture::new()?;
+        let mut entry = LocalEventWrite {
+            event_id: EventFixture::new()?.event_id,
+            bytes: fixture.bytes.into(),
+        };
+        assert!(
+            listing
+                .admit_events(DirectLog {
+                    placed: &placed,
+                    events: std::slice::from_ref(&entry)
+                })
+                .await
+                .is_err()
+        );
+        listing
+            .admit_events(DirectLog {
+                placed: &placed,
+                events: &[],
+            })
+            .await?;
+        entry.event_id = fixture.event_id;
+        let events = [entry];
+        listing
+            .admit_events(DirectLog {
+                placed: &placed,
+                events: &events,
+            })
+            .await?;
+        assert!(
+            listing
+                .admit_events(DirectLog {
+                    placed: &placed,
+                    events: &[]
+                })
+                .await
+                .is_err()
+        );
+        let moved = PlacedNamespace::vault(IdentityId::generate()?, id);
+        assert!(
+            listing
+                .admit_events(DirectLog {
+                    placed: &moved,
+                    events: &events
+                })
+                .await
+                .is_err()
+        );
+        listing
+            .floor(&placed)
+            .before_removal()
+            .await?
+            .retire()
+            .await?;
+        Ok(())
+    }
 
     /// A location that accepts only a direct identity publication. Its simulated
     /// head refusal must reach the caller even after the bytes were checked.
