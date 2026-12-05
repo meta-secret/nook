@@ -11,8 +11,8 @@ use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
     EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventLogLocation, KeyEpoch,
-    MultiDeviceError, ProjectionEpoch, S3RequestFailure, StorageMode, VaultMetaGraphProjection,
-    VaultMetaState, VaultPlacement, VaultProjection, VaultType,
+    MultiDeviceError, NativeHistory, ProjectionEpoch, S3RequestFailure, StorageMode,
+    VaultMetaGraphProjection, VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
 
 pub(in crate::manager) struct ManifestWrite<'a> {
@@ -49,16 +49,38 @@ impl NookVaultManager {
         if !remote.is_subset(&inventory.available()) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
-            self.merge_provider_inventory(location, &remote).await?;
+            self.merge_provider_inventory(&remote).await?;
         }
         let local = NookDatabase::load_local_event_store_strict(&self.vault.store_id).await?;
-        let ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
         let graph = local.load_graph(&self.vault.store_id)?;
-        if !remote.is_empty() {
-            graph.validate_manifest(&remote)?;
-            self.admit_manifest(location, &remote).await?;
+        let plan = graph.native_publication(&remote)?;
+        match plan.state {
+            NativeHistory::Complete => {
+                if !remote.is_empty() {
+                    self.admit_manifest(location, &remote).await?;
+                }
+            }
+            NativeHistory::RepairEpochPair { visible } => {
+                if !matches!(
+                    self.storage.mode(),
+                    StorageMode::GoogleDrive | StorageMode::ICloud
+                ) {
+                    return Err(NookError::IncompleteEventManifest);
+                }
+                self.vault.crypto.get()?;
+                let super::LocalEventBytes::Stored(expected) = local.get_bytes(&visible) else {
+                    return Err(NookError::IncompleteEventManifest);
+                };
+                let super::RemoteEventRead::Retrieved(actual) =
+                    self.read_provider_event_at(location, &visible).await?
+                else {
+                    return Err(NookError::IncompleteEventManifest);
+                };
+                if actual != expected {
+                    return Err(NookError::IncompleteEventManifest);
+                }
+            }
         }
-        graph.validate_manifest(&ids)?;
         let provider_id = self.local_cache_ref();
         let pending = NookDatabase::load_outbox(&provider_id)
             .await?
@@ -68,7 +90,7 @@ impl NookVaultManager {
         let batch = PendingManifest::prepare(
             PublicationOrder {
                 local: &local,
-                order: graph.native_publication(&remote)?.order,
+                order: plan.order,
             },
             &remote,
             &pending,
@@ -292,13 +314,12 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("rename fixture"))?;
         manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
-        let location = manager.current_vault_location()?;
         assert!(
             NookDatabase::load_outbox(&manager.local_cache_ref())
                 .await?
                 .is_empty()
         );
-        let outcome = manager.merge_provider_inventory(&location, &listed).await?;
+        let outcome = manager.merge_provider_inventory(&listed).await?;
         assert!(matches!(outcome, VaultPull::ManifestRepair));
         manager.event_log.key_epoch.clear();
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());

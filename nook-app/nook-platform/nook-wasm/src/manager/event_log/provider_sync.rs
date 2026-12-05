@@ -296,6 +296,25 @@ impl NookVaultManager {
         })
     }
 
+    /// Only an authorized sync may attempt to complete a signed epoch pair.
+    /// Joins and read-only discovery always reject an incomplete snapshot.
+    pub(in crate::manager) async fn pull_for_publication(
+        &mut self,
+    ) -> Result<VaultPull, NookError> {
+        match self.sync_events_from_current_provider().await {
+            Err(NookError::IncompleteEventManifest)
+                if matches!(
+                    self.storage.mode(),
+                    StorageMode::GoogleDrive | StorageMode::ICloud
+                ) =>
+            {
+                self.vault.crypto.get()?;
+                Ok(VaultPull::ManifestRepair)
+            }
+            result => result,
+        }
+    }
+
     pub(in crate::manager) async fn sync_events_from_current_provider(
         &mut self,
     ) -> Result<VaultPull, NookError> {
@@ -309,7 +328,6 @@ impl NookVaultManager {
         let result = self.pull_vault_inventory(&location).await;
         self.event_log.inventories.s3.finish_operation(&location);
         if result.is_err() {
-            self.event_log.inventories.invalidate(&location);
             self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         }
         result
@@ -320,7 +338,7 @@ impl NookVaultManager {
         location: &nook_core::EventLogLocation,
     ) -> Result<VaultPull, NookError> {
         let remote_ids = self.discover_provider_event_ids_at(location).await?;
-        let outcome = self.merge_provider_inventory(location, &remote_ids).await?;
+        let outcome = self.merge_provider_inventory(&remote_ids).await?;
         if self.storage.mode() != StorageMode::Local && !remote_ids.is_empty() {
             self.admit_manifest(location, &remote_ids).await?;
         }
@@ -329,7 +347,6 @@ impl NookVaultManager {
 
     async fn merge_provider_inventory(
         &mut self,
-        location: &nook_core::EventLogLocation,
         remote_ids: &BTreeSet<EventId>,
     ) -> Result<VaultPull, NookError> {
         let inventory = VaultEventPersistence::new(&self.vault.store_id)
@@ -371,10 +388,10 @@ impl NookVaultManager {
         {
             return Err(NookError::VaultFolderHoldsAnotherVault);
         }
-        let admission = if self.storage.mode() != StorageMode::Local {
-            Admission::Manifest(remote_ids)
-        } else {
+        let admission = if self.storage.mode() == StorageMode::Local {
             Admission::Ordinary
+        } else {
+            Admission::Manifest(remote_ids)
         };
         self.persist_merged_remote_events(&fetched, admission)
             .await?;

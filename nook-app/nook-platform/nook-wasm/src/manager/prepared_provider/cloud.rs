@@ -40,6 +40,7 @@ pub(super) struct NativeLog {
     floor: Option<CloudFloor>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct NativeScope<'a> {
     pub(super) target: &'a str,
     pub(super) placed: &'a PlacedNamespace,
@@ -120,16 +121,27 @@ impl NativeLog {
         approved: &BTreeSet<EventId>,
         batch: &BTreeSet<EventId>,
     ) -> Result<CloudInventory, NookError> {
-        if self.admitted.event_ids() != *approved {
-            return Err(NookError::CloudInventoryConflict);
-        }
-        let next = self.admitted.observe(CloudInventoryUpdate {
+        let base = if self.admitted.event_ids() == *approved {
+            self.floor(scope)?.check(approved).await?;
+            &self.admitted
+        } else {
+            // Only a verified interrupted epoch pair reaches publication without
+            // prior admission. Its visible half is never itself a new floor.
+            self.floor(scope)?.require_prior(approved).await?;
+            let staged = self
+                .staged
+                .as_ref()
+                .ok_or(NookError::CloudInventoryConflict)?;
+            if staged.event_ids() != *approved {
+                return Err(NookError::CloudInventoryConflict);
+            }
+            staged
+        };
+        Ok(base.append(CloudInventoryUpdate {
             scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
             placement: scope.placed,
-            ids: &approved.union(batch).cloned().collect(),
-        })?;
-        self.floor(scope)?.check(approved).await?;
-        Ok(next)
+            ids: batch,
+        })?)
     }
 
     pub(super) async fn published(&mut self, next: CloudInventory) -> Result<(), NookError> {

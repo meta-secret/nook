@@ -9,7 +9,7 @@ use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Complete observed membership for a single authenticated provider target.
+/// IDs bound to a single authenticated provider target.
 #[derive(Clone, Copy)]
 pub struct CloudInventoryUpdate<'a> {
     pub scope: &'a Sha256Hex,
@@ -54,10 +54,30 @@ impl Partition {
     }
 }
 
+#[derive(Clone, Copy)]
+enum InventoryEvidence {
+    CompleteListing,
+    VerifiedWrites,
+}
+
 impl CloudInventory {
     /// Stage only previously unseen additions. A provider omitting an
     /// admitted immutable event cannot silently authorize a smaller history.
     pub fn observe(&self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
+        self.stage(update, InventoryEvidence::CompleteListing)
+    }
+
+    /// Stage only a batch of verified immutable writes. Never use this path
+    /// for provider listings, where omitted prior events must be detected.
+    pub fn append(&self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
+        self.stage(update, InventoryEvidence::VerifiedWrites)
+    }
+
+    fn stage(
+        &self,
+        update: CloudInventoryUpdate<'_>,
+        evidence: InventoryEvidence,
+    ) -> EventResult<Self> {
         if u64::try_from(update.ids.len()).map_err(|_| EventError::InvalidManifestChange)?
             > MAX_CHANGES
         {
@@ -76,10 +96,12 @@ impl CloudInventory {
             .observed
             .as_ref()
             .map_or(&empty, |prior| &prior.materialized);
-        if !previous.is_subset(update.ids) {
+        if matches!(evidence, InventoryEvidence::CompleteListing) && !previous.is_subset(update.ids)
+        {
             return Err(EventError::IncompleteEventManifest);
         }
-        if self.observed.is_some() && previous == update.ids {
+        let mut additions = update.ids.difference(previous).peekable();
+        if self.observed.is_some() && additions.peek().is_none() {
             return Ok(self.clone());
         }
         let mut observed = self
@@ -92,8 +114,12 @@ impl CloudInventory {
                 partitions: BTreeMap::new(),
                 materialized: BTreeSet::new(),
             });
-        observed.extend(update.ids.difference(previous))?;
-        if observed.materialized != *update.ids {
+        observed.extend(additions)?;
+        let verified = match evidence {
+            InventoryEvidence::CompleteListing => observed.materialized == *update.ids,
+            InventoryEvidence::VerifiedWrites => update.ids.is_subset(&observed.materialized),
+        };
+        if !verified {
             return Err(EventError::IncompleteEventManifest);
         }
         Ok(Self {
@@ -125,7 +151,12 @@ impl CloudInventory {
 impl Observed {
     fn extend<'a>(&mut self, additions: impl Iterator<Item = &'a EventId>) -> EventResult<()> {
         let mut groups = BTreeMap::<Partition, Vec<_>>::new();
-        for event in additions {
+        let count = u64::try_from(self.materialized.len())
+            .map_err(|_| EventError::InvalidManifestChange)?;
+        for (count, event) in (count..).zip(additions) {
+            if count >= MAX_CHANGES {
+                return Err(EventError::InvalidManifestChange);
+            }
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
             let publisher = ManifestPublisher(ManifestDigest(Sha256Hex::from_bytes(
@@ -204,6 +235,37 @@ mod tests {
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("observation missing"))
         }
+    }
+
+    #[test]
+    fn verified_writes_stage_only_new_members_without_authorizing_listing_omissions()
+    -> anyhow::Result<()> {
+        let feed = Feed::new()?;
+        let first = BTreeSet::from([EventId::from_sha256_hex(&"aa".repeat(32))?]);
+        let next = BTreeSet::from([EventId::from_sha256_hex(&"bb".repeat(32))?]);
+        let admitted = feed.stage(&CloudInventory::default(), &first)?;
+        let batch = CloudInventoryUpdate {
+            scope: &feed.scope,
+            placement: &feed.placed,
+            ids: &next,
+        };
+        assert!(admitted.observe(batch).is_err());
+        let staged = admitted.append(batch)?;
+        assert_eq!(admitted.event_ids(), first);
+        assert_eq!(staged.event_ids(), first.union(&next).cloned().collect());
+        assert!(Arc::ptr_eq(
+            staged.observed_state()?,
+            staged.append(batch)?.observed_state()?
+        ));
+        assert!(
+            staged
+                .append(CloudInventoryUpdate {
+                    scope: &Sha256Hex::from_bytes(b"other account"),
+                    ..batch
+                })
+                .is_err()
+        );
+        Ok(())
     }
 
     #[test]
