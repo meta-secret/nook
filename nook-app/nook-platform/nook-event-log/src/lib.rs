@@ -87,7 +87,7 @@ pub use projection::{
     ProjectedVaultName, ProjectionEpoch, ProjectionIntegrity, SecretReplacementConflict,
     SecurityConflict, VaultProjection,
 };
-pub use remote_epoch_visibility::RemoteEventWrites;
+pub use remote_epoch_visibility::{NativeHistory, NativePublication, RemoteEventWrites};
 pub use signing::SigningIdentity;
 pub use store::{
     CheckedRemoteEvent, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
