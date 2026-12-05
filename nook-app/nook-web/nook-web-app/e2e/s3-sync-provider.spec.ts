@@ -35,9 +35,15 @@ import {
   uniqueSecretKey,
   UI_TIMEOUT_MS,
   waitForSecretOnDevice,
+  disableLoginAutoUnlock,
+  saveApiKeyInVault,
+  triggerVaultSyncRefresh,
+  unlockVaultOnLogin,
+  waitForVaultOperationsIdle,
 } from './helpers'
 import type { S3KeptKeyring } from './helpers'
 import {
+  LOCAL_S3_ENDPOINT,
   LocalS3Identity,
   localS3Credentials,
 } from '../../nook-web-extension/scripts/local-s3'
@@ -46,16 +52,67 @@ import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' wi
 const KEYRING_NAME = 'S3 keyring'
 const SECRET_VALUE = 's3-sync-provider-secret-value'
 
-/** Observe only successful publication paths. Never retain signed requests. */
-function publishedMarkers(page: Page) {
-  const markers = new Set<string>()
+/** Count object classes only. Signed URLs, headers and payloads stay out of diagnostics. */
+function observeSync(page: Page) {
+  const traffic = {
+    eventLists: 0,
+    segmentLists: 0,
+    manifestLists: 0,
+    eventReads: 0,
+    segmentReads: 0,
+    namespaceLists: 0,
+    eventWrites: 0,
+    unconditionalWrites: 0,
+    vaultPublishers: new Set<string>(),
+    identityPublishers: new Set<string>(),
+  }
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.origin !== new URL(LOCAL_S3_ENDPOINT).origin) return
+    if (request.method() === 'GET') {
+      const prefix = url.searchParams.get('prefix') ?? ''
+      if (url.searchParams.has('list-type')) {
+        if (prefix.endsWith('/events/')) traffic.eventLists++
+        if (prefix.endsWith('/segments/')) traffic.segmentLists++
+        if (prefix.endsWith('/manifests/')) traffic.manifestLists++
+        else traffic.namespaceLists++
+      } else if (url.pathname.includes('/events/')) traffic.eventReads++
+      else if (url.pathname.includes('/segments/')) traffic.segmentReads++
+    }
+    if (request.method() === 'PUT' && url.pathname.includes('/manifests/')) {
+      const headers = request.headers()
+      if (!headers['if-match'] && headers['if-none-match'] !== '*')
+        traffic.unconditionalWrites++
+    }
+  })
   page.on('response', (response) => {
     if (!response.ok() || response.request().method() !== 'PUT') return
     const path = new URL(response.url()).pathname
-    if (path.includes('/meta-secret-nook-heads/')) markers.add(path)
+    if (path.includes('/events/')) traffic.eventWrites++
+    if (!path.includes('/manifests/')) return
+    const publishers = path.includes('/log/manifests/')
+      ? traffic.identityPublishers
+      : traffic.vaultPublishers
+    publishers.add(path)
   })
-  return markers
+  return traffic
 }
+
+function expectManifestSync(traffic: ReturnType<typeof observeSync>) {
+  expect(traffic.manifestLists).toBeGreaterThan(0)
+  expect(traffic.eventLists).toBe(0)
+  expect(traffic.segmentLists).toBe(0)
+  expect(traffic.unconditionalWrites).toBe(0)
+}
+
+async function settleSync(page: Page) {
+  await waitForVaultOperationsIdle(page)
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__nookVault?.isSyncing)))
+    .toBe(false)
+}
+
+const vaultManifest = /\/store_[^/]+\/manifests\/[a-f0-9]+\.json$/
 
 /** The keyring this spec keeps on S3 under `keyPrefix`, with its secret. */
 function keptKeyring(keyPrefix: string): S3KeptKeyring {
@@ -93,6 +150,113 @@ async function openInviteOnFreshApp(joiner: Page, link: string): Promise<void> {
 // Every test keeps its objects under its own key prefix in the shared local
 // bucket, so the tests run in parallel and never see each other's keyrings.
 test.describe('S3-compatible storage as the sync provider', () => {
+  test('unchanged sync reads manifests without listing history or downloading known events', async ({
+    page,
+  }) => {
+    const traffic = observeSync(page)
+    await keepSecretOnS3(page, keptKeyring(uniqueS3KeyPrefix('steady')))
+    await triggerVaultSyncRefresh(page)
+    await settleSync(page)
+    const before = { ...traffic }
+    await triggerVaultSyncRefresh(page)
+    await expect
+      .poll(() => traffic.manifestLists)
+      .toBeGreaterThan(before.manifestLists)
+    await settleSync(page)
+    expect(traffic.segmentReads).toBe(before.segmentReads)
+    expect(traffic.namespaceLists).toBe(before.namespaceLists)
+    expect(traffic.eventReads).toBe(before.eventReads)
+    expect(traffic.eventWrites).toBe(before.eventWrites)
+    expectManifestSync(traffic)
+  })
+
+  test('a restart publishes an interrupted save and a peer reads it without scanning events', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(180_000)
+    const traffic = observeSync(page)
+    const initial = await keepSecretOnS3(
+      page,
+      keptKeyring(uniqueS3KeyPrefix('retry')),
+    )
+    const context = await createIsolatedContext(browser)
+    try {
+      const peer = await context.newPage()
+      const peerTraffic = observeSync(peer)
+      await joinIdentityThroughCode({
+        member: page,
+        joiner: peer,
+        expectedMembers: 2,
+      })
+      await waitForSecretOnDevice(peer, initial.key)
+      await openVaultPage(page)
+      await triggerVaultSyncRefresh(page)
+      await waitForVaultOperationsIdle(page)
+      const before = traffic.eventWrites
+      const key = uniqueSecretKey('interrupted')
+      const manifest = vaultManifest
+      let failed = 0
+      await page.route(manifest, async (route) => {
+        if (route.request().method() !== 'PUT') return route.fallback()
+        failed++
+        await route.abort('failed')
+      })
+      await saveApiKeyInVault(page, key, SECRET_VALUE)
+      await expect
+        .poll(() => failed, { timeout: UI_TIMEOUT_MS })
+        .toBeGreaterThan(0)
+      expect(traffic.eventWrites).toBeGreaterThan(before)
+      await waitForVaultOperationsIdle(page)
+      await triggerVaultSyncRefresh(peer)
+      await settleSync(peer)
+      const row = peer.getByTestId('secret-row').filter({ hasText: key })
+      await expect(row).toHaveCount(0)
+      await disableLoginAutoUnlock(page)
+      await page.unroute(manifest)
+      await page.reload()
+      await unlockVaultOnLogin(page)
+      await triggerVaultSyncRefresh(page)
+      await waitForSecretOnDevice(peer, key)
+      await expect(row).toHaveCount(1)
+      expect(await revealSecretValue(peer, key)).toBe(SECRET_VALUE)
+      expectManifestSync(traffic)
+      expectManifestSync(peerTraffic)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('a committed pointer survives a lost response without a second publication', async ({
+    page,
+  }) => {
+    const traffic = observeSync(page)
+    await keepSecretOnS3(page, keptKeyring(uniqueS3KeyPrefix('lost-ack')))
+    await settleSync(page)
+    let committed = 0
+    await page.route(vaultManifest, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      const response = await route.fetch()
+      if (!response.ok()) return route.fulfill({ response })
+      committed++
+      await route.abort('failed')
+    })
+    const key = uniqueSecretKey('lost-ack')
+    await saveApiKeyInVault(page, key, SECRET_VALUE)
+    await expect.poll(() => committed).toBe(1)
+    await settleSync(page)
+    await page.unroute(vaultManifest)
+    const published = traffic.vaultPublishers.size
+    traffic.vaultPublishers.clear()
+    await triggerVaultSyncRefresh(page)
+    await settleSync(page)
+    expect(published).toBe(1)
+    expect(committed).toBe(1)
+    expect(traffic.vaultPublishers.size).toBe(0)
+    expect(await revealSecretValue(page, key)).toBe(SECRET_VALUE)
+    expectManifestSync(traffic)
+  })
+
   test('first run creates a keyring on S3, and its vault opens and keeps a secret', async ({
     page,
   }) => {
@@ -109,7 +273,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
     browser,
   }) => {
     test.setTimeout(180_000)
-    const ownerMarkers = publishedMarkers(page)
+    const owner = observeSync(page)
+    const ownerMarkers = owner.vaultPublishers
     const secret = await keepSecretOnS3(
       page,
       keptKeyring(uniqueS3KeyPrefix('invite')),
@@ -117,7 +282,8 @@ test.describe('S3-compatible storage as the sync provider', () => {
     const joinerContext = await createIsolatedContext(browser)
     try {
       const joiner = await joinerContext.newPage()
-      const joinerMarkers = publishedMarkers(joiner)
+      const peer = observeSync(joiner)
+      const joinerMarkers = peer.vaultPublishers
 
       await joinIdentityThroughCode({
         member: page,
@@ -141,6 +307,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
         [...paths].map((path) => path.slice(0, path.lastIndexOf('/'))),
       )
       expect(folders.size).toBe(1)
+      expectManifestSync(owner)
+      expectManifestSync(peer)
+      expect(owner.identityPublishers.size).toBe(1)
+      expect(peer.identityPublishers.size).toBe(1)
     } finally {
       await joinerContext.close()
     }
