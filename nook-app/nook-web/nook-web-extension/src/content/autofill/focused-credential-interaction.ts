@@ -92,8 +92,8 @@ type FocusedSurface =
   | { readonly kind: FocusedSurfaceKind.Empty }
   | {
       readonly kind: FocusedSurfaceKind.Visible
-      readonly observation: FocusedCredentialObservation
-      readonly metadata: string
+      observation: FocusedCredentialObservation
+      metadata: string
       readonly opportunity: FocusedCredentialOpportunity
       readonly selection: FocusedCredentialSelection
       readonly widget: FocusedFieldWidget
@@ -318,15 +318,34 @@ export class FocusedCredentialInteraction {
         return FocusedSurfaceReuse.Replace
     }
   }
-  private reuse() {
-    const surface = this.surface
-    switch (surface.kind) {
-      case FocusedSurfaceKind.Empty:
-        return Effect.succeed(FocusedUiDisposition.Unavailable)
-      case FocusedSurfaceKind.Visible:
-        return this.current(surface)
-    }
-  }
+  private reuse = Effect.fn(
+    this.generatorContext,
+    function* (request: FocusedRenderRequest) {
+      const surface = this.surface
+      switch (surface.kind) {
+        case FocusedSurfaceKind.Empty:
+          return FocusedUiDisposition.Unavailable
+        case FocusedSurfaceKind.Visible:
+          break
+      }
+      const disposition = yield* this.current(surface)
+      switch (
+        disposition === FocusedUiDisposition.Ready &&
+        this.surface === surface &&
+        this.renderDisposition(request) === FocusedUiDisposition.Ready &&
+        request.recognition.focusedSelection.credential ===
+          surface.selection.credential
+      ) {
+        case false:
+          return FocusedUiDisposition.Unavailable
+        case true:
+          // A refocus can replace the retained target without replacing the widget.
+          surface.observation = request.observation
+          surface.metadata = request.metadata
+          return FocusedUiDisposition.Ready
+      }
+    },
+  )
   private mount = Effect.fn(
     this.generatorContext,
     function* (request: FocusedRenderRequest) {
@@ -395,7 +414,7 @@ export class FocusedCredentialInteraction {
         const generation: FocusedScanGeneration = { epoch, sequence }
         const surface = this.surface
         // Rust revalidates the live field against the retained opportunity.
-        // Compare with the original mount, never two getters over the same DOM.
+        // Compare with the last validated snapshot, never two live DOM getters.
         switch (true) {
           case surface.kind === FocusedSurfaceKind.Visible &&
             surface.observation.target === target &&
@@ -469,7 +488,7 @@ export class FocusedCredentialInteraction {
         }
         switch (this.surfaceReuse(request)) {
           case FocusedSurfaceReuse.Reuse:
-            return yield* this.reuse()
+            return yield* this.reuse(request)
           case FocusedSurfaceReuse.Replace:
             return yield* this.mount(request)
         }

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest'
 import { Deferred, Effect } from 'effect'
 import {
   focusedCredentialInteraction as interaction,
@@ -105,6 +113,68 @@ describe('passive focused credential scans', () => {
     expect(scan.messages()).toEqual([Message.RevalidateFocusedCredentialField])
     expect(JSON.stringify(scan.send.mock.calls)).not.toContain(scan.field.value)
     expect(workflowUi.loadPilotVaultConnection).toHaveBeenCalledOnce()
+  })
+  test.each(['click', 'metadata'])(
+    'refreshes the validated snapshot after a same-input %s',
+    async (change) => {
+      const scan = new PassiveScan()
+      await scan.mount()
+      switch (change) {
+        case 'click':
+          vi.spyOn(scanState, 'schedule').mockImplementation(() => {})
+          scan.field.addEventListener('click', sensor.observe.bind(sensor))
+          scan.field.click()
+          break
+        case 'metadata':
+          scan.field.maxLength = 80
+          break
+      }
+      expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+      expect(scan.messages()).toEqual([
+        Message.ClassifyFocusedCredentialField,
+        Message.RevalidateFocusedCredentialField,
+      ])
+      scan.send.mockClear()
+      expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+      expect(scan.messages()).toEqual([
+        Message.RevalidateFocusedCredentialField,
+      ])
+      expect(workflowUi.loadPilotVaultConnection).toHaveBeenCalledOnce()
+    },
+  )
+  test('a superseded reuse never advances the validated snapshot', async () => {
+    const scan = new PassiveScan()
+    await scan.mount()
+    scan.field.maxLength = 80
+    const recognize = scan.send.getMockImplementation()
+    assert.isDefined(recognize)
+    scan.send
+      .mockImplementationOnce(recognize)
+      .mockImplementationOnce((message) => {
+        scanState.invalidatePendingScan()
+        return recognize(message)
+      })
+    expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Unavailable)
+    scan.send.mockClear()
+    expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+    expect(scan.messages()).toEqual([
+      Message.ClassifyFocusedCredentialField,
+      Message.RevalidateFocusedCredentialField,
+    ])
+  })
+  test('a different input needs its own classification before passive revalidation', async () => {
+    const scan = new PassiveScan()
+    await scan.mount()
+    const other = document.createElement('input')
+    other.autocomplete = scan.field.autocomplete
+    document.body.append(other)
+    sensor.retain(other)
+    expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+    expect(scan.messages()).toEqual([Message.ClassifyFocusedCredentialField])
+    expect(workflowUi.loadPilotVaultConnection).toHaveBeenCalledTimes(2)
+    scan.send.mockClear()
+    expect(await interaction.tryRender()).toBe(FocusedUiDisposition.Ready)
+    expect(scan.messages()).toEqual([Message.RevalidateFocusedCredentialField])
   })
   test('changed role uses ordinary classification and mounts a new opportunity', async () => {
     const scan = new PassiveScan()
