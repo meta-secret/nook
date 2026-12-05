@@ -11,6 +11,7 @@ use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::GenesisImportRequest;
 use nook_core::LocalEventBytes;
 use nook_core::{EventGraph, EventId, LocalEventStore};
+use std::collections::BTreeSet;
 mod append_graph;
 mod inventory;
 use append_graph::VaultAppendGraph;
@@ -56,6 +57,7 @@ struct PreparedRemoteUnion<'a> {
     persisted_ids: Vec<String>,
     imported: Vec<EventId>,
     local: LocalEventStore,
+    graph: EventGraph,
     heads: Vec<String>,
 }
 impl<'a> VaultEventPersistence<'a> {
@@ -87,6 +89,16 @@ impl<'a> VaultEventPersistence<'a> {
     ) -> Result<(Vec<String>, LocalEventStore), NookError> {
         self.prepare_union(request).await?.commit().await
     }
+    /// Verify the advertised graph inside the same transaction as the union.
+    pub(crate) async fn union_manifest(
+        &self,
+        request: RemoteEventUnion<'_>,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<(Vec<String>, LocalEventStore), NookError> {
+        let prepared = self.prepare_union(request).await?;
+        prepared.graph.validate_manifest(ids)?;
+        prepared.commit().await
+    }
     /// Admit a listed vault against the same local/remote graph that this
     /// transaction will commit. A rejected grant writes no encrypted events.
     pub(crate) async fn union_for_vault_open<T>(
@@ -95,8 +107,7 @@ impl<'a> VaultEventPersistence<'a> {
         authorize: impl FnOnce(&EventGraph) -> Result<T, NookError>,
     ) -> Result<(Vec<String>, T), NookError> {
         let prepared = self.prepare_union(request).await?;
-        let graph = prepared.local.load_graph(self.store_id)?;
-        let access = authorize(&graph)?;
+        let access = authorize(&prepared.graph)?;
         let (heads, _) = prepared.commit().await?;
         Ok((heads, access))
     }
@@ -199,6 +210,7 @@ impl<'a> VaultEventPersistence<'a> {
             persisted_ids,
             imported,
             local,
+            graph,
             heads,
         })
     }
@@ -268,6 +280,7 @@ impl PreparedRemoteUnion<'_> {
             persisted_ids,
             imported,
             local,
+            graph: _,
             heads,
         } = self;
         let store_id = vault.store_id;
@@ -872,10 +885,19 @@ mod browser {
             fixture.genesis.remote()?,
             fixture.trigger.remote()?,
         ];
-        let prepared = vault
-            .prepare_union(RemoteEventUnion { events: &remote })
+        // A valid local union cannot supply a missing advertised epoch trigger.
+        let mut ids = BTreeSet::from([fixture.genesis.event.id()?, fixture.checkpoint.event.id()?]);
+        assert!(
+            vault
+                .union_manifest(RemoteEventUnion { events: &remote }, &ids)
+                .await
+                .is_err()
+        );
+        assert!(vault.inventory().await?.available().is_empty());
+        ids.insert(fixture.trigger.event.id()?);
+        let (heads, local) = vault
+            .union_manifest(RemoteEventUnion { events: &remote }, &ids)
             .await?;
-        let (heads, local) = prepared.commit().await?;
         assert_eq!(heads, vec![fixture.checkpoint.event.id()?.into_inner()]);
         assert_eq!(local.event_ids().len(), 3);
         for (id, bytes) in &remote {

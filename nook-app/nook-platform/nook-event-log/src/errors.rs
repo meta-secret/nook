@@ -11,6 +11,9 @@ pub type EventResult<T> = Result<T, EventError>;
 
 #[derive(Debug, Error)]
 pub enum EventError {
+    #[error("event manifest does not contain a complete admitted history")]
+    IncompleteEventManifest,
+
     #[error("distinct secret versions reuse a secret id")]
     ConflictingSecretVersion,
 
