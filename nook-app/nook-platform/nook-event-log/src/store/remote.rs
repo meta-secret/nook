@@ -41,6 +41,12 @@ impl CheckedRemoteEvent {
     pub fn store_id(&self) -> &StoreId {
         &self.event.body.store_id
     }
+    /// Traverse only links covered by this envelope's digest and signature.
+    /// The graph still decides authorization and completeness at admission.
+    #[must_use]
+    pub fn parents(&self) -> &[EventId] {
+        &self.event.body.parents
+    }
     #[must_use]
     pub fn into_store_id(self) -> StoreId {
         self.event.body.store_id
@@ -508,6 +514,21 @@ mod tests {
                 store_id: STORE.to_owned()
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn checked_parents_are_the_signed_links() -> anyhow::Result<()> {
+        let key = test_support::signing_key();
+        let parent = VaultEvent::fixture_genesis(&key)?.id()?;
+        let child = test_support::ChildSecret {
+            parents: vec![parent.clone()],
+            secret_id: "secret_pending001",
+        }
+        .sign(&key)?;
+        let bytes = VaultEvent::serialize_event_storage_yaml(&child)?;
+        let checked = CheckedRemoteEvent::parse(&child.id()?, &bytes)?;
+        assert_eq!(checked.parents(), &[parent]);
         Ok(())
     }
 
