@@ -206,3 +206,156 @@ impl S3PlacementDelete {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http::{HeaderValue, StatusCode};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    struct Fixture {
+        connection: S3Connection,
+        store: StoreId,
+        placement: PlacedNamespace,
+    }
+    impl Fixture {
+        fn new(identity: &str) -> anyhow::Result<Self> {
+            let store = StoreId::parse("store_abcdefghijk")?;
+            Ok(Self {
+                connection: S3Connection::fixture()?,
+                placement: PlacedNamespace::vault(IdentityId::parse(identity)?, store.clone()),
+                store,
+            })
+        }
+
+        fn claim(&self) -> anyhow::Result<S3PlacementClaim> {
+            let namespace = S3HeadNamespace {
+                connection: &self.connection,
+                placed: &self.placement,
+            };
+            match namespace.placement() {
+                S3Placement::Vault(claim) => Ok(claim),
+                S3Placement::Identity => anyhow::bail!("missing vault claim"),
+            }
+        }
+
+        fn signer(&self) -> S3RequestSigner<'_> {
+            S3RequestSigner {
+                connection: &self.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+
+        fn stored(&self) -> anyhow::Result<S3Response> {
+            Ok(S3Response {
+                status: StatusCode::OK,
+                body: self.claim()?.create(self.signer())?.into_body(),
+            })
+        }
+
+        fn listing(key: &str) -> S3Response {
+            S3Response {
+                status: StatusCode::OK,
+                body: Bytes::from(format!(
+                    "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key><ETag>&quot;v1&quot;</ETag></Contents></ListBucketResult>"
+                )),
+            }
+        }
+        fn removal(&self) -> anyhow::Result<S3PlacementDelete> {
+            let claim = self.claim()?;
+            let listing = Self::listing(&claim.listing().prefix);
+            match claim.removal(listing)? {
+                S3PlacementRemoval::Absent => anyhow::bail!("missing claim"),
+                S3PlacementRemoval::Present(delete) => Ok(delete),
+            }
+        }
+    }
+
+    #[test]
+    fn first_writers_share_one_claim_key_and_only_the_same_placement_can_retry()
+    -> anyhow::Result<()> {
+        let winner = Fixture::new("idn_abcdefghijk")?;
+        let competing = Fixture::new("idn_lmnopqrstuv")?;
+        let create = winner.claim()?.create(winner.signer())?;
+        assert_eq!(
+            create.uri(),
+            competing.claim()?.create(competing.signer())?.uri()
+        );
+        assert!(
+            create
+                .uri()
+                .path()
+                .ends_with("/meta-secret-nook/placements/store_abcdefghijk.json")
+        );
+        assert_eq!(
+            create.headers().get(IF_NONE_MATCH),
+            Some(&HeaderValue::from_static("*"))
+        );
+        assert_eq!(
+            S3PlacementClaim::lookup(winner.signer(), &winner.store)?.uri(),
+            create.uri()
+        );
+        assert_eq!(
+            S3PlacementClaim::resolve(&winner.store, winner.stored()?)?,
+            VaultPlacement::Filed(winner.placement.clone())
+        );
+        winner.claim()?.verify(winner.stored()?)?;
+        assert!(matches!(
+            competing.claim()?.verify(winner.stored()?),
+            Err(S3RequestFailure::ManifestRollback)
+        ));
+        assert!(
+            S3PlacementClaim::resolve(&StoreId::parse("store_lmnopqrstuv")?, winner.stored()?)
+                .is_err()
+        );
+        assert_eq!(
+            S3PlacementClaim::resolve(
+                &winner.store,
+                S3Response {
+                    status: StatusCode::NOT_FOUND,
+                    body: Bytes::new()
+                }
+            )?,
+            VaultPlacement::Unfiled
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn deletion_is_scoped_to_the_owner_and_version_read_and_absent_is_idempotent()
+    -> anyhow::Result<()> {
+        let owner = Fixture::new("idn_abcdefghijk")?;
+        let other = Fixture::new("idn_lmnopqrstuv")?;
+        let read = owner.removal()?.read(owner.signer())?;
+        let delete = owner.removal()?.delete(owner.signer(), owner.stored()?)?;
+        assert_eq!(read.uri(), delete.uri());
+        for request in [read, delete] {
+            assert_eq!(
+                request.headers().get(IF_MATCH),
+                Some(&HeaderValue::from_static("\"v1\""))
+            );
+        }
+        assert!(
+            owner
+                .removal()?
+                .delete(owner.signer(), other.stored()?)
+                .is_err()
+        );
+        assert!(
+            owner
+                .claim()?
+                .removal(Fixture::listing("../unrelated.json"))
+                .is_err()
+        );
+        assert!(matches!(
+            owner.claim()?.removal(S3Response {
+                status: StatusCode::OK,
+                body: Bytes::from_static(
+                    b"<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+                )
+            })?,
+            S3PlacementRemoval::Absent
+        ));
+        Ok(())
+    }
+}
