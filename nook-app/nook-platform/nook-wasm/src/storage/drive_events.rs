@@ -122,16 +122,6 @@ struct DriveEventListResponse {
     files: OmittableList<DriveEventListRow>,
     next_page_token: PageCompletion,
 }
-/// A malformed row remains ignorable for ordinary reads, but a partial
-/// observation must never be promoted to a durable baseline for a changes feed.
-enum ListingQuality {
-    Complete,
-    SkippedRows,
-}
-struct DriveListing {
-    events: Vec<ListedDriveEvent>,
-    quality: ListingQuality,
-}
 /// An event file row with every field the listing asks for.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,7 +154,7 @@ impl From<nook_core::Sha256Hex> for DriveChecksum {
 #[serde(untagged)]
 enum DriveEventListRow {
     File(DriveEventFile),
-    Unrelated(IgnoredAny),
+    Malformed(IgnoredAny),
 }
 #[derive(Serialize)]
 struct DriveEventProperties {
@@ -309,14 +299,6 @@ impl DriveEventStore<'_> {
     }
 
     async fn list_drive_events(&self) -> Result<Vec<ListedDriveEvent>, NookError> {
-        let listing = self.drive_listing().await?;
-        if matches!(listing.quality, ListingQuality::SkippedRows) {
-            return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
-        }
-        Ok(listing.events)
-    }
-
-    async fn drive_listing(&self) -> Result<DriveListing, NookError> {
         // Drive name contains is prefix-only. List this folder and validate
         // the digest, extension and app properties together in Rust.
         let query = format!(
@@ -326,7 +308,7 @@ impl DriveEventStore<'_> {
         self.list_query(&query).await
     }
 
-    async fn list_query(&self, query: &str) -> Result<DriveListing, NookError> {
+    async fn list_query(&self, query: &str) -> Result<Vec<ListedDriveEvent>, NookError> {
         let token = self.token.expose();
         let url = format!(
             "https://www.googleapis.com/drive/v3/files?q={}&fields=nextPageToken,incompleteSearch,files(id,name,appProperties,createdTime,sha256Checksum)&pageSize=1000",
@@ -336,7 +318,6 @@ impl DriveEventStore<'_> {
         let mut event_ids = Vec::new();
         let mut page_token = DrivePageRequest::FirstPage;
         let mut seen = BTreeSet::new();
-        let mut quality = ListingQuality::Complete;
 
         loop {
             let mut request_url = url.clone();
@@ -367,9 +348,9 @@ impl DriveEventStore<'_> {
             let rows = files.into_rows();
             if rows
                 .iter()
-                .any(|row| matches!(row, DriveEventListRow::Unrelated(_)))
+                .any(|row| matches!(row, DriveEventListRow::Malformed(_)))
             {
-                quality = ListingQuality::SkippedRows;
+                return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
             }
             event_ids.extend(Self::listed_events_from_rows(rows)?);
             if let PageCompletion::Continue(token) = &next_page_token
@@ -384,10 +365,7 @@ impl DriveEventStore<'_> {
                 PageAfter::Done => break,
             };
         }
-        Ok(DriveListing {
-            events: event_ids,
-            quality,
-        })
+        Ok(event_ids)
     }
 
     /// Every event in this namespace, from one listing: each event downloads
@@ -436,13 +414,8 @@ impl DriveEventStore<'_> {
             Self::parent_query_fragment(&self.parent)
         );
         let listing = self.list_query(&query).await?;
-        if matches!(listing.quality, ListingQuality::SkippedRows) {
-            return Err(NookError::Drive(
-                "Malformed Drive duplicate lookup".to_owned(),
-            ));
-        }
         let mut files = BTreeSet::new();
-        for event in listing.events {
+        for event in listing {
             if event.event_id != *event_id
                 || event.file_id.trim().is_empty()
                 || !files.insert(event.file_id)

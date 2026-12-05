@@ -34,7 +34,7 @@ struct NamespaceFolderList {
 }
 
 /// A listed row: a folder with every field the listing asks for, or a
-/// malformed or unrelated row, which is skipped.
+/// malformed row that makes placement ambiguous.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum NamespaceFolderRow {
@@ -184,8 +184,12 @@ impl DriveNamespace<'_> {
                 ));
             }
             for row in files.into_rows() {
-                if let NamespaceFolderRow::Folder(folder) = row
-                    && folder.mime_type == DRIVE_FOLDER_MIME_TYPE
+                let NamespaceFolderRow::Folder(folder) = row else {
+                    return Err(NookError::Drive(
+                        "Incomplete Drive namespace metadata".to_owned(),
+                    ));
+                };
+                if folder.mime_type == DRIVE_FOLDER_MIME_TYPE
                     && match query {
                         FolderQuery::Children => true,
                         FolderQuery::Named(name) => folder.name == name,
@@ -452,11 +456,12 @@ mod fetch_tests {
         .await?;
         assert_eq!(resolved, DriveEventParent::shared_folder_id("existing"));
         let calls = stub.calls();
-        assert_eq!(calls.len(), 3);
-        // The identity folder is looked up in the root, the vault in it.
-        assert!(calls[0].contains("root-folder"));
-        assert!(calls[1].contains("identity"));
-        assert!(calls[2].contains("pageToken=page-2"));
+        let [root, identity, continuation] = calls.as_slice() else {
+            anyhow::bail!("expected three namespace lookups")
+        };
+        assert!(root.contains("root-folder"));
+        assert!(identity.contains("identity"));
+        assert!(continuation.contains("pageToken=page-2"));
         Ok(())
     }
 
@@ -542,6 +547,14 @@ mod fetch_tests {
         ])?;
         assert!(namespace.resolve().await.is_err());
         drop(stub);
+        for invalid in [
+            r#"{"incompleteSearch":true,"files":[]}"#,
+            r#"{"files":[{"id":"missing-namespace-name"}]}"#,
+        ] {
+            let stub = FetchStub::install(vec![FetchRoute::ok("GET", LIST, invalid)])?;
+            assert!(namespace.resolve().await.is_err());
+            assert_eq!(stub.calls().len(), 1);
+        }
         let stub = FetchStub::install(vec![FetchRoute::failing("GET", LIST, 403)])?;
         assert!(namespace.resolve().await.is_err());
         drop(stub);

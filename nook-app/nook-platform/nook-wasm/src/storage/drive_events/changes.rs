@@ -12,7 +12,7 @@ use feed::{ChangeToken, FeedResult};
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
 
-use super::{DriveChecksum, DriveEventStore, ListingQuality};
+use super::{DriveChecksum, DriveEventStore};
 use crate::NookError;
 
 /// The manager scopes this to the exact prepared connection, including its
@@ -64,12 +64,9 @@ impl DriveEventStore<'_> {
             }
             DiscoveryState::Current(_) | DiscoveryState::Cold => {
                 let cursor = self.drive_start(&client).await?;
-                let listing = self.drive_listing().await?;
-                if matches!(listing.quality, ListingQuality::SkippedRows) {
-                    return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
-                }
+                let listing = self.list_drive_events().await?;
                 let mut files = BTreeMap::new();
-                for event in listing.events {
+                for event in listing {
                     dirty.insert(event.event_id.clone());
                     if event.file_id.trim().is_empty()
                         || files
