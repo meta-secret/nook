@@ -230,6 +230,20 @@ describe('provider synchronization', () => {
     expect(merge).toHaveBeenCalledOnce()
   })
 
+  test('in-place credential rotation cannot inherit a completed pull', async () => {
+    const { state, merge } = providerRound()
+    vi.mocked(state.updateProviderSyncMetadata).mockImplementationOnce(
+      async () => {
+        const github = state.providers[0]?.provider
+        if (github?.type !== 'github') throw new Error('Expected GitHub mount')
+        github.token = 'TEST-ONLY-rotated'
+        return ok(ProviderSyncMetadataUpdateOutcome.Updated)
+      },
+    )
+    await state.manualSync()
+    expect(merge).toHaveBeenCalledOnce()
+  })
+
   test('a legacy pull still reads remote joins once for every provider', async () => {
     const { state, eventLog, follow, merge } = providerRound()
     eventLog.mockReturnValue(false)

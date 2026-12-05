@@ -1,3 +1,5 @@
+import { Equal } from "effect";
+import { SvelteSet } from "svelte/reactivity";
 import type { StorageProvider } from "$lib/auth/providers";
 import type { SyncActionsContext } from "$lib/vault/action-contexts";
 
@@ -5,14 +7,14 @@ import type { SyncActionsContext } from "$lib/vault/action-contexts";
  * may stand in for the otherwise identical remote join merge. */
 export class ProviderRosterRound {
   readonly providers: readonly StorageProvider[];
-  private readonly pulled = new Set<string>();
+  private readonly pulled = new SvelteSet<string>();
   private readonly authenticated: boolean;
   private readonly epoch: number;
   private readonly vault: SyncActionsContext["activeVault"];
   private readonly manager: ReturnType<SyncActionsContext["admitManager"]>;
 
   constructor(private readonly state: SyncActionsContext) {
-    this.providers = state.syncProviders;
+    this.providers = $state.snapshot(state.syncProviders);
     this.authenticated = state.isAuthenticated;
     this.epoch = state.sessionEpoch;
     this.vault = state.activeVault;
@@ -39,8 +41,8 @@ export class ProviderRosterRound {
     return Boolean(
       original &&
       original.createdAt === provider.createdAt &&
-      JSON.stringify(original.storeId) === JSON.stringify(provider.storeId) &&
-      JSON.stringify(original.provider) === JSON.stringify(provider.provider),
+      Equal.equals(original.storeId, $state.snapshot(provider.storeId)) &&
+      Equal.equals(original.provider, $state.snapshot(provider.provider)),
     );
   }
 
