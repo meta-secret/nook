@@ -319,6 +319,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     } finally {
       this.collectingSettledPageFacts = false;
     }
+    // Recheck the live DOM after the first request, even if it was empty.
+    // Every field-bearing or passkey-only workflow contributes facts here.
+    if (settledPageFacts.length === 0) return;
     const settledDelivery = await evaluateCompanionAuthenticationPolicies(
       this.browser,
       {
@@ -351,6 +354,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       );
     });
     const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
+    if (settledWorkflowForms.length === 0) return;
     const implicitSubmissions = settledWorkflowForms.map(
       (observation): AuthenticationImplicitSubmitActuationObservation => {
         const facts = this.authenticationPageObservationFacts({

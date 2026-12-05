@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { NookPageInputClassifier } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { PasswordFormWorkflowObservation } from '../../../../nook-web-shared/src/extension/password-form-workflow-observation'
+import {
+  AuthenticationWorkflowActivity,
+  NookPageInputClassifier,
+} from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   CompanionWasmLabelKind,
   CompanionWasmSessionMessageType,
@@ -19,6 +23,16 @@ type ClassificationReply =
 class PageInputRuntime {
   readonly id = 'page-input-classification-test'
   readonly requests: CompanionWasmRuntimeMessage[] = []
+
+  get policies() {
+    return this.requests
+      .filter(
+        (message) =>
+          message.type ===
+          CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
+      )
+      .map((message) => message.payload)
+  }
 
   sendMessage(
     message: CompanionWasmRuntimeMessage,
@@ -74,6 +88,83 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   document.body.replaceChildren()
+})
+
+describe('workflow policy requests', () => {
+  const hints = {
+    authenticatorSetupHint: 'absent',
+    backupCodesHint: false,
+  } as const
+
+  test('a page without workflows keeps progress without empty follow-up requests', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    const summarize = vi.spyOn(forms, 'summarizeAuthenticationWorkflowForms')
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(1)
+    expect(summarize).toHaveBeenCalledTimes(2)
+    expect(
+      forms.authenticationActivityProgress(
+        AuthenticationWorkflowActivity.ReadyLogin,
+      ),
+    ).toBeTruthy()
+  })
+
+  test('a form removed during settled evaluation sends no empty implicit request', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    renderForms()
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    const send = runtime.sendMessage.bind(runtime)
+    vi.spyOn(runtime, 'sendMessage').mockImplementation((message, reply) => {
+      send(message, reply)
+      if (runtime.policies.length === 2) document.body.replaceChildren()
+    })
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies[1]?.pageFacts.length).toBeGreaterThan(0)
+    expect(runtime.policies).toHaveLength(2)
+  })
+
+  test('a login arriving during the first request still receives settled and implicit decisions', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const forms = new PasswordFormWorkflowObservation(globalThis)
+    document.body.innerHTML =
+      '<form method="post" action="/login"><input autocomplete="username"><input type="password" autocomplete="current-password"><button type="submit">Sign in</button></form>'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    const login = document.querySelector('form')
+    if (!login) throw new Error('Expected a login form')
+    login.remove()
+    const pending = forms.prepareCompanionWorkflowPolicies(hints)
+    document.body.append(login)
+    await pending
+    const [initial, settled, implicit] = runtime.policies
+    expect(initial?.pageFacts).toHaveLength(0)
+    expect(settled?.pageFacts).toHaveLength(1)
+    expect(implicit?.implicitSubmissions).toHaveLength(1)
+    const facts = settled?.pageFacts[0]
+    if (!facts) throw new Error('Expected settled login facts')
+    expect(forms.authenticationPageObservationFactsIsAdmissible(facts)).toBe(
+      true,
+    )
+
+    runtime.requests.length = 0
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(3)
+    expect(runtime.policies[0]?.pageFacts).toHaveLength(1)
+    expect(runtime.policies[1]?.pageFacts).toHaveLength(1)
+    expect(runtime.policies[2]?.implicitSubmissions).toHaveLength(1)
+
+    login.remove()
+    runtime.requests.length = 0
+    await forms.prepareCompanionWorkflowPolicies(hints)
+    expect(runtime.policies).toHaveLength(1)
+    expect(forms.authenticationPageObservationFactsIsAdmissible(facts)).toBe(
+      false,
+    )
+  })
 })
 
 describe('page input classification boundaries', () => {
