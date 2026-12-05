@@ -163,7 +163,7 @@ impl ICloudEventStore<'_> {
             share: Cow::Borrowed(self.target),
         };
         let location = self.placed.location();
-        let mut discovery = ICloudDiscovery::default();
+        let mut discovery = ICloudDiscovery::transient();
         let current = cloud
             .discover(ICloudDiscoveryRequest {
                 location,

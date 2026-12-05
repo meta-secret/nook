@@ -27,7 +27,9 @@ pub(crate) struct ICloudEventStore<'a> {
 }
 
 mod changes;
-pub(crate) use changes::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing};
+pub(crate) use changes::{
+    ICloudCheckpoint, ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing,
+};
 mod diagnostics;
 mod event_write;
 mod namespace;
@@ -68,6 +70,15 @@ const ICLOUD_LOG_BODY_PREVIEW_CHARS: usize = 2000;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 fn owner_share_fixture() -> Result<ICloudSharedTarget, nook_core::ValidationError> {
     ICloudSharedTarget::new(ICloudShareRole::Owner, "zone", "owner", "root", "guid")
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+fn owner_caller_fixture() -> crate::storage::fetch_stub::FetchRoute {
+    crate::storage::fetch_stub::FetchRoute::ok(
+        "GET",
+        "/public/users/caller",
+        r#"{"users":[{"userRecordName":"owner"}]}"#,
+    )
 }
 
 struct CloudKitRecordQuery<'a> {

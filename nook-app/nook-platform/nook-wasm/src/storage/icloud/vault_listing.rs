@@ -72,7 +72,7 @@ impl ProviderLocation for ICloudLocation<'_> {
         let current = self
             .discover(ICloudDiscoveryRequest {
                 location: placed.location(),
-                discovery: &mut ICloudDiscovery::default(),
+                discovery: &mut ICloudDiscovery::transient(),
             })
             .await?;
         if matches!(current.placement, nook_core::VaultPlacement::Filed(ref found) if found != placed)
@@ -121,7 +121,7 @@ impl ProviderLocation for ICloudLocation<'_> {
             .publish_events(ICloudPublication {
                 events: &[write.event],
                 approved: write.approved,
-                discovery: &mut ICloudDiscovery::default(),
+                discovery: &mut ICloudDiscovery::transient(),
             })
             .await?;
         floor.published(&published).await
