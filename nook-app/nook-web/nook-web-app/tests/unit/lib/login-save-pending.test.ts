@@ -93,6 +93,8 @@ afterEach(() => {
 
 async function rejectedSubmission(reason: string) {
   const page = await newDocument()
+  expect((await page.lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  page.send.mockClear()
   const { decode_website_login_save_offer_response } =
     await import('../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js')
   const reply: Parameters<typeof decode_website_login_save_offer_response>[0] =
@@ -105,9 +107,14 @@ async function rejectedSubmission(reason: string) {
       page.authenticationRuntimeTransport,
       'sendLoginSaveOfferRuntimeMessage',
     )
-    .mockResolvedValue({
-      kind: RuntimeMessageDeliveryKind.Delivered,
-      response: decode_website_login_save_offer_response(reply),
+    .mockImplementation(async () => {
+      // The worker may wake the original document before its stage reply.
+      await Promise.resolve()
+      page.staged()
+      return {
+        kind: RuntimeMessageDeliveryKind.Delivered,
+        response: decode_website_login_save_offer_response(reply),
+      }
     })
   const form = document.createElement('form')
   form.innerHTML =
@@ -176,10 +183,20 @@ test('a delayed staging signal wakes a quiet document once, with no timer or mut
   expect(send).toHaveBeenCalledTimes(2)
 })
 
+function deferredDelivery() {
+  let resolve: (value: PendingDelivery) => void = () => {
+    throw new Error('pending delivery was not initialized')
+  }
+  const promise = new Promise<PendingDelivery>((complete) => {
+    resolve = complete
+  })
+  return { promise, resolve }
+}
+
 test('an old empty reply cannot retire a newer read triggered during navigation', async () => {
   const { lookup, send, staged, schedule, scanState } = await newDocument()
-  const first = Promise.withResolvers<PendingDelivery>()
-  const second = Promise.withResolvers<PendingDelivery>()
+  const first = deferredDelivery()
+  const second = deferredDelivery()
   send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   const interrupted = lookup()
   const joined = lookup()

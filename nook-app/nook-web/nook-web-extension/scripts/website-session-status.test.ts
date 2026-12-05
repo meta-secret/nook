@@ -203,13 +203,13 @@ test('pending login save rejects missing password access but checks again after 
   }
 })
 
-test('only a successfully staged save wakes the current receiver in the submitting frame', async () => {
+test('a confirmed or possibly staged save wakes only the submitting frame', async () => {
   const sendMessage = mock(async () => ({ ok: true }))
   Object.assign(globalThis, {
     __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
     chrome: { runtime: { id: 'nook-extension' }, tabs: { sendMessage } },
   })
-  const { websiteLoginSaveOffer } =
+  const { websiteLoginSaveOffer, websiteLoginSavePending } =
     await import('../src/background/service-worker/login-operations')
   const { extensionPairingIdentity } =
     await import('../src/background/service-worker/pairing-identity')
@@ -274,6 +274,50 @@ test('only a successfully staged save wakes the current receiver in the submitti
     session.mockResolvedValueOnce(ok(saved))
     expect((await submit(origin)).kind).toBe('not-required')
     expect(sendMessage).not.toHaveBeenCalled()
+    const {
+      ExtensionSessionTransportFailure,
+      ExtensionSessionTransportFailureKind,
+      ExtensionSessionReplyFailure,
+    } = await import('../src/background/service-worker/session-document')
+    const waiting: ExtensionSessionResponse = { ok: true, state: 'unavailable' }
+    const destination: Parameters<typeof websiteLoginSavePending>[0] = {
+      message: { payload: { origin } },
+      sender: {
+        ...authorizedWebsiteSender(),
+        frameId: 7,
+        documentId: 'new-document',
+      },
+    }
+    session.mockResolvedValueOnce(ok(waiting))
+    expect(await websiteLoginSavePending(destination)).toEqual(waiting)
+    const preflight = new ExtensionSessionTransportFailure(
+      ExtensionSessionTransportFailureKind.ResponseMissing,
+    )
+    session.mockResolvedValueOnce(preflight.toResult())
+    expect((await submit(origin)).kind).toBe('rejected')
+    expect(sendMessage).not.toHaveBeenCalled()
+    const lost = new ExtensionSessionReplyFailure(
+      ExtensionSessionTransportFailureKind.ResponseMissing,
+    )
+    session.mockResolvedValueOnce(lost.toResult())
+    expect(await submit(origin)).toEqual({
+      kind: 'rejected',
+      reason: lost.kind,
+    })
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(
+      42,
+      { type: 'nook:login-save-staged' },
+      { frameId: 7 },
+    )
+    const recovered = { ok: true, state: 'available', offer: staged }
+    session.mockResolvedValueOnce(ok(recovered))
+    expect(await websiteLoginSavePending(destination)).toMatchObject({
+      ok: true,
+      state: 'available',
+      offer: { offerId: staged.offerId },
+    })
+    sendMessage.mockClear()
     sendMessage.mockRejectedValueOnce(new Error('frame navigating'))
     const timer = spyOn(globalThis, 'setTimeout')
     try {

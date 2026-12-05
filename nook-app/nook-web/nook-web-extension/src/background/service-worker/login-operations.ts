@@ -3,6 +3,7 @@ import type {
   LoginSaveCommitEvidence,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { ExtensionRuntimeRequestType } from '../../lib/extension-runtime-request-type'
+import { ExtensionSessionReplyFailure } from './session-document'
 import { LoginSaveBrowserSender } from './login-save-browser-sender'
 import {
   NookWebsiteLoginSaveDecision,
@@ -145,6 +146,11 @@ export async function websiteLoginSaveOffer({
       })
     if (delivery0_7.isErr()) {
       pendingPassword.value = ''
+      // The offscreen operation may have staged the offer after the next
+      // document's first lookup. Only signal it to check its own scope again.
+      if (delivery0_7.error instanceof ExtensionSessionReplyFailure) {
+        void notifyLoginSaveStaged(browserSender)
+      }
       return { kind: 'rejected', reason: delivery0_7.error.kind }
     }
     const response = delivery0_7.value
