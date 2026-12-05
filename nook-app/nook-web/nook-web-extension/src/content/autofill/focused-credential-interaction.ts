@@ -93,6 +93,7 @@ type FocusedSurface =
   | {
       readonly kind: FocusedSurfaceKind.Visible
       readonly observation: FocusedCredentialObservation
+      readonly metadata: string
       readonly opportunity: FocusedCredentialOpportunity
       readonly selection: FocusedCredentialSelection
       readonly widget: FocusedFieldWidget
@@ -356,6 +357,7 @@ export class FocusedCredentialInteraction {
       this.surface = {
         kind: FocusedSurfaceKind.Visible,
         observation: request.observation,
+        metadata: request.metadata,
         opportunity: request.recognition.focusedOpportunity,
         selection: request.recognition.focusedSelection,
         widget,
@@ -390,12 +392,44 @@ export class FocusedCredentialInteraction {
         const observation = new FocusedCredentialObservation(target)
         const classification = observation.classificationRequest
         const metadata = JSON.stringify(classification)
+        const generation: FocusedScanGeneration = { epoch, sequence }
+        const surface = this.surface
+        // Rust revalidates the live field against the retained opportunity.
+        // Compare with the original mount, never two getters over the same DOM.
+        switch (true) {
+          case surface.kind === FocusedSurfaceKind.Visible &&
+            surface.observation.target === target &&
+            surface.metadata === metadata &&
+            this.localDisposition(surface) === FocusedUiDisposition.Ready: {
+            const disposition = yield* this.current(surface)
+            switch (
+              this.scanCurrentness(generation) ===
+                FocusedScanCurrentness.Current &&
+              this.dependencies.sensor.target === target &&
+              this.surface === surface
+            ) {
+              case false:
+                return FocusedUiDisposition.Unavailable
+              case true:
+                break
+            }
+            switch (disposition) {
+              case FocusedUiDisposition.Unavailable:
+                this.clear()
+                break
+              case FocusedUiDisposition.Ready:
+                break
+            }
+            return disposition
+          }
+          case true:
+            break
+        }
         const delivery = yield* Effect.tryPromise(() =>
           this.dependencies.transport.sendCompanionWasmRuntimeMessage(
             classification,
           ),
         )
-        const generation: FocusedScanGeneration = { epoch, sequence }
         switch (this.scanCurrentness(generation)) {
           case FocusedScanCurrentness.Superseded:
             return FocusedUiDisposition.Unavailable
