@@ -4,7 +4,7 @@ mod restore;
 use super::S3Pull;
 use super::checkpoint::CheckpointAction;
 use super::cloud::{NativeInventories, NativeScope};
-use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
+use super::{PreparedGoogleDrive, PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::checked_event_write::CheckedEventWrite;
@@ -87,6 +87,32 @@ pub(in crate::manager) struct InventoryRead<'a> {
     pub(in crate::manager) inventories: &'a ProviderInventories,
     pub(in crate::manager) placed: &'a PlacedNamespace,
     pub(in crate::manager) id: &'a EventId,
+}
+
+impl PreparedGoogleDrive {
+    async fn discover_at(
+        &self,
+        placement: &VaultPlacement,
+        discovery: &mut DriveDiscovery,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        let VaultPlacement::Filed(placed) = placement else {
+            return Ok(BTreeSet::new());
+        };
+        let store = DriveEventStore {
+            token: &self.token,
+            parent: self.namespace_folder(placed).await?,
+            location: placed.location(),
+        };
+        store
+            .discover_with_probe(
+                discovery,
+                DriveProbe::Mounted {
+                    root: &self.root,
+                    placed,
+                },
+            )
+            .await
+    }
 }
 
 impl PreparedRemote {
@@ -176,24 +202,7 @@ impl PreparedRemote {
                 }
                 .scoped();
                 let placement = self.placement(location).await?;
-                let ids = match &placement {
-                    VaultPlacement::Unfiled => BTreeSet::new(),
-                    VaultPlacement::Filed(placed) => {
-                        DriveEventStore {
-                            token: &drive.token,
-                            parent: drive.namespace_folder(placed).await?,
-                            location: placed.location(),
-                        }
-                        .discover_with_probe(
-                            discovery,
-                            DriveProbe::Mounted {
-                                root: &drive.root,
-                                placed,
-                            },
-                        )
-                        .await?
-                    }
-                };
+                let ids = drive.discover_at(&placement, discovery).await?;
                 (placement, ids)
             }
             RemoteProvider::S3(s3) => {
