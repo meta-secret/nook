@@ -180,7 +180,7 @@ impl LocalCoverage<'_> {
             EventLogLocation::Vault(id) => {
                 let local = match NookDatabase::load_local_event_store_strict(id.as_str()).await {
                     Ok(local) => local,
-                    Err(NookError::IndexedDb(_)) => {
+                    Err(error @ NookError::IndexedDb(_)) => {
                         // A missing indexed body requires ordinary authenticated
                         // repair. Never restore a cursor over a partial log.
                         let inventory =
@@ -190,7 +190,7 @@ impl LocalCoverage<'_> {
                         if !self.ids.is_subset(&inventory.available()) {
                             return Ok(false);
                         }
-                        return Err(NookError::CloudInventoryConflict);
+                        return Err(error);
                     }
                     Err(error) => return Err(error),
                 };
@@ -221,5 +221,70 @@ impl LocalCoverage<'_> {
                     .is_some_and(|m| m.encryption_public_key == self.device.public_key()))
             }
         }
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::{EventDbRemoveEventFixture, NookVaultManager};
+    use nook_core::StoreId;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn vault_resume_needs_an_authorized_key_and_every_admitted_signed_body()
+    -> anyhow::Result<()> {
+        let mut manager = NookVaultManager::new();
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+        manager
+            .finish_pin_device_protection("resume-pin-fixture".to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+        let device = manager.device_identity()?;
+        manager.initialize_genesis_vault(&device)?;
+        let id = StoreId::generate()?;
+        manager.vault.store_id = id.to_string();
+        manager.bootstrap_event_log_genesis().await?;
+        let store = NookDatabase::load_local_event_store_strict(id.as_str()).await?;
+        let ids = store.event_ids().into_iter().collect::<BTreeSet<_>>();
+        let location = EventLogLocation::Vault(id.clone());
+        let coverage = LocalCoverage {
+            device: &device,
+            ids: &ids,
+        };
+        assert!(coverage.covers(&location).await?);
+        let unrelated = AppKey::generate()?;
+        assert!(
+            !LocalCoverage {
+                device: &unrelated,
+                ids: &ids
+            }
+            .covers(&location)
+            .await?
+        );
+        let first = ids
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("expected genesis"))?;
+        NookDatabase::remove_event_fixture(EventDbRemoveEventFixture {
+            store_id: id.as_str(),
+            event_id: first.as_str(),
+        })
+        .await?;
+        assert!(!coverage.covers(&location).await?);
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+        Ok(())
     }
 }
