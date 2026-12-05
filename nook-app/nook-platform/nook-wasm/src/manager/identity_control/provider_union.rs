@@ -9,7 +9,7 @@ use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventLogLocation, IdentityControlLog, IdentityControlState, IdentityEvent, IdentityId,
-    MultiDeviceError, StorageMode,
+    MultiDeviceError, S3RequestFailure, StorageMode,
 };
 
 impl NookVaultManager {
@@ -18,13 +18,46 @@ impl NookVaultManager {
         identity_id: &IdentityId,
     ) -> Result<(IdentityControlLog, NookIdentityLogSyncOutcome), NookError> {
         let log = NookDatabase::load_identity_log(identity_id).await?;
-        self.union_provider_identity_events(log)
-            .await
-            .inspect_err(|_| {
-                self.event_log
-                    .inventories
-                    .invalidate(&EventLogLocation::Identity(identity_id.clone()));
-            })
+        let before = log.event_ids().len();
+        let result = match self.union_provider_identity_events(log).await {
+            Err(NookError::S3Request(S3RequestFailure::ManifestConflict)) => {
+                let durable = NookDatabase::load_identity_log(identity_id).await?;
+                self.union_provider_identity_events(durable)
+                    .await
+                    .map(|(merged, mut outcome)| {
+                        outcome.pulled_new_events |= merged.event_ids().len() > before;
+                        (merged, outcome)
+                    })
+            }
+            result => result,
+        };
+        result.inspect_err(|_| {
+            self.event_log
+                .inventories
+                .invalidate(&EventLogLocation::Identity(identity_id.clone()));
+        })
+    }
+
+    async fn authorize_identity_publisher(
+        &mut self,
+        log: &IdentityControlLog,
+    ) -> Result<(), NookError> {
+        let publisher = self.unlocked_app_key()?;
+        let state = IdentityControlState::project(log)?;
+        if state.revoked.contains(publisher.app_id()) {
+            Self::apply_identity_state_locally(&publisher, &state).await?;
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+        }
+        let member = state
+            .member(publisher.app_id())
+            .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
+        if member.keys.encryption_public_key != publisher.public_key()
+            || member.keys.signing_public_key != self.ensure_signing_identity().await?.public_key()
+        {
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+        }
+
+        Ok(())
     }
 
     async fn union_provider_identity_events(
@@ -83,21 +116,7 @@ impl NookVaultManager {
         .await?;
         if self.storage.mode() == StorageMode::S3 {
             if !outgoing.is_empty() {
-                let publisher = self.unlocked_app_key()?;
-                let state = IdentityControlState::project(&log)?;
-                if state.revoked.contains(publisher.app_id()) {
-                    Self::apply_identity_state_locally(&publisher, &state).await?;
-                    return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
-                }
-                let member = state
-                    .member(publisher.app_id())
-                    .ok_or(MultiDeviceError::IdentityEnrollmentRequired)?;
-                if member.keys.encryption_public_key != publisher.public_key()
-                    || member.keys.signing_public_key
-                        != self.ensure_signing_identity().await?.public_key()
-                {
-                    return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
-                }
+                self.authorize_identity_publisher(&log).await?;
             }
             let events = outgoing
                 .iter()

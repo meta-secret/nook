@@ -9,8 +9,8 @@ use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
     EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventLogLocation, KeyEpoch,
-    LocalEventStore, MultiDeviceError, ProjectionEpoch, VaultMetaGraphProjection, VaultMetaState,
-    VaultPlacement, VaultProjection, VaultType,
+    LocalEventStore, MultiDeviceError, ProjectionEpoch, S3RequestFailure, VaultMetaGraphProjection,
+    VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
 
 pub(in crate::manager) struct ManifestWrite<'a> {
@@ -54,6 +54,17 @@ impl PendingManifest {
 
 impl NookVaultManager {
     pub(super) async fn flush_s3_manifest(&mut self) -> Result<(), NookError> {
+        match self.publish_vault_manifest().await {
+            Err(NookError::S3Request(S3RequestFailure::ManifestConflict)) => {
+                // A competing publisher advanced beyond the admitted set.
+                // Re-read every security boundary once, then leave durable retry to sync.
+                self.publish_vault_manifest().await
+            }
+            result => result,
+        }
+    }
+
+    async fn publish_vault_manifest(&mut self) -> Result<(), NookError> {
         let location = self.current_vault_location()?;
         let remote = self.discover_provider_event_ids_at(&location).await?;
         let inventory = super::VaultEventPersistence::new(&self.vault.store_id)
@@ -206,11 +217,65 @@ impl NookVaultManager {
                 discovery,
                 approved,
             })
-            .await?;
-        self.event_log
-            .inventories
-            .s3
-            .remember(remote.cache_ref(), placed);
+            .await
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use nook_core::StoreId;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn manifest_retries_confirmed_pending_and_repairs_only_this_vault() -> anyhow::Result<()>
+    {
+        let mut manager = NookVaultManager::new();
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+        manager
+            .finish_pin_device_protection("manifest-pin-fixture".to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+        manager.initialize_genesis_vault(&manager.device_identity()?)?;
+        manager.vault.store_id = StoreId::generate()?.to_string();
+        manager.bootstrap_event_log_genesis().await?;
+        let local = NookDatabase::load_local_event_store_strict(&manager.vault.store_id).await?;
+        let graph = local.load_graph(&manager.vault.store_id)?;
+        manager.authorize_manifest_writer(&graph).await?;
+        let id = local
+            .event_ids()
+            .pop()
+            .ok_or_else(|| anyhow::anyhow!("missing genesis"))?;
+        let other = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
+        let listed = BTreeSet::from([id.clone()]);
+        let queued = BTreeSet::from([other, id.clone()]);
+        let retry = PendingManifest::prepare(&local, &listed, &queued)?;
+        assert_eq!(retry.pending, listed);
+        let repair = PendingManifest::prepare(&local, &BTreeSet::new(), &BTreeSet::new())?;
+        assert_eq!(retry.events, repair.events);
+        assert_eq!(repair.events.len(), 1);
+        assert!(repair.pending.is_empty());
+        assert!(
+            PendingManifest::prepare(&local, &listed, &BTreeSet::new())?
+                .events
+                .is_empty()
+        );
+        manager.event_log.key_epoch.clear();
+        assert!(manager.authorize_manifest_writer(&graph).await.is_err());
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
         Ok(())
     }
 }
