@@ -36,6 +36,7 @@ import {
   NamecheapWidgetDisplayEligibility,
   NamecheapWidgetDisplayGate,
 } from '../lib/auth-widget-policy'
+import { AuthenticationObservationPurpose } from '../lib/authentication-observation-purpose'
 import { recoveryCopyObservation } from '../lib/backup-code-candidates'
 import { pageQrCapture } from '../lib/page-qr-capture'
 import {
@@ -244,9 +245,13 @@ export class AuthenticationScanRenderLifecycle {
     const fieldClassification =
       passwordFieldDiscovery.prepareCompanionClassification(document)
     await fieldClassification
-    await recoveryCopyObservation.prepareAuthenticationRecoveryEvidence()
+    await recoveryCopyObservation.prepareAuthenticationRecoveryEvidence(
+      AuthenticationObservationPurpose.PassiveScan,
+    )
     const setupSnapshot =
-      await pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation()
+      await pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation(
+        AuthenticationObservationPurpose.PassiveScan,
+      )
     if (
       sequence !== this.request.scanState.sequence ||
       !pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(
