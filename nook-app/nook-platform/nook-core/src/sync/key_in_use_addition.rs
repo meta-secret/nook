@@ -22,6 +22,7 @@ use crate::{
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberAdd,
     IdentityMemberKeys, IsoTimestamp, SigningIdentity,
 };
+use std::collections::BTreeSet;
 
 /// One identity's log at a provider and the key in use here.
 pub struct ProviderIdentityKeyInUse<'a> {
@@ -51,6 +52,8 @@ pub struct KeyInUseAddition<'a> {
 /// is a member once it is there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityJoinAdditionWrite {
+    /// Verified provider inventory before this write, for detecting concurrent changes.
+    pub approved: BTreeSet<EventId>,
     pub event_id: EventId,
     pub bytes: EventStorageBytes,
 }
@@ -109,6 +112,7 @@ impl KeyInUseMembership<'_> {
         )?;
         let event_id = event.id()?;
         let bytes = event.serialize_storage_yaml()?;
+        let approved = self.log.event_ids().into_iter().collect();
         let inserted = self
             .log
             .insert(event)
@@ -119,7 +123,11 @@ impl KeyInUseMembership<'_> {
             )
             .into());
         }
-        Ok(IdentityJoinAdditionWrite { event_id, bytes })
+        Ok(IdentityJoinAdditionWrite {
+            approved,
+            event_id,
+            bytes,
+        })
     }
 }
 
@@ -209,6 +217,11 @@ mod tests {
             created_at: &provider.at,
         })?;
 
+        assert_eq!(
+            write.approved,
+            provider.log.event_ids().into_iter().collect()
+        );
+        assert!(!write.approved.contains(&write.event_id));
         let event = IdentityEvent::parse_storage_bytes(&write.bytes)?;
         assert_eq!(event.id()?, write.event_id);
         provider.log = provider.log.clone().insert(event)?.log;

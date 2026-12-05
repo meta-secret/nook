@@ -241,6 +241,7 @@ impl NookVaultManager {
                     .put_identity_event(IdentityEventPut {
                         identity_id: &identity_id,
                         publisher: app_key.device_id(),
+                        approved: &write.approved,
                         event_id: &write.event_id,
                         bytes: &write.bytes,
                     })
@@ -425,6 +426,7 @@ impl NookVaultManager {
             .put_identity_event(IdentityEventPut {
                 identity_id: &identity_id,
                 publisher: key_in_use.device_id(),
+                approved: &write.approved,
                 event_id: &write.event_id,
                 bytes: &write.bytes,
             })
