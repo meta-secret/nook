@@ -226,6 +226,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
         .toBeGreaterThan(0)
       expect(traffic.eventWrites).toBeGreaterThan(before)
       await waitForVaultSyncIdle(page)
+      await expect(page.getByTestId('add-secret-panel')).toBeHidden()
+      await expect(
+        page.getByTestId('secret-row').filter({ hasText: key }),
+      ).toHaveCount(1)
       await completedSync(peer)
       const row = peer.getByTestId('secret-row').filter({ hasText: key })
       await expect(row).toHaveCount(0)
@@ -266,6 +270,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
     await saveApiKeyInVault(page, key, SECRET_VALUE)
     await expect.poll(() => committed).toBe(1)
     await waitForVaultSyncIdle(page)
+    await expect(page.getByTestId('add-secret-panel')).toBeHidden()
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: key }),
+    ).toHaveCount(1)
     await page.unroute(vaultManifest)
     await completedSync(page)
     await disableLoginAutoUnlock(page)
