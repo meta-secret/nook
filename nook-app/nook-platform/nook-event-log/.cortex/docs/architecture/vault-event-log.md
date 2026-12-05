@@ -180,7 +180,9 @@ topological order, and set union live in
 `nook-app/nook-platform/nook-replication/src/causal_graph.rs`. Vault event-envelope validation
 and actor authorization live in `nook-app/nook-platform/nook-event-log/src/graph.rs`.
 
-For example, two devices can add secrets while both see the same head.
+### Concurrent writers
+
+Two devices can add secrets while both see the same head.
 Each publishes a separate signed event under its own digest. Either event
 can arrive first. Set union preserves both, and receiving one twice has no
 additional effect. This grow-only set has CRDT semantics. The reducer still
@@ -340,6 +342,8 @@ sets of immutable events remain available. Older clients can publish
 events without hints. A hint cannot establish completeness, confirm a
 write, authorize a device or advance a sync checkpoint.
 
+#### When a browser wake can skip a pull
+
 A successful regular pull lets the manager remember publisher IDs and
 ETag fingerprints in memory. A local fingerprint binds the comparison
 to the endpoint, region, bucket, placement prefix and both parts of the
@@ -348,6 +352,8 @@ fingerprint. An extra browser wake can defer a vault pull only for an
 unlocked vault with an empty provider outbox and the same nonempty
 publisher listing. A failed hint listing, changed credentials or a missing
 baseline requires ordinary discovery.
+
+#### Limits on reading hints and events
 
 The manager accepts a single complete hint listing of at most 128 entries
 and 256 KiB. Each changed announcement is limited to 16 KiB. Together
@@ -361,6 +367,8 @@ parent links. An unavailable or invalid event on this walk stops the
 pull before union. The walk stages at most 256 events and 16 MiB. The
 ordinary pull still fetches every remaining missing ID, including any
 event that exceeded the staging budget.
+
+#### Hint cleanup
 
 After deleting the vault events, Nook tries to remove the corresponding
 publisher hints for that placement. Denied access, an invalid listing or
