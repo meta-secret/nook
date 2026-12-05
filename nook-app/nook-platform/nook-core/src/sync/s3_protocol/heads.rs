@@ -138,9 +138,14 @@ pub struct S3HeadNamespace<'a> {
     pub placed: &'a PlacedNamespace,
 }
 
+/// Equality binds an in-flight check to the same credentials and exact log
+/// placement. This is neither a persisted key nor evidence of remote contents.
+#[derive(Clone, PartialEq, Eq)]
+pub struct S3HeadScope(Zeroizing<[u8; 32]>);
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct S3PublisherHeads {
-    generation: Zeroizing<[u8; 32]>,
+    scope: S3HeadScope,
     validators: BTreeMap<DigestKey, Validator>,
 }
 
@@ -213,17 +218,18 @@ impl S3HeadNamespace<'_> {
         ))
     }
 
-    fn generation(self) -> Zeroizing<[u8; 32]> {
+    #[must_use]
+    pub fn scope(self) -> S3HeadScope {
         let hash = Sha256::new()
             .chain_update(Address::provider(self.connection).0)
             .chain_update(Sha256::digest(self.placed.root()))
             .chain_update(self.connection.secret_access_key.expose());
-        Zeroizing::new(hash.finalize().into())
+        S3HeadScope(Zeroizing::new(hash.finalize().into()))
     }
 
     #[must_use]
     pub fn matches_scope(self, prior: &S3PublisherHeads) -> bool {
-        self.generation() == prior.generation
+        self.scope() == prior.scope
     }
 
     #[must_use]
@@ -347,7 +353,7 @@ impl S3HeadNamespace<'_> {
 impl S3PublisherHeads {
     #[must_use]
     pub fn same_scope(&self, other: &Self) -> bool {
-        self.generation == other.generation
+        self.scope == other.scope
     }
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -876,6 +882,10 @@ mod tests {
             placed: &fixture.placed,
         };
         assert!(!changed.matches_scope(&fixture.inventory("")?));
+        let original = fixture.scope().scope();
+        assert!(original == other.scope().scope());
+        assert!(original != moved.scope().scope());
+        assert!(original != changed.scope());
         Ok(())
     }
 
