@@ -320,3 +320,46 @@ async fn causal_choice_uses_both_heads_and_rejects_only_the_other_live_tip() -> 
         if *old_id == fork.original && *chosen_secret_id == fork.left && rejected_secret_ids.as_slice() == [fork.right]));
     Ok(())
 }
+
+#[wasm_bindgen_test]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+    )
+)]
+async fn causal_choice_reused_tombstone_id_cannot_poison_the_durable_log() -> anyhow::Result<()> {
+    let mut fork = Fork::new().await?;
+    let initial = fork.manager.event_log.heads.clone();
+    let before = fork.manager.vault.meta.secrets.clone();
+    let collision = Fork::login("colliding version").to_yaml()?.into_inner();
+    assert!(
+        fork.manager
+            .add_secret(
+                fork.original.to_string(),
+                SecretType::Login,
+                collision.clone()
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        fork.manager
+            .replace_secret(
+                fork.left.to_string(),
+                fork.original.to_string(),
+                SecretType::Login,
+                collision
+            )
+            .await
+            .is_err()
+    );
+    assert!(fork.manager.vault.meta.secrets == before);
+    assert_eq!(
+        NookDatabase::load_heads(&fork.manager.vault.store_id).await?,
+        initial
+    );
+    assert_eq!(fork.conflict().await?.candidate_secret_ids().len(), 2);
+    Ok(())
+}

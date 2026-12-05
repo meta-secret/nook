@@ -6,8 +6,7 @@ use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
 use nook_core::{
-    SecretId, SecretValue, StorageConnection, StorageMode, StoredRecordPayload, SymmetricKey,
-    VaultOperation,
+    SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
 };
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -302,21 +301,11 @@ impl NookVaultManager {
         typed_value.zeroize_plaintext();
 
         let armored = self.vault.crypto.get()?.encrypt_value(&data)?;
-        let ciphertext = armored.as_str().to_owned();
-        self.vault.meta.secrets.insert(
-            id.clone(),
-            (
-                secret_type,
-                StoredRecordPayload::from_trusted(ciphertext.clone()),
-            ),
-        );
-        self.vault.mark_search_catalog_dirty();
-
         self.append_vault_operations(vec![VaultOperation::SecretCreated {
             secret: nook_core::EncryptedSecretPayload::from_armored(
                 &id,
                 secret_type,
-                &ciphertext,
+                armored.as_str(),
                 identity_fingerprint,
                 fingerprint,
             ),
