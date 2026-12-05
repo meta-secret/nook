@@ -103,3 +103,63 @@ impl S3HeadNamespace<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DeviceId, IdentityId, PlacedNamespace, S3Connection};
+    use http::StatusCode;
+
+    #[test]
+    fn full_directory_allows_updates_but_cannot_create_an_unreadable_extra_publisher()
+    -> anyhow::Result<()> {
+        let connection = S3Connection::fixture()?;
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let scope = S3HeadNamespace {
+            connection: &connection,
+            placed: &placed,
+        };
+        let known = DeviceId::parse("0123456789abcdef")?;
+        let unknown = DeviceId::parse("fedcba9876543210")?;
+        let mut full = scope.pages().inventory;
+        let publisher = scope.publisher(&full, &known)?.address.publisher;
+        full.validators
+            .insert(publisher, Validator::try_from("\"known\"".to_owned())?);
+        for index in 1..MAX_PUBLISHERS {
+            full.validators.insert(
+                DigestKey::hash(index.to_be_bytes()),
+                Validator::try_from("\"existing\"".to_owned())?,
+            );
+        }
+        assert!(!scope.publisher(&full, &known)?.is_missing());
+        assert!(matches!(
+            scope.publisher(&full, &unknown),
+            Err(S3RequestFailure::ManifestConflict)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn cycling_manifest_pages_never_return_partial_inventory() -> anyhow::Result<()> {
+        let connection = S3Connection::fixture()?;
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let scope = S3HeadNamespace {
+            connection: &connection,
+            placed: &placed,
+        };
+        let page = |token: &str| {
+            S3Response {
+            status:StatusCode::OK,
+            body:format!("<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>").into(),
+        }
+        };
+        let S3ManifestPage::More(next) = scope.pages().accept(page("one"))? else {
+            anyhow::bail!("missing continuation")
+        };
+        let S3ManifestPage::More(last) = next.accept(page("two"))? else {
+            anyhow::bail!("missing continuation")
+        };
+        assert!(last.accept(page("one")).is_err());
+        Ok(())
+    }
+}
