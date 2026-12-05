@@ -1,6 +1,7 @@
 //! `CloudKit` request schemas. Optional fields preserve `CloudKit` wire omission.
+use crate::NookError;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::storage::omittable_list::OmittableList;
 
@@ -89,10 +90,29 @@ pub(super) struct ICloudTextField {
     pub(super) value: String,
 }
 
-#[derive(Clone, Serialize)]
+/// A continuation is scoped to one query, including both placement and
+/// event listings in a zone without a change feed.
+#[derive(Default)]
+pub(super) struct QueryPages {
+    pub(super) current: QueryContinuation,
+    seen: HashSet<String>,
+}
+
+impl QueryPages {
+    pub(super) fn advance(mut self, marker: String) -> Result<Self, NookError> {
+        if marker.trim().is_empty() || !self.seen.insert(marker.clone()) {
+            return Err(NookError::ICloud("CloudKit query did not advance".into()));
+        }
+        self.current = QueryContinuation::Continue(marker);
+        Ok(self)
+    }
+}
+
+#[derive(Clone, Serialize, Default)]
 #[serde(untagged)]
 pub(super) enum QueryContinuation {
     Continue(String),
+    #[default]
     FirstPage,
 }
 impl QueryContinuation {
