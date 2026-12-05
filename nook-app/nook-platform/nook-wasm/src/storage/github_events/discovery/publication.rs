@@ -5,7 +5,9 @@ use super::{
     GitHubDiscovery, GitHubEventStore, GitHubRepository, GitHubRequest, GitHubStorageClient,
     GitSha, Inventory, NookError, Revision, Scope,
 };
+use crate::storage::checked_event_write::ParsedLogEvent;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nook_core::VaultOperation;
 use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -21,6 +23,57 @@ pub(crate) struct GitHubPublication<'a> {
 struct Addition {
     path: String,
     contents: String,
+    #[serde(skip)]
+    boundary: CommitBoundary,
+}
+enum CommitBoundary {
+    Independent,
+    WithParent,
+}
+
+impl CommitBoundary {
+    fn of(event: &CheckedEventWrite<'_>) -> Self {
+        match event.parsed() {
+            ParsedLogEvent::Vault(vault)
+                if vault
+                    .body
+                    .operations
+                    .iter()
+                    .any(|op| matches!(op, VaultOperation::EpochCheckpoint { .. })) =>
+            {
+                Self::WithParent
+            }
+            _ => Self::Independent,
+        }
+    }
+}
+impl Addition {
+    // Native publication places a checkpoint directly after its trigger.
+    // Never expose an intermediate commit with only the revocation.
+    fn batch(pending: &[Self]) -> Result<(&[Self], &[Self]), NookError> {
+        let mut size = 0;
+        let mut count = pending
+            .iter()
+            .take(200)
+            .take_while(|file| {
+                size += file.contents.len() + file.path.len() + 64;
+                size <= 16 * 1024 * 1024
+            })
+            .count();
+        while count > 0
+            && pending
+                .get(count)
+                .is_some_and(|next| matches!(next.boundary, CommitBoundary::WithParent))
+        {
+            count -= 1;
+        }
+        if count == 0 || matches!(pending[0].boundary, CommitBoundary::WithParent) {
+            return Err(NookError::GitHub(
+                "GitHub event group exceeds the upload budget.".into(),
+            ));
+        }
+        Ok(pending.split_at(count))
+    }
 }
 #[derive(Serialize)]
 struct Bootstrap<'a> {
@@ -275,6 +328,7 @@ impl GitHubEventStore<'_> {
                 additions.push(Addition {
                     path,
                     contents: STANDARD.encode(event.bytes()),
+                    boundary: CommitBoundary::of(event),
                 });
             }
         }
@@ -303,6 +357,13 @@ impl GitHubEventStore<'_> {
             (_, None) => return Ok(()),
             (Some(sha), _) => sha,
             (None, Some((first, rest))) => {
+                if matches!(first.boundary, CommitBoundary::WithParent)
+                    || rest
+                        .first()
+                        .is_some_and(|next| matches!(next.boundary, CommitBoundary::WithParent))
+                {
+                    return Err(NookError::CloudInventoryConflict);
+                }
                 pending = rest;
                 self.create_root(first).await?
             }
@@ -312,21 +373,7 @@ impl GitHubEventStore<'_> {
         }
         let name = self.default_branch(&scope).await?;
         while !pending.is_empty() {
-            let mut size = 0;
-            let count = pending
-                .iter()
-                .take(200)
-                .take_while(|file| {
-                    size += file.contents.len() + file.path.len() + 64;
-                    size <= 16 * 1024 * 1024
-                })
-                .count();
-            if count == 0 {
-                return Err(NookError::GitHub(
-                    "GitHub event exceeds the upload budget.".into(),
-                ));
-            }
-            let (batch, rest) = pending.split_at(count);
+            let (batch, rest) = Addition::batch(pending)?;
             parent = self
                 .commit(
                     Branch {
@@ -523,6 +570,29 @@ mod tests {
         }
         assert_eq!(stub.calls().len(), 2);
         assert_eq!(stub.calls()[1], "POST https://api.github.com/graphql");
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn commit_splits_keep_epoch_pairs_together() -> anyhow::Result<()> {
+        let mut changes = (0..201)
+            .map(|i| Addition {
+                path: i.to_string(),
+                contents: String::new(),
+                boundary: CommitBoundary::Independent,
+            })
+            .collect::<Vec<_>>();
+        changes[200].boundary = CommitBoundary::WithParent;
+        let (first, last) = Addition::batch(&changes)?;
+        assert_eq!(first.len(), 199);
+        assert_eq!(Addition::batch(last)?.0.len(), 2);
+        assert!(Addition::batch(&last[1..]).is_err());
         Ok(())
     }
 }
