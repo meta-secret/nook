@@ -1,4 +1,11 @@
 <script lang="ts">
+  import {
+    WorkspaceHistoryMethod,
+    WorkspaceLocation,
+    WorkspacePath,
+    WorkspaceRoute,
+    WorkspaceRouteLookupKind,
+  } from '$lib/app/workspace-route'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { untrack, type ComponentProps } from 'svelte'
   import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
@@ -75,17 +82,28 @@
   } = $props()
 
   const keyringInvite = $derived(new GuidedKeyringInviteActions(vault))
-  function restoreKeyringInvite(): void {
+  function restoreSetupStep(): void {
     if (
-      vault.hasManager &&
-      !vault.isInitializing &&
-      !extensionConnectRoute &&
-      !vault.enrollmentFromUrlPending
-    )
-      void keyringInvite.restore()
+      !vault.hasManager ||
+      vault.isInitializing ||
+      extensionConnectRoute ||
+      vault.enrollmentFromUrlPending
+    ) return
+    const route = new WorkspacePath(window.location.pathname).route
+    if (
+      vault.deviceKeyMissing &&
+      route.kind === WorkspaceRouteLookupKind.Workspace &&
+      route.route === WorkspaceRoute.Setup &&
+      new URLSearchParams(window.location.search).has('step')
+    ) {
+      const reset = new WorkspaceLocation(WorkspaceRoute.Setup).navigate(WorkspaceHistoryMethod.Replace)
+      if (reset.isErr()) vault.errorMsg = vault.t(reset.error.translationKey)
+      return
+    }
+    void keyringInvite.restore()
   }
   $effect(() => {
-    if (vault.hasManager && !vault.isInitializing) untrack(restoreKeyringInvite)
+    if (vault.hasManager && !vault.isInitializing) untrack(restoreSetupStep)
   })
 
   /** The connect route of a valid request opens the port to the extension
@@ -135,7 +153,7 @@
   })
 </script>
 
-<svelte:window onpopstate={restoreKeyringInvite} />
+<svelte:window onpopstate={restoreSetupStep} />
 
 {#if appLogsPage}
   <AppLogsApiPage />

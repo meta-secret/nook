@@ -121,6 +121,10 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
     return { decision, reason };
   }
 
+  get deviceKeyMissing(): boolean {
+    return this.deviceProtectionStatus === DeviceProtectionStatus.Missing;
+  }
+
   get deviceProtectionReady(): boolean {
     return this.deviceProtectionStatus === DeviceProtectionStatus.Unlocked;
   }

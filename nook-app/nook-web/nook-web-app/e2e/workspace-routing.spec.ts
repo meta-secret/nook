@@ -20,6 +20,21 @@ import {
 } from './helpers'
 
 test.describe('persistent workspace routing', () => {
+  for (const query of [
+    'step=invite&keyring=idn_familyabc&mount=saved-cloud',
+    'step=cloud&from=keyring',
+  ]) {
+    test(`starts setup on a fresh browser visiting ${query}`, async ({
+      page,
+    }) => {
+      await page.goto('/setup?' + query)
+      await expect(page).toHaveURL(/\/setup$/)
+      await expect(
+        page.getByTestId('first-run-create-identity-btn'),
+      ).toBeEnabled()
+    })
+  }
+
   test('shows the keyring checklist before opening the new offline vault', async ({
     page,
   }) => {
