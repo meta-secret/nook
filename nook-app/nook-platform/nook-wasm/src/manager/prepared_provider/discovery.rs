@@ -117,10 +117,35 @@ impl PreparedRemote {
         }
     }
 
+    fn begin_discovery(&self, request: &mut PullDiscovery<'_>) -> Result<(), NookError> {
+        if matches!(&self.provider, RemoteProvider::S3(_)) {
+            return Ok(());
+        }
+        let target = self.floor_ref()?;
+        if request
+            .inventories
+            .native
+            .log(&target, request.location)
+            .begin()
+        {
+            let log = request
+                .inventories
+                .logs
+                .entry(request.location.clone())
+                .or_default();
+            let provider = self.cache_ref();
+            log.github.remove(&provider);
+            log.drive.remove(&provider);
+            log.icloud.remove(&provider);
+        }
+        Ok(())
+    }
+
     pub(in crate::manager) async fn discover_event_ids(
         &self,
-        request: PullDiscovery<'_>,
+        mut request: PullDiscovery<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
+        self.begin_discovery(&mut request)?;
         let PullDiscovery {
             location,
             inventories,
