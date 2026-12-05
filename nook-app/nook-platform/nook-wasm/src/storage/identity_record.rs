@@ -12,7 +12,8 @@ pub(crate) use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
     AppId, AppKey, IdentityControlState, IdentityDirectory, IdentityId, IdentitySelection,
-    MultiDeviceError, ReplicatedIdentityMembership, ReplicatedMembershipProjection,
+    MultiDeviceError, ReplicatedIdentityMembership, ReplicatedIdentityStanding,
+    ReplicatedMembershipRequest,
 };
 use nook_core::{
     DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, IdentityCreation,
@@ -47,11 +48,10 @@ pub(crate) struct IdentityDbLocalKeyringEntryForAppIdFromStore<'a> {
     pub(crate) app_id: &'a AppId,
 }
 
-/// Verified replicated membership to apply to the local directory.
+/// Resolve the current signed membership for this app and identity.
 pub(crate) struct ReplicatedIdentityDirectoryWrite<'a> {
     pub(crate) identity_id: &'a IdentityId,
     pub(crate) app_key: &'a AppKey,
-    pub(crate) membership: ReplicatedMembershipProjection,
 }
 
 /// Named values required by `NookDatabase::write_identity_directory`.
@@ -248,15 +248,14 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    /// Serialize the directory's published label with concurrent log writes.
-    /// Membership, revocation and grant handling retain their caller projection.
+    /// Read the public name, membership and grants from one transaction.
+    /// A concurrent log write can revoke access while a provider pull waits.
     pub(crate) async fn apply_replicated_identity_directory(
         request: ReplicatedIdentityDirectoryWrite<'_>,
     ) -> Result<(), NookError> {
         let ReplicatedIdentityDirectoryWrite {
             identity_id,
             app_key,
-            membership,
         } = request;
         let rexie = Self::open_nook_database().await?;
         let transaction = MembershipTransaction::new(&rexie)?;
@@ -268,6 +267,18 @@ impl NookDatabase {
         })
         .await?;
         let latest = IdentityControlState::project(&log)?;
+        match ReplicatedIdentityStanding::of(&latest, app_key.app_id()) {
+            ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {
+                return transaction.finish(Ok(Vec::new())).await;
+            }
+            ReplicatedIdentityStanding::ActiveMember | ReplicatedIdentityStanding::Revoked => {}
+        }
+        let membership = ReplicatedMembershipRequest {
+            state: &latest,
+            app_key,
+        }
+        .project()
+        .map_err(Self::map_domain_error)?;
         let directory = Self::load_directory_for_write(vault).await?;
         let removed = membership.locally_owned_removals(&directory, identity_id);
         let directory = directory
