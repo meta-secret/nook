@@ -28,8 +28,7 @@ use nook_core::{
     AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlOperation,
     IdentityControlSnapshot, IdentityControlSnapshotRequest, IdentityControlState,
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
-    MemberLabel, MemberLabelState, ReplicatedIdentityStanding, ReplicatedMembershipRequest,
-    StorageConnection, StorageMode,
+    MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -150,19 +149,9 @@ impl NookVaultManager {
         app_key: &AppKey,
         state: &IdentityControlState,
     ) -> Result<(), NookError> {
-        match ReplicatedIdentityStanding::of(state, app_key.app_id()) {
-            ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {
-                return Ok(());
-            }
-            ReplicatedIdentityStanding::ActiveMember | ReplicatedIdentityStanding::Revoked => {}
-        }
-        let projection = ReplicatedMembershipRequest { state, app_key }
-            .project()
-            .map_err(NookDatabase::map_domain_error)?;
         NookDatabase::apply_replicated_identity_directory(ReplicatedIdentityDirectoryWrite {
             identity_id: &state.identity_id,
             app_key,
-            membership: projection,
         })
         .await
     }
@@ -695,6 +684,7 @@ mod browser_tests {
         );
         // The phone never opened the vault, so it is on no vault roster; it
         // still held the vault's DEK, so revoking it rotates the open vault.
+        let before_revocation = founder.manager.current_identity_state().await?;
         let epoch_before = founder.manager.event_log.key_epoch.clone();
         Founder::js(founder.manager.revoke_identity_member(phone_id).await)?;
         assert_eq!(founder.snapshot().await?.members.len(), 1);
@@ -715,6 +705,13 @@ mod browser_tests {
                 .revoked_holders(&rotated.current_key_epoch)
                 .is_empty()
         );
+
+        // A pull started before the revocation can finish after another tab
+        // updates the directory. It must not restore the phone or its grants.
+        let revoked_directory = NookDatabase::load_identity_directory().await?;
+        let app_key = founder.manager.unlocked_app_key()?;
+        NookVaultManager::apply_identity_state_locally(&app_key, &before_revocation).await?;
+        assert!(NookDatabase::load_identity_directory().await? == revoked_directory);
 
         // A fresh invite admits another installation.
         let tablet = Joiner::new()?;
