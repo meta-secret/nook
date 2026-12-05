@@ -883,8 +883,8 @@ event source.
 
 For Drive, iCloud and GitHub, the `provider_receipts` store keeps a
 lower bound on the signed history that the manager previously accepted.
-Two rows share a key suffix derived
-from the provider target and logical log. The `cloud_floor_v1` row holds
+Two rows share a suffix derived from the provider target and
+logical log. The `cloud_floor_v1` row holds
 a revision digest. The `cloud_ids_v1` row holds the event digests bound
 to the exact placement.
 
@@ -927,17 +927,27 @@ stays at version 2. No provider credential enters either row.
 
 - **`cloud_resume_v1`** holds the encrypted checkpoint. Rust derives
   an AES-256-GCM key from the device’s private app key with HKDF-SHA256.
-  Each encryption uses a fresh nonce and authenticates the target,
-  log and exact history revision as associated data.
-- **`cloud_stamp_v1`** holds the ciphertext digest. A writer checks
+  The salt is `nook/local/cloud-checkpoint/v1`. The digest of the target
+  and log supplies the HKDF context. Each encryption uses a fresh
+  12-byte nonce and the exact history revision as associated data.
+  The stored bytes contain the nonce, ciphertext and 16-byte tag.
+- **`cloud_stamp_v1`** holds the SHA-256 digest of the stored bytes.
+  A writer checks
   both the history revision and the stamp before replacing a checkpoint.
   Two tabs can observe the same event IDs but different change tokens.
   Checking the stamp prevents a stale tab from overwriting the newer
   cursor in that case.
 
+After graph admission or confirmed publication, a changed cursor or
+event set can advance the checkpoint. An unchanged cursor and inventory
+need no rewrite. Advancing the history alone invalidates a stale
+checkpoint. Successful remote deletion checks both the stamp and the
+history revision before retiring all four local rows.
+
 #### Restoring the inventory
 
-Each nonempty [inventory partition](#native-cloud-inventories) contributes
+Rust authenticates the local envelope before decoding any Automerge
+document. Each nonempty [inventory partition](#native-cloud-inventories) contributes
 its ID, a checksum and an uncompressed Automerge document. The reader
 checks the target and placement and rejects duplicate partitions. It
 requires exactly the previously admitted event IDs, with one independent
@@ -945,10 +955,10 @@ addition per event under the expected actor and partition. Unexpected
 operations, missing dependencies and values other than `true` invalidate
 the checkpoint.
 
-The encoded checkpoint can occupy at most 16 MiB before encryption.
-Decoded Automerge documents can occupy at most 12 MiB together and
-2 MiB per partition. These limits bound checkpoint reuse. An inventory
-that cannot fit must use authenticated discovery again.
+The JSON checkpoint can occupy at most 16 MiB before encryption,
+including the Base64 documents and provider state. Each decoded
+partition can occupy at most 2 MiB. An inventory that cannot fit
+must use authenticated discovery again.
 
 #### Refreshing provider state
 
@@ -967,16 +977,20 @@ that cannot fit must use authenticated discovery again.
 - **iCloud.** A custom zone can reuse its sync token only for the same
   share, caller and admitted inventory. A fresh `users/caller` request
   checks the principal before `changes/zone` checks current visibility.
-  The default zone uses queries and has no saved change token.
+  If the caller endpoint cannot identify a stable account, discovery
+  starts without the saved cursor. A different identified caller cannot
+  reuse it. The default zone uses queries and has no saved change token.
 
 #### Interruption and failure
 
 - **Interrupted update.** Commit the checkpoint and accepted history
   in one transaction. A crash before commit leaves the previous pair
-  available for the next authenticated read.
+  available for the next authenticated read. If encryption fails, abort
+  the update without writing plaintext.
 - **Unreadable checkpoint.** Missing, oversized, corrupt or undecryptable
   state requires a fresh provider bootstrap. Losing a checkpoint does
-  not erase the admitted history. A corrupt history record blocks sync.
+  not erase the admitted history. A corrupt history record blocks sync,
+  as do orphaned rows without a history revision.
 - **Provider failure.** An authorization error cannot turn a cached
   inventory into a successful read. Drive allows one fresh bootstrap
   for an expired cursor (`410`). Other feed errors fail the read.
