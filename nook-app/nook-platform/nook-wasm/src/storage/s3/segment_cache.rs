@@ -1,0 +1,453 @@
+//! An immutable segment cache and separate denial-only publisher floors.
+//! Neither replaces a fresh authorized manifest read or event verification.
+//! Both use the existing provider_receipts store, cleared by browser data wipe.
+
+use js_sys::{Array, JsString, Uint8Array};
+use nook_core::{
+    S3Connection, S3HeadNamespace, S3HeadPayload, S3RequestFailure, S3Segment, S3SegmentEntry,
+    S3SegmentSize, Sha256Hex, StoreId,
+};
+use rexie::{Store, Transaction, TransactionMode};
+use std::collections::BTreeSet;
+use wasm_bindgen::{JsCast, JsValue};
+
+use super::{S3EventStore, S3Storage};
+use crate::{NookDatabase, NookError};
+
+const RECEIPTS: &str = "provider_receipts";
+const MAX_PUBLISHERS: u32 = 4096;
+
+struct Receipts {
+    transaction: Transaction,
+    rows: Store,
+}
+
+impl Receipts {
+    fn failed(_: rexie::Error) -> NookError {
+        NookError::IndexedDb("S3 receipt transaction failed".into())
+    }
+
+    async fn open(mode: TransactionMode) -> Result<Self, NookError> {
+        let database = NookDatabase::open_nook_database().await?;
+        let transaction = database
+            .transaction(&[RECEIPTS], mode)
+            .map_err(Self::failed)?;
+        let rows = transaction.store(RECEIPTS).map_err(Self::failed)?;
+        Ok(Self { transaction, rows })
+    }
+
+    async fn finish(self) -> Result<(), NookError> {
+        if !self
+            .transaction
+            .done()
+            .await
+            .map_err(Self::failed)?
+            .is_committed()
+        {
+            return Err(NookError::IndexedDb(
+                "S3 receipt transaction aborted".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct SegmentCache;
+
+enum Cached {
+    Missing,
+    Verified(S3SegmentEntry),
+}
+
+impl SegmentCache {
+    fn key(segment: &S3Segment) -> JsValue {
+        format!("s3_segment_v1:{}", segment.cache_key()).into()
+    }
+
+    fn decode(segment: &S3Segment, value: JsValue) -> Result<S3SegmentEntry, S3RequestFailure> {
+        let bytes = value
+            .dyn_into::<Uint8Array>()
+            .map_err(|_| S3RequestFailure::MalformedResponse)?;
+        S3SegmentSize::try_from(bytes.length())?;
+        segment.decode_cached(&bytes.to_vec().into())
+    }
+
+    async fn load(segment: &S3Segment) -> Result<Cached, NookError> {
+        // Evict the very row that failed verification, never a replacement
+        // written by another tab between the read and the eviction.
+        let db = Receipts::open(TransactionMode::ReadWrite).await?;
+        let key = Self::key(segment);
+        let result = match db.rows.get(key.clone()).await.map_err(Receipts::failed)? {
+            None => Ok(Cached::Missing),
+            Some(value) => match Self::decode(segment, value) {
+                Ok(entry) => Ok(Cached::Verified(entry)),
+                Err(_) => {
+                    db.rows.delete(key).await.map_err(Receipts::failed)?;
+                    Err(NookError::IndexedDb(
+                        "Invalid S3 manifest segment in local storage".into(),
+                    ))
+                }
+            },
+        };
+        db.finish().await?;
+        result
+    }
+
+    async fn save(segment: &S3Segment, bytes: &[u8]) -> Result<(), NookError> {
+        let db = Receipts::open(TransactionMode::ReadWrite).await?;
+        db.rows
+            .put(&Uint8Array::from(bytes), Some(&Self::key(segment)))
+            .await
+            .map_err(Receipts::failed)?;
+        db.finish().await
+    }
+
+    /// Only a verified, canonical digest-only document can enter the cache.
+    pub(super) async fn remember(
+        segment: &S3Segment,
+        body: impl AsRef<[u8]>,
+    ) -> Result<(), NookError> {
+        let bytes = body.as_ref();
+        segment.decode_cached(&bytes.to_vec().into())?;
+        Self::save(segment, bytes).await
+    }
+
+    pub(super) async fn read(
+        store: &S3EventStore<'_>,
+        segment: &S3Segment,
+    ) -> Result<S3SegmentEntry, NookError> {
+        match Self::load(segment).await? {
+            Cached::Verified(entry) => Ok(entry),
+            Cached::Missing => {
+                let request = segment.read(store.storage.signer())?;
+                let response = S3Storage::receive_head(request, S3HeadPayload::Segment).await?;
+                let bytes = response.body.clone();
+                let entry = segment.decode(response)?;
+                Self::save(segment, &bytes).await?;
+                Ok(entry)
+            }
+        }
+    }
+}
+
+/// The key covers the connected provider and logical log, not the identity
+/// filing a vault. Each *value* includes the exact placement and publisher,
+/// so moving a vault or dropping one writer cannot bypass a remembered tip.
+#[derive(PartialEq, Eq, Default)]
+pub(super) struct RemovalSnapshot(BTreeSet<Sha256Hex>);
+
+impl RemovalSnapshot {
+    fn key(scope: &str) -> JsValue {
+        format!("s3_floor_v1:{scope}").into()
+    }
+
+    fn decode(value: JsValue) -> Result<Self, NookError> {
+        let array = value
+            .dyn_into::<Array>()
+            .map_err(|_| S3RequestFailure::ManifestRollback)?;
+        if array.length() == 0 || array.length() > MAX_PUBLISHERS {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+        let mut pins = BTreeSet::new();
+        for item in array.iter() {
+            let text = item
+                .dyn_into::<JsString>()
+                .map_err(|_| S3RequestFailure::ManifestRollback)?;
+            if text.length() != 64 {
+                return Err(S3RequestFailure::ManifestRollback.into());
+            }
+            let key = Sha256Hex::parse(&String::from(text))
+                .map_err(|_| S3RequestFailure::ManifestRollback)?;
+            if !pins.insert(key) {
+                return Err(S3RequestFailure::ManifestRollback.into());
+            }
+        }
+        Ok(Self(pins))
+    }
+
+    async fn read(db: &Receipts, scope: &str) -> Result<Self, NookError> {
+        match db
+            .rows
+            .get(Self::key(scope))
+            .await
+            .map_err(Receipts::failed)?
+        {
+            None => Ok(Self::default()),
+            Some(value) => Self::decode(value),
+        }
+    }
+
+    async fn snapshot(scope: &str) -> Result<Self, NookError> {
+        let db = Receipts::open(TransactionMode::ReadOnly).await?;
+        let snapshot = Self::read(&db, scope).await?;
+        db.finish().await?;
+        Ok(snapshot)
+    }
+}
+
+impl SegmentCache {
+    fn scope(store: &S3EventStore<'_>) -> String {
+        S3HeadNamespace {
+            connection: store.storage.connection,
+            placed: store.placed,
+        }
+        .cache_key()
+    }
+
+    /// Called even when the provider no longer lists the vault's folder.
+    pub(crate) async fn require_unfiled(
+        connection: &S3Connection,
+        store: &StoreId,
+    ) -> Result<(), NookError> {
+        let key = S3HeadNamespace::vault_cache_key(connection, store);
+        if RemovalSnapshot::snapshot(&key).await?.0.is_empty() {
+            Ok(())
+        } else {
+            Err(S3RequestFailure::ManifestRollback.into())
+        }
+    }
+
+    /// Every previous publisher tip must be present in this freshly established
+    /// ancestry. A stale tab cannot overwrite a newer floor: check and update
+    /// run in the same `IndexedDB` transaction, with no network work inside.
+    pub(super) async fn pin<'a>(
+        store: &S3EventStore<'_>,
+        tips: impl Iterator<Item = &'a S3Segment>,
+        lineage: impl Iterator<Item = &'a S3Segment>,
+    ) -> Result<(), NookError> {
+        let scope = Self::scope(store);
+        let current: BTreeSet<_> = tips
+            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
+            .collect();
+        let db = Receipts::open(TransactionMode::ReadWrite).await?;
+        if current.len() > MAX_PUBLISHERS as usize {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+        let prior = RemovalSnapshot::read(&db, &scope).await?;
+        if prior.0 == current {
+            return db.finish().await;
+        }
+        let mut missing: BTreeSet<_> = prior.0.difference(&current).cloned().collect();
+        if !missing.is_empty() {
+            for segment in lineage {
+                missing.remove(&Sha256Hex::from_trusted(segment.cache_key()));
+                if missing.is_empty() {
+                    break;
+                }
+            }
+        }
+        if !missing.is_empty() || current.is_empty() {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+        let pins: Array = current
+            .iter()
+            .map(|digest| JsValue::from_str(digest.as_str()))
+            .collect();
+        db.rows
+            .put(&pins, Some(&RemovalSnapshot::key(&scope)))
+            .await
+            .map_err(Receipts::failed)?;
+        db.finish().await
+    }
+
+    pub(super) async fn before_removal(
+        store: &S3EventStore<'_>,
+    ) -> Result<RemovalSnapshot, NookError> {
+        RemovalSnapshot::snapshot(&Self::scope(store)).await
+    }
+
+    /// Only a completed administrative deletion can remove a floor. Keep
+    /// evidence advanced by a concurrent tab during that deletion.
+    pub(super) async fn retire(
+        store: &S3EventStore<'_>,
+        snapshot: RemovalSnapshot,
+    ) -> Result<(), NookError> {
+        let scope = Self::scope(store);
+        let db = Receipts::open(TransactionMode::ReadWrite).await?;
+        if RemovalSnapshot::read(&db, &scope).await? != snapshot {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+        db.rows
+            .delete(RemovalSnapshot::key(&scope))
+            .await
+            .map_err(Receipts::failed)?;
+        db.finish().await
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{
+        DeviceId, EventId, IdentityId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
+    };
+    use reqwest::StatusCode;
+    use std::{iter, str};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Fixture {
+        connection: S3Connection,
+        store_id: StoreId,
+        placed: PlacedNamespace,
+        event: EventId,
+    }
+
+    impl Fixture {
+        fn new() -> anyhow::Result<Self> {
+            let store_id = StoreId::generate()?;
+            Ok(Self {
+                connection: WasmFixture::s3_connection()?,
+                placed: PlacedNamespace::vault(
+                    IdentityId::parse("idn_abcdefghijk")?,
+                    store_id.clone(),
+                ),
+                store_id,
+                event: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
+            })
+        }
+
+        fn store(&self) -> S3EventStore<'_> {
+            S3EventStore {
+                storage: S3Storage {
+                    connection: &self.connection,
+                },
+                placed: &self.placed,
+            }
+        }
+
+        fn first(&self, device: &str) -> anyhow::Result<S3SegmentWrite> {
+            let namespace = S3HeadNamespace {
+                connection: &self.connection,
+                placed: &self.placed,
+            };
+            let answer = S3Response {
+                status: StatusCode::OK,
+                body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+                    .into(),
+            };
+            let S3ManifestPage::Complete(inventory) = namespace.pages().accept(answer)? else {
+                anyhow::bail!("empty manifest page was not complete")
+            };
+            let publisher = namespace.publisher(&inventory, &DeviceId::parse(device)?)?;
+            Ok(publisher.first(&self.event)?)
+        }
+
+        async fn tamper(key: JsValue, value: JsValue) -> Result<(), NookError> {
+            let db = Receipts::open(TransactionMode::ReadWrite).await?;
+            db.rows
+                .put(&value, Some(&key))
+                .await
+                .map_err(Receipts::failed)?;
+            db.finish().await
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn restart_revalidates_cached_segments_and_evicts_only_corrupt_bytes()
+    -> anyhow::Result<()> {
+        let f = Fixture::new()?;
+        let write = f.first("0123456789abcdef")?;
+        let segment = write.segment();
+        let body = write.create(f.store().storage.signer())?.into_body();
+        let remote = FetchRoute::ok("GET", "/segments/", str::from_utf8(&body)?);
+        let stub = FetchStub::install(vec![remote])?;
+        for _ in 0..2 {
+            let entry = SegmentCache::read(&f.store(), &segment).await?;
+            assert_eq!(entry.event, f.event);
+        }
+        assert_eq!(stub.calls().len(), 1);
+        SegmentCache::pin(&f.store(), iter::once(&segment), iter::empty()).await?;
+        let another = f
+            .first("123456789abcdef0")?
+            .create(f.store().storage.signer())?
+            .into_body();
+        for value in [
+            JsValue::from_str("not a binary row"),
+            Uint8Array::new_with_length(65_536).into(),
+            Uint8Array::from(another.as_ref()).into(),
+        ] {
+            Fixture::tamper(SegmentCache::key(&segment), value).await?;
+            assert!(matches!(
+                SegmentCache::read(&f.store(), &segment).await,
+                Err(NookError::IndexedDb(_))
+            ));
+            assert!(matches!(
+                SegmentCache::load(&segment).await?,
+                Cached::Missing
+            ));
+            assert!(
+                SegmentCache::require_unfiled(&f.connection, &f.store_id)
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(stub.calls().len(), 1);
+        SegmentCache::remember(&segment, &body).await?;
+        assert!(matches!(
+            SegmentCache::load(&segment).await?,
+            Cached::Verified(_)
+        ));
+        NookDatabase::clear_vault_db().await?;
+        assert!(matches!(
+            SegmentCache::load(&segment).await?,
+            Cached::Missing
+        ));
+        SegmentCache::require_unfiled(&f.connection, &f.store_id).await?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn another_tab_cannot_erase_newer_floors_or_hide_a_publisher() -> anyhow::Result<()> {
+        let mut f = Fixture::new()?;
+        let a = f.first("0123456789abcdef")?.segment();
+        let b = f.first("123456789abcdef0")?.segment();
+        SegmentCache::pin(&f.store(), iter::once(&a), iter::empty()).await?;
+        let stale = SegmentCache::before_removal(&f.store()).await?;
+        SegmentCache::pin(&f.store(), [&a, &b].into_iter(), iter::empty()).await?;
+        assert!(SegmentCache::retire(&f.store(), stale).await.is_err());
+        assert!(
+            SegmentCache::pin(&f.store(), iter::once(&a), iter::once(&a))
+                .await
+                .is_err()
+        );
+        assert!(
+            SegmentCache::pin(&f.store(), iter::empty(), iter::empty())
+                .await
+                .is_err()
+        );
+        let mut other = WasmFixture::s3_draft();
+        other.key_prefix = "other".into();
+        let other = S3Connection::try_from(other)?;
+        SegmentCache::require_unfiled(&other, &f.store_id).await?;
+        let orig = f.placed.clone();
+        f.placed =
+            PlacedNamespace::vault(IdentityId::parse("idn_zyxwvutsrqp")?, f.store_id.clone());
+        let moved = f.first("0123456789abcdef")?.segment();
+        assert!(
+            SegmentCache::pin(&f.store(), iter::once(&moved), iter::once(&moved))
+                .await
+                .is_err()
+        );
+        f.placed = orig;
+        let current = SegmentCache::before_removal(&f.store()).await?;
+        SegmentCache::retire(&f.store(), current).await?;
+        SegmentCache::require_unfiled(&f.connection, &f.store_id).await?;
+        Ok(())
+    }
+}
