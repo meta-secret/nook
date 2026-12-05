@@ -295,7 +295,7 @@ mod tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{DriveEventParent, EventId, EventLogLocation, ProviderSecretText, StoreId};
-    use serde_json::json;
+    use serde::Serialize;
     use std::collections::BTreeSet;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -303,6 +303,100 @@ mod tests {
     const FILES: &str = "drive/v3/files?";
     const FIRST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
     const SECOND: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Properties {
+        Event { event_id: String },
+        Other { other: &'static str },
+        Empty {},
+    }
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct File {
+        id: &'static str,
+        name: String,
+        parents: Vec<&'static str>,
+        mime_type: &'static str,
+        trashed: bool,
+        app_properties: Properties,
+        created_time: &'static str,
+    }
+    impl File {
+        fn event(id: &'static str, digest: &str) -> Self {
+            Self {
+                id,
+                name: format!("{digest}.yaml"),
+                parents: vec!["vault"],
+                mime_type: "application/octet-stream",
+                trashed: false,
+                app_properties: Properties::Event {
+                    event_id: format!("sha256u:{digest}"),
+                },
+                created_time: "2026-11-01T12:00:00Z",
+            }
+        }
+        fn change(self) -> Delta {
+            Delta::Present {
+                file_id: self.id,
+                removed: false,
+                file: self,
+            }
+        }
+    }
+    #[derive(Serialize)]
+    #[serde(untagged, rename_all_fields = "camelCase")]
+    enum Delta {
+        Present {
+            file_id: &'static str,
+            removed: bool,
+            file: File,
+        },
+        Removed {
+            file_id: &'static str,
+            removed: bool,
+        },
+    }
+    impl Delta {
+        fn remove(file_id: &'static str) -> Self {
+            Self::Removed {
+                file_id,
+                removed: true,
+            }
+        }
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    enum Continuation {
+        NextPageToken(&'static str),
+        NewStartPageToken(&'static str),
+    }
+    #[derive(Serialize)]
+    struct Feed {
+        changes: Vec<Delta>,
+        #[serde(flatten)]
+        continuation: Continuation,
+    }
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StartPage {
+        start_page_token: &'static str,
+    }
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Inventory {
+        files: Vec<File>,
+        #[serde(flatten)]
+        completion: InventoryEnd,
+    }
+    #[derive(Serialize)]
+    #[serde(untagged, rename_all_fields = "camelCase")]
+    enum InventoryEnd {
+        Complete {},
+        Next { next_page_token: &'static str },
+        Truncated { incomplete_search: bool },
+    }
 
     struct Fixture {
         token: ProviderSecretText,
@@ -325,39 +419,48 @@ mod tests {
             }
         }
 
-        fn start() -> FetchRoute {
-            FetchRoute::ok("GET", START, r#"{"startPageToken":"initial"}"#)
+        fn start() -> anyhow::Result<FetchRoute> {
+            let response = StartPage {
+                start_page_token: "initial",
+            };
+            Ok(FetchRoute::ok(
+                "GET",
+                START,
+                &serde_json::to_string(&response)?,
+            ))
         }
-
-        fn file(id: &str, digest: &str, folder: &str) -> serde_json::Value {
-            json!({
-                "id":id, "name":format!("{digest}.yaml"), "parents":[folder],
-                "mimeType":"application/octet-stream", "trashed":false,
-                "appProperties":{"event_id":format!("sha256u:{digest}")},
-                "createdTime":"2026-11-01T12:00:00Z"
-            })
-        }
-
-        fn list() -> FetchRoute {
-            FetchRoute::ok(
+        fn inventory(files: Vec<File>, completion: InventoryEnd) -> anyhow::Result<FetchRoute> {
+            let response = Inventory { files, completion };
+            Ok(FetchRoute::ok(
                 "GET",
                 FILES,
-                &json!({"files":[Self::file("a", FIRST, "vault")]}).to_string(),
-            )
+                &serde_json::to_string(&response)?,
+            ))
         }
-
-        fn page(token: &str, response: &serde_json::Value) -> FetchRoute {
-            FetchRoute::ok(
+        fn list() -> anyhow::Result<FetchRoute> {
+            Self::inventory(vec![File::event("a", FIRST)], InventoryEnd::Complete {})
+        }
+        fn empty() -> anyhow::Result<FetchRoute> {
+            Self::inventory(vec![], InventoryEnd::Complete {})
+        }
+        fn page(
+            token: &str,
+            changes: Vec<Delta>,
+            continuation: Continuation,
+        ) -> anyhow::Result<FetchRoute> {
+            let response = Feed {
+                changes,
+                continuation,
+            };
+            Ok(FetchRoute::ok(
                 "GET",
                 &format!("changes?pageToken={token}&"),
-                &response.to_string(),
-            )
+                &serde_json::to_string(&response)?,
+            ))
         }
-
-        fn idle(token: &str) -> FetchRoute {
-            Self::page(token, &json!({"changes":[],"newStartPageToken":"warm"}))
+        fn idle(token: &str) -> anyhow::Result<FetchRoute> {
+            Self::page(token, vec![], Continuation::NewStartPageToken("warm"))
         }
-
         fn ids(digests: &[&str]) -> anyhow::Result<BTreeSet<EventId>> {
             digests
                 .iter()
@@ -380,24 +483,33 @@ mod tests {
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
         let stub = FetchStub::install(vec![
-            Fixture::start(),
-            FetchRoute::ok("GET", FILES, r#"{"files":[],"nextPageToken":"second"}"#),
-            Fixture::list(),
+            Fixture::start()?,
+            Fixture::inventory(
+                vec![],
+                InventoryEnd::Next {
+                    next_page_token: "second",
+                },
+            )?,
+            Fixture::list()?,
             Fixture::page(
                 "initial",
-                &json!({
-                    "changes":[{"fileId":"b","removed":false,"file":Fixture::file("b",SECOND,"vault")}],
-                    "nextPageToken":"drain"
-                }),
-            ),
+                vec![File::event("b", SECOND).change()],
+                Continuation::NextPageToken("drain"),
+            )?,
             Fixture::page(
                 "drain",
-                &json!({
-                    "changes":[{"fileId":"unrelated","removed":false,"file":Fixture::file("unrelated",FIRST,"another")}],
-                    "newStartPageToken":"warm"
-                }),
-            ),
-            Fixture::idle("warm"),
+                vec![
+                    File {
+                        parents: vec!["another"],
+                        name: "personal.txt".to_owned(),
+                        app_properties: Properties::Other { other: "value" },
+                        ..File::event("unrelated", FIRST)
+                    }
+                    .change(),
+                ],
+                Continuation::NewStartPageToken("warm"),
+            )?,
+            Fixture::idle("warm")?,
         ])?;
         let both = Fixture::ids(&[FIRST, SECOND])?;
         assert_eq!(store.discover_event_ids(&mut discovery).await?, both);
@@ -433,29 +545,35 @@ mod tests {
         let fixture = Fixture::new()?;
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
-        let mut trash = Fixture::file("new", SECOND, "vault");
-        *trash
-            .get_mut("trashed")
-            .ok_or_else(|| anyhow::anyhow!("missing trash flag"))? = json!(true);
+        let trash = File {
+            trashed: true,
+            ..File::event("new", SECOND)
+        };
         let stub = FetchStub::install(vec![
-            Fixture::start(),
-            Fixture::list(),
-            Fixture::idle("initial"),
+            Fixture::start()?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
             Fixture::page(
                 "warm",
-                &json!({"changes":[
-                {"fileId":"copy","removed":false,"file":Fixture::file("copy",FIRST,"vault")},
-                {"fileId":"a","removed":true},
-                {"fileId":"new","removed":false,"file":Fixture::file("new",SECOND,"vault")}
-            ],"newStartPageToken":"move"}),
-            ),
+                vec![
+                    File::event("copy", FIRST).change(),
+                    Delta::remove("a"),
+                    File::event("new", SECOND).change(),
+                ],
+                Continuation::NewStartPageToken("move"),
+            )?,
             Fixture::page(
                 "move",
-                &json!({"changes":[
-                {"fileId":"copy","removed":false,"file":Fixture::file("copy",FIRST,"other")},
-                {"fileId":"new","removed":false,"file":trash}
-            ],"newStartPageToken":"trash"}),
-            ),
+                vec![
+                    File {
+                        parents: vec!["other"],
+                        ..File::event("copy", FIRST)
+                    }
+                    .change(),
+                    trash.change(),
+                ],
+                Continuation::NewStartPageToken("trash"),
+            )?,
         ])?;
         assert_eq!(
             store.discover_event_ids(&mut discovery).await?,
@@ -484,35 +602,47 @@ mod tests {
         for fault in [
             FetchRoute::failing("GET", "pageToken=last", 403),
             FetchRoute::failing("GET", "pageToken=last", 410),
-            Fixture::page("last", &json!({"changes":[]})),
-            Fixture::page("last", &json!({"changes":[],"nextPageToken":"warm"})),
-            Fixture::page("last", &json!({"changes":[],"newStartPageToken":""})),
-            Fixture::page(
-                "last",
-                &json!({"changes":[],"newStartPageToken":"next","nextPageToken":"more"}),
+            FetchRoute::ok("GET", "pageToken=last", r#"{"changes":[]}"#),
+            Fixture::page("last", vec![], Continuation::NextPageToken("warm"))?,
+            FetchRoute::ok(
+                "GET",
+                "pageToken=last",
+                r#"{"changes":[],"newStartPageToken":""}"#,
+            ),
+            FetchRoute::ok(
+                "GET",
+                "pageToken=last",
+                r#"{"changes":[],"newStartPageToken":"next","nextPageToken":"more"}"#,
+            ),
+            FetchRoute::ok(
+                "GET",
+                "pageToken=last",
+                r#"{"changes":[{"fileId":"b","removed":false}],"newStartPageToken":"next"}"#,
             ),
             Fixture::page(
                 "last",
-                &json!({"changes":[{"fileId":"b","removed":false}],"newStartPageToken":"next"}),
-            ),
-            Fixture::page(
-                "last",
-                &json!({"changes":[{"fileId":"b","removed":false,"file":Fixture::file("c", SECOND, "vault")}],"newStartPageToken":"next"}),
-            ),
+                vec![Delta::Present {
+                    file_id: "b",
+                    removed: false,
+                    file: File::event("c", SECOND),
+                }],
+                Continuation::NewStartPageToken("next"),
+            )?,
         ] {
             let mut discovery = DriveDiscovery::default();
             let stub = FetchStub::install(vec![
-                Fixture::start(),
-                Fixture::list(),
-                Fixture::idle("initial"),
+                Fixture::start()?,
+                Fixture::list()?,
+                Fixture::idle("initial")?,
                 Fixture::page(
                     "warm",
-                    &json!({"changes":[{"fileId":"a","removed":true}],"nextPageToken":"last"}),
-                ),
+                    vec![Delta::remove("a")],
+                    Continuation::NextPageToken("last"),
+                )?,
                 fault,
-                Fixture::start(),
-                Fixture::list(),
-                Fixture::idle("initial"),
+                Fixture::start()?,
+                Fixture::list()?,
+                Fixture::idle("initial")?,
             ])?;
             let expected = Fixture::ids(&[FIRST])?;
             assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
@@ -536,33 +666,32 @@ mod tests {
     async fn folder_and_visibility_changes_inspect_the_current_inventory() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let store = fixture.store("vault");
-        let mut folder = Fixture::file("root", FIRST, "another");
-        *folder
-            .get_mut("mimeType")
-            .ok_or_else(|| anyhow::anyhow!("missing mime type"))? =
-            json!("application/vnd.google-apps.folder");
-        if let Some(fields) = folder.as_object_mut() {
-            fields.remove("appProperties");
-        }
-        let mut invisible = Fixture::file("a", FIRST, "vault");
-        *invisible
-            .get_mut("parents")
-            .ok_or_else(|| anyhow::anyhow!("missing parent list"))? = json!([]);
+        let folder = File {
+            mime_type: "application/vnd.google-apps.folder",
+            parents: vec!["another"],
+            app_properties: Properties::Empty {},
+            ..File::event("root", FIRST)
+        };
+        let invisible = File {
+            parents: vec![],
+            ..File::event("a", FIRST)
+        };
         for change in [
-            json!({"fileId":"root","removed":false,"file":folder}),
-            json!({"fileId":"a","removed":false,"file":invisible}),
-            json!({"fileId":"unidentified","removed":true}),
+            folder.change(),
+            invisible.change(),
+            Delta::remove("unidentified"),
         ] {
             let mut discovery = DriveDiscovery::default();
             let stub = FetchStub::install(vec![
-                Fixture::start(),
-                Fixture::list(),
-                Fixture::idle("initial"),
+                Fixture::start()?,
+                Fixture::list()?,
+                Fixture::idle("initial")?,
                 Fixture::page(
                     "warm",
-                    &json!({"changes":[change],"newStartPageToken":"next"}),
-                ),
-                FetchRoute::ok("GET", FILES, r#"{"files":[]}"#),
+                    vec![change],
+                    Continuation::NewStartPageToken("next"),
+                )?,
+                Fixture::empty()?,
             ])?;
             assert_eq!(
                 store.discover_event_ids(&mut discovery).await?,
@@ -592,15 +721,15 @@ mod tests {
         };
         let mut discovery = DriveDiscovery::default();
         let stub = FetchStub::install(vec![
-            Fixture::start(),
-            Fixture::list(),
-            Fixture::idle("initial"),
-            Fixture::start(),
-            FetchRoute::ok("GET", FILES, r#"{"files":[]}"#),
-            Fixture::idle("initial"),
-            Fixture::start(),
-            Fixture::list(),
-            Fixture::idle("initial"),
+            Fixture::start()?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
+            Fixture::start()?,
+            Fixture::empty()?,
+            Fixture::idle("initial")?,
+            Fixture::start()?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
         ])?;
         assert_eq!(
             fixture
@@ -646,11 +775,26 @@ mod tests {
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
         let stub = FetchStub::install(vec![
-            Fixture::start(),
-            FetchRoute::ok("GET", FILES, r#"{"files":[],"incompleteSearch":true}"#),
-            Fixture::start(),
-            FetchRoute::ok("GET", FILES, r#"{"files":[],"nextPageToken":"repeat"}"#),
-            FetchRoute::ok("GET", FILES, r#"{"files":[],"nextPageToken":"repeat"}"#),
+            Fixture::start()?,
+            Fixture::inventory(
+                vec![],
+                InventoryEnd::Truncated {
+                    incomplete_search: true,
+                },
+            )?,
+            Fixture::start()?,
+            Fixture::inventory(
+                vec![],
+                InventoryEnd::Next {
+                    next_page_token: "repeat",
+                },
+            )?,
+            Fixture::inventory(
+                vec![],
+                InventoryEnd::Next {
+                    next_page_token: "repeat",
+                },
+            )?,
             FetchRoute::failing("GET", START, 401),
         ])?;
         for expected in [2, 5, 6] {
@@ -674,24 +818,30 @@ mod tests {
         let fixture = Fixture::new()?;
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
-        let unrelated =
-            json!({"id":"note","name":"note.yaml","createdTime":"2026-11-01T12:00:00Z"});
-        let incomplete = json!({"id":"truncated","name":format!("{FIRST}.yaml"),"appProperties":{"event_id":format!("sha256u:{FIRST}")}});
+        let unrelated = File {
+            name: "note.yaml".to_owned(),
+            app_properties: Properties::Empty {},
+            ..File::event("note", FIRST)
+        };
         let stub = FetchStub::install(vec![
-            Fixture::start(),
-            FetchRoute::ok("GET", FILES, &json!({"files":[incomplete]}).to_string()),
-            Fixture::page(
-                "initial",
-                &json!({"changes":[{"fileId":"b","removed":false,"file":Fixture::file("b",SECOND,"vault")}],"newStartPageToken":"discard"}),
-            ),
-            Fixture::start(),
+            Fixture::start()?,
             FetchRoute::ok(
                 "GET",
                 FILES,
-                &json!({"files":[unrelated,Fixture::file("b",SECOND,"vault")]}).to_string(),
+                r#"{"files":[{"id":"truncated","name":"ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml","appProperties":{"event_id":"sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0"}}]}"#,
             ),
-            Fixture::idle("initial"),
-            Fixture::idle("warm"),
+            Fixture::page(
+                "initial",
+                vec![File::event("b", SECOND).change()],
+                Continuation::NewStartPageToken("discard"),
+            )?,
+            Fixture::start()?,
+            Fixture::inventory(
+                vec![unrelated, File::event("b", SECOND)],
+                InventoryEnd::Complete {},
+            )?,
+            Fixture::idle("initial")?,
+            Fixture::idle("warm")?,
         ])?;
         let expected = Fixture::ids(&[SECOND])?;
         assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
