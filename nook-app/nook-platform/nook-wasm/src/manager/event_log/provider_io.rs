@@ -97,7 +97,7 @@ impl NookVaultManager {
     /// Where a write of one log goes: where the provider already files it, or,
     /// for a vault it does not hold yet, a new folder under the identity of
     /// this installation's unlocked app key, which the provider remembers.
-    async fn placed_for_write(
+    pub(super) async fn placed_for_write(
         &self,
         remote: &PreparedRemote,
         location: &EventLogLocation,
