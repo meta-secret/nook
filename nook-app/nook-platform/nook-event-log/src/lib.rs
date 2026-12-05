@@ -34,6 +34,7 @@ mod fingerprint;
 mod graph;
 mod identity_control;
 mod location;
+mod manifest;
 mod projection;
 mod remote_epoch_visibility;
 mod signing;
@@ -76,6 +77,7 @@ pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
     VaultPlacement,
 };
+pub use manifest::{ManifestAddition, ManifestChange, ManifestDocument, ManifestHead};
 pub use nook_replication::CausalGraphEventCount as EventCount;
 pub use projection::{
     EpochCheckpoint, ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin,
