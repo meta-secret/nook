@@ -77,7 +77,10 @@ pub use location::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
     VaultPlacement,
 };
-pub use manifest::{ManifestAddition, ManifestChange, ManifestDocument, ManifestHead};
+pub use manifest::{
+    ManifestAddition, ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement,
+    ManifestPublisher,
+};
 pub use nook_replication::CausalGraphEventCount as EventCount;
 pub use projection::{
     EpochCheckpoint, ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin,

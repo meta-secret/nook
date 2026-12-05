@@ -336,7 +336,10 @@ pub use nook_event_log::{
     PROVIDER_ROOT_DIR, PlacedNamespace, ProviderMountId, S3MountTarget, VaultAuthorizedRoster,
     VaultPlacement, VaultRosterMember,
 };
-pub use nook_event_log::{ManifestAddition, ManifestChange, ManifestDocument, ManifestHead};
+pub use nook_event_log::{
+    ManifestAddition, ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement,
+    ManifestPublisher,
+};
 pub use password::{
     MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet, PasswordGeneration,
     PasswordGenerationOptions, PasswordStrengthLevel,

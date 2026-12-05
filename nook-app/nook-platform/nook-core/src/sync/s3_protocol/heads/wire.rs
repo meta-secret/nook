@@ -6,7 +6,7 @@
 //! The V2 inventory carries only canonical one-event Automerge additions.
 //! The independent placement claim remains V1.
 use super::{Address, DigestKey, EventId, ManifestChange, ManifestHead, S3RequestFailure};
-use nook_event_log::ManifestAddition;
+use nook_event_log::{ManifestAddition, ManifestPlacement, ManifestPublisher};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -45,8 +45,10 @@ impl Previous {
             Self::Prior { head, .. } => Some(head),
         };
         ManifestChange::build(ManifestAddition {
-            placement: &address.placement.0,
-            publisher: &address.publisher.0,
+            placement: &ManifestPlacement::parse(&address.placement.0)
+                .map_err(|_| S3RequestFailure::MalformedResponse)?,
+            publisher: &ManifestPublisher::parse(&address.publisher.0)
+                .map_err(|_| S3RequestFailure::MalformedResponse)?,
             prior,
             event,
         })

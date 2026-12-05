@@ -1,6 +1,6 @@
 //! Append-only discovery metadata. Only locally constructed Automerge changes
 //! enter a document. The signed event graphs still authorize every event.
-use crate::{EventError, EventId, EventResult};
+use crate::{EventError, EventId, EventResult, Sha256Hex};
 use automerge::ObjId;
 use automerge::legacy::{Key, ObjectId, Op, OpType, SortedVec};
 use automerge::{
@@ -14,11 +14,50 @@ use std::num::NonZeroU64;
 
 const MAX_CHANGES: u64 = 1_000_000;
 
+/// The manifest wire requires lowercase, unpadded SHA-256 digests.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+struct ManifestDigest(Sha256Hex);
+
+impl ManifestDigest {
+    fn parse(raw: &str) -> EventResult<Self> {
+        let digest = Sha256Hex::parse(raw).map_err(|_| EventError::InvalidManifestChange)?;
+        if raw != digest.as_str() || raw.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Err(EventError::InvalidManifestChange);
+        }
+        Ok(Self(digest))
+    }
+
+    fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+/// The exact identity or vault path bound by a manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestPlacement(ManifestDigest);
+
+impl ManifestPlacement {
+    pub fn parse(raw: &str) -> EventResult<Self> {
+        ManifestDigest::parse(raw).map(Self)
+    }
+}
+
+/// The publisher slot within its placement, independent of credentials.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestPublisher(ManifestDigest);
+
+impl ManifestPublisher {
+    pub fn parse(raw: &str) -> EventResult<Self> {
+        ManifestDigest::parse(raw).map(Self)
+    }
+}
+
 /// A publisher commits precisely one event key per change.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "WireHead")]
 pub struct ManifestHead {
-    hash: String,
+    hash: ManifestDigest,
     sequence: NonZeroU64,
 }
 
@@ -35,9 +74,8 @@ impl TryFrom<WireHead> for ManifestHead {
         if value.sequence.get() > MAX_CHANGES {
             return Err(EventError::InvalidManifestChange);
         }
-        Self::check_digest(&value.hash)?;
         Ok(Self {
-            hash: value.hash,
+            hash: ManifestDigest::parse(&value.hash)?,
             sequence: value.sequence,
         })
     }
@@ -46,26 +84,15 @@ impl TryFrom<WireHead> for ManifestHead {
 impl ManifestHead {
     #[must_use]
     pub fn hash(&self) -> &str {
-        &self.hash
-    }
-
-    fn check_digest(digest: &str) -> EventResult<()> {
-        if digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        {
-            return Err(EventError::InvalidManifestChange);
-        }
-        Ok(())
+        self.hash.as_str()
     }
 }
 
 /// Inputs to a single immutable addition. Digests are lowercase SHA-256 hex.
 #[derive(Clone, Copy)]
 pub struct ManifestAddition<'a> {
-    pub placement: &'a str,
-    pub publisher: &'a str,
+    pub placement: &'a ManifestPlacement,
+    pub publisher: &'a ManifestPublisher,
     pub prior: Option<&'a ManifestHead>,
     pub event: &'a EventId,
 }
@@ -74,7 +101,7 @@ pub struct ManifestAddition<'a> {
 /// exposed. Callers compare the wire image with the reconstructed addition.
 #[derive(Debug, Clone)]
 pub struct ManifestChange {
-    placement: String,
+    placement: ManifestPlacement,
     event: EventId,
     head: ManifestHead,
     change: Change,
@@ -82,15 +109,13 @@ pub struct ManifestChange {
 
 impl ManifestChange {
     pub fn build(input: ManifestAddition<'_>) -> EventResult<Self> {
-        ManifestHead::check_digest(input.placement)?;
-        ManifestHead::check_digest(input.publisher)?;
         if EventId::parse(input.event.as_str())? != *input.event {
             return Err(EventError::InvalidManifestChange);
         }
         let actor = Sha256::new()
             .chain_update(b"nook:manifest:automerge:v1:")
-            .chain_update(input.placement)
-            .chain_update(input.publisher)
+            .chain_update(input.placement.0.as_str())
+            .chain_update(input.publisher.0.as_str())
             .finalize();
         let (sequence, deps) = match input.prior {
             None => (NonZeroU64::MIN, Vec::new()),
@@ -101,7 +126,7 @@ impl ManifestChange {
                     .filter(|seq| seq.get() <= MAX_CHANGES)
                     .ok_or(EventError::InvalidManifestChange)?;
                 let dep = prior
-                    .hash
+                    .hash()
                     .parse::<ChangeHash>()
                     .map_err(|_| EventError::InvalidManifestChange)?;
                 (next, vec![dep])
@@ -132,7 +157,7 @@ impl ManifestChange {
             placement: input.placement.to_owned(),
             event: input.event.clone(),
             head: ManifestHead {
-                hash: change.hash().to_string(),
+                hash: ManifestDigest::parse(&change.hash().to_string())?,
                 sequence,
             },
             change,
@@ -155,7 +180,7 @@ impl ManifestChange {
 #[derive(Clone, Default)]
 pub struct ManifestDocument {
     document: Automerge,
-    placement: Option<String>,
+    placement: Option<ManifestPlacement>,
     tips: BTreeMap<ActorId, (ChangeHash, u64)>,
     count: u64,
 }
@@ -246,16 +271,16 @@ mod tests {
     use serde_json::json;
 
     struct Publisher {
-        scope: String,
-        actor: String,
+        scope: ManifestPlacement,
+        actor: ManifestPublisher,
     }
 
     impl Publisher {
-        fn new(actor: &str) -> Self {
-            Self {
-                scope: "ab".repeat(32),
-                actor: actor.repeat(32),
-            }
+        fn new(actor: &str) -> EventResult<Self> {
+            Ok(Self {
+                scope: ManifestPlacement::parse(&"ab".repeat(32))?,
+                actor: ManifestPublisher::parse(&actor.repeat(32))?,
+            })
         }
         fn add(
             &self,
@@ -273,12 +298,16 @@ mod tests {
 
     #[test]
     fn canonical_bytes_match_native_automerge_transactions() -> anyhow::Result<()> {
-        let publisher = Publisher::new("11");
+        let publisher = Publisher::new("11")?;
         let one = publisher.add(&EventId::from_sha256_hex(&"55".repeat(32))?, None)?;
         let two = publisher.add(
             &EventId::from_sha256_hex(&"66".repeat(32))?,
             Some(one.head()),
         )?;
+        assert_eq!(
+            one.change.actor_id().to_hex_string(),
+            "a8186129246240e1f579be7c24002bc6ef9bbeb1d438040c7acbed2941e14089"
+        );
         let mut doc = Automerge::new().with_actor(one.change.actor_id().clone());
         for addition in [one, two] {
             let mut txn = doc.transaction();
@@ -297,8 +326,8 @@ mod tests {
 
     #[test]
     fn independent_publishers_converge_and_can_relay_the_same_event() -> anyhow::Result<()> {
-        let laptop = Publisher::new("11");
-        let phone = Publisher::new("22");
+        let laptop = Publisher::new("11")?;
+        let phone = Publisher::new("22")?;
         let shared = EventId::from_sha256_hex(&"aa".repeat(32))?;
         let left = EventId::from_sha256_hex(&"bb".repeat(32))?;
         let right = EventId::from_sha256_hex(&"cc".repeat(32))?;
@@ -329,7 +358,7 @@ mod tests {
     #[test]
     fn an_unseen_prior_a_false_sequence_or_a_publisher_fork_cannot_enter_the_document()
     -> anyhow::Result<()> {
-        let publisher = Publisher::new("11");
+        let publisher = Publisher::new("11")?;
         let one = EventId::from_sha256_hex(&"11".repeat(32))?;
         let two = EventId::from_sha256_hex(&"22".repeat(32))?;
         let root = publisher.add(&one, None)?;
@@ -350,8 +379,8 @@ mod tests {
                 .apply([publisher.add(&two, Some(fork.head()))?])
                 .is_err()
         );
-        let mut other = Publisher::new("11");
-        other.scope = "ef".repeat(32);
+        let mut other = Publisher::new("11")?;
+        other.scope = ManifestPlacement::parse(&"ef".repeat(32))?;
         assert!(warm.clone().apply([other.add(&two, None)?]).is_err());
         let repeated = publisher.add(&one, Some(root.head()))?;
         assert!(warm.clone().apply([repeated.clone()]).is_err());
@@ -362,7 +391,7 @@ mod tests {
 
     #[test]
     fn cold_replay_and_warm_extension_across_a_batch_boundary_agree() -> anyhow::Result<()> {
-        let publisher = Publisher::new("11");
+        let publisher = Publisher::new("11")?;
         let mut changes = Vec::<ManifestChange>::new();
         for n in 0..515 {
             let id = EventId::from_sha256_hex(&format!("{n:064x}"))?;
@@ -381,6 +410,19 @@ mod tests {
     }
 
     #[test]
+    fn manifest_identity_digests_require_exact_lowercase_wire_values() {
+        for invalid in [
+            "ff".to_owned(),
+            "AA".repeat(32),
+            format!(" {}", "aa".repeat(32)),
+            "gg".repeat(32),
+        ] {
+            assert!(ManifestPlacement::parse(&invalid).is_err());
+            assert!(ManifestPublisher::parse(&invalid).is_err());
+        }
+    }
+
+    #[test]
     fn noncanonical_heads_and_oversized_sequences_are_rejected() -> anyhow::Result<()> {
         let hash = "ff".repeat(32);
         for body in [
@@ -394,7 +436,7 @@ mod tests {
         }
         let limit: ManifestHead =
             serde_json::from_value(json!({"hash":hash,"sequence":1_000_000}))?;
-        let publisher = Publisher::new("aa");
+        let publisher = Publisher::new("aa")?;
         let event = EventId::from_sha256_hex(&hash)?;
         assert!(publisher.add(&event, Some(&limit)).is_err());
         assert!(
