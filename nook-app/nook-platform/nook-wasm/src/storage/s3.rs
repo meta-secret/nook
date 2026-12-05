@@ -194,7 +194,12 @@ impl S3EventStore<'_> {
                 event,
                 body: &requested,
             })?;
-            let reply = S3Storage::head_status(request).await?;
+            // Encrypted event bodies may include attachments. Do not apply the
+            // small metadata request deadline to a potentially large upload.
+            let reply = S3Response {
+                status: S3Storage::execute(request).await?.status(),
+                body: Vec::new().into(),
+            };
             if reply.status == StatusCode::CONFLICT {
                 continue;
             }
