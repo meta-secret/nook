@@ -166,3 +166,123 @@ impl Observed {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nook_auth2::{IdentityId, StoreId};
+
+    struct Feed {
+        scope: Sha256Hex,
+        placed: PlacedNamespace,
+    }
+
+    impl Feed {
+        fn new() -> anyhow::Result<Self> {
+            Ok(Self {
+                scope: Sha256Hex::from_bytes(b"native target"),
+                placed: PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?),
+            })
+        }
+
+        fn stage(
+            &self,
+            prior: &CloudInventory,
+            ids: &BTreeSet<EventId>,
+        ) -> EventResult<CloudInventory> {
+            prior.observe(CloudInventoryUpdate {
+                scope: &self.scope,
+                placement: &self.placed,
+                ids,
+            })
+        }
+    }
+
+    impl CloudInventory {
+        fn observed_state(&self) -> anyhow::Result<&Arc<Observed>> {
+            self.observed
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("observation missing"))
+        }
+    }
+
+    #[test]
+    fn independent_cloud_order_and_batches_produce_the_same_automerge_heads() -> anyhow::Result<()>
+    {
+        let feed = Feed::new()?;
+        let ids = (0..1024)
+            .map(|n| EventId::from_sha256_hex(&format!("{n:064x}")))
+            .collect::<EventResult<BTreeSet<_>>>()?;
+        let cold = feed.stage(&CloudInventory::default(), &ids)?;
+        let suffix = ids.iter().rev().take(500).cloned().collect::<BTreeSet<_>>();
+        let partial = feed.stage(&CloudInventory::default(), &suffix)?;
+        let warm = feed.stage(&partial, &ids)?;
+        assert_eq!(partial.event_ids(), suffix);
+        assert_eq!(cold.event_ids(), ids);
+        assert_eq!(warm.event_ids(), ids);
+        let expected = cold.observed_state()?;
+        let actual = warm.observed_state()?;
+        assert_eq!(expected.partitions.len(), actual.partitions.len());
+        for (key, doc) in &expected.partitions {
+            let replica = actual
+                .partitions
+                .get(key)
+                .ok_or_else(|| anyhow::anyhow!("missing partition"))?;
+            assert_eq!(doc.document.get_heads(), replica.document.get_heads());
+            assert_eq!(doc.event_ids()?, replica.event_ids()?);
+            assert_eq!(doc.document.get_heads().len(), doc.event_ids()?.len());
+        }
+
+        let replay = feed.stage(&warm, &ids)?;
+        assert!(Arc::ptr_eq(actual, replay.observed_state()?));
+        let mut extended = ids.clone();
+        extended.insert(EventId::from_sha256_hex(&"ff".repeat(32))?);
+        let advanced = feed.stage(&warm, &extended)?;
+        assert_eq!(advanced.event_ids(), extended);
+        assert_eq!(warm.event_ids(), ids);
+        let next = advanced.observed_state()?;
+        let changed = next
+            .partitions
+            .iter()
+            .filter(|(key, doc)| {
+                !actual
+                    .partitions
+                    .get(key)
+                    .is_some_and(|old| Arc::ptr_eq(old, doc))
+            })
+            .count();
+        assert_eq!(changed, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_partial_feed_or_different_placement_cannot_replace_admitted_membership()
+    -> anyhow::Result<()> {
+        let mut feed = Feed::new()?;
+        let original = EventId::from_sha256_hex(&"11".repeat(32))?;
+        let replacement = EventId::from_sha256_hex(&"22".repeat(32))?;
+        let ids = BTreeSet::from([original]);
+        let empty = feed.stage(&CloudInventory::default(), &BTreeSet::new())?;
+        empty.require_empty()?;
+        let accepted = feed.stage(&empty, &ids)?;
+        assert!(accepted.require_empty().is_err());
+        assert!(feed.stage(&accepted, &BTreeSet::new()).is_err());
+        assert!(
+            feed.stage(&accepted, &BTreeSet::from([replacement]))
+                .is_err()
+        );
+        let mut invalid = ids.clone();
+        invalid.insert(EventId::from_trusted("malformed".to_owned()));
+        assert!(feed.stage(&accepted, &invalid).is_err());
+        feed.placed = PlacedNamespace::vault(
+            feed.placed.identity().clone(),
+            StoreId::parse("store_abcdefghijk")?,
+        );
+        assert!(feed.stage(&accepted, &ids).is_err());
+        let mut changed_target = Feed::new()?;
+        changed_target.scope = Sha256Hex::from_bytes(b"other provider");
+        assert!(changed_target.stage(&accepted, &ids).is_err());
+        assert_eq!(accepted.event_ids(), ids);
+        Ok(())
+    }
+}
