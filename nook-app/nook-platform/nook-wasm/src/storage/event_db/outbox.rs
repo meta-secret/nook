@@ -1,8 +1,8 @@
 //! Provider outbox rows and their ordered index share one `IndexedDB` snapshot.
 //! Overlapping read/write transactions serialize across browser connections.
 use super::{
-    EventDbAppendOutboxIndex, EventDbOutboxKey, EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry,
-    NookDatabase, NookError, STORE_OUTBOX, StoredStringRecord,
+    EventDbOutboxKey, EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry, NookDatabase, NookError,
+    STORE_OUTBOX, StoredStringRecord,
 };
 use futures_util::future::try_join;
 use rexie::{Rexie, Store, Transaction, TransactionMode};
@@ -10,7 +10,6 @@ use std::str;
 
 enum OutboxMutation<'a> {
     Queue(&'a str),
-    IndexExisting,
     Remove,
 }
 
@@ -114,14 +113,6 @@ impl OutboxTransaction {
                     ids.push(key.event_id.to_owned());
                 }
             }
-            // A delayed second call must not resurrect a row acknowledged by another tab.
-            OutboxMutation::IndexExisting if indexed => return Ok(()),
-            OutboxMutation::IndexExisting => match self.read(&row_key).await? {
-                StoredStringRecord::Stored(text) if !text.is_empty() => {
-                    ids.push(key.event_id.to_owned());
-                }
-                StoredStringRecord::Stored(_) | StoredStringRecord::MissingKey => return Ok(()),
-            },
         }
         let encode = |text: &str| {
             serde_wasm_bindgen::to_value(text)
@@ -147,9 +138,6 @@ impl OutboxTransaction {
                 try_join(self.store.delete(row_key), save_index)
                     .await
                     .map_err(|error| Self::error(&error))?;
-            }
-            OutboxMutation::IndexExisting => {
-                save_index.await.map_err(|error| Self::error(&error))?;
             }
         }
         Ok(())
@@ -207,23 +195,6 @@ impl NookDatabase {
         let transaction = OutboxTransaction::begin(&db, TransactionMode::ReadOnly)?;
         let rows = transaction.rows(provider_id).await;
         transaction.finish(rows).await
-    }
-
-    pub(crate) async fn append_outbox_index(
-        request: EventDbAppendOutboxIndex<'_>,
-    ) -> Result<(), NookError> {
-        let EventDbAppendOutboxIndex {
-            provider_id,
-            event_id,
-        } = request;
-        OutboxTransaction::update(
-            EventDbOutboxKey {
-                provider_id,
-                event_id,
-            },
-            OutboxMutation::IndexExisting,
-        )
-        .await
     }
 
     pub(crate) async fn remove_outbox_entry(
@@ -299,21 +270,6 @@ mod tests {
             bytes: b"encrypted-one",
         })
         .await?;
-        NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
-            provider_id: "drive",
-            event_id: "event-2",
-        })
-        .await?;
-        NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
-            provider_id: "drive",
-            event_id: "event-2",
-        })
-        .await?;
-        NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
-            provider_id: "drive",
-            event_id: "event-1",
-        })
-        .await?;
         assert_eq!(
             NookDatabase::load_outbox("drive").await?,
             vec![
@@ -365,26 +321,23 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn queue_is_durable_before_a_separate_index_call_and_a_late_call_cannot_resurrect_it()
+    async fn duplicate_queue_is_indexed_once_and_acknowledgement_removes_both_records()
     -> anyhow::Result<()> {
         let provider_id = &StoreId::generate()?.to_string();
         let event_id = "event";
-        NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
-            provider_id,
-            event_id,
-            bytes: b"encrypted",
-        })
-        .await?;
+        for _ in 0..2 {
+            NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
+                provider_id,
+                event_id,
+                bytes: b"encrypted",
+            })
+            .await?;
+        }
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
             [(event_id.to_owned(), b"encrypted".to_vec())]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
-            provider_id,
-            event_id,
-        })
-        .await?;
-        NookDatabase::append_outbox_index(EventDbAppendOutboxIndex {
             provider_id,
             event_id,
         })
