@@ -4,6 +4,7 @@ use super::{ProjectedSecretLifecycle, SecretReplacementConflict, VaultProjection
 use crate::{EventGraph, EventId};
 use nook_auth2::SecretId;
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 
 #[derive(Default)]
 pub(super) struct ReplacementHistory {
@@ -33,7 +34,7 @@ impl ReplacementHistory {
                 continue;
             };
             let Some(_) = others.iter().enumerate().find(|(index, (id, _))| {
-                std::iter::once(first)
+                iter::once(first)
                     .chain(others.iter().take(*index))
                     .any(|(other, _)| graph.are_concurrent(id, other))
             }) else {
@@ -373,6 +374,189 @@ mod tests {
                     entry.lifecycle,
                     crate::ProjectedSecretLifecycle::Deleted { .. }
                 ))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn agreeing_choices_coalesce_and_do_not_reopen_a_conflict() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let left = fork.resolve(LEFT)?;
+        let mut later_clock = left.body.clone();
+        later_clock.created_at = Fixture::ts("2040-01-01T00:00:00Z");
+        let second = VaultEvent::sign(later_clock, &fork.key)?;
+        assert_ne!(left.id()?, second.id()?);
+        let result = fork.project(&[left, second])?;
+        assert!(result.replacement_conflicts.is_empty());
+        assert!(
+            result
+                .secrets
+                .get(&Fixture::sid(LEFT))
+                .is_some_and(|entry| matches!(
+                    entry.lifecycle,
+                    crate::ProjectedSecretLifecycle::Live
+                ))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_edit_unseen_by_a_rejection_survives_and_keeps_its_lineage() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let right = Edit {
+            parent: &fork.right,
+            from: RIGHT,
+            to: RIGHT_TIP,
+            timestamp: "2020-01-01T00:00:00Z",
+        }
+        .sign(&fork.key)?;
+        let decision = fork.resolve(LEFT)?;
+        let later = [decision, right.clone()];
+        assert_eq!(
+            fork.candidates(&later)?,
+            BTreeSet::from([Fixture::sid(LEFT), Fixture::sid(RIGHT_TIP)])
+        );
+        assert_eq!(
+            fork.project(&later)?
+                .secrets
+                .get(&Fixture::sid(RIGHT))
+                .map(|record| &record.lifecycle),
+            Some(&crate::ProjectedSecretLifecycle::Deleted { by: right.id()? })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn branch_deletion_requires_confirmation_but_cannot_be_reversed_by_a_choice()
+    -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let deleted = Fixture::signed_operation(
+            &fork.key,
+            vec![fork.right.id()?],
+            VaultOperation::SecretDeleted {
+                secret_id: Fixture::sid(RIGHT),
+            },
+        )?;
+        let mut stale = fork.resolve(RIGHT)?.body;
+        stale.parents = vec![deleted.id()?, fork.left.id()?];
+        let invalid = VaultEvent::sign(stale, &fork.key)?;
+        assert_eq!(
+            fork.candidates(&[deleted.clone(), invalid.clone()])?,
+            BTreeSet::from([Fixture::sid(LEFT)])
+        );
+        let confirm = Fixture::signed_operation(
+            &fork.key,
+            vec![invalid.id()?],
+            VaultOperation::SecretConflictResolved {
+                old_id: Fixture::sid(ROOT),
+                chosen_secret_id: Fixture::sid(LEFT),
+                rejected_secret_ids: vec![],
+            },
+        )?;
+        assert!(
+            fork.project(&[deleted, invalid, confirm])?
+                .replacement_conflicts
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_resolution_can_neither_choose_nor_reject_an_unrelated_record() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let unrelated = Fixture::secret_created(vec![fork.base.clone()], THIRD, &fork.key)?;
+        let decide = |chosen: &str, rejected: &str| -> anyhow::Result<VaultEvent> {
+            Ok(Fixture::signed_operation(
+                &fork.key,
+                vec![fork.left.id()?, fork.right.id()?, unrelated.id()?],
+                VaultOperation::SecretConflictResolved {
+                    old_id: Fixture::sid(ROOT),
+                    chosen_secret_id: Fixture::sid(chosen),
+                    rejected_secret_ids: vec![Fixture::sid(rejected)],
+                },
+            )?)
+        };
+        let events = [
+            unrelated.clone(),
+            decide(THIRD, LEFT)?,
+            decide(LEFT, THIRD)?,
+        ];
+        assert_eq!(
+            fork.candidates(&events)?,
+            BTreeSet::from([Fixture::sid(LEFT), Fixture::sid(RIGHT)])
+        );
+        assert!(
+            fork.project(&events)?
+                .secrets
+                .get(&Fixture::sid(THIRD))
+                .is_some_and(|entry| matches!(
+                    entry.lifecycle,
+                    crate::ProjectedSecretLifecycle::Live
+                ))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn different_encrypted_versions_cannot_share_one_replacement_id() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let mut body = fork.right.body.clone();
+        let [VaultOperation::SecretReplaced { new_secret, .. }] = body.operations.as_mut_slice()
+        else {
+            anyhow::bail!("expected replacement");
+        };
+        new_secret.id = Fixture::sid(LEFT);
+        let collision = VaultEvent::sign(body, &fork.key)?;
+        let result = fork.project(&[collision]);
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_rotation_keeps_both_reencrypted_candidates_but_not_the_old_payload() -> anyhow::Result<()>
+    {
+        let fork = Fork::new()?;
+        let revoke = Fixture::signed_operation(
+            &fork.key,
+            vec![fork.left.id()?, fork.right.id()?],
+            VaultOperation::DeviceRevoked {
+                device_id: nook_auth2::DeviceId::parse("fedcba9876543210")?,
+            },
+        )?;
+        let mut secrets = Vec::new();
+        for branch in [&fork.left, &fork.right] {
+            let [VaultOperation::SecretReplaced { new_secret, .. }] =
+                branch.body.operations.as_slice()
+            else {
+                anyhow::bail!("expected a replacement");
+            };
+            let mut reencrypted = new_secret.clone();
+            reencrypted.ciphertext =
+                nook_auth2::OpaqueCiphertext::from_trusted("new epoch".to_owned());
+            secrets.push(reencrypted);
+        }
+        let mut body = revoke.body.clone();
+        body.parents = vec![revoke.id()?];
+        body.key_epoch = revoke.id()?;
+        body.operations = vec![VaultOperation::EpochCheckpoint {
+            secrets,
+            vault_name: crate::EpochVaultName::Unnamed,
+            members_checkpoint_hash: Fixture::genesis_source_hash(),
+            rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+        }];
+        let checkpoint = VaultEvent::sign(body, &fork.key)?;
+        let events = [revoke, checkpoint];
+        assert_eq!(
+            fork.candidates(&events)?,
+            BTreeSet::from([Fixture::sid(LEFT), Fixture::sid(RIGHT)])
+        );
+        let result = fork.project(&events)?;
+        assert!(!result.secrets.contains_key(&Fixture::sid(ROOT)));
+        assert!(
+            result
+                .secrets
+                .values()
+                .all(|entry| entry.record.value.as_str() == "new epoch")
         );
         Ok(())
     }
