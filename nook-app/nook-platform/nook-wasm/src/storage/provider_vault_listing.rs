@@ -15,11 +15,11 @@
 )]
 
 use nook_core::{
-    BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents, DriveEventParent,
-    EventError, EventId, EventLogLocation, EventLogNamespaceKind, EventStorageBytes, IdentityId,
-    IdentitySelection, KnownIdentityName, KnownVaultName, ListedIdentityLog, ListingIdentity,
-    LocalEventWrite, LocalIdentityLog, PlacedNamespace, ProviderIdentityLogEvents,
-    ProviderVaultEvents, ProviderVaultKeyholding, ProviderVaultListing,
+    BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents, DeviceId,
+    DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
+    EventStorageBytes, IdentityId, IdentitySelection, KnownIdentityName, KnownVaultName,
+    ListedIdentityLog, ListingIdentity, LocalEventWrite, LocalIdentityLog, PlacedNamespace,
+    ProviderIdentityLogEvents, ProviderVaultEvents, ProviderVaultKeyholding, ProviderVaultListing,
     ProviderVaultListingRequest, ProviderVaultObservation, ProviderVaultStanding,
     ProviderVaultTime, StoreId,
 };
@@ -218,6 +218,7 @@ pub(crate) trait ProviderLocation {
         let log = self.identity_log(put.identity_id).await?;
         self.put_event(NamespaceWrite {
             namespace: &log,
+            publisher: put.publisher,
             event,
         })
         .await
@@ -315,6 +316,8 @@ pub(crate) struct VaultInspection<'a> {
 /// One signed event for an identity's log at a location.
 #[derive(Clone, Copy)]
 pub(crate) struct IdentityEventPut<'a> {
+    /// The unlocked app key publishing the bytes, independently of their signer.
+    pub(crate) publisher: &'a DeviceId,
     pub(crate) identity_id: &'a IdentityId,
     pub(crate) event_id: &'a EventId,
     pub(crate) bytes: &'a EventStorageBytes,
@@ -322,6 +325,7 @@ pub(crate) struct IdentityEventPut<'a> {
 
 /// One checked event and the namespace it goes into.
 pub(crate) struct NamespaceWrite<'a, N> {
+    pub(crate) publisher: &'a DeviceId,
     pub(crate) namespace: &'a N,
     pub(crate) event: CheckedEventWrite<'a>,
 }
@@ -475,6 +479,7 @@ impl DriveVaultListing<'_> {
     pub(crate) async fn put_vault_event(
         &self,
         event: CheckedEventWrite<'_>,
+        publisher: &DeviceId,
     ) -> Result<(), NookError> {
         let EventLogLocation::Vault(store_id) = event.location() else {
             return Err(NookError::Drive(
@@ -484,6 +489,7 @@ impl DriveVaultListing<'_> {
         let folder = self.vault_folder(store_id).await?;
         self.put_event(NamespaceWrite {
             namespace: &folder,
+            publisher,
             event,
         })
         .await
@@ -659,5 +665,109 @@ impl BrowserHeldVaults {
             identity_logs,
         }
         .listing()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nook_core::{
+        AppKey, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest, IdentityMemberKeys,
+        IsoTimestamp, MemberLabel, SigningIdentity,
+    };
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    /// A location that accepts only a direct identity publication. Its simulated
+    /// head refusal must reach the caller even after the bytes were checked.
+    struct RefusingLocation<'a> {
+        expected: IdentityEventPut<'a>,
+    }
+
+    impl ProviderLocation for RefusingLocation<'_> {
+        type Namespace = PlacedNamespace;
+        const PROVIDER: &'static str = "test";
+
+        async fn namespaces(
+            &self,
+            _: EventLogNamespaceKind,
+        ) -> Result<Vec<PlacedNamespace>, NookError> {
+            Err(NookError::Database("unexpected listing".to_owned()))
+        }
+
+        fn placed(namespace: &PlacedNamespace) -> &PlacedNamespace {
+            namespace
+        }
+
+        async fn observation(
+            &self,
+            _: ListedVault<PlacedNamespace>,
+        ) -> Result<ProviderVaultObservation, NookError> {
+            Err(NookError::Database("unexpected observation".to_owned()))
+        }
+
+        async fn events(&self, _: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {
+            Err(NookError::Database("unexpected event scan".to_owned()))
+        }
+
+        async fn identity_log(
+            &self,
+            identity_id: &IdentityId,
+        ) -> Result<PlacedNamespace, NookError> {
+            Ok(PlacedNamespace::identity_log(identity_id.clone()))
+        }
+
+        async fn put_event(
+            &self,
+            write: NamespaceWrite<'_, PlacedNamespace>,
+        ) -> Result<(), NookError> {
+            assert_eq!(write.namespace.identity(), self.expected.identity_id);
+            assert_eq!(write.publisher, self.expected.publisher);
+            assert_eq!(write.event.event_id(), self.expected.event_id);
+            assert_eq!(write.event.bytes(), self.expected.bytes.as_ref());
+            Err(NookError::Database("head refused".to_owned()))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn a_different_device_can_publish_signed_bytes_but_must_confirm_the_head()
+    -> anyhow::Result<()> {
+        let identity_id = IdentityId::generate()?;
+        let founder = AppKey::generate()?;
+        let publisher = AppKey::generate()?;
+        let (signer, _) = SigningIdentity::generate()?;
+        let created_at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
+        let event = IdentityEvent::genesis(IdentityGenesisRequest {
+            identity_id: &identity_id,
+            founder: IdentityMemberKeys {
+                app_id: founder.app_id().clone(),
+                encryption_public_key: founder.public_key(),
+                signing_public_key: signer.public_key(),
+                label: MemberLabel::from_trusted("Founder".to_owned()),
+            },
+            signing: IdentityEventSigning {
+                signing_key: signer.signing_key(),
+                created_at: &created_at,
+            },
+        })?;
+        let write = IdentityEventPut {
+            identity_id: &identity_id,
+            publisher: publisher.device_id(),
+            event_id: &event.id()?,
+            bytes: &event.serialize_storage_yaml()?,
+        };
+        assert_ne!(write.publisher, founder.device_id());
+        let location = RefusingLocation { expected: write };
+        assert!(matches!(
+            location.put_identity_event(write).await,
+            Err(NookError::Database(message)) if message == "head refused"
+        ));
+        Ok(())
     }
 }

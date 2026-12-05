@@ -55,7 +55,7 @@ impl NookVaultManager {
             location: &location,
             provider: "Drive",
         })?;
-        listing.put_vault_event(event).await?;
+        listing.put_vault_event(event, app_key.device_id()).await?;
         Ok(())
     }
 }
