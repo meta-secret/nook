@@ -225,9 +225,9 @@ impl GitHubEventStore<'_> {
             || branch.contains("..")
             || branch.contains("@{")
             || branch.ends_with('.')
-            || branch
-                .split('/')
-                .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(".lock"))
+            || branch.split('/').any(|part| {
+                part.is_empty() || part.starts_with('.') || part.strip_suffix(".lock").is_some()
+            })
             || branch
                 .chars()
                 .any(|c| c.is_control() || " ~^:?*[\\".contains(c))
@@ -351,7 +351,7 @@ impl GitHubEventStore<'_> {
                 format!("GitHub blob read failed: {status}"),
             ));
         }
-        let blob: Blob = response.json().await?;
+        let blob: Blob = GitHubRepository::bounded(response).await?;
         if blob.sha != *sha || blob.encoding != "base64" {
             return Err(NookError::CloudInventoryConflict);
         }

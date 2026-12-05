@@ -123,8 +123,7 @@ impl GitHubRepository<'_> {
             .await?;
         match response.status() {
             StatusCode::OK => {
-                let comparison: Comparison = serde_json::from_slice(&response.bytes().await?)
-                    .map_err(|_| NookError::GitHub("Invalid GitHub comparison.".into()))?;
+                let comparison: Comparison = Self::bounded(response).await?;
                 comparison.apply(prior, head)
             }
             StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY => {
@@ -135,5 +134,88 @@ impl GitHubRepository<'_> {
                 format!("GitHub comparison failed: {status}"),
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::github_events::discovery::Scope;
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{EventId, IdentityId, PlacedNamespace};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    impl Comparison {
+        fn addition(prior: &ObservedListing, head: &GitSha, path: &str) -> Self {
+            Self {
+                status: Direction::Ahead,
+                ahead_by: 1,
+                behind_by: 0,
+                total_commits: 1,
+                base_commit: Revision {
+                    sha: prior.commit.clone(),
+                },
+                merge_base_commit: Revision {
+                    sha: prior.commit.clone(),
+                },
+                commits: vec![Revision { sha: head.clone() }],
+                files: vec![ChangedFile {
+                    filename: path.into(),
+                    status: Change::Added,
+                    sha: GitSha("d".repeat(40)),
+                }],
+            }
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn only_complete_forward_comparisons_can_extend_an_inventory() -> anyhow::Result<()> {
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let prior = ObservedListing {
+            scope: Scope::new(&repo, placed.location())?,
+            commit: GitSha("a".repeat(40)),
+            tree: GitSha("b".repeat(40)),
+            inventory: Inventory::empty(placed.location()),
+        };
+        let head = GitSha("c".repeat(40));
+        let id = EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?;
+        let reply = || Comparison::addition(&prior, &head, &placed.event_path(&id));
+        let ComparisonResult::Applied(updated) = reply().apply(&prior, &head)? else {
+            anyhow::bail!("forward addition discarded")
+        };
+        assert!(updated.blobs.contains_key(&id));
+        let mut wrong = reply();
+        wrong.commits.clear();
+        assert!(wrong.apply(&prior, &head).is_err());
+        let mut truncated = reply();
+        truncated.files.extend((1..300).map(|i| ChangedFile {
+            filename: i.to_string(),
+            status: Change::Added,
+            sha: head.clone(),
+        }));
+        let mut divergent = reply();
+        divergent.status = Direction::Diverged;
+        let mut changed = reply();
+        changed.files[0].status = Change::Modified;
+        let mut removed = reply();
+        removed.files[0].status = Change::Removed;
+        let mut long = reply();
+        long.total_commits = 251;
+        for comparison in [truncated, divergent, changed, removed, long] {
+            assert!(matches!(
+                comparison.apply(&prior, &head)?,
+                ComparisonResult::Reconcile
+            ));
+        }
+        Ok(())
     }
 }
