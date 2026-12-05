@@ -711,7 +711,10 @@ mod browser_tests {
         let revoked_directory = NookDatabase::load_identity_directory().await?;
         let app_key = founder.manager.unlocked_app_key()?;
         NookVaultManager::apply_identity_state_locally(&app_key, &before_revocation).await?;
-        assert!(NookDatabase::load_identity_directory().await? == revoked_directory);
+        anyhow::ensure!(
+            NookDatabase::load_identity_directory().await? == revoked_directory,
+            "stale membership changed the directory after revocation"
+        );
 
         // A fresh invite admits another installation.
         let tablet = Joiner::new()?;
