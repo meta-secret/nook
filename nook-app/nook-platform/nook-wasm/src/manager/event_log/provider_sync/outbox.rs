@@ -6,6 +6,7 @@ use super::{
 };
 use crate::EventDbRemoveOutboxEntry;
 use nook_core::{LocalEventStore, StorageMode};
+use std::slice;
 pub(super) struct PublicationOrder<'a> {
     pub(super) local: &'a LocalEventStore,
     pub(super) order: Vec<EventId>,
@@ -69,7 +70,7 @@ impl PendingManifest {
                     &location,
                     ManifestWrite {
                         approved,
-                        events: std::slice::from_ref(first),
+                        events: slice::from_ref(first),
                     },
                 )
                 .await?;
