@@ -55,6 +55,7 @@ import type {
   OpenLoginPickerArgs,
   ProposePasskeyWithNookArgs,
 } from './login-passkey-action-types'
+import { companionWasmReadiness } from './companion-wasm-readiness'
 import { SiteSidePanel } from './site-side-panel'
 
 export {
@@ -98,6 +99,24 @@ class LoginPasskeyInteraction {
   }: OpenLoginPickerArgs): Promise<void> {
     if (pickerState.login.kind === LoginPickerKind.Open) return
 
+    if (!(await companionWasmReadiness.preparePicker())) {
+      const failure: Parameters<typeof authenticationWorkflowUi.setStatus>[0] =
+        {
+          description,
+          continueButton,
+          text: workflowUi.translatedMessage(
+            BROWSER_MESSAGE_KEYS.WidgetFillFailed,
+          ),
+          enableContinue: true,
+        }
+      authenticationWorkflowUi.setStatus(failure)
+      return
+    }
+    if (
+      widgetState.controlDisposition(continueButton) !==
+      WidgetControlDisposition.Active
+    )
+      return
     const loginPickerMessage1: Parameters<
       typeof authenticationRuntimeTransport.sendLoginPickerOpenRuntimeMessage
     >[0] = {

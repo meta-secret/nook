@@ -6,6 +6,7 @@ import {
   type AuthenticationAuthenticatorSetupBatch,
   AuthenticatorCodeResponseKind,
   GeneratedPasswordResponseKind,
+  WebsiteLoginOptionsKind,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { PasswordFormScopeKind } from '../../../../nook-web-shared/src/extension/password-form-fields'
 import { RevalidatedAuthenticationActionOutcomeKind } from '../../../../nook-web-extension/src/content/autofill/workflow-revalidation'
@@ -42,6 +43,8 @@ const actionMocks = vi.hoisted(() => ({
   ),
   sendAuthenticatorCode: vi.fn(),
   sendLoginFill: vi.fn(),
+  sendLoginOptions: vi.fn(),
+  openLoginPicker: vi.fn(),
   sendGeneratePassword: vi.fn(),
   submitLoginForm: vi.fn(() => 'submitted'),
   scheduleScan: vi.fn(),
@@ -159,8 +162,8 @@ vi.mock(
       sendAuthenticatorPreviewRuntimeMessage: vi.fn(),
       sendDecodedRuntimeMessage: vi.fn(),
       sendGeneratePasswordRuntimeMessage: actionMocks.sendGeneratePassword,
-      sendLoginOptionsRuntimeMessage: vi.fn(),
-      sendLoginPickerOpenRuntimeMessage: vi.fn(),
+      sendLoginOptionsRuntimeMessage: actionMocks.sendLoginOptions,
+      sendLoginPickerOpenRuntimeMessage: actionMocks.openLoginPicker,
       sendLoginSaveActionRuntimeMessage: vi.fn(),
       sendLoginSaveOfferRuntimeMessage: vi.fn(),
       sendLoginSavePendingRuntimeMessage: vi.fn(),
@@ -224,6 +227,7 @@ import {
   WidgetCredentialActuation,
   WidgetSelectionAdmission,
 } from '../../../../nook-web-extension/src/content/autofill/state'
+import { companionWasmReadiness } from '../../../../nook-web-extension/src/content/autofill/companion-wasm-readiness'
 import { authenticationActivityProgress } from '../../../../nook-web-extension/src/content/autofill/authentication-activity-progress'
 import { authenticatorInteraction } from '../../../../nook-web-extension/src/content/autofill/authenticator-actions'
 import { loginPasskeyInteraction } from '../../../../nook-web-extension/src/content/autofill/login-passkey-actions'
@@ -379,6 +383,30 @@ describe('revalidated authentication actions', () => {
     'does not schedule a credential-stage scan or submit when reveal is unavailable',
     unavailableLoginRevealFixture.verify.bind(unavailableLoginRevealFixture),
   )
+  test('a failed local matcher never publishes a multi-account login picker', async () => {
+    vi.spyOn(authenticationActivityProgress, 'prepare').mockReturnValueOnce(
+      true,
+    )
+    const startup = vi
+      .spyOn(companionWasmReadiness, 'wait')
+      .mockRejectedValueOnce(new Error('Matcher unavailable'))
+    actionMocks.sendLoginOptions.mockResolvedValueOnce({
+      kind: 'delivered',
+      response: {
+        kind: WebsiteLoginOptionsKind.Ready,
+        authorizationGeneration: 'epoch-1',
+        accounts: [{ secretId: 'one' }, { secretId: 'two' }],
+      },
+    })
+    const request = { workflow, approval, ...controls() }
+    await loginPasskeyInteraction.continueWithNook(request)
+    expect(startup).toHaveBeenCalledOnce()
+    expect(actionMocks.openLoginPicker).not.toHaveBeenCalled()
+    expect(actionMocks.sendLoginFill).not.toHaveBeenCalled()
+    expect(widgetState.busy).toBe(false)
+    expect(request.continueButton.disabled).toBe(false)
+  })
+
   test('failed login preparation retains idle scan ownership and available admission without filling', () =>
     Effect.runPromise(
       Effect.gen(function* () {

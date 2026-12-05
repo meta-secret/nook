@@ -899,8 +899,18 @@ test('validates before publishing an authenticator picker and accepts its select
     description: document.createElement('p'),
     continueButton,
   }
+  const { companionWasmReadiness } =
+    await import('../src/content/autofill/companion-wasm-readiness')
+  const warming = Promise.withResolvers<void>()
+  const readiness = spyOn(companionWasmReadiness, 'wait').mockReturnValueOnce(
+    warming.promise,
+  )
   const opening = authenticatorInteraction.continueWithAuthenticator(request)
   try {
+    expect(readiness).toHaveBeenCalledOnce()
+    expect(validate).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    warming.resolve()
     await validationEntered.promise
     expect(open).not.toHaveBeenCalled()
     validation.resolve(LiveAuthenticationWorkflowDisposition.Current)
@@ -921,7 +931,24 @@ test('validates before publishing an authenticator picker and accepts its select
     expect(open).toHaveBeenCalledTimes(1)
     expect(fill).toHaveBeenCalledTimes(1)
     expect(pickerState.authenticator.kind).toBe(AuthenticatorPickerKind.Closed)
+
+    validate.mockResolvedValue(LiveAuthenticationWorkflowDisposition.Current)
+    readiness.mockRejectedValueOnce(new Error('Local matcher unavailable'))
+    await authenticatorInteraction.continueWithAuthenticator(request)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(continueButton.disabled).toBe(false)
+
+    const pending = Promise.withResolvers<void>()
+    readiness.mockReturnValueOnce(pending.promise)
+    const detached = authenticatorInteraction.continueWithAuthenticator(request)
+    continueButton.remove()
+    pending.resolve()
+    await detached
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(pickerState.authenticator.kind).toBe(AuthenticatorPickerKind.Closed)
   } finally {
+    warming.resolve()
+    readiness.mockRestore()
     validation.resolve(LiveAuthenticationWorkflowDisposition.Current)
     await opening
     authenticatorInteraction.cancelPendingAuthenticatorPickerRequest()
