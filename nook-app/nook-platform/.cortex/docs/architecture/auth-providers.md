@@ -897,12 +897,32 @@ provider sync path.
 
 ### Pulls and roster refresh
 
-While sync is active, the browser requests a pull when it regains focus,
-becomes visible or comes online. The first signal starts a 200 ms timer.
-Further signals share that timer. A periodic tick cancels a pending wake.
-Rust still decides whether sync may run, and the periodic timer keeps its
-original schedule (60 seconds by default). Stopping sync removes the
-listeners and cancels any pending wake.
+The browser polls eligible authenticated cloud mounts at the interval
+Rust supplies, normally 60 seconds. A successful scheduled check with
+no changes doubles the delay, up to four times the base interval. With
+the default setting, successive idle checks wait 60, 120 and then 240
+seconds. A change, failure or resume returns to the base interval.
+
+#### Browser wake signals
+
+- **Resume.** Focus, visibility and online events request a pull.
+  Hidden tabs suspend automatic checks. Offline tabs pause batches
+  that include a cloud provider, even if the batch also contains a
+  local folder. A visible tab can still check a local folder alone.
+- **Another tab.** After a successful local write fan-out, the browser
+  sends `changed` on the same-origin `BroadcastChannel` named
+  `nook-vault-sync:${storeId}`. The message carries no event or credential. Receiving a
+  message resets the delay and requests a check. Pulls do not rebroadcast.
+- **Coalescing.** The first signal starts a 200 ms timer. Further
+  signals share it. A scheduled check cancels a pending wake. Stopping
+  sync cancels the timers and removes the listeners.
+
+These signals request a fresh check under the current session. They
+cannot authorize a sync. Browsers without `BroadcastChannel` still poll.
+Remote providers do not send push notifications to this browser. A
+change on another device can wait for the next poll or resume.
+
+#### Checking each mount
 
 Authenticated all-provider pulls, including **Sync all**, background
 pulls and `runFanOutSyncToProviders`, check each mount separately.
