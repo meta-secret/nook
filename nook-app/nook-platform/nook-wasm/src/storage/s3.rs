@@ -758,11 +758,17 @@ mod browser_tests {
             FetchRoute::ok("GET", "events%2F", EMPTY),
             FetchRoute::ok("GET", "placements%2F", &listing),
             FetchRoute::failing("GET", "/placements/", 412),
+            FetchRoute::ok("GET", "events%2F", EMPTY),
+            FetchRoute::ok("GET", "placements%2F", EMPTY),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(store.delete_events().await.is_err());
+        assert!(matches!(
+            store.delete_events().await,
+            Err(NookError::S3Request(S3RequestFailure::ManifestRollback))
+        ));
         let calls = stub.calls();
-        assert_eq!(calls.len(), 3);
+        assert_eq!(calls.len(), 5);
         assert!(calls.iter().all(|call| call.starts_with("GET ")));
         Ok(())
     }

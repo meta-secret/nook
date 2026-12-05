@@ -45,7 +45,7 @@ impl S3EventStore<'_> {
         let request = self.storage.signer().list_objects(&claim.listing())?;
         let listing = S3Storage::receive_head(request, S3HeadPayload::Listing).await?;
         let S3PlacementRemoval::Present(removal) = claim.removal(listing)? else {
-            return Ok(None);
+            return Err(S3RequestFailure::ManifestRollback.into());
         };
         let get = removal.read(self.storage.signer())?;
         let proof = S3Storage::receive_head(get, S3HeadPayload::Marker).await?;
