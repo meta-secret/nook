@@ -41,10 +41,10 @@ impl DriveEventStore<'_> {
         // signed bytes with the same exact-name lookup as a new addition.
         expected.extend(current.difference(approved).cloned());
         for event in events {
-            self.put_drive_event(event).await?;
+            let digest = self.put_drive_event(event).await?;
             expected.insert(event.event_id().clone());
             current = self.discover_event_ids(discovery).await?;
-            if !expected.is_subset(&current) {
+            if !expected.is_subset(&current) || !discovery.confirms(event.event_id(), &digest) {
                 return Err(NookError::Drive(
                     "Drive did not confirm the published inventory".to_owned(),
                 ));
