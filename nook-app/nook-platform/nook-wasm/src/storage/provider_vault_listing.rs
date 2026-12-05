@@ -31,6 +31,7 @@ use nook_core::{IdentityDirectoryRejection, ProviderSecretText};
 use futures_util::future::try_join;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use std::collections::BTreeSet;
+use std::slice;
 
 use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use super::cloud_floor::CloudFloor;
@@ -430,7 +431,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
             location: write.namespace.placed.location(),
         }
         .publish_events(DrivePublication {
-            events: std::slice::from_ref(&write.event),
+            events: slice::from_ref(&write.event),
             approved: write.approved,
             discovery: &mut DriveDiscovery::default(),
         })
@@ -743,7 +744,7 @@ mod tests {
             listing
                 .admit_events(DirectLog {
                     placed: &placed,
-                    events: std::slice::from_ref(&entry)
+                    events: slice::from_ref(&entry)
                 })
                 .await
                 .is_err()
