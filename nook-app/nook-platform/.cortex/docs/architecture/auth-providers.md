@@ -650,8 +650,8 @@ defines object keys, immutable writes and conditional manifest updates.
   is a duplicate.
   - The label is `S3 · bucket[/prefix]`. The detail line is
     `host[:port] · accessKeyId`. Neither names the secret.
-  - The local cache and the sync outbox are named after the location, never
-    after a key.
+  - The vault cache and sync outbox use the location. The S3 segment
+    cache and rollback checks also distinguish region and access key ID.
 - **Validation:** Rust validates the form in one call,
   `validate_s3_connection_draft`. It reports every wrong field once, in form
   order, with an `errors.validation.s3_*` translation key. The web renders the
@@ -668,9 +668,10 @@ defines object keys, immutable writes and conditional manifest updates.
   `Authorization` header, through the `aws-sigv4` crate. The URLs are
   path-style, the body's real SHA-256 is signed, and the browser clock supplies
   the time. `nook-wasm` sends the request unchanged.
-  - The secret enters only the signing-key derivation. It appears in no URL,
-    header, log line, error, or `Debug` output. The logger drops the signer's
-    `aws_sigv4` trace events at every level.
+  - Rust uses the secret for signing and for an in-memory fingerprint
+    that invalidates the publisher listing on credential changes. The
+    secret appears in no URL, header, log line, error or `Debug` output.
+    The logger drops the signer’s `aws_sigv4` trace events at every level.
   - Any failure other than the key refusal below keeps its category and status.
     An error body is never read, because its message can name keys.
 

@@ -455,7 +455,8 @@ in each log.
    page before treating the result as a complete publisher listing.
 2. Read each changed pointer with `If-Match` using the quoted ETag from
    the listing. Follow segment links backward to a known tip or the start
-   of the chain. Check each digest, placement and publisher.
+   of the chain. Check each segment’s canonical serialization, digest,
+   placement and publisher. Even different whitespace changes the bytes.
 3. Take the union of event IDs across publishers. Retrieve missing bodies
    by their exact keys. Verify each event against its log, signature,
    membership and epoch rules before using it.
@@ -463,14 +464,15 @@ in each log.
 The reader accepts at most 4,096 publishers across 128 listing pages
 of up to 1 MiB each. A manifest or segment can occupy at most 4 KiB.
 Duplicate publishers, repeated continuation tokens and incomplete
-listings fail the read.
+listings fail the read. Each chain must reach its previously observed
+tip, if any. Cycles and repeated event IDs within one chain fail the read.
 
 A cold read can visit the entire published history. A warm read lists
 publishers and traverses only new segments when the cached tips match.
 Regular sync never enumerates `events/` or `segments/`. An object with
-no path from a manifest is unpublished. A bucket containing only loose
-event files supplies no committed history. There is no migration or
-alternate discovery path.
+no path from a manifest is unpublished. All writers must publish
+manifests. Nook neither imports loose event files nor supports mixing
+writers that only upload event objects with manifest publishers.
 
 #### Publishing a batch
 
@@ -487,6 +489,10 @@ Different devices advance independent pointers. Two sessions on one
 device can read the same tip. If one wins the conditional write, the
 other must read the winning tip and append its missing events to that
 chain. It cannot overwrite the winning pointer unconditionally.
+The adapter allows three attempts. A changed pointer read (`404`, `409`
+or `412`), a segment create conflict (`409`) or a conditional pointer
+write conflict (`409` or `412`) triggers a fresh listing within that
+budget. Exhaustion leaves delivery pending.
 
 #### Interruptions and trust
 
@@ -494,11 +500,29 @@ chain. It cannot overwrite the winning pointer unconditionally.
   Readers ignore them. The next sync can publish the pending local
   events and verify any objects already present.
 - **Lost response.** The pointer may already have advanced. A fresh read
-  determines which events are committed. An uncertain write alone cannot
-  clear an outbox entry.
+  determines which events are committed. A retry can verify existing
+  bodies and skip events already on this publisher’s chain. If all are
+  present, the pointer needs no further write.
 - **Untrusted storage.** The manifest and segments are discovery metadata.
   Even a valid digest cannot grant membership, resolve a conflict or
   establish freshness. A provider can withhold a publisher’s history.
+
+#### Deleting a vault everywhere
+
+Only administrative deletion lists the `events/` and `segments/` prefixes.
+It inventories the vault’s event, manifest and segment keys before
+deleting anything. This includes unpublished objects left by interrupted
+writes.
+
+1. Delete the listed manifests with `If-Match` so a changed pointer
+   stops deletion.
+2. Delete the listed segments, then the listed event objects.
+3. Clear the local [observed tips](#reusing-s3-segments-after-restart)
+   only if they still match the snapshot taken before deletion.
+
+The first error stops the operation. Deletion spans multiple requests.
+It cannot undo earlier deletes or prevent a concurrent writer from
+creating new objects after the listing.
 
 ### Provider vault listing
 
@@ -668,7 +692,7 @@ cost of rebuilding the graph, projecting events and rewriting local state.
 - **`projections`**
   - **Purpose:** Projection heads and key-epoch markers
 - **`provider_receipts`**
-  - **Purpose:** Verified S3 segment bytes for reuse across sessions
+  - **Purpose:** Verified S3 segment bytes and previously observed tips
 - **`vault`**
   - **Purpose:** Local projection cache plus device/signing identity material
 
@@ -679,18 +703,33 @@ event source.
 
 ### Reusing S3 segments after restart
 
-The existing `provider_receipts` store holds immutable segment bytes.
-The database version stays at `2`. A cache key binds a segment digest to
-the endpoint, region, bucket, prefix, access key ID, placement and
-publisher. The value contains publication metadata only. It contains
-no credentials, vault contents or authorization decisions.
+The existing `provider_receipts` store holds two kinds of S3 metadata.
+Both use keys scoped to the endpoint, region, bucket, prefix and access
+key ID. Neither stores credentials, vault contents or access decisions.
+The database version stays at `2`.
 
-- **Restart or lock.** Rows can survive a session. Resolve the live
+- **Segments** bind the immutable segment bytes to the placement,
+  publisher and segment digest.
+- **Observed tips** track the last accepted publisher tips for the logical
+  identity or vault log. Each tip also binds its publisher and placement.
+  A new observation must include the previous tips in its chains. The
+  read, comparison and update share a transaction so another tab cannot
+  silently replace newer observations with an older view.
+
+#### Lifetime and trust
+
+- **Restart, lock or disconnect.** Rows survive the session. Resolve the live
   publisher manifest with current credentials before consulting a row.
   Recheck its digest and scope before following the preceding link.
-- **Corruption.** Evict a corrupt row and report the error. A later sync
+- **Corruption.** Evict a corrupt segment and report the error. A later sync
   can fetch the exact missing segment after reading the manifest again.
-- **Local wipe.** Clearing the local database removes these rows.
+- **Removal.** Cached segments can outlive remote vault deletion. A
+  reader needs a live chain referencing them to use them again.
+  Clearing the local database removes both kinds of row.
+
+Remembered tips can reject a rollback. They cannot authorize a read or
+establish that a publisher has disclosed its latest write. A fresh
+device or a new credential scope has no prior observation to compare.
 
 ## Rollout phases
 
