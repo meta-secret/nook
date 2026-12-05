@@ -123,6 +123,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     AuthenticationPageObservationFacts[] | false = false;
   private readonly decisions = new WorkflowPolicyDecisions();
   private preparation = 0;
+  private projectedPreparation = 0;
   private completedPreparation = 0;
   private emptyScanGeneration = 0;
   private readonly activityProgress = new Map<
@@ -236,6 +237,10 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     return collection;
   }
 
+  get nextWorkflowPreparation(): number {
+    return this.preparation + 1;
+  }
+
   get completedWorkflowPreparation(): number {
     return this.completedPreparation;
   }
@@ -274,6 +279,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       collection,
     );
     if (generation !== this.emptyScanGeneration) return;
+    this.completedPreparation = 0;
+    this.projectedPreparation = preparation;
     this.decisions.clear();
     this.activityProgress.clear();
     if (
@@ -292,6 +299,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       return;
     }
     const response = delivery.response;
+    let complete = delivery.complete;
     const projection = { inputs: collection, decisions: response };
     this.decisions.apply(projection);
     workflowActivities.forEach((activity, index) => {
@@ -333,6 +341,10 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         facts: settledPageFacts,
         decisions: settledDelivery.response,
       };
+      this.completedPreparation = 0;
+      if (this.projectedPreparation !== preparation)
+        this.projectedPreparation = 0;
+      complete = complete && settledDelivery.complete;
       this.decisions.applyPageFacts(settledProjection);
     }
     const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
@@ -367,6 +379,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     const implicitResponse = implicitDelivery.response;
     const implicitResponses: readonly boolean[] =
       implicitResponse.implicitSubmissions;
+    if (this.projectedPreparation !== preparation)
+      this.projectedPreparation = 0;
     implicitSubmissions.forEach((request, index) =>
       this.decisions.implicitSubmissions.set(
         this.policyKey(request),
@@ -374,7 +388,13 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       ),
     );
     this.completedPreparation =
-      preparation === this.preparation ? preparation : 0;
+      complete &&
+      implicitDelivery.complete &&
+      preparation === this.preparation &&
+      preparation === this.projectedPreparation &&
+      this.activityProgress.size === workflowActivities.length
+        ? preparation
+        : 0;
   }
 
   private passwordFormPriority(observation: PasswordFormObservation): number {

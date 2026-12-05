@@ -7,7 +7,10 @@ import type {
   AuthenticationImplicitSubmitActuationObservation,
   AuthenticationPageObservationFacts,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
-import { CompanionWasmSessionMessageType } from "./companion-wasm-runtime-messages";
+import {
+  CompanionWasmSessionMessageType,
+  type CompanionWasmSessionResponse,
+} from "./companion-wasm-runtime-messages";
 import {
   CompanionWasmRuntimeDeliveryKind,
   sendCompanionWasmRuntimeMessage,
@@ -278,10 +281,49 @@ function policyPayloadBatches(
   return batches;
 }
 
+type PolicyDelivery = CompanionWasmRuntimeDelivery & {
+  readonly complete: boolean;
+};
+type PolicyReply = Extract<
+  CompanionWasmSessionResponse,
+  { readonly pageFactsPriorities: readonly number[] }
+>;
+
+function policyReplyComplete(
+  request: CompanionAuthenticationPolicyEvaluationRequest,
+  response: PolicyReply,
+): boolean {
+  for (const kind of [
+    "transportability",
+    "advanceControls",
+    "passwordDisclosureControls",
+    "passkeyCandidates",
+    "implicitSubmissions",
+    "pageFactsAdmissibility",
+  ] as const) {
+    const expected =
+      kind === "pageFactsAdmissibility" ? request.pageFacts : request[kind];
+    const values = response[kind];
+    if (
+      !Array.isArray(values) ||
+      values.length !== expected.length ||
+      !expected.every((_, index) => typeof values[index] === "boolean")
+    )
+      return false;
+  }
+  return (
+    Array.isArray(response.pageFactsPriorities) &&
+    response.pageFactsPriorities.length === request.pageFacts.length &&
+    request.pageFacts.every((_, index) =>
+      Number.isFinite(response.pageFactsPriorities[index]),
+    )
+  );
+}
+
 export async function evaluateCompanionAuthenticationPolicies(
   browser: typeof globalThis,
   request: CompanionAuthenticationPolicyEvaluationRequest,
-): Promise<CompanionWasmRuntimeDelivery> {
+): Promise<PolicyDelivery> {
   const transportability = request.transportability.map(() => false);
   const advanceControls = request.advanceControls.map(() => false);
   const passwordDisclosureControls = request.passwordDisclosureControls.map(
@@ -293,7 +335,9 @@ export async function evaluateCompanionAuthenticationPolicies(
   const implicitSubmissions = request.implicitSubmissions.map(() => false);
   let activityProgress: readonly AuthenticationDisplayProgress[] = [];
   let delivered = false;
-  for (const batch of policyPayloadBatches(request)) {
+  const batches = policyPayloadBatches(request);
+  let complete = false;
+  for (const batch of batches) {
     const delivery = await sendCompanionWasmRuntimeMessage(browser, {
       type: CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
       payload: batch.payload,
@@ -316,6 +360,9 @@ export async function evaluateCompanionAuthenticationPolicies(
     }
     delivered = true;
     const response = delivery.response;
+    // Preserve conservative defaults for split, omitted or failed entries.
+    // Only an intact single reply can witness unchanged passive presentation.
+    complete = batches.length === 1 && policyReplyComplete(request, response);
     if (activityProgress.length === 0)
       activityProgress = response.activityProgress;
     batch.transportabilityIndices.forEach((target, index) => {
@@ -345,6 +392,7 @@ export async function evaluateCompanionAuthenticationPolicies(
   return delivered
     ? {
         kind: CompanionWasmRuntimeDeliveryKind.Delivered,
+        complete,
         response: {
           transportability,
           advanceControls,
@@ -356,5 +404,5 @@ export async function evaluateCompanionAuthenticationPolicies(
           implicitSubmissions,
         },
       }
-    : { kind: CompanionWasmRuntimeDeliveryKind.Unavailable };
+    : { kind: CompanionWasmRuntimeDeliveryKind.Unavailable, complete: false };
 }

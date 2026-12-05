@@ -5,10 +5,7 @@ import {
   CompanionWasmSessionMessageType,
   type CompanionWasmRuntimeMessage,
 } from '../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
-import {
-  CompanionWasmRuntimeDeliveryKind,
-  type CompanionWasmRuntimeDelivery,
-} from '../../nook-web-shared/src/extension/companion-wasm-runtime-transport'
+import { CompanionWasmRuntimeDeliveryKind } from '../../nook-web-shared/src/extension/companion-wasm-runtime-transport'
 import type {
   AuthenticationAdvanceControlObservation,
   AuthenticationPageObservationFacts,
@@ -143,16 +140,16 @@ describe('authentication policy transport batching', () => {
       submissionMethod: 'get',
       submissionDestinationSource: 'omitted',
     }
-    const delivery: CompanionWasmRuntimeDelivery =
-      await evaluateCompanionAuthenticationPolicies(globalThis, {
-        transportability: [],
-        advanceControls: [],
-        passwordDisclosureControls: [passwordDisclosureControl],
-        passkeyCandidates: [],
-        pageFacts: [oversized, valid],
-        implicitSubmissions: [],
-      })
+    const delivery = await evaluateCompanionAuthenticationPolicies(globalThis, {
+      transportability: [],
+      advanceControls: [],
+      passwordDisclosureControls: [passwordDisclosureControl],
+      passkeyCandidates: [],
+      pageFacts: [oversized, valid],
+      implicitSubmissions: [],
+    })
 
+    expect(delivery.complete).toBe(false)
     expect(delivery.kind).toBe(CompanionWasmRuntimeDeliveryKind.Delivered)
     if (
       delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||

@@ -29,7 +29,7 @@ type MountedLogin = {
   readonly form: HTMLFormElement
   readonly dependencies: readonly Element[]
   readonly focused: Element | false
-  readonly href: string
+  readonly route: string
   readonly preparation: number
   readonly surface: WidgetWorkflowRootKind
 }
@@ -52,7 +52,12 @@ function idle(): boolean {
 function loginSurface(): MountedLogin | false {
   const { host, renderedWorkflowRoot } = widgetState
   const form = document.forms[0]
+  // A history entry ID changes on replaceState too, without retaining URL tokens.
+  const route =
+    window.navigation?.currentEntry?.id ||
+    (!location.search && !location.hash && location.pathname)
   if (
+    !route ||
     !idle() ||
     host.kind !== WidgetHostKind.Attached ||
     !host.mountedElement.isConnected ||
@@ -133,7 +138,7 @@ function loginSurface(): MountedLogin | false {
     form,
     dependencies,
     focused: document.activeElement || false,
-    href: location.href,
+    route,
     preparation: passwordFormInteraction.completedWorkflowPreparation,
     surface: renderedWorkflowRoot.kind,
   }
@@ -146,6 +151,7 @@ export class PassiveLoginScan {
   private readonly classification = passwordFieldDiscovery.nextClassification
   private hints: ScanHints | false = false
   private delivered = false
+  private preparation = 0
 
   constructor(prior: PassiveLoginScan | false) {
     this.previous = prior && prior.mounted
@@ -183,6 +189,7 @@ export class PassiveLoginScan {
   }
 
   observe(hints: ScanHints): void {
+    this.preparation = passwordFormInteraction.nextWorkflowPreparation
     if (
       hints.authenticatorSetupHint === 'absent' &&
       !hints.backupCodesHint &&
@@ -211,7 +218,7 @@ export class PassiveLoginScan {
       live.host !== prior.host ||
       live.form !== prior.form ||
       live.focused !== prior.focused ||
-      live.href !== prior.href ||
+      live.route !== prior.route ||
       live.surface !== prior.surface ||
       !live.preparation ||
       live.preparation !== prior.preparation ||
@@ -234,7 +241,8 @@ export class PassiveLoginScan {
       !this.delivered ||
       !this.hints ||
       !passwordFieldDiscovery.classificationIsCurrent(this.classification) ||
-      !passwordFormInteraction.completedWorkflowPreparation
+      !this.preparation ||
+      this.preparation !== passwordFormInteraction.completedWorkflowPreparation
     )
       return
     this.mounted = loginSurface()

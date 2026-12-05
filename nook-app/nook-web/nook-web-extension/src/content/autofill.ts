@@ -289,7 +289,8 @@ export class AuthenticationScanRenderLifecycle {
       backupCodesHint: enrollmentHints.backupCodes,
     }
     passive.observe(companionPoliciesRequest)
-    if (!passive.candidate) {
+    const canObserveWorkflow = passwordFieldDiscovery.usernameEvidenceAvailable
+    if (canObserveWorkflow && !passive.candidate) {
       await passwordFormInteraction.prepareCompanionWorkflowPolicies(
         companionPoliciesRequest,
       )
@@ -306,6 +307,10 @@ export class AuthenticationScanRenderLifecycle {
       }
       this.recordDiagnostic(diagnostic)
       return AuthenticationScanOutcome.Watching
+    }
+    if (!canObserveWorkflow) {
+      removeScannedWidget()
+      return AuthenticationScanOutcome.Removed
     }
     if (passive.candidate) {
       if (
@@ -487,7 +492,11 @@ export class AuthenticationScanRenderLifecycle {
       !('snapshot' in verdict) ||
       response.selectedFacts.state !== 'selected'
     ) {
-      passive.snapshotDelivered()
+      if (
+        verdict.kind === AuthenticationWorkflowSnapshotResponseKind.NoMatch &&
+        response.selectedFacts.state === 'notApplicable'
+      )
+        passive.snapshotDelivered()
       const diagnostic: AuthenticationDiagnosticObservation = {
         gate: AuthenticationDiagnosticGate.RustAdmission,
         outcome: AuthenticationDiagnosticGateOutcome.Rejected,

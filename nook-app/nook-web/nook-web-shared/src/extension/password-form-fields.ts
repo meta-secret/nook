@@ -32,6 +32,7 @@ import {
 import {
   CompanionWasmLabelKind,
   completeUsernameEvidence,
+  completePageInputReply,
   CompanionWasmSessionMessageType,
   type CompanionWasmLabelRequest,
   type CompanionWasmPageInputFieldObservation,
@@ -253,7 +254,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     }
     // Label matches depend only on their text and kind. Field observations
     // depend on the live DOM, so an older response cannot replace newer ones.
-    if (sequence < this.appliedClassification) return;
+    if (
+      sequence < this.appliedClassification ||
+      !("usernameEvidenceByStrength" in response) ||
+      !completeUsernameEvidence(response)
+    )
+      return;
+    this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
     this.appliedClassification = sequence;
     for (const field of response.fields) {
       const element = fields[field.index];
@@ -265,29 +272,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
         looksLikeOneTimeCodeField: field.looksLikeOneTimeCodeField,
       });
     }
-    if (
-      "usernameEvidenceByStrength" in response &&
-      completeUsernameEvidence(response)
-    ) {
-      this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
-      if (
-        response.fields.every(
-          (field, index) =>
-            field.index === index &&
-            fields[index]?.isConnected &&
-            typeof field.loginContext === "boolean" &&
-            typeof field.looksLikeUsernameField === "boolean" &&
-            typeof field.looksLikeOneTimeCodeField === "boolean",
-        ) &&
-        response.labels.every(
-          (label, index) =>
-            label.kind === labels[index]?.kind &&
-            label.value === labels[index]?.value &&
-            typeof label.matches === "boolean",
-        )
-      )
-        this.completeClassification = sequence;
-    }
+    const witness = { fields, labels, response };
+    if (completePageInputReply(witness)) this.completeClassification = sequence;
   }
 
   private loginContextObservation(field: HTMLInputElement) {
@@ -734,6 +720,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     ].join(" ");
   }
 
+  get usernameEvidenceAvailable(): boolean {
+    return (
+      this.companionUsernameEvidenceOrder.length > 0 ||
+      this.directClassificationAvailable()
+    );
+  }
+
   usernameEvidence(
     observation: PasswordFieldQuery,
   ): AuthenticationUsernameEvidence {
@@ -750,9 +743,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       );
       return strongest;
     }
-    if (!this.directClassificationAvailable()) {
-      throw new Error();
-    }
+    if (!this.directClassificationAvailable()) throw new Error();
     return strongest_authentication_username_evidence(scoped);
   }
 

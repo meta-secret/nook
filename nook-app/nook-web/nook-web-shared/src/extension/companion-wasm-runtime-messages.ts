@@ -179,6 +179,38 @@ export function completeUsernameEvidence(
   );
 }
 
+type ClassificationWitness = {
+  readonly fields: readonly HTMLInputElement[];
+  readonly labels: readonly PageInputLabel[];
+  readonly response: PageInputsClassification;
+};
+
+export function completePageInputReply({
+  fields,
+  labels,
+  response,
+}: ClassificationWitness): boolean {
+  for (const [index, field] of response.fields.entries()) {
+    if (
+      field.index !== index ||
+      !fields[index]?.isConnected ||
+      typeof field.loginContext !== "boolean" ||
+      typeof field.looksLikeUsernameField !== "boolean" ||
+      typeof field.looksLikeOneTimeCodeField !== "boolean"
+    )
+      return false;
+  }
+  for (const [index, label] of response.labels.entries()) {
+    if (
+      label.kind !== labels[index]?.kind ||
+      label.value !== labels[index]?.value ||
+      typeof label.matches !== "boolean"
+    )
+      return false;
+  }
+  return true;
+}
+
 export type CompanionWasmSessionMessage =
   | {
       readonly type: CompanionWasmSessionMessageType.ClassifyLoginSaveOutcome;
