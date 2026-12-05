@@ -123,6 +123,7 @@ describe('document label classification', () => {
   test('negative page text does not accumulate across repeated updates', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })
+    const walk = vi.spyOn(document, 'createTreeWalker')
     const action = document.createElement('button')
     document.body.append(action)
     for (let index = 0; index < 30; index += 1) {
@@ -132,6 +133,14 @@ describe('document label classification', () => {
         false,
       )
     }
+    // Each live classification reads fresh text. Until Rust has recognized
+    // any checkpoint body, looking up an exact positive cannot match.
+    expect(walk).toHaveBeenCalledTimes(30)
+    const marker = document.createElement('div')
+    marker.setAttribute('data-nook-manual-checkpoint', '')
+    document.body.append(marker)
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    marker.remove()
     // The direct host invokes Rust on a miss, which makes even negative
     // cache entries observable without exposing the cache to production.
     vi.stubGlobal('chrome', {})
@@ -337,15 +346,72 @@ describe('workflow policy requests', () => {
     expect(runtime.policies[1]?.pageFacts.length).toBeGreaterThan(0)
   })
 
+  test.each(['missing priority', 'denied', 'changed action'])(
+    'settled facts get a fresh Rust decision for %s',
+    async (reason) => {
+      const runtime = new PageInputRuntime()
+      vi.stubGlobal('chrome', { runtime })
+      const forms = new PasswordFormWorkflowObservation(globalThis)
+      document.body.innerHTML =
+        '<form method="post" action="/login"><input autocomplete="username"><input type="password"><button>Sign in</button></form>'
+      await passwordFieldDiscovery.prepareCompanionClassification(document)
+      const send = runtime.sendMessage.bind(runtime)
+      vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
+        (message, reply) => {
+          send(message, (response) => {
+            if (
+              !response.ok ||
+              !response.result ||
+              typeof response.result !== 'object' ||
+              !('pageFactsPriorities' in response.result)
+            )
+              throw new Error('Expected policy response')
+            const result = response.result
+            switch (reason) {
+              case 'missing priority':
+                reply({
+                  ok: true,
+                  result: { ...result, pageFactsPriorities: [] },
+                })
+                break
+              case 'denied':
+                reply({
+                  ok: true,
+                  result: { ...result, pageFactsAdmissibility: [false] },
+                })
+                break
+              case 'changed action':
+                document
+                  .querySelector('form')
+                  ?.setAttribute('action', '/auth/new')
+                reply(response)
+                break
+            }
+          })
+        },
+      )
+      await forms.prepareCompanionWorkflowPolicies(hints)
+      const [initial, settled] = runtime.policies
+      expect(initial?.pageFacts).toHaveLength(1)
+      expect(settled?.pageFacts).toHaveLength(1)
+      if (reason === 'changed action')
+        expect(settled?.pageFacts).not.toEqual(initial?.pageFacts)
+      else expect(settled?.pageFacts).toEqual(initial?.pageFacts)
+    },
+  )
+
   test('a form removed during settled evaluation sends no empty implicit request', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })
     const forms = new PasswordFormWorkflowObservation(globalThis)
     renderForms()
     await passwordFieldDiscovery.prepareCompanionClassification(document)
+    const controls = Array.from(document.body.childNodes)
+    document.body.replaceChildren()
     const send = runtime.sendMessage.bind(runtime)
     vi.spyOn(runtime, 'sendMessage').mockImplementation((message, reply) => {
       send(message, reply)
+      if (runtime.policies.length === 1) document.body.append(...controls)
       if (runtime.policies.length === 2) document.body.replaceChildren()
     })
     await forms.prepareCompanionWorkflowPolicies(hints)
@@ -378,11 +444,10 @@ describe('workflow policy requests', () => {
 
     runtime.requests.length = 0
     await forms.prepareCompanionWorkflowPolicies(hints)
-    expect(runtime.policies).toHaveLength(3)
+    expect(runtime.policies).toHaveLength(2)
     expect(runtime.policies[0]?.pageFacts).toHaveLength(1)
-    expect(runtime.policies[1]?.pageFacts).toHaveLength(1)
-    expect(runtime.policies[2]?.implicitSubmissions).toHaveLength(1)
-    const activeFacts = runtime.policies[1]?.pageFacts[0]
+    expect(runtime.policies[1]?.implicitSubmissions).toHaveLength(1)
+    const activeFacts = runtime.policies[0]?.pageFacts[0]
     if (!activeFacts) throw new Error('Expected active login facts')
     expect(
       forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
@@ -397,7 +462,7 @@ describe('workflow policy requests', () => {
     ).toBe(false)
     document.body.append(login)
     await forms.prepareCompanionWorkflowPolicies(hints)
-    expect(runtime.policies).toHaveLength(3)
+    expect(runtime.policies).toHaveLength(2)
     expect(
       forms.authenticationPageObservationFactsIsAdmissible(activeFacts),
     ).toBe(true)

@@ -121,6 +121,36 @@ export function authenticationPolicyInputsAreEmpty(
   );
 }
 
+type PageFactComparison = {
+  readonly initial: readonly AuthenticationPageObservationFacts[];
+  readonly settled: readonly AuthenticationPageObservationFacts[];
+  readonly response: {
+    readonly pageFactsPriorities: readonly number[];
+    readonly pageFactsAdmissibility: readonly boolean[];
+  };
+};
+
+// Both projections are from one preparation. Zero and false are also the
+// transport defaults for omitted entries, so those always require a retry.
+export function settledFactsAlreadyAdmitted({
+  initial,
+  settled,
+  response,
+}: PageFactComparison): boolean {
+  return (
+    initial.length === settled.length &&
+    settled.every((facts, index) => {
+      const priority = response.pageFactsPriorities[index];
+      return (
+        response.pageFactsAdmissibility[index] === true &&
+        typeof priority === "number" &&
+        priority > 0 &&
+        JSON.stringify(facts) === JSON.stringify(initial[index])
+      );
+    })
+  );
+}
+
 function policyPayloadBytes(payload: AuthenticationPolicyInputs): number {
   return new TextEncoder().encode(JSON.stringify(payload)).byteLength;
 }

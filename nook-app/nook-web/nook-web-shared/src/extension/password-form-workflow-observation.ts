@@ -45,6 +45,7 @@ import {
   authenticationPolicyInputsAreEmpty,
   createAuthenticationPolicyInputs,
   evaluateCompanionAuthenticationPolicies,
+  settledFactsAlreadyAdmitted,
 } from "./companion-authentication-policy-evaluation";
 import {
   PasskeyControlLookupKind,
@@ -307,16 +308,22 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         response.passkeyCandidates[index] === true,
       ),
     );
-    collection.pageFacts.forEach((request, index) => {
-      const priority = response.pageFactsPriorities[index];
-      if (typeof priority === "number") {
-        this.pageFactsPriorities.set(this.policyKey(request), priority);
-      }
-      this.pageFactsAdmissibility.set(
-        this.policyKey(request),
-        response.pageFactsAdmissibility[index] === true,
-      );
-    });
+    const applyPageFacts = (
+      facts: readonly AuthenticationPageObservationFacts[],
+      decisions: typeof response,
+    ) => {
+      facts.forEach((request, index) => {
+        const key = this.policyKey(request);
+        const priority = decisions.pageFactsPriorities[index];
+        if (typeof priority === "number")
+          this.pageFactsPriorities.set(key, priority);
+        this.pageFactsAdmissibility.set(
+          key,
+          decisions.pageFactsAdmissibility[index] === true,
+        );
+      });
+    };
+    applyPageFacts(collection.pageFacts, response);
     workflowActivities.forEach((activity, index) => {
       const progress = response.activityProgress[index];
       if (progress) this.activityProgress.set(activity, progress);
@@ -332,31 +339,28 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     // Recheck the live DOM after the first request, even if it was empty.
     // Every field-bearing or passkey-only workflow contributes facts here.
     if (settledPageFacts.length === 0) return;
-    const settledDelivery = await evaluateCompanionAuthenticationPolicies(
-      this.browser,
-      settledInputs,
-    );
-    if (
-      generation !== this.emptyScanGeneration ||
-      settledDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
-      !settledDelivery.response ||
-      typeof settledDelivery.response !== "object" ||
-      !("pageFactsPriorities" in settledDelivery.response) ||
-      !("pageFactsAdmissibility" in settledDelivery.response)
-    ) {
-      return;
-    }
-    const settledResponse = settledDelivery.response;
-    settledPageFacts.forEach((request, index) => {
-      const priority = settledResponse.pageFactsPriorities[index];
-      if (typeof priority === "number") {
-        this.pageFactsPriorities.set(this.policyKey(request), priority);
-      }
-      this.pageFactsAdmissibility.set(
-        this.policyKey(request),
-        settledResponse.pageFactsAdmissibility[index] === true,
+    const comparison = {
+      initial: collection.pageFacts,
+      settled: settledPageFacts,
+      response,
+    };
+    if (!settledFactsAlreadyAdmitted(comparison)) {
+      const settledDelivery = await evaluateCompanionAuthenticationPolicies(
+        this.browser,
+        settledInputs,
       );
-    });
+      if (
+        generation !== this.emptyScanGeneration ||
+        settledDelivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
+        !settledDelivery.response ||
+        typeof settledDelivery.response !== "object" ||
+        !("pageFactsPriorities" in settledDelivery.response) ||
+        !("pageFactsAdmissibility" in settledDelivery.response)
+      ) {
+        return;
+      }
+      applyPageFacts(settledPageFacts, settledDelivery.response);
+    }
     const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
     if (settledWorkflowForms.length === 0) return;
     const implicitSubmissions = settledWorkflowForms.map(

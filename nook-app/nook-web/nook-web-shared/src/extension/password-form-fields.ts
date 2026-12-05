@@ -159,7 +159,10 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     HTMLInputElement,
     CachedFieldClassification
   >();
-  private readonly companionLabels = new Set<string>();
+  private readonly companionLabels = new Map<
+    CompanionWasmLabelRequest["kind"],
+    Set<string>
+  >();
   private requestedClassification = 0;
   private appliedClassification = 0;
   /** Rust's username evidence order, strongest first, once classified. */
@@ -223,8 +226,10 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     // A missing label is already negative in the extension. Keep positive
     // matches so a restored checkpoint can interrupt a live action at once.
     for (const label of response.labels) {
-      if (label.matches === true)
-        this.companionLabels.add(`${label.kind}:${label.value}`);
+      if (label.matches !== true) continue;
+      const matches = this.companionLabels.get(label.kind);
+      if (matches) matches.add(label.value);
+      else this.companionLabels.set(label.kind, new Set([label.value]));
     }
     // Label matches depend only on their text and kind. Field observations
     // depend on the live DOM, so an older response cannot replace newer ones.
@@ -376,9 +381,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
 
   protected cachedLabel(
     kind: CompanionWasmLabelRequest["kind"],
-    value: string,
+    copy: string | (() => string),
   ): boolean {
-    if (this.companionLabels.has(`${kind}:${value}`)) return true;
+    const matches = this.companionLabels.get(kind);
+    // A live classification still reads the whole page. An exact lookup
+    // cannot match until Rust has confirmed a label of this kind.
+    if (!matches && !this.directClassificationAvailable()) return false;
+    const value = typeof copy === "string" ? copy : copy();
+    if (matches?.has(value)) return true;
     const labelRequest: CompanionWasmLabelRequest = { kind, value };
     return !this.directClassificationAvailable()
       ? false
