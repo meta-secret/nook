@@ -62,6 +62,7 @@ impl ManifestHead {
 }
 
 /// Inputs to a single immutable addition. Digests are lowercase SHA-256 hex.
+#[derive(Clone, Copy)]
 pub struct ManifestAddition<'a> {
     pub placement: &'a str,
     pub publisher: &'a str,
@@ -189,7 +190,7 @@ impl ManifestDocument {
             self.placement.get_or_insert(addition.placement);
             let change = addition.change;
             let hash = change.hash();
-            if self.document.get_change_by_hash(&hash).is_some() || !pending.insert(hash) {
+            if self.document.get_change_meta_by_hash(&hash).is_some() || !pending.insert(hash) {
                 continue;
             }
             let actor = change.actor_id();
@@ -235,5 +236,172 @@ impl ManifestDocument {
             .keys(ROOT)
             .map(|key| EventId::parse(&key))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use automerge::transaction::Transactable;
+    use serde_json::json;
+
+    struct Publisher {
+        scope: String,
+        actor: String,
+    }
+
+    impl Publisher {
+        fn new(actor: &str) -> Self {
+            Self {
+                scope: "ab".repeat(32),
+                actor: actor.repeat(32),
+            }
+        }
+        fn add(
+            &self,
+            event: &EventId,
+            prior: Option<&ManifestHead>,
+        ) -> EventResult<ManifestChange> {
+            ManifestChange::build(ManifestAddition {
+                placement: &self.scope,
+                publisher: &self.actor,
+                prior,
+                event,
+            })
+        }
+    }
+
+    #[test]
+    fn canonical_bytes_match_native_automerge_transactions() -> anyhow::Result<()> {
+        let publisher = Publisher::new("11");
+        let one = publisher.add(&EventId::from_sha256_hex(&"55".repeat(32))?, None)?;
+        let two = publisher.add(
+            &EventId::from_sha256_hex(&"66".repeat(32))?,
+            Some(one.head()),
+        )?;
+        let mut doc = Automerge::new().with_actor(one.change.actor_id().clone());
+        for addition in [one, two] {
+            let mut txn = doc.transaction();
+            txn.put(ROOT, addition.event.as_str(), true)?;
+            let (head, _) = txn.commit();
+            let hash = head.ok_or_else(|| anyhow::anyhow!("change missing"))?;
+            assert_eq!(hash.to_string(), addition.head().hash());
+            let change = doc
+                .get_change_by_hash(&hash)
+                .ok_or_else(|| anyhow::anyhow!("change missing"))?;
+            assert_eq!(STANDARD.encode(change.raw_bytes()), addition.encoded());
+            assert!(addition.encoded().len() < 512);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn independent_publishers_converge_and_can_relay_the_same_event() -> anyhow::Result<()> {
+        let laptop = Publisher::new("11");
+        let phone = Publisher::new("22");
+        let shared = EventId::from_sha256_hex(&"aa".repeat(32))?;
+        let left = EventId::from_sha256_hex(&"bb".repeat(32))?;
+        let right = EventId::from_sha256_hex(&"cc".repeat(32))?;
+        let a = laptop.add(&shared, None)?;
+        let b = phone.add(&shared, None)?;
+        let c = laptop.add(&left, Some(a.head()))?;
+        let d = phone.add(&right, Some(b.head()))?;
+        let cold =
+            ManifestDocument::default().apply([a.clone(), b.clone(), c.clone(), d.clone()])?;
+        let warm = ManifestDocument::default()
+            .apply([b.clone(), d.clone()])?
+            .apply([a.clone(), c.clone()])?;
+        assert_eq!(cold.document.get_heads(), warm.document.get_heads());
+        assert_eq!(cold.document.get_all(ROOT, shared.as_str())?.len(), 2);
+        // A second publisher may relay a key, but neither can claim it
+        // again later, regardless of which concurrent scalar sorts first.
+        for repeated in [
+            laptop.add(&shared, Some(c.head()))?,
+            phone.add(&shared, Some(d.head()))?,
+        ] {
+            assert!(warm.clone().apply([repeated]).is_err());
+        }
+        assert_eq!(cold.event_ids()?, BTreeSet::from([shared, left, right]));
+        assert_eq!(warm.apply([a, b, c, d])?.event_ids()?, cold.event_ids()?);
+        Ok(())
+    }
+
+    #[test]
+    fn an_unseen_prior_a_false_sequence_or_a_publisher_fork_cannot_enter_the_document()
+    -> anyhow::Result<()> {
+        let publisher = Publisher::new("11");
+        let one = EventId::from_sha256_hex(&"11".repeat(32))?;
+        let two = EventId::from_sha256_hex(&"22".repeat(32))?;
+        let root = publisher.add(&one, None)?;
+        let next = publisher.add(&two, Some(root.head()))?;
+        let warm = ManifestDocument::default().apply([root.clone()])?;
+        assert!(ManifestDocument::default().apply([next.clone()]).is_err());
+        let forged: ManifestHead =
+            serde_json::from_value(json!({"hash":root.head().hash(),"sequence":781}))?;
+        assert!(
+            warm.clone()
+                .apply([publisher.add(&two, Some(&forged))?])
+                .is_err()
+        );
+        let fork = publisher.add(&two, None)?;
+        assert!(warm.clone().apply([fork.clone()]).is_err());
+        assert!(
+            warm.clone()
+                .apply([publisher.add(&two, Some(fork.head()))?])
+                .is_err()
+        );
+        let mut other = Publisher::new("11");
+        other.scope = "ef".repeat(32);
+        assert!(warm.clone().apply([other.add(&two, None)?]).is_err());
+        let repeated = publisher.add(&one, Some(root.head()))?;
+        assert!(warm.clone().apply([repeated.clone()]).is_err());
+        assert!(ManifestDocument::default().apply([root, repeated]).is_err());
+        assert_eq!(warm.apply([next])?.event_ids()?, BTreeSet::from([one, two]));
+        Ok(())
+    }
+
+    #[test]
+    fn cold_replay_and_warm_extension_across_a_batch_boundary_agree() -> anyhow::Result<()> {
+        let publisher = Publisher::new("11");
+        let mut changes = Vec::<ManifestChange>::new();
+        for n in 0..515 {
+            let id = EventId::from_sha256_hex(&format!("{n:064x}"))?;
+            let change = publisher.add(&id, changes.last().map(ManifestChange::head))?;
+            changes.push(change);
+        }
+        let cold = ManifestDocument::default().apply(changes.clone())?;
+        let last = changes
+            .pop()
+            .ok_or_else(|| anyhow::anyhow!("missing suffix"))?;
+        let warm = ManifestDocument::default().apply(changes)?.apply([last])?;
+        assert_eq!(cold.document.get_heads(), warm.document.get_heads());
+        assert_eq!(cold.event_ids()?.len(), 515);
+        assert_eq!(cold.event_ids()?, warm.event_ids()?);
+        Ok(())
+    }
+
+    #[test]
+    fn noncanonical_heads_and_oversized_sequences_are_rejected() -> anyhow::Result<()> {
+        let hash = "ff".repeat(32);
+        for body in [
+            json!({"hash":hash,"sequence":0}),
+            json!({"hash":hash,"sequence":1_000_001}),
+            json!({"hash":hash,"sequence":1,"extra":true}),
+            json!({"hash":hash.to_uppercase(),"sequence":1}),
+            json!({"hash":"ff","sequence":1}),
+        ] {
+            assert!(serde_json::from_value::<ManifestHead>(body).is_err());
+        }
+        let limit: ManifestHead =
+            serde_json::from_value(json!({"hash":hash,"sequence":1_000_000}))?;
+        let publisher = Publisher::new("aa");
+        let event = EventId::from_sha256_hex(&hash)?;
+        assert!(publisher.add(&event, Some(&limit)).is_err());
+        assert!(
+            publisher
+                .add(&EventId::from_trusted("x".repeat(4097)), None)
+                .is_err()
+        );
+        Ok(())
     }
 }
