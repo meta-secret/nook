@@ -6,12 +6,12 @@ use futures_util::{
 };
 use gloo_timers::future::TimeoutFuture;
 use nook_core::{
-    DeviceId, EventId, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3ManifestPage,
-    S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3RequestFailure, S3Response, S3Segment,
-    S3SegmentWrite,
+    DeviceId, EventId, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3HttpRequest,
+    S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
+    S3Response, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
-use std::{collections::BTreeSet, iter, rc::Rc};
+use std::{cell::Cell, collections::BTreeSet, iter, rc::Rc};
 
 use super::{CheckedEventWrite, S3EventStore, S3Storage, SegmentCache};
 use crate::NookError;
@@ -26,8 +26,20 @@ pub(crate) struct S3Publication<'a> {
     pub(crate) approved: &'a BTreeSet<EventId>,
 }
 
-#[derive(Clone, Default)]
+/// A claim becomes reusable only after the immediately following discovery
+/// has been admitted. Taking the proof consumes it even when publication fails.
+#[derive(Default)]
+enum Claim {
+    #[default]
+    Missing,
+    Resolved(S3HeadScope),
+    Discovered(S3HeadScope),
+    Admitted(S3HeadScope),
+}
+
+#[derive(Default)]
 pub(crate) struct S3Discovery {
+    claim: Cell<Claim>,
     snapshot: Option<Rc<Snapshot>>,
 }
 
@@ -50,13 +62,56 @@ enum Attempt<T> {
 }
 
 impl S3Discovery {
+    pub(crate) async fn vault_placement(
+        discovery: &mut Self,
+        storage: &S3Storage<'_>,
+        id: &StoreId,
+    ) -> Result<VaultPlacement, NookError> {
+        discovery.claim.set(Claim::Missing);
+        let placement = storage.vault_placement(id).await?;
+        if let VaultPlacement::Filed(placed) = &placement {
+            let scope = S3HeadNamespace {
+                connection: storage.connection,
+                placed,
+            }
+            .scope();
+            discovery.claim.set(Claim::Resolved(scope));
+        }
+        Ok(placement)
+    }
+
+    fn take_admitted(
+        &self,
+        store: &S3EventStore<'_>,
+        approved: &BTreeSet<EventId>,
+    ) -> Option<Rc<Snapshot>> {
+        let Claim::Admitted(scope) = self.claim.take() else {
+            return None;
+        };
+        let snapshot = self.snapshot.as_ref()?;
+        if scope != store.head_namespace().scope()
+            || !self.matches_scope(store)
+            || snapshot.ids() != *approved
+        {
+            return None;
+        }
+        Some(Rc::clone(snapshot))
+    }
+
     pub(crate) async fn admit(&self, store: &S3EventStore<'_>) -> Result<(), NookError> {
+        let claim = self.claim.take();
         let snapshot = self
             .snapshot
             .as_ref()
             .filter(|_| self.matches_scope(store))
             .ok_or(S3RequestFailure::ManifestRollback)?;
-        snapshot.pin(store).await
+        snapshot.pin(store).await?;
+        if let Claim::Discovered(scope) = claim
+            && scope == store.head_namespace().scope()
+        {
+            self.claim.set(Claim::Admitted(scope));
+        }
+        Ok(())
     }
 
     pub(crate) fn matches_scope(&self, store: &S3EventStore<'_>) -> bool {
@@ -66,6 +121,7 @@ impl S3Discovery {
     }
 
     pub(crate) async fn unchanged(&self, store: &S3EventStore<'_>) -> Result<bool, NookError> {
+        self.claim.set(Claim::Missing);
         let Some(snapshot) = &self.snapshot else {
             return Ok(false);
         };
@@ -82,6 +138,12 @@ impl S3Discovery {
 }
 
 impl Snapshot {
+    fn ids(&self) -> BTreeSet<EventId> {
+        self.chains
+            .iter()
+            .flat_map(|chain| chain.events.iter().cloned())
+            .collect()
+    }
     fn publisher(&self, marker: &S3HeadMarker) -> Option<&Rc<PublisherChain>> {
         self.chains
             .iter()
@@ -263,13 +325,15 @@ impl S3EventStore<'_> {
         &self,
         discovery: &mut S3Discovery,
     ) -> Result<BTreeSet<EventId>, NookError> {
+        let claim = discovery.claim.take();
         for _ in 0..ATTEMPTS {
             if let Attempt::Complete(snapshot) = self.refresh(discovery).await? {
-                let ids = snapshot
-                    .chains
-                    .iter()
-                    .flat_map(|chain| chain.events.iter().cloned())
-                    .collect();
+                let ids = snapshot.ids();
+                if let Claim::Resolved(scope) = claim
+                    && scope == self.head_namespace().scope()
+                {
+                    discovery.claim.set(Claim::Discovered(scope));
+                }
                 discovery.snapshot = Some(snapshot);
                 return Ok(ids);
             }
@@ -300,6 +364,7 @@ impl S3EventStore<'_> {
             discovery,
             approved,
         } = request;
+        let mut admitted = discovery.take_admitted(self, approved);
         if events.is_empty() {
             return Ok(());
         }
@@ -314,18 +379,25 @@ impl S3EventStore<'_> {
             .map(|event| event.event_id().clone())
             .collect::<BTreeSet<_>>();
         let mut uploaded = BTreeSet::new();
-        self.ensure_placement().await?;
-        for _ in 0..ATTEMPTS {
-            let Attempt::Complete(snapshot) = self.refresh(discovery).await? else {
-                continue;
+        if admitted.is_none() {
+            self.ensure_placement().await?;
+        }
+        for attempt in 0..ATTEMPTS {
+            if attempt > 0 {
+                self.verify_placement().await?;
+            }
+            let snapshot = if let Some(snapshot) = admitted.take() {
+                snapshot.check(self).await?;
+                snapshot
+            } else {
+                let Attempt::Complete(snapshot) = self.refresh(discovery).await? else {
+                    continue;
+                };
+                snapshot
             };
             // A competing writer may have introduced a revocation. The manager
             // must admit any new history before we extend it or reuse it on wake.
-            let observed = snapshot
-                .chains
-                .iter()
-                .flat_map(|chain| chain.events.iter().cloned())
-                .collect::<BTreeSet<_>>();
+            let observed = snapshot.ids();
             if !approved.is_subset(&observed) {
                 return Err(S3RequestFailure::ManifestRollback.into());
             }

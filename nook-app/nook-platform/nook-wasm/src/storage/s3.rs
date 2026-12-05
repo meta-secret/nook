@@ -488,6 +488,18 @@ mod browser_tests {
     }
 
     impl Fixture {
+        fn placement(&self) -> anyhow::Result<FetchRoute> {
+            let store = self.store();
+            let nook_core::S3Placement::Vault(claim) = store.head_namespace().placement() else {
+                anyhow::bail!("expected vault placement")
+            };
+            let body = claim.create(store.storage.signer())?;
+            Ok(FetchRoute::ok(
+                "GET",
+                "/placements/",
+                str::from_utf8(body.body())?,
+            ))
+        }
         fn published(&self) -> anyhow::Result<Published> {
             let store = self.store();
             Published::new(
@@ -640,6 +652,8 @@ mod browser_tests {
             FetchRoute::ok("PUT", "/segments/", ""),
             FetchRoute::ok("PUT", "/segments/", ""),
             FetchRoute::failing("PUT", "/manifests/", 412),
+            FetchRoute::failing("GET", "/placements/", 404),
+            fixture.placement()?,
         ];
         routes.extend(first.routes());
         routes.extend([
@@ -697,6 +711,8 @@ mod browser_tests {
             FetchRoute::ok("PUT", "/events/", ""),
             FetchRoute::ok("PUT", "/segments/", ""),
             FetchRoute::failing("PUT", "/manifests/", 412),
+            FetchRoute::failing("GET", "/placements/", 404),
+            fixture.placement()?,
         ];
         routes.extend(first.routes());
         let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -704,7 +720,7 @@ mod browser_tests {
             fixture.publish().await,
             Err(NookError::S3Request(S3RequestFailure::ManifestConflict))
         ));
-        assert_eq!(stub.calls().len(), 8);
+        assert_eq!(stub.calls().len(), 10);
         Ok(())
     }
 
@@ -738,7 +754,7 @@ mod browser_tests {
             ))
         ));
         assert!(fixture.store().read(&fixture.event.event_id).await.is_err());
-        assert_eq!(stub.calls().len(), 6);
+        assert_eq!(stub.calls().len(), 8);
         Ok(())
     }
     #[wasm_bindgen_test]
@@ -798,8 +814,61 @@ mod browser_tests {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(fixture.publish().await.is_err());
         let calls = stub.calls();
-        assert_eq!(calls.len(), 6);
+        assert_eq!(calls.len(), 7);
         assert!(!calls.iter().any(|call| call.contains("/manifests/")));
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn admitted_placement_and_listing_are_reused_once_even_when_the_upload_fails()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let first = fixture.published()?;
+        let mut routes = vec![fixture.placement()?];
+        routes.extend(first.routes());
+        routes.extend([
+            FetchRoute::failing("PUT", "/events/", 403),
+            FetchRoute::failing("GET", "/placements/", 403),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut discovery = S3Discovery::default();
+        let id = StoreId::parse("store_testtoken11")?;
+        S3Discovery::vault_placement(&mut discovery, &store.storage, &id)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let approved = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        discovery
+            .admit(&store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let next = EventFixture::new()?;
+        for _ in 0..2 {
+            assert!(matches!(
+                store
+                    .publish_events(S3Publication {
+                        publisher: &DeviceId::parse(DEVICE)?,
+                        events: &[next.checked(fixture.vault.location())?],
+                        discovery: &mut discovery,
+                        approved: &approved
+                    })
+                    .await,
+                Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+            ));
+        }
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 6);
+        assert!(calls[4].starts_with("PUT ") && calls[4].contains("/events/"));
+        assert!(calls[5].starts_with("GET ") && calls[5].contains("/placements/"));
         Ok(())
     }
 }
