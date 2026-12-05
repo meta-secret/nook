@@ -138,9 +138,9 @@ mod tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use nook_core::{
-        AppKey, EventId, EventStorageBytes, IdentityControlOperation, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityMemberKeys, MemberLabel, PlacedNamespace,
-        PublicKeyringLabel, SigningIdentity, StoreId,
+        AppKey, EventId, EventStorageBytes, GitBlobChecksum, IdentityControlOperation,
+        IdentityEventSigning, IdentityGenesisRequest, IdentityMemberKeys, MemberLabel,
+        PlacedNamespace, PublicKeyringLabel, SigningIdentity, StoreId,
     };
     use serde::Serialize;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -247,9 +247,8 @@ mod tests {
             let tree = self
                 .events
                 .iter()
-                .enumerate()
-                .map(|(i, (id, _))| Blob {
-                    sha: format!("{i:040x}"),
+                .map(|(id, bytes)| Blob {
+                    sha: GitBlobChecksum::of(bytes).as_str().to_owned(),
                     mode: "100644",
                     path: placed.event_path(id),
                     r#type: "blob",
@@ -267,9 +266,9 @@ mod tests {
             ))
         }
 
-        fn file(i: usize, bytes: &EventStorageBytes) -> anyhow::Result<FetchRoute> {
+        fn file(bytes: &EventStorageBytes) -> anyhow::Result<FetchRoute> {
             let file = File {
-                sha: format!("{i:040x}"),
+                sha: GitBlobChecksum::of(bytes).as_str().to_owned(),
                 encoding: "base64",
                 content: STANDARD.encode(bytes.as_ref()),
             };
@@ -293,12 +292,12 @@ mod tests {
         let stub = FetchStub::install(vec![
             MembershipHistory::tip()?,
             history.tree()?,
-            MembershipHistory::file(0, first)?,
+            MembershipHistory::file(first)?,
             FetchRoute::failing("GET", "/git/blobs/", 404),
             MembershipHistory::tip()?,
             history.tree()?,
-            MembershipHistory::file(0, first)?,
-            MembershipHistory::file(1, second)?,
+            MembershipHistory::file(first)?,
+            MembershipHistory::file(second)?,
             MembershipHistory::tip()?,
             history.tree()?,
             MembershipHistory::tip()?,
