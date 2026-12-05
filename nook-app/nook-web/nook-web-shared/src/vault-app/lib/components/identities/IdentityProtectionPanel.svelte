@@ -10,7 +10,7 @@
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
-  import ExtensionLoginExample from './ExtensionLoginExample.svelte'
+  import ExtensionSignInStory from './ExtensionSignInStory.svelte'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -259,7 +259,7 @@
                   </h4>
                   <p class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</p>
                 </div>
-                <ExtensionLoginExample {vault} />
+                <ExtensionSignInStory {vault} />
                 <Button
                   type="button"
                   size="sm"
@@ -272,6 +272,12 @@
                   {actionLabel(extension.action)}
                   <ArrowRight aria-hidden="true" />
                 </Button>
+                <details class="text-xs text-muted-foreground">
+                  <summary class="w-fit cursor-pointer rounded py-1 underline decoration-border underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+                    {vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle)}
+                  </summary>
+                  <p class="max-w-prose pt-1 leading-relaxed">{vault.t(I18N_KEYS.IdentityProtectionExtensionMoreDetail)}</p>
+                </details>
               </div>
             {/if}
           </li>

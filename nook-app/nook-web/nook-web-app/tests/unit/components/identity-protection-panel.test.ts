@@ -153,9 +153,16 @@ describe('identity protection checklist', () => {
     const install = view.getByRole('button', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
     })
-    const example = view.getByRole('figure')
-    expect(example.textContent).toContain(view.vault.t(I18N_KEYS.IdentityProtectionExtensionExampleDetail))
-    expect(example.querySelector('input, button, a')).toBeFalsy()
+    const story = view.getByRole('list', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
+    })
+    expect(Array.from(story.children, (step) => step.textContent?.trim())).toEqual([
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionVisitSite),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionChooseSignIn),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSignedIn),
+    ])
+    const more = view.getByText(view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle))
+    expect(more.closest('details')?.open).toBe(false)
     expect(anytime.contains(install)).toBe(true)
     expect(install.hasAttribute('title')).toBe(false)
     await fireEvent.click(install)
