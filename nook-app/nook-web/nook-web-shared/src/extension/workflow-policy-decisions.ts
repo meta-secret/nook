@@ -1,13 +1,12 @@
 import type { AuthenticationPolicyInputs } from "./companion-authentication-policy-evaluation";
 import type { CompanionWasmSessionResponse } from "./companion-wasm-runtime-messages";
-import type { AuthenticationPageObservationFacts } from "./nook-companion-wasm/nook_companion_wasm.js";
 
 type WorkflowPolicyReply = Extract<
   CompanionWasmSessionResponse,
   { readonly pageFactsPriorities: readonly number[] }
 >;
 type FactProjection = {
-  readonly facts: readonly AuthenticationPageObservationFacts[];
+  readonly facts: Readonly<AuthenticationPolicyInputs["pageFacts"]>;
   readonly decisions: WorkflowPolicyReply;
 };
 type PolicyProjection = {

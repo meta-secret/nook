@@ -467,18 +467,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       AuthenticationFieldCandidateDiagnosticBuilder["build"]
     >[0],
   ): void {
+    if (
+      this.fieldCandidateDiagnosticSink.constructor ===
+      DisabledAuthenticationFieldCandidateDiagnosticSink
+    )
+      return;
     this.fieldCandidateDiagnosticSink.recordFieldCandidateDiagnostic(
       this.fieldCandidateDiagnosticBuilder.build(request),
-    );
-  }
-
-  private recordSelectorEntryDiagnostic(
-    request: Parameters<
-      AuthenticationSelectorEntryDiagnosticBuilder["build"]
-    >[0],
-  ): void {
-    this.selectorEntryDiagnosticSink.recordSelectorEntryDiagnostic(
-      this.selectorEntryDiagnosticBuilder.build(request),
     );
   }
 
@@ -487,6 +482,11 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       AuthenticationWorkflowScopeDiagnosticBuilder["build"]
     >[0],
   ): void {
+    if (
+      this.workflowScopeDiagnosticSink.constructor ===
+      DisabledAuthenticationWorkflowScopeDiagnosticSink
+    )
+      return;
     this.workflowScopeDiagnosticSink.recordWorkflowScopeDiagnostic(
       this.workflowScopeDiagnosticBuilder.build(request),
     );
@@ -775,10 +775,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   }: PasswordFieldQuery): HTMLInputElement[] {
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
-    const selectorEntryInputCount = root.querySelectorAll("input").length;
-    const selectorEntryIdentifierIdPresent = Boolean(
-      root.querySelector("#identifierId"),
-    );
+    const selectorEntry =
+      this.selectorEntryDiagnosticSink.constructor ===
+      DisabledAuthenticationSelectorEntryDiagnosticSink
+        ? false
+        : {
+            inputCount: root.querySelectorAll("input").length,
+            identifierIdPresent: Boolean(root.querySelector("#identifierId")),
+          };
     const semanticQuery: ScopedInputFieldQuery = {
       root,
       selector: usernameFieldSelectors.join(","),
@@ -822,6 +826,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       seen.add(candidate.field);
       fields.push(candidate.field);
     }
+    if (!selectorEntry) return fields;
     const selectorEntryDiagnosticRequest: Parameters<
       AuthenticationSelectorEntryDiagnosticBuilder["build"]
     >[0] = {
@@ -831,11 +836,12 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
           : root.ownerDocument?.defaultView?.location.origin,
       ),
       root,
-      inputCount: selectorEntryInputCount,
-      identifierIdPresent: selectorEntryIdentifierIdPresent,
+      ...selectorEntry,
       usernameFieldCount: fields.length,
     };
-    this.recordSelectorEntryDiagnostic(selectorEntryDiagnosticRequest);
+    this.selectorEntryDiagnosticSink.recordSelectorEntryDiagnostic(
+      this.selectorEntryDiagnosticBuilder.build(selectorEntryDiagnosticRequest),
+    );
     return fields;
   }
 
