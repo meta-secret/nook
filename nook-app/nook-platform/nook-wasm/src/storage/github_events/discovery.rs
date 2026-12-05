@@ -5,11 +5,13 @@ mod compare;
 mod publication;
 
 use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead};
-use crate::NookError;
+use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
+use crate::{NookDatabase, NookError};
 use compare::ComparisonResult;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
+use nook_core::{GitBlobChecksum, LocalEventBytes};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
 use reqwest::Response;
@@ -132,6 +134,44 @@ impl Inventory {
         }
         self.placement = VaultPlacement::Filed(placed);
         Ok(())
+    }
+
+    // A newly advertised name may already exist locally (another provider
+    // or a pending upload). The manager would otherwise skip its read.
+    async fn verify_intersections(
+        &self,
+        repo: &GitHubRepository<'_>,
+        prior: Option<&ObservedListing>,
+    ) -> Result<(), NookError> {
+        let VaultPlacement::Filed(placed) = &self.placement else {
+            return Ok(());
+        };
+        let store = &repo.store(placed);
+        let added = self
+            .blobs
+            .iter()
+            .filter(|(id, _)| prior.is_none_or(|old| !old.inventory.blobs.contains_key(*id)));
+        stream::iter(added)
+            .map(|(id, sha)| async move {
+                if let LocalEventBytes::Stored(bytes) =
+                    NookDatabase::local_event_bytes(placed.location(), id).await?
+                    && GitBlobChecksum::of(&bytes).as_str() != sha.0
+                {
+                    let local = CheckedEventWrite::parse(CheckedEventWriteRequest {
+                        bytes: bytes.as_ref(),
+                        event_id: id,
+                        location: placed.location(),
+                        provider: "GitHub",
+                    })?;
+                    if !local.matches(store.blob(sha).await?.as_ref()) {
+                        return Err(NookError::CloudInventoryConflict);
+                    }
+                }
+                Ok::<(), NookError>(())
+            })
+            .buffer_unordered(8)
+            .try_for_each(|()| async { Ok(()) })
+            .await
     }
 
     fn check(&self, prior: &Self) -> Result<(), NookError> {
@@ -332,6 +372,9 @@ impl GitHubRepository<'_> {
             },
             None => self.pinned(&scope, &tree).await?,
         };
+        if prior.is_none_or(|old| old.tree != tree) {
+            inventory.verify_intersections(self, prior).await?;
+        }
         let listing = inventory.listing();
         *discovery = GitHubDiscovery::Complete(Box::new(ObservedListing {
             scope,
@@ -366,7 +409,7 @@ impl GitHubDiscovery {
             .blobs
             .get(id)
             .ok_or(NookError::CloudInventoryConflict)?;
-        Ok(RemoteEventRead::Retrieved(store.blob(sha).await?.into()))
+        Ok(RemoteEventRead::Retrieved(store.blob(sha).await?))
     }
 
     pub(super) async fn read_all(
@@ -384,7 +427,7 @@ impl GitHubDiscovery {
             .map(|(id, sha)| async move {
                 Ok::<_, NookError>(LocalEventWrite {
                     event_id: id.clone(),
-                    bytes: store.blob(sha).await?.into(),
+                    bytes: store.blob(sha).await?,
                 })
             })
             .buffered(8)

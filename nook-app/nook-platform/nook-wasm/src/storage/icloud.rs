@@ -12,7 +12,6 @@ use reqwest::Client;
 use std::collections;
 use std::str;
 
-use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
 use super::remote_event::RemoteEventRead;
 use crate::NookError;
@@ -357,10 +356,6 @@ impl EventStore for ICloudEventStore<'_> {
 
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
         self.read_icloud_event(event_id).await
-    }
-
-    async fn put_checked(&self, event: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        self.put_icloud_event(event).await
     }
 
     async fn delete_events(&self) -> Result<(), NookError> {

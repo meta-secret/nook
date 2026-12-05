@@ -478,10 +478,7 @@ pub(crate) use passkey_browser::{
 
 pub(crate) use passkey_observation::BrowserPasskeyObservation;
 
-pub(crate) use storage::github::{
-    GitHubStorageClient, GitHubStorageClientFetchGithubVault,
-    GitHubStorageClientWriteGithubTextFile,
-};
+pub(crate) use storage::github::{GitHubStorageClient, GitHubStorageClientFetchGithubVault};
 
 pub(crate) use storage::drive::DriveStorageClient;
 

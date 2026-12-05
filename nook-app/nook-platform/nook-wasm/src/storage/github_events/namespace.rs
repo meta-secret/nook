@@ -199,7 +199,7 @@ impl GitHubEventStore<'_> {
             }),
         )
         .await?;
-        let _moved: BranchRef = Self::github_json(
+        let moved: BranchRef = Self::github_json(
             self.github_api(GitHubCall {
                 client: &client,
                 method: Method::PATCH,
@@ -211,6 +211,9 @@ impl GitHubEventStore<'_> {
             }),
         )
         .await?;
+        if moved.object.sha != new_commit.sha {
+            return Err(NookError::CloudInventoryConflict);
+        }
         Ok(())
     }
 }

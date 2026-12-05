@@ -12,7 +12,7 @@ use feed::{ChangeToken, FeedResult};
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
 
-use super::{DriveChecksum, DriveEventStore, ListingQuality};
+use super::{DriveChecksum, DriveEventStore};
 use crate::NookError;
 
 /// The manager scopes this to the exact prepared connection, including its
@@ -64,12 +64,9 @@ impl DriveEventStore<'_> {
             }
             DiscoveryState::Current(_) | DiscoveryState::Cold => {
                 let cursor = self.drive_start(&client).await?;
-                let listing = self.drive_listing().await?;
-                if matches!(listing.quality, ListingQuality::SkippedRows) {
-                    return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
-                }
+                let listing = self.list_drive_events().await?;
                 let mut files = BTreeMap::new();
-                for event in listing.events {
+                for event in listing {
                     dirty.insert(event.event_id.clone());
                     if event.file_id.trim().is_empty()
                         || files
@@ -120,7 +117,6 @@ mod tests {
         use crate::NookError;
         use crate::storage::checked_event_write::tests::EventFixture;
         use crate::storage::drive_events::DrivePublication;
-        use crate::storage::event_store::EventStore;
         use nook_core::Sha256Hex;
         use std::{collections::BTreeSet, str};
         use wasm_bindgen_test::wasm_bindgen_test;
@@ -272,6 +268,9 @@ mod tests {
             let store = fixture.store("vault");
             let event = EventFixture::new()?;
             let stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
+                Fixture::idle("initial")?,
                 Fixture::inventory(
                     vec![File::signed("a", &event)],
                     InventoryEnd::Next {
@@ -281,13 +280,20 @@ mod tests {
                 Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
                 FetchRoute::ok("GET", "files/a?alt=media", "junk"),
                 FetchRoute::ok("GET", "files/b?alt=media", str::from_utf8(&event.bytes)?),
+                Fixture::idle("warm")?,
             ])?;
-            store.put_checked(event.checked(&fixture.location)?).await?;
+            store
+                .publish_events(DrivePublication {
+                    events: &[event.checked(&fixture.location)?],
+                    discovery: &mut DriveDiscovery::default(),
+                    approved: &BTreeSet::new(),
+                })
+                .await?;
             let calls = stub.calls();
-            assert_eq!(calls.len(), 4);
+            assert_eq!(calls.len(), 8);
             assert!(
                 calls
-                    .get(1)
+                    .get(4)
                     .is_some_and(|call| call.contains("pageToken=second"))
             );
             assert!(calls.iter().all(|call| call.starts_with("GET")));

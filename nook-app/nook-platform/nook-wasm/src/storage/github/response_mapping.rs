@@ -3,7 +3,7 @@
 use super::discovery::{GitHubDirectoryListing, GitHubVaultDiscovery, GitHubVaultFile};
 use crate::NookError;
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub(super) struct GitHubApiResponses;
 
@@ -37,14 +37,6 @@ pub(crate) struct GitHubStorageClientGithubDirectoryListing<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct GitHubStorageClientGithubFileResponse<'a> {
-    pub(crate) status: StatusCode,
-    pub(crate) text: &'a str,
-    pub(crate) repo: &'a str,
-    pub(crate) path: &'a str,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct GitHubStorageClientGithubPutResponse<'a> {
     pub(crate) status: StatusCode,
     pub(crate) text: &'a str,
     pub(crate) repo: &'a str,
@@ -95,24 +87,6 @@ struct GitHubDirEntry {
     name: String,
     #[serde(rename = "type")]
     entry_type: String,
-}
-
-/// A contents PUT that creates a file: every event write is a create, so it
-/// names no blob to replace.
-#[derive(Serialize)]
-pub(super) struct GitHubPutBody {
-    pub(super) message: String,
-    pub(super) content: String,
-}
-
-#[derive(Deserialize)]
-struct GitHubPutResponse {
-    content: GitHubPutResponseContent,
-}
-
-#[derive(Deserialize)]
-struct GitHubPutResponseContent {
-    sha: String,
 }
 
 #[derive(Deserialize)]
@@ -273,40 +247,6 @@ impl GitHubApiResponses {
     }
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_put_response(
-        request: GitHubStorageClientGithubPutResponse<'_>,
-    ) -> Result<String, NookError> {
-        let GitHubStorageClientGithubPutResponse {
-            status,
-            text,
-            repo,
-            path,
-        } = request;
-        if !status.is_success() {
-            GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
-                operation: "file_write",
-                repo,
-                path,
-                status,
-            });
-            let message = if status == StatusCode::NOT_FOUND {
-                format!(
-                    "Cannot write to {repo}/{path} (404). Ensure your PAT has repo scope and you can access {repo}."
-                )
-            } else {
-                format!("GitHub API responded with status {status}")
-            };
-            return Err(GitHubApiResponses::api_failure(status, message));
-        }
-
-        let parsed: GitHubPutResponse = serde_json::from_str(text)
-            .map_err(|e| NookError::Serialization(format!("Failed to parse JSON: {}", e)))?;
-
-        Ok(parsed.content.sha)
-    }
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -322,18 +262,17 @@ pub mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn github_response_shapes_decode_expected_file_and_write_fields() -> anyhow::Result<()> {
+    fn github_response_shapes_decode_expected_file_and_user_fields() -> anyhow::Result<()> {
         let file: GitHubFileResponse = serde_json::from_str(r#"{"content":"bm9vaw=="}"#)?;
         assert_eq!(file.content, "bm9vaw==");
-        let put: GitHubPutResponse = serde_json::from_str(r#"{"content":{"sha":"abc123"}}"#)?;
-        assert_eq!(put.content.sha, "abc123");
+
         let user: GitHubUserResponse = serde_json::from_str(r#"{"login":"nook"}"#)?;
         assert_eq!(user.login, "nook");
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn github_directory_entries_and_put_body_preserve_wire_shape() -> anyhow::Result<()> {
+    fn github_directory_entries_preserve_wire_shape() -> anyhow::Result<()> {
         let entries: Vec<GitHubDirEntry> = serde_json::from_str(
             r#"[{"name":"vault.yaml","type":"file"},{"name":"events","type":"dir"}]"#,
         )?;
@@ -344,14 +283,6 @@ pub mod tests {
         assert_eq!(first.entry_type, "file");
         assert_eq!(second.entry_type, "dir");
 
-        // A create names no blob to replace.
-        assert_eq!(
-            serde_json::to_value(GitHubPutBody {
-                message: "Update".to_owned(),
-                content: "bm9vaw==".to_owned(),
-            })?,
-            serde_json::json!({"message": "Update", "content": "bm9vaw=="})
-        );
         Ok(())
     }
 
@@ -560,65 +491,6 @@ pub mod tests {
             panic!("valid file payload must decode")
         };
         assert_eq!(file.content, "nook");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn github_put_response_covers_status_and_sha_projection() -> anyhow::Result<()> {
-        let Err(missing) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::NOT_FOUND,
-                text: "",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("missing write target must fail closed");
-        };
-        assert!(matches!(
-            missing,
-            NookError::GitHub(message) if message.contains("Cannot write to owner/repo/vault.yaml")
-        ));
-
-        let Err(unavailable) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::CONFLICT,
-                text: "",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("write conflicts must be reported");
-        };
-        assert!(matches!(
-            unavailable,
-            NookError::GitHub(message) if message.contains("status 409")
-        ));
-
-        let Err(malformed) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("malformed write JSON must fail closed");
-        };
-        assert!(matches!(
-            malformed,
-            NookError::Serialization(message) if message.contains("Failed to parse JSON")
-        ));
-
-        assert_eq!(
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::CREATED,
-                text: r#"{"content":{"sha":"sha-2"}}"#,
-                repo: "owner/repo",
-                path: "vault.yaml"
-            })?,
-            "sha-2"
-        );
         Ok(())
     }
 }
