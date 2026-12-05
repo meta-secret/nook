@@ -1,6 +1,7 @@
 //! GitHub REST response decoding and status mapping.
 
 use super::discovery::{GitHubDirectoryListing, GitHubVaultDiscovery, GitHubVaultFile};
+use super::{GitHubOwner, Sha256Hex};
 use crate::NookError;
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -92,12 +93,13 @@ struct GitHubDirEntry {
 #[derive(Deserialize)]
 struct GitHubUserResponse {
     login: String,
+    node_id: String,
 }
 
 impl GitHubApiResponses {
     pub(super) fn github_username_response(
         request: GitHubStorageClientGithubUsernameResponse<'_>,
-    ) -> Result<String, NookError> {
+    ) -> Result<GitHubOwner, NookError> {
         let GitHubStorageClientGithubUsernameResponse { status, text } = request;
         if status == StatusCode::UNAUTHORIZED {
             GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
@@ -128,7 +130,21 @@ impl GitHubApiResponses {
         let parsed: GitHubUserResponse = serde_json::from_str(text)
             .map_err(|e| NookError::Serialization(format!("Failed to parse user JSON: {}", e)))?;
 
-        Ok(parsed.login)
+        if parsed.node_id.is_empty()
+            || parsed.node_id.len() > 256
+            || !parsed.node_id.bytes().all(|b| b.is_ascii_graphic())
+            || parsed.login.is_empty()
+            || !parsed
+                .login
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(NookError::GitHub("Invalid GitHub account identity.".into()));
+        }
+        Ok(GitHubOwner {
+            login: parsed.login,
+            account: Sha256Hex::from_bytes(parsed.node_id.as_bytes()),
+        })
     }
 }
 
@@ -266,7 +282,8 @@ pub mod tests {
         let file: GitHubFileResponse = serde_json::from_str(r#"{"content":"bm9vaw=="}"#)?;
         assert_eq!(file.content, "bm9vaw==");
 
-        let user: GitHubUserResponse = serde_json::from_str(r#"{"login":"nook"}"#)?;
+        let user: GitHubUserResponse =
+            serde_json::from_str(r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#)?;
         assert_eq!(user.login, "nook");
         Ok(())
     }
@@ -310,9 +327,10 @@ pub mod tests {
             GitHubApiResponses::github_username_response(
                 GitHubStorageClientGithubUsernameResponse {
                     status: StatusCode::OK,
-                    text: r#"{"login":"nook"}"#
+                    text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
                 }
-            )?,
+            )?
+            .login,
             "nook"
         );
         let Err(malformed) = GitHubApiResponses::github_username_response(

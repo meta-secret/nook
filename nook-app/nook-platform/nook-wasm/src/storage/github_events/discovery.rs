@@ -1,6 +1,8 @@
 //! Cache an authenticated default-branch revision per namespace. Ordinary
 //! changes use a pinned comparison. Only a cold start or an unprovable
 //! comparison needs a complete tree, always pinned to the observed SHA.
+mod checkpoint;
+pub(crate) use checkpoint::GitHubCheckpoint;
 mod compare;
 mod publication;
 
