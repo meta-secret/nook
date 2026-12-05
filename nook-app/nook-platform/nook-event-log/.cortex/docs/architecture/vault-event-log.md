@@ -914,6 +914,14 @@ discovery work. It cannot grant membership, unlock the vault, establish
 freshness or acknowledge an outbox entry. A current authenticated
 provider read and signed event checks still govern sync.
 
+Reuse requires a nonempty admitted ID set covered by the verified
+local log. The manager checks for revocation and matches the device’s
+encryption key against the identity membership, vault roster or
+Sentinel participants as applicable. Pending local edits can
+make the local log larger than the checkpoint. Restart can still
+require reading and verifying the full local history even when the
+network returns no changes.
+
 This applies to regular sync for logs the browser holds. Explicit
 discovery, joining, recovery and passkey enrollment can still require
 a fresh inventory. At startup an identity card can also fetch the name
@@ -932,17 +940,18 @@ stays at version 2. No provider credential enters either row.
   12-byte nonce and the exact history revision as associated data.
   The stored bytes contain the nonce, ciphertext and 16-byte tag.
 - **`cloud_stamp_v1`** holds the SHA-256 digest of the stored bytes.
-  A writer checks
-  both the history revision and the stamp before replacing a checkpoint.
+  A writer checks both the history revision and the stamp before
+  replacing a checkpoint.
   Two tabs can observe the same event IDs but different change tokens.
   Checking the stamp prevents a stale tab from overwriting the newer
   cursor in that case.
 
 After graph admission or confirmed publication, a changed cursor or
 event set can advance the checkpoint. An unchanged cursor and inventory
-need no rewrite. Advancing the history alone invalidates a stale
-checkpoint. Successful remote deletion checks both the stamp and the
-history revision before retiring all four local rows.
+need no rewrite. Empty inventories and providers without reusable
+cursors produce no checkpoint. Advancing the history alone invalidates
+a stale checkpoint. Successful remote deletion checks both the stamp
+and the history revision before retiring all four local rows.
 
 #### Restoring the inventory
 
@@ -967,9 +976,9 @@ must use authenticated discovery again.
   again and resumes the changes feed. The checkpoint binds the log and
   folder to the cursor, file IDs of duplicate copies and event file
   checksums. It excludes unrelated file metadata.
-- **GitHub.** The checkpoint binds the repository and placement to the
-  commit, tree and event blob SHAs. It follows the current default
-  branch, even after a rename. A fresh authenticated tip read can
+- **GitHub.** The checkpoint binds the authenticated account, repository
+  and placement to the commit, tree and event blob SHAs. It follows
+  the current default branch, even after a rename. A fresh tip read can
   confirm the tree or start a [pinned comparison](#github). The stored
   revision has no time limit. An unavailable comparison base can
   require a recursive tree read that preserves all previously admitted
