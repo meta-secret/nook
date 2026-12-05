@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './fixtures'
 import {
+  addSecret,
   addS3FromProtection,
   answerPasskeyPromptBeforeJoin,
   connectInvitedCloud,
@@ -30,6 +31,7 @@ import {
   revealSecretValue,
   submitOnboardEnrollmentCode,
   uniqueS3KeyPrefix,
+  uniqueSecretKey,
   UI_TIMEOUT_MS,
   waitForSecretOnDevice,
 } from './helpers'
@@ -42,6 +44,17 @@ import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' wi
 
 const KEYRING_NAME = 'S3 keyring'
 const SECRET_VALUE = 's3-sync-provider-secret-value'
+
+/** Observe only successful publication paths. Never retain signed requests. */
+function publishedMarkers(page: Page) {
+  const markers = new Set<string>()
+  page.on('response', (response) => {
+    if (!response.ok() || response.request().method() !== 'PUT') return
+    const path = new URL(response.url()).pathname
+    if (path.includes('/meta-secret-nook-heads/')) markers.add(path)
+  })
+  return markers
+}
 
 /** The keyring this spec keeps on S3 under `keyPrefix`, with its secret. */
 function keptKeyring(keyPrefix: string): S3KeptKeyring {
@@ -95,6 +108,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     browser,
   }) => {
     test.setTimeout(180_000)
+    const ownerMarkers = publishedMarkers(page)
     const secret = await keepSecretOnS3(
       page,
       keptKeyring(uniqueS3KeyPrefix('invite')),
@@ -102,6 +116,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
     const joinerContext = await createIsolatedContext(browser)
     try {
       const joiner = await joinerContext.newPage()
+      const joinerMarkers = publishedMarkers(joiner)
 
       await joinIdentityThroughCode({
         member: page,
@@ -111,6 +126,19 @@ test.describe('S3-compatible storage as the sync provider', () => {
 
       await waitForSecretOnDevice(joiner, secret.key)
       expect(await revealSecretValue(joiner, secret.key)).toBe(secret.value)
+
+      const key = uniqueSecretKey('s3-joiner')
+      await addSecret(joiner, key, 'joiner-value')
+      await waitForSecretOnDevice(page, key)
+      expect(await revealSecretValue(page, key)).toBe('joiner-value')
+      await expect.poll(() => joinerMarkers.size).toBe(1)
+      expect(ownerMarkers.size).toBe(1)
+      const paths = new Set([...ownerMarkers, ...joinerMarkers])
+      expect(paths.size).toBe(2)
+      const folders = new Set(
+        [...paths].map((path) => path.slice(0, path.lastIndexOf('/'))),
+      )
+      expect(folders.size).toBe(1)
     } finally {
       await joinerContext.close()
     }
