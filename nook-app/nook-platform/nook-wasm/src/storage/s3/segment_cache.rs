@@ -1,15 +1,15 @@
 //! An immutable segment cache and separate denial-only publisher floors.
 //! Neither replaces a fresh authorized manifest read or event verification.
-//! Both use the existing provider_receipts store, cleared by browser data wipe.
+//! Both use the existing `provider_receipts` store, cleared by browser data wipe.
 
 use js_sys::{Array, JsString, Uint8Array};
 use nook_core::{
-    S3Connection, S3HeadNamespace, S3HeadPayload, S3RequestFailure, S3Segment, S3SegmentEntry,
-    S3SegmentSize, Sha256Hex, StoreId,
+    S3Connection, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3RequestFailure, S3Segment,
+    S3SegmentEntry, S3SegmentSize, Sha256Hex, StoreId,
 };
 use rexie::{Store, Transaction, TransactionMode};
 use std::collections::BTreeSet;
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 
 use super::{S3EventStore, S3Storage};
 use crate::{NookDatabase, NookError};
@@ -60,14 +60,11 @@ enum Cached {
 }
 
 impl SegmentCache {
-    fn key(segment: &S3Segment) -> JsValue {
+    fn key(segment: &S3Segment) -> JsString {
         format!("s3_segment_v1:{}", segment.cache_key()).into()
     }
 
-    fn decode(segment: &S3Segment, value: JsValue) -> Result<S3SegmentEntry, S3RequestFailure> {
-        let bytes = value
-            .dyn_into::<Uint8Array>()
-            .map_err(|_| S3RequestFailure::MalformedResponse)?;
+    fn decode(segment: &S3Segment, bytes: &Uint8Array) -> Result<S3SegmentEntry, S3RequestFailure> {
         S3SegmentSize::try_from(bytes.length())?;
         segment.decode_cached(&bytes.to_vec().into())
     }
@@ -77,17 +74,25 @@ impl SegmentCache {
         // written by another tab between the read and the eviction.
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         let key = Self::key(segment);
-        let result = match db.rows.get(key.clone()).await.map_err(Receipts::failed)? {
+        let result = match db
+            .rows
+            .get(key.clone().into())
+            .await
+            .map_err(Receipts::failed)?
+        {
             None => Ok(Cached::Missing),
-            Some(value) => match Self::decode(segment, value) {
-                Ok(entry) => Ok(Cached::Verified(entry)),
-                Err(_) => {
-                    db.rows.delete(key).await.map_err(Receipts::failed)?;
+            Some(value) => {
+                if let Some(bytes) = value.dyn_ref::<Uint8Array>()
+                    && let Ok(entry) = Self::decode(segment, bytes)
+                {
+                    Ok(Cached::Verified(entry))
+                } else {
+                    db.rows.delete(key.into()).await.map_err(Receipts::failed)?;
                     Err(NookError::IndexedDb(
                         "Invalid S3 manifest segment in local storage".into(),
                     ))
                 }
-            },
+            }
         };
         db.finish().await?;
         result
@@ -105,10 +110,10 @@ impl SegmentCache {
     /// Only a verified, canonical digest-only document can enter the cache.
     pub(super) async fn remember(
         segment: &S3Segment,
-        body: impl AsRef<[u8]>,
+        request: &S3HttpRequest,
     ) -> Result<(), NookError> {
-        let bytes = body.as_ref();
-        segment.decode_cached(&bytes.to_vec().into())?;
+        let bytes = request.body();
+        segment.decode_cached(bytes)?;
         Self::save(segment, bytes).await
     }
 
@@ -137,14 +142,32 @@ impl SegmentCache {
 pub(super) struct RemovalSnapshot(BTreeSet<Sha256Hex>);
 
 impl RemovalSnapshot {
-    fn key(scope: &str) -> JsValue {
+    fn validate<'a>(
+        &self,
+        current: &BTreeSet<Sha256Hex>,
+        lineage: impl Iterator<Item = &'a S3Segment>,
+    ) -> Result<(), NookError> {
+        let mut missing: BTreeSet<_> = self.0.difference(current).cloned().collect();
+        if !missing.is_empty() {
+            for segment in lineage {
+                missing.remove(&Sha256Hex::from_trusted(segment.cache_key()));
+                if missing.is_empty() {
+                    break;
+                }
+            }
+        }
+        if !missing.is_empty() || (current.is_empty() && !self.0.is_empty()) {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+
+        Ok(())
+    }
+
+    fn key(scope: &str) -> JsString {
         format!("s3_floor_v1:{scope}").into()
     }
 
-    fn decode(value: JsValue) -> Result<Self, NookError> {
-        let array = value
-            .dyn_into::<Array>()
-            .map_err(|_| S3RequestFailure::ManifestRollback)?;
+    fn decode(array: &Array) -> Result<Self, NookError> {
         if array.length() == 0 || array.length() > MAX_PUBLISHERS {
             return Err(S3RequestFailure::ManifestRollback.into());
         }
@@ -168,12 +191,16 @@ impl RemovalSnapshot {
     async fn read(db: &Receipts, scope: &str) -> Result<Self, NookError> {
         match db
             .rows
-            .get(Self::key(scope))
+            .get(Self::key(scope).into())
             .await
             .map_err(Receipts::failed)?
         {
             None => Ok(Self::default()),
-            Some(value) => Self::decode(value),
+            Some(value) => Self::decode(
+                value
+                    .dyn_ref::<Array>()
+                    .ok_or(S3RequestFailure::ManifestRollback)?,
+            ),
         }
     }
 
@@ -207,6 +234,20 @@ impl SegmentCache {
         }
     }
 
+    /// Discovery can reject a rollback before event admission. Only admitted
+    /// histories advance the floor, and they repeat the comparison atomically.
+    pub(super) async fn check<'a>(
+        store: &S3EventStore<'_>,
+        tips: impl Iterator<Item = &'a S3Segment>,
+        lineage: impl Iterator<Item = &'a S3Segment>,
+    ) -> Result<(), NookError> {
+        let prior = RemovalSnapshot::snapshot(&Self::scope(store)).await?;
+        let current = tips
+            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
+            .collect();
+        prior.validate(&current, lineage)
+    }
+
     /// Every previous publisher tip must be present in this freshly established
     /// ancestry. A stale tab cannot overwrite a newer floor: check and update
     /// run in the same `IndexedDB` transaction, with no network work inside.
@@ -227,21 +268,10 @@ impl SegmentCache {
         if prior.0 == current {
             return db.finish().await;
         }
-        let mut missing: BTreeSet<_> = prior.0.difference(&current).cloned().collect();
-        if !missing.is_empty() {
-            for segment in lineage {
-                missing.remove(&Sha256Hex::from_trusted(segment.cache_key()));
-                if missing.is_empty() {
-                    break;
-                }
-            }
-        }
-        if !missing.is_empty() || current.is_empty() {
-            return Err(S3RequestFailure::ManifestRollback.into());
-        }
+        prior.validate(&current, lineage)?;
         let pins: Array = current
             .iter()
-            .map(|digest| JsValue::from_str(digest.as_str()))
+            .map(|digest| JsString::from(digest.as_str()))
             .collect();
         db.rows
             .put(&pins, Some(&RemovalSnapshot::key(&scope)))
@@ -268,7 +298,7 @@ impl SegmentCache {
             return Err(S3RequestFailure::ManifestRollback.into());
         }
         db.rows
-            .delete(RemovalSnapshot::key(&scope))
+            .delete(RemovalSnapshot::key(&scope).into())
             .await
             .map_err(Receipts::failed)?;
         db.finish().await
@@ -334,10 +364,10 @@ mod tests {
             Ok(publisher.first(&self.event)?)
         }
 
-        async fn tamper(key: JsValue, value: JsValue) -> Result<(), NookError> {
+        async fn tamper(key: &JsString, value: &Uint8Array) -> Result<(), NookError> {
             let db = Receipts::open(TransactionMode::ReadWrite).await?;
             db.rows
-                .put(&value, Some(&key))
+                .put(value, Some(key))
                 .await
                 .map_err(Receipts::failed)?;
             db.finish().await
@@ -357,8 +387,8 @@ mod tests {
         let f = Fixture::new()?;
         let write = f.first("0123456789abcdef")?;
         let segment = write.segment();
-        let body = write.create(f.store().storage.signer())?.into_body();
-        let remote = FetchRoute::ok("GET", "/segments/", str::from_utf8(&body)?);
+        let request = write.create(f.store().storage.signer())?;
+        let remote = FetchRoute::ok("GET", "/segments/", str::from_utf8(request.body())?);
         let stub = FetchStub::install(vec![remote])?;
         for _ in 0..2 {
             let entry = SegmentCache::read(&f.store(), &segment).await?;
@@ -371,11 +401,10 @@ mod tests {
             .create(f.store().storage.signer())?
             .into_body();
         for value in [
-            JsValue::from_str("not a binary row"),
-            Uint8Array::new_with_length(65_536).into(),
-            Uint8Array::from(another.as_ref()).into(),
+            Uint8Array::new_with_length(65_536),
+            Uint8Array::from(another.as_ref()),
         ] {
-            Fixture::tamper(SegmentCache::key(&segment), value).await?;
+            Fixture::tamper(&SegmentCache::key(&segment), &value).await?;
             assert!(matches!(
                 SegmentCache::read(&f.store(), &segment).await,
                 Err(NookError::IndexedDb(_))
@@ -391,7 +420,7 @@ mod tests {
             );
         }
         assert_eq!(stub.calls().len(), 1);
-        SegmentCache::remember(&segment, &body).await?;
+        SegmentCache::remember(&segment, &request).await?;
         assert!(matches!(
             SegmentCache::load(&segment).await?,
             Cached::Verified(_)
@@ -419,6 +448,13 @@ mod tests {
         let b = f.first("123456789abcdef0")?.segment();
         SegmentCache::pin(&f.store(), iter::once(&a), iter::empty()).await?;
         let stale = SegmentCache::before_removal(&f.store()).await?;
+        SegmentCache::check(&f.store(), [&a, &b].into_iter(), iter::empty()).await?;
+        SegmentCache::check(&f.store(), iter::once(&a), iter::empty()).await?;
+        assert!(
+            SegmentCache::check(&f.store(), iter::once(&b), iter::empty())
+                .await
+                .is_err()
+        );
         SegmentCache::pin(&f.store(), [&a, &b].into_iter(), iter::empty()).await?;
         assert!(SegmentCache::retire(&f.store(), stale).await.is_err());
         assert!(
