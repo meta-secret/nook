@@ -235,11 +235,11 @@ winning secret. Offline writes require an unlocked vault and remain
 subject to membership and key-epoch checks. No quorum certifies a write.
 A local choice has no global finality while other branches can arrive.
 
-Writers publish separate event objects without locking a shared manifest.
-Two sessions on one device can overwrite the same publisher hint. A
-regular provider listing can still find both event objects. No hint can
-prove a provider has disclosed every branch, and a permanently hidden
-event cannot contribute to convergence.
+Writers publish separate immutable event objects. On S3, each device
+updates its own [publisher manifest](#s3-publisher-manifests). The
+manifest tells readers where to look. It cannot establish that a
+provider has disclosed every branch. An event hidden permanently cannot
+contribute to convergence.
 
 ## Domain projection
 
@@ -398,20 +398,19 @@ closed before any writes.
 
 ### S3 objects and create-only writes
 
-An S3 location is a path-addressed target. Its event objects use the
-local-folder paths as keys, below the mount's optional key prefix:
+Requests use path-style addresses, `{endpoint}/{bucket}/{key}`. Each
+namespace sits below the optional mount prefix.
 
-- **Vault event:**
-  `[prefix/]meta-secret-nook/{identity_id}/{store_id}/events/{digest}.yaml`.
-- **Identity log event:**
-  `[prefix/]meta-secret-nook/{identity_id}/log/events/{digest}.yaml`.
-- **Reading keys back:** only `{digest}.yaml` directly in a namespace's
-  `events/` folder is an event. Every other key is unrelated and ignored.
-- **Addressing:** requests are path-style, `{endpoint}/{bucket}/{key}`, so a
-  bucket name never joins the host name.
-- **Listing:** `ListObjectsV2` with the `/` delimiter, in pages of up to 1,000
-  keys. Identity folders and namespaces are the common prefixes. A listed key
-  is read back against this layout and is never sent in a request.
+- A vault uses `[prefix/]meta-secret-nook/{identity_id}/{store_id}/`.
+- An identity log uses `[prefix/]meta-secret-nook/{identity_id}/log/`.
+
+Each namespace holds three kinds of object.
+
+- `events/{digest}.yaml` stores the immutable signed event.
+- `segments/{digest}.json` stores one immutable publication record. Its
+  digest is SHA-256 of the exact segment bytes, encoded in hexadecimal.
+- `manifests/{publisher}.json` points to the newest segment for one
+  publishing device. This is the only object that publisher replaces.
 
 An event write uses a create-only `PUT` with `If-None-Match: *`. The adapter
 does not retry it.
@@ -433,57 +432,73 @@ again until the key looks free.
 **Required:** read the object back and compare. The key names the event by its
 digest, so the same bytes are a success and any other bytes are corruption.
 
-Deleting a vault everywhere removes its event objects first. S3 has no
-folders, so a foreign object under the same namespace can keep it listed
-with no events.
+### S3 publisher manifests
 
-### S3 publisher hints
+The publisher is the device uploading a batch. It may relay signed events
+from other authors. The placement is the SHA-256 digest of
+`PlacedNamespace::root()`, the path ending in `/events` without the
+mount prefix. The publisher ID is SHA-256 of the hexadecimal placement
+digest followed by the device ID. Each device has a separate pointer
+in each log.
 
-After a successful flush that wrote events, the manager tries to publish
-the current heads at
-`[prefix/]meta-secret-nook-heads/{placement}/{publisher}.json`.
-The first digest hashes the vault path. The second hashes that digest
-and the device ID. Both use SHA-256. The `V1` JSON contains these digests,
-a fresh 16-byte nonce and up to 128 head IDs. If publishing fails, the
-confirmed event writes still stand.
+- A `V1` manifest contains `placement`, `publisher` and the segment digest
+  in `tip`. Its size stays constant as the publisher adds events.
+- A `V1` segment contains `placement`, `publisher`, one signed event ID
+  in `event` and a `previous` link. The first segment uses `First`.
+  Later segments use `Prior` with the preceding segment’s digest.
+- The chain orders publication by one device. Only signed event parents
+  establish causal relationships across devices.
 
-Two sessions on one device can overwrite each other’s hint while both
-sets of immutable events remain available. Older clients can publish
-events without hints. A hint cannot establish completeness, confirm a
-write, authorize a device or advance a sync checkpoint.
+#### Discovering committed events
 
-#### When a browser wake can skip a pull
+1. List the log’s `manifests/` prefix with `ListObjectsV2`. Read every
+   page before treating the result as a complete publisher listing.
+2. Read each changed pointer with `If-Match` using the quoted ETag from
+   the listing. Follow segment links backward to a known tip or the start
+   of the chain. Check each digest, placement and publisher.
+3. Take the union of event IDs across publishers. Retrieve missing bodies
+   by their exact keys. Verify each event against its log, signature,
+   membership and epoch rules before using it.
 
-A successful regular pull lets the manager remember publisher IDs and
-ETag fingerprints in memory. A local fingerprint binds the comparison
-to the endpoint, region, bucket, placement prefix and both parts of the
-access key. The announcement contains neither credentials nor their
-fingerprint. An extra browser wake can defer a vault pull only for an
-unlocked vault with an empty provider outbox and the same nonempty
-publisher listing. A failed hint listing, changed credentials or a missing
-baseline requires ordinary discovery.
+The reader accepts at most 4,096 publishers across 128 listing pages
+of up to 1 MiB each. A manifest or segment can occupy at most 4 KiB.
+Duplicate publishers, repeated continuation tokens and incomplete
+listings fail the read.
 
-#### Limits on reading hints and events
+A cold read can visit the entire published history. A warm read lists
+publishers and traverses only new segments when the cached tips match.
+Regular sync never enumerates `events/` or `segments/`. An object with
+no path from a manifest is unpublished. A bucket containing only loose
+event files supplies no committed history. There is no migration or
+alternate discovery path.
 
-The manager accepts a single complete hint listing of at most 128 entries
-and 256 KiB. Each changed announcement is limited to 16 KiB. Together
-they can nominate at most 128 head IDs, counting duplicates. An unreadable
-announcement leaves ordinary event discovery in charge.
+#### Publishing a batch
 
-Changed heads guide the order of reads. The manager deduplicates IDs and
-only fetches events listed in the vault’s event prefix and missing locally.
-It verifies the digest, schema, signature and vault ID before following
-parent links. An unavailable or invalid event on this walk stops the
-pull before union. The walk stages at most 256 events and 16 MiB. The
-ordinary pull still fetches every remaining missing ID, including any
-event that exceeded the staging budget.
+1. Write or verify the immutable event bodies. Keep the corresponding
+   outbox entries pending.
+2. Extend this publisher’s chain with immutable segments. Use
+   `If-None-Match: *` on new objects and verify existing bytes before
+   reusing an object.
+3. Create the first manifest with `If-None-Match: *` or update an existing
+   one with `If-Match` and its observed ETag. The successful conditional
+   write commits the batch. Acknowledge delivery only after confirmation.
 
-#### Hint cleanup
+Different devices advance independent pointers. Two sessions on one
+device can read the same tip. If one wins the conditional write, the
+other must read the winning tip and append its missing events to that
+chain. It cannot overwrite the winning pointer unconditionally.
 
-After deleting the vault events, Nook tries to remove the corresponding
-publisher hints for that placement. Denied access, an invalid listing or
-a failed delete produces a redacted warning and can leave hints behind.
-They contain no event payloads and cannot restore the vault.
+#### Interruptions and trust
+
+- **Before commit.** A crash can leave unreferenced bodies or segments.
+  Readers ignore them. The next sync can publish the pending local
+  events and verify any objects already present.
+- **Lost response.** The pointer may already have advanced. A fresh read
+  determines which events are committed. An uncertain write alone cannot
+  clear an outbox entry.
+- **Untrusted storage.** The manifest and segments are discovery metadata.
+  Even a valid digest cannot grant membership, resolve a conflict or
+  establish freshness. A provider can withhold a publisher’s history.
 
 ### Provider vault listing
 
@@ -503,8 +518,8 @@ name stays sealed under that vault's key, so the row shows its short id.
 - **Short id:** the first eight characters of the store token.
 - **Identity:** the identity whose folder files the vault, by its label when
   an identity on this browser is it, otherwise by its short id.
-- **Event count:** the number of event files in the namespace. Duplicate
-  Drive files of one event count once.
+- **Event count:** the number of distinct discovered event IDs. Duplicate
+  Drive files and multiple S3 publishers of one event count once.
 - **Created:** the earliest reported time of the namespace or its events.
 - **Last activity:** the latest reported event time, or the namespace time
   when it holds no events.
@@ -605,11 +620,9 @@ event format and IndexedDB schema stay the same.
   IDs. Otherwise it reads the recursive tree at that exact SHA and rejects
   truncated trees or ambiguous placement. A force push can replace the
   entire inventory.
-- **S3** lists the exact event prefix on every regular pull. It processes one
-  `ListObjectsV2` page at a time and collects distinct event IDs. A repeated
-  continuation token fails the listing. S3 has no standard prefix revision,
-  and a concurrent writer’s digest can sort before the last key seen.
-  Listing work still grows with the number of keys.
+- **S3** discovers events through [publisher manifests](#s3-publisher-manifests).
+  The number of publishers determines the size of the pointer listing.
+  Unchanged publishers do not need to rewrite or transfer their histories.
 
 A failed change feed surfaces an error and invalidates its cursor. The
 next ordinary pull starts without that cursor. No partial page sequence
@@ -655,7 +668,7 @@ cost of rebuilding the graph, projecting events and rewriting local state.
 - **`projections`**
   - **Purpose:** Projection heads and key-epoch markers
 - **`provider_receipts`**
-  - **Purpose:** Reserved for compact per-provider sync receipts
+  - **Purpose:** Verified S3 segment bytes for reuse across sessions
 - **`vault`**
   - **Purpose:** Local projection cache plus device/signing identity material
 
@@ -663,6 +676,21 @@ Event-log reads and writes use the separated stores. Event heads, key epochs,
 event bytes, and outbox rows must not be read from any other `IndexedDB` object
 store. Vault creation appends genesis directly; projection YAML is never an
 event source.
+
+### Reusing S3 segments after restart
+
+The existing `provider_receipts` store holds immutable segment bytes.
+The database version stays at `2`. A cache key binds a segment digest to
+the endpoint, region, bucket, prefix, access key ID, placement and
+publisher. The value contains publication metadata only. It contains
+no credentials, vault contents or authorization decisions.
+
+- **Restart or lock.** Rows can survive a session. Resolve the live
+  publisher manifest with current credentials before consulting a row.
+  Recheck its digest and scope before following the preceding link.
+- **Corruption.** Evict a corrupt row and report the error. A later sync
+  can fetch the exact missing segment after reading the manifest again.
+- **Local wipe.** Clearing the local database removes these rows.
 
 ## Rollout phases
 
