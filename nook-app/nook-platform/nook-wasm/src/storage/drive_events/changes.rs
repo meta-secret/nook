@@ -120,7 +120,6 @@ mod tests {
         use crate::NookError;
         use crate::storage::checked_event_write::tests::EventFixture;
         use crate::storage::drive_events::DrivePublication;
-        use crate::storage::event_store::EventStore;
         use nook_core::Sha256Hex;
         use std::{collections::BTreeSet, str};
         use wasm_bindgen_test::wasm_bindgen_test;
@@ -272,6 +271,9 @@ mod tests {
             let store = fixture.store("vault");
             let event = EventFixture::new()?;
             let stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
+                Fixture::idle("initial")?,
                 Fixture::inventory(
                     vec![File::signed("a", &event)],
                     InventoryEnd::Next {
@@ -281,13 +283,20 @@ mod tests {
                 Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
                 FetchRoute::ok("GET", "files/a?alt=media", "junk"),
                 FetchRoute::ok("GET", "files/b?alt=media", str::from_utf8(&event.bytes)?),
+                Fixture::idle("warm")?,
             ])?;
-            store.put_checked(event.checked(&fixture.location)?).await?;
+            store
+                .publish_events(DrivePublication {
+                    events: &[event.checked(&fixture.location)?],
+                    discovery: &mut DriveDiscovery::default(),
+                    approved: &BTreeSet::new(),
+                })
+                .await?;
             let calls = stub.calls();
-            assert_eq!(calls.len(), 4);
+            assert_eq!(calls.len(), 8);
             assert!(
                 calls
-                    .get(1)
+                    .get(4)
                     .is_some_and(|call| call.contains("pageToken=second"))
             );
             assert!(calls.iter().all(|call| call.starts_with("GET")));

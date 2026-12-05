@@ -595,10 +595,6 @@ impl EventStore for DriveEventStore<'_> {
         self.read_drive_event(event_id).await
     }
 
-    async fn put_checked(&self, event: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        self.put_drive_event(&event).await.map(drop)
-    }
-
     /// Delete the namespace folder, which is this store's parent.
     async fn delete_events(&self) -> Result<(), NookError> {
         let response = Client::new()

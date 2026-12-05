@@ -684,7 +684,7 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn a_stored_event_settles_its_write_without_an_upload() -> anyhow::Result<()> {
+    async fn an_attested_event_reads_its_signed_bytes_by_file_id() -> anyhow::Result<()> {
         let token = WasmFixture::secret("drive-token")?;
         let fixture = EventFixture::new()?;
         let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
@@ -721,7 +721,10 @@ mod fetch_tests {
                 str::from_utf8(&fixture.bytes)?,
             ),
         ])?;
-        store.put_checked(fixture.checked(&location)?).await?;
+        assert_eq!(
+            store.read(&fixture.event_id).await?,
+            RemoteEventRead::Retrieved(fixture.bytes.into())
+        );
         assert!(stub.calls().iter().all(|call| call.starts_with("GET")));
         Ok(())
     }
