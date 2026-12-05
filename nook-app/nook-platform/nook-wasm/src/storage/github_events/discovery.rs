@@ -60,7 +60,7 @@ impl Scope {
         if owner.is_empty()
             || !owner
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             || GithubRepoName::parse(name)?.as_str() != name
         {
             return Err(INVALID);
@@ -475,6 +475,7 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     mod browser {
         use super::*;
+        use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
         use nook_core::{IdentityId, StoreId};
@@ -585,6 +586,11 @@ mod tests {
                     VaultPlacement::Filed(revision.placed.clone())
                 );
                 assert_eq!(listing.ids, BTreeSet::from([revision.id.clone()]));
+                let ResumeEvidence::Available(base) = discovery.checkpoint()? else {
+                    anyhow::bail!("missing restart base")
+                };
+                discovery =
+                    GitHubDiscovery::restore(base, &repository.store(&first.placed), &listing.ids)?;
             }
             for _ in 0..2 {
                 assert!(matches!(

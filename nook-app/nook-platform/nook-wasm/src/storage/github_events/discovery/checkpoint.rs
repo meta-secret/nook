@@ -107,3 +107,70 @@ impl GitHubDiscovery {
         })))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{IdentityId, StoreId};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn restart_requires_exact_membership_repository_placement_and_a_fresh_probe()
+    -> anyhow::Result<()> {
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let id = EventId::from_sha256_hex(&"ad".repeat(32))?;
+        let ids = BTreeSet::from([id.clone()]);
+        let place = PlacedNamespace::vault(
+            IdentityId::parse("idn_abcdefghijk")?,
+            StoreId::parse("store_abcdefghijk")?,
+        );
+        let store = repo.store(&place);
+        let current = GitHubDiscovery::Complete(Box::new(ObservedListing {
+            scope: Scope::new(&repo, place.location())?,
+            commit: GitSha("a".repeat(40)),
+            tree: GitSha("b".repeat(40)),
+            inventory: Inventory {
+                placement: VaultPlacement::Filed(place.clone()),
+                blobs: [(id.clone(), GitSha("c".repeat(40)))].into(),
+            },
+        }));
+        let ResumeEvidence::Available(snapshot) = current.checkpoint()? else {
+            anyhow::bail!("missing checkpoint")
+        };
+        let encoded = serde_json::to_string(&snapshot)?;
+        assert!(!encoded.contains(token.expose()));
+        assert!(!encoded.contains(Sha256Hex::from_bytes(token.expose().as_bytes()).as_str()));
+        let restored = GitHubDiscovery::restore(serde_json::from_str(&encoded)?, &store, &ids)?;
+        assert!(matches!(restored, GitHubDiscovery::Stale(_)));
+        assert!(matches!(restored.checkpoint()?, ResumeEvidence::Cold));
+        assert!(matches!(restored.revision(), ResumeEvidence::Cold));
+        assert!(
+            GitHubDiscovery::restore(
+                snapshot.clone(),
+                &store,
+                &BTreeSet::from([EventId::from_sha256_hex(&"ae".repeat(32))?])
+            )
+            .is_err()
+        );
+        let moved = PlacedNamespace::vault(
+            IdentityId::parse("idn_zyxwvutsrqp")?,
+            StoreId::parse("store_abcdefghijk")?,
+        );
+        assert!(GitHubDiscovery::restore(snapshot.clone(), &repo.store(&moved), &ids).is_err());
+        let other = GitHubRepository::prepared(&token, "different/repo");
+        assert!(GitHubDiscovery::restore(snapshot.clone(), &other.store(&place), &ids).is_err());
+        let mut duplicate = snapshot;
+        duplicate.entries.push((id, GitSha("f".repeat(40))));
+        assert!(GitHubDiscovery::restore(duplicate, &store, &ids).is_err());
+        Ok(())
+    }
+}

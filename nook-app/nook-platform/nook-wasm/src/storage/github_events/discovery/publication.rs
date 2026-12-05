@@ -460,8 +460,9 @@ impl GitHubEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-
+    use super::super::{BranchCommit, GitCommit, GitHubDiscoveryRequest};
     use super::*;
+    use crate::storage::ResumeEvidence;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
@@ -641,6 +642,85 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn immediate_restart_after_a_guarded_save_requires_only_a_tip_probe() -> anyhow::Result<()>
+    {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let store = repo.store(&work.placed);
+        let mut discovery = work.observed(&repo, BTreeMap::new())?;
+        let head = GitSha("c".repeat(40));
+        let tree = GitSha("d".repeat(40));
+        let answer = Answer {
+            errors: Vec::new(),
+            data: Some(Data {
+                create_commit_on_branch: Some(ResultCommit {
+                    commit: Commit {
+                        oid: head.clone(),
+                        tree: Tree { oid: tree.clone() },
+                    },
+                }),
+            }),
+        };
+        let observed = BranchCommit {
+            sha: head,
+            commit: GitCommit {
+                tree: Revision { sha: tree },
+            },
+        };
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/repos/owner/repo?_=",
+                &serde_json::to_string(&GitHubRepoResponse {
+                    default_branch: "renamed".into(),
+                })?,
+            ),
+            FetchRoute::ok("POST", "/graphql", &serde_json::to_string(&answer)?),
+            FetchRoute::failing("GET", "/commits?", 401),
+            FetchRoute::ok("GET", "/commits?", &serde_json::to_string(&[observed])?),
+        ])?;
+        store
+            .publish_events(GitHubPublication {
+                events: &[work.event.checked(work.placed.location())?],
+                approved: &BTreeSet::new(),
+                discovery: &mut discovery,
+            })
+            .await?;
+        let ids = BTreeSet::from([work.event.event_id.clone()]);
+        let ResumeEvidence::Available(cursor) = discovery.checkpoint()? else {
+            anyhow::bail!("missing publication cursor")
+        };
+        let mut restarted = GitHubDiscovery::restore(cursor, &store, &ids)?;
+        assert!(restarted.read(&store, &work.event.event_id).await.is_err());
+        assert!(matches!(
+            repo.discover(GitHubDiscoveryRequest {
+                location: work.placed.location(),
+                discovery: &mut restarted
+            })
+            .await,
+            Err(NookError::GitHubTokenRejected)
+        ));
+        assert!(matches!(restarted.revision(), ResumeEvidence::Cold));
+        let current = repo
+            .discover(GitHubDiscoveryRequest {
+                location: work.placed.location(),
+                discovery: &mut restarted,
+            })
+            .await?;
+        assert_eq!(current.ids, ids);
+        assert!(restarted.revision() == discovery.revision());
+        assert_eq!(stub.calls().len(), 4);
         Ok(())
     }
 }

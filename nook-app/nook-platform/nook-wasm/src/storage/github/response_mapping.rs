@@ -91,6 +91,7 @@ struct GitHubDirEntry {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubUserResponse {
     login: String,
     node_id: String,
@@ -137,7 +138,7 @@ impl GitHubApiResponses {
             || !parsed
                 .login
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         {
             return Err(NookError::GitHub("Invalid GitHub account identity.".into()));
         }
@@ -300,6 +301,25 @@ pub mod tests {
         assert_eq!(first.entry_type, "file");
         assert_eq!(second.entry_type, "dir");
 
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn a_reassigned_login_cannot_inherit_account_bound_cursors() -> anyhow::Result<()> {
+        let owner = |node_id: &str| -> anyhow::Result<GitHubOwner> {
+            let user = GitHubUserResponse {
+                login: "nook_company".into(),
+                node_id: node_id.into(),
+            };
+            Ok(GitHubApiResponses::github_username_response(
+                GitHubStorageClientGithubUsernameResponse {
+                    status: StatusCode::OK,
+                    text: &serde_json::to_string(&user)?,
+                },
+            )?)
+        };
+        assert_ne!(owner("node_1")?.account, owner("node_2")?.account);
+        assert!(owner("").is_err());
         Ok(())
     }
 
