@@ -89,8 +89,24 @@ export type PendingSaveOfferLoad =
   | { kind: PendingSaveOfferLoadKind.Absent }
   | { kind: PendingSaveOfferLoadKind.Loaded; offer: WebsiteLoginSaveOfferView }
 
+enum PendingSaveLookupKind {
+  Navigation = 'navigation',
+  Checking = 'checking',
+  Rescan = 'rescan',
+}
+
+type PendingSaveLookup =
+  | { kind: PendingSaveLookupKind.Navigation | PendingSaveLookupKind.Rescan }
+  | {
+      kind: PendingSaveLookupKind.Checking
+      result: Promise<PendingSaveOfferLoad>
+    }
+
 /** Owns the browser runtime resources shared by these interactions. */
 class LoginSaveInteraction {
+  private pendingLookup: PendingSaveLookup = {
+    kind: PendingSaveLookupKind.Navigation,
+  }
   private readonly offerSensors = new Map<string, LoginSaveOutcomeSensor>()
   private pendingSaveOfferRequests = new Set<Promise<void>>()
   private readonly captureRuntime: LoginSubmissionCaptureRuntime = {
@@ -427,7 +443,30 @@ class LoginSaveInteraction {
     this.beginPendingSaveWatchWithSensor(watchRequest)
   }
 
-  async loadPendingSaveOffer(): Promise<PendingSaveOfferLoad> {
+  // A submission can still be staged by the previous document. Share that
+  // one navigation wait across scans so the latest scan sees the same offer.
+  // Later DOM changes still check for offers, without restarting the wait.
+  loadPendingSaveOffer(): Promise<PendingSaveOfferLoad> {
+    const lookup = this.pendingLookup
+    switch (lookup.kind) {
+      case PendingSaveLookupKind.Checking:
+        return lookup.result
+      case PendingSaveLookupKind.Navigation:
+      case PendingSaveLookupKind.Rescan: {
+        const result = Effect.runPromise(
+          this.readPendingSaveOffer(lookup.kind),
+        ).finally(() => {
+          this.pendingLookup = { kind: PendingSaveLookupKind.Rescan }
+        })
+        this.pendingLookup = { kind: PendingSaveLookupKind.Checking, result }
+        return result
+      }
+    }
+  }
+
+  private readonly readPendingSaveOffer = Effect.fnUntraced(function* (
+    kind: PendingSaveLookupKind.Navigation | PendingSaveLookupKind.Rescan,
+  ): Effect.fn.Return<PendingSaveOfferLoad> {
     const recoveryStartedAt = Date.now()
     for (;;) {
       const message: Parameters<
@@ -436,10 +475,11 @@ class LoginSaveInteraction {
         type: WebsiteLoginSavePendingMessageType.NookWebsiteLoginSavePending,
         payload: { origin: location.origin },
       }
-      const delivery =
-        await authenticationRuntimeTransport.sendLoginSavePendingRuntimeMessage(
+      const delivery = yield* Effect.promise(() =>
+        authenticationRuntimeTransport.sendLoginSavePendingRuntimeMessage(
           message,
-        )
+        ),
+      )
       if (
         delivery.kind === RuntimeMessageDeliveryKind.Delivered &&
         delivery.response.ok &&
@@ -458,6 +498,7 @@ class LoginSaveInteraction {
         !delivery.response.ok ||
         !('state' in delivery.response) ||
         delivery.response.state !== 'unavailable' ||
+        kind === PendingSaveLookupKind.Rescan ||
         passwordFormInteraction
           .summarizeAuthenticationWorkflowForms()
           .some(
@@ -470,15 +511,9 @@ class LoginSaveInteraction {
       ) {
         return { kind: PendingSaveOfferLoadKind.Absent }
       }
-      await this.waitForPendingSaveOffer()
+      yield* Effect.sleep(OUTCOME_EVIDENCE_POLL_MS)
     }
-  }
-
-  private waitForPendingSaveOffer(): Promise<void> {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, OUTCOME_EVIDENCE_POLL_MS)
-    })
-  }
+  })
 
   private async freshSaveEvidence(
     offer: WebsiteLoginSaveOfferView,
