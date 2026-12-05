@@ -43,11 +43,17 @@ export class DriveChangesStub {
     this.changes.push({ fileId, removed: true })
   }
 
-  read(url: URL) {
+  read(url: URL, method = 'GET') {
+    const headers = { 'access-control-allow-origin': '*' }
+    return { headers, ...this.response(url, method) }
+  }
+
+  private response(url: URL, method: string) {
+    if (method !== 'GET') return { status: 405, body: '{}' }
     if (url.pathname === '/drive/v3/changes/startPageToken') {
       return { json: { startPageToken: String(this.changes.length) } }
     }
-    if (url.pathname !== '/drive/v3/changes') return false
+    if (url.pathname !== '/drive/v3/changes') return { status: 404, body: '{}' }
     const [token = ''] = url.searchParams.getAll('pageToken')
     const [size = '1000'] = url.searchParams.getAll('pageSize')
     const start = Number(token)

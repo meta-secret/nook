@@ -149,6 +149,69 @@ type ZoneEvent = {
 }
 type ZoneChange = ZoneEvent | { recordName: string; deleted: true }
 
+export class CloudKitZoneChanges {
+  private readonly zoneChanges = new Map<string, ZoneChange[]>()
+  incrementalZoneReads = 0
+
+  private changesFor(zone: string) {
+    const existing = this.zoneChanges.get(zone)
+    if (existing) return existing
+    const changes: ZoneChange[] = []
+    this.zoneChanges.set(zone, changes)
+    return changes
+  }
+
+  record(zone: string, change: ZoneChange) {
+    this.changesFor(zone).push(change)
+  }
+
+  page(request: Record<string, unknown>, limit: number) {
+    const zone = requestZone(request)
+    const { zoneID, syncToken } = request
+    if (!zone) return { zoneID, serverErrorCode: 'ZONE_NOT_FOUND' }
+    const changes = this.changesFor(zone)
+    const token = (index: number) => `${zone}:${index}`
+    let start = 0
+    if ('syncToken' in request) {
+      if (typeof syncToken !== 'string')
+        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
+      start = Number(syncToken.slice(zone.length + 1))
+      if (
+        !Number.isSafeInteger(start) ||
+        start < 0 ||
+        start > changes.length ||
+        syncToken !== token(start)
+      )
+        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
+      this.incrementalZoneReads++
+    }
+    // Return each record's latest revision, ordered by the cursor that produced it.
+    const latest = new Map<string, number>()
+    for (let index = start; index < changes.length; index++) {
+      const change = changes[index]
+      if (change) latest.set(change.recordName, index)
+    }
+    const records: ZoneChange[] = []
+    let end = start
+    while (end < changes.length && records.length < limit) {
+      const change = changes[end]
+      if (
+        change &&
+        latest.get(change.recordName) === end &&
+        ('syncToken' in request || !('deleted' in change))
+      )
+        records.push(change)
+      end++
+    }
+    return {
+      zoneID,
+      records,
+      syncToken: token(end),
+      moreComing: end < changes.length,
+    }
+  }
+}
+
 /** In-memory CloudKit shared-zone stub (CloudKit Web Services REST). Event
  * records live in the share's zone: the owner reaches it through
  * `/private/`, a participant through `/shared/`, and both see the same
@@ -171,65 +234,11 @@ export function createLocalE2eICloudVaultStub(
     }
   >()
 
-  const zoneChanges = new Map<string, ZoneChange[]>()
-  let incrementalZoneReads = 0
-
-  function changesFor(zone: string) {
-    const existing = zoneChanges.get(zone)
-    if (existing) return existing
-    const changes: ZoneChange[] = []
-    zoneChanges.set(zone, changes)
-    return changes
-  }
-
+  const changes = new CloudKitZoneChanges()
   function removeEvent(zone: string, recordName: string) {
     if (eventRecords.get(recordName)?.zone !== zone) return
     eventRecords.delete(recordName)
-    changesFor(zone).push({ recordName, deleted: true })
-  }
-
-  function zonePage(request: Record<string, unknown>, limit: number) {
-    const zone = requestZone(request)
-    const { zoneID, syncToken } = request
-    if (!zone) return { zoneID, serverErrorCode: 'ZONE_NOT_FOUND' }
-    const changes = changesFor(zone)
-    const token = (index: number) => `${zone}:${index}`
-    let start = 0
-    if ('syncToken' in request) {
-      if (typeof syncToken !== 'string')
-        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
-      start = Number(syncToken.slice(zone.length + 1))
-      if (
-        !Number.isSafeInteger(start) ||
-        start < 0 ||
-        start > changes.length ||
-        syncToken !== token(start)
-      )
-        return { zoneID, serverErrorCode: 'CHANGE_TOKEN_EXPIRED' }
-      incrementalZoneReads++
-    }
-    // Return each record's latest revision, ordered by the cursor that produced it.
-    const latest = new Map<string, number>()
-    for (const [index, change] of changes.entries())
-      latest.set(change.recordName, index)
-    const records: ZoneChange[] = []
-    let end = start
-    while (end < changes.length && records.length < limit) {
-      const change = changes[end]
-      if (
-        change &&
-        latest.get(change.recordName) === end &&
-        ('syncToken' in request || !('deleted' in change))
-      )
-        records.push(change)
-      end++
-    }
-    return {
-      zoneID,
-      records,
-      syncToken: token(end),
-      moreComing: end < changes.length,
-    }
+    changes.record(zone, { recordName, deleted: true })
   }
 
   function eventRecordName(eventId: string) {
@@ -272,7 +281,7 @@ export function createLocalE2eICloudVaultStub(
   }
 
   return {
-    getIncrementalZoneReadCount: () => incrementalZoneReads,
+    getIncrementalZoneReadCount: () => changes.incrementalZoneReads,
     getVaultYaml: () => vaultYaml,
     setVaultYaml: (yaml: string) => {
       vaultYaml = yaml
@@ -347,7 +356,7 @@ export function createLocalE2eICloudVaultStub(
           )
             limit = body.resultsLimit
           const zones = body.zones.map((item: unknown) =>
-            zonePage(requireRecord(item, 'CloudKit changes zone'), limit),
+            changes.page(requireRecord(item, 'CloudKit changes zone'), limit),
           )
           await route.fulfill({ json: { zones } })
           return
@@ -485,7 +494,7 @@ export function createLocalE2eICloudVaultStub(
               typeof record.recordName === 'string'
                 ? record.recordName
                 : eventRecordName(eventId)
-            changesFor(zone).push({
+            changes.record(zone, {
               recordName: name,
               recordType,
               fields: {
