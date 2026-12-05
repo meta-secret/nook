@@ -10,7 +10,7 @@ use crate::storage::github_events::{
 use crate::storage::icloud::{
     ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation,
 };
-use crate::storage::s3::{S3EventStore, S3Storage};
+use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
 use nook_core::{EventId, EventLogLocation, ProviderSecretText, Sha256Hex, VaultPlacement};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,13 +141,26 @@ impl PreparedRemote {
             }
             RemoteProvider::S3(s3) => {
                 let inventory = inventories.s3.inventory(provider.clone(), location);
-                let VaultPlacement::Filed(placed) = self.placement(location).await? else {
+                let storage = S3Storage {
+                    connection: &s3.connection,
+                };
+                // The authenticated claim may be consumed once by this operation's
+                // publication. Never carry it forward to a subsequent discovery.
+                let placement = match location {
+                    EventLogLocation::Identity(_) => self.placement(location).await?,
+                    EventLogLocation::Vault(id) => {
+                        S3Discovery::vault_placement(inventory, &storage, id).await?
+                    }
+                };
+                let VaultPlacement::Filed(placed) = placement else {
+                    if let EventLogLocation::Vault(id) = location {
+                        SegmentCache::require_unfiled(&s3.connection, id).await?;
+                    }
                     return Ok(BTreeSet::new());
                 };
+                self.remember(&placed);
                 let store = S3EventStore {
-                    storage: S3Storage {
-                        connection: &s3.connection,
-                    },
+                    storage,
                     placed: &placed,
                 };
                 let ids = store.discover_event_ids(inventory).await?;
