@@ -100,6 +100,7 @@ mod tests {
     use super::super::tests::{FIRST, Fixture};
     use super::*;
     use crate::storage::ResumeEvidence;
+    use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use serde::Serialize;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -138,7 +139,7 @@ mod tests {
 
         fn recheck() -> anyhow::Result<Vec<FetchRoute>> {
             Ok(vec![
-                Self::sibling("warm")?,
+                Self::sibling("warm", "log")?,
                 Self::start()?,
                 Self::folders("root-folder", &[("identity-folder", "idn_abcdefghijk")])?,
                 Self::folders(
@@ -264,7 +265,7 @@ mod tests {
         let root = DriveEventParent::shared_folder_id("root-folder");
         for (inventory, drain) in [
             (Fixture::empty()?, Fixture::idle("initial")?),
-            (Fixture::list()?, Fixture::sibling("initial")?),
+            (Fixture::list()?, Fixture::sibling("initial", "log")?),
         ] {
             let mut discovery = fixture.restart().await?;
             let mut routes = Fixture::recheck()?;
@@ -284,6 +285,56 @@ mod tests {
             assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
             assert_eq!(stub.calls().len(), 6);
         }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn creating_the_first_vault_does_not_discard_existing_identity_history()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let placed = PlacedNamespace::identity_log(Fixture::placement()?.identity().clone());
+        let root = DriveEventParent::shared_folder_id("root-folder");
+        let store = DriveEventStore {
+            location: placed.location(),
+            ..fixture.store("log-folder")
+        };
+        let mut discovery = DriveDiscovery::default();
+        let stub = FetchStub::install(vec![
+            Fixture::start()?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
+            Fixture::sibling("warm", "store_testtoken11")?,
+            Fixture::start()?,
+            Fixture::folders("root-folder", &[("identity-folder", "idn_abcdefghijk")])?,
+            Fixture::folders(
+                "identity-folder",
+                &[("log-folder", "log"), ("sibling", "store_testtoken11")],
+            )?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
+        ])?;
+        for _ in 0..2 {
+            assert_eq!(
+                store
+                    .discover_with_probe(
+                        &mut discovery,
+                        DriveProbe::Mounted {
+                            root: &root,
+                            placed: &placed
+                        }
+                    )
+                    .await?,
+                Fixture::ids(&[FIRST])?
+            );
+        }
+        assert_eq!(stub.calls().len(), 9);
         Ok(())
     }
 }
