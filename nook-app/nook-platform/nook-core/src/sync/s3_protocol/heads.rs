@@ -3,32 +3,34 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Optional S3 wake hints. A marker may be lost, overwritten or forged.
-//! It nominates immutable events for verification, never a complete inventory.
-use std::collections::BTreeMap;
-
+//! Each device publishes one conditional pointer to an immutable, hash-linked chain.
+//! The chain discovers candidate event IDs only. The signed event graph still
+//! determines membership, authorization and the merged state.
 use bytes::Bytes;
 use http::Request;
+use http::header::{IF_MATCH, IF_NONE_MATCH};
 use quick_xml::de;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
 
 use super::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3RequestFailure, S3RequestSigner, S3Response,
     S3SigningError,
 };
-use crate::{DeviceId, EventId, PlacedNamespace, S3Connection};
+use crate::{DeviceId, EventId, EventLogLocation, PlacedNamespace, S3Connection, StoreId};
+const MAX_PUBLISHERS: usize = 4096;
+const MAX_PAGES: usize = 128;
+const MAX_LIST_BYTES: usize = 1024 * 1024;
+const MAX_MARKER_BYTES: usize = 4096;
 
-const MAX_HEADS: usize = 128;
-const MAX_LIST_BYTES: usize = 256 * 1024;
-const MAX_MARKER_BYTES: usize = 16 * 1024;
-
-/// Each advisory response has its own byte budget.
+/// Only the transport consumes network chunks. The protocol owns each limit.
 #[derive(Clone, Copy)]
 pub enum S3HeadPayload {
     Listing,
     Marker,
+    Segment,
 }
 
 impl S3HeadPayload {
@@ -43,7 +45,7 @@ impl S3HeadPayload {
     fn check_chunk(self, received: &[u8], next: &[u8]) -> Result<(), S3RequestFailure> {
         let limit = match self {
             Self::Listing => MAX_LIST_BYTES,
-            Self::Marker => MAX_MARKER_BYTES,
+            Self::Marker | Self::Segment => MAX_MARKER_BYTES,
         };
         if received.len().saturating_add(next.len()) > limit {
             return Err(S3RequestFailure::MalformedResponse);
@@ -73,38 +75,79 @@ impl From<S3HeadBody> for Bytes {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Placement(String);
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-struct Publisher(String);
-#[derive(Clone, PartialEq, Eq)]
-struct Validator([u8; 32]);
+#[serde(try_from = "String")]
+struct DigestKey(String);
 
-/// Inputs from the authenticated local session after confirmed event uploads.
-#[derive(Clone, Copy)]
-pub struct S3HeadPublication<'a> {
-    pub publisher: &'a DeviceId,
-    pub heads: &'a [EventId],
+impl TryFrom<String> for DigestKey {
+    type Error = S3RequestFailure;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.len() != 64
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(Self(value))
+    }
 }
 
-/// A single placed namespace at its currently authorised S3 location.
+impl DigestKey {
+    fn hash(bytes: impl AsRef<[u8]>) -> Self {
+        Self(hex::encode(Sha256::digest(bytes)))
+    }
+
+    fn listed(key: &str, prefix: &str) -> Result<Self, S3RequestFailure> {
+        let digest = key
+            .strip_prefix(prefix)
+            .and_then(|value| value.strip_suffix(".json"))
+            .ok_or(S3RequestFailure::MalformedResponse)?;
+        Self::try_from(digest.to_owned())
+    }
+}
+
+/// Strong entity tags are opaque. Never sign a wildcard, weak tag or a list of tags.
+#[derive(Clone, PartialEq, Eq)]
+struct Validator(String);
+
+impl TryFrom<String> for Validator {
+    type Error = S3RequestFailure;
+    fn try_from(tag: String) -> Result<Self, Self::Error> {
+        let value = tag
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+            .ok_or(S3RequestFailure::MalformedResponse)?;
+        if value.is_empty()
+            || value.len() > 256
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && byte != b'"')
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(Self(tag))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct S3HeadNamespace<'a> {
     pub connection: &'a S3Connection,
     pub placed: &'a PlacedNamespace,
 }
 
-/// Local, session-only comparison state. Neither keys nor marker bodies are cached.
 #[derive(Clone, PartialEq, Eq)]
 pub struct S3PublisherHeads {
     generation: Zeroizing<[u8; 32]>,
-    validators: BTreeMap<Publisher, Validator>,
+    validators: BTreeMap<DigestKey, Validator>,
 }
 
 #[derive(Deserialize)]
 struct Listing {
     #[serde(rename = "IsTruncated")]
     truncated: bool,
+    #[serde(rename = "NextContinuationToken", default)]
+    next: String,
     #[serde(rename = "Contents", default)]
     entries: Vec<Entry>,
 }
@@ -116,51 +159,140 @@ struct Entry {
     tag: String,
 }
 
-#[derive(Serialize, Deserialize)]
-enum Version {
-    V1,
+pub struct S3ManifestPages {
+    listing: S3ListObjects,
+    seen: BTreeSet<String>,
+    inventory: S3PublisherHeads,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Announcement {
-    version: Version,
-    placement: Placement,
-    publisher: Publisher,
-    nonce: [u8; 16],
-    heads: Vec<EventId>,
+pub enum S3ManifestPage {
+    More(S3ManifestPages),
+    Complete(S3PublisherHeads),
 }
 
-/// A verified *address* only. Its body and all nominated events remain untrusted.
-pub struct S3HeadMarker {
-    placement: Placement,
-    publisher: Publisher,
-}
-
-impl S3HeadNamespace<'_> {
-    fn placement(self) -> Placement {
-        Placement(hex::encode(Sha256::digest(self.placed.root())))
+impl S3ManifestPages {
+    #[must_use]
+    pub fn listing(&self) -> S3ListObjects {
+        self.listing.clone()
     }
 
-    fn prefix(self) -> String {
-        self.connection
-            .key_prefix
-            .key_of(&format!("meta-secret-nook-heads/{}/", self.placement().0))
+    pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
+        let body = response.successful_body()?;
+        S3HeadPayload::Listing.check_chunk(&[], &body)?;
+        let page: Listing =
+            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if self
+            .inventory
+            .validators
+            .len()
+            .saturating_add(page.entries.len())
+            > MAX_PUBLISHERS
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        for entry in page.entries {
+            let publisher = DigestKey::listed(&entry.key, &self.listing.prefix)?;
+            let validator = Validator::try_from(entry.tag)?;
+            if self
+                .inventory
+                .validators
+                .insert(publisher, validator)
+                .is_some()
+            {
+                return Err(S3RequestFailure::MalformedResponse);
+            }
+        }
+        match (page.truncated, page.next.is_empty()) {
+            (false, true) => Ok(S3ManifestPage::Complete(self.inventory)),
+            (true, false) => {
+                if self.seen.len() + 1 >= MAX_PAGES
+                    || page.next.len() > 4096
+                    || !self.seen.insert(page.next.clone())
+                {
+                    return Err(S3RequestFailure::MalformedResponse);
+                }
+                self.listing.page = S3ListPage::After(page.next);
+                Ok(S3ManifestPage::More(self))
+            }
+            (true, true) | (false, false) => Err(S3RequestFailure::MalformedResponse),
+        }
     }
+}
 
-    fn generation(self) -> Zeroizing<[u8; 32]> {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Address {
+    provider: DigestKey,
+    directory: String,
+    placement: DigestKey,
+    publisher: DigestKey,
+}
+
+impl Address {
+    fn provider(connection: &S3Connection) -> DigestKey {
         let mut hash = Sha256::new();
         for part in [
-            self.connection.endpoint.as_str(),
-            self.connection.region.as_str(),
-            self.connection.bucket.as_str(),
-            &self.prefix(),
-            self.connection.access_key_id.as_str(),
-            self.connection.secret_access_key.expose(),
+            connection.endpoint.as_str(),
+            connection.region.as_str(),
+            connection.bucket.as_str(),
+            &connection.identity_folders_listing(),
+            connection.access_key_id.as_str(),
         ] {
             hash.update(part.len().to_be_bytes());
             hash.update(part.as_bytes());
         }
+        DigestKey(hex::encode(hash.finalize()))
+    }
+
+    fn url(&self, signer: S3RequestSigner<'_>, path: &str) -> Result<String, S3SigningError> {
+        if self.provider != Self::provider(signer.connection) {
+            return Err(S3SigningError::Unsignable);
+        }
+        Ok(signer.key_url(&format!("{}/{path}", self.directory)))
+    }
+}
+
+impl S3HeadNamespace<'_> {
+    /// A restart must still detect a vault moved under a different identity.
+    /// Its denial-only floor uses the logical log, while every segment binds
+    /// the full placement. Neither key contains provider credentials.
+    #[must_use]
+    pub fn cache_key(self) -> String {
+        match self.placed.location() {
+            EventLogLocation::Vault(store) => Self::vault_cache_key(self.connection, store),
+            EventLogLocation::Identity(identity) => hex::encode(
+                Sha256::new()
+                    .chain_update(Address::provider(self.connection).0)
+                    .chain_update(b"identity:")
+                    .chain_update(identity.as_str())
+                    .finalize(),
+            ),
+        }
+    }
+
+    #[must_use]
+    pub fn vault_cache_key(connection: &S3Connection, store: &StoreId) -> String {
+        hex::encode(
+            Sha256::new()
+                .chain_update(Address::provider(connection).0)
+                .chain_update(b"vault:")
+                .chain_update(store.as_str())
+                .finalize(),
+        )
+    }
+
+    fn directory(self) -> String {
+        self.connection.key_prefix.key_of(&format!(
+            "{}/{}",
+            self.placed.identity_dir(),
+            self.placed.folder_name()
+        ))
+    }
+
+    fn generation(self) -> Zeroizing<[u8; 32]> {
+        let hash = Sha256::new()
+            .chain_update(Address::provider(self.connection).0)
+            .chain_update(Sha256::digest(self.placed.root()))
+            .chain_update(self.connection.secret_access_key.expose());
         Zeroizing::new(hash.finalize().into())
     }
 
@@ -172,47 +304,95 @@ impl S3HeadNamespace<'_> {
     #[must_use]
     pub fn listing(self) -> S3ListObjects {
         S3ListObjects {
-            prefix: self.prefix(),
+            prefix: format!("{}/manifests/", self.directory()),
             page: S3ListPage::First,
         }
     }
 
-    /// A larger directory simply cannot be used for a bounded interactive wake.
-    /// No prefix or partial page is ever treated as a complete set of publishers.
-    pub fn inventory(self, response: S3Response) -> Result<S3PublisherHeads, S3RequestFailure> {
-        let malformed = S3RequestFailure::MalformedResponse;
-        let body = response.successful_body()?;
-        S3HeadPayload::Listing.check_chunk(&[], &body)?;
-        let listing: Listing = de::from_reader(body.as_ref()).map_err(|_| malformed.clone())?;
-        if listing.truncated || listing.entries.len() > MAX_HEADS {
-            return Err(malformed);
+    #[must_use]
+    pub fn pages(self) -> S3ManifestPages {
+        S3ManifestPages {
+            listing: self.listing(),
+            seen: BTreeSet::new(),
+            inventory: S3PublisherHeads {
+                generation: self.generation(),
+                validators: BTreeMap::new(),
+            },
         }
-        let prefix = self.prefix();
-        let mut validators = BTreeMap::new();
-        for entry in listing.entries {
-            let id = entry
-                .key
-                .strip_prefix(&prefix)
-                .and_then(|key| key.strip_suffix(".json"))
-                .ok_or_else(|| malformed.clone())?;
-            if id.len() != 64
-                || !id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-                || entry.tag.trim().is_empty()
-                || entry.tag.len() > 256
-            {
-                return Err(malformed);
-            }
-            let tag = Validator(Sha256::digest(entry.tag).into());
-            if validators.insert(Publisher(id.to_owned()), tag).is_some() {
-                return Err(malformed);
-            }
+    }
+
+    #[must_use]
+    pub fn segments(self) -> S3ListObjects {
+        S3ListObjects {
+            prefix: format!("{}/segments/", self.directory()),
+            page: S3ListPage::First,
         }
-        Ok(S3PublisherHeads {
-            generation: self.generation(),
-            validators,
-        })
+    }
+
+    /// Administrative removal reconstructs only a canonical key in this exact namespace.
+    pub fn delete_segment(
+        self,
+        signer: S3RequestSigner<'_>,
+        key: &str,
+    ) -> Result<S3HttpRequest, S3SigningError> {
+        if self.connection != signer.connection {
+            return Err(S3SigningError::Unsignable);
+        }
+        let prefix = self.segments().prefix;
+        let digest = DigestKey::listed(key, &prefix).map_err(|_| S3SigningError::Unsignable)?;
+        signer.sign(
+            Request::delete(signer.key_url(&format!("{prefix}{}.json", digest.0)))
+                .body(Bytes::new()),
+        )
+    }
+
+    fn marker(self, publisher: DigestKey, condition: Condition) -> S3HeadMarker {
+        S3HeadMarker {
+            address: Address {
+                provider: Address::provider(self.connection),
+                directory: self.directory(),
+                placement: DigestKey::hash(self.placed.root()),
+                publisher,
+            },
+            condition,
+        }
+    }
+
+    pub fn publisher(
+        self,
+        current: &S3PublisherHeads,
+        device: &DeviceId,
+    ) -> Result<S3HeadMarker, S3RequestFailure> {
+        if !self.matches_scope(current) {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        let publisher = DigestKey(hex::encode(
+            Sha256::new()
+                .chain_update(DigestKey::hash(self.placed.root()).0)
+                .chain_update(device.as_str())
+                .finalize(),
+        ));
+        let condition = match current.validators.get(&publisher) {
+            Some(tag) => Condition::Existing(tag.clone()),
+            None => Condition::Missing,
+        };
+        Ok(self.marker(publisher, condition))
+    }
+
+    pub fn manifests(
+        self,
+        current: &S3PublisherHeads,
+    ) -> Result<Vec<S3HeadMarker>, S3RequestFailure> {
+        if !self.matches_scope(current) {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(current
+            .validators
+            .iter()
+            .map(|(publisher, tag)| {
+                self.marker(publisher.clone(), Condition::Existing(tag.clone()))
+            })
+            .collect())
     }
 
     pub fn changed(
@@ -220,33 +400,31 @@ impl S3HeadNamespace<'_> {
         latest: &S3PublisherHeads,
         previous: &S3PublisherHeads,
     ) -> Result<Vec<S3HeadMarker>, S3RequestFailure> {
-        if !self.matches_scope(latest) || !latest.same_scope(previous) {
+        if !latest.same_scope(previous) {
             return Err(S3RequestFailure::MalformedResponse);
         }
-        let placement = self.placement();
-        Ok(latest
+        if previous
             .validators
-            .iter()
-            .filter(|(publisher, tag)| previous.validators.get(*publisher) != Some(*tag))
-            .map(|(publisher, _)| S3HeadMarker {
-                placement: placement.clone(),
-                publisher: publisher.clone(),
+            .keys()
+            .any(|id| !latest.validators.contains_key(id))
+        {
+            return Err(S3RequestFailure::ManifestRollback);
+        }
+        Ok(self
+            .manifests(latest)?
+            .into_iter()
+            .filter(|marker| {
+                let key = &marker.address.publisher;
+                latest.validators.get(key) != previous.validators.get(key)
             })
             .collect())
     }
 
-    /// Explicit removal can address only the validated publishers from this scope.
     pub fn removal(
         self,
         current: &S3PublisherHeads,
     ) -> Result<Vec<S3HeadMarker>, S3RequestFailure> {
-        self.changed(
-            current,
-            &S3PublisherHeads {
-                generation: self.generation(),
-                validators: BTreeMap::new(),
-            },
-        )
+        self.manifests(current)
     }
 }
 
@@ -255,319 +433,286 @@ impl S3PublisherHeads {
     pub fn same_scope(&self, other: &Self) -> bool {
         self.generation == other.generation
     }
-
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.validators.is_empty()
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum Condition {
+    Missing,
+    Existing(Validator),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct S3HeadMarker {
+    address: Address,
+    condition: Condition,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Version {
+    V1,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pointer {
+    version: Version,
+    placement: DigestKey,
+    publisher: DigestKey,
+    tip: DigestKey,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Previous {
+    First,
+    Prior(DigestKey),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SegmentWire {
+    version: Version,
+    placement: DigestKey,
+    publisher: DigestKey,
+    event: EventId,
+    previous: Previous,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct S3Segment {
+    address: Address,
+    digest: DigestKey,
+}
+
+pub struct S3SegmentEntry {
+    pub event: EventId,
+    pub previous: S3PreviousSegment,
+}
+
+pub enum S3PreviousSegment {
+    First,
+    Prior(S3Segment),
+}
+
+pub struct S3SegmentWrite {
+    marker: S3HeadMarker,
+    segment: S3Segment,
+    body: Bytes,
+}
+
+/// Checked before allocating a browser cache value.
+pub struct S3SegmentSize;
+
+impl TryFrom<u32> for S3SegmentSize {
+    type Error = S3RequestFailure;
+    fn try_from(length: u32) -> Result<Self, Self::Error> {
+        if length == 0 || length as usize > MAX_MARKER_BYTES {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(Self)
+    }
+}
+
 impl S3HeadMarker {
-    pub fn delete(self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
-        signer
-            .sign(Request::delete(signer.key_url(&self.key(signer.connection))).body(Bytes::new()))
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        matches!(self.condition, Condition::Missing)
     }
 
-    fn key(&self, connection: &S3Connection) -> String {
-        connection.key_prefix.key_of(&format!(
-            "meta-secret-nook-heads/{}/{}.json",
-            self.placement.0, self.publisher.0
-        ))
+    #[must_use]
+    pub fn same_publisher(&self, other: &Self) -> bool {
+        self.address == other.address
+    }
+
+    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningError> {
+        self.address.url(
+            signer,
+            &format!("manifests/{}.json", self.address.publisher.0),
+        )
+    }
+
+    fn validator(&self) -> Result<&str, S3SigningError> {
+        match &self.condition {
+            Condition::Existing(tag) => Ok(&tag.0),
+            Condition::Missing => Err(S3SigningError::Unsignable),
+        }
     }
 
     pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
-        signer.sign(Request::get(signer.key_url(&self.key(signer.connection))).body(Bytes::new()))
+        signer.sign(
+            Request::get(self.url(signer)?)
+                .header(IF_MATCH, self.validator()?)
+                .body(Bytes::new()),
+        )
     }
 
-    /// Accumulate only a complete, bounded set of candidates for the graph verifier.
-    pub fn collect(
-        self,
-        response: S3Response,
-        mut candidates: Vec<EventId>,
-    ) -> Result<Vec<EventId>, S3RequestFailure> {
+    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        signer.sign(
+            Request::delete(self.url(signer)?)
+                .header(IF_MATCH, self.validator()?)
+                .body(Bytes::new()),
+        )
+    }
+
+    pub fn decode(&self, response: S3Response) -> Result<S3Segment, S3RequestFailure> {
         let body = response.successful_body()?;
         S3HeadPayload::Marker.check_chunk(&[], &body)?;
-        let marker: Announcement =
+        let wire: Pointer =
             serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if marker.placement != self.placement
-            || marker.publisher != self.publisher
-            || marker.heads.is_empty()
-            || marker.heads.len() > MAX_HEADS
+        if self.is_missing()
+            || wire.placement != self.address.placement
+            || wire.publisher != self.address.publisher
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
-        candidates.extend(marker.heads);
-        if candidates.len() > MAX_HEADS {
+        Ok(S3Segment {
+            address: self.address.clone(),
+            digest: wire.tip,
+        })
+    }
+
+    pub fn first(&self, event: &EventId) -> Result<S3SegmentWrite, S3RequestFailure> {
+        if !self.is_missing() {
+            return Err(S3RequestFailure::ManifestRollback);
+        }
+        self.prepare(Previous::First, event)
+    }
+
+    pub fn append(
+        &self,
+        prior: &S3Segment,
+        event: &EventId,
+    ) -> Result<S3SegmentWrite, S3RequestFailure> {
+        if self.address != prior.address {
             return Err(S3RequestFailure::MalformedResponse);
         }
-        Ok(candidates)
+        self.prepare(Previous::Prior(prior.digest.clone()), event)
     }
-}
 
-impl S3RequestSigner<'_> {
-    /// Same-device races can overwrite this hint, never an immutable event.
-    /// A nonce gives repeated publications of the same tips distinct bodies.
-    pub fn publish_head(
-        self,
-        placed: &PlacedNamespace,
-        request: S3HeadPublication<'_>,
-    ) -> Result<S3HttpRequest, S3SigningError> {
-        if request.heads.is_empty() || request.heads.len() > MAX_HEADS {
-            return Err(S3SigningError::Unsignable);
-        }
-        let placement = S3HeadNamespace {
-            connection: self.connection,
-            placed,
-        }
-        .placement();
-        let publisher = Publisher(hex::encode(
-            Sha256::new()
-                .chain_update(&placement.0)
-                .chain_update(request.publisher.as_str())
-                .finalize(),
-        ));
-        let marker = S3HeadMarker {
-            placement,
-            publisher,
-        };
-        let url = self.key_url(&marker.key(self.connection));
-        let mut nonce = [0; 16];
-        getrandom::fill(&mut nonce).map_err(|_| S3SigningError::Unsignable)?;
-        let announcement = Announcement {
+    fn prepare(
+        &self,
+        previous: Previous,
+        event: &EventId,
+    ) -> Result<S3SegmentWrite, S3RequestFailure> {
+        let wire = SegmentWire {
             version: Version::V1,
-            placement: marker.placement,
-            publisher: marker.publisher,
-            nonce,
-            heads: request.heads.to_vec(),
+            placement: self.address.placement.clone(),
+            publisher: self.address.publisher.clone(),
+            event: event.clone(),
+            previous,
         };
-        let body = serde_json::to_vec(&announcement).map_err(|_| S3SigningError::Unsignable)?;
-        self.sign(Request::put(url).body(Bytes::from(body)))
+        let body = Bytes::from(
+            serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?,
+        );
+        let segment = S3Segment {
+            address: self.address.clone(),
+            digest: DigestKey::hash(&body),
+        };
+        Ok(S3SegmentWrite {
+            marker: self.clone(),
+            segment,
+            body,
+        })
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{IdentityId, S3ConnectionDraft, StoreId};
-    use http::StatusCode;
-    use std::time::{Duration, UNIX_EPOCH};
-    use std::{slice, str};
-
-    #[test]
-    fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
-        for (payload, limit) in [
-            (S3HeadPayload::Listing, MAX_LIST_BYTES),
-            (S3HeadPayload::Marker, MAX_MARKER_BYTES),
-        ] {
-            let chunk = Bytes::from_static(b"x");
-            let full = payload
-                .body()
-                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
-                .with_chunk(&chunk)?;
-            assert!(matches!(
-                full.with_chunk(&chunk),
-                Err(S3RequestFailure::MalformedResponse)
-            ));
-        }
-        Ok(())
+impl S3Segment {
+    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningError> {
+        self.address
+            .url(signer, &format!("segments/{}.json", self.digest.0))
     }
 
-    struct Fixture {
-        connection: S3Connection,
-        placed: PlacedNamespace,
-        device: DeviceId,
-        head: EventId,
+    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        signer.sign(Request::get(self.url(signer)?).body(Bytes::new()))
     }
 
-    impl Fixture {
-        fn new() -> anyhow::Result<Self> {
-            Ok(Self {
-                connection: S3Connection::try_from(S3ConnectionDraft::fixture())?,
-                placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
-                    StoreId::parse("store_abcdefghijk")?,
-                ),
-                device: DeviceId::parse("0123456789abcdef")?,
-                head: EventId::from_sha256_hex(&"ac".repeat(32))?,
-            })
-        }
-
-        fn scope(&self) -> S3HeadNamespace<'_> {
-            S3HeadNamespace {
-                connection: &self.connection,
-                placed: &self.placed,
-            }
-        }
-
-        fn signer(&self) -> S3RequestSigner<'_> {
-            S3RequestSigner {
-                connection: &self.connection,
-                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
-            }
-        }
-
-        fn put(&self) -> Result<S3HttpRequest, S3SigningError> {
-            self.signer().publish_head(
-                &self.placed,
-                S3HeadPublication {
-                    publisher: &self.device,
-                    heads: slice::from_ref(&self.head),
-                },
-            )
-        }
-
-        fn inventory(&self, entries: &str) -> Result<S3PublisherHeads, S3RequestFailure> {
-            self.scope().inventory(S3Response {
-                status: StatusCode::OK,
-                body: Bytes::from(format!(
-                    "<ListBucketResult><IsTruncated>false</IsTruncated>{entries}</ListBucketResult>"
-                )),
-            })
-        }
-
-        fn entry(&self, tag: &str) -> anyhow::Result<String> {
-            let marker: Announcement = serde_json::from_slice(self.put()?.body())?;
-            Ok(format!(
-                "<Contents><Key>{}{}.json</Key><ETag>&#34;{tag}&#34;</ETag></Contents>",
-                self.scope().prefix(),
-                marker.publisher.0
-            ))
-        }
+    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        signer.sign(Request::delete(self.url(signer)?).body(Bytes::new()))
     }
 
-    #[test]
-    fn same_device_republishes_only_a_hint_and_only_changed_publishers_are_read()
-    -> anyhow::Result<()> {
-        let mut fixture = Fixture::new()?;
-        let first = fixture.put()?;
-        let next = fixture.put()?;
-        assert_eq!(first.uri(), next.uri());
-        assert_ne!(first.body(), next.body());
-        assert!(!first.headers().contains_key("if-none-match"));
-        assert!(first.headers().contains_key("authorization"));
-        assert!(first.uri().path().contains("/meta-secret-nook-heads/"));
-        assert!(!first.uri().path().contains("/events/"));
-        for value in [
-            fixture.device.as_str(),
-            fixture.placed.identity().as_str(),
-            fixture.connection.secret_access_key.expose(),
-        ] {
-            assert!(!first.uri().path().contains(value));
-            assert!(!str::from_utf8(first.body())?.contains(value));
-        }
-        let old = fixture.entry("v1")?;
-        let new = fixture.entry("v2")?;
-        fixture.device = DeviceId::parse("fedcba9876543210")?;
-        let other = fixture.entry("stable")?;
-        let before = fixture.inventory(&format!("{old}{other}"))?;
-        let latest = fixture.inventory(&format!("{other}{new}"))?;
-        assert!(fixture.scope().changed(&before, &before)?.is_empty());
-        let mut changes = fixture.scope().changed(&latest, &before)?;
-        assert_eq!(changes.len(), 1);
-        let marker = changes
-            .pop()
-            .ok_or_else(|| anyhow::anyhow!("missing publisher"))?;
-        assert_eq!(marker.read(fixture.signer())?.uri(), first.uri());
-        let candidates = marker.collect(
-            S3Response {
-                status: StatusCode::OK,
-                body: next.into_body(),
-            },
-            Vec::new(),
-        )?;
-        assert_eq!(candidates, Vec::from([fixture.head]));
-        Ok(())
+    #[must_use]
+    pub fn cache_key(&self) -> String {
+        hex::encode(
+            Sha256::new()
+                .chain_update(&self.address.provider.0)
+                .chain_update(&self.address.placement.0)
+                .chain_update(&self.address.publisher.0)
+                .chain_update(&self.digest.0)
+                .finalize(),
+        )
     }
 
-    #[test]
-    fn authorization_and_placement_changes_isolate_prior_markers() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let baseline = fixture.inventory("")?;
-        let mut rotated = S3ConnectionDraft::fixture();
-        rotated.secret_access_key.push('x');
-        let other = S3Connection::try_from(rotated)?;
-        let changed = S3HeadNamespace {
-            connection: &other,
-            placed: &fixture.placed,
+    pub fn decode(&self, response: S3Response) -> Result<S3SegmentEntry, S3RequestFailure> {
+        self.decode_cached(&response.successful_body()?)
+    }
+
+    pub fn decode_cached(&self, body: &Bytes) -> Result<S3SegmentEntry, S3RequestFailure> {
+        S3HeadPayload::Segment.check_chunk(&[], body)?;
+        if DigestKey::hash(body) != self.digest {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        let wire: SegmentWire =
+            serde_json::from_slice(body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if wire.placement != self.address.placement
+            || wire.publisher != self.address.publisher
+            || serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
+                != body.as_ref()
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        let previous = match wire.previous {
+            Previous::First => S3PreviousSegment::First,
+            Previous::Prior(digest) => S3PreviousSegment::Prior(Self {
+                address: self.address.clone(),
+                digest,
+            }),
         };
-        assert!(!changed.matches_scope(&baseline));
-        assert!(changed.changed(&baseline, &baseline).is_err());
-        let other_log = PlacedNamespace::identity_log(fixture.placed.identity().clone());
-        let moved = S3HeadNamespace {
-            placed: &other_log,
-            ..fixture.scope()
-        };
-        assert!(!moved.matches_scope(&baseline));
-        assert!(moved.changed(&baseline, &baseline).is_err());
+        Ok(S3SegmentEntry {
+            event: wire.event,
+            previous,
+        })
+    }
+}
+
+impl S3SegmentWrite {
+    #[must_use]
+    pub fn segment(&self) -> S3Segment {
+        self.segment.clone()
+    }
+
+    pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        signer.sign(
+            Request::put(self.segment.url(signer)?)
+                .header(IF_NONE_MATCH, "*")
+                .body(self.body.clone()),
+        )
+    }
+
+    pub fn verify(&self, response: S3Response) -> Result<(), S3RequestFailure> {
+        if response.successful_body()? != self.body {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
         Ok(())
     }
 
-    #[test]
-    fn malformed_or_partial_marker_sets_never_produce_candidate_events() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let entry = fixture.entry("v1")?;
-        assert!(fixture.inventory(&format!("{entry}{entry}")).is_err());
-        assert!(
-            fixture
-                .inventory(&entry.replace(".json", "/../evil.json"))
-                .is_err()
-        );
-        assert!(
-            fixture
-                .scope()
-                .inventory(S3Response {
-                    status: StatusCode::OK,
-                    body: Bytes::from_static(
-                        b"<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>"
-                    ),
-                })
-                .is_err()
-        );
-        let baseline = fixture.inventory("")?;
-        let latest = fixture.inventory(&entry)?;
-        let mut other = Fixture::new()?;
-        other.device = DeviceId::parse("fedcba9876543210")?;
-        for body in [
-            other.put()?.into_body(),
-            Bytes::from(vec![0; MAX_MARKER_BYTES + 1]),
-            Bytes::from_static(b"{}"),
-        ] {
-            let marker = fixture
-                .scope()
-                .changed(&latest, &baseline)?
-                .pop()
-                .ok_or_else(|| anyhow::anyhow!("missing marker"))?;
-            assert!(
-                marker
-                    .collect(
-                        S3Response {
-                            status: StatusCode::OK,
-                            body
-                        },
-                        Vec::new()
-                    )
-                    .is_err()
-            );
-        }
-        let candidates = (0..MAX_HEADS)
-            .map(|index| EventId::from_sha256_hex(&format!("{index:064x}")))
-            .collect::<Result<Vec<_>, _>>()?;
-        let marker = fixture
-            .scope()
-            .changed(&latest, &baseline)?
-            .pop()
-            .ok_or_else(|| anyhow::anyhow!("missing marker"))?;
-        assert!(
-            marker
-                .collect(
-                    S3Response {
-                        status: StatusCode::OK,
-                        body: fixture.put()?.into_body()
-                    },
-                    candidates
-                )
-                .is_err()
-        );
-        Ok(())
+    /// No unconditional overwrite exists. A competing publisher requires a
+    /// fresh listing, conditional pointer read, and rebasing the pending IDs.
+    pub fn publish(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+        let pointer = Pointer {
+            version: Version::V1,
+            placement: self.marker.address.placement.clone(),
+            publisher: self.marker.address.publisher.clone(),
+            tip: self.segment.digest.clone(),
+        };
+        let body = serde_json::to_vec(&pointer).map_err(|_| S3SigningError::Unsignable)?;
+        let request = Request::put(self.marker.url(signer)?);
+        let conditional = match &self.marker.condition {
+            Condition::Missing => request.header(IF_NONE_MATCH, "*"),
+            Condition::Existing(tag) => request.header(IF_MATCH, tag.0.as_str()),
+        };
+        signer.sign(conditional.body(Bytes::from(body)))
     }
 }
