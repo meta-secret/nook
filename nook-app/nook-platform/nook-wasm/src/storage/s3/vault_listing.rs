@@ -12,87 +12,166 @@
 //! its own: an identity's log is at the location only while it holds an
 //! event. Nothing is decrypted.
 
+mod manifest;
+
 use nook_core::{
-    EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace, ProviderVaultObservation,
+    EventId, EventLogLocation, EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace,
+    ProviderVaultObservation, S3RequestFailure, StoreId, VaultPlacement,
 };
 
 use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
+use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
     CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
 };
-use std::future::{self, Future};
+use crate::storage::remote_event::RemoteEventRead;
+use futures_util::{StreamExt, TryStreamExt, stream};
+use std::{collections::BTreeSet, future, slice};
 
-use crate::storage::event_store::EventStore;
-
-/// The namespaces at one S3 location.
 #[derive(Clone, Copy)]
 pub(crate) struct S3VaultListing<'a> {
     pub(crate) storage: S3Storage<'a>,
 }
 
+pub(crate) struct S3Namespace {
+    placed: PlacedNamespace,
+    inventory: Option<Inventory>,
+}
+
+struct Inventory {
+    ids: BTreeSet<EventId>,
+    discovery: S3Discovery,
+}
+
+impl S3EventStore<'_> {
+    async fn inventory(&self) -> Result<Inventory, NookError> {
+        let mut discovery = S3Discovery::default();
+        let ids = self.discover_event_ids(&mut discovery).await?;
+        Ok(Inventory { ids, discovery })
+    }
+
+    async fn verified_events(
+        &self,
+        inventory: &Inventory,
+    ) -> Result<Vec<LocalEventWrite>, NookError> {
+        if inventory.ids.is_empty()
+            && self.placed.location().kind() == EventLogNamespaceKind::Identity
+        {
+            return Ok(Vec::new());
+        }
+        let events: Vec<_> = stream::iter(inventory.ids.iter())
+            .map(|event_id| async move {
+                let RemoteEventRead::Retrieved(bytes) = self.read(event_id).await? else {
+                    return Err(NookError::from(S3RequestFailure::MalformedResponse));
+                };
+                Ok(LocalEventWrite {
+                    event_id: event_id.clone(),
+                    bytes,
+                })
+            })
+            .buffered(Self::READ_CONCURRENCY)
+            .try_collect()
+            .await?;
+        self.validate_manifest_events(&events)?;
+        inventory.discovery.admit(self).await?;
+        Ok(events)
+    }
+}
+
 impl ProviderLocation for S3VaultListing<'_> {
-    type Namespace = PlacedNamespace;
+    type Namespace = S3Namespace;
     const PROVIDER: &'static str = "S3";
 
-    async fn namespaces(
-        &self,
-        kind: EventLogNamespaceKind,
-    ) -> Result<Vec<PlacedNamespace>, NookError> {
-        self.storage.namespaces(kind).await
-    }
-
-    fn placed(namespace: &PlacedNamespace) -> &PlacedNamespace {
-        namespace
-    }
-
-    /// A vault, by how many event objects it holds.
-    async fn observation(
-        &self,
-        vault: ListedVault<PlacedNamespace>,
-    ) -> Result<ProviderVaultObservation, NookError> {
-        let event_count = S3EventStore {
-            storage: self.storage,
-            placed: &vault.namespace,
+    async fn namespaces(&self, kind: EventLogNamespaceKind) -> Result<Vec<S3Namespace>, NookError> {
+        let mut visible = Vec::new();
+        for placed in self.storage.namespaces(kind).await? {
+            let store = S3EventStore {
+                storage: self.storage,
+                placed: &placed,
+            };
+            let inventory = store.inventory().await?;
+            if inventory.ids.is_empty() {
+                continue;
+            }
+            if let EventLogLocation::Vault(id) = placed.location()
+                && self.storage.vault_placement(id).await? != VaultPlacement::Filed(placed.clone())
+            {
+                return Err(S3RequestFailure::ManifestRollback.into());
+            }
+            visible.push(S3Namespace {
+                placed,
+                inventory: Some(inventory),
+            });
         }
-        .event_ids()
-        .await?
-        .len();
-        Ok(CountedVaultNamespace {
-            identity: vault.namespace.identity().clone(),
-            store_id: vault.store_id,
-            event_count,
-        }
-        .observation())
+        Ok(visible)
     }
 
-    async fn events(&self, placed: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {
-        S3EventStore {
+    fn placed(namespace: &S3Namespace) -> &PlacedNamespace {
+        &namespace.placed
+    }
+
+    fn observation(
+        &self,
+        vault: ListedVault<S3Namespace>,
+    ) -> impl Future<Output = Result<ProviderVaultObservation, NookError>> {
+        future::ready(
+            vault
+                .namespace
+                .inventory
+                .ok_or_else(|| NookError::from(S3RequestFailure::MalformedResponse))
+                .map(|inventory| {
+                    CountedVaultNamespace {
+                        identity: vault.namespace.placed.identity().clone(),
+                        store_id: vault.store_id,
+                        event_count: inventory.ids.len(),
+                    }
+                    .observation()
+                }),
+        )
+    }
+
+    async fn events(&self, namespace: &S3Namespace) -> Result<Vec<LocalEventWrite>, NookError> {
+        let store = S3EventStore {
             storage: self.storage,
+            placed: &namespace.placed,
+        };
+        match &namespace.inventory {
+            Some(inventory) => store.verified_events(inventory).await,
+            None => store.verified_events(&store.inventory().await?).await,
+        }
+    }
+
+    async fn listed_vault_events(&self, id: &StoreId) -> Result<Vec<LocalEventWrite>, NookError> {
+        let VaultPlacement::Filed(placed) = self.storage.vault_placement(id).await? else {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        };
+        self.events(&S3Namespace {
             placed,
-        }
-        .events()
+            inventory: None,
+        })
         .await
     }
 
-    /// The identity's log, named by its path with no request: a log the
-    /// location does not hold reads as empty, and core refuses an empty log
-    /// before any flow writes into it.
     fn identity_log(
         &self,
         identity_id: &IdentityId,
-    ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::identity_log(identity_id.clone())))
+    ) -> impl Future<Output = Result<S3Namespace, NookError>> {
+        future::ready(Ok(S3Namespace {
+            placed: PlacedNamespace::identity_log(identity_id.clone()),
+            inventory: None,
+        }))
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
+    async fn put_event(&self, write: NamespaceWrite<'_, S3Namespace>) -> Result<(), NookError> {
         S3EventStore {
             storage: self.storage,
-            placed: write.namespace,
+            placed: &write.namespace.placed,
         }
         .publish_events(S3Publication {
             publisher: write.publisher,
-            events: std::slice::from_ref(&write.event),
+            approved: write.approved,
+            events: slice::from_ref(&write.event),
             discovery: &mut S3Discovery::default(),
         })
         .await

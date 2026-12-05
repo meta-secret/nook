@@ -11,7 +11,7 @@ use nook_core::{
     S3SegmentWrite,
 };
 use reqwest::StatusCode;
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, iter, rc::Rc};
 
 use super::{CheckedEventWrite, S3EventStore, S3Storage, SegmentCache};
 use crate::NookError;
@@ -23,6 +23,7 @@ pub(crate) struct S3Publication<'a> {
     pub(crate) publisher: &'a DeviceId,
     pub(crate) events: &'a [CheckedEventWrite<'a>],
     pub(crate) discovery: &'a mut S3Discovery,
+    pub(crate) approved: &'a BTreeSet<EventId>,
 }
 
 #[derive(Clone, Default)]
@@ -49,6 +50,15 @@ enum Attempt<T> {
 }
 
 impl S3Discovery {
+    pub(crate) async fn admit(&self, store: &S3EventStore<'_>) -> Result<(), NookError> {
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .filter(|_| self.matches_scope(store))
+            .ok_or(S3RequestFailure::ManifestRollback)?;
+        snapshot.pin(store).await
+    }
+
     pub(crate) fn matches_scope(&self, store: &S3EventStore<'_>) -> bool {
         self.snapshot
             .as_ref()
@@ -92,7 +102,7 @@ impl S3Storage<'_> {
     async fn bounded_manifest<T>(
         operation: impl Future<Output = Result<T, NookError>>,
     ) -> Result<T, NookError> {
-        const TIMEOUT_MS: u32 = 15_000;
+        const TIMEOUT_MS: u32 = 3_000;
         match select(Box::pin(operation), TimeoutFuture::new(TIMEOUT_MS)).await {
             Either::Left((result, _)) => result,
             Either::Right(_) => Err(S3RequestFailure::HeadTimeout.into()),
@@ -182,7 +192,7 @@ impl S3EventStore<'_> {
         let mut cursor = tip.clone();
         let mut lineage = previous.map_or_else(BTreeSet::new, |chain| chain.lineage.clone());
         let mut events = previous.map_or_else(BTreeSet::new, |chain| chain.events.clone());
-        while !previous.is_some_and(|chain| chain.tip == cursor) {
+        while previous.is_none_or(|chain| chain.tip != cursor) {
             if lineage.len() >= MAX_SEGMENTS || !lineage.insert(cursor.clone()) {
                 return Err(S3RequestFailure::ManifestRollback.into());
             }
@@ -229,7 +239,15 @@ impl S3EventStore<'_> {
             }
         }
         let snapshot = Rc::new(Snapshot { heads, chains });
-        snapshot.pin(self).await?;
+        SegmentCache::check(
+            self,
+            snapshot.chains.iter().map(|chain| &chain.tip),
+            snapshot
+                .chains
+                .iter()
+                .flat_map(|chain| chain.lineage.iter()),
+        )
+        .await?;
         Ok(Attempt::Complete(snapshot))
     }
 
@@ -253,8 +271,7 @@ impl S3EventStore<'_> {
 
     async fn create_segment(&self, write: &S3SegmentWrite) -> Result<Attempt<()>, NookError> {
         let request = write.create(self.storage.signer())?;
-        let body = request.body().clone();
-        let response = S3Storage::head_status(request).await?;
+        let response = S3Storage::head_status(request.clone()).await?;
         if response.status == StatusCode::CONFLICT {
             return Ok(Attempt::Contended);
         }
@@ -262,7 +279,7 @@ impl S3EventStore<'_> {
             let request = write.segment().read(self.storage.signer())?;
             write.verify(S3Storage::receive_head(request, S3HeadPayload::Segment).await?)?;
         }
-        SegmentCache::remember(&write.segment(), &body).await?;
+        SegmentCache::remember(&write.segment(), &request).await?;
         Ok(Attempt::Complete(()))
     }
 
@@ -273,6 +290,7 @@ impl S3EventStore<'_> {
             publisher,
             events,
             discovery,
+            approved,
         } = request;
         if events.is_empty() {
             return Ok(());
@@ -283,12 +301,29 @@ impl S3EventStore<'_> {
         {
             return Err(S3RequestFailure::MalformedResponse.into());
         }
+        let batch = events
+            .iter()
+            .map(|event| event.event_id().clone())
+            .collect::<BTreeSet<_>>();
         let mut uploaded = BTreeSet::new();
+        self.ensure_placement().await?;
         for _ in 0..ATTEMPTS {
             let Attempt::Complete(snapshot) = self.refresh(discovery).await? else {
                 continue;
             };
-            discovery.snapshot = Some(Rc::clone(&snapshot));
+            // A competing writer may have introduced a revocation. The manager
+            // must admit any new history before we extend it or reuse it on wake.
+            let observed = snapshot
+                .chains
+                .iter()
+                .flat_map(|chain| chain.events.iter().cloned())
+                .collect::<BTreeSet<_>>();
+            if !approved.is_subset(&observed) {
+                return Err(S3RequestFailure::ManifestRollback.into());
+            }
+            if observed.difference(approved).any(|id| !batch.contains(id)) {
+                return Err(S3RequestFailure::ManifestConflict.into());
+            }
             for event in events {
                 if uploaded.insert(event.event_id().clone()) {
                     self.upload_event(event).await?;
@@ -331,6 +366,7 @@ impl S3EventStore<'_> {
             last = Some(write);
         }
         let Some(write) = last else {
+            snapshot.pin(self).await?;
             return Ok(Attempt::Complete(()));
         };
         let response = S3Storage::head_status(write.publish(self.storage.signer())?).await?;
@@ -349,7 +385,7 @@ impl S3EventStore<'_> {
             .iter()
             .filter(|chain| !chain.marker.same_publisher(&marker))
             .map(|chain| &chain.tip)
-            .chain(std::iter::once(&tip));
+            .chain(iter::once(&tip));
         let lineage = snapshot
             .chains
             .iter()
@@ -359,13 +395,20 @@ impl S3EventStore<'_> {
         Ok(Attempt::Complete(()))
     }
 
+    pub(super) async fn require_removed(&self) -> Result<(), NookError> {
+        if !self.list_heads().await?.is_empty() {
+            return Err(S3RequestFailure::ManifestConflict.into());
+        }
+        Ok(())
+    }
+
     pub(super) async fn remove_heads(&self) -> Result<(), NookError> {
         let namespace = self.head_namespace();
         let heads = self.list_heads().await?;
         let mut keys = BTreeSet::new();
         self.storage
             .list(namespace.segments().prefix, |page| {
-                keys.extend(page.keys.iter().cloned())
+                keys.extend(page.keys.iter().cloned());
             })
             .await?;
         // Validate every listed key before issuing the first destructive request.
@@ -378,6 +421,7 @@ impl S3EventStore<'_> {
                 .await?
                 .into_object_deletion()?;
         }
+        self.require_removed().await?;
         for key in keys {
             let request = namespace.delete_segment(self.storage.signer(), &key)?;
             S3Storage::head_status(request)
