@@ -1,3 +1,4 @@
+import type { ProviderRosterRound } from "$lib/vault/provider-roster-round";
 import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
 import type {
@@ -188,6 +189,7 @@ export enum InitialProviderConnection {
 }
 
 export type ProviderSyncRequest = {
+  readonly rosterRound?: ProviderRosterRound;
   /** A pull alone cannot certify that a new mount published its first events. */
   readonly initialConnection?: InitialProviderConnection;
   readonly providerId: string;
@@ -367,7 +369,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   >;
   hasRemoteCredentials(): boolean;
   credentialReadiness(): ProviderCredentialReadiness;
-  hydrateMultiDeviceState(): Promise<
+  hydrateMultiDeviceState(
+    round?: ProviderRosterRound,
+  ): Promise<
     Result<RosterHydrationOutcome, OAuthFailure | VaultStorageFailure>
   >;
   initDeviceIdentity(): Promise<

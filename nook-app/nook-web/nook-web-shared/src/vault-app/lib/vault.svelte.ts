@@ -1,3 +1,4 @@
+import type { ProviderRosterRound } from "$lib/vault/provider-roster-round";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
 import { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import { err, ok, type Result } from "neverthrow";
@@ -459,10 +460,12 @@ export class VaultState extends VaultRuntimeState {
    * `enqueueStorage` guarantees these reads observe a quiescent
    * manager rather than racing it.
    */
-  async hydrateMultiDeviceState(): Promise<syncActions.RosterHydrationResult> {
+  async hydrateMultiDeviceState(
+    round?: ProviderRosterRound,
+  ): Promise<syncActions.RosterHydrationResult> {
     const hydrated = await new syncActions.VaultSyncActions(
       this,
-    ).hydrateMultiDeviceState();
+    ).hydrateMultiDeviceState(round);
     if (hydrated.isErr() || !this.isAuthenticated) return hydrated;
     const followed = await this.identityControl.followOpenVault();
     if (followed.isErr()) return err(followed.error);

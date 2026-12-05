@@ -6,6 +6,32 @@ afterEach(() => {
 })
 
 describe('active vault sync schedule', () => {
+  test('coalesces resume signals, preserves periodic checks and cancels pending work on stop', async () => {
+    vi.useFakeTimers()
+    const callback = vi.fn()
+    const request: ConstructorParameters<typeof ActiveVaultSyncSchedule>[0] = {
+      callback,
+      intervalMs: 1000,
+    }
+    const schedule = new ActiveVaultSyncSchedule(request)
+    try {
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('online'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(500)
+      expect(callback).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(callback).toHaveBeenCalledTimes(2)
+      window.dispatchEvent(new Event('focus'))
+      schedule.stop()
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(callback).toHaveBeenCalledTimes(2)
+    } finally {
+      schedule.stop()
+    }
+  })
+
   test('invokes its callback on every scheduled tick', async () => {
     vi.useFakeTimers()
     const callback = vi.fn()

@@ -1,0 +1,56 @@
+import type { StorageProvider } from "$lib/auth/providers";
+import type { SyncActionsContext } from "$lib/vault/action-contexts";
+
+/** A single all-provider pass. Only completed pulls of the same binding
+ * may stand in for the otherwise identical remote join merge. */
+export class ProviderRosterRound {
+  readonly providers: readonly StorageProvider[];
+  private readonly pulled = new Set<string>();
+  private readonly authenticated: boolean;
+  private readonly epoch: number;
+  private readonly vault: SyncActionsContext["activeVault"];
+  private readonly manager: ReturnType<SyncActionsContext["admitManager"]>;
+
+  constructor(private readonly state: SyncActionsContext) {
+    this.providers = state.syncProviders;
+    this.authenticated = state.isAuthenticated;
+    this.epoch = state.sessionEpoch;
+    this.vault = state.activeVault;
+    this.manager = state.admitManager();
+  }
+
+  get current(): boolean {
+    const admitted = this.state.admitManager();
+    return (
+      this.state.sessionEpoch === this.epoch &&
+      this.state.isAuthenticated === this.authenticated &&
+      this.state.activeVault === this.vault &&
+      !this.state.localDataDeletionStarted &&
+      this.manager.isOk() &&
+      admitted.isOk() &&
+      this.manager.value === admitted.value
+    );
+  }
+
+  sameMount(provider: StorageProvider): boolean {
+    const original = this.providers.find((entry) => entry.id === provider.id);
+    // Checkpoint publication replaces the row. Ignore only presentation and
+    // progress, never a changed account, target, credential or vault scope.
+    return Boolean(
+      original &&
+      original.createdAt === provider.createdAt &&
+      JSON.stringify(original.storeId) === JSON.stringify(provider.storeId) &&
+      JSON.stringify(original.provider) === JSON.stringify(provider.provider),
+    );
+  }
+
+  record(provider: StorageProvider): void {
+    if (this.current && this.sameMount(provider)) this.pulled.add(provider.id);
+  }
+
+  includes(provider: StorageProvider): boolean {
+    return (
+      this.current && this.pulled.has(provider.id) && this.sameMount(provider)
+    );
+  }
+}
