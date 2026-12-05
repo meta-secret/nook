@@ -219,6 +219,7 @@ pub(crate) trait ProviderLocation {
         self.put_event(NamespaceWrite {
             namespace: &log,
             publisher: put.publisher,
+            approved: put.approved,
             event,
         })
         .await
@@ -318,6 +319,7 @@ pub(crate) struct VaultInspection<'a> {
 pub(crate) struct IdentityEventPut<'a> {
     /// The unlocked app key publishing the bytes, independently of their signer.
     pub(crate) publisher: &'a DeviceId,
+    pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) identity_id: &'a IdentityId,
     pub(crate) event_id: &'a EventId,
     pub(crate) bytes: &'a EventStorageBytes,
@@ -326,6 +328,7 @@ pub(crate) struct IdentityEventPut<'a> {
 /// One checked event and the namespace it goes into.
 pub(crate) struct NamespaceWrite<'a, N> {
     pub(crate) publisher: &'a DeviceId,
+    pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) namespace: &'a N,
     pub(crate) event: CheckedEventWrite<'a>,
 }
@@ -490,6 +493,8 @@ impl DriveVaultListing<'_> {
         self.put_event(NamespaceWrite {
             namespace: &folder,
             publisher,
+            // Drive checks the requested file directly and has no publisher manifest.
+            approved: &BTreeSet::new(),
             event,
         })
         .await
@@ -722,6 +727,7 @@ mod tests {
         ) -> Result<(), NookError> {
             assert_eq!(write.namespace.identity(), self.expected.identity_id);
             assert_eq!(write.publisher, self.expected.publisher);
+            assert_eq!(write.approved, self.expected.approved);
             assert_eq!(write.event.event_id(), self.expected.event_id);
             assert_eq!(write.event.bytes(), self.expected.bytes.as_ref());
             Err(NookError::Database("head refused".to_owned()))
@@ -759,6 +765,7 @@ mod tests {
         let write = IdentityEventPut {
             identity_id: &identity_id,
             publisher: publisher.device_id(),
+            approved: &BTreeSet::from([EventId::from_sha256_hex(&"a".repeat(64))?]),
             event_id: &event.id()?,
             bytes: &event.serialize_storage_yaml()?,
         };

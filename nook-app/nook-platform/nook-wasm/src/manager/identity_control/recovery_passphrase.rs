@@ -19,6 +19,7 @@ use nook_core::{
     TypedRecoveryWords, VaultError,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
@@ -294,6 +295,7 @@ impl NookVaultManager {
             Err(refusal) => return Ok(NookRecoveryWordsCheck::of_vault(refusal)?.encode()?),
         };
         let location = self.identity_source(&source).await?;
+        let mut approved = log.event_ids().into_iter().collect::<BTreeSet<_>>();
         for event in recovered.events() {
             let event_id = event.id()?;
             let bytes = event.serialize_storage_yaml()?;
@@ -302,10 +304,12 @@ impl NookVaultManager {
                     identity_id: &identity_id,
                     // A recovery member signs the approval. This device publishes it.
                     publisher: app_key.device_id(),
+                    approved: &approved,
                     event_id: &event_id,
                     bytes: &bytes,
                 })
                 .await?;
+            approved.insert(event_id);
             events.push(bytes);
         }
         // The keyring's own name replaces the one this device picked. A
