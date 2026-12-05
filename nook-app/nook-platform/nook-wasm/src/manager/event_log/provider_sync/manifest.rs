@@ -54,33 +54,38 @@ impl PendingManifest {
 
 impl NookVaultManager {
     pub(super) async fn flush_s3_manifest(&mut self) -> Result<(), NookError> {
-        match self.publish_vault_manifest().await {
+        let location = self.current_vault_location()?;
+        let result = match self.publish_vault_manifest(&location).await {
             Err(NookError::S3Request(S3RequestFailure::ManifestConflict)) => {
                 // A competing publisher advanced beyond the admitted set.
                 // Re-read every security boundary once, then leave durable retry to sync.
-                self.publish_vault_manifest().await
+                self.publish_vault_manifest(&location).await
             }
             result => result,
-        }
+        };
+        self.event_log.inventories.s3.finish_operation(&location);
+        result
     }
 
-    async fn publish_vault_manifest(&mut self) -> Result<(), NookError> {
-        let location = self.current_vault_location()?;
-        let remote = self.discover_provider_event_ids_at(&location).await?;
+    async fn publish_vault_manifest(
+        &mut self,
+        location: &EventLogLocation,
+    ) -> Result<(), NookError> {
+        let remote = self.discover_provider_event_ids_at(location).await?;
         let inventory = super::VaultEventPersistence::new(&self.vault.store_id)
             .inventory()
             .await?;
         if !remote.is_subset(&inventory.available()) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
-            self.merge_provider_inventory(&location, &remote).await?;
+            self.merge_provider_inventory(location, &remote).await?;
         }
         let local = NookDatabase::load_local_event_store_strict(&self.vault.store_id).await?;
         let ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
         let graph = local.load_graph(&self.vault.store_id)?;
         if !remote.is_empty() {
             graph.validate_manifest(&remote)?;
-            self.admit_s3_manifest(&location).await?;
+            self.admit_s3_manifest(location).await?;
         }
         graph.validate_manifest(&ids)?;
         let provider_id = self.local_cache_ref();
@@ -95,7 +100,7 @@ impl NookVaultManager {
         }
         self.authorize_manifest_writer(&graph).await?;
         self.publish_s3_events_at(
-            &location,
+            location,
             ManifestWrite {
                 approved: &remote,
                 events: &batch.events,

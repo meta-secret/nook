@@ -402,6 +402,7 @@ impl NookVaultManager {
         self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         let location = self.current_vault_location()?;
         let result = self.pull_vault_inventory(&location).await;
+        self.event_log.inventories.s3.finish_operation(&location);
         if result.is_err() {
             self.event_log.inventories.invalidate(&location);
             self.event_log.inventories.s3.pending = S3Pull::Ordinary;
