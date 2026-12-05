@@ -8,6 +8,7 @@ use crate::EventDbSaveEventBytes;
 use crate::EventDbSaveHeads;
 use crate::IdentityDbSetIdentityMemberSigningPublicKey;
 use crate::NookDatabase;
+use crate::manager::prepared_provider::InventoryRead;
 use crate::storage::identity_record::StoredIdentityProtection;
 use crate::storage::identity_record::StoredIdentityRecord;
 use crate::storage::remote_event::RemoteEventRead;
@@ -126,7 +127,13 @@ impl NookVaultManager {
         let VaultPlacement::Filed(placed) = remote.placement(location).await? else {
             return Ok(RemoteEventRead::Unavailable);
         };
-        remote.event_store(&placed).await?.read(event_id).await
+        remote
+            .read_observed(InventoryRead {
+                inventories: &self.event_log.inventories,
+                placed: &placed,
+                id: event_id,
+            })
+            .await
     }
 
     /// Delete one namespace (a vault deleted everywhere) at the prepared
@@ -138,6 +145,7 @@ impl NookVaultManager {
         let PreparedProvider::Remote(remote) = &self.storage.provider else {
             return Ok(());
         };
+        remote.forget_placement(location);
         let placement = remote.placement(location).await?;
         if remote.mode() == nook_core::StorageMode::S3 {
             if let VaultPlacement::Filed(placed) = placement {
@@ -444,10 +452,7 @@ impl NookVaultManager {
             return Ok(false);
         }
         let before = self.event_log.heads.clone();
-        self.sync_events_from_current_provider()
-            .await?
-            .finish(self)
-            .await?;
+        self.pull_for_publication().await?.finish(self).await?;
         let changed = self.event_log.heads != before;
         if changed
             && (self.vault.crypto.is_unlocked()

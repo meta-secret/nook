@@ -6,13 +6,14 @@ use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
-use crate::storage::event_store::RemoteEventStore;
+use crate::storage::event_store::{EventStore, RemoteEventStore};
 use crate::storage::github_events::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication, GitHubRepository,
 };
 use crate::storage::icloud::{
     ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation, ICloudPublication,
 };
+use crate::storage::remote_event::RemoteEventRead;
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
 use nook_core::{
     EventId, EventLogLocation, PlacedNamespace, ProviderSecretText, Sha256Hex, VaultPlacement,
@@ -76,7 +77,46 @@ pub(in crate::manager) struct PullDiscovery<'a> {
     pub(in crate::manager) inventories: &'a mut ProviderInventories,
 }
 
+pub(in crate::manager) struct InventoryRead<'a> {
+    pub(in crate::manager) inventories: &'a ProviderInventories,
+    pub(in crate::manager) placed: &'a PlacedNamespace,
+    pub(in crate::manager) id: &'a EventId,
+}
+
 impl PreparedRemote {
+    pub(in crate::manager) async fn read_observed(
+        &self,
+        request: InventoryRead<'_>,
+    ) -> Result<RemoteEventRead, NookError> {
+        let store = self.event_store(request.placed).await?;
+        if let (RemoteProvider::Github(github), RemoteEventStore::Github(pinned)) =
+            (&self.provider, &store)
+        {
+            let generation = Sha256Hex::from_bytes(github.token.expose().as_bytes());
+            let cursor = request
+                .inventories
+                .logs
+                .get(request.placed.location())
+                .and_then(|log| log.github.get(&self.cache_ref()))
+                .filter(|entry| entry.generation == generation)
+                .ok_or(NookError::CloudInventoryConflict)?;
+            return cursor.inventory.read(pinned, request.id).await;
+        }
+        store.read(request.id).await
+    }
+
+    pub(in crate::manager) fn forget_placement(&self, location: &EventLogLocation) {
+        if let EventLogLocation::Vault(store_id) = location {
+            self.placements.borrow_mut().remove(store_id);
+        }
+        if let RemoteProvider::GoogleDrive(drive) = &self.provider {
+            drive
+                .folders
+                .borrow_mut()
+                .retain(|placed, _| placed.location() != location);
+        }
+    }
+
     pub(in crate::manager) async fn discover_event_ids(
         &self,
         request: PullDiscovery<'_>,
@@ -87,11 +127,7 @@ impl PreparedRemote {
         } = request;
         let provider = self.cache_ref();
         let log = inventories.logs.entry(location.clone()).or_default();
-        // Drop any older placement before looking up this vault. A missing or
-        // moved namespace must not leave subsequent reads aimed at the old one.
-        if let EventLogLocation::Vault(store_id) = location {
-            self.placements.borrow_mut().remove(store_id);
-        }
+        self.forget_placement(location);
         let (placement, ids) = match &self.provider {
             RemoteProvider::Github(github) => {
                 let discovery = InventoryRequest {
@@ -138,7 +174,6 @@ impl PreparedRemote {
                 let ids = match &placement {
                     VaultPlacement::Unfiled => BTreeSet::new(),
                     VaultPlacement::Filed(placed) => {
-                        drive.folders.borrow_mut().remove(placed);
                         DriveEventStore {
                             token: &drive.token,
                             parent: drive.namespace_folder(placed).await?,

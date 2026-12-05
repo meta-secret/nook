@@ -382,7 +382,7 @@ impl NookVaultManager {
         let connection = connection.decode()?;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
-        self.sync_events_from_current_provider().await?;
+        self.pull_for_publication().await?;
         self.flush_event_outbox().await?;
         Ok(())
     }

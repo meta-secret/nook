@@ -20,7 +20,7 @@ impl NookVaultManager {
     ) -> Result<(IdentityControlLog, NookIdentityLogSyncOutcome), NookError> {
         let log = NookDatabase::load_identity_log(identity_id).await?;
         let before = log.event_ids().len();
-        let result = match self.union_provider_identity_events(log).await {
+        match self.union_provider_identity_events(log).await {
             Err(
                 NookError::S3Request(S3RequestFailure::ManifestConflict)
                 | NookError::CloudInventoryConflict,
@@ -34,12 +34,7 @@ impl NookVaultManager {
                     })
             }
             result => result,
-        };
-        result.inspect_err(|_| {
-            self.event_log
-                .inventories
-                .invalidate(&EventLogLocation::Identity(identity_id.clone()));
-        })
+        }
     }
 
     async fn authorize_identity_publisher(

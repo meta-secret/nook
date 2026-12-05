@@ -278,6 +278,9 @@ pub enum NookError {
     #[error("Cloud inventory changed during publication.")]
     CloudInventoryConflict,
 
+    #[error("Cloud event history is incomplete.")]
+    IncompleteEventManifest,
+
     /// Its message is its translation key, which the web classifies through
     /// `provider_failure_code` like every other refusal.
     #[error("{}", i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED)]

@@ -3,7 +3,7 @@
 
 mod cloud;
 mod discovery;
-pub(in crate::manager) use discovery::{CloudPublication, NativeAdmission};
+pub(in crate::manager) use discovery::{CloudPublication, InventoryRead, NativeAdmission};
 mod wake;
 pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
 use std::borrow::Cow;

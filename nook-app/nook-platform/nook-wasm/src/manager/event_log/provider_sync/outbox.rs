@@ -5,7 +5,7 @@ use super::{
     NookVaultManager,
 };
 use crate::EventDbRemoveOutboxEntry;
-use nook_core::LocalEventStore;
+use nook_core::{LocalEventStore, StorageMode};
 pub(super) struct PublicationOrder<'a> {
     pub(super) local: &'a LocalEventStore,
     pub(super) order: Vec<EventId>,
@@ -53,12 +53,38 @@ impl PendingManifest {
     ) -> Result<(), NookError> {
         let provider_id = manager.local_cache_ref();
         let location = manager.current_vault_location()?;
+        let mut events = self.events.as_slice();
+        // A first sequential publication can crash between a security trigger
+        // and checkpoint. Establish a complete genesis floor before that risk.
+        let genesis;
+        let baseline = if approved.is_empty()
+            && events.len() > 1
+            && matches!(
+                manager.storage.mode(),
+                StorageMode::GoogleDrive | StorageMode::ICloud
+            ) {
+            let (first, rest) = events.split_at(1);
+            manager
+                .publish_events_at(
+                    &location,
+                    ManifestWrite {
+                        approved,
+                        events: first,
+                    },
+                )
+                .await?;
+            genesis = BTreeSet::from([first[0].0.clone()]);
+            events = rest;
+            &genesis
+        } else {
+            approved
+        };
         manager
             .publish_events_at(
                 &location,
                 ManifestWrite {
-                    approved,
-                    events: &self.events,
+                    approved: baseline,
+                    events,
                 },
             )
             .await?;
