@@ -204,6 +204,18 @@ impl S3ObjectListing {
 }
 
 impl S3Response {
+    /// Advisory PUTs never settle an existing immutable event.
+    pub fn into_head_publication(self) -> Result<(), S3RequestFailure> {
+        self.successful_body().map(drop)
+    }
+
+    pub(super) fn successful_body(self) -> Result<Bytes, S3RequestFailure> {
+        match self.status.is_success() {
+            true => Ok(self.body),
+            false => Err(self.failure()),
+        }
+    }
+
     /// Every `403` is the key's failure, whatever its body says; every other
     /// failure keeps the category of its status.
     fn failure(&self) -> S3RequestFailure {

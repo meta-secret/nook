@@ -11,7 +11,10 @@
 //! `Authorization` header, the secret, or the response body. Requests address
 //! only keys the event layout builds; a listed key is read back, never sent.
 
+mod heads;
 mod vault_listing;
+
+pub(crate) use nook_core::{S3HeadPublication, S3PublisherHeads};
 
 use std::collections::BTreeSet;
 use std::time::{Duration, UNIX_EPOCH};
