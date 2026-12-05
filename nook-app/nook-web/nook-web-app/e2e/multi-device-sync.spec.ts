@@ -13,6 +13,8 @@ import {
   createIsolatedContext,
   disableVaultIdleLock,
   expandSettingsSection,
+  expandSecretRow,
+  triggerVaultSyncRefresh,
   openStorageSettings,
   issueIdentityEnrollmentCode,
   localizeAppLinkForE2e,
@@ -156,9 +158,10 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     expect(revealed).toBe(joinerSecretValue)
   })
 
-  test('concurrent uploads preserve both branches on both devices', async () => {
-    const keyA = uniqueSecretKey('concurrent-a')
-    const keyB = uniqueSecretKey('concurrent-b')
+  async function overlapUploads(
+    writeA: () => Promise<void>,
+    writeB: () => Promise<void>,
+  ) {
     const writers = new Set<Page>()
     const bothReady = Latch.makeUnsafe()
     // Hold each upload before the shared provider stub can observe it. Starting
@@ -181,19 +184,29 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     try {
       await Effect.runPromise(
         Effect.all(
-          [
-            Effect.promise(() => addSecret(deviceA, keyA, 'value-a', target)),
-            Effect.promise(() => addSecret(deviceB, keyB, 'value-b', target)),
-          ],
+          [Effect.promise(() => writeA()), Effect.promise(() => writeB())],
           { concurrency: 2 },
         ),
       )
+      await Effect.runPromise(
+        bothReady.await.pipe(Effect.timeout('15 seconds')),
+      )
+      for (const page of [deviceA, deviceB])
+        await waitForVaultOperationsIdle(page)
       expect(writers.size).toBe(2)
     } finally {
       bothReady.openUnsafe()
       for (const page of [deviceA, deviceB]) await page.unroute(upload)
     }
+  }
 
+  test('concurrent uploads preserve both branches on both devices', async () => {
+    const keyA = uniqueSecretKey('concurrent-a')
+    const keyB = uniqueSecretKey('concurrent-b')
+    await overlapUploads(
+      () => addSecret(deviceA, keyA, 'value-a', target),
+      () => addSecret(deviceB, keyB, 'value-b', target),
+    )
     const remote = await waitForSyncRemoteState(
       target,
       (state) => state.secretIds.length >= 4,
@@ -204,6 +217,72 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
       await waitForSecretOnDevice(page, keyB, target)
       expect(await revealSecretValue(page, keyA)).toBe('value-a')
       expect(await revealSecretValue(page, keyB)).toBe('value-b')
+    }
+  })
+
+  test('opposite concurrent password decisions preserve both choices until a shared resolution', async () => {
+    const left = uniqueSecretKey('edit-a')
+    const right = uniqueSecretKey('edit-b')
+    const choices = (page: Page) =>
+      page.getByRole('button', { name: /^Keep secret_/ })
+    async function prepare(page: Page, label: string) {
+      await expandSecretRow(page, genesisSecretKey)
+      await page
+        .getByTestId('secret-row')
+        .filter({ hasText: genesisSecretKey })
+        .getByTestId('edit-secret-btn')
+        .click()
+      const form = page.getByTestId('edit-secret-form')
+      await form.getByTestId('secret-label').fill(label)
+      await form.getByTestId('secret-value').fill('password-' + label)
+      return form.getByTestId('save-secret-btn')
+    }
+    const saveA = await prepare(deviceA, left)
+    const saveB = await prepare(deviceB, right)
+    await overlapUploads(
+      () => saveA.click(),
+      () => saveB.click(),
+    )
+    async function expectConflict(page: Page) {
+      await triggerVaultSyncRefresh(page)
+      await expect(choices(page)).toHaveCount(2, { timeout: UI_TIMEOUT_MS })
+      for (const label of [left, right]) {
+        await expect(
+          page.getByTestId('secret-row').filter({ hasText: label }),
+        ).toBeVisible()
+      }
+    }
+    await expectConflict(deviceA)
+    await expectConflict(deviceB)
+    const labels = await choices(deviceA).allTextContents()
+    expect(new Set(labels).size).toBe(2)
+    expect(await choices(deviceB).allTextContents()).toEqual(labels)
+    await overlapUploads(
+      () => choices(deviceA).first().click(),
+      () => choices(deviceB).last().click(),
+    )
+    await expectConflict(deviceA)
+    await expectConflict(deviceB)
+    await choices(deviceA).first().click()
+    await waitForVaultOperationsIdle(deviceA)
+    await triggerVaultSyncRefresh(deviceB)
+    const candidates = new RegExp(left + '|' + right)
+    for (const page of [deviceA, deviceB]) {
+      await expect(choices(page)).toHaveCount(0)
+      await expect(
+        page.getByTestId('secret-row').filter({ hasText: candidates }),
+      ).toHaveCount(1)
+    }
+    const survivor = (await deviceA
+      .getByTestId('secret-row')
+      .filter({ hasText: left })
+      .isVisible())
+      ? left
+      : right
+    for (const page of [deviceA, deviceB]) {
+      expect(await revealSecretValue(page, survivor)).toBe(
+        'password-' + survivor,
+      )
     }
   })
 
