@@ -116,7 +116,7 @@ pub(super) enum FeedResult {
     Current(DriveIndex),
     // Folder updates can change inherited visibility without one child change
     // per event. An unidentified removal could itself have been a folder.
-    InspectFolder,
+    InspectFolder(DriveIndex),
 }
 
 impl DriveIndex {
@@ -132,13 +132,13 @@ impl DriveIndex {
         let known = self.files.remove(&file_id).is_some();
         match (removed, file) {
             (true, ChangeDetails::Removed) if known => {}
-            (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder),
+            (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder(self)),
             (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
                 if file.mime_type == "application/vnd.google-apps.folder"
                     || file_id == self.parent.folder_id
                     || file.parents.is_empty()
                 {
-                    return Ok(FeedResult::InspectFolder);
+                    return Ok(FeedResult::InspectFolder(self));
                 }
                 if !file.trashed
                     && file.parents.contains(&self.parent.folder_id)
@@ -243,7 +243,7 @@ impl DriveEventStore<'_> {
                 }
                 index = match index.apply(change)? {
                     FeedResult::Current(updated) => updated,
-                    other @ (FeedResult::InspectFolder | FeedResult::Expired(_)) => {
+                    other @ (FeedResult::InspectFolder(_) | FeedResult::Expired(_)) => {
                         return Ok(other);
                     }
                 };

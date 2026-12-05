@@ -8,8 +8,10 @@ use std::mem;
 mod checkpoint;
 pub(crate) use checkpoint::DriveCheckpoint;
 mod feed;
+mod reconcile;
 mod verification;
 use feed::{ChangeToken, FeedResult};
+pub(crate) use reconcile::DriveProbe;
 
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
@@ -52,48 +54,19 @@ impl DriveDiscovery {
 }
 
 impl DriveEventStore<'_> {
-    async fn bootstrap(
-        &self,
-        client: &Client,
-        dirty: &mut BTreeSet<EventId>,
-        verified: BTreeMap<EventId, nook_core::Sha256Hex>,
-    ) -> Result<FeedResult, NookError> {
-        dirty.extend(verified.keys().cloned());
-        let cursor = self.drive_start(client).await?;
-        let listing = self.list_drive_events().await?;
-        let mut files = BTreeMap::new();
-        for event in listing {
-            dirty.insert(event.event_id.clone());
-            if event.file_id.trim().is_empty()
-                || files
-                    .insert(
-                        event.file_id,
-                        IndexedEvent {
-                            id: event.event_id,
-                            checksum: event.checksum,
-                        },
-                    )
-                    .is_some()
-            {
-                return Err(NookError::Drive(
-                    "Invalid or duplicate Drive file ID".to_owned(),
-                ));
-            }
-        }
-        let index = DriveIndex {
-            parent: self.parent.clone(),
-            location: self.location.clone(),
-            cursor,
-            files,
-            verified,
-        };
-        self.drain_changes(client, index, dirty).await
-    }
-
     /// The same scoped discovery guards both pulls and checked publication.
     pub(crate) async fn discover_event_ids(
         &self,
         discovery: &mut DriveDiscovery,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        self.discover_with_probe(discovery, DriveProbe::Publication)
+            .await
+    }
+
+    pub(crate) async fn discover_with_probe(
+        &self,
+        discovery: &mut DriveDiscovery,
+        probe: DriveProbe<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
         let client = Client::new();
         let mut dirty = BTreeSet::new();
@@ -106,13 +79,30 @@ impl DriveEventStore<'_> {
                     // but keep the prior immutable digests through one fresh listing.
                     FeedResult::Expired(index) => {
                         dirty.clear();
-                        self.bootstrap(&client, &mut dirty, index.verified).await?
+                        self.bootstrap(
+                            &client,
+                            &mut dirty,
+                            index.verified,
+                            self.drive_start(&client).await?,
+                        )
+                        .await?
+                    }
+                    FeedResult::InspectFolder(index) => {
+                        dirty.clear();
+                        self.reconcile_folder(&client, &mut dirty, index, probe)
+                            .await?
                     }
                     result => result,
                 }
             }
             DiscoveryState::Current(_) | DiscoveryState::Restored(_) | DiscoveryState::Cold => {
-                self.bootstrap(&client, &mut dirty, BTreeMap::new()).await?
+                self.bootstrap(
+                    &client,
+                    &mut dirty,
+                    BTreeMap::new(),
+                    self.drive_start(&client).await?,
+                )
+                .await?
             }
         };
         match result {
@@ -121,7 +111,7 @@ impl DriveEventStore<'_> {
             )),
             // A parent or visibility change requires a new authenticated
             // resolution, never another read through the old folder ID.
-            FeedResult::InspectFolder => Err(NookError::CloudInventoryConflict),
+            FeedResult::InspectFolder(_) => Err(NookError::CloudInventoryConflict),
             FeedResult::Current(index) => {
                 let index = index.verified_changes(self, &dirty).await?;
                 let ids = index.verified.keys().cloned().collect();
