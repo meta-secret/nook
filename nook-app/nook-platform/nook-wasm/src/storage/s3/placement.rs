@@ -3,7 +3,7 @@
 use super::{S3EventStore, S3Storage};
 use crate::NookError;
 use nook_core::{
-    S3HeadPayload, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval,
+    S3HeadPayload, S3HttpRequest, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval,
     S3RequestFailure, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
@@ -38,21 +38,17 @@ impl S3EventStore<'_> {
         Err(S3RequestFailure::ManifestConflict.into())
     }
 
-    pub(super) async fn remove_placement(&self) -> Result<(), NookError> {
+    pub(super) async fn placement_removal(&self) -> Result<Option<S3HttpRequest>, NookError> {
         let S3Placement::Vault(claim) = self.head_namespace().placement() else {
-            return Ok(());
+            return Ok(None);
         };
         let request = self.storage.signer().list_objects(&claim.listing())?;
         let listing = S3Storage::receive_head(request, S3HeadPayload::Listing).await?;
         let S3PlacementRemoval::Present(removal) = claim.removal(listing)? else {
-            return Ok(());
+            return Err(S3RequestFailure::ManifestRollback.into());
         };
         let get = removal.read(self.storage.signer())?;
         let proof = S3Storage::receive_head(get, S3HeadPayload::Marker).await?;
-        let delete = removal.delete(self.storage.signer(), proof)?;
-        S3Storage::head_status(delete)
-            .await?
-            .into_object_deletion()?;
-        Ok(())
+        Ok(Some(removal.delete(self.storage.signer(), proof)?))
     }
 }
