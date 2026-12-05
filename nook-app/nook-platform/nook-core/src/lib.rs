@@ -48,6 +48,9 @@ pub(crate) use secrets::{
     passkey_authenticator, password, personal_data, proton_pass_import, secret_types, secret_view,
     session,
 };
+pub use sync::cloud_checkpoint::{
+    CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
+};
 pub use sync::github_blob::GitBlobChecksum;
 pub(crate) use sync::{
     authorized_accounts, drive_vault_folder, key_in_use_addition, passkey_identity_addition,

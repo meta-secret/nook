@@ -1,12 +1,16 @@
 //! A lower bound on admitted cloud history, never a source of membership.
-//! Every restart obtains a fresh authorized inventory. Only its omissions can
-//! be detected here. Provider cursors and credentials stay out of `IndexedDB`.
+//! A device-authenticated checkpoint can resume a provider feed. Only a
+//! fresh authorized response and signed graph admission can advance history.
+mod checkpoint;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+pub(crate) use checkpoint::{CloudCheckpoint, CloudGuard, CloudResume, Restored};
 use js_sys::{JsString, Uint8Array};
-use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex};
+use nook_core::{EventId, EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex};
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
+
+type ReceiptRows = Vec<(JsValue, Option<JsValue>)>;
 
 use crate::{NookDatabase, NookError};
 
@@ -53,6 +57,9 @@ impl Receipt {
 struct Keys {
     revision: JsString,
     history: JsString,
+    target: Sha256Hex,
+    stamp: JsString,
+    resume: JsString,
 }
 
 impl Keys {
@@ -68,6 +75,9 @@ impl Keys {
         Self {
             revision: format!("cloud_floor_v1:{key}").into(),
             history: format!("cloud_ids_v1:{key}").into(),
+            stamp: format!("cloud_stamp_v1:{key}").into(),
+            resume: format!("cloud_resume_v1:{key}").into(),
+            target: key,
         }
     }
 
@@ -78,13 +88,15 @@ impl Keys {
             .await
             .map_err(Receipt::failed)?;
         let Some(row) = row else {
-            if db
-                .rows
-                .key_exists(self.history.clone().into())
-                .await
-                .map_err(Receipt::failed)?
-            {
-                return Err(CloudFloor::rollback());
+            for key in [&self.history, &self.resume, &self.stamp] {
+                if db
+                    .rows
+                    .key_exists(key.clone().into())
+                    .await
+                    .map_err(Receipt::failed)?
+                {
+                    return Err(CloudFloor::rollback());
+                }
             }
             return Ok(None);
         };
@@ -109,12 +121,14 @@ struct Snapshot {
 pub(crate) struct CloudFloor {
     keys: Keys,
     binding: Sha256Hex,
+    identity: IdentityId,
+    guard: RefCell<Option<CloudGuard>>,
     cached: RefCell<Rc<Snapshot>>,
 }
 
 pub(crate) struct CloudRemoval {
     keys: Keys,
-    revision: Option<Sha256Hex>,
+    guard: CloudGuard,
 }
 
 enum Operation {
@@ -129,7 +143,9 @@ impl CloudFloor {
         Self {
             keys: Keys::new(provider, placed.location()),
             binding: Self::binding(provider, placed),
+            identity: placed.identity().clone(),
             cached: RefCell::default(),
+            guard: RefCell::default(),
         }
     }
 
@@ -205,7 +221,11 @@ impl CloudFloor {
         }))
     }
 
-    async fn save(&self, db: &Receipt, ids: BTreeSet<EventId>) -> Result<Rc<Snapshot>, NookError> {
+    fn pack(
+        &self,
+        ids: BTreeSet<EventId>,
+        rows: &mut ReceiptRows,
+    ) -> Result<Rc<Snapshot>, NookError> {
         if ids.len() > MAX_EVENTS {
             return Err(Self::rollback());
         }
@@ -221,7 +241,7 @@ impl CloudFloor {
             }
         }
         let revision = Sha256Hex::from_bytes(&bytes);
-        let rows = [
+        rows.extend([
             (
                 Uint8Array::from(bytes.as_slice()).into(),
                 Some(self.keys.history.clone().into()),
@@ -230,11 +250,7 @@ impl CloudFloor {
                 JsString::from(revision.as_str()).into(),
                 Some(self.keys.revision.clone().into()),
             ),
-        ];
-        db.rows
-            .put_all(rows.into_iter())
-            .await
-            .map_err(Receipt::failed)?;
+        ]);
         Ok(Rc::new(Snapshot {
             revision: Some(revision),
             ids,
@@ -262,7 +278,22 @@ impl CloudFloor {
         }
         let current = match operation {
             Operation::Admit | Operation::Publish if ids.len() != prior.ids.len() => {
-                self.save(&db, ids.clone()).await?
+                let mut rows = Vec::new();
+                let next = self.pack(ids.clone(), &mut rows)?;
+                // Advancing the bare floor invalidates any prior sealed body.
+                rows.push((
+                    Uint8Array::new_with_length(0).into(),
+                    Some(self.keys.resume.clone().into()),
+                ));
+                rows.push((
+                    JsString::from("").into(),
+                    Some(self.keys.stamp.clone().into()),
+                ));
+                db.rows
+                    .put_all(rows.into_iter())
+                    .await
+                    .map_err(Receipt::failed)?;
+                next
             }
             Operation::Check | Operation::RequirePrior | Operation::Admit | Operation::Publish => {
                 prior
@@ -295,11 +326,12 @@ impl CloudFloor {
 
     pub(crate) async fn before_removal(&self) -> Result<CloudRemoval, NookError> {
         let db = Receipt::open(TransactionMode::ReadOnly).await?;
-        let prior = self.read(&db).await?;
+        self.read(&db).await?;
+        let guard = self.keys.guard(&db).await?;
         db.finish().await?;
         Ok(CloudRemoval {
             keys: self.keys.clone(),
-            revision: prior.revision.clone(),
+            guard,
         })
     }
 }
@@ -307,17 +339,21 @@ impl CloudFloor {
 impl CloudRemoval {
     pub(crate) async fn retire(self) -> Result<(), NookError> {
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
-        if self.keys.revision(&db).await? != self.revision {
+        if self.keys.guard(&db).await? != self.guard {
             return Err(CloudFloor::rollback());
         }
-        db.rows
-            .delete(self.keys.history.into())
-            .await
-            .map_err(Receipt::failed)?;
-        db.rows
-            .delete(self.keys.revision.into())
-            .await
-            .map_err(Receipt::failed)?;
+        // Poll all four requests together before yielding. Cancellation must
+        // never let the browser auto-commit a subset of the deletion.
+        let deleted = futures_util::try_join!(
+            db.rows.delete(self.keys.resume.into()),
+            db.rows.delete(self.keys.stamp.into()),
+            db.rows.delete(self.keys.history.into()),
+            db.rows.delete(self.keys.revision.into()),
+        );
+        if let Err(error) = deleted {
+            let _ = db.transaction.abort().await;
+            return Err(Receipt::failed(error));
+        }
         db.finish().await
     }
 }
