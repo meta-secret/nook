@@ -1,11 +1,9 @@
-//! One namespace's immutable events at a provider: the same four operations
-//! for every store, and every event read at once.
+//! Read and delete immutable provider events. Publication requires provider-specific checks.
 
 use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{EventId, LocalEventWrite};
 use std::collections::BTreeSet;
 
-use super::checked_event_write::CheckedEventWrite;
 use super::drive_events::DriveEventStore;
 use super::github_events::GitHubEventStore;
 use super::icloud::ICloudEventStore;
@@ -23,10 +21,6 @@ pub(crate) trait EventStore {
 
     /// One event's stored bytes, or that the namespace does not hold it.
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError>;
-
-    /// Create one checked event. The same event already stored is a success;
-    /// other bytes under its id fail.
-    async fn put_checked(&self, event: CheckedEventWrite<'_>) -> Result<(), NookError>;
 
     /// Delete everything the namespace holds.
     async fn delete_events(&self) -> Result<(), NookError>;
@@ -93,15 +87,6 @@ impl EventStore for RemoteEventStore<'_> {
             Self::GoogleDrive(store) => store.read(event_id).await,
             Self::ICloud(store) => store.read(event_id).await,
             Self::S3(store) => store.read(event_id).await,
-        }
-    }
-
-    async fn put_checked(&self, event: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        match self {
-            Self::Github(store) => store.put_checked(event).await,
-            Self::GoogleDrive(store) => store.put_checked(event).await,
-            Self::ICloud(store) => store.put_checked(event).await,
-            Self::S3(store) => store.put_checked(event).await,
         }
     }
 
