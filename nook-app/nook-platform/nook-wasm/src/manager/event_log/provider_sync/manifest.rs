@@ -275,7 +275,7 @@ mod tests {
         // This local-only edit was never queued. An unchanged remote genesis
         // still requires repair when a later session re-enters manual sync.
         manager
-            .set_vault_name("Durable edit".to_owned())
+            .set_vault_name("Durable edit")
             .await
             .map_err(|_| anyhow::anyhow!("rename fixture"))?;
         manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
