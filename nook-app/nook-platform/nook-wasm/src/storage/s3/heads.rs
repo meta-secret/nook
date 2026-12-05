@@ -32,7 +32,7 @@ impl S3Storage<'_> {
     ) -> Result<S3Response, NookError> {
         let response = Self::execute(request).await?;
         let status = response.status();
-        let mut body = Vec::new();
+        let mut body = payload.body();
         if status.is_success() {
             let mut stream = response.bytes_stream();
             while let Some(chunk) = stream
@@ -40,8 +40,7 @@ impl S3Storage<'_> {
                 .await
                 .map_err(|error| NookError::Network(error.without_url()))?
             {
-                payload.check_chunk(&body, &chunk)?;
-                body.extend_from_slice(&chunk);
+                body = body.with_chunk(&chunk)?;
             }
         }
         Ok(S3Response {

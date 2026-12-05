@@ -24,7 +24,7 @@ const MAX_HEADS: usize = 128;
 const MAX_LIST_BYTES: usize = 256 * 1024;
 const MAX_MARKER_BYTES: usize = 16 * 1024;
 
-/// The adapter checks the budget before appending each response chunk.
+/// Each advisory response has its own byte budget.
 #[derive(Clone, Copy)]
 pub enum S3HeadPayload {
     Listing,
@@ -32,7 +32,15 @@ pub enum S3HeadPayload {
 }
 
 impl S3HeadPayload {
-    pub fn check_chunk(self, received: &[u8], next: &[u8]) -> Result<(), S3RequestFailure> {
+    #[must_use]
+    pub fn body(self) -> S3HeadBody {
+        S3HeadBody {
+            payload: self,
+            received: Vec::new(),
+        }
+    }
+
+    fn check_chunk(self, received: &[u8], next: &[u8]) -> Result<(), S3RequestFailure> {
         let limit = match self {
             Self::Listing => MAX_LIST_BYTES,
             Self::Marker => MAX_MARKER_BYTES,
@@ -41,6 +49,27 @@ impl S3HeadPayload {
             return Err(S3RequestFailure::MalformedResponse);
         }
         Ok(())
+    }
+}
+
+/// The accumulated size comes from the owned buffer. No caller can reset
+/// the budget between chunks or switch the payload type mid-response.
+pub struct S3HeadBody {
+    payload: S3HeadPayload,
+    received: Vec<u8>,
+}
+
+impl S3HeadBody {
+    pub fn with_chunk(mut self, chunk: &Bytes) -> Result<Self, S3RequestFailure> {
+        self.payload.check_chunk(&self.received, chunk)?;
+        self.received.extend_from_slice(chunk);
+        Ok(self)
+    }
+}
+
+impl From<S3HeadBody> for Bytes {
+    fn from(body: S3HeadBody) -> Self {
+        body.received.into()
     }
 }
 
@@ -323,6 +352,25 @@ mod tests {
     use http::StatusCode;
     use std::time::{Duration, UNIX_EPOCH};
     use std::{slice, str};
+
+    #[test]
+    fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
+        for (payload, limit) in [
+            (S3HeadPayload::Listing, MAX_LIST_BYTES),
+            (S3HeadPayload::Marker, MAX_MARKER_BYTES),
+        ] {
+            let chunk = Bytes::from_static(b"x");
+            let full = payload
+                .body()
+                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
+                .with_chunk(&chunk)?;
+            assert!(matches!(
+                full.with_chunk(&chunk),
+                Err(S3RequestFailure::MalformedResponse)
+            ));
+        }
+        Ok(())
+    }
 
     struct Fixture {
         connection: S3Connection,
