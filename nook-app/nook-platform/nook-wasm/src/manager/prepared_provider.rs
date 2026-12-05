@@ -23,7 +23,7 @@ use crate::storage::github_events::{GitHubEventStore, GitHubRepository};
 use crate::storage::icloud::{ICloudEventStore, ICloudLocation};
 use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::DriveVaultListing;
-use crate::storage::s3::{S3EventStore, S3Storage, S3VaultListing};
+use crate::storage::s3::{S3EventStore, S3Storage, S3VaultListing, SegmentCache};
 #[cfg(test)]
 use crate::test_fixtures::WasmFixture;
 use crate::{DriveStorageClient, GitHubStorageClient};
@@ -292,7 +292,10 @@ impl PreparedRemote {
                 };
                 Ok(match storage.vault_placement(store_id).await? {
                     VaultPlacement::Filed(placed) => vec![placed],
-                    VaultPlacement::Unfiled => Vec::new(),
+                    VaultPlacement::Unfiled => {
+                        SegmentCache::require_unfiled(&s3.connection, store_id).await?;
+                        Vec::new()
+                    }
                 })
             }
             RemoteProvider::Github(_) | RemoteProvider::GoogleDrive(_) => {

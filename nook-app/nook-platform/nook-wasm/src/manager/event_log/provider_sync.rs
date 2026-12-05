@@ -42,6 +42,29 @@ pub(in crate::manager) enum VaultDiscovery {
     /// The provider holds several vaults and none was chosen.
     Several,
 }
+/// Read-only callers stop at admission. Authorized sync also repairs any
+/// unpublished local history, even after the submitting tab has disappeared.
+pub(in crate::manager) enum VaultPull {
+    Ordinary,
+    ManifestCurrent,
+    ManifestRepair,
+}
+impl VaultPull {
+    pub(super) async fn finish(self, manager: &mut NookVaultManager) -> Result<(), NookError> {
+        match self {
+            Self::Ordinary => Ok(()),
+            Self::ManifestCurrent
+                if NookDatabase::load_outbox(&manager.local_cache_ref())
+                    .await?
+                    .is_empty() =>
+            {
+                Ok(())
+            }
+            Self::ManifestCurrent | Self::ManifestRepair => manager.flush_s3_manifest().await,
+        }
+    }
+}
+
 enum Admission<'a> {
     Ordinary,
     Manifest(&'a BTreeSet<EventId>),
@@ -374,11 +397,11 @@ impl NookVaultManager {
 
     pub(in crate::manager) async fn sync_events_from_current_provider(
         &mut self,
-    ) -> Result<(), NookError> {
+    ) -> Result<VaultPull, NookError> {
         if self.vault.store_id.is_empty()
             && self.discover_provider_vault().await? != VaultDiscovery::Chosen
         {
-            return Ok(());
+            return Ok(VaultPull::Ordinary);
         }
         self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         let location = self.current_vault_location()?;
@@ -393,20 +416,20 @@ impl NookVaultManager {
     async fn pull_vault_inventory(
         &mut self,
         location: &nook_core::EventLogLocation,
-    ) -> Result<(), NookError> {
+    ) -> Result<VaultPull, NookError> {
         let remote_ids = self.discover_provider_event_ids_at(location).await?;
-        self.merge_provider_inventory(location, &remote_ids).await?;
+        let outcome = self.merge_provider_inventory(location, &remote_ids).await?;
         if self.storage.mode() == StorageMode::S3 && !remote_ids.is_empty() {
             self.admit_s3_manifest(location).await?;
         }
-        Ok(())
+        Ok(outcome)
     }
 
     async fn merge_provider_inventory(
         &mut self,
         location: &nook_core::EventLogLocation,
         remote_ids: &BTreeSet<EventId>,
-    ) -> Result<(), NookError> {
+    ) -> Result<VaultPull, NookError> {
         let inventory = VaultEventPersistence::new(&self.vault.store_id)
             .inventory()
             .await?;
@@ -420,10 +443,17 @@ impl NookVaultManager {
             // A never-published local log is eligible for bootstrap, not a
             // completed remote projection or an extra-wake suppression proof.
             self.event_log.inventories.s3.pending = S3Pull::Ordinary;
-            return Ok(());
+            return Ok(VaultPull::ManifestRepair);
         }
+        let outcome = if self.storage.mode() != StorageMode::S3 {
+            VaultPull::Ordinary
+        } else if local_ids.is_subset(remote_ids) {
+            VaultPull::ManifestCurrent
+        } else {
+            VaultPull::ManifestRepair
+        };
         if &local_ids == remote_ids && self.can_retain_projection(&inventory).await? {
-            return Ok(());
+            return Ok(outcome);
         }
         self.event_log.checkpoint = PullCheckpoint::default();
         let missing_ids = remote_ids.difference(&local_ids).cloned();
@@ -452,7 +482,7 @@ impl NookVaultManager {
             .await?;
         // Locked sentinel sessions keep share/join meta in memory for ceremony
         // without rewriting a keyless projection cache.
-        Ok(())
+        Ok(outcome)
     }
 
     async fn persist_merged_remote_events(

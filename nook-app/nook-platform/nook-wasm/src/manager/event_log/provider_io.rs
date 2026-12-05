@@ -484,7 +484,10 @@ impl NookVaultManager {
             return Ok(false);
         }
         let before = self.event_log.heads.clone();
-        self.sync_events_from_current_provider().await?;
+        self.sync_events_from_current_provider()
+            .await?
+            .finish(self)
+            .await?;
         let changed = self.event_log.heads != before;
         if changed
             && (self.vault.crypto.is_unlocked()
