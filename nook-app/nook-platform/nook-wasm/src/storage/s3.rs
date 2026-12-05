@@ -20,7 +20,6 @@ pub(crate) use heads::{S3Discovery, S3Publication};
 pub(crate) use segment_cache::SegmentCache;
 
 use std::collections::BTreeSet;
-use std::future;
 use std::time::{Duration, UNIX_EPOCH};
 
 use js_sys::Date;
@@ -241,16 +240,6 @@ impl EventStore for S3EventStore<'_> {
                 .into());
             }
         })
-    }
-
-    /// Only a publisher-bound batch can make an S3 write discoverable.
-    fn put_checked(
-        &self,
-        _checked: CheckedEventWrite<'_>,
-    ) -> impl Future<Output = Result<(), NookError>> {
-        future::ready(Err(NookError::Serialization(
-            "S3 publication requires a device".to_owned(),
-        )))
     }
 
     async fn delete_events(&self) -> Result<(), NookError> {
