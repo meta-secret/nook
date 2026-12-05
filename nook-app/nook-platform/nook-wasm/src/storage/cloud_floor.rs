@@ -1,0 +1,311 @@
+//! A lower bound on admitted cloud history, never a source of membership.
+//! Every restart obtains a fresh authorized inventory. Only its omissions can
+//! be detected here. Provider cursors and credentials stay out of IndexedDB.
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use js_sys::{JsString, Uint8Array};
+use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex};
+use rexie::{Store, Transaction, TransactionMode};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use wasm_bindgen::JsCast;
+
+use crate::{NookDatabase, NookError};
+
+const RECEIPTS: &str = "provider_receipts";
+const MAX_EVENTS: usize = 1_000_000;
+const DIGEST_BYTES: usize = 32;
+
+struct Receipt {
+    transaction: Transaction,
+    rows: Store,
+}
+
+impl Receipt {
+    fn failed(_: rexie::Error) -> NookError {
+        NookError::IndexedDb("Cloud history transaction failed".into())
+    }
+
+    async fn open(mode: TransactionMode) -> Result<Self, NookError> {
+        let database = NookDatabase::open_nook_database().await?;
+        let transaction = database
+            .transaction(&[RECEIPTS], mode)
+            .map_err(Self::failed)?;
+        let rows = transaction.store(RECEIPTS).map_err(Self::failed)?;
+        Ok(Self { transaction, rows })
+    }
+
+    async fn finish(self) -> Result<(), NookError> {
+        if !self
+            .transaction
+            .done()
+            .await
+            .map_err(Self::failed)?
+            .is_committed()
+        {
+            return Err(NookError::IndexedDb(
+                "Cloud history transaction aborted".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+struct Keys {
+    revision: JsString,
+    history: JsString,
+}
+
+impl Keys {
+    fn new(provider: &str, location: &EventLogLocation) -> Self {
+        let target = Sha256Hex::from_bytes(provider.as_bytes());
+        let log = match location {
+            EventLogLocation::Vault(store) => format!("{target}:vault:{}", store.as_str()),
+            EventLogLocation::Identity(identity) => {
+                format!("{target}:identity:{}", identity.as_str())
+            }
+        };
+        let key = Sha256Hex::from_bytes(log.as_bytes());
+        Self {
+            revision: format!("cloud_floor_v1:{key}").into(),
+            history: format!("cloud_ids_v1:{key}").into(),
+        }
+    }
+
+    async fn revision(&self, db: &Receipt) -> Result<Option<Sha256Hex>, NookError> {
+        let row = db
+            .rows
+            .get(self.revision.clone().into())
+            .await
+            .map_err(Receipt::failed)?;
+        let Some(row) = row else {
+            if db
+                .rows
+                .key_exists(self.history.clone().into())
+                .await
+                .map_err(Receipt::failed)?
+            {
+                return Err(CloudFloor::rollback());
+            }
+            return Ok(None);
+        };
+        let text = row
+            .dyn_into::<JsString>()
+            .map_err(|_| CloudFloor::rollback())?;
+        if text.length() != 64 {
+            return Err(CloudFloor::rollback());
+        }
+        Sha256Hex::parse(&String::from(text))
+            .map(Some)
+            .map_err(|_| CloudFloor::rollback())
+    }
+}
+
+#[derive(Default)]
+struct Snapshot {
+    revision: Option<Sha256Hex>,
+    ids: BTreeSet<EventId>,
+}
+
+pub(crate) struct CloudFloor {
+    keys: Keys,
+    binding: Sha256Hex,
+    cached: RefCell<Rc<Snapshot>>,
+}
+
+pub(crate) struct CloudRemoval {
+    keys: Keys,
+    revision: Option<Sha256Hex>,
+}
+
+enum Operation {
+    Check,
+    Admit,
+    Publish,
+}
+
+impl CloudFloor {
+    pub(crate) fn new(provider: &str, placed: &PlacedNamespace) -> Self {
+        Self {
+            keys: Keys::new(provider, placed.location()),
+            binding: Self::binding(provider, placed),
+            cached: RefCell::default(),
+        }
+    }
+
+    fn binding(provider: &str, placed: &PlacedNamespace) -> Sha256Hex {
+        let target = Sha256Hex::from_bytes(provider.as_bytes());
+        Sha256Hex::from_bytes(format!("{target}:{}", placed.root()).as_bytes())
+    }
+
+    pub(crate) fn matches(&self, provider: &str, placed: &PlacedNamespace) -> bool {
+        self.binding == Self::binding(provider, placed)
+    }
+
+    fn rollback() -> NookError {
+        NookError::Database("Cloud history is incomplete or changed location.".into())
+    }
+
+    pub(crate) async fn require_unfiled(
+        provider: &str,
+        location: &EventLogLocation,
+    ) -> Result<(), NookError> {
+        let db = Receipt::open(TransactionMode::ReadOnly).await?;
+        if Keys::new(provider, location).revision(&db).await?.is_some() {
+            return Err(Self::rollback());
+        }
+        db.finish().await
+    }
+
+    // A warm unchanged check reads only a 64-character revision. The cache is
+    // scoped to this manager instance. No global or persisted shortcut grants
+    // permission to omit the provider read or signed graph validation.
+    async fn read(&self, db: &Receipt) -> Result<Rc<Snapshot>, NookError> {
+        let revision = self.keys.revision(db).await?;
+        let cached = Rc::clone(&self.cached.borrow());
+        if cached.revision == revision {
+            return Ok(cached);
+        }
+        let Some(revision) = revision else {
+            return Err(Self::rollback());
+        };
+        let row = db
+            .rows
+            .get(self.keys.history.clone().into())
+            .await
+            .map_err(Receipt::failed)?
+            .ok_or_else(Self::rollback)?;
+        let bytes = row.dyn_into::<Uint8Array>().map_err(|_| Self::rollback())?;
+        let len = bytes.length() as usize;
+        let prefix = self.binding.as_str().as_bytes();
+        if len <= prefix.len()
+            || len > prefix.len() + DIGEST_BYTES * MAX_EVENTS
+            || !(len - prefix.len()).is_multiple_of(DIGEST_BYTES)
+        {
+            return Err(Self::rollback());
+        }
+        let body = bytes.to_vec();
+        let data = body.strip_prefix(prefix).ok_or_else(Self::rollback)?;
+        if Sha256Hex::from_bytes(&body) != revision {
+            return Err(Self::rollback());
+        }
+        let mut ids = BTreeSet::new();
+        for chunk in data.chunks_exact(DIGEST_BYTES) {
+            let id = EventId::from_sha256_hex(&hex::encode(chunk)).map_err(|_| Self::rollback())?;
+            if !ids.insert(id) {
+                return Err(Self::rollback());
+            }
+        }
+        if !cached.ids.is_subset(&ids) {
+            return Err(Self::rollback());
+        }
+        Ok(Rc::new(Snapshot {
+            revision: Some(revision),
+            ids,
+        }))
+    }
+
+    async fn save(&self, db: &Receipt, ids: BTreeSet<EventId>) -> Result<Rc<Snapshot>, NookError> {
+        if ids.len() > MAX_EVENTS {
+            return Err(Self::rollback());
+        }
+        let mut bytes = self.binding.as_str().as_bytes().to_vec();
+        bytes.reserve(ids.len() * DIGEST_BYTES);
+        for id in &ids {
+            let start = bytes.len();
+            URL_SAFE_NO_PAD
+                .decode_vec(id.encoded_digest(), &mut bytes)
+                .map_err(|_| Self::rollback())?;
+            if bytes.len() - start != DIGEST_BYTES {
+                return Err(Self::rollback());
+            }
+        }
+        let revision = Sha256Hex::from_bytes(&bytes);
+        let rows = [
+            (
+                Uint8Array::from(bytes.as_slice()).into(),
+                Some(self.keys.history.clone().into()),
+            ),
+            (
+                JsString::from(revision.as_str()).into(),
+                Some(self.keys.revision.clone().into()),
+            ),
+        ];
+        db.rows
+            .put_all(rows.into_iter())
+            .await
+            .map_err(Receipt::failed)?;
+        Ok(Rc::new(Snapshot {
+            revision: Some(revision),
+            ids,
+        }))
+    }
+
+    async fn apply(&self, operation: Operation, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
+        if ids.len() > MAX_EVENTS {
+            return Err(Self::rollback());
+        }
+        let mode = match operation {
+            Operation::Check => TransactionMode::ReadOnly,
+            Operation::Admit | Operation::Publish => TransactionMode::ReadWrite,
+        };
+        let db = Receipt::open(mode).await?;
+        let prior = self.read(&db).await?;
+        if !prior.ids.is_subset(ids) {
+            return Err(match operation {
+                Operation::Publish => NookError::CloudInventoryConflict,
+                Operation::Admit | Operation::Check => Self::rollback(),
+            });
+        }
+        let current = match operation {
+            Operation::Admit | Operation::Publish if ids.len() != prior.ids.len() => {
+                self.save(&db, ids.clone()).await?
+            }
+            Operation::Check | Operation::Admit | Operation::Publish => prior,
+        };
+        db.finish().await?;
+        self.cached.replace(current);
+        Ok(())
+    }
+
+    pub(crate) async fn check(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
+        self.apply(Operation::Check, ids).await
+    }
+
+    pub(crate) async fn admit(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
+        self.apply(Operation::Admit, ids).await
+    }
+
+    /// The caller supplies the entire admitted set plus confirmed additions.
+    /// An intervening publication cannot be silently acknowledged.
+    pub(crate) async fn published(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
+        self.apply(Operation::Publish, ids).await
+    }
+
+    pub(crate) async fn before_removal(&self) -> Result<CloudRemoval, NookError> {
+        let db = Receipt::open(TransactionMode::ReadOnly).await?;
+        let prior = self.read(&db).await?;
+        db.finish().await?;
+        Ok(CloudRemoval {
+            keys: self.keys.clone(),
+            revision: prior.revision.clone(),
+        })
+    }
+}
+
+impl CloudRemoval {
+    pub(crate) async fn retire(self) -> Result<(), NookError> {
+        let db = Receipt::open(TransactionMode::ReadWrite).await?;
+        if self.keys.revision(&db).await? != self.revision {
+            return Err(CloudFloor::rollback());
+        }
+        db.rows
+            .delete(self.keys.history.into())
+            .await
+            .map_err(Receipt::failed)?;
+        db.rows
+            .delete(self.keys.revision.into())
+            .await
+            .map_err(Receipt::failed)?;
+        db.finish().await
+    }
+}
