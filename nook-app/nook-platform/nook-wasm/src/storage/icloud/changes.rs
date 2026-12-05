@@ -1,6 +1,9 @@
 //! In-memory `CloudKit` custom-zone index. A cursor and the complete set of
 //! candidates it describes move together. Neither is evidence of admission.
 
+mod checkpoint;
+use crate::storage::ResumeEvidence;
+pub(crate) use checkpoint::ICloudCheckpoint;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem;
@@ -40,13 +43,16 @@ pub(crate) struct ICloudDiscovery(DiscoveryState);
 enum DiscoveryState {
     #[default]
     Cold,
+    Transient,
     Current(Box<ZoneIndex>),
+    Restored(Box<ZoneIndex>),
 }
 
 struct ZoneIndex {
     target: ICloudSharedTarget,
     location: EventLogLocation,
     since: ZoneHistory,
+    caller: ResumeEvidence<nook_core::Sha256Hex>,
     records: BTreeMap<PlacedNamespace, BTreeMap<RecordName, EventId>>,
 }
 
@@ -258,6 +264,7 @@ impl ZoneIndex {
             target: target.clone(),
             location: location.clone(),
             since: ZoneHistory::Full,
+            caller: ResumeEvidence::Cold,
             records: BTreeMap::new(),
         }
     }
@@ -376,7 +383,11 @@ impl ZoneIndex {
 }
 
 impl ICloudLocation<'_> {
-    async fn change_page(&self, client: &Client, index: &ZoneIndex) -> Result<ZonePage, NookError> {
+    async fn change_page(
+        &self,
+        client: &Client,
+        index: &ZoneIndex,
+    ) -> Result<ZoneResult, NookError> {
         let request = client
             .post(ICloudEventStore::icloud_database_url(
                 &self.share,
@@ -390,8 +401,14 @@ impl ICloudLocation<'_> {
             .send()
             .await
             .map_err(|_| NookError::ICloud("CloudKit zone changes request failed".into()))?;
-        if !response.status().is_success() {
-            return Err(ICloudEventStore::icloud_error(response.status(), ""));
+        let status = response.status();
+        if !status.is_success()
+            && !matches!(
+                status,
+                reqwest::StatusCode::GONE | reqwest::StatusCode::BAD_REQUEST
+            )
+        {
+            return Err(ICloudEventStore::icloud_error(status, ""));
         }
         let reply: ChangesResponse = response
             .json()
@@ -401,10 +418,11 @@ impl ICloudLocation<'_> {
             ChangesResponse::Refused(error)
             | ChangesResponse::Fetched {
                 zones: [ZoneResult::Refused(error)],
-            } => Err(error.error()),
+            } => Ok(ZoneResult::Refused(error)),
             ChangesResponse::Fetched {
                 zones: [ZoneResult::Fetched(page)],
-            } => Ok(page),
+            } if status.is_success() => Ok(ZoneResult::Fetched(page)),
+            ChangesResponse::Fetched { .. } => Err(ICloudEventStore::icloud_error(status, "")),
         }
     }
 
@@ -438,13 +456,31 @@ impl ICloudLocation<'_> {
         // including expiry, loss of access or cancellation between pages.
         let prior = mem::take(discovery);
         if self.share.zone_name == "_defaultZone" {
+            if matches!(prior.0, DiscoveryState::Restored(_)) {
+                return Err(NookError::CloudInventoryConflict);
+            }
             return self.query_listing(location).await;
         }
         let client = Client::new();
-        let mut index = ZoneIndex::start(&self.share, location, prior);
+        let mut restored = matches!(prior.0, DiscoveryState::Restored(_));
+        let mut index = self.authorized_index(&client, location, prior).await?;
         let mut previous = HashSet::new();
         loop {
-            let page = self.change_page(&client, &index).await?;
+            let page = match self.change_page(&client, &index).await? {
+                ZoneResult::Fetched(page) => page,
+                ZoneResult::Refused(Refusal {
+                    code: ChangeError::ChangeTokenExpired | ChangeError::SyncTokenExpired,
+                }) if restored && !index.since.is_full() => {
+                    // Restart only once, only for an explicitly expired
+                    // restored token, with the same live caller and floor.
+                    restored = false;
+                    index.since = ZoneHistory::Full;
+                    index.records.clear();
+                    previous.clear();
+                    continue;
+                }
+                ZoneResult::Refused(error) => return Err(error.error()),
+            };
             let more = page.more_coming;
             if more {
                 previous.insert(mem::replace(&mut index.since, ZoneHistory::Full));
@@ -729,6 +765,7 @@ mod tests {
         let mut partial = f.page("p4", vec![f.event(&f.vault)]);
         partial.more_coming = true;
         let stub = FetchStub::install(vec![
+            super::super::owner_caller_fixture(),
             first.route()?,
             f.page("p2", vec![]).route()?,
             f.page("p2", vec![]).route()?,
@@ -739,12 +776,13 @@ mod tests {
                 "/changes/zone",
                 r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"serverErrorCode":"CHANGE_TOKEN_EXPIRED"}]}"#,
             ),
+            super::super::owner_caller_fixture(),
             f.page("new", vec![]).route()?,
             FetchRoute::failing("POST", "/changes/zone", 403),
         ])?;
         let mut discovery = ICloudDiscovery::default();
         let location = f.vault.location();
-        for requests in [2, 3] {
+        for requests in [3, 4] {
             let listing = cloud
                 .discover(ICloudDiscoveryRequest {
                     location,
@@ -770,7 +808,7 @@ mod tests {
             .await;
         assert!(matches!(expired, Err(NookError::ICloud(reason)) if reason.contains("expired")));
         assert!(matches!(discovery.0, DiscoveryState::Cold));
-        assert_eq!(stub.calls().len(), 6);
+        assert_eq!(stub.calls().len(), 7);
         let fresh = cloud
             .discover(ICloudDiscoveryRequest {
                 location,
@@ -788,11 +826,12 @@ mod tests {
                 .is_err()
         );
         assert!(matches!(discovery.0, DiscoveryState::Cold));
-        assert_eq!(stub.calls().len(), 8);
+        assert_eq!(stub.calls().len(), 10);
         assert!(
             stub.calls()
                 .iter()
-                .all(|call| call.contains("/private/changes/zone"))
+                .all(|call| call.contains("/private/changes/zone")
+                    || call.contains("/public/users/caller"))
         );
         Ok(())
     }
@@ -818,7 +857,15 @@ mod tests {
         repeated.more_coming = true;
         let mut start = f.page("repeat", Vec::new());
         start.more_coming = true;
-        let stub = FetchStub::install(vec![start.route()?, repeated.route()?])?;
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/public/users/caller",
+                r#"{"users":[{"userRecordName":"participant"}]}"#,
+            ),
+            start.route()?,
+            repeated.route()?,
+        ])?;
         let cloud = ICloudLocation {
             token: &token,
             share: Cow::Borrowed(&f.target),
@@ -831,11 +878,12 @@ mod tests {
             .await;
         assert!(result.is_err());
         assert!(matches!(discovery.0, DiscoveryState::Cold));
-        assert_eq!(stub.calls().len(), 2);
+        assert_eq!(stub.calls().len(), 3);
         assert!(
             stub.calls()
                 .iter()
-                .all(|call| call.contains("/shared/changes/zone"))
+                .all(|call| call.contains("/shared/changes/zone")
+                    || call.contains("/public/users/caller"))
         );
         drop(stub);
 

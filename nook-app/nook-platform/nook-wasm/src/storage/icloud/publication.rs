@@ -175,6 +175,7 @@ mod tests {
         let root = r#"{"recordType":"NookLogEvent","recordName":"root","fields":{"location":{"value":"share-root"}}}"#;
         let mut discovery = ICloudDiscovery::default();
         let stub = FetchStub::install(vec![
+            super::super::owner_caller_fixture(),
             Reply::change("first", root),
             Reply::modify(&record),
             Reply::change("second", &record),
@@ -195,7 +196,7 @@ mod tests {
                 })
                 .await?;
         }
-        assert_eq!(stub.calls().len(), 6);
+        assert_eq!(stub.calls().len(), 7);
         assert!(
             stub.calls()
                 .iter()
@@ -203,7 +204,7 @@ mod tests {
         );
         drop(stub);
 
-        for routes in [
+        for mut routes in [
             vec![Reply::change("first", &concurrent)],
             vec![Reply::change("first", root), Reply::modify("")],
             vec![
@@ -222,6 +223,7 @@ mod tests {
                 Reply::change("second", r#"{"recordName":"root","deleted":true}"#),
             ],
         ] {
+            routes.insert(0, super::super::owner_caller_fixture());
             let count = routes.len();
             let stub = FetchStub::install(routes)?;
             assert!(
