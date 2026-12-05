@@ -1,3 +1,11 @@
+import {
+  ActiveVaultSyncSchedule,
+  type VaultSyncAvailability,
+  VaultSyncTick,
+  VaultSyncTrigger,
+} from "$lib/vault/sync-schedule";
+import { ActiveVaultKind } from "$lib/vault/state/provider.svelte";
+import { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
 import {
@@ -12,6 +20,7 @@ import {
 
 /** Sync actions that snapshot reactive Svelte state at WASM boundaries. */
 import type {
+  ProviderSyncMetadataRequest,
   EventOutboxFlushOutcome,
   LocalSaveFanOutOutcome,
   RosterHydrationOutcome,
@@ -32,7 +41,7 @@ import {
 } from "$lib/nook";
 import {
   NookManagerStoreScope,
-  NookProviderSyncRevision,
+  JoinEnrollmentState,
   ProviderSyncFailureHandling,
   ProviderSyncFreshness,
   ProviderSyncVisibility,
@@ -84,12 +93,6 @@ interface RemoteEventOutboxFlush {
   readonly request: EventOutboxRequest;
 }
 
-interface ProviderSyncMetadataUpdate {
-  readonly providerId: string;
-  readonly yaml: string;
-  readonly revision: NookProviderSyncRevision;
-}
-
 type SyncFromProvidersExecution = SyncFromProvidersRequest;
 
 type RosterHydrationSnapshot = {
@@ -97,11 +100,18 @@ type RosterHydrationSnapshot = {
   readonly vaultMembers: SyncActionsContext["vaultMembers"];
 };
 
+type ProviderSyncBatch = {
+  readonly trigger?: VaultSyncTrigger;
+  readonly visibility: ProviderSyncVisibility;
+  readonly rosterRound: ProviderRosterRound;
+};
+
 type FanOutSyncExecution = {
   readonly visibility: ProviderSyncVisibility;
 };
 
 type StorageSyncExecution = {
+  readonly trigger?: VaultSyncTrigger;
   readonly freshness: ProviderSyncFreshness;
 };
 
@@ -172,7 +182,9 @@ export class VaultSyncActions {
     state.clearScheduledSyncInvalidationAlert(clearance);
   }
 
-  async hydrateMultiDeviceState(): Promise<RosterHydrationResult> {
+  async hydrateMultiDeviceState(
+    round?: ProviderRosterRound,
+  ): Promise<RosterHydrationResult> {
     const state = this.state;
     if (!state.hasManager || !state.isAuthenticated) {
       const outcome: RosterHydrationOutcome = {
@@ -180,13 +192,21 @@ export class VaultSyncActions {
       };
       return storageOk(outcome);
     }
+    const reads = new ProviderRosterRound(state);
+    const stale = (): boolean =>
+      !reads.current || Boolean(round && !round.current);
+    const replaced = (): VaultStorageFailure =>
+      new VaultStorageFailure(StorageOperationFailureKind.GenerationChanged);
     const mergedJoins: JoinRequest[] = [];
     try {
-      for (const provider of state.syncProviders) {
+      for (const provider of reads.providers) {
+        if (stale() || !reads.accepts(provider.id))
+          return storageErr(replaced());
+        if (round?.includes(provider)) continue;
         if (provider.provider.type === "local-folder") {
           const localSync: Parameters<
             ProviderSyncActions["syncLocalFolderProvider"]
-          >[0] = { provider };
+          >[0] = { provider, rosterRound: reads };
           const synced = await new ProviderSyncActions(
             state,
           ).syncLocalFolderProvider(localSync);
@@ -197,6 +217,8 @@ export class VaultSyncActions {
         }
         const connection = state.providerWasmArgs(provider);
         const joins = await state.enqueueStorage(async () => {
+          if (stale() || !reads.accepts(provider.id))
+            return storageErr(replaced());
           const admitted = state.admitManager();
           if (admitted.isErr()) return storageErr(admitted.error);
           try {
@@ -211,12 +233,15 @@ export class VaultSyncActions {
           return storageErr(joins.error);
         }
         mergedJoins.push(...joins.value);
+        if (!reads.accepts(provider.id)) return storageErr(replaced());
       }
       const snapshot = await state.enqueueStorage(async () => {
+        if (stale() || !reads.mountsCurrent) return storageErr(replaced());
         const admitted = state.admitManager();
         if (admitted.isErr()) return storageErr(admitted.error);
         try {
           await admitted.value.ensure_vault_roster_hydrated_js();
+          if (stale() || !reads.mountsCurrent) return storageErr(replaced());
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }
@@ -240,6 +265,11 @@ export class VaultSyncActions {
       if (snapshot.isErr()) {
         return storageErr(snapshot.error);
       }
+      if (stale() || !reads.mountsCurrent) {
+        for (const join of snapshot.value.pendingJoins) join.free();
+        for (const member of snapshot.value.vaultMembers) member.free();
+        return storageErr(replaced());
+      }
       for (const join of state.pendingJoins) join.free();
       for (const member of state.vaultMembers) member.free();
       state.pendingJoins =
@@ -259,6 +289,7 @@ export class VaultSyncActions {
   }
 
   async syncFromSyncProviders({
+    trigger = VaultSyncTrigger.Periodic,
     visibility,
     freshness,
   }: SyncFromProvidersExecution): Promise<VaultSynchronizationResult> {
@@ -279,42 +310,80 @@ export class VaultSyncActions {
       return storageErr(new NativeVaultStorageFailure(failure));
     }
     if (!shouldSync) return storageOk(ProviderSyncOutcome.Skipped);
+    const rosterRound = new ProviderRosterRound(state);
+    const confirmIdle =
+      freshness === ProviderSyncFreshness.Scheduled &&
+      trigger === VaultSyncTrigger.Periodic &&
+      state.activeSyncSchedule &&
+      state.activeSyncSchedule.idleConfirmation();
     state.isSyncing = true;
     try {
       await PaintOpportunity.next();
-      const synchronized = await this.synchronizeProviders(visibility);
+      const batch: ProviderSyncBatch = {
+        visibility,
+        rosterRound,
+        trigger:
+          freshness === ProviderSyncFreshness.Scheduled
+            ? trigger
+            : VaultSyncTrigger.Periodic,
+      };
+      const synchronized = await this.synchronizeProviders(batch);
       if (synchronized.isErr()) return synchronized;
-      if (state.isAuthenticated) {
-        const roster = await this.hydrateMultiDeviceState();
-        if (roster.isErr()) return storageErr(roster.error);
-      }
+      if (!rosterRound.current || rosterRound.allDeferred)
+        return storageOk(ProviderSyncOutcome.Skipped);
       const publication = await new ExtensionSyncPublication(
         state,
       ).publishExtensionEventLogUpdateForVault();
       if (publication.isErr()) return storageErr(publication.error);
-      if (synchronized.value === ProviderSyncOutcome.Synced)
+      if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
+      if (synchronized.value === ProviderSyncOutcome.Synced) {
         state.markSynced(Date.now());
+        if (
+          confirmIdle &&
+          state.isAuthenticated &&
+          state.joinEnrollmentPrompt === JoinEnrollmentState.None &&
+          !state.awaitingJoinApproval &&
+          state.pendingJoins.length === 0 &&
+          rosterRound.allUnchanged
+        )
+          confirmIdle();
+      }
       return synchronized;
     } finally {
       state.isSyncing = false;
     }
   }
 
-  private async synchronizeProviders(
-    visibility: ProviderSyncVisibility,
-  ): Promise<VaultSynchronizationResult> {
+  private async synchronizeProviders({
+    trigger = VaultSyncTrigger.Periodic,
+    visibility,
+    rosterRound,
+  }: ProviderSyncBatch): Promise<VaultSynchronizationResult> {
     const state = this.state;
     let outcome = ProviderSyncOutcome.Synced;
-    for (const provider of state.syncProviders) {
+    for (const provider of rosterRound.providers) {
+      if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
       const syncRequest: Parameters<typeof state.syncProviderById>[0] = {
         providerId: provider.id,
+        trigger,
+        rosterRound,
         visibility,
         failureHandling: ProviderSyncFailureHandling.Capture,
       };
       const synchronized = await state.syncProviderById(syncRequest);
       if (synchronized.isErr()) return synchronized;
-      if (synchronized.value !== ProviderSyncOutcome.Synced)
+      if (
+        synchronized.value === ProviderSyncOutcome.FailureCaptured ||
+        outcome === ProviderSyncOutcome.Synced
+      )
         outcome = synchronized.value;
+    }
+    if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
+    if (state.isAuthenticated && rosterRound.providers.length > 0) {
+      const roster = await state.hydrateMultiDeviceState(rosterRound);
+      if (roster.isErr()) return storageErr(roster.error);
+      if (!rosterRound.mountsCurrent)
+        return storageOk(ProviderSyncOutcome.Skipped);
     }
     return storageOk(outcome);
   }
@@ -326,7 +395,11 @@ export class VaultSyncActions {
     if (state.isFanOutSyncing) return storageOk(ProviderSyncOutcome.Skipped);
     state.isFanOutSyncing = true;
     try {
-      return await this.synchronizeProviders(visibility);
+      const batch: ProviderSyncBatch = {
+        visibility,
+        rosterRound: new ProviderRosterRound(state),
+      };
+      return await this.synchronizeProviders(batch);
     } finally {
       state.isFanOutSyncing = false;
     }
@@ -336,6 +409,10 @@ export class VaultSyncActions {
     Result<LocalSaveFanOutOutcome, StorageOperationFailure>
   > {
     const state = this.state;
+    const schedule = state.activeSyncSchedule;
+    if (schedule) schedule.localChange();
+    const epoch = state.sessionEpoch;
+    const vault = state.activeVault;
     const publication = await new ExtensionSyncPublication(
       state,
     ).publishExtensionEventLogUpdateForVault();
@@ -367,6 +444,19 @@ export class VaultSyncActions {
       if (flushed.isErr()) return storageErr(flushed.error);
       outboxFlushes.push(flushed.value);
     }
+    if (
+      schedule &&
+      schedule === state.activeSyncSchedule &&
+      epoch === state.sessionEpoch &&
+      vault === state.activeVault &&
+      state.isAuthenticated &&
+      state.deviceProtectionReady &&
+      !state.localDataDeletionStarted &&
+      outboxFlushes.some(
+        (flush) => flush.kind !== EventOutboxFlushKind.Unavailable,
+      )
+    )
+      schedule.notifyPeers();
     const outcome: LocalSaveFanOutOutcome = {
       publishedEventRecordCount: publication.value.publishedRecordCount,
       outboxFlushes,
@@ -482,13 +572,29 @@ export class VaultSyncActions {
     providerId,
     yaml,
     revision,
-  }: ProviderSyncMetadataUpdate): Promise<
+    rosterRound,
+  }: ProviderSyncMetadataRequest): Promise<
     Result<ProviderSyncMetadataUpdateOutcome, StorageOperationFailure>
   > {
     const state = this.state;
     try {
-      const persisted = await state.updateStoredProviders<never>(
+      const persisted = await state.updateStoredProviders<VaultStorageFailure>(
         ({ snapshot, manager }) => {
+          if (rosterRound) {
+            const stored = snapshot.providers.find(
+              (row) => row.id === providerId,
+            );
+            if (
+              !stored ||
+              !rosterRound.accepts(providerId) ||
+              !rosterRound.sameMount(stored)
+            )
+              return storageErr(
+                new VaultStorageFailure(
+                  StorageOperationFailureKind.GenerationChanged,
+                ),
+              );
+          }
           const storeId = manager.vaultStoreId;
           const scope = storeId
             ? NookManagerStoreScope.scoped(storeId)
@@ -541,7 +647,20 @@ export class VaultSyncActions {
         ? state.runtimeConfig.resolve_vault_sync_interval_ms(syncIntervalConfig)
         : state.runtimeConfig.resolve_default_vault_sync_interval_ms();
     log.info("vault sync timer started");
-    if (state.isAuthenticated) {
+    const activeVault = state.activeVault;
+    const availability: VaultSyncAvailability = {
+      localOnly: () => {
+        const providers = state.syncProviders;
+        return (
+          providers.length > 0 &&
+          providers.every((row) => row.provider.type === "local-folder")
+        );
+      },
+    };
+    if (
+      state.isAuthenticated &&
+      ActiveVaultSyncSchedule.available(availability)
+    ) {
       const sessionEpoch = state.sessionEpoch;
       const errorMsgRevision = state.errorMsgRevision;
       void state
@@ -555,8 +674,21 @@ export class VaultSyncActions {
           this.handleAutomaticSyncResult(automaticSyncResult);
         });
     }
+    const scheduledEpoch = state.sessionEpoch;
     const scheduleSyncArgs: Parameters<typeof state.scheduleSync>[0] = {
-      callback: () => {
+      ...availability,
+      ...(state.isAuthenticated && activeVault.kind === ActiveVaultKind.Open
+        ? { storeId: activeVault.storeId }
+        : {}),
+      nextIdleInterval: (current) =>
+        state.runtimeConfig.next_vault_sync_interval_ms(intervalMs, current),
+      callback: (trigger = VaultSyncTrigger.Periodic) => {
+        if (
+          state.localDataDeletionStarted ||
+          activeVault !== state.activeVault ||
+          !this.automaticSyncBelongsToCurrentSession(scheduledEpoch)
+        )
+          return VaultSyncTick.Skipped;
         const tickDecision = state.clientPolicy.vault_sync_timer_tick_decision(
           state.isVerifying,
           state.isSaving,
@@ -567,21 +699,30 @@ export class VaultSyncActions {
           state.awaitingJoinApproval,
           state.syncProviders.length,
         );
+        if (tickDecision === VaultSyncTimerTickDecision.SkipBusy)
+          return VaultSyncTick.Busy;
         if (tickDecision !== VaultSyncTimerTickDecision.Sync) {
-          return;
+          return VaultSyncTick.Skipped;
         }
         const sessionEpoch = state.sessionEpoch;
         const errorMsgRevision = state.errorMsgRevision;
-        void state
-          .syncFromStorage(ProviderSyncFreshness.Scheduled)
-          .then((synchronized) => {
-            const automaticSyncResult: AutomaticSyncResult = {
-              sessionEpoch,
-              errorMsgRevision,
-              synchronized,
-            };
-            this.handleAutomaticSyncResult(automaticSyncResult);
-          });
+        const request: StorageSyncExecution = {
+          freshness: ProviderSyncFreshness.Scheduled,
+          trigger,
+        };
+        const operation =
+          trigger === VaultSyncTrigger.Resume
+            ? this.syncFromStorage(request)
+            : state.syncFromStorage(ProviderSyncFreshness.Scheduled);
+        void operation.then((synchronized) => {
+          const automaticSyncResult: AutomaticSyncResult = {
+            sessionEpoch,
+            errorMsgRevision,
+            synchronized,
+          };
+          this.handleAutomaticSyncResult(automaticSyncResult);
+        });
+        return VaultSyncTick.Started;
       },
       intervalMs,
     };
@@ -596,6 +737,7 @@ export class VaultSyncActions {
   }
 
   async syncFromStorage({
+    trigger = VaultSyncTrigger.Periodic,
     freshness,
   }: StorageSyncExecution): Promise<VaultSynchronizationResult> {
     const state = this.state;
@@ -624,6 +766,7 @@ export class VaultSyncActions {
       const syncRequest: Parameters<typeof state.syncFromSyncProviders>[0] = {
         visibility: ProviderSyncVisibility.Quiet,
         freshness,
+        trigger,
       };
       return state.syncFromSyncProviders(syncRequest);
     }
@@ -744,16 +887,13 @@ export class VaultSyncActions {
         this.clearDeviceRoster();
         return storageOk(ProviderSyncOutcome.Skipped);
       }
-      const synchronized = await this.synchronizeProviders(
-        ProviderSyncVisibility.Visible,
-      );
+      const batch: ProviderSyncBatch = {
+        visibility: ProviderSyncVisibility.Visible,
+        rosterRound: new ProviderRosterRound(state),
+      };
+      const synchronized = await this.synchronizeProviders(batch);
       if (synchronized.isErr()) return synchronized;
-      if (state.isAuthenticated) {
-        const roster = await state.hydrateMultiDeviceState();
-        if (roster.isErr()) return storageErr(roster.error);
-      } else {
-        this.clearDeviceRoster();
-      }
+      if (!state.isAuthenticated) this.clearDeviceRoster();
       if (synchronized.value === ProviderSyncOutcome.Synced)
         state.markSynced(Date.now());
       return synchronized;

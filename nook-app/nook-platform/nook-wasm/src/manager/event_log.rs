@@ -5,6 +5,7 @@ use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::identity_record::LocalIdentitySigner;
 use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest};
 use crate::{NookDatabase, NookError};
 use nook_core::StoredSigningSeed;
 use nook_core::{
@@ -15,6 +16,8 @@ use nook_core::{
 mod extension_import;
 mod provider_io;
 mod provider_sync;
+pub(in crate::manager) use provider_sync::ManifestWrite;
+pub(in crate::manager) use provider_sync::PullCheckpoint;
 mod provider_sync_export;
 mod records;
 mod security_epoch;
@@ -265,13 +268,58 @@ impl NookVaultManager {
             self.vault.store_id = nook_core::StoreId::generate()?.to_string();
         }
         self.activate_event_log_mode().await?;
-        let parents = self.load_event_heads().await?;
-        let key_epoch = self.ensure_key_epoch().await?;
-        let key_epoch = EventId::parse(&key_epoch)?;
-        let parents: Vec<EventId> = parents
+        let targets = operations
             .iter()
-            .map(|parent| EventId::parse(parent).map_err(NookError::from))
-            .collect::<Result<_, _>>()?;
+            .filter_map(|operation| match operation {
+                VaultOperation::SecretReplaced { old_id, .. } => Some(old_id),
+                VaultOperation::SecretDeleted { secret_id } => Some(secret_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let parents = if targets.is_empty() {
+            self.load_event_heads()
+                .await?
+                .iter()
+                .map(|parent| EventId::parse(parent))
+                .collect::<Result<_, _>>()?
+        } else {
+            self.edit_parents(&targets).await?
+        };
+        self.append_observed_operations(operations, parents).await
+    }
+
+    /// A reload of the durable heads must not turn a stale edit into a successor
+    /// of an edit the author never saw. Admission rechecks these signed parents
+    /// inside the write transaction, including any intervening revocation.
+    async fn edit_parents(
+        &self,
+        targets: &[&nook_core::SecretId],
+    ) -> Result<Vec<EventId>, NookError> {
+        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
+        let graph = store.load_graph(&self.vault.store_id)?;
+        let heads = graph.heads();
+        let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
+        if !self.event_log.observes(&heads)
+            || targets.iter().any(|target| {
+                !projection
+                    .secrets
+                    .get(*target)
+                    .is_some_and(|secret| secret.is_live(&graph))
+            })
+        {
+            return Err(NookError::Database(
+                "Vault changed before the event could commit.".to_owned(),
+            ));
+        }
+        Ok(heads)
+    }
+
+    pub(super) async fn append_observed_operations(
+        &mut self,
+        operations: Vec<VaultOperation>,
+        parents: Vec<EventId>,
+    ) -> Result<EventId, NookError> {
+        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
         let built = self
             .build_vault_operations_event(operations, parents, key_epoch)
             .await?;
@@ -376,6 +424,7 @@ impl NookVaultManager {
         if let Ok(identity) = self.device_identity() {
             drop(self.maybe_sync_self_into_roster(&identity));
         }
+        self.event_log.observe_graph(graph);
         Ok(())
     }
 
@@ -408,7 +457,9 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name)
+        self.adopt_projected_vault_name(projection.vault_name)?;
+        self.event_log.observe_graph(&graph);
+        Ok(())
     }
 
     /// The browser's vault list shows the name the event log carries.
@@ -461,7 +512,7 @@ impl NookVaultManager {
         Ok(())
     }
 
-    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+    fn session_projection_yaml(&self) -> Result<nook_core::StoredVaultYaml, NookError> {
         let records = self.vault.meta.to_stored_records();
         let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
             &records,
@@ -473,9 +524,27 @@ impl NookVaultManager {
             VaultVersionWrite::Initial,
             &self.vault.architecture,
         )?;
-        NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
+        Ok(yaml)
+    }
+
+    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+        let yaml = self.session_projection_yaml()?;
+        // The projection already contains its name. Update the registry during
+        // this save rather than parsing and rewriting the same blob to label it.
+        let label = match (&self.vault.projected_name, &self.vault.vault_name) {
+            (nook_core::ProjectedVaultName::Named(_), VaultNameState::Named(name)) => {
+                RegistryLabelUpdate::Set(RegistryLabelUpdate::validated_label(name)?)
+            }
+            _ => RegistryLabelUpdate::PreserveOrDefault,
+        };
+        let store_id = NookDatabase::store_id_from_yaml(yaml.as_str())?;
+        SaveVaultBlobRequest {
+            store_id: &store_id,
+            content: yaml.as_str(),
+        }
+        .save_with_label(label)
+        .await?;
         self.vault.last_synced_content = yaml.into_inner();
-        self.label_local_vault_with_projected_name().await?;
         Ok(())
     }
 

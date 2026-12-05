@@ -1,0 +1,726 @@
+//! GitHub additions can replace an existing path. Only add paths proven
+//! absent at the guarded parent. Existing paths must match their pinned blob.
+use super::super::{CheckedEventWrite, GitHubRepoResponse};
+use super::{
+    GitHubDiscovery, GitHubEventStore, GitHubRepository, GitHubRequest, GitHubStorageClient,
+    GitSha, Inventory, NookError, ObservedListing, Revision, Scope,
+};
+use crate::storage::checked_event_write::ParsedLogEvent;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nook_core::VaultOperation;
+use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
+use reqwest::{Method, StatusCode};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub(crate) struct GitHubPublication<'a> {
+    pub(crate) events: &'a [CheckedEventWrite<'a>],
+    pub(crate) approved: &'a BTreeSet<EventId>,
+    pub(crate) discovery: &'a mut GitHubDiscovery,
+}
+
+#[derive(Serialize)]
+struct Addition {
+    path: String,
+    contents: String,
+    #[serde(skip)]
+    boundary: CommitBoundary,
+}
+enum CommitBoundary {
+    Independent,
+    WithParent,
+}
+
+impl CommitBoundary {
+    fn of(event: &CheckedEventWrite<'_>) -> Self {
+        match event.parsed() {
+            ParsedLogEvent::Vault(vault)
+                if vault
+                    .body
+                    .operations
+                    .iter()
+                    .any(|op| matches!(op, VaultOperation::EpochCheckpoint { .. })) =>
+            {
+                Self::WithParent
+            }
+            _ => Self::Independent,
+        }
+    }
+}
+impl Addition {
+    // Native publication places a checkpoint directly after its trigger.
+    // Never expose an intermediate commit with only the revocation.
+    fn batch(pending: &[Self]) -> Result<(&[Self], &[Self]), NookError> {
+        let mut size = 0;
+        let mut count = pending
+            .iter()
+            .take(200)
+            .take_while(|file| {
+                size += file.contents.len() + file.path.len() + 64;
+                size <= 16 * 1024 * 1024
+            })
+            .count();
+        while count > 0
+            && pending
+                .get(count)
+                .is_some_and(|next| matches!(next.boundary, CommitBoundary::WithParent))
+        {
+            count -= 1;
+        }
+        if count == 0
+            || pending
+                .first()
+                .is_none_or(|file| matches!(file.boundary, CommitBoundary::WithParent))
+        {
+            return Err(NookError::GitHub(
+                "GitHub event group exceeds the upload budget.".into(),
+            ));
+        }
+        Ok(pending.split_at(count))
+    }
+}
+#[derive(Serialize)]
+struct Bootstrap<'a> {
+    message: &'static str,
+    content: &'a str,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct Created {
+    commit: InitialCommit,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct InitialCommit {
+    sha: GitSha,
+    tree: Revision,
+    parents: Vec<Revision>,
+}
+#[derive(Serialize)]
+struct Mutation<'a> {
+    query: &'static str,
+    variables: Variables<'a>,
+}
+#[derive(Serialize)]
+struct Variables<'a> {
+    input: CommitInput<'a>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CommitInput<'a> {
+    branch: Branch<'a>,
+    expected_head_oid: &'a GitSha,
+    file_changes: Changes<'a>,
+    message: Message,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Branch<'a> {
+    repository_name_with_owner: &'a str,
+    branch_name: &'a str,
+}
+#[derive(Serialize)]
+struct Changes<'a> {
+    additions: &'a [Addition],
+}
+#[derive(Serialize)]
+struct Message {
+    headline: &'static str,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct Answer {
+    #[serde(default)]
+    errors: Vec<ApiError>,
+    data: Option<Data>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct ApiError {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+#[serde(rename_all = "camelCase")]
+struct Data {
+    create_commit_on_branch: Option<ResultCommit>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct ResultCommit {
+    commit: Commit,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct Commit {
+    oid: GitSha,
+    tree: Tree,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct Tree {
+    oid: GitSha,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct Blob {
+    sha: GitSha,
+    encoding: String,
+    content: String,
+}
+
+impl Answer {
+    fn confirmed(self, parent: &GitSha) -> Result<Commit, NookError> {
+        if !self.errors.is_empty() {
+            if self.errors.iter().all(|error| {
+                matches!(
+                    error.kind.as_deref(),
+                    Some("UNPROCESSABLE" | "STALE_DATA" | "CONFLICT")
+                )
+            }) {
+                return Err(NookError::CloudInventoryConflict);
+            }
+            return Err(NookError::GitHub(
+                "GitHub refused the branch update.".into(),
+            ));
+        }
+        let Some(result) = self.data.and_then(|data| data.create_commit_on_branch) else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        if &result.commit.oid == parent || result.commit.oid == result.commit.tree.oid {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(result.commit)
+    }
+}
+
+impl GitHubEventStore<'_> {
+    const MESSAGE: &'static str = "Append encrypted Nook events";
+    const MUTATION: &'static str = "mutation Append($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid tree { oid } } } }";
+
+    async fn create_root(&self, first: &Addition) -> Result<Commit, NookError> {
+        let url = format!(
+            "https://api.github.com/repos/{}/contents/{}",
+            self.repo, first.path
+        );
+        let response = GitHubStorageClient::new(self.token)?
+            .call(GitHubRequest {
+                method: Method::PUT,
+                url: &url,
+            })
+            .json(&Bootstrap {
+                message: Self::MESSAGE,
+                content: &first.contents,
+            })
+            .send()
+            .await?;
+        match response.status() {
+            StatusCode::CREATED => {
+                let created: Created = response.json().await?;
+                if !created.commit.parents.is_empty() {
+                    return Err(NookError::CloudInventoryConflict);
+                }
+                Ok(Commit {
+                    oid: created.commit.sha,
+                    tree: Tree {
+                        oid: created.commit.tree.sha,
+                    },
+                })
+            }
+            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY => {
+                Err(NookError::CloudInventoryConflict)
+            }
+            status => Err(GitHubStorageClient::github_api_failure(
+                status,
+                format!("GitHub initial commit failed: {status}"),
+            )),
+        }
+    }
+
+    async fn commit(
+        &self,
+        branch: Branch<'_>,
+        parent: &GitSha,
+        additions: &[Addition],
+    ) -> Result<Commit, NookError> {
+        let input = CommitInput {
+            branch,
+            expected_head_oid: parent,
+            file_changes: Changes { additions },
+            message: Message {
+                headline: Self::MESSAGE,
+            },
+        };
+        let mutation = Mutation {
+            query: Self::MUTATION,
+            variables: Variables { input },
+        };
+        let response = GitHubStorageClient::new(self.token)?
+            .call(GitHubRequest {
+                method: Method::POST,
+                url: "https://api.github.com/graphql",
+            })
+            .json(&mutation)
+            .send()
+            .await?;
+        match response.status() {
+            StatusCode::OK => response.json::<Answer>().await?.confirmed(parent),
+            StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY => {
+                Err(NookError::CloudInventoryConflict)
+            }
+            status => Err(GitHubStorageClient::github_api_failure(
+                status,
+                format!("GitHub update failed: {status}"),
+            )),
+        }
+    }
+
+    async fn default_branch(&self, scope: &Scope) -> Result<String, NookError> {
+        let url = GitHubStorageClient::github_cache_bust_url(scope.repository.as_str());
+        let response = GitHubStorageClient::new(self.token)?
+            .call(GitHubRequest {
+                method: Method::GET,
+                url: &url,
+            })
+            .send()
+            .await?;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return Err(GitHubStorageClient::github_api_failure(
+                status,
+                format!("GitHub repository lookup failed: {status}"),
+            ));
+        }
+        let branch = response.json::<GitHubRepoResponse>().await?.default_branch;
+        if branch.starts_with("refs/")
+            || branch.contains("..")
+            || branch.contains("@{")
+            || branch.ends_with('.')
+            || branch.split('/').any(|part| {
+                part.is_empty() || part.starts_with('.') || part.strip_suffix(".lock").is_some()
+            })
+            || branch
+                .chars()
+                .any(|c| c.is_control() || " ~^:?*[\\".contains(c))
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(branch)
+    }
+
+    async fn additions(
+        &self,
+        inventory: &Inventory,
+        request: &GitHubPublication<'_>,
+    ) -> Result<Vec<Addition>, NookError> {
+        if matches!(&inventory.placement,VaultPlacement::Filed(placed) if placed!=self.placed)
+            || !inventory.blobs.keys().eq(request.approved.iter())
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        let mut additions = Vec::new();
+        let mut seen = BTreeSet::new();
+        for event in request.events {
+            let id = event.event_id();
+            let path = self.placed.event_path(id);
+            if event.location() != self.placed.location()
+                || !seen.insert(id)
+                || self.placed.event_id_from_path(&path).as_ref() != Some(id)
+            {
+                return Err(NookError::CloudInventoryConflict);
+            }
+            if let Some(sha) = inventory.blobs.get(id) {
+                if !event.matches(self.blob(sha).await?.as_ref()) {
+                    return Err(NookError::CloudInventoryConflict);
+                }
+            } else {
+                additions.push(Addition {
+                    path,
+                    contents: STANDARD.encode(event.bytes()),
+                    boundary: CommitBoundary::of(event),
+                });
+            }
+        }
+        Ok(additions)
+    }
+
+    pub(crate) async fn publish_events(
+        &self,
+        request: GitHubPublication<'_>,
+    ) -> Result<(), NookError> {
+        let scope = Scope::new(
+            &GitHubRepository::prepared(self.token, self.repo),
+            self.placed.location(),
+        )?;
+        let empty = Inventory::empty(&scope.location);
+        let (inventory, head) = match &*request.discovery {
+            GitHubDiscovery::Complete(old) if old.scope == scope => (
+                &old.inventory,
+                Some(Commit {
+                    oid: old.commit.clone(),
+                    tree: Tree {
+                        oid: old.tree.clone(),
+                    },
+                }),
+            ),
+            GitHubDiscovery::Empty(saved) if **saved == scope => (&empty, None),
+            _ => return Err(NookError::CloudInventoryConflict),
+        };
+        let additions = self.additions(inventory, &request).await?;
+        let mut pending = additions.as_slice();
+        let mut parent = match (head, pending.split_first()) {
+            (_, None) => return Ok(()),
+            (Some(sha), _) => sha,
+            (None, Some((first, rest))) => {
+                if matches!(first.boundary, CommitBoundary::WithParent)
+                    || rest
+                        .first()
+                        .is_some_and(|next| matches!(next.boundary, CommitBoundary::WithParent))
+                {
+                    return Err(NookError::CloudInventoryConflict);
+                }
+                pending = rest;
+                self.create_root(first).await?
+            }
+        };
+        if !pending.is_empty() {
+            let name = self.default_branch(&scope).await?;
+            while !pending.is_empty() {
+                let (batch, rest) = Addition::batch(pending)?;
+                parent = self
+                    .commit(
+                        Branch {
+                            repository_name_with_owner: self.repo,
+                            branch_name: &name,
+                        },
+                        &parent.oid,
+                        batch,
+                    )
+                    .await?;
+                pending = rest;
+            }
+        }
+        // Advance only after every conditional commit was confirmed. Never
+        // predict a branch tip for a partial or ambiguous publication.
+        let mut blobs = inventory.blobs.clone();
+        for event in request.events {
+            blobs.entry(event.event_id().clone()).or_insert_with(|| {
+                GitSha(
+                    GitBlobChecksum::of(&event.bytes().to_vec().into())
+                        .as_str()
+                        .to_owned(),
+                )
+            });
+        }
+        *request.discovery = GitHubDiscovery::Complete(Box::new(ObservedListing {
+            scope,
+            commit: parent.oid,
+            tree: parent.tree.oid,
+            inventory: Inventory {
+                placement: VaultPlacement::Filed(self.placed.clone()),
+                blobs,
+            },
+        }));
+        Ok(())
+    }
+    pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
+        let url = format!(
+            "https://api.github.com/repos/{}/git/blobs/{}",
+            self.repo, sha.0
+        );
+        let response = GitHubStorageClient::new(self.token)?
+            .call(GitHubRequest {
+                method: Method::GET,
+                url: &url,
+            })
+            .send()
+            .await?;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return Err(GitHubStorageClient::github_api_failure(
+                status,
+                format!("GitHub blob read failed: {status}"),
+            ));
+        }
+        let blob: Blob = GitHubRepository::bounded(response).await?;
+        if blob.sha != *sha || blob.encoding != "base64" {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        let bytes: EventStorageBytes = STANDARD
+            .decode(blob.content.replace(['\r', '\n'], ""))
+            .map_err(|_| NookError::CloudInventoryConflict)?
+            .into();
+        if GitBlobChecksum::of(&bytes).as_str() != sha.0 {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::super::{BranchCommit, GitCommit, GitHubDiscoveryRequest};
+    use super::*;
+    use crate::storage::ResumeEvidence;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use std::collections::BTreeMap;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Workspace {
+        placed: PlacedNamespace,
+        event: EventFixture,
+    }
+
+    impl Workspace {
+        fn new() -> anyhow::Result<Self> {
+            Ok(Self {
+                placed: PlacedNamespace::vault(
+                    IdentityId::parse("idn_abcdefghijk")?,
+                    StoreId::parse("store_testtoken11")?,
+                ),
+                event: EventFixture::new()?,
+            })
+        }
+
+        fn observed(
+            &self,
+            repo: &GitHubRepository<'_>,
+            blobs: BTreeMap<EventId, GitSha>,
+        ) -> anyhow::Result<GitHubDiscovery> {
+            Ok(GitHubDiscovery::Complete(Box::new(ObservedListing {
+                scope: Scope::new(repo, self.placed.location())?,
+                commit: GitSha("a".repeat(40)),
+                tree: GitSha("b".repeat(40)),
+                inventory: Inventory {
+                    placement: VaultPlacement::Filed(self.placed.clone()),
+                    blobs,
+                },
+            })))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn an_existing_event_is_compared_at_the_pinned_blob_and_never_replaced()
+    -> anyhow::Result<()> {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let sha = GitSha(
+            GitBlobChecksum::of(&work.event.bytes.clone().into())
+                .as_str()
+                .to_owned(),
+        );
+        let mut discovery =
+            work.observed(&repo, [(work.event.event_id.clone(), sha.clone())].into())?;
+        let approved = BTreeSet::from([work.event.event_id.clone()]);
+        let route = |bytes: &[u8]| -> anyhow::Result<FetchRoute> {
+            Ok(FetchRoute::ok(
+                "GET",
+                &format!("/git/blobs/{}", sha.0),
+                &serde_json::to_string(&Blob {
+                    sha: sha.clone(),
+                    encoding: "base64".into(),
+                    content: STANDARD.encode(bytes),
+                })?,
+            ))
+        };
+        let stub = FetchStub::install(vec![route(b"wrong")?, route(&work.event.bytes)?])?;
+        let events = [work.event.checked(work.placed.location())?];
+        let store = repo.store(&work.placed);
+        assert!(matches!(
+            store
+                .publish_events(GitHubPublication {
+                    events: &events,
+                    approved: &approved,
+                    discovery: &mut discovery
+                })
+                .await,
+            Err(NookError::CloudInventoryConflict)
+        ));
+        store
+            .publish_events(GitHubPublication {
+                events: &events,
+                approved: &approved,
+                discovery: &mut discovery,
+            })
+            .await?;
+        assert_eq!(stub.calls().len(), 2);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn stale_branch_and_wrong_authorization_cannot_fall_back_to_a_contents_write()
+    -> anyhow::Result<()> {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let mut discovery = work.observed(&repo, BTreeMap::new())?;
+        let refused = Answer {
+            errors: vec![ApiError {
+                kind: Some("UNPROCESSABLE".into()),
+            }],
+            data: None,
+        };
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/repos/owner/repo?_=",
+                &serde_json::to_string(&GitHubRepoResponse {
+                    default_branch: "main".into(),
+                })?,
+            ),
+            FetchRoute::ok("POST", "/graphql", &serde_json::to_string(&refused)?),
+        ])?;
+        let events = [work.event.checked(work.placed.location())?];
+        let replacement = WasmFixture::secret("different")?;
+        let other = GitHubRepository::prepared(&replacement, "owner/repo");
+        for candidate in [&other, &repo] {
+            assert!(matches!(
+                candidate
+                    .store(&work.placed)
+                    .publish_events(GitHubPublication {
+                        events: &events,
+                        approved: &BTreeSet::new(),
+                        discovery: &mut discovery
+                    })
+                    .await,
+                Err(NookError::CloudInventoryConflict)
+            ));
+        }
+        assert_eq!(stub.calls().len(), 2);
+        assert_eq!(
+            stub.calls().last().map(String::as_str),
+            Some("POST https://api.github.com/graphql")
+        );
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn commit_splits_keep_epoch_pairs_together() -> anyhow::Result<()> {
+        let mut changes = (0..201)
+            .map(|i| Addition {
+                path: i.to_string(),
+                contents: String::new(),
+                boundary: CommitBoundary::Independent,
+            })
+            .collect::<Vec<_>>();
+        changes
+            .last_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing addition"))?
+            .boundary = CommitBoundary::WithParent;
+        let (first, last) = Addition::batch(&changes)?;
+        assert_eq!(first.len(), 199);
+        assert_eq!(Addition::batch(last)?.0.len(), 2);
+        assert!(
+            Addition::batch(
+                last.get(1..)
+                    .ok_or_else(|| anyhow::anyhow!("missing checkpoint"))?
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn immediate_restart_after_a_guarded_save_requires_only_a_tip_probe() -> anyhow::Result<()>
+    {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let store = repo.store(&work.placed);
+        let mut discovery = work.observed(&repo, BTreeMap::new())?;
+        let head = GitSha("c".repeat(40));
+        let tree = GitSha("d".repeat(40));
+        let answer = Answer {
+            errors: Vec::new(),
+            data: Some(Data {
+                create_commit_on_branch: Some(ResultCommit {
+                    commit: Commit {
+                        oid: head.clone(),
+                        tree: Tree { oid: tree.clone() },
+                    },
+                }),
+            }),
+        };
+        let observed = BranchCommit {
+            sha: head,
+            commit: GitCommit {
+                tree: Revision { sha: tree },
+            },
+        };
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/repos/owner/repo?_=",
+                &serde_json::to_string(&GitHubRepoResponse {
+                    default_branch: "renamed".into(),
+                })?,
+            ),
+            FetchRoute::ok("POST", "/graphql", &serde_json::to_string(&answer)?),
+            FetchRoute::failing("GET", "/commits?", 401),
+            FetchRoute::ok("GET", "/commits?", &serde_json::to_string(&[observed])?),
+        ])?;
+        store
+            .publish_events(GitHubPublication {
+                events: &[work.event.checked(work.placed.location())?],
+                approved: &BTreeSet::new(),
+                discovery: &mut discovery,
+            })
+            .await?;
+        let ids = BTreeSet::from([work.event.event_id.clone()]);
+        let ResumeEvidence::Available(cursor) = discovery.checkpoint()? else {
+            anyhow::bail!("missing publication cursor")
+        };
+        let mut restarted = GitHubDiscovery::restore(cursor, &store, &ids)?;
+        assert!(restarted.read(&store, &work.event.event_id).await.is_err());
+        assert!(matches!(
+            repo.discover(GitHubDiscoveryRequest {
+                location: work.placed.location(),
+                discovery: &mut restarted
+            })
+            .await,
+            Err(NookError::GitHubTokenRejected)
+        ));
+        assert!(matches!(restarted.revision(), ResumeEvidence::Cold));
+        let current = repo
+            .discover(GitHubDiscoveryRequest {
+                location: work.placed.location(),
+                discovery: &mut restarted,
+            })
+            .await?;
+        assert_eq!(current.ids, ids);
+        assert!(restarted.revision() == discovery.revision());
+        assert_eq!(stub.calls().len(), 4);
+        Ok(())
+    }
+}

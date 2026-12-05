@@ -1,9 +1,23 @@
+import { createHash } from 'node:crypto'
 import type { Page } from '@playwright/test'
 
 /** The Google account every e2e Drive stub and OAuth mock signs in as unless
  * a test names another one. A device invite names this account when the
  * owner picks itself, so a joining page must report the same email. */
 export const E2E_GOOGLE_ACCOUNT_EMAIL = 'e2e-user@example.com'
+
+// The same Drive account keeps its permission ID across OAuth token rotation.
+export function driveAccount(emailAddress: string) {
+  const hash = createHash('sha256')
+    .update(emailAddress.trim().toLowerCase())
+    .digest('hex')
+  return {
+    emailAddress,
+    permissionId: BigInt('0x' + hash)
+      .toString()
+      .slice(0, 20),
+  }
+}
 
 function installGoogleTokenClient(token: string) {
   window.google = {

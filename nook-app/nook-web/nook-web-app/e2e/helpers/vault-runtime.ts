@@ -5,6 +5,7 @@ import {
   type Page,
 } from '@playwright/test'
 import {
+  driveAccount,
   E2E_GOOGLE_ACCOUNT_EMAIL,
   installGoogleIdentityTokenMock,
 } from '../google-identity-stub'
@@ -345,7 +346,7 @@ export async function installGoogleOAuthMock(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          user: { emailAddress: E2E_GOOGLE_ACCOUNT_EMAIL },
+          user: driveAccount(E2E_GOOGLE_ACCOUNT_EMAIL),
         }),
       })
     },

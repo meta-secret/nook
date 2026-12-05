@@ -20,12 +20,18 @@
 //! [`S3RequestFailure::KeyAccessDenied`].
 
 mod classification;
+mod heads;
 mod object_keys;
 mod request;
 
 pub use classification::{
     S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
     S3ObjectWrite, S3RequestFailure, S3Response,
+};
+pub use heads::{
+    S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ManifestPage,
+    S3ManifestPages, S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval,
+    S3PreviousSegment, S3PublisherHeads, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
 };
 pub use object_keys::{
     S3EventAddress, S3IdentityFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace,

@@ -17,6 +17,7 @@ use crate::{
     IdentityControlState, IdentityEventInsertStatus, IdentityEventSigning, IdentityId,
     IdentityMemberKeys, IsoTimestamp, ReplicatedIdentityStanding, SigningIdentity,
 };
+use std::collections::BTreeSet;
 
 /// One identity's log at a provider and the app key asking to join it.
 pub struct ProviderIdentityJoinRequest<'a> {
@@ -33,6 +34,8 @@ pub struct ProviderIdentityJoinRequest<'a> {
 /// The signed request to put into the identity's log at the provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityJoinRequestWrite {
+    /// Verified provider inventory before this write, for detecting concurrent changes.
+    pub approved: BTreeSet<EventId>,
     pub event_id: EventId,
     pub bytes: EventStorageBytes,
     pub requested_at: IsoTimestamp,
@@ -99,6 +102,7 @@ impl ProviderIdentityJoinRequest<'_> {
         )?;
         let event_id = event.id()?;
         let bytes = event.serialize_storage_yaml()?;
+        let approved = log.event_ids().into_iter().collect();
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
             return Err(
@@ -106,6 +110,7 @@ impl ProviderIdentityJoinRequest<'_> {
             );
         }
         Ok(IdentityJoinRequestPlan::Write(IdentityJoinRequestWrite {
+            approved,
             event_id,
             bytes,
             requested_at: self.created_at.clone(),
@@ -202,6 +207,11 @@ mod tests {
         let IdentityJoinRequestPlan::Write(write) = provider.ask(&asking)? else {
             anyhow::bail!("a browser outside the identity must write its request");
         };
+        assert_eq!(
+            write.approved,
+            provider.log.event_ids().into_iter().collect()
+        );
+        assert!(!write.approved.contains(&write.event_id));
         provider.put(&write)?;
         let state = IdentityControlState::project(&provider.log)?;
         let pending = state

@@ -1,13 +1,17 @@
 //! Whole-namespace `CloudKit` operations: which identities and vaults a target holds,
 //! and deleting every record of one log (a vault deleted everywhere).
 
-use nook_core::ProviderSecretText;
+use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudLocation};
+use nook_core::{ProviderSecretText, VaultPlacement};
 use reqwest::Client;
+use serde::Deserialize;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use super::wire::{
     FieldText, ICloudDelete, ICloudDeleteOperation, ICloudFilter, ICloudQuery, ICloudQueryPage,
     ICloudQueryResult, ICloudRecord, ICloudRecordReference, ICloudTextField, QueryCompletion,
-    QueryContinuation,
+    QueryPages,
 };
 use super::{ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore};
 use crate::NookError;
@@ -44,7 +48,7 @@ impl ICloudEventStore<'_> {
         const PATH: &str = "records/query";
         let client = Client::new();
         let mut records = Vec::new();
-        let mut continuation_marker = QueryContinuation::FirstPage;
+        let mut pages = QueryPages::default();
         loop {
             let body = Self::with_icloud_zone(
                 ICloudQueryPage {
@@ -59,7 +63,7 @@ impl ICloudEventStore<'_> {
                         }],
                     },
                     results_limit: 200,
-                    continuation_marker: continuation_marker.clone(),
+                    continuation_marker: pages.current.clone(),
                 },
                 target,
             );
@@ -86,9 +90,9 @@ impl ICloudEventStore<'_> {
                 ICloudQueryResult::Refused { code } => return Err(NookError::ICloud(code)),
             };
             records.extend(parsed.records.into_rows());
-            continuation_marker = match parsed.continuation_marker {
+            pages = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,
-                QueryCompletion::Continue(marker) => QueryContinuation::Continue(marker),
+                QueryCompletion::Continue(marker) => pages.advance(marker)?,
             };
         }
         Ok(records)
@@ -151,59 +155,124 @@ impl ICloudEventStore<'_> {
         Ok(placed)
     }
 
-    /// Delete every record of this store's log.
+    /// A deletion retires rollback evidence, so neither an incomplete query
+    /// nor a transport-level success can certify that a log is gone.
     pub(super) async fn delete_icloud_namespace(&self) -> Result<(), NookError> {
-        let token = self.web_auth_token.expose();
+        let cloud = ICloudLocation {
+            token: self.web_auth_token,
+            share: Cow::Borrowed(self.target),
+        };
+        let location = self.placed.location();
+        let mut discovery = ICloudDiscovery::transient();
+        let current = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery: &mut discovery,
+            })
+            .await?;
+        if matches!(current.placement, VaultPlacement::Filed(ref placed) if placed != self.placed) {
+            return Err(NookError::CloudInventoryConflict);
+        }
         let namespace = self.namespace();
-        let records = Self::query_records(RecordQuery {
-            web_auth_token: token,
-            target: self.target,
-            comparator: "EQUALS",
-            location: &namespace,
-        })
-        .await?;
-        const OPERATION: &str = "modify";
-        const PATH: &str = "records/modify";
+        let names = current
+            .ids
+            .iter()
+            .map(|id| Self::icloud_event_record_name(&namespace, id))
+            .collect::<Vec<_>>();
         let client = Client::new();
-        for batch in records.chunks(DELETE_BATCH) {
+        for batch in names.chunks(DELETE_BATCH) {
             let body = Self::with_icloud_zone(
                 ICloudDelete {
                     operations: batch
                         .iter()
-                        .map(|record| ICloudDeleteOperation {
+                        .map(|name| ICloudDeleteOperation {
                             operation_type: "forceDelete",
                             record: ICloudRecordReference {
-                                record_name: record.record_name.clone(),
+                                record_name: name.clone(),
                             },
                         })
                         .collect(),
                 },
                 self.target,
             );
-            Self::log_icloud_request_start(OPERATION, PATH, token);
-            let mut request = client
-                .post(Self::icloud_database_url(self.target, PATH))
-                .header("Content-Type", "application/json");
-            for (name, value) in Self::icloud_auth_query(token) {
-                request = request.query(&[(name, value)]);
+            let response = client
+                .post(Self::icloud_database_url(self.target, "records/modify"))
+                .query(&Self::icloud_auth_query(self.web_auth_token.expose()))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| NookError::ICloud("CloudKit deletion request failed".into()))?;
+            if !response.status().is_success() {
+                return Err(Self::icloud_error(response.status(), ""));
             }
-            let response = request.json(&body).send().await?;
-            let status = response.status();
-            Self::log_icloud_response(OPERATION, PATH, status);
-            let body = response.text().await.unwrap_or_default();
-            // A batch answers 200 even when single records fail; any failed
-            // record fails the deletion.
-            if !status.is_success() || body.contains("serverErrorCode") {
-                Self::log_icloud_error_body(OPERATION, PATH, status, &body, token);
-                return Err(Self::icloud_error(status, &body));
+            let reply: Deletion = response
+                .json()
+                .await
+                .map_err(|_| NookError::ICloud("Invalid CloudKit deletion response".into()))?;
+            reply.confirm(batch)?;
+        }
+        if !names.is_empty() {
+            let remaining = cloud
+                .discover(ICloudDiscoveryRequest {
+                    location,
+                    discovery: &mut discovery,
+                })
+                .await?;
+            if !remaining.ids.is_empty() {
+                return Err(NookError::CloudInventoryConflict);
             }
         }
-        tracing::info!(
-            scope = "wasm-icloud",
-            namespace,
-            deleted = records.len(),
-            "CloudKit namespace deleted"
-        );
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Deletion {
+    Refused {
+        #[serde(rename = "serverErrorCode")]
+        _code: String,
+    },
+    Results {
+        records: Vec<DeletionResult>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DeletionResult {
+    Refused {
+        #[serde(rename = "serverErrorCode")]
+        _code: String,
+    },
+    Deleted {
+        #[serde(rename = "recordName")]
+        name: String,
+        deleted: bool,
+    },
+}
+
+impl Deletion {
+    fn confirm(self, batch: &[String]) -> Result<(), NookError> {
+        let Self::Results { records } = self else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        let mut outstanding = batch.iter().collect::<BTreeSet<_>>();
+        for record in records {
+            let DeletionResult::Deleted {
+                name,
+                deleted: true,
+            } = record
+            else {
+                return Err(NookError::CloudInventoryConflict);
+            };
+            if !outstanding.remove(&name) {
+                return Err(NookError::CloudInventoryConflict);
+            }
+        }
+        if !outstanding.is_empty() {
+            return Err(NookError::CloudInventoryConflict);
+        }
         Ok(())
     }
 }
@@ -292,9 +361,9 @@ mod fetch_tests {
         )
     )]
     async fn namespace_deletion_removes_every_record_or_fails() -> anyhow::Result<()> {
-        let location = nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
-            nook_core::StoreId::parse("store_abcdefghijk")?,
+        let location = PlacedNamespace::vault(
+            IdentityId::parse("idn_abcdefghijk")?,
+            StoreId::parse("store_testtoken11")?,
         );
         let tag = location.cloudkit_tag();
         let web_token = WasmFixture::secret("web-token")?;
@@ -303,31 +372,56 @@ mod fetch_tests {
             target: &super::super::owner_share_fixture()?,
             placed: &location,
         };
-        let records = format!(
-            r#"{{"records":[{},{}]}}"#,
-            record("r1", &tag),
-            record("r2", &tag)
+        let event = crate::storage::checked_event_write::tests::EventFixture::new()?;
+        let name = ICloudEventStore::icloud_event_record_name(&tag, &event.event_id);
+        let body = ICloudEventStore::icloud_event_create_body(
+            store.target,
+            &tag,
+            &event.event_id,
+            &name,
+            str::from_utf8(&event.bytes)?,
         );
-        let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", QUERY, &records),
-            FetchRoute::ok("POST", MODIFY, r#"{"records":[]}"#),
-        ])?;
-        store.delete_icloud_namespace().await?;
-        assert!(stub.calls()[1].contains(MODIFY));
-        drop(stub);
-
-        let stub = FetchStub::install(vec![
-            FetchRoute::ok("POST", QUERY, &records),
+        let [operation] = body.payload.operations;
+        let row = serde_json::to_string(&operation.record)?;
+        let removed = format!(r#"{{"recordName":"{name}","deleted":true}}"#);
+        let ack = format!(r#"{{"records":[{removed}]}}"#);
+        let changes = |token: &str, rows: &str| {
             FetchRoute::ok(
                 "POST",
-                MODIFY,
-                r#"{"records":[{"recordName":"r1","serverErrorCode":"ACCESS_DENIED"}]}"#,
-            ),
+                "changes/zone",
+                &format!(
+                    r#"{{"zones":[{{"zoneID":{{"zoneName":"zone","ownerRecordName":"owner"}},"syncToken":"{token}","moreComing":false,"records":[{rows}]}}]}}"#
+                ),
+            )
+        };
+        let stub = FetchStub::install(vec![
+            changes("first", &row),
+            FetchRoute::ok("POST", MODIFY, &ack),
+            changes("next", &removed),
+        ])?;
+        store.delete_icloud_namespace().await?;
+        assert_eq!(stub.calls().len(), 3);
+        drop(stub);
+
+        for failure in [
+            r#"{"records":[]}"#,
+            r#"{"records":[{"recordName":"r1","serverErrorCode":"ACCESS_DENIED"}]}"#,
+        ] {
+            let stub = FetchStub::install(vec![
+                changes("first", &row),
+                FetchRoute::ok("POST", MODIFY, failure),
+            ])?;
+            assert!(store.delete_icloud_namespace().await.is_err());
+            assert_eq!(stub.calls().len(), 2);
+        }
+        let stub = FetchStub::install(vec![
+            changes("first", &row),
+            FetchRoute::ok("POST", MODIFY, &ack),
+            changes("next", ""),
         ])?;
         assert!(store.delete_icloud_namespace().await.is_err());
         drop(stub);
-
-        let stub = FetchStub::install(vec![FetchRoute::ok("POST", QUERY, r#"{"records":[]}"#)])?;
+        let stub = FetchStub::install(vec![changes("empty", "")])?;
         store.delete_icloud_namespace().await?;
         assert_eq!(stub.calls().len(), 1);
         Ok(())

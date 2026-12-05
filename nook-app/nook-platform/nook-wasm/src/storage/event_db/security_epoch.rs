@@ -11,8 +11,11 @@ use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::GenesisImportRequest;
 use nook_core::LocalEventBytes;
 use nook_core::{EventGraph, EventId, LocalEventStore};
+use std::collections::BTreeSet;
 mod append_graph;
+mod inventory;
 use append_graph::VaultAppendGraph;
+pub(crate) use inventory::{InventoryCoverage, LocalInventory};
 mod requests;
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
@@ -52,7 +55,9 @@ struct PreparedRemoteUnion<'a> {
     vault: VaultEventPersistence<'a>,
     transaction: EventTransaction,
     persisted_ids: Vec<String>,
+    imported: Vec<EventId>,
     local: LocalEventStore,
+    graph: EventGraph,
     heads: Vec<String>,
 }
 impl<'a> VaultEventPersistence<'a> {
@@ -84,6 +89,16 @@ impl<'a> VaultEventPersistence<'a> {
     ) -> Result<(Vec<String>, LocalEventStore), NookError> {
         self.prepare_union(request).await?.commit().await
     }
+    /// Verify the advertised graph inside the same transaction as the union.
+    pub(crate) async fn union_manifest(
+        &self,
+        request: RemoteEventUnion<'_>,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<(Vec<String>, LocalEventStore), NookError> {
+        let prepared = self.prepare_union(request).await?;
+        prepared.graph.validate_manifest(ids)?;
+        prepared.commit().await
+    }
     /// Admit a listed vault against the same local/remote graph that this
     /// transaction will commit. A rejected grant writes no encrypted events.
     pub(crate) async fn union_for_vault_open<T>(
@@ -92,8 +107,7 @@ impl<'a> VaultEventPersistence<'a> {
         authorize: impl FnOnce(&EventGraph) -> Result<T, NookError>,
     ) -> Result<(Vec<String>, T), NookError> {
         let prepared = self.prepare_union(request).await?;
-        let graph = prepared.local.load_graph(self.store_id)?;
-        let access = authorize(&graph)?;
+        let access = authorize(&prepared.graph)?;
         let (heads, _) = prepared.commit().await?;
         Ok((heads, access))
     }
@@ -168,13 +182,13 @@ impl<'a> VaultEventPersistence<'a> {
             .iter()
             .map(|(event_id, bytes)| (event_id.clone(), bytes.clone().into()))
             .collect::<Vec<_>>();
-        let heads = match local.union_remote(nook_core::LocalRemoteUnion {
+        let (heads, imported) = match local.union_remote(nook_core::LocalRemoteUnion {
             remote_events: &typed_events,
             store_id,
         }) {
             Ok(outcome) => {
                 local = outcome.store;
-                Ok(outcome.heads)
+                Ok((outcome.heads, outcome.imported))
             }
             Err(rejected) => {
                 local = rejected.store;
@@ -194,7 +208,9 @@ impl<'a> VaultEventPersistence<'a> {
             vault: *self,
             transaction,
             persisted_ids,
+            imported,
             local,
+            graph,
             heads,
         })
     }
@@ -262,16 +278,17 @@ impl PreparedRemoteUnion<'_> {
             vault,
             transaction,
             persisted_ids,
+            imported,
             local,
+            graph: _,
             heads,
         } = self;
         let store_id = vault.store_id;
         let events = &transaction.events;
         let projections = &transaction.projections;
-        for event_id in local.event_ids() {
-            if persisted_ids.iter().any(|id| id == event_id.as_str()) {
-                continue;
-            }
+        // The domain excludes quarantined, pending security and already stored rows.
+        // A missing indexed body is an addition and must be written again.
+        for event_id in imported {
             let bytes = match local.get_bytes(&event_id) {
                 LocalEventBytes::Stored(bytes) => bytes,
                 LocalEventBytes::UnknownEvent => {
@@ -780,6 +797,86 @@ mod browser {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
+    async fn remote_union_inventory_pages_require_every_indexed_body_and_no_orphans()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        let mut ids = Vec::new();
+        let transaction = EventTransaction::begin(AppendKind::Single).await?;
+        for ordinal in 0..65 {
+            let id = EventId::from_sha256_hex(&format!("{ordinal:064x}"))?;
+            EventString {
+                store: &transaction.events,
+                key: &vault.event_key(id.as_str()),
+                context: "Test inventory row",
+            }
+            .put(&ordinal.to_string())
+            .await?;
+            ids.push(id.into_inner());
+        }
+        transaction.complete().await?;
+        ids.sort();
+        fixture.seed_index(&ids).await?;
+        let inventory = vault.inventory().await?;
+        assert!(matches!(inventory.coverage, InventoryCoverage::Complete));
+        assert_eq!(inventory.bodies.len(), ids.len());
+        for ordinal in 0..65 {
+            let id = EventId::from_sha256_hex(&format!("{ordinal:064x}"))?;
+            assert_eq!(
+                inventory.bodies.get(&id),
+                Some(&Sha256Hex::from_bytes(ordinal.to_string().as_bytes()))
+            );
+        }
+        ids.pop();
+        fixture.seed_index(&ids).await?;
+        assert!(matches!(
+            vault.inventory().await?.coverage,
+            InventoryCoverage::Repair
+        ));
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn remote_union_repairs_an_indexed_event_with_a_missing_body() -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        let id = fixture.genesis.event.id()?;
+        fixture.seed_index(&[id.as_str().to_owned()]).await?;
+        assert!(vault.inventory().await?.available().is_empty());
+        let remote = [fixture.genesis.remote()?];
+        vault
+            .union_remote(RemoteEventUnion { events: &remote })
+            .await?;
+        let inventory = vault.inventory().await?;
+        assert_eq!(
+            inventory.bodies.get(&id),
+            Some(&Sha256Hex::from_bytes(&fixture.genesis.bytes))
+        );
+        assert_eq!(inventory.heads, vec![id.as_str()]);
+        assert_eq!(inventory.index, inventory.heads);
+        let reloaded = crate::NookDatabase::load_local_event_store(vault.store_id).await?;
+        assert_eq!(
+            reloaded.get_bytes(&id),
+            LocalEventBytes::Stored(fixture.genesis.bytes.into())
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     async fn remote_union_commit_matches_pair_persistence_and_duplicate() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let vault = fixture.persistence();
@@ -788,10 +885,19 @@ mod browser {
             fixture.genesis.remote()?,
             fixture.trigger.remote()?,
         ];
-        let prepared = vault
-            .prepare_union(RemoteEventUnion { events: &remote })
+        // A valid local union cannot supply a missing advertised epoch trigger.
+        let mut ids = BTreeSet::from([fixture.genesis.event.id()?, fixture.checkpoint.event.id()?]);
+        assert!(
+            vault
+                .union_manifest(RemoteEventUnion { events: &remote }, &ids)
+                .await
+                .is_err()
+        );
+        assert!(vault.inventory().await?.available().is_empty());
+        ids.insert(fixture.trigger.event.id()?);
+        let (heads, local) = vault
+            .union_manifest(RemoteEventUnion { events: &remote }, &ids)
             .await?;
-        let (heads, local) = prepared.commit().await?;
         assert_eq!(heads, vec![fixture.checkpoint.event.id()?.into_inner()]);
         assert_eq!(local.event_ids().len(), 3);
         for (id, bytes) in &remote {

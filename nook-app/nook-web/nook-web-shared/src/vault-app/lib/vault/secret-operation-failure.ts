@@ -1,6 +1,6 @@
 import type { Result } from "neverthrow";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
-import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
+import { VaultStorageFailure } from "$lib/runtime/storage-failure";
 import type { VaultEditRestriction } from "$lib/vault/runtime-state.svelte";
 import { VaultEditDecision } from "$app-wasm";
 import type { VaultState } from "$lib/vault.svelte";
@@ -14,6 +14,13 @@ type RejectedVaultEditRestriction = Exclude<
 export class SecretEditRejection {
   constructor(readonly restriction: RejectedVaultEditRestriction) {}
 }
+/** The add was committed locally. Only the refresh or publication failed. */
+export class CommittedSecretCreationFailure extends VaultStorageFailure {
+  constructor(failure: VaultStorageFailure) {
+    super(failure);
+  }
+}
+
 export type SecretOperationFailure =
   VaultStorageFailure | SecretEditRejection | OAuthFailure;
 export type SecretOperationResult<T> = Result<T, SecretOperationFailure>;

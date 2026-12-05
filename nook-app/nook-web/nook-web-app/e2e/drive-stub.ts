@@ -1,6 +1,11 @@
+import {
+  driveEventChecksum,
+  driveEventPage,
+  DriveChangesStub,
+} from './drive-changes-stub'
 import type { Page } from '@playwright/test'
 import {
-  EVENT_DIGEST_PATTERN,
+  parseDriveEventQuery,
   fulfillEventMetadata,
   parseEventMultipart as parseMultipartEvent,
   EventMultipartParseKind,
@@ -11,6 +16,7 @@ import {
   DRIVE_STUB_CREATED_TIME,
 } from './drive-folder-stub'
 import {
+  driveAccount,
   E2E_GOOGLE_ACCOUNT_EMAIL,
   installGoogleIdentityTokenMock,
 } from './google-identity-stub'
@@ -76,6 +82,7 @@ export function createLocalE2eGoogleDriveVaultStub(
   let md5Checksum = 'e2e-stub-md5'
   /** parentId → digest → yaml content. */
   const eventFilesByParent = new Map<string, Map<string, string>>()
+  const changes = new DriveChangesStub()
   const vaultFolders = createDriveVaultFolders('e2e-drive')
   let namespaceFolders: NamespaceFolderResource[] = []
 
@@ -139,10 +146,6 @@ export function createLocalE2eGoogleDriveVaultStub(
     return merged
   }
 
-  function parentFromQuery(decoded: string): string {
-    return ((v) => (v ? v : ''))(decoded.match(/'([^']+)' in parents/)?.[1])
-  }
-
   function parseParentsFromBody(body: string): string {
     return ((v) => (v ? v : ''))(
       body.match(/"parents"\s*:\s*\[\s*"([^"]+)"/)?.[1],
@@ -167,14 +170,16 @@ export function createLocalE2eGoogleDriveVaultStub(
       id: string
       name: string
       md5Checksum: string
+      sha256Checksum: string
       appProperties: { event_id: string }
       createdTime: string
     }> = []
-    for (const key of eventFilesFor(parentId).keys()) {
+    for (const [key, content] of eventFilesFor(parentId)) {
       if (digest && key !== digest) continue
       entries.push({
         id: eventFileId(key),
         name: `${key}.yaml`,
+        sha256Checksum: driveEventChecksum(content),
         md5Checksum: `e2e-event-md5-${key}`,
         appProperties: { event_id: `sha256u:${key}` },
         createdTime: DRIVE_STUB_CREATED_TIME,
@@ -219,6 +224,8 @@ export function createLocalE2eGoogleDriveVaultStub(
       ),
     getEventFileContents: () => [...vaultEventFiles().values()],
     clearEventFiles: () => {
+      for (const digest of allEventFiles().keys())
+        changes.remove(eventFileId(digest))
       eventFilesByParent.clear()
     },
     /** Vault folders on the stub with the emails that can write to them. */
@@ -286,12 +293,17 @@ export function createLocalE2eGoogleDriveVaultStub(
         const fullUrl = request.url()
         const bodyText = ((v) => (v ? v : ''))(request.postData())
 
+        if (url.startsWith('https://www.googleapis.com/drive/v3/changes')) {
+          await route.fulfill(changes.read(new URL(fullUrl), method))
+          return
+        }
+
         if (url === 'https://www.googleapis.com/drive/v3/about') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              user: { emailAddress: accountEmail },
+              user: driveAccount(accountEmail),
             }),
           })
           return
@@ -336,6 +348,7 @@ export function createLocalE2eGoogleDriveVaultStub(
               mimeType: DRIVE_FOLDER_MIME_TYPE,
               parents: [folderParent],
             }
+            changes.record(folder)
             namespaceFolders = namespaceFolders
               .filter((existing) => existing.id !== folder.id)
               .concat(folder)
@@ -386,23 +399,18 @@ export function createLocalE2eGoogleDriveVaultStub(
             })
             return
           }
-          const decoded = decodeURIComponent(fullUrl)
-          const eventDigest = decoded.match(
-            new RegExp(`name\\s*=\\s*'(${EVENT_DIGEST_PATTERN})\\.yaml'`),
-          )?.[1]
-          const isEventList =
-            Boolean(eventDigest) ||
-            (decoded.includes("name contains '.yaml'") &&
-              decoded.includes('in parents'))
-          if (isEventList) {
-            const parentId = parentFromQuery(decoded)
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                files: eventListEntries(parentId, eventDigest),
-              }),
-            })
+          const events = parseDriveEventQuery(query)
+          if (events && 'status' in events) {
+            await route.fulfill(events)
+            return
+          }
+          if (events) {
+            await route.fulfill(
+              driveEventPage(
+                new URL(fullUrl),
+                eventListEntries(events.parent, events.digest),
+              ),
+            )
             return
           }
           const files = vaultFileExists ? [{ id: fileId, md5Checksum }] : []
@@ -482,6 +490,12 @@ export function createLocalE2eGoogleDriveVaultStub(
           const event = parseEventMultipart(bodyText)
           if (event.kind === DriveEventUploadParseKind.Valid) {
             eventFilesFor(event.parentId).set(event.digest, event.content)
+            changes.upload(
+              eventFileId(event.digest),
+              event.parentId,
+              event.digest,
+              event.content,
+            )
             await route.fulfill({
               status: 200,
               contentType: 'application/json',

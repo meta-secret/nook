@@ -1,9 +1,15 @@
+import {
+  driveEventChecksum,
+  driveEventPage,
+  DriveChangesStub,
+} from './drive-changes-stub'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import {
   EVENT_DIGEST_PATTERN,
+  parseDriveEventQuery,
   fulfillEventMetadata,
   parseEventMultipart,
   EventMultipartParseKind,
@@ -14,6 +20,7 @@ import {
   DRIVE_STUB_CREATED_TIME,
 } from './drive-folder-stub'
 import {
+  driveAccount,
   E2E_GOOGLE_ACCOUNT_EMAIL,
   installGoogleIdentityTokenMock,
 } from './google-identity-stub'
@@ -41,7 +48,6 @@ const NAMESPACE_LOOKUP_PATTERN =
 /** Listing every child folder of one parent. */
 const NAMESPACE_CHILDREN_PATTERN =
   /^mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
-const EVENT_PARENT_PATTERN = /'((?:[^'\\]|\\.)*)' in parents/
 const MULTIPART_PARENT_PATTERN = /"parents"\s*:\s*\[\s*"([^"]+)"/
 
 function unescapeDriveQueryValue(value: string): string {
@@ -82,6 +88,7 @@ export function createLocalE2eFileSyncVaultStub(
   let vaultFileExists = initialYaml.trim().length > 0
   let fileId = `e2e-file-vault-${fileName.replace(/\W/g, '-')}`
   let md5Checksum = 'e2e-file-stub-md5'
+  const changes = new DriveChangesStub()
   const vaultFolders = createDriveVaultFolders('e2e-file')
   let namespaceFolders: NamespaceFolderResource[] = []
   const offlinePages = new WeakSet<Page>()
@@ -179,6 +186,7 @@ export function createLocalE2eFileSyncVaultStub(
       id: string
       name: string
       md5Checksum: string
+      sha256Checksum: string
       appProperties: { event_id: string }
       createdTime: string
     }> = []
@@ -187,6 +195,9 @@ export function createLocalE2eFileSyncVaultStub(
       entries.push({
         id: eventFileId(key),
         name: `${key}.yaml`,
+        sha256Checksum: driveEventChecksum(
+          fs.readFileSync(eventPath(key, dir), 'utf8'),
+        ),
         md5Checksum: `e2e-file-event-md5-${key}`,
         // Match Drive list filtering: digest filenames without appProperties are ignored.
         appProperties: { event_id: `sha256u:${key}` },
@@ -243,6 +254,7 @@ export function createLocalE2eFileSyncVaultStub(
         for (const name of fs.readdirSync(dir)) {
           if (EVENT_FILE_NAME_PATTERN.test(path.basename(name))) {
             fs.unlinkSync(path.join(dir, name))
+            changes.remove(eventFileId(name.slice(0, -'.yaml'.length)))
           }
         }
       }
@@ -317,12 +329,17 @@ export function createLocalE2eFileSyncVaultStub(
         const [url = ''] = [request.url().split('?')[0]]
         const fullUrl = request.url()
 
+        if (url.startsWith('https://www.googleapis.com/drive/v3/changes')) {
+          await route.fulfill(changes.read(new URL(fullUrl), method))
+          return
+        }
+
         if (url === 'https://www.googleapis.com/drive/v3/about') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              user: { emailAddress: accountEmail },
+              user: driveAccount(accountEmail),
             }),
           })
           return
@@ -372,25 +389,18 @@ export function createLocalE2eFileSyncVaultStub(
             })
             return
           }
-          const decoded = decodeURIComponent(fullUrl)
-          const eventParent = unescapeDriveQueryValue(
-            ((v) => (v ? v : ''))(query.match(EVENT_PARENT_PATTERN)?.[1]),
-          )
-          const eventDigest = decoded.match(
-            new RegExp(`name\\s*=\\s*'(${EVENT_DIGEST_PATTERN})\\.yaml'`),
-          )?.[1]
-          if (
-            eventDigest ||
-            (decoded.includes("name contains '.yaml'") &&
-              decoded.includes('in parents'))
-          ) {
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                files: eventListEntries(eventDigest, eventDirFor(eventParent)),
-              }),
-            })
+          const events = parseDriveEventQuery(query)
+          if (events && 'status' in events) {
+            await route.fulfill(events)
+            return
+          }
+          if (events) {
+            await route.fulfill(
+              driveEventPage(
+                new URL(fullUrl),
+                eventListEntries(events.digest, eventDirFor(events.parent)),
+              ),
+            )
             return
           }
           await route.fulfill({
@@ -435,6 +445,13 @@ export function createLocalE2eFileSyncVaultStub(
               mimeType: DRIVE_FOLDER_MIME_TYPE,
               parent: folderParent,
             }
+            const changedFolder = {
+              id: folder.id,
+              name: folder.name,
+              mimeType: folder.mimeType,
+              parents: [folder.parent],
+            }
+            changes.record(changedFolder)
             namespaceFolders = namespaceFolders
               .filter((existing) => existing.id !== folder.id)
               .concat(folder)
@@ -531,6 +548,12 @@ export function createLocalE2eFileSyncVaultStub(
               await route.fulfill({ status: 409, body: '{}' })
               return
             }
+            changes.upload(
+              eventFileId(event.digest),
+              writeParent,
+              event.digest,
+              event.content,
+            )
             await route.fulfill({
               status: 200,
               contentType: 'application/json',

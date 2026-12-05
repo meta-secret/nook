@@ -590,11 +590,6 @@ export async function disableLoginAutoUnlock(page: Page) {
   })
 }
 
-/** @deprecated `disableLoginAutoUnlock` no longer adds a dummy provider. */
-export async function removeE2eDummyGithubSyncProvider(page: Page) {
-  await page.evaluate(() => {})
-}
-
 /** Expand the requested store and perform its unlock, or follow an automatic
  * unlock already in progress. PIN and extension consent continue in their own UI. */
 export async function openVaultPanelAndUnlock(page: Page, storeId = '') {

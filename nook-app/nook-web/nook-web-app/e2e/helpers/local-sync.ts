@@ -1,4 +1,10 @@
-import { expect, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import {
+  githubBlobSha,
+  githubCommitRepository,
+  GithubTreeStub,
+} from '../github-tree-stub'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { createLocalE2eGoogleDriveVaultStub } from '../drive-stub'
 import { createLocalE2eFileSyncVaultStub } from '../file-sync-stub'
 import { fetchGithubEventLog, GithubEventLogFetchKind } from '../github-api'
@@ -129,6 +135,8 @@ export async function stubGithubVaultForLocalE2e(
 
 /** Every identity and vault lives under one root; an identity's control log
  * sits in its folder's `log`, apart from its vaults. */
+// Only fall through to another installed local repository, never a live GraphQL write.
+const githubRepos = new WeakMap<BrowserContext, Set<string>>()
 const GITHUB_PROVIDER_ROOT_PREFIX = 'meta-secret-nook/'
 const GITHUB_IDENTITY_LOG_PATH = /^meta-secret-nook\/[^/]+\/log\//
 
@@ -180,6 +188,13 @@ export function listGithubStubDir(
   ]
 }
 
+function githubResourceId(name: string) {
+  return createHash('sha256')
+    .update(name.toLowerCase())
+    .digest()
+    .readUIntBE(0, 6)
+}
+
 /** In-memory GitHub vault stub with GET/PUT support for local multi-device e2e. */
 export function createLocalE2eGithubVaultStub(initialYaml = '') {
   let vaultYaml = initialYaml
@@ -192,8 +207,9 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
     status: number
   }> = []
   const eventFiles = new Map<string, string>()
-  const eventShas = new Map<string, string>()
+  const trees = new GithubTreeStub()
   const bumpSha = () => {
+    trees.changed(eventFiles)
     revision += 1
     sha = `e2e-stub-sha-${revision}`
   }
@@ -224,8 +240,9 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
       failureResponses.length = 0
     },
     clearEventFiles: () => {
+      if (!eventFiles.size) return
       eventFiles.clear()
-      eventShas.clear()
+      trees.changed(eventFiles)
     },
     async install(
       page: Page,
@@ -239,13 +256,32 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
       }
       const [owner = 'e2e-user'] = [opts.username]
       const fullRepo = `${owner}/${opts.repoName}`
+      const ownerId = githubResourceId(owner)
       const context = page.context()
+      const repos = githubRepos.get(context) || new Set<string>()
+      repos.add(fullRepo)
+      githubRepos.set(context, repos)
 
       const handler = async (route: import('@playwright/test').Route) => {
         const request = route.request()
         const [url = ''] = [request.url().split('?')[0]]
         const method = request.method()
 
+        if (url === 'https://api.github.com/graphql') {
+          if (method !== 'POST')
+            return route.fulfill({ status: 405, body: '{}' })
+          const parsed: unknown = request.postDataJSON()
+          const repo = githubCommitRepository(parsed)
+          if (!repo) return route.fulfill({ status: 400, body: '{}' })
+          if (!repos.has(repo))
+            return route.fulfill({ status: 404, body: '{}' })
+          if (repo !== fullRepo) return route.fallback()
+          if (failureScenario === GithubStubFailureScenario.EventLogForbidden) {
+            failureResponses.push({ method, path: '/graphql', status: 403 })
+            return route.fulfill({ status: 403, body: '{}' })
+          }
+          return route.fulfill(trees.publish(fullRepo, eventFiles, parsed))
+        }
         if (url === 'https://api.github.com/user') {
           if (failureScenario === GithubStubFailureScenario.UserUnauthorized) {
             failureResponses.push({ method, path: '/user', status: 401 })
@@ -259,7 +295,11 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ login: owner }),
+            body: JSON.stringify({
+              login: owner,
+              id: ownerId,
+              node_id: Buffer.from('04:User' + ownerId).toString('base64'),
+            }),
           })
           return
         }
@@ -268,7 +308,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              id: 1,
+              id: githubResourceId(fullRepo),
               name: opts.repoName,
               private: true,
               default_branch: 'main',
@@ -277,19 +317,32 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
           return
         }
         if (
-          url.startsWith(`https://api.github.com/repos/${fullRepo}/git/trees/`)
+          method === 'GET' &&
+          url === `https://api.github.com/repos/${fullRepo}/commits`
         ) {
+          if (!trees.hasCommits && !vaultYaml && !eventFiles.size) {
+            await route.fulfill({
+              status: 409,
+              json: { message: 'Git Repository is empty.' },
+            })
+            return
+          }
           await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              tree: Array.from(eventFiles.keys()).map((path) => ({
-                path,
-                type: 'blob',
-              })),
-              truncated: false,
-            }),
+            json: [trees.latest(eventFiles)],
           })
+          return
+        }
+        const comparison = `https://api.github.com/repos/${fullRepo}/compare/`
+        if (method === 'GET' && url.startsWith(comparison))
+          return route.fulfill(trees.compare(url.slice(comparison.length)))
+        const blobPrefix = `https://api.github.com/repos/${fullRepo}/git/blobs/`
+        if (method === 'GET' && url.startsWith(blobPrefix))
+          return route.fulfill(trees.blob(url.slice(blobPrefix.length)))
+        const treePrefix = `https://api.github.com/repos/${fullRepo}/git/trees/`
+        if (method === 'GET' && url.startsWith(treePrefix)) {
+          let id = url.slice(treePrefix.length)
+          if (id === 'main') id = trees.head(eventFiles)
+          await route.fulfill(trees.read(id))
           return
         }
         const contentsPrefix = `https://api.github.com/repos/${fullRepo}/contents/`
@@ -387,28 +440,30 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
               request.postDataJSON(),
               'GitHub event upload request',
             )
-            if (typeof body.content === 'string' && body.content) {
-              const decoded = Buffer.from(body.content, 'base64').toString(
-                'utf8',
-              )
-              eventFiles.set(relativePath, decoded)
-              eventShas.set(
-                relativePath,
-                `e2e-event-sha-${Date.now()}-${relativePath.length}`,
-              )
-            }
-            await route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                content: {
-                  sha: ((...[v = sha]) => v)(eventShas.get(relativePath)),
-                },
-              }),
+            if (typeof body.content !== 'string' || !body.content)
+              return route.fulfill({ status: 422, body: '{}' })
+            if (eventFiles.has(relativePath))
+              return route.fulfill({ status: 422, body: '{}' })
+            const decoded = Buffer.from(body.content, 'base64').toString('utf8')
+            const parents = trees.hasCommits
+              ? [{ sha: trees.latest(eventFiles).sha }]
+              : []
+            eventFiles.set(relativePath, decoded)
+            trees.changed(eventFiles)
+            const latest = trees.latest(eventFiles)
+            return route.fulfill({
+              status: 201,
+              json: {
+                content: { sha: githubBlobSha(decoded) },
+                commit: { sha: latest.sha, tree: latest.commit.tree, parents },
+              },
             })
-            return
           }
-          const stored = eventFiles.get(relativePath)
+          const [ref = ''] = new URL(request.url()).searchParams.getAll('ref')
+          const stored =
+            ref && ref !== 'main'
+              ? trees.content(ref, relativePath)
+              : eventFiles.get(relativePath)
           if (typeof stored === 'string') {
             const encoded = Buffer.from(stored, 'utf8').toString('base64')
             await route.fulfill({
@@ -416,7 +471,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
               contentType: 'application/json',
               body: JSON.stringify({
                 content: encoded,
-                sha: ((...[v = sha]) => v)(eventShas.get(relativePath)),
+                sha: githubBlobSha(stored),
                 encoding: 'base64',
               }),
             })
@@ -441,6 +496,10 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
             contentType: 'application/json',
             body: JSON.stringify({ content: { sha } }),
           })
+          return
+        }
+        if (url.startsWith(`https://api.github.com/repos/${fullRepo}/`)) {
+          await route.fulfill({ status: 404, body: '{}' })
           return
         }
         await route.fallback()

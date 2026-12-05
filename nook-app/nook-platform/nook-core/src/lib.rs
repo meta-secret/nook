@@ -48,6 +48,10 @@ pub(crate) use secrets::{
     passkey_authenticator, password, personal_data, proton_pass_import, secret_types, secret_view,
     session,
 };
+pub use sync::cloud_checkpoint::{
+    CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
+};
+pub use sync::github_blob::GitBlobChecksum;
 pub(crate) use sync::{
     authorized_accounts, drive_vault_folder, key_in_use_addition, passkey_identity_addition,
     provider_identity_choice, provider_identity_join, provider_identity_log,
@@ -316,11 +320,17 @@ pub use nook_event_log::{
     GenesisImportRequest, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
     LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
     LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, ObservedHeads, ProjectedSecret, ProjectedSecretLifecycle,
-    ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch, RemoteEventBatch,
-    RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity, SecretFingerprint,
-    SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload, SigningIdentity,
-    VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation, VaultProjection,
+    LocalRemoteUnionOutcome, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
+    ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
+    RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
+    SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
+    VaultProjection,
+};
+pub use nook_event_log::{
+    CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
+    ManifestAddition, ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement,
+    ManifestPublisher,
 };
 pub use nook_event_log::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, IdentityApprovalRequest,
@@ -384,10 +394,13 @@ pub use provider_vault_listing::{
     ProviderVaultTime,
 };
 pub use s3_protocol::{
-    S3EventAddress, S3ExistingEvent, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage,
-    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectDeletion,
-    S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3RequestFailure,
-    S3RequestSigner, S3Response, S3SigningError,
+    S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
+    S3HeadScope, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent,
+    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ManifestPage, S3ManifestPages,
+    S3ObjectDeletion, S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Placement,
+    S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads,
+    S3RequestFailure, S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize,
+    S3SegmentWrite, S3SigningError,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{

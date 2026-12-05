@@ -9,8 +9,18 @@ use rexie::{ObjectStore, Rexie, TransactionMode};
 use crate::NookError;
 use std::{cell::RefCell, ops::Deref, rc::Rc};
 
+/// A cold provider must establish its inventory under fresh authorization.
+/// Available evidence is only a cursor for a follow-up authenticated probe.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) enum ResumeEvidence<T> {
+    #[default]
+    Cold,
+    Available(T),
+}
+
 pub(crate) mod auth_providers;
 pub(crate) mod checked_event_write;
+pub(crate) mod cloud_floor;
 pub(crate) mod device_access;
 pub(crate) mod drive;
 pub(crate) mod drive_events;

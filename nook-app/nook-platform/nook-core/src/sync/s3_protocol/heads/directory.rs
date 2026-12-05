@@ -1,0 +1,165 @@
+#![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
+#![cfg_attr(
+    dylint_lib = "nook_domain_api",
+    forbid(invalid_unowned_function_suppression)
+)]
+//! A manifest directory is usable only after every page has been validated.
+use super::{
+    DigestKey, S3HeadNamespace, S3HeadPayload, S3ListObjects, S3ListPage, S3PublisherHeads,
+    S3RequestFailure, S3Response, Validator,
+};
+use quick_xml::de;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+pub(super) const MAX_PUBLISHERS: usize = 4096;
+const MAX_PAGES: usize = 128;
+#[derive(Deserialize)]
+struct Listing {
+    #[serde(rename = "IsTruncated")]
+    truncated: bool,
+    #[serde(rename = "NextContinuationToken", default)]
+    next: String,
+    #[serde(rename = "Contents", default)]
+    entries: Vec<Entry>,
+}
+#[derive(Deserialize)]
+struct Entry {
+    #[serde(rename = "Key")]
+    key: String,
+    #[serde(rename = "ETag")]
+    tag: String,
+}
+
+pub struct S3ManifestPages {
+    listing: S3ListObjects,
+    seen: BTreeSet<String>,
+    inventory: S3PublisherHeads,
+}
+
+pub enum S3ManifestPage {
+    More(S3ManifestPages),
+    Complete(S3PublisherHeads),
+}
+
+impl S3ManifestPages {
+    #[must_use]
+    pub fn listing(&self) -> S3ListObjects {
+        self.listing.clone()
+    }
+
+    pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
+        let body = response.successful_body()?;
+        S3HeadPayload::Listing.check_chunk(&[], &body)?;
+        let page: Listing =
+            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if self
+            .inventory
+            .validators
+            .len()
+            .saturating_add(page.entries.len())
+            > MAX_PUBLISHERS
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        for entry in page.entries {
+            let publisher = DigestKey::listed(&entry.key, &self.listing.prefix)?;
+            let validator = Validator::try_from(entry.tag)?;
+            if self
+                .inventory
+                .validators
+                .insert(publisher, validator)
+                .is_some()
+            {
+                return Err(S3RequestFailure::MalformedResponse);
+            }
+        }
+        match (page.truncated, page.next.is_empty()) {
+            (false, true) => Ok(S3ManifestPage::Complete(self.inventory)),
+            (true, false) => {
+                if self.seen.len() + 1 >= MAX_PAGES
+                    || page.next.len() > 4096
+                    || !self.seen.insert(page.next.clone())
+                {
+                    return Err(S3RequestFailure::MalformedResponse);
+                }
+                self.listing.page = S3ListPage::After(page.next);
+                Ok(S3ManifestPage::More(self))
+            }
+            (true, true) | (false, false) => Err(S3RequestFailure::MalformedResponse),
+        }
+    }
+}
+
+impl S3HeadNamespace<'_> {
+    #[must_use]
+    pub fn pages(self) -> S3ManifestPages {
+        S3ManifestPages {
+            listing: self.listing(),
+            seen: BTreeSet::new(),
+            inventory: S3PublisherHeads {
+                scope: self.scope(),
+                validators: BTreeMap::new(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DeviceId, IdentityId, PlacedNamespace, S3Connection};
+    use http::StatusCode;
+
+    #[test]
+    fn full_directory_allows_updates_but_cannot_create_an_unreadable_extra_publisher()
+    -> anyhow::Result<()> {
+        let connection = S3Connection::fixture()?;
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let scope = S3HeadNamespace {
+            connection: &connection,
+            placed: &placed,
+        };
+        let known = DeviceId::parse("0123456789abcdef")?;
+        let unknown = DeviceId::parse("fedcba9876543210")?;
+        let mut full = scope.pages().inventory;
+        let publisher = scope.publisher(&full, &known)?.address.publisher;
+        full.validators
+            .insert(publisher, Validator::try_from("\"known\"".to_owned())?);
+        for index in 1..MAX_PUBLISHERS {
+            full.validators.insert(
+                DigestKey::hash(index.to_be_bytes()),
+                Validator::try_from("\"existing\"".to_owned())?,
+            );
+        }
+        assert!(!scope.publisher(&full, &known)?.is_missing());
+        assert!(matches!(
+            scope.publisher(&full, &unknown),
+            Err(S3RequestFailure::ManifestConflict)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn cycling_manifest_pages_never_return_partial_inventory() -> anyhow::Result<()> {
+        let connection = S3Connection::fixture()?;
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let scope = S3HeadNamespace {
+            connection: &connection,
+            placed: &placed,
+        };
+        let page = |token: &str| {
+            S3Response {
+            status:StatusCode::OK,
+            body:format!("<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>").into(),
+        }
+        };
+        let S3ManifestPage::More(next) = scope.pages().accept(page("one"))? else {
+            anyhow::bail!("missing continuation")
+        };
+        let S3ManifestPage::More(last) = next.accept(page("two"))? else {
+            anyhow::bail!("missing continuation")
+        };
+        assert!(last.accept(page("one")).is_err());
+        Ok(())
+    }
+}

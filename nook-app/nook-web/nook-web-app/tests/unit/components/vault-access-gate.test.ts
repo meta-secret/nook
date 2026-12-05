@@ -2,7 +2,7 @@ import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { tick } from 'svelte'
-import { DeviceProtectionStatus } from '$app-wasm'
+import { DeviceProtectionStatus, get_translation_catalog } from '$app-wasm'
 import { ok } from 'neverthrow'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import {
@@ -53,11 +53,14 @@ function gate(
 }
 
 describe('vault access gate', () => {
-  test.each([enLocale, ruLocale])(
+  test.each([
+    { code: 'en', locale: enLocale },
+    { code: 'ru', locale: ruLocale },
+  ])(
     'storage choices let a protected browser discover before naming',
-    async (locale) => {
+    async ({ code, locale }) => {
       const vault = VaultStateTestFixture.create()
-      vault.translations = JSON.stringify(locale)
+      vault.translations = get_translation_catalog(code)
       vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
       vault.firstRun = FirstRunStage.Storage
       vault.isInitializing = false

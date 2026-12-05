@@ -1,6 +1,9 @@
 import { ok, type Result } from 'neverthrow'
 import { Effect } from 'effect'
-import { NookLocalVaultUnlockState } from '$app-wasm'
+import {
+  NookActiveVaultSelectionState,
+  NookLocalVaultUnlockState,
+} from '$app-wasm'
 import { unselectedVaultScope } from '$lib/auth/providers'
 import { ActiveVaultAuthSyncOutcome } from '$lib/vault/local-login'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -66,6 +69,37 @@ import { NookVaultManager } from '$app-wasm'
 import { LocalLoginPreparationState } from '$lib/vault/state/local-login-preparation-state'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import type { VaultState } from '$lib/vault.svelte'
+
+describe('local vault catalog refresh during unlock', () => {
+  test('keeps the current session for the same store and invalidates it on a switch back', async () => {
+    const state = VaultStateTestFixture.create()
+    const actions = new VaultLoginActions(state)
+    state.openActiveVault('store-1')
+    const original = state.activeVault
+    const refresh = async (storeId: string) => {
+      wasmMocks.listLocalVaults.mockResolvedValueOnce([])
+      wasmMocks.hasActiveLocalVault.mockResolvedValueOnce(true)
+      wasmMocks.getActiveVaultSelection.mockResolvedValueOnce({
+        state: NookActiveVaultSelectionState.Selected,
+        storeId,
+        free: vi.fn(),
+      })
+      expect((await actions.refreshLocalVaultCatalog()).isOk()).toBe(true)
+    }
+
+    await refresh('store-1')
+    expect(state.activeVault).toBe(original)
+    await refresh('store-2')
+    expect(state.activeVault).toMatchObject({ storeId: 'store-2' })
+    await refresh('store-1')
+    expect(state.activeVault).toMatchObject({ storeId: 'store-1' })
+    expect(state.activeVault).not.toBe(original)
+
+    const reopened = state.activeVault
+    state.openActiveVault('store-1')
+    expect(state.activeVault).not.toBe(reopened)
+  })
+})
 
 describe('renameLocalVaultLabel', () => {
   beforeEach(() => {

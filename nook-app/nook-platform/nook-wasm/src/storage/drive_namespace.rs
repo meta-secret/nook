@@ -8,10 +8,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use crate::DriveStorageClient;
 use nook_core::ProviderSecretText;
 use nook_core::{DriveEventParent, EventLogNamespaceKind, IdentityId, PlacedNamespace};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::drive::wire::{
     CreatedTime, DriveCreatedFolder, DrivePageRequest, PageAfter, PageCompletion,
@@ -26,12 +28,14 @@ const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NamespaceFolderList {
+    #[serde(default)]
+    incomplete_search: bool,
     files: OmittableList<NamespaceFolderRow>,
     next_page_token: PageCompletion,
 }
 
 /// A listed row: a folder with every field the listing asks for, or a
-/// malformed or unrelated row, which is skipped.
+/// malformed row that makes placement ambiguous.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum NamespaceFolderRow {
@@ -142,18 +146,19 @@ impl DriveNamespace<'_> {
         let q = Self::query(parent, &query);
         let mut page_token = DrivePageRequest::FirstPage;
         let mut folders = Vec::new();
+        let mut seen = BTreeSet::new();
         loop {
-            let mut request = client
-                .get("https://www.googleapis.com/drive/v3/files")
-                .bearer_auth(token.expose())
-                .query(&[
-                    ("q", q.as_str()),
-                    (
-                        "fields",
-                        "nextPageToken,files(id,name,mimeType,createdTime)",
-                    ),
-                    ("pageSize", "1000"),
-                ]);
+            let mut request =
+                DriveStorageClient::fresh(client.get("https://www.googleapis.com/drive/v3/files"))
+                    .bearer_auth(token.expose())
+                    .query(&[
+                        ("q", q.as_str()),
+                        (
+                            "fields",
+                            "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime)",
+                        ),
+                        ("pageSize", "1000"),
+                    ]);
             if let DrivePageRequest::Continuation(page) = &page_token {
                 request = request.query(&[("pageToken", page.as_str())]);
             }
@@ -165,15 +170,27 @@ impl DriveNamespace<'_> {
                 )));
             }
             let NamespaceFolderList {
+                incomplete_search,
                 files,
                 next_page_token,
             } = response
                 .json()
                 .await
                 .map_err(|error| NookError::Serialization(error.to_string()))?;
+            if incomplete_search
+                || matches!(&next_page_token, PageCompletion::Continue(token) if token.trim().is_empty() || !seen.insert(token.clone()))
+            {
+                return Err(NookError::Drive(
+                    "Incomplete Google Drive namespace listing".to_owned(),
+                ));
+            }
             for row in files.into_rows() {
-                if let NamespaceFolderRow::Folder(folder) = row
-                    && folder.mime_type == DRIVE_FOLDER_MIME_TYPE
+                let NamespaceFolderRow::Folder(folder) = row else {
+                    return Err(NookError::Drive(
+                        "Incomplete Drive namespace metadata".to_owned(),
+                    ));
+                };
+                if folder.mime_type == DRIVE_FOLDER_MIME_TYPE
                     && match query {
                         FolderQuery::Children => true,
                         FolderQuery::Named(name) => folder.name == name,
@@ -266,13 +283,20 @@ impl DriveNamespace<'_> {
         })
         .await?;
         let mut listed = Vec::new();
+        let mut identity_names = BTreeSet::new();
         for identity in identities {
             // Only a folder named exactly by an identity id is an identity's.
             match IdentityId::parse(&identity.name) {
                 Ok(id) if id.as_str() == identity.name => {}
                 Ok(_) | Err(_) => continue,
             }
+            if identity.id.trim().is_empty() || !identity_names.insert(identity.name.clone()) {
+                return Err(NookError::Drive(
+                    "Ambiguous Drive identity folder".to_owned(),
+                ));
+            }
             let identity_folder = Self::child_parent(identity.id.trim().to_owned());
+            let mut namespace_names = BTreeSet::new();
             for folder in Self::folders(FolderLookup {
                 token,
                 parent: &identity_folder,
@@ -285,7 +309,12 @@ impl DriveNamespace<'_> {
                     continue;
                 };
                 let folder_id = folder.id.trim();
-                if placed.location().kind() == kind && !folder_id.is_empty() {
+                if placed.location().kind() == kind {
+                    if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
+                        return Err(NookError::Drive(
+                            "Ambiguous Drive namespace folder".to_owned(),
+                        ));
+                    }
                     listed.push(ListedNamespaceFolder {
                         placed,
                         folder: Self::child_parent(folder_id.to_owned()),
@@ -440,11 +469,12 @@ mod fetch_tests {
         .await?;
         assert_eq!(resolved, DriveEventParent::shared_folder_id("existing"));
         let calls = stub.calls();
-        assert_eq!(calls.len(), 3);
-        // The identity folder is looked up in the root, the vault in it.
-        assert!(calls[0].contains("root-folder"));
-        assert!(calls[1].contains("identity"));
-        assert!(calls[2].contains("pageToken=page-2"));
+        let [root, identity, continuation] = calls.as_slice() else {
+            anyhow::bail!("expected three namespace lookups")
+        };
+        assert!(root.contains("root-folder"));
+        assert!(identity.contains("identity"));
+        assert!(continuation.contains("pageToken=page-2"));
         Ok(())
     }
 
@@ -530,6 +560,14 @@ mod fetch_tests {
         ])?;
         assert!(namespace.resolve().await.is_err());
         drop(stub);
+        for invalid in [
+            r#"{"incompleteSearch":true,"files":[]}"#,
+            r#"{"files":[{"id":"missing-namespace-name"}]}"#,
+        ] {
+            let stub = FetchStub::install(vec![FetchRoute::ok("GET", LIST, invalid)])?;
+            assert!(namespace.resolve().await.is_err());
+            assert_eq!(stub.calls().len(), 1);
+        }
         let stub = FetchStub::install(vec![FetchRoute::failing("GET", LIST, 403)])?;
         assert!(namespace.resolve().await.is_err());
         drop(stub);
@@ -672,7 +710,7 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn a_stored_event_settles_its_write_without_an_upload() -> anyhow::Result<()> {
+    async fn an_attested_event_reads_its_signed_bytes_by_file_id() -> anyhow::Result<()> {
         let token = WasmFixture::secret("drive-token")?;
         let fixture = EventFixture::new()?;
         let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
@@ -681,15 +719,38 @@ mod fetch_tests {
             parent: DriveEventParent::shared_folder_id("vault"),
             location: &location,
         };
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Metadata<'a> {
+            id: &'static str,
+            name: String,
+            created_time: &'static str,
+            app_properties: Properties<'a>,
+        }
+        #[derive(Serialize)]
+        struct Properties<'a> {
+            event_id: &'a EventId,
+        }
+        let metadata = Metadata {
+            id: "event-file",
+            name: format!("{}.yaml", fixture.event_id.encoded_digest()),
+            created_time: "2026-01-01T00:00:00Z",
+            app_properties: Properties {
+                event_id: &fixture.event_id,
+            },
+        };
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", LIST, r#"{"files":[{"id":"event-file"}]}"#),
+            FetchRoute::ok("GET", LIST, &listing(&[serde_json::to_string(&metadata)?])),
             FetchRoute::ok(
                 "GET",
                 "files/event-file?alt=media",
                 str::from_utf8(&fixture.bytes)?,
             ),
         ])?;
-        store.put_checked(fixture.checked(&location)?).await?;
+        assert_eq!(
+            store.read(&fixture.event_id).await?,
+            RemoteEventRead::Retrieved(fixture.bytes.into())
+        );
         assert!(stub.calls().iter().all(|call| call.starts_with("GET")));
         Ok(())
     }

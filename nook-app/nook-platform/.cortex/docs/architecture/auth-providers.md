@@ -643,15 +643,15 @@ bucket of an S3-compatible service. Its row is an identity mount, and its
 `storeId` is `unscoped`. The mount record in the identity log holds the
 endpoint, bucket, and key prefix, and never a key or a region. The
 [vault event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-objects-and-create-only-writes)
-owns the object keys, the create-only writes, and the listings.
+defines object keys, immutable writes and conditional manifest updates.
 
 - **Location:** the endpoint, bucket, and key prefix identify one mount,
   whatever key or region a row signs with. A second row for the same location
   is a duplicate.
   - The label is `S3 · bucket[/prefix]`. The detail line is
     `host[:port] · accessKeyId`. Neither names the secret.
-  - The local cache and the sync outbox are named after the location, never
-    after a key.
+  - The vault cache and sync outbox use the location. The S3 segment
+    cache and rollback checks also distinguish region and access key ID.
 - **Validation:** Rust validates the form in one call,
   `validate_s3_connection_draft`. It reports every wrong field once, in form
   order, with an `errors.validation.s3_*` translation key. The web renders the
@@ -668,9 +668,10 @@ owns the object keys, the create-only writes, and the listings.
   `Authorization` header, through the `aws-sigv4` crate. The URLs are
   path-style, the body's real SHA-256 is signed, and the browser clock supplies
   the time. `nook-wasm` sends the request unchanged.
-  - The secret enters only the signing-key derivation. It appears in no URL,
-    header, log line, error, or `Debug` output. The logger drops the signer's
-    `aws_sigv4` trace events at every level.
+  - Rust uses the secret for signing and for an in-memory fingerprint
+    that invalidates the publisher listing on credential changes. The
+    secret appears in no URL, header, log line, error or `Debug` output.
+    The logger drops the signer’s `aws_sigv4` trace events at every level.
   - Any failure other than the key refusal below keeps its category and status.
     An error body is never read, because its message can name keys.
 
@@ -736,13 +737,19 @@ inviter's connection and key instead.
 
 ### S3 administrator note
 
-Give each app its own key, scoped to the key prefix that every app uses. Nook
-writes only below `[prefix/]meta-secret-nook/` and does not create keys.
+Give each app its own access key. Scope its permissions to the configured
+prefix and the operations it needs.
 
-- **Permissions:** list, read, create, and delete objects below the prefix. With
-  an empty key prefix, scope the key to `meta-secret-nook/`.
-- **Conditional create:** the service must answer `412` to a `PUT` with
-  `If-None-Match: *` for an existing key.
+- **Scope.** Grant `s3:ListBucket` for the paths under
+  `[prefix/]meta-secret-nook/` and `s3:GetObject` and `s3:PutObject` for
+  the [vault placement claims](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-vault-placement),
+  events, segments and manifests there. Deleting a vault everywhere also
+  requires `s3:DeleteObject` on those objects.
+- **Conditional requests.** The service must return quoted ETags in
+  `ListObjectsV2` and enforce `If-Match` on manifest reads, updates and
+  deletes, and on placement claim reads and deletes during removal.
+  It must reject a create with `If-None-Match: *` when the object exists.
+  A service that ignores these conditions can lose concurrent writes.
 - **CORS:** a web vault sends every request cross-origin, and the
   `Authorization` header forces a preflight.
   - Allow the exact origin of each web vault that connects, with no wildcard.
@@ -751,10 +758,11 @@ writes only below `[prefix/]meta-secret-nook/` and does not create keys.
     add that origin for the extension.
   - Allow the methods `GET`, `PUT`, and `DELETE`.
   - Allow the request headers `authorization`, `x-amz-content-sha256`,
-    `x-amz-date`, and `if-none-match`.
-  - Send the CORS headers on `403`, `404`, and `412` answers too, because Nook
-    reads those statuses.
-  - Expose no response header. Nook reads the status and the body only.
+    `x-amz-date`, `if-match` and `if-none-match`.
+  - Send CORS headers on `403`, `404`, `409` and `412` responses so the
+    browser can distinguish access failures from concurrent writes.
+  - Nook reads ETags from the listing XML. The browser needs no access
+    to the `ETag` response header.
 
 An AWS-style policy for one app's key follows the IAM policy grammar. Nook's
 tests have not exercised it against AWS.
@@ -865,10 +873,10 @@ the only secret field, and preparing S3 storage makes no network call.
 
 ## 5. Sync replication (status)
 
-Event-log sync is the live provider path — see
-[vault-event-log.md](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md). UI uses the local `vault:{store_id}`
-projection cache and fans events out to sync providers listed in `nook_auth`
-(`fanOutSyncToProviders`).
+[Event-log sync](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md)
+is the live provider path. The UI uses the local `vault:{store_id}` projection
+cache. After a local save, `runFanOutSyncAfterLocalSave` publishes to the
+extension and flushes eligible outboxes without refreshing the roster.
 
 - **Multiple sync providers per vault**
   - **Status:** Done — fan-out after local save
@@ -887,6 +895,57 @@ Whole-blob reconciliation and scalar `vault_version` comparison are
 historical context in [unified-vault.md](unified-vault.md), not the primary
 provider sync path.
 
+### Pulls and roster refresh
+
+The browser starts with the interval Rust supplies, normally 60
+seconds. A successful scheduled check can double the delay when every
+mount reports no changes, the session and mounts still match and no
+join is pending. With the default setting, successive idle checks wait
+60, 120 and then 240 seconds. The delay stops growing at four times the
+base interval. A change, failed scheduled check or resume returns to
+the base interval.
+
+#### Browser wake signals
+
+- **Resume.** Focus, visibility and online events request a pull.
+  Hidden tabs suspend automatic checks. Offline tabs pause batches
+  that include a cloud provider, even if the batch also contains a
+  local folder. A visible tab can still check a local folder alone.
+- **Another tab.** After a successful local write fan-out with at least
+  one available outbox, the same active session and schedule can send
+  `changed` on the same-origin `BroadcastChannel` named
+  `nook-vault-sync:${storeId}`. The message carries no event or credential.
+  Receiving it resets the delay and requests a check. Pulls do not
+  rebroadcast.
+- **Coalescing.** The first signal starts a 200 ms timer. Further
+  signals share it. If sync stays busy, the wake retries after 500 ms,
+  then 1 second, then 2 seconds. A scheduled check that can run cancels
+  a pending wake. Stopping sync cancels the timers, closes the channel
+  and removes the listeners.
+
+These signals request a fresh check under the current session. They
+cannot authorize a sync. Browsers without `BroadcastChannel` still poll.
+Remote providers do not send push notifications to this browser. A
+change on another device can wait for the next poll or resume.
+
+#### Checking each mount
+
+Authenticated all-provider pulls, including **Sync all**, background
+pulls and `runFanOutSyncToProviders`, check each mount separately.
+A successful event-log or local-folder pull supplies join requests only
+for the same mount, vault and session in this round.
+One final roster refresh checks outstanding mounts for remote joins,
+projects the local roster and syncs the identity control log. Standalone
+provider and roster requests still run independently.
+
+S3 uses [publisher manifests](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-publisher-manifests)
+for vault and identity discovery. Only an extra browser wake can defer a
+confirmed vault pull and its remote join read when the publisher listing
+is unchanged. The vault must be unlocked, the mount and credentials must
+match and its outbox must be empty. Deferral leaves sync status and
+pending invalidations untouched. Identity sync, other mounts, scheduled
+pulls and manual sync still run.
+
 ---
 
 ## 6. Security notes
@@ -895,6 +954,9 @@ provider sync path.
   access key) are **sealed with the device's hybrid age key** (in Rust/WASM)
   before hitting IndexedDB. They are never stored as plaintext. A raw
   `nook_auth` dump exposes age-armored ciphertext, not tokens.
+- [Native discovery checkpoints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#resuming-native-cloud-discovery)
+  protect provider cursors separately in `nook_db.provider_receipts`.
+  Restoring one still requires a fresh authenticated provider request.
 - The device secret is itself wrapped at rest in `nook_db.device_identity_wrapped`
   with AES-256-GCM. The preferred wrapping key is derived in Rust/WASM from a
   WebAuthn PRF result with HKDF-SHA256. On PRF-missing platforms, a versioned PIN

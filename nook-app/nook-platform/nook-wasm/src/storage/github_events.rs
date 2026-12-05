@@ -8,20 +8,23 @@
 
 use crate::GitHubStorageClient;
 use crate::GitHubStorageClientFetchGithubVault;
-use crate::GitHubStorageClientWriteGithubTextFile;
+
 use crate::storage::github::GitHubRequest;
 use nook_core::EventId;
 use nook_core::ProviderSecretText;
 use reqwest::{Method, StatusCode};
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::str;
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
 use super::github::{GitHubRootDiscovery, GitHubVaultDiscovery};
 use super::remote_event::RemoteEventRead;
 
+mod discovery;
+pub(crate) use discovery::{
+    GitHubCheckpoint, GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication,
+};
 mod namespace;
 mod vault_listing;
 use crate::NookError;
@@ -108,13 +111,7 @@ impl GitHubEventStore<'_> {
 
         let tree: GitTreeResponse =
             serde_json::from_str(text).map_err(|e| NookError::Serialization(e.to_string()))?;
-        if tree.truncated {
-            return Err(NookError::GitHub(
-                "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
-            ));
-        }
-
-        Ok(TreeDiscovery::Loaded(tree))
+        Ok(TreeDiscovery::Loaded(tree.complete()?))
     }
 
     fn event_ids_from_tree(entries: &[GitTreeEntry], root: &str) -> Vec<String> {
@@ -130,33 +127,49 @@ impl GitHubEventStore<'_> {
             .collect()
     }
 
-    fn event_content(bytes: &[u8]) -> Result<&str, NookError> {
-        str::from_utf8(bytes)
-            .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))
-    }
-
-    fn is_retryable_event_write_error(message: &str) -> bool {
-        message.contains("422") || message.contains("409")
+    fn parsed_event_ids(
+        entries: &[GitTreeEntry],
+        root: &str,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        Self::event_ids_from_tree(entries, root)
+            .iter()
+            .map(|raw| Ok(EventId::parse(raw)?))
+            .collect()
     }
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubRepoResponse {
     default_branch: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitTreeResponse {
     tree: Vec<GitTreeEntry>,
     truncated: bool,
 }
 
+impl GitTreeResponse {
+    fn complete(self) -> Result<Self, NookError> {
+        if self.truncated {
+            return Err(NookError::GitHub(
+                "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
+            ));
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubTreeConflict {
     message: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitTreeEntry {
     path: String,
     #[serde(rename = "type")]
@@ -346,10 +359,7 @@ impl EventStore for GitHubEventStore<'_> {
     /// The events in the namespace's folder of the default branch's tree.
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let root = self.placed.root();
-        Self::event_ids_from_tree(&self.tree_entries(&root).await?, &root)
-            .iter()
-            .map(|raw| Ok(EventId::parse(raw)?))
-            .collect()
+        Self::parsed_event_ids(&self.tree_entries(&root).await?, &root)
     }
 
     /// A contents answer of 404 is an event the namespace does not hold.
@@ -359,68 +369,6 @@ impl EventStore for GitHubEventStore<'_> {
 
     async fn delete_events(&self) -> Result<(), NookError> {
         self.delete_github_namespace().await
-    }
-
-    /// Append-only event upload. Retries branch conflicts; never overwrites
-    /// different content.
-    async fn put_checked(&self, checked: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        let repo = self.repo;
-        let event_id = checked.event_id();
-        let bytes = checked.bytes();
-        match self.read_github_event(event_id).await? {
-            RemoteEventRead::Retrieved(existing) if checked.matches(existing.as_ref()) => {
-                return Ok(());
-            }
-            RemoteEventRead::Retrieved(_) => {
-                return Err(NookError::GitHub(
-                    "Event path exists with different content (corruption)".to_owned(),
-                ));
-            }
-            RemoteEventRead::Unavailable => {}
-        }
-
-        let path = self.placed.event_path(event_id);
-        let content = Self::event_content(bytes)?;
-
-        for attempt in 0..3 {
-            match GitHubStorageClient::new(self.token)?
-                .write_github_text_file(GitHubStorageClientWriteGithubTextFile {
-                    repo,
-                    path: &path,
-                    content,
-                })
-                .await
-            {
-                Ok(_) => return Ok(()),
-                Err(NookError::GitHub(message)) if attempt < 2 => {
-                    if Self::is_retryable_event_write_error(&message) {
-                        if let Ok(GitHubVaultDiscovery::FileLoaded(existing)) =
-                            GitHubStorageClient::new(self.token)?
-                                .fetch_github_vault(GitHubStorageClientFetchGithubVault {
-                                    repo,
-                                    path: &path,
-                                    root: GitHubRootDiscovery::Inspect,
-                                })
-                                .await
-                        {
-                            let existing_bytes = existing.content.as_bytes();
-                            if checked.matches(existing_bytes) {
-                                return Ok(());
-                            }
-                            return Err(NookError::GitHub(
-                                "Event path exists with different content (corruption)".to_owned(),
-                            ));
-                        }
-                        continue;
-                    }
-                    return Err(NookError::GitHub(message));
-                }
-                Err(err) => return Err(err),
-            }
-        }
-        Err(NookError::GitHub(
-            "GitHub event upload failed after retries.".to_owned(),
-        ))
     }
 }
 
@@ -647,7 +595,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn event_tree_projection_filters_non_event_entries_and_retries() -> anyhow::Result<()> {
+    fn event_tree_projection_filters_non_event_entries() -> anyhow::Result<()> {
         let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
@@ -661,36 +609,6 @@ mod tests {
             GitHubEventStore::event_ids_from_tree(&entries, EVENT_LOG_ROOT),
             vec![format!("sha256u:{digest}")]
         );
-        assert!(GitHubEventStore::is_retryable_event_write_error(
-            "status 422"
-        ));
-        assert!(GitHubEventStore::is_retryable_event_write_error(
-            "status 409"
-        ));
-        assert!(!GitHubEventStore::is_retryable_event_write_error(
-            "status 500"
-        ));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn event_content_accepts_utf8_and_rejects_binary_payloads() -> anyhow::Result<()> {
-        assert_eq!(
-            GitHubEventStore::event_content(b"event: yaml")?,
-            "event: yaml"
-        );
-        let invalid = GitHubEventStore::event_content(&[0xff, 0xfe]);
-        assert!(matches!(
-            invalid,
-            Err(NookError::Serialization(message)) if message.contains("Event YAML must be UTF-8")
-        ));
         Ok(())
     }
 }
@@ -855,7 +773,7 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn events_are_fetched_and_written_only_when_absent() -> anyhow::Result<()> {
+    async fn contents_reads_distinguish_present_and_missing_events() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = location()?;
         let token = WasmFixture::secret("pat")?;
@@ -873,91 +791,10 @@ mod fetch_tests {
         );
         drop(stub);
 
-        let stub = FetchStub::install(vec![
-            FetchRoute::failing("GET", CONTENTS, 404),
-            FetchRoute::ok("PUT", CONTENTS, r#"{"content":{"sha":"written"}}"#),
-        ])?;
-        store
-            .put_checked(fixture.checked(location.location())?)
-            .await?;
-        assert!(stub.calls()[1].starts_with("PUT"));
-        drop(stub);
-
-        let stub =
-            FetchStub::install(vec![FetchRoute::ok("GET", CONTENTS, &file(&fixture.bytes))])?;
-        store
-            .put_checked(fixture.checked(location.location())?)
-            .await?;
-        assert_eq!(stub.calls().len(), 1);
-        drop(stub);
-
-        let stub = FetchStub::install(vec![FetchRoute::ok("GET", CONTENTS, &file(b"other"))])?;
-        assert!(
-            store
-                .put_checked(fixture.checked(location.location())?)
-                .await
-                .is_err()
-        );
-        drop(stub);
-
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", CONTENTS, 404)])?;
         assert_eq!(
             store.read(&fixture.event_id).await?,
             RemoteEventRead::Unavailable
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn write_conflicts_compare_the_stored_event() -> anyhow::Result<()> {
-        let fixture = EventFixture::new()?;
-        let location = location()?;
-        let token = WasmFixture::secret("pat")?;
-        let store = GitHubEventStore {
-            token: &token,
-            repo: "owner/repo",
-            placed: &location,
-        };
-        let stub = FetchStub::install(vec![
-            FetchRoute::failing("GET", CONTENTS, 404),
-            FetchRoute::failing("PUT", CONTENTS, 409),
-            FetchRoute::ok("GET", CONTENTS, &file(&fixture.bytes)),
-        ])?;
-        store
-            .put_checked(fixture.checked(location.location())?)
-            .await?;
-        assert_eq!(stub.calls().len(), 3);
-        drop(stub);
-
-        let stub = FetchStub::install(vec![
-            FetchRoute::failing("GET", CONTENTS, 404),
-            FetchRoute::failing("PUT", CONTENTS, 422),
-            FetchRoute::ok("GET", CONTENTS, &file(b"other")),
-        ])?;
-        assert!(
-            store
-                .put_checked(fixture.checked(location.location())?)
-                .await
-                .is_err()
-        );
-        drop(stub);
-
-        let _stub = FetchStub::install(vec![
-            FetchRoute::failing("GET", CONTENTS, 404),
-            FetchRoute::failing("PUT", CONTENTS, 500),
-        ])?;
-        assert!(
-            store
-                .put_checked(fixture.checked(location.location())?)
-                .await
-                .is_err()
         );
         Ok(())
     }

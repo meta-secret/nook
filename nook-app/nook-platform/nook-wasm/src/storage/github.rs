@@ -2,8 +2,7 @@
 //!
 //! Provides the small subset of the GitHub REST API the wasm session
 //! needs: lookup the authenticated user's login, ensure the vault repo
-//! exists, fetch the vault file (with sha for optimistic concurrency),
-//! and write the vault file with retry on stale-sha conflicts.
+//! exists and fetch files. Guarded commits live in the event adapter.
 //!
 //! Network errors bubble up as `NookError::Network` (from `reqwest`) or
 //! `NookError::GitHub` for protocol-shaped failures.
@@ -11,16 +10,16 @@
 mod create_request;
 use create_request::GithubRepositoryCreateRequest;
 mod response_mapping;
-use response_mapping::{GitHubApiResponses, GitHubPutBody};
+use response_mapping::GitHubApiResponses;
 pub(crate) use response_mapping::{
     GitHubStorageClientGithubDirectoryListing, GitHubStorageClientGithubFileResponse,
-    GitHubStorageClientGithubPutResponse, GitHubStorageClientGithubRepoCheckResult,
-    GitHubStorageClientGithubUsernameResponse, GitHubStorageClientLogGithubApiFailure,
+    GitHubStorageClientGithubRepoCheckResult, GitHubStorageClientGithubUsernameResponse,
+    GitHubStorageClientLogGithubApiFailure,
 };
 
 use js_sys::Date;
-use nook_core::ProviderSecretText;
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use nook_core::{ProviderSecretText, Sha256Hex};
+use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use reqwest::{Client, Method, RequestBuilder, StatusCode};
 
 use crate::NookError;
@@ -79,8 +78,7 @@ pub(crate) struct GitHubStorageClientFetchGithubFileAtPath<'a> {
 mod discovery;
 use discovery::GitHubDirectoryListing;
 pub(crate) use discovery::{
-    GitHubRootDiscovery, GitHubStorageClientFetchGithubVault,
-    GitHubStorageClientWriteGithubTextFile, GitHubVaultDiscovery,
+    GitHubRootDiscovery, GitHubStorageClientFetchGithubVault, GitHubVaultDiscovery,
 };
 // -------------------------------------------------------------
 // GitHub API Storage Functions (via reqwest Client)
@@ -93,7 +91,7 @@ impl GitHubStorageClient<'_> {
 }
 
 impl GitHubStorageClient<'_> {
-    fn github_cache_bust_url(url: &str) -> String {
+    pub(super) fn github_cache_bust_url(url: &str) -> String {
         let stamp = Date::now();
         if url.contains('?') {
             format!("{url}&_={stamp}")
@@ -103,12 +101,20 @@ impl GitHubStorageClient<'_> {
     }
 }
 
+pub(crate) struct GitHubOwner {
+    pub(crate) login: String,
+    pub(crate) account: Sha256Hex,
+}
+
 impl GitHubStorageClient<'_> {
     pub(crate) async fn fetch_github_username(&self) -> Result<String, NookError> {
+        Ok(self.authenticated_owner().await?.login)
+    }
+    pub(crate) async fn authenticated_owner(&self) -> Result<GitHubOwner, NookError> {
         let response = self
             .call(GitHubRequest {
                 method: Method::GET,
-                url: "https://api.github.com/user",
+                url: &Self::github_cache_bust_url("https://api.github.com/user"),
             })
             .send()
             .await?;
@@ -278,50 +284,6 @@ impl GitHubStorageClient<'_> {
 
         self.fetch_github_file_at_path(GitHubStorageClientFetchGithubFileAtPath { repo, path })
             .await
-    }
-}
-
-impl GitHubStorageClient<'_> {
-    pub(crate) async fn write_github_text_file(
-        &self,
-        request: GitHubStorageClientWriteGithubTextFile<'_>,
-    ) -> Result<String, NookError> {
-        let GitHubStorageClientWriteGithubTextFile {
-            repo,
-            path,
-            content,
-        } = request;
-        use base64::{Engine as _, engine::general_purpose};
-
-        let base64_content = general_purpose::STANDARD.encode(content.as_bytes());
-
-        let body = GitHubPutBody {
-            message: "Update secrets store via Nook WASM".to_owned(),
-            content: base64_content,
-        };
-
-        let body_str = serde_json::to_string(&body)
-            .map_err(|e| NookError::Serialization(format!("Failed to serialize body: {}", e)))?;
-
-        let url = format!("https://api.github.com/repos/{}/contents/{}", repo, path);
-        let response = self
-            .call(GitHubRequest {
-                method: Method::PUT,
-                url: &url,
-            })
-            .header(CONTENT_TYPE, "application/json")
-            .body(body_str)
-            .send()
-            .await?;
-
-        let status = response.status();
-        let text = response.text().await?;
-        GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-            status,
-            text: &text,
-            repo,
-            path,
-        })
     }
 }
 

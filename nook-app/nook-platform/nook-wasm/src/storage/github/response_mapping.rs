@@ -1,9 +1,10 @@
 //! GitHub REST response decoding and status mapping.
 
 use super::discovery::{GitHubDirectoryListing, GitHubVaultDiscovery, GitHubVaultFile};
+use super::{GitHubOwner, Sha256Hex};
 use crate::NookError;
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub(super) struct GitHubApiResponses;
 
@@ -37,14 +38,6 @@ pub(crate) struct GitHubStorageClientGithubDirectoryListing<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct GitHubStorageClientGithubFileResponse<'a> {
-    pub(crate) status: StatusCode,
-    pub(crate) text: &'a str,
-    pub(crate) repo: &'a str,
-    pub(crate) path: &'a str,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct GitHubStorageClientGithubPutResponse<'a> {
     pub(crate) status: StatusCode,
     pub(crate) text: &'a str,
     pub(crate) repo: &'a str,
@@ -97,33 +90,17 @@ struct GitHubDirEntry {
     entry_type: String,
 }
 
-/// A contents PUT that creates a file: every event write is a create, so it
-/// names no blob to replace.
-#[derive(Serialize)]
-pub(super) struct GitHubPutBody {
-    pub(super) message: String,
-    pub(super) content: String,
-}
-
 #[derive(Deserialize)]
-struct GitHubPutResponse {
-    content: GitHubPutResponseContent,
-}
-
-#[derive(Deserialize)]
-struct GitHubPutResponseContent {
-    sha: String,
-}
-
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubUserResponse {
     login: String,
+    node_id: String,
 }
 
 impl GitHubApiResponses {
     pub(super) fn github_username_response(
         request: GitHubStorageClientGithubUsernameResponse<'_>,
-    ) -> Result<String, NookError> {
+    ) -> Result<GitHubOwner, NookError> {
         let GitHubStorageClientGithubUsernameResponse { status, text } = request;
         if status == StatusCode::UNAUTHORIZED {
             GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
@@ -154,7 +131,21 @@ impl GitHubApiResponses {
         let parsed: GitHubUserResponse = serde_json::from_str(text)
             .map_err(|e| NookError::Serialization(format!("Failed to parse user JSON: {}", e)))?;
 
-        Ok(parsed.login)
+        if parsed.node_id.is_empty()
+            || parsed.node_id.len() > 256
+            || !parsed.node_id.bytes().all(|b| b.is_ascii_graphic())
+            || parsed.login.is_empty()
+            || !parsed
+                .login
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(NookError::GitHub("Invalid GitHub account identity.".into()));
+        }
+        Ok(GitHubOwner {
+            login: parsed.login,
+            account: Sha256Hex::from_bytes(parsed.node_id.as_bytes()),
+        })
     }
 }
 
@@ -273,40 +264,6 @@ impl GitHubApiResponses {
     }
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_put_response(
-        request: GitHubStorageClientGithubPutResponse<'_>,
-    ) -> Result<String, NookError> {
-        let GitHubStorageClientGithubPutResponse {
-            status,
-            text,
-            repo,
-            path,
-        } = request;
-        if !status.is_success() {
-            GitHubApiResponses::log_failure(GitHubStorageClientLogGithubApiFailure {
-                operation: "file_write",
-                repo,
-                path,
-                status,
-            });
-            let message = if status == StatusCode::NOT_FOUND {
-                format!(
-                    "Cannot write to {repo}/{path} (404). Ensure your PAT has repo scope and you can access {repo}."
-                )
-            } else {
-                format!("GitHub API responded with status {status}")
-            };
-            return Err(GitHubApiResponses::api_failure(status, message));
-        }
-
-        let parsed: GitHubPutResponse = serde_json::from_str(text)
-            .map_err(|e| NookError::Serialization(format!("Failed to parse JSON: {}", e)))?;
-
-        Ok(parsed.content.sha)
-    }
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -322,18 +279,18 @@ pub mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn github_response_shapes_decode_expected_file_and_write_fields() -> anyhow::Result<()> {
+    fn github_response_shapes_decode_expected_file_and_user_fields() -> anyhow::Result<()> {
         let file: GitHubFileResponse = serde_json::from_str(r#"{"content":"bm9vaw=="}"#)?;
         assert_eq!(file.content, "bm9vaw==");
-        let put: GitHubPutResponse = serde_json::from_str(r#"{"content":{"sha":"abc123"}}"#)?;
-        assert_eq!(put.content.sha, "abc123");
-        let user: GitHubUserResponse = serde_json::from_str(r#"{"login":"nook"}"#)?;
+
+        let user: GitHubUserResponse =
+            serde_json::from_str(r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#)?;
         assert_eq!(user.login, "nook");
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn github_directory_entries_and_put_body_preserve_wire_shape() -> anyhow::Result<()> {
+    fn github_directory_entries_preserve_wire_shape() -> anyhow::Result<()> {
         let entries: Vec<GitHubDirEntry> = serde_json::from_str(
             r#"[{"name":"vault.yaml","type":"file"},{"name":"events","type":"dir"}]"#,
         )?;
@@ -344,14 +301,25 @@ pub mod tests {
         assert_eq!(first.entry_type, "file");
         assert_eq!(second.entry_type, "dir");
 
-        // A create names no blob to replace.
-        assert_eq!(
-            serde_json::to_value(GitHubPutBody {
-                message: "Update".to_owned(),
-                content: "bm9vaw==".to_owned(),
-            })?,
-            serde_json::json!({"message": "Update", "content": "bm9vaw=="})
-        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn a_reassigned_login_cannot_inherit_account_bound_cursors() -> anyhow::Result<()> {
+        let owner = |node_id: &str| -> anyhow::Result<GitHubOwner> {
+            let user = GitHubUserResponse {
+                login: "nook_company".into(),
+                node_id: node_id.into(),
+            };
+            Ok(GitHubApiResponses::github_username_response(
+                GitHubStorageClientGithubUsernameResponse {
+                    status: StatusCode::OK,
+                    text: &serde_json::to_string(&user)?,
+                },
+            )?)
+        };
+        assert_ne!(owner("node_1")?.account, owner("node_2")?.account);
+        assert!(owner("").is_err());
         Ok(())
     }
 
@@ -379,9 +347,10 @@ pub mod tests {
             GitHubApiResponses::github_username_response(
                 GitHubStorageClientGithubUsernameResponse {
                     status: StatusCode::OK,
-                    text: r#"{"login":"nook"}"#
+                    text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
                 }
-            )?,
+            )?
+            .login,
             "nook"
         );
         let Err(malformed) = GitHubApiResponses::github_username_response(
@@ -560,65 +529,6 @@ pub mod tests {
             panic!("valid file payload must decode")
         };
         assert_eq!(file.content, "nook");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn github_put_response_covers_status_and_sha_projection() -> anyhow::Result<()> {
-        let Err(missing) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::NOT_FOUND,
-                text: "",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("missing write target must fail closed");
-        };
-        assert!(matches!(
-            missing,
-            NookError::GitHub(message) if message.contains("Cannot write to owner/repo/vault.yaml")
-        ));
-
-        let Err(unavailable) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::CONFLICT,
-                text: "",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("write conflicts must be reported");
-        };
-        assert!(matches!(
-            unavailable,
-            NookError::GitHub(message) if message.contains("status 409")
-        ));
-
-        let Err(malformed) =
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-                repo: "owner/repo",
-                path: "vault.yaml",
-            })
-        else {
-            anyhow::bail!("malformed write JSON must fail closed");
-        };
-        assert!(matches!(
-            malformed,
-            NookError::Serialization(message) if message.contains("Failed to parse JSON")
-        ));
-
-        assert_eq!(
-            GitHubApiResponses::github_put_response(GitHubStorageClientGithubPutResponse {
-                status: StatusCode::CREATED,
-                text: r#"{"content":{"sha":"sha-2"}}"#,
-                repo: "owner/repo",
-                path: "vault.yaml"
-            })?,
-            "sha-2"
-        );
         Ok(())
     }
 }

@@ -58,13 +58,13 @@ pub(crate) struct IdentityLogWrite<'a> {
 
 /// Named values required by `NookDatabase::identity_event_key`.
 #[derive(Clone, Copy)]
-struct IdentityEventKey<'a> {
-    identity_id: &'a IdentityId,
-    event_id: &'a str,
+pub(super) struct IdentityEventKey<'a> {
+    pub(super) identity_id: &'a IdentityId,
+    pub(super) event_id: &'a str,
 }
 
 impl NookDatabase {
-    fn identity_event_key(request: IdentityEventKey<'_>) -> String {
+    pub(super) fn identity_event_key(request: IdentityEventKey<'_>) -> String {
         format!(
             "identity_event:{}:{}",
             request.identity_id, request.event_id
@@ -310,8 +310,9 @@ impl NookDatabase {
 mod browser_tests {
     use super::*;
     use nook_core::{
-        AppKey, IdentityControlState, IdentityEvent, IdentityEventSigning, IdentityGenesisRequest,
-        IdentityMemberKeys, IsoTimestamp, MemberLabel, SigningIdentity,
+        AppKey, EventLogLocation, IdentityControlState, IdentityEvent, IdentityEventSigning,
+        IdentityGenesisRequest, IdentityMemberKeys, IsoTimestamp, LocalEventBytes, MemberLabel,
+        SigningIdentity,
     };
     use wasm_bindgen_test::*;
 
@@ -342,6 +343,22 @@ mod browser_tests {
             events: &[(event_id.clone(), genesis.serialize_storage_yaml()?)],
         })
         .await?;
+        assert_eq!(
+            NookDatabase::local_event_bytes(
+                &EventLogLocation::Identity(identity_id.clone()),
+                &event_id
+            )
+            .await?,
+            LocalEventBytes::Stored(genesis.serialize_storage_yaml()?)
+        );
+        assert_eq!(
+            NookDatabase::local_event_bytes(
+                &EventLogLocation::Identity(IdentityId::generate()?),
+                &event_id
+            )
+            .await?,
+            LocalEventBytes::UnknownEvent
+        );
         let log = NookDatabase::load_identity_log(&identity_id).await?;
         assert!(log.contains(&event_id));
         assert_eq!(IdentityControlState::project(&log)?.members.len(), 1);

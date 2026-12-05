@@ -7,11 +7,13 @@ use crate::{NookDatabase, NookError};
 use nook_core::VaultEvent;
 mod outbox;
 mod security_epoch;
+mod witness;
 
 use rexie::TransactionMode;
 
 pub(crate) use security_epoch::{
-    EpochPairAppend, EventAppend, RemoteEventUnion, VaultEventPersistence,
+    EpochPairAppend, EventAppend, InventoryCoverage, LocalInventory, RemoteEventUnion,
+    VaultEventPersistence,
 };
 
 use std::collections::HashSet;
@@ -110,12 +112,6 @@ pub(crate) struct EventDbQueueOutboxEntry<'a> {
     pub(crate) provider_id: &'a str,
     pub(crate) event_id: &'a str,
     pub(crate) bytes: &'a [u8],
-}
-
-/// Named values required by `NookDatabase::append_outbox_index`.
-pub(crate) struct EventDbAppendOutboxIndex<'a> {
-    pub(crate) provider_id: &'a str,
-    pub(crate) event_id: &'a str,
 }
 
 /// Named values required by `NookDatabase::remove_outbox_entry`.

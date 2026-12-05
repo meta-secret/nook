@@ -1,14 +1,21 @@
 //! The storage a session reads and writes: this browser's own store, or one
 //! sync provider prepared with exactly its own credential and target.
 
+mod checkpoint;
+mod cloud;
+mod discovery;
+pub(in crate::manager) use discovery::{CloudPublication, InventoryRead, NativeAdmission};
+mod wake;
+pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+pub(in crate::manager) use wake::S3Pull;
 
 use nook_core::{
     DriveEventParent, EventLogLocation, EventLogNamespaceKind, GithubRepoName, ICloudShareTargetId,
-    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, StorageConnection,
-    StorageMode, StoreId, VaultPlacement,
+    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, Sha256Hex,
+    StorageConnection, StorageMode, StoreId, VaultPlacement,
 };
 
 use crate::NookError;
@@ -19,7 +26,7 @@ use crate::storage::github_events::{GitHubEventStore, GitHubRepository};
 use crate::storage::icloud::{ICloudEventStore, ICloudLocation};
 use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::DriveVaultListing;
-use crate::storage::s3::{S3EventStore, S3Storage, S3VaultListing};
+use crate::storage::s3::{S3EventStore, S3Storage, S3VaultListing, SegmentCache};
 #[cfg(test)]
 use crate::test_fixtures::WasmFixture;
 use crate::{DriveStorageClient, GitHubStorageClient};
@@ -55,6 +62,7 @@ pub(in crate::manager) enum RemoteProvider {
 /// A repository reached with this browser's token; the owner is the login
 /// GitHub reported for it.
 pub(in crate::manager) struct PreparedGithub {
+    account: Sha256Hex,
     pub(in crate::manager) token: ProviderSecretText,
     pub(in crate::manager) repository: GithubRepositoryPath,
 }
@@ -71,6 +79,7 @@ impl GithubRepositoryPath {
 
 /// The account's Nook root on Google Drive.
 pub(in crate::manager) struct PreparedGoogleDrive {
+    pub(in crate::manager) account: Sha256Hex,
     pub(in crate::manager) token: ProviderSecretText,
     pub(in crate::manager) root: DriveEventParent,
     /// The Drive folder of each namespace, resolved or created while
@@ -93,7 +102,7 @@ pub(in crate::manager) struct PreparedS3 {
 
 /// The credential-free name of the prepared storage. It keys this browser's
 /// local vault cache and the outbox rows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::manager) struct ProviderCacheRef(String);
 
 impl ProviderCacheRef {
@@ -136,22 +145,24 @@ impl PreparedProvider {
                 let name = GithubRepoName::parse(repo)?;
                 drop(status.send("GITHUB_USER_FETCH".to_owned()));
                 let owner = GitHubStorageClient::new(token)?
-                    .fetch_github_username()
+                    .authenticated_owner()
                     .await?;
-                let repository = GithubRepositoryPath(format!("{owner}/{name}"));
+                let repository = GithubRepositoryPath(format!("{}/{name}", owner.login));
                 drop(status.send("GITHUB_REPO_ENSURE".to_owned()));
                 GitHubStorageClient::new(token)?
                     .ensure_github_repo_exists(repository.as_str())
                     .await?;
                 RemoteProvider::Github(PreparedGithub {
+                    account: owner.account,
                     token: token.clone(),
                     repository,
                 })
             }
             StorageConnection::GoogleDrive { token, folder_id } => {
                 drop(status.send("DRIVE_VERIFY".to_owned()));
-                DriveStorageClient::new(token).verify_drive_access().await?;
+                let account = DriveStorageClient::new(token).verify_drive_access().await?;
                 RemoteProvider::GoogleDrive(PreparedGoogleDrive {
+                    account,
                     token: token.clone(),
                     root: DriveEventParent::shared_folder_id(folder_id.as_str()),
                     folders: RefCell::default(),
@@ -282,7 +293,41 @@ impl PreparedRemote {
             RemoteProvider::ICloud(icloud) => {
                 ICloudEventStore::find_icloud_vault(&icloud.token, &icloud.share, store_id).await
             }
-            RemoteProvider::Github(_) | RemoteProvider::GoogleDrive(_) | RemoteProvider::S3(_) => {
+            RemoteProvider::S3(s3) => {
+                let storage = S3Storage {
+                    connection: &s3.connection,
+                };
+                Ok(match storage.vault_placement(store_id).await? {
+                    VaultPlacement::Filed(placed) => vec![placed],
+                    VaultPlacement::Unfiled => {
+                        SegmentCache::require_unfiled(&s3.connection, store_id).await?;
+                        Vec::new()
+                    }
+                })
+            }
+            RemoteProvider::GoogleDrive(drive) => {
+                let location = EventLogLocation::Vault(store_id.clone());
+                let matches = DriveNamespace::list_folders(
+                    &drive.token,
+                    &drive.root,
+                    EventLogNamespaceKind::Vault,
+                )
+                .await?
+                .into_iter()
+                .filter(|folder| folder.placed.location() == &location)
+                .collect::<Vec<_>>();
+                // Both directory levels were checked for duplicates in this
+                // listing. Reuse only its single match until the next discovery
+                // invalidates that operation's placement and folder together.
+                if let [folder] = matches.as_slice() {
+                    drive
+                        .folders
+                        .borrow_mut()
+                        .insert(folder.placed.clone(), folder.folder.clone());
+                }
+                Ok(matches.into_iter().map(|folder| folder.placed).collect())
+            }
+            RemoteProvider::Github(_) => {
                 let location = EventLogLocation::Vault(store_id.clone());
                 Ok(self
                     .namespaces(EventLogNamespaceKind::Vault)
@@ -317,6 +362,26 @@ impl PreparedRemote {
             self.remember(placed);
         }
         Ok(placement)
+    }
+
+    /// A manager publication follows the same operation's authenticated
+    /// discovery. An unfiled vault is placed by its writer, then the adapter
+    /// checks that the provider still permits creation in this namespace.
+    pub(in crate::manager) fn observed_placement(
+        &self,
+        location: &EventLogLocation,
+    ) -> VaultPlacement {
+        match location {
+            EventLogLocation::Identity(id) => {
+                VaultPlacement::Filed(PlacedNamespace::identity_log(id.clone()))
+            }
+            EventLogLocation::Vault(id) => self
+                .placements
+                .borrow()
+                .get(id)
+                .cloned()
+                .map_or(VaultPlacement::Unfiled, VaultPlacement::Filed),
+        }
     }
 
     /// Remember the folder a vault is filed under here.
@@ -393,6 +458,7 @@ impl PreparedProvider {
     ) -> Result<Self, ValidationError> {
         Ok(Self::remote_fixture(RemoteProvider::Github(
             PreparedGithub {
+                account: Sha256Hex::from_bytes(b"test-github-principal"),
                 token: WasmFixture::secret(token)?,
                 repository: GithubRepositoryPath(repository.to_owned()),
             },
@@ -406,6 +472,7 @@ impl PreparedProvider {
     ) -> Result<Self, ValidationError> {
         Ok(Self::remote_fixture(RemoteProvider::GoogleDrive(
             PreparedGoogleDrive {
+                account: Sha256Hex::from_bytes(b"fixture Drive account"),
                 token: WasmFixture::secret(token)?,
                 root: DriveEventParent::shared_folder_id(root),
                 folders: RefCell::default(),
@@ -470,6 +537,102 @@ mod tests {
             anyhow::bail!("an S3 fixture is remote");
         };
         assert!(matches!(s3.location(), OpenedLocation::S3(_)));
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod drive_tests {
+    use super::*;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use serde::Serialize;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Folder {
+        id: &'static str,
+        name: &'static str,
+        mime_type: &'static str,
+        created_time: &'static str,
+    }
+
+    #[derive(Serialize)]
+    struct Listing {
+        files: Vec<Folder>,
+    }
+
+    impl Listing {
+        fn route(name: &'static str, ids: &[&'static str]) -> anyhow::Result<FetchRoute> {
+            let files = ids
+                .iter()
+                .map(|&id| Folder {
+                    id,
+                    name,
+                    mime_type: "application/vnd.google-apps.folder",
+                    created_time: "2026-11-01T12:00:00Z",
+                })
+                .collect();
+            Ok(FetchRoute::ok(
+                "GET",
+                "drive/v3/files?",
+                &serde_json::to_string(&Self { files })?,
+            ))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn drive_placement_reuses_only_a_unique_folder_in_the_current_discovery()
+    -> anyhow::Result<()> {
+        const IDENTITY: &str = "idn_abcdefghijk";
+        const VAULT: &str = "store_abcdefghijk";
+        let PreparedProvider::Remote(remote) =
+            PreparedProvider::drive_fixture("drive-token", "root")?
+        else {
+            anyhow::bail!("expected Drive provider")
+        };
+        let location = EventLogLocation::Vault(StoreId::parse(VAULT)?);
+        for id in ["original", "moved"] {
+            remote.forget_placement(&location);
+            let stub = FetchStub::install(vec![
+                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(VAULT, &[id])?,
+            ])?;
+            let VaultPlacement::Filed(placed) = remote.placement(&location).await? else {
+                anyhow::bail!("expected filed vault")
+            };
+            let RemoteEventStore::GoogleDrive(store) = remote.event_store(&placed).await? else {
+                anyhow::bail!("expected Drive event store")
+            };
+            assert_eq!(store.parent.folder_id, id);
+            assert_eq!(stub.calls().len(), 2);
+        }
+        for routes in [
+            vec![
+                Listing::route(IDENTITY, &["one", "two"])?,
+                Listing::route(VAULT, &["first"])?,
+                Listing::route(VAULT, &[])?,
+            ],
+            vec![
+                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(VAULT, &["one", "two"])?,
+            ],
+        ] {
+            remote.forget_placement(&location);
+            let _stub = FetchStub::install(routes)?;
+            assert!(remote.placement(&location).await.is_err());
+            assert_eq!(
+                remote.observed_placement(&location),
+                VaultPlacement::Unfiled
+            );
+        }
         Ok(())
     }
 }

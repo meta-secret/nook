@@ -20,6 +20,8 @@ import {
   DeviceIdentityInitializationMode,
   DeviceProtectionDeviceModeState,
   DeviceProtectionStatus,
+  JoinEnrollmentState,
+  NookActiveVaultSelectionState,
   configured_vault_application,
   has_active_local_vault,
   set_active_vault,
@@ -32,6 +34,7 @@ import {
 import * as sentinelGenesisActions from "$lib/vault/sentinel-genesis";
 import {
   ActiveVaultKind,
+  LoginSetupKind,
   LocalVaultCatalogKind,
 } from "$lib/vault/state/provider.svelte";
 import {
@@ -425,6 +428,19 @@ class DeviceInitializationContinuation {
       initialization,
     );
   }
+  private get resumingLocalVault(): boolean {
+    const state = this.state;
+    return (
+      state.localVaultCatalog.kind === LocalVaultCatalogKind.Available &&
+      !state.isAuthenticated &&
+      !state.addProviderOpen &&
+      state.loginSetup.kind === LoginSetupKind.Inactive &&
+      state.enrollmentLinkState.kind === EnrollmentLinkKind.Absent &&
+      state.joinEnrollmentPrompt === JoinEnrollmentState.None &&
+      !state.awaitingJoinApproval
+    );
+  }
+
   async continue(): Promise<
     Result<
       DeviceIdentityInitializationSnapshot,
@@ -432,6 +448,7 @@ class DeviceInitializationContinuation {
     >
   > {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     const initialized = await this.initializeCurrentDeviceIdentity();
     if (initialized.isErr()) return storageErr(initialized.error);
     const pending = await state.enqueueStorage(async () => {
@@ -475,6 +492,52 @@ class DeviceInitializationContinuation {
     if (catalogRefresh3.isErr()) {
       return storageErr(catalogRefresh3.error);
     }
+    // The catalog already read the active local selection. Never overwrite it
+    // with an auth snapshot or the first row before Rust verifies its grant.
+    const selected = state.activeVault;
+    if (!pending.value && this.resumingLocalVault) {
+      if (!state.localVaultPresent) {
+        state.clearActiveVaultStore();
+      } else if (selected.kind === ActiveVaultKind.Open) {
+        const current = (): boolean => {
+          const admitted = state.admitManager();
+          return (
+            admitted.isOk() &&
+            admitted.value === this.manager &&
+            state.sessionEpoch === epoch &&
+            state.activeVault === selected &&
+            state.localVaultPresent &&
+            this.resumingLocalVault &&
+            !state.localDataDeletionStarted &&
+            (state.deviceProtectionReady || state.deviceAuthorizationInProgress)
+          );
+        };
+        const stale = () =>
+          new StorageOperationFailure(
+            StorageOperationFailureKind.GenerationChanged,
+          );
+        const restored = await state.enqueueStorage(async () => {
+          if (!current()) return storageErr(stale());
+          try {
+            return storageOk(
+              await this.manager.restore_active_vault_session(selected.storeId),
+            );
+          } catch (failure) {
+            return storageErr(new NativeVaultStorageFailure(failure));
+          }
+        });
+        if (restored.isErr()) return storageErr(restored.error);
+        if (!current()) return storageErr(stale());
+        if (restored.value !== NookActiveVaultSelectionState.Selected) {
+          state.clearActiveVaultStore();
+        } else {
+          const persisted = await state.syncActiveVaultStoreIdToAuth();
+          if (persisted.isErr()) return storageErr(persisted.error);
+        }
+      }
+      state.useThisBrowser();
+      return storageOk(initialized.value);
+    }
     if (
       state.activeVault.kind === ActiveVaultKind.Closed &&
       state.localVaultCatalog.kind === LocalVaultCatalogKind.Available
@@ -514,14 +577,28 @@ class DeviceInitializationContinuation {
     const state = this.state;
     const hasPendingEnrollment =
       state.enrollmentLinkState.kind === EnrollmentLinkKind.Pending;
+    if (
+      !hasPendingEnrollment &&
+      this.resumingLocalVault &&
+      !state.hasActiveVaultStore
+    ) {
+      return storageOk(DeviceInitializationCompletionOutcome.Completed);
+    }
     const autoUnlock = !hasPendingEnrollment && state.shouldAutoUnlock();
     if (autoUnlock) {
       await state.loadDb();
     } else if (!hasPendingEnrollment) {
       // Enrollment owns its first device/provider sync after the invite admits
       // this browser to the vault; no roster authority exists before that step.
-      const devices = await state.refreshDeviceState();
-      if (devices.isErr()) return storageErr(devices.error);
+      // Selecting a vault replaces the session captured by this initial
+      // provider read. Keep the login controls gated until it settles.
+      state.isInitializing = true;
+      try {
+        const devices = await state.refreshDeviceState();
+        if (devices.isErr()) return storageErr(devices.error);
+      } finally {
+        state.isInitializing = false;
+      }
     }
 
     const enrollment = state.enrollmentLinkState;

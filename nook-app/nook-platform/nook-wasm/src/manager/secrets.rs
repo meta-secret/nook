@@ -6,8 +6,7 @@ use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
 use nook_core::{
-    SecretId, SecretValue, StorageConnection, StorageMode, StoredRecordPayload, SymmetricKey,
-    VaultOperation,
+    SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
 };
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -16,6 +15,7 @@ mod event_log;
 pub use event_log::*;
 mod passkey_details;
 mod provider_vault_request;
+mod resolution;
 mod secret_history;
 mod secret_import;
 
@@ -59,6 +59,16 @@ impl NookVaultManager {
         let fingerprint = typed_value.fingerprint(&secrets_key)?;
         typed_value.zeroize_plaintext();
         let crypto = self.vault.crypto.get()?;
+        // Admission can still fail if another tab writes first. Keep the live
+        // projection intact until the durable append succeeds.
+        let validated_new = SecretId::parse(&input.new_id)?;
+        let validated_old = SecretId::parse(&input.old_id)?;
+        let mut staged = nook_core::VaultMetaState::default();
+        for id in [&validated_old, &validated_new] {
+            if let Some(row) = self.vault.meta.secrets.get(id) {
+                staged.secrets.insert(id.clone(), row.clone());
+            }
+        }
         let replacement = nook_core::ReplaceSecretInput {
             old_id: &input.old_id,
             new_id: &input.new_id,
@@ -68,7 +78,7 @@ impl NookVaultManager {
         match input.verification {
             SecretProjectionVerification::None => {
                 nook_core::EncryptedSecretSession {
-                    state: &mut self.vault.meta,
+                    state: &mut staged,
                     crypto,
                 }
                 .prepare(&replacement)?
@@ -80,7 +90,7 @@ impl NookVaultManager {
                 mode,
             } => {
                 nook_core::EncryptedSecretSession {
-                    state: &mut self.vault.meta,
+                    state: &mut staged,
                     crypto,
                 }
                 .prepare_verified(&nook_core::VerifiedAuthenticatorReplacementInput {
@@ -92,16 +102,13 @@ impl NookVaultManager {
                 .commit();
             }
         }
-        let validated_new = nook_core::SecretId::parse(&input.new_id)?;
-        self.vault.mark_search_catalog_dirty();
-        let validated_old = nook_core::SecretId::parse(&input.old_id)?;
-        let ciphertext = self
-            .vault
-            .meta
+        let ciphertext = staged
             .secrets
             .get(&validated_new)
             .map(|(_, payload)| payload.as_str().to_owned())
-            .unwrap_or_default();
+            .ok_or_else(|| {
+                NookError::Database("Replacement ciphertext was not prepared.".to_owned())
+            })?;
         self.append_vault_operations(vec![VaultOperation::SecretReplaced {
             old_id: validated_old,
             new_secret: nook_core::EncryptedSecretPayload::from_armored(
@@ -293,21 +300,11 @@ impl NookVaultManager {
         typed_value.zeroize_plaintext();
 
         let armored = self.vault.crypto.get()?.encrypt_value(&data)?;
-        let ciphertext = armored.as_str().to_owned();
-        self.vault.meta.secrets.insert(
-            id.clone(),
-            (
-                secret_type,
-                StoredRecordPayload::from_trusted(ciphertext.clone()),
-            ),
-        );
-        self.vault.mark_search_catalog_dirty();
-
         self.append_vault_operations(vec![VaultOperation::SecretCreated {
             secret: nook_core::EncryptedSecretPayload::from_armored(
                 &id,
                 secret_type,
-                &ciphertext,
+                armored.as_str(),
                 identity_fingerprint,
                 fingerprint,
             ),
@@ -385,7 +382,7 @@ impl NookVaultManager {
         let connection = connection.decode()?;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
-        self.sync_events_from_current_provider().await?;
+        self.pull_for_publication().await?;
         self.flush_event_outbox().await?;
         Ok(())
     }
@@ -420,8 +417,6 @@ impl NookVaultManager {
         drop(self.status.tx.send("DELETE_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         let id = nook_core::SecretId::parse(&id)?;
-        self.vault.meta.secrets.remove(&id);
-        self.vault.mark_search_catalog_dirty();
         self.append_vault_operations(vec![VaultOperation::SecretDeleted {
             secret_id: id.clone(),
         }])
@@ -434,46 +429,6 @@ impl NookVaultManager {
             count = self.vault.meta.secrets.len(),
             "secret deleted"
         );
-        Ok(())
-    }
-
-    #[wasm_bindgen]
-    pub async fn resolve_projection_conflict(
-        &mut self,
-        old_secret_id: String,
-        chosen_secret_id: String,
-    ) -> Result<(), JsError> {
-        let old_id = nook_core::SecretId::parse(&old_secret_id)?;
-        let chosen_id = nook_core::SecretId::parse(&chosen_secret_id)?;
-        let projection = self.load_projection_conflicts().await?;
-        let conflict = projection
-            .replacement_conflicts
-            .get(&old_id)
-            .ok_or_else(|| {
-                NookError::Database("Secret replacement conflict not found.".to_owned())
-            })?;
-        if !conflict
-            .candidates
-            .values()
-            .any(|secret_id| secret_id == &chosen_id)
-        {
-            return Err(NookError::Database(
-                "Chosen secret is not part of this replacement conflict.".to_owned(),
-            )
-            .into());
-        }
-        let rejected_secret_ids = conflict
-            .candidates
-            .values()
-            .filter(|secret_id| *secret_id != &chosen_id)
-            .cloned()
-            .collect();
-        self.append_vault_operations(vec![VaultOperation::SecretConflictResolved {
-            old_id,
-            chosen_secret_id: chosen_id,
-            rejected_secret_ids,
-        }])
-        .await?;
         Ok(())
     }
 }

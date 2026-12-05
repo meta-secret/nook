@@ -44,6 +44,7 @@ mod tests {
         EventGraphRejection, EventResult, MemberLabel, ProjectionIntegrity, VaultOperation,
     };
     use nook_auth2::{DeviceId, Sha256Hex};
+    use std::collections::BTreeSet;
     #[test]
     fn concurrent_security_rotations_surface_conflict() -> EventResult<()> {
         let signing_key = key();
@@ -271,7 +272,7 @@ mod tests {
             secret_id.clone(),
             crate::SecretReplacementConflict {
                 old_secret_id: secret_id,
-                candidates: BTreeMap::new(),
+                candidates: BTreeSet::new(),
             },
         );
         assert_eq!(

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 const EN_JSON: &str = include_str!("../locales/en.json");
 const RU_JSON: &str = include_str!("../locales/ru.json");
@@ -411,6 +412,9 @@ impl TranslationCatalog {
         } = request;
         let bundled = AppLocale::get_translation_catalog(locale);
         match wasm_catalog_json {
+            TranslationCatalogSource::Supplied(wasm_catalog) if wasm_catalog == bundled => {
+                Ok(bundled.to_owned())
+            }
             TranslationCatalogSource::Supplied(wasm_catalog) => {
                 TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
                     base_json: wasm_catalog,
@@ -437,8 +441,23 @@ impl TranslationCatalog {
 
 impl TranslationCatalog {
     fn lookup_key(request: LookupKeyRequest<'_>) -> TranslationLookup {
+        // Mounted components repeatedly look up labels in the same bundled catalog.
+        // Only embedded public data lives in these process-wide caches.
+        static EN: LazyLock<serde_json::Result<TranslationCatalog>> =
+            LazyLock::new(|| TranslationCatalog::parse(EN_JSON));
+        static RU: LazyLock<serde_json::Result<TranslationCatalog>> =
+            LazyLock::new(|| TranslationCatalog::parse(RU_JSON));
         let LookupKeyRequest { json_str, key } = request;
-        match Self::parse(json_str) {
+        let custom;
+        let parsed = if json_str == EN_JSON {
+            &*EN
+        } else if json_str == RU_JSON {
+            &*RU
+        } else {
+            custom = Self::parse(json_str);
+            &custom
+        };
+        match parsed {
             Ok(catalog) => catalog.lookup(key),
             Err(_) => TranslationLookup::InvalidCatalog,
         }
@@ -535,6 +554,21 @@ mod tests {
         let ru_catalog = AppLocale::get_translation_catalog("ru");
         assert!(en_catalog.contains("Unlock your vault"));
         assert!(ru_catalog.contains("Разблокировать сейф"));
+    }
+
+    #[test]
+    fn resolving_the_current_bundle_reuses_it_for_lookups() -> serde_json::Result<()> {
+        for locale in ["en", "ru"] {
+            let bundled = AppLocale::get_translation_catalog(locale);
+            let resolved = TranslationCatalog::resolve_translation_catalog(
+                ResolveTranslationCatalogRequest {
+                    locale,
+                    wasm_catalog_json: TranslationCatalogSource::Supplied(bundled),
+                },
+            )?;
+            assert_eq!(resolved, bundled);
+        }
+        Ok(())
     }
 
     #[test]

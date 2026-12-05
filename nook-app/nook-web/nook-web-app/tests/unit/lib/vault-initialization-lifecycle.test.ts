@@ -8,6 +8,7 @@ import {
   type MockInstance,
 } from 'vitest'
 import { err, ok, type Result } from 'neverthrow'
+import * as wasm from '$app-wasm'
 
 vi.mock('$app-wasm', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$app-wasm')>()),
@@ -21,6 +22,8 @@ import {
   DeviceProtectionStatus,
   DeviceProtectionDeviceModeState,
   NookClientRunModeUtil,
+  NookActiveVaultSelectionState,
+  NookLocalVaultUnlockState,
   NookRuntimeConfig,
   NookVaultManager,
 } from '$app-wasm'
@@ -38,7 +41,7 @@ import {
 } from '$lib/runtime/storage-failure'
 import { TranslationMessage } from '$lib/vault/translation'
 import { VaultManagerStartup } from '$lib/runtime/wasm-bootstrap'
-import { unselectedVaultScope } from '$lib/auth/providers'
+import { activeVaultScope, unselectedVaultScope } from '$lib/auth/providers'
 import { LocaleUpdateOutcome } from '$lib/vault/locale'
 
 /** Only the native boundary is doubled; browser lifecycle is real. */
@@ -123,6 +126,48 @@ class VaultLifecycleFixture {
     ).mockImplementation(async () => {})
   }
 
+  prepareHeldVaultRestart(
+    selection: wasm.AuthProvidersSnapshot['activeVaultStoreId'],
+  ) {
+    this.prepareAutomaticUnlock(DeviceProtectionStatus.Unlocked)
+    this.state.localVaults = ['first', 'selected'].map((storeId) => ({
+      storeId,
+      label: storeId,
+      lastUnlockedAt: '',
+      unlockState: NookLocalVaultUnlockState.Unlocked,
+      display_label: () => storeId,
+      free: vi.fn(),
+      [Symbol.dispose]: vi.fn(),
+    }))
+    vi.spyOn(
+      this.manager,
+      'has_pending_sentinel_genesis_finalization',
+    ).mockResolvedValue(false)
+    vi.spyOn(
+      this.manager,
+      'load_auth_providers_with_local_row',
+    ).mockResolvedValue({
+      providers: [],
+      activeVaultStoreId: selection,
+    })
+    this.state.localVaultPresent = true
+    const persist = vi
+      .spyOn(this.manager, 'save_auth_providers_snapshot')
+      .mockResolvedValue()
+    const select = vi.spyOn(wasm, 'set_active_vault').mockResolvedValue()
+    const restore = vi
+      .spyOn(this.manager, 'restore_active_vault_session')
+      .mockResolvedValue(NookActiveVaultSelectionState.Selected)
+    const fanOut = vi.spyOn(this.state, 'runFanOutSyncAfterLocalSave')
+    const schedule = vi.spyOn(this.state, 'startVaultSync')
+    const reset = vi.spyOn(this.manager, 'begin_vault_session')
+    const load = vi.spyOn(this.state, 'loadDb').mockResolvedValue()
+    const refresh = vi
+      .spyOn(this.state, 'refreshDeviceState')
+      .mockResolvedValue(ok(ProviderSyncOutcome.Synced))
+    return { select, persist, restore, reset, load, refresh, fanOut, schedule }
+  }
+
   observePersistedVaultLoad(): MockInstance<VaultState['loadDb']> {
     vi.spyOn(
       this.lifecycle,
@@ -160,6 +205,158 @@ afterEach(() => {
 })
 
 describe('vault initialization lifecycle', () => {
+  test.each([true, false])(
+    'restores the selected held store before startup reads (auto-unlock %s)',
+    async (automatic) => {
+      const fixture = new VaultLifecycleFixture()
+      try {
+        const { select, persist, restore, reset, load, refresh } =
+          fixture.prepareHeldVaultRestart(activeVaultScope('selected'))
+        vi.spyOn(fixture.state, 'shouldAutoUnlock').mockReturnValue(automatic)
+        await fixture.lifecycle.initOnce()
+        expect(fixture.state.errorMsg).toBe('')
+        expect(select).not.toHaveBeenCalled()
+        expect(restore).toHaveBeenCalledBefore(persist)
+        expect(restore).toHaveBeenCalledExactlyOnceWith('selected')
+        expect(restore).toHaveBeenCalledBefore(automatic ? load : refresh)
+        expect(reset).not.toHaveBeenCalled()
+      } finally {
+        fixture.dispose()
+      }
+    },
+  )
+
+  test.each([true, false])(
+    'a catalog display default never starts a provider read (stale auth selection %s)',
+    async (stale) => {
+      const fixture = new VaultLifecycleFixture()
+      try {
+        const {
+          restore,
+          reset,
+          load,
+          refresh,
+          persist,
+          select,
+          fanOut,
+          schedule,
+        } = fixture.prepareHeldVaultRestart(
+          stale ? activeVaultScope('selected') : unselectedVaultScope(),
+        )
+        fixture.state.localVaultPresent = false
+        vi.spyOn(fixture.state, 'shouldAutoUnlock').mockReturnValue(true)
+        await fixture.lifecycle.initOnce()
+        expect(fixture.state.errorMsg).toBe('')
+        expect(restore).not.toHaveBeenCalled()
+        expect(reset).not.toHaveBeenCalled()
+        expect(fixture.state.hasActiveVaultStore).toBe(false)
+        expect(select).not.toHaveBeenCalled()
+        expect(persist).not.toHaveBeenCalled()
+        expect(load).not.toHaveBeenCalled()
+        expect(refresh).not.toHaveBeenCalled()
+        expect(fanOut).not.toHaveBeenCalled()
+        expect(schedule).not.toHaveBeenCalled()
+      } finally {
+        fixture.dispose()
+      }
+    },
+  )
+
+  test.each([true, false])(
+    'a different keyring’s active vault stays unselected (auto-unlock %s)',
+    async (automatic) => {
+      const fixture = new VaultLifecycleFixture()
+      try {
+        const {
+          restore,
+          reset,
+          load,
+          refresh,
+          persist,
+          select,
+          fanOut,
+          schedule,
+        } = fixture.prepareHeldVaultRestart(activeVaultScope('first'))
+        vi.mocked(fixture.state.refreshLocalVaultCatalog).mockImplementation(
+          async () => {
+            fixture.state.openActiveVault('selected')
+            return ok(fixture.state.localVaultCatalog)
+          },
+        )
+        restore.mockResolvedValue(NookActiveVaultSelectionState.NotSelected)
+        vi.spyOn(fixture.state, 'shouldAutoUnlock').mockReturnValue(automatic)
+        await fixture.lifecycle.initOnce()
+        expect(fixture.state.errorMsg).toBe('')
+        expect(fixture.state.isInitializing).toBe(false)
+        expect(fixture.state.hasActiveVaultStore).toBe(false)
+        expect(restore).toHaveBeenCalledExactlyOnceWith('selected')
+        expect(reset).not.toHaveBeenCalled()
+        expect(select).not.toHaveBeenCalled()
+        expect(persist).not.toHaveBeenCalled()
+        expect(load).not.toHaveBeenCalled()
+        expect(refresh).not.toHaveBeenCalled()
+        expect(fanOut).not.toHaveBeenCalled()
+        expect(schedule).not.toHaveBeenCalled()
+      } finally {
+        fixture.dispose()
+      }
+    },
+  )
+
+  test('a pending enrollment keeps its own selection even with another held vault', async () => {
+    const fixture = new VaultLifecycleFixture()
+    try {
+      const { restore, load, refresh } = fixture.prepareHeldVaultRestart(
+        activeVaultScope('selected'),
+      )
+      fixture.state.pendingEnrollmentFromUrl = 'pending'
+      vi.spyOn(wasm, 'has_active_local_vault').mockResolvedValue(true)
+      await fixture.lifecycle.initOnce()
+      expect(restore).not.toHaveBeenCalled()
+      expect(load).not.toHaveBeenCalled()
+      expect(refresh).not.toHaveBeenCalled()
+      expect(fixture.state.enrollmentFromUrlPending).toBe(true)
+    } finally {
+      fixture.dispose()
+    }
+  })
+
+  test('a replaced selection cannot publish the previous grant or start a provider read', async () => {
+    const fixture = new VaultLifecycleFixture()
+    try {
+      const { restore, persist, load, refresh } =
+        fixture.prepareHeldVaultRestart(activeVaultScope('selected'))
+      restore.mockImplementation(async () => {
+        fixture.state.openActiveVault('first')
+        return NookActiveVaultSelectionState.Selected
+      })
+      await fixture.lifecycle.initOnce()
+      expect(restore).toHaveBeenCalledOnce()
+      expect(fixture.state.errorMsg).not.toBe('')
+      expect(persist).not.toHaveBeenCalled()
+      expect(load).not.toHaveBeenCalled()
+      expect(refresh).not.toHaveBeenCalled()
+    } finally {
+      fixture.dispose()
+    }
+  })
+
+  test('a rejected store binding stops startup before any provider read', async () => {
+    const fixture = new VaultLifecycleFixture()
+    try {
+      const { restore, load, refresh } = fixture.prepareHeldVaultRestart(
+        activeVaultScope('selected'),
+      )
+      restore.mockRejectedValue(new Error('selection changed'))
+      await fixture.lifecycle.initOnce()
+      expect(restore).toHaveBeenCalledOnce()
+      expect(fixture.state.errorMsg).not.toBe('')
+      expect(load).not.toHaveBeenCalled()
+      expect(refresh).not.toHaveBeenCalled()
+    } finally {
+      fixture.dispose()
+    }
+  })
   test('keeps an explicitly locked website vault locked', () => {
     const fixture = new VaultLifecycleFixture()
     try {
@@ -255,6 +452,39 @@ describe('vault initialization lifecycle', () => {
       fixture.dispose()
     }
   })
+
+  test.each([
+    ok(ProviderSyncOutcome.Synced),
+    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+  ])(
+    'keeps vault selection gated until the startup device refresh settles (%#)',
+    async (result) => {
+      const fixture = new VaultLifecycleFixture()
+      try {
+        fixture.state.localVaultPresent = true
+        fixture.prepareAutomaticUnlock(DeviceProtectionStatus.Unlocked)
+        const loadDb = fixture.observePersistedVaultLoad()
+        vi.spyOn(fixture.state, 'shouldAutoUnlock').mockReturnValue(false)
+        let busyDuringRefresh = false
+        vi.spyOn(fixture.state, 'refreshDeviceState').mockImplementation(
+          async () => {
+            await Promise.resolve()
+            busyDuringRefresh = fixture.state.isInitializing
+            return result
+          },
+        )
+        await fixture.lifecycle.initOnce()
+        expect(busyDuringRefresh).toBe(true)
+        expect(fixture.state.isInitializing).toBe(false)
+        expect(fixture.state.errorMsg).toBe(
+          result.isErr() ? result.error.translationKey : '',
+        )
+        expect(loadDb).not.toHaveBeenCalled()
+      } finally {
+        fixture.dispose()
+      }
+    },
+  )
 
   test('defers website unlock while an invite link waits to be admitted', async () => {
     const fixture = new VaultLifecycleFixture()

@@ -412,6 +412,7 @@ impl NookVaultManager {
         members_key: &str,
     ) -> Result<(), NookError> {
         self.vault.projection = VaultSessionProjection::Unhydrated;
+        self.event_log.checkpoint = event_log::PullCheckpoint::Unverified;
         self.vault.secrets_key = secrets_key.to_owned();
         self.vault.members_key = members_key.to_owned();
         let parsed_secrets = SymmetricKey::parse(secrets_key)?;
@@ -420,6 +421,7 @@ impl NookVaultManager {
     }
 
     pub(in crate::manager) fn clear_vault_keys(&mut self) {
+        self.event_log.clear_discovery();
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.vault.secrets_key.zeroize();
         self.vault.members_key.zeroize();
@@ -795,7 +797,13 @@ mod tests {
         let stub = FetchStub::install(Vec::new()).map_err(|error| anyhow::anyhow!("{error}"))?;
         let event_id = nook_core::EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         match manager
-            .put_current_provider_event_if_absent(&event_id, b"not an event")
+            .publish_events_at(
+                &manager.current_vault_location()?,
+                super::event_log::ManifestWrite {
+                    approved: &std::collections::BTreeSet::new(),
+                    events: &[(event_id, b"not an event".to_vec().into())],
+                },
+            )
             .await
         {
             Err(NookError::Serialization(message)) => {
