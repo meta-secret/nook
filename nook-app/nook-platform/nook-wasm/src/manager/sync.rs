@@ -7,13 +7,14 @@
 use super::{CeremonyState, NookVaultManager, SyncOutbox};
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
+use crate::vault_api_local::NookActiveVaultSelectionState;
 use crate::{NookDatabase, VaultSnapshotLookup};
 
 use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
 use nook_core::{
-    ActiveVaultScope, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
-    VaultFormatDocument, i18n_keys,
+    ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
+    StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument, i18n_keys,
 };
 use std::mem;
 use wasm_bindgen::JsError;
@@ -23,11 +24,14 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     /// Bind the held vault selected at startup before the first provider pull.
     /// This only scopes discovery. It grants no keys and never resets a ceremony.
-    pub async fn restore_active_vault_session(&mut self, store_id: &str) -> Result<(), JsError> {
+    pub async fn restore_active_vault_session(
+        &mut self,
+        store_id: &str,
+    ) -> Result<NookActiveVaultSelectionState, JsError> {
         let selected = StoreId::parse(store_id)?;
         let id = selected.as_str();
         let refused = || JsError::new(i18n_keys::ERRORS_VAULT_SELECTION_FAILED);
-        self.unlocked_app_key()?;
+        let app_key = self.unlocked_app_key()?;
         if !self.vault.store_id.is_empty() && self.vault.store_id != id {
             return Err(refused());
         }
@@ -44,6 +48,25 @@ impl NookVaultManager {
                 ))
         {
             return Err(refused());
+        }
+        let directory = NookDatabase::load_identity_directory().await?;
+        let AppKeyIdentityMembership::Enrolled(current) =
+            directory.identity_for_app_key(&app_key)?
+        else {
+            return Ok(NookActiveVaultSelectionState::NotSelected);
+        };
+        let granted = directory.identities().iter().any(|identity| {
+            identity.identity_id == current
+                && IdentityVaultAppGrant {
+                    identity,
+                    store_id: &selected,
+                    app_id: app_key.app_id(),
+                }
+                .classify()
+                    == IdentityVaultAppGrantKind::Granted
+        });
+        if !granted {
+            return Ok(NookActiveVaultSelectionState::NotSelected);
         }
         let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
             return Err(refused());
@@ -63,7 +86,7 @@ impl NookVaultManager {
         if self.vault.store_id.is_empty() {
             id.clone_into(&mut self.vault.store_id);
         }
-        Ok(())
+        Ok(NookActiveVaultSelectionState::Selected)
     }
 
     /// Only for additional focus/online wakes. Periodic and explicit sync always run.
@@ -224,17 +247,31 @@ mod browser_tests {
         owner.use_unlocked_app_key(&device, String::new());
         owner.initialize_genesis_vault(&device)?;
         owner.initialize_empty().await?;
+        owner.ensure_identity_after_connect(&device).await?;
         let held = owner.vault_store_id();
         let other = StoreId::generate()?;
         let mut fresh = NookVaultManager::new();
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         fresh.use_unlocked_app_key(&device, String::new());
-        assert!(
-            fresh
-                .restore_active_vault_session(other.as_str())
-                .await
-                .is_err()
+        assert_eq!(
+            fresh.restore_active_vault_session(other.as_str()).await?,
+            NookActiveVaultSelectionState::NotSelected
         );
+        let second = nook_core::DeviceIdentity::generate()?;
+        NookDatabase::ensure_local_identity_for_app_key(
+            crate::IdentityDbEnsureLocalIdentityForAppKey {
+                app_key: &second,
+                label: "Second",
+            },
+        )
+        .await?;
+        fresh.use_unlocked_app_key(&second, String::new());
+        assert_eq!(
+            fresh.restore_active_vault_session(&held).await?,
+            NookActiveVaultSelectionState::NotSelected
+        );
+        assert!(fresh.vault.store_id.is_empty());
+        fresh.use_unlocked_app_key(&device, String::new());
         NookDatabase::set_active_vault_id(other.as_str()).await?;
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         assert!(fresh.vault.store_id.is_empty());
@@ -246,7 +283,10 @@ mod browser_tests {
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         assert!(fresh.event_log.enabled);
         fresh.event_log.enabled = false;
-        fresh.restore_active_vault_session(&held).await?;
+        assert_eq!(
+            fresh.restore_active_vault_session(&held).await?,
+            NookActiveVaultSelectionState::Selected
+        );
         assert_eq!(fresh.vault.store_id, held);
         assert!(!fresh.vault.crypto.is_unlocked());
         assert!(fresh.vault.secrets_key.is_empty());
