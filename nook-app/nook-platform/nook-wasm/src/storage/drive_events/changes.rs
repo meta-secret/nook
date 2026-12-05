@@ -5,14 +5,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+mod verification;
 
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
 use serde::Deserialize;
 
-use super::{DriveEventFile, DriveEventStore, ListedEvent, ListingQuality, PageCompletion};
+use super::{
+    DriveChecksum, DriveEventFile, DriveEventStore, ListedEvent, ListingQuality, PageCompletion,
+};
 use crate::NookError;
-use crate::storage::event_store::EventStore;
 
 /// The manager scopes this to the exact prepared connection, including its
 /// authorization. A newly resolved namespace must also match before reuse.
@@ -31,7 +33,14 @@ struct DriveIndex {
     location: EventLogLocation,
     cursor: ChangeToken,
     // Drive names are not unique. Removing one copy must leave its siblings.
-    files: BTreeMap<String, EventId>,
+    files: BTreeMap<String, IndexedEvent>,
+    verified: BTreeMap<EventId, nook_core::Sha256Hex>,
+}
+
+#[derive(Clone)]
+struct IndexedEvent {
+    id: EventId,
+    checksum: DriveChecksum,
 }
 
 #[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -138,7 +147,13 @@ impl DriveIndex {
                     && let ListedEvent::Event(event_id) =
                         DriveEventStore::drive_listed_event_id(&file.metadata)
                 {
-                    self.files.insert(file_id, EventId::parse(&event_id)?);
+                    self.files.insert(
+                        file_id,
+                        IndexedEvent {
+                            id: EventId::parse(&event_id)?,
+                            checksum: file.metadata.sha256_checksum,
+                        },
+                    );
                 }
             }
             _ => {
@@ -183,7 +198,7 @@ impl DriveEventStore<'_> {
                 ("pageToken", token.0.as_str()),
                 ("includeRemoved", "true"),
                 ("pageSize", "1000"),
-                ("fields", "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,trashed,appProperties,createdTime))"),
+                ("fields", "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,trashed,appProperties,createdTime,sha256Checksum))"),
             ])
             .send()
             .await.map_err(|_| NookError::Drive("Drive changes request failed".to_owned()))?;
@@ -203,6 +218,7 @@ impl DriveEventStore<'_> {
         &self,
         client: &Client,
         mut index: DriveIndex,
+        dirty: &mut BTreeSet<EventId>,
     ) -> Result<FeedResult, NookError> {
         let mut seen = BTreeSet::new();
         loop {
@@ -224,10 +240,17 @@ impl DriveEventStore<'_> {
                 _ => return Err(NookError::Drive("Incomplete Drive change page".to_owned())),
             };
             for change in page.changes {
+                let file_id = change.file_id.clone();
+                if let Some(file) = index.files.get(&file_id) {
+                    dirty.insert(file.id.clone());
+                }
                 index = match index.apply(change)? {
                     FeedResult::Current(updated) => updated,
                     FeedResult::InspectFolder => return Ok(FeedResult::InspectFolder),
                 };
+                if let Some(file) = index.files.get(&file_id) {
+                    dirty.insert(file.id.clone());
+                }
             }
             match continuation {
                 PageAdvance::Continue(next) => index.cursor = next,
@@ -239,49 +262,68 @@ impl DriveEventStore<'_> {
         }
     }
 
-    /// Used only on vault pulls. Reads and checked uploads still use live files.
+    /// The same scoped discovery guards both pulls and checked publication.
     pub(crate) async fn discover_event_ids(
         &self,
         discovery: &mut DriveDiscovery,
     ) -> Result<BTreeSet<EventId>, NookError> {
         let client = Client::new();
-        let (index, quality) = match mem::take(&mut discovery.0) {
+        let mut dirty = BTreeSet::new();
+        let mut local = nook_core::LocalEventStore::new();
+        let index = match mem::take(&mut discovery.0) {
             DiscoveryState::Current(index)
                 if index.parent == self.parent && index.location == *self.location =>
             {
-                (index, ListingQuality::Complete)
+                index
             }
             DiscoveryState::Current(_) | DiscoveryState::Cold => {
                 let cursor = self.drive_start(&client).await?;
                 let listing = self.drive_listing().await?;
+                if let EventLogLocation::Vault(store) = self.location {
+                    local =
+                        crate::NookDatabase::load_local_event_store_strict(store.as_str()).await?;
+                }
+                if matches!(listing.quality, ListingQuality::SkippedRows) {
+                    return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
+                }
                 let mut files = BTreeMap::new();
                 for event in listing.events {
+                    dirty.insert(event.event_id.clone());
                     if event.file_id.trim().is_empty()
-                        || files.insert(event.file_id, event.event_id).is_some()
+                        || files
+                            .insert(
+                                event.file_id,
+                                IndexedEvent {
+                                    id: event.event_id,
+                                    checksum: event.checksum,
+                                },
+                            )
+                            .is_some()
                     {
                         return Err(NookError::Drive(
                             "Invalid or duplicate Drive file ID".to_owned(),
                         ));
                     }
                 }
-                (
-                    DriveIndex {
-                        parent: self.parent.clone(),
-                        location: self.location.clone(),
-                        cursor,
-                        files,
-                    },
-                    listing.quality,
-                )
+                DriveIndex {
+                    parent: self.parent.clone(),
+                    location: self.location.clone(),
+                    cursor,
+                    files,
+                    verified: BTreeMap::new(),
+                }
             }
         };
-        match self.drain_changes(&client, index).await? {
-            FeedResult::InspectFolder => self.event_ids().await,
+        match self.drain_changes(&client, index, &mut dirty).await? {
+            // A parent or visibility change requires a new authenticated
+            // resolution, never another read through the old folder ID.
+            FeedResult::InspectFolder => Err(NookError::Drive(
+                "Drive inventory changed or lost visibility".to_owned(),
+            )),
             FeedResult::Current(index) => {
-                let ids = index.files.values().cloned().collect();
-                if matches!(quality, ListingQuality::Complete) {
-                    discovery.0 = DiscoveryState::Current(index);
-                }
+                let index = index.verified_changes(self, &dirty, &local).await?;
+                let ids = index.verified.keys().cloned().collect();
+                discovery.0 = DiscoveryState::Current(index);
                 Ok(ids)
             }
         }
@@ -290,6 +332,8 @@ impl DriveEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
+    mod publication;
+
     use super::{DiscoveryState, DriveEventStore};
     use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
@@ -321,6 +365,7 @@ mod tests {
         trashed: bool,
         app_properties: Properties,
         created_time: &'static str,
+        sha256_checksum: String,
     }
     impl File {
         fn event(id: &'static str, digest: &str) -> Self {
@@ -334,6 +379,7 @@ mod tests {
                     event_id: format!("sha256u:{digest}"),
                 },
                 created_time: "2026-11-01T12:00:00Z",
+                sha256_checksum: nook_core::Sha256Hex::from_bytes(digest.as_bytes()).into_inner(),
             }
         }
         fn change(self) -> Delta {
@@ -583,7 +629,8 @@ mod tests {
             store.discover_event_ids(&mut discovery).await?,
             Fixture::ids(&[FIRST, SECOND])?
         );
-        assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
+        assert!(store.discover_event_ids(&mut discovery).await.is_err());
+        assert!(matches!(discovery.0, DiscoveryState::Cold));
         assert_eq!(stub.calls().len(), 5);
         Ok(())
     }
@@ -663,7 +710,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn folder_and_visibility_changes_inspect_the_current_inventory() -> anyhow::Result<()> {
+    async fn folder_and_visibility_changes_require_a_fresh_resolution() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let store = fixture.store("vault");
         let folder = File {
@@ -691,15 +738,14 @@ mod tests {
                     vec![change],
                     Continuation::NewStartPageToken("next"),
                 )?,
-                Fixture::empty()?,
             ])?;
             assert_eq!(
                 store.discover_event_ids(&mut discovery).await?,
                 Fixture::ids(&[FIRST])?
             );
-            assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
+            assert!(store.discover_event_ids(&mut discovery).await.is_err());
             assert!(matches!(discovery.0, DiscoveryState::Cold));
-            assert!(stub.calls().last().is_some_and(|call| call.contains(FILES)));
+            assert_eq!(stub.calls().len(), 4);
         }
         Ok(())
     }
@@ -830,11 +876,6 @@ mod tests {
                 FILES,
                 r#"{"files":[{"id":"truncated","name":"ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml","appProperties":{"event_id":"sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0"}}]}"#,
             ),
-            Fixture::page(
-                "initial",
-                vec![File::event("b", SECOND).change()],
-                Continuation::NewStartPageToken("discard"),
-            )?,
             Fixture::start()?,
             Fixture::inventory(
                 vec![unrelated, File::event("b", SECOND)],
@@ -844,11 +885,11 @@ mod tests {
             Fixture::idle("warm")?,
         ])?;
         let expected = Fixture::ids(&[SECOND])?;
-        assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
+        assert!(store.discover_event_ids(&mut discovery).await.is_err());
         assert!(matches!(discovery.0, DiscoveryState::Cold));
         assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
         assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
-        assert_eq!(stub.calls().len(), 7);
+        assert_eq!(stub.calls().len(), 6);
         Ok(())
     }
 }
