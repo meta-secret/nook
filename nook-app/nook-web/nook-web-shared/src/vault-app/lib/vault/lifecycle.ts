@@ -20,6 +20,7 @@ import {
   DeviceIdentityInitializationMode,
   DeviceProtectionDeviceModeState,
   DeviceProtectionStatus,
+  JoinEnrollmentState,
   configured_vault_application,
   has_active_local_vault,
   set_active_vault,
@@ -32,6 +33,7 @@ import {
 import * as sentinelGenesisActions from "$lib/vault/sentinel-genesis";
 import {
   ActiveVaultKind,
+  LoginSetupKind,
   LocalVaultCatalogKind,
 } from "$lib/vault/state/provider.svelte";
 import {
@@ -425,6 +427,19 @@ class DeviceInitializationContinuation {
       initialization,
     );
   }
+  private get resumingLocalVault(): boolean {
+    const state = this.state;
+    return (
+      state.localVaultPresent &&
+      !state.isAuthenticated &&
+      !state.addProviderOpen &&
+      state.loginSetup.kind === LoginSetupKind.Inactive &&
+      state.enrollmentLinkState.kind === EnrollmentLinkKind.Absent &&
+      state.joinEnrollmentPrompt === JoinEnrollmentState.None &&
+      !state.awaitingJoinApproval
+    );
+  }
+
   async continue(): Promise<
     Result<
       DeviceIdentityInitializationSnapshot,
@@ -432,6 +447,7 @@ class DeviceInitializationContinuation {
     >
   > {
     const state = this.state;
+    const epoch = state.sessionEpoch;
     const initialized = await this.initializeCurrentDeviceIdentity();
     if (initialized.isErr()) return storageErr(initialized.error);
     const pending = await state.enqueueStorage(async () => {
@@ -475,6 +491,9 @@ class DeviceInitializationContinuation {
     if (catalogRefresh3.isErr()) {
       return storageErr(catalogRefresh3.error);
     }
+    // Preserve the existing selection separately from the catalog's display
+    // default. The first row alone is never authority to scope a remote read.
+    const selected = state.activeVault;
     if (
       state.activeVault.kind === ActiveVaultKind.Closed &&
       state.localVaultCatalog.kind === LocalVaultCatalogKind.Available
@@ -498,6 +517,41 @@ class DeviceInitializationContinuation {
       return storageErr(new NativeVaultStorageFailure(failure));
     }
     if (state.localVaultPresent) {
+      if (
+        selected.kind === ActiveVaultKind.Open &&
+        !pending.value &&
+        this.resumingLocalVault
+      ) {
+        // The first provider read can precede the user's vault unlock. Bind
+        // the verified local selection without resetting or unlocking a session.
+        const current = (): boolean => {
+          const admitted = state.admitManager();
+          return (
+            admitted.isOk() &&
+            admitted.value === this.manager &&
+            state.sessionEpoch === epoch &&
+            state.activeVault === selected &&
+            this.resumingLocalVault &&
+            !state.localDataDeletionStarted &&
+            (state.deviceProtectionReady || state.deviceAuthorizationInProgress)
+          );
+        };
+        const stale = () =>
+          new StorageOperationFailure(
+            StorageOperationFailureKind.GenerationChanged,
+          );
+        const restored = await state.enqueueStorage(async () => {
+          if (!current()) return storageErr(stale());
+          try {
+            await this.manager.restore_active_vault_session(selected.storeId);
+            return storageOk(selected.storeId);
+          } catch (failure) {
+            return storageErr(new NativeVaultStorageFailure(failure));
+          }
+        });
+        if (restored.isErr()) return storageErr(restored.error);
+        if (!current()) return storageErr(stale());
+      }
       state.useThisBrowser();
     } else {
       state.applyActiveProviderCredentials();
