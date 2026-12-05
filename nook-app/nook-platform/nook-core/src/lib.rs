@@ -316,11 +316,12 @@ pub use nook_event_log::{
     GenesisImportRequest, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
     LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
     LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, ObservedHeads, ProjectedSecret, ProjectedSecretLifecycle,
-    ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch, RemoteEventBatch,
-    RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity, SecretFingerprint,
-    SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload, SigningIdentity,
-    VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation, VaultProjection,
+    LocalRemoteUnionOutcome, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
+    ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
+    RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
+    SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
+    VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryUpdate, ManifestAddition, ManifestChange, ManifestDocument,
