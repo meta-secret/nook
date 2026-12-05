@@ -30,27 +30,44 @@ struct PartitionSnapshot {
     document: String,
 }
 
+/// Oversized valid histories retain their rollback floor and restart cold.
+pub enum CloudInventorySave {
+    Ready(CloudInventoryCheckpoint),
+    TooLarge,
+}
+
 impl CloudInventory {
     /// Save compact documents, without a second serialized membership index.
-    pub fn checkpoint(&self) -> EventResult<CloudInventoryCheckpoint> {
+    pub fn bounded_checkpoint(&self) -> EventResult<CloudInventorySave> {
+        self.save_with_budget(MAX_ENCODED_BYTES)
+    }
+
+    fn save_with_budget(&self, mut remaining: usize) -> EventResult<CloudInventorySave> {
         let prior = self
             .observed
             .as_ref()
             .ok_or(EventError::InvalidManifestChange)?;
         let mut partitions = Vec::with_capacity(prior.partitions.len());
-        let mut remaining = MAX_ENCODED_BYTES;
         for (key, partition) in &prior.partitions {
-            let snapshot = partition.checkpoint(*key)?;
-            remaining = remaining
-                .checked_sub(snapshot.document.len())
-                .ok_or(EventError::InvalidManifestChange)?;
-            partitions.push(snapshot);
+            let bytes = partition.document.save_nocompress();
+            if bytes.len() > MAX_SHARD_BYTES {
+                return Ok(CloudInventorySave::TooLarge);
+            }
+            let Some(rest) = remaining.checked_sub(bytes.len().div_ceil(3) * 4) else {
+                return Ok(CloudInventorySave::TooLarge);
+            };
+            remaining = rest;
+            partitions.push(PartitionSnapshot {
+                prefix: key.0,
+                checksum: Sha256Hex::from_bytes(&bytes),
+                document: STANDARD.encode(bytes),
+            });
         }
-        Ok(CloudInventoryCheckpoint {
+        Ok(CloudInventorySave::Ready(CloudInventoryCheckpoint {
             target: prior.target.clone(),
             placement: prior.placement.0.0.clone(),
             partitions,
-        })
+        }))
     }
 
     /// Restore only after authenticating the local envelope. A cache miss or
@@ -105,18 +122,6 @@ impl CloudInventory {
 }
 
 impl ManifestDocument {
-    fn checkpoint(&self, key: Partition) -> EventResult<PartitionSnapshot> {
-        let bytes = self.document.save_nocompress();
-        if bytes.len() > MAX_SHARD_BYTES {
-            return Err(EventError::InvalidManifestChange);
-        }
-        Ok(PartitionSnapshot {
-            prefix: key.0,
-            checksum: Sha256Hex::from_bytes(&bytes),
-            document: STANDARD.encode(bytes),
-        })
-    }
-
     fn restore(snapshot: PartitionSnapshot, placement: &ManifestPlacement) -> EventResult<Self> {
         if snapshot.document.is_empty() || snapshot.document.len() > MAX_SHARD_BYTES.div_ceil(3) * 4
         {
@@ -192,6 +197,29 @@ mod tests {
     use super::*;
     use crate::PlacedNamespace;
     use nook_auth2::IdentityId;
+
+    impl CloudInventory {
+        fn checkpoint(&self) -> EventResult<CloudInventoryCheckpoint> {
+            match self.bounded_checkpoint()? {
+                CloudInventorySave::Ready(saved) => Ok(saved),
+                CloudInventorySave::TooLarge => Err(EventError::InvalidManifestChange),
+            }
+        }
+    }
+
+    #[test]
+    fn oversized_checkpoint_is_distinct_from_uninitialized_inventory() -> anyhow::Result<()> {
+        let fixture = Fixture::small()?;
+        let empty = CloudInventory::default();
+        assert!(empty.bounded_checkpoint().is_err());
+        let ready = empty.observe(fixture.update())?;
+        assert!(matches!(
+            ready.save_with_budget(1)?,
+            CloudInventorySave::TooLarge
+        ));
+        assert_eq!(ready.event_ids(), fixture.ids);
+        Ok(())
+    }
 
     struct Fixture {
         target: Sha256Hex,
@@ -296,6 +324,37 @@ mod tests {
             .ok_or(EventError::InvalidManifestChange)?
             .prefix = [0, 0];
         assert!(CloudInventory::restore(misplaced, fixture.update()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn even_a_correct_actor_cannot_restore_false_or_hidden_operations() -> anyhow::Result<()> {
+        use automerge::transaction::Transactable;
+
+        let fixture = Fixture::small()?;
+        let key = fixture
+            .ids
+            .first()
+            .ok_or(EventError::InvalidManifestChange)?;
+        let actor = ManifestPublisher::for_event(key)
+            .actor(&ManifestPlacement::for_namespace(&fixture.placement));
+        let mut document = Automerge::new().with_actor(actor);
+        for marker in [false, true] {
+            let mut transaction = document.transaction();
+            transaction.put(ROOT, key.as_str(), marker)?;
+            transaction.commit();
+            let mut saved = CloudInventory::default()
+                .observe(fixture.update())?
+                .checkpoint()?;
+            let shard = saved
+                .partitions
+                .first_mut()
+                .ok_or(EventError::InvalidManifestChange)?;
+            let bytes = document.save_nocompress();
+            shard.checksum = Sha256Hex::from_bytes(&bytes);
+            shard.document = STANDARD.encode(bytes);
+            assert!(CloudInventory::restore(saved, fixture.update()).is_err());
+        }
         Ok(())
     }
 
