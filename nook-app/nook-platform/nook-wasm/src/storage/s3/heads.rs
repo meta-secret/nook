@@ -40,7 +40,7 @@ impl S3Storage<'_> {
                 .await
                 .map_err(|error| NookError::Network(error.without_url()))?
             {
-                body = body.with_chunk(chunk)?;
+                body = body.with_chunk(&chunk)?;
             }
         }
         Ok(S3Response {

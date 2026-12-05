@@ -60,9 +60,9 @@ pub struct S3HeadBody {
 }
 
 impl S3HeadBody {
-    pub fn with_chunk(mut self, chunk: Bytes) -> Result<Self, S3RequestFailure> {
-        self.payload.check_chunk(&self.received, &chunk)?;
-        self.received.extend_from_slice(&chunk);
+    pub fn with_chunk(mut self, chunk: &Bytes) -> Result<Self, S3RequestFailure> {
+        self.payload.check_chunk(&self.received, chunk)?;
+        self.received.extend_from_slice(chunk);
         Ok(self)
     }
 }
@@ -362,10 +362,10 @@ mod tests {
             let chunk = Bytes::from_static(b"x");
             let full = payload
                 .body()
-                .with_chunk(Bytes::from(vec![0; limit - 1]))?
-                .with_chunk(chunk.clone())?;
+                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
+                .with_chunk(&chunk)?;
             assert!(matches!(
-                full.with_chunk(chunk),
+                full.with_chunk(&chunk),
                 Err(S3RequestFailure::MalformedResponse)
             ));
         }
