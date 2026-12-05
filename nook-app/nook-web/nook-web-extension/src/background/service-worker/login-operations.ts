@@ -2,6 +2,7 @@ import type {
   LoginSubmissionCapture,
   LoginSaveCommitEvidence,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { ExtensionRuntimeRequestType } from '../../lib/extension-runtime-request-type'
 import { LoginSaveBrowserSender } from './login-save-browser-sender'
 import {
   NookWebsiteLoginSaveDecision,
@@ -51,6 +52,30 @@ type WebsiteLoginSaveOfferArgs = {
     }
   }
   sender: chrome.runtime.MessageSender
+}
+
+// The submitting document may already have navigated. Address its frame,
+// never its old document, and send no offer, origin or credential metadata.
+async function notifyLoginSaveStaged(
+  sender: ReturnType<LoginSaveBrowserSender['read']>,
+): Promise<void> {
+  const notice: Parameters<typeof chrome.tabs.sendMessage>[1] = {
+    type: ExtensionRuntimeRequestType.LoginSaveStaged,
+  }
+  const target: chrome.tabs.MessageSendOptions = { frameId: sender.frame_id }
+  const deliver = () => chrome.tabs.sendMessage(sender.tab_id, notice, target)
+  try {
+    await deliver()
+  } catch {
+    // A navigation can temporarily leave the frame without a receiver.
+    // Its first scan also checks the store if both deliveries miss it.
+    await new Promise<void>((resolve) => setTimeout(resolve, 250))
+    try {
+      await deliver()
+    } catch {
+      return
+    }
+  }
 }
 
 export async function websiteLoginSaveOffer({
@@ -183,7 +208,10 @@ export async function websiteLoginSaveOffer({
       kind: 'offer-available',
       offer,
     }
-    return decode_website_login_save_offer_response(envelope)
+    const decoded = decode_website_login_save_offer_response(envelope)
+    if (decoded.kind === 'offer-available')
+      void notifyLoginSaveStaged(browserSender)
+    return decoded
   } finally {
     pendingPassword.value = ''
     capturedValues.fill('')

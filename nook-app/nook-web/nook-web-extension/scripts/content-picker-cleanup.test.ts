@@ -664,6 +664,9 @@ test('keeps a submitted login offer when the success page advances the scan', as
   const initialSequence = scanState.sequence
   const staging = native.capture(loginSaveInteraction)
   scanState.sequence = initialSequence + 1
+  loginSaveInteraction.pendingSaveStaged()
+  await loginSaveInteraction.loadPendingSaveOffer()
+  expect(scanState.sequence).toBe(initialSequence + 1)
 
   resolveDeferredRuntimeResponse({
     response: {
@@ -673,6 +676,8 @@ test('keeps a submitted login offer when the success page advances the scan', as
     subsequentResponse: { kind: 'unavailable' },
   })
   await staging
+  loginSaveInteraction.pendingSaveStaged()
+  await loginSaveInteraction.loadPendingSaveOffer()
 
   expect(saveOfferState.watch.kind).toBe(SavePageWatchKind.Watching)
   const expectedClearedCapture: ClearedLoginCaptureExpectation = {

@@ -861,6 +861,9 @@ void runAfterCompanionWasmReady({
       authenticationScanRenderLifecycle.schedule()
     }
     window.addEventListener('message', handleWindowMessage)
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) loginSaveInteraction.pendingSaveStaged()
+    })
     for (const eventName of AUTHENTICATION_VIEWPORT_EVENTS) {
       const options: AddEventListenerOptions = {
         capture: eventName === 'scroll',
