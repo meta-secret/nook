@@ -110,13 +110,21 @@ function expectManifestSync(traffic: ReturnType<typeof observeSync>) {
 
 async function completedSync(page: Page) {
   await waitForVaultSyncIdle(page)
-  await page.evaluate(async () => {
-    const vault = window.__nookVault
-    if (!vault) throw new Error('Missing vault session')
-    const result = await vault.manualSync()
-    if (result.isErr()) throw new Error(result.error.translationKey)
-    if (result.value !== 'synced') throw new Error(result.value)
-  })
+  // A queued provider refresh can still own the operation. Retry only a skipped
+  // request. A provider error must fail the test, never be masked by a retry.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const vault = window.__nookVault
+          if (!vault) throw new Error('Missing vault session')
+          const result = await vault.manualSync()
+          if (result.isErr()) throw new Error(result.error.translationKey)
+          return result.value
+        }),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe('synced')
 }
 
 function vaultManifest(url: URL) {
@@ -222,10 +230,13 @@ test.describe('S3-compatible storage as the sync provider', () => {
       const row = peer.getByTestId('secret-row').filter({ hasText: key })
       await expect(row).toHaveCount(0)
       await disableLoginAutoUnlock(page)
+      const priorAttempts = traffic.vaultAttempts
       await page.reload()
       await page.unroute(manifest)
       await unlockVaultOnLogin(page)
       await completedSync(page)
+      expect(traffic.vaultAttempts).toBeGreaterThan(priorAttempts)
+      await completedSync(peer)
       await waitForSecretOnDevice(peer, key)
       await expect(row).toHaveCount(1)
       expect(await revealSecretValue(peer, key)).toBe(SECRET_VALUE)
@@ -256,6 +267,10 @@ test.describe('S3-compatible storage as the sync provider', () => {
     await expect.poll(() => committed).toBe(1)
     await waitForVaultSyncIdle(page)
     await page.unroute(vaultManifest)
+    await completedSync(page)
+    await disableLoginAutoUnlock(page)
+    await page.reload()
+    await unlockVaultOnLogin(page)
     await completedSync(page)
     expect(traffic.vaultAttempts).toBe(attempts + 1)
     expect(committed).toBe(1)
