@@ -97,7 +97,7 @@ impl S3HeadNamespace<'_> {
             listing: self.listing(),
             seen: BTreeSet::new(),
             inventory: S3PublisherHeads {
-                generation: self.generation(),
+                scope: self.scope(),
                 validators: BTreeMap::new(),
             },
         }
