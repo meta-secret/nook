@@ -41,7 +41,9 @@ import type {
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import { CompanionWasmRuntimeDeliveryKind } from "./companion-wasm-runtime-transport";
 import {
+  type AuthenticationPolicyInputs,
   authenticationPolicyInputsAreEmpty,
+  createAuthenticationPolicyInputs,
   evaluateCompanionAuthenticationPolicies,
 } from "./companion-authentication-policy-evaluation";
 import {
@@ -113,15 +115,7 @@ function companionExtensionRuntimePresent(): boolean {
 /** Owns this browser host’s resources and interaction lifecycle. */
 export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservation {
   private collectingPolicies:
-    | {
-        transportability: AuthenticationControlTransportability[];
-        advanceControls: AuthenticationAdvanceControlObservation[];
-        passwordDisclosureControls: AuthenticationAdvanceControlObservation[];
-        passkeyCandidates: AuthenticationDetailedPasskeyControlCandidateObservation[];
-        pageFacts: AuthenticationPageObservationFacts[];
-        authenticatorSetupHint: AuthenticationAuthenticatorSetupObservation;
-        backupCodesHint: boolean;
-      }
+    | (AuthenticationPolicyInputs & PrepareCompanionWorkflowPoliciesRequest)
     | false = false;
   private collectingSettledPageFacts:
     AuthenticationPageObservationFacts[] | false = false;
@@ -241,20 +235,11 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   async prepareCompanionWorkflowPolicies(
     request: PrepareCompanionWorkflowPoliciesRequest,
   ): Promise<void> {
-    const { authenticatorSetupHint, backupCodesHint } = request;
     this.preparedWorkflowHints = request;
     const collection = {
-      transportability: [] as AuthenticationControlTransportability[],
-      advanceControls: [] as AuthenticationAdvanceControlObservation[],
-      passwordDisclosureControls:
-        [] as AuthenticationAdvanceControlObservation[],
-      passkeyCandidates:
-        [] as AuthenticationDetailedPasskeyControlCandidateObservation[],
-      pageFacts: [] as AuthenticationPageObservationFacts[],
-      implicitSubmissions:
-        [] as AuthenticationImplicitSubmitActuationObservation[],
-      authenticatorSetupHint,
-      backupCodesHint,
+      ...createAuthenticationPolicyInputs(),
+      authenticatorSetupHint: request.authenticatorSetupHint,
+      backupCodesHint: request.backupCodesHint,
     };
     this.collectingPolicies = collection;
     try {
@@ -336,7 +321,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       const progress = response.activityProgress[index];
       if (progress) this.activityProgress.set(activity, progress);
     });
-    const settledPageFacts: AuthenticationPageObservationFacts[] = [];
+    const settledInputs = createAuthenticationPolicyInputs();
+    const settledPageFacts = settledInputs.pageFacts;
     this.collectingSettledPageFacts = settledPageFacts;
     try {
       this.summarizeAuthenticationWorkflowForms();
@@ -348,14 +334,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     if (settledPageFacts.length === 0) return;
     const settledDelivery = await evaluateCompanionAuthenticationPolicies(
       this.browser,
-      {
-        transportability: [],
-        advanceControls: [],
-        passwordDisclosureControls: [],
-        passkeyCandidates: [],
-        pageFacts: settledPageFacts,
-        implicitSubmissions: [],
-      },
+      settledInputs,
     );
     if (
       generation !== this.emptyScanGeneration ||
@@ -396,14 +375,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     );
     const implicitDelivery = await evaluateCompanionAuthenticationPolicies(
       this.browser,
-      {
-        transportability: [],
-        advanceControls: [],
-        passwordDisclosureControls: [],
-        passkeyCandidates: [],
-        pageFacts: [],
-        implicitSubmissions,
-      },
+      { ...createAuthenticationPolicyInputs(), implicitSubmissions },
     );
     if (
       generation !== this.emptyScanGeneration ||

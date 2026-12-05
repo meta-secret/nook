@@ -25,7 +25,7 @@ export type CompanionAuthenticationPolicyEvaluationRequest = {
   readonly implicitSubmissions: readonly AuthenticationImplicitSubmitActuationObservation[];
 };
 
-type MutablePolicyPayload = {
+export type AuthenticationPolicyInputs = {
   transportability: AuthenticationControlTransportability[];
   advanceControls: AuthenticationAdvanceControlObservation[];
   passwordDisclosureControls: AuthenticationAdvanceControlObservation[];
@@ -35,7 +35,7 @@ type MutablePolicyPayload = {
 };
 
 type PolicyPayloadBatch = {
-  payload: MutablePolicyPayload;
+  payload: AuthenticationPolicyInputs;
   transportabilityIndices: number[];
   advanceControlIndices: number[];
   passwordDisclosureControlIndices: number[];
@@ -85,16 +85,20 @@ type PolicyPayloadEntry =
       value: AuthenticationImplicitSubmitActuationObservation;
     };
 
+export function createAuthenticationPolicyInputs(): AuthenticationPolicyInputs {
+  return {
+    transportability: [],
+    advanceControls: [],
+    passwordDisclosureControls: [],
+    passkeyCandidates: [],
+    pageFacts: [],
+    implicitSubmissions: [],
+  };
+}
+
 function emptyPolicyPayloadBatch(): PolicyPayloadBatch {
   return {
-    payload: {
-      transportability: [],
-      advanceControls: [],
-      passwordDisclosureControls: [],
-      passkeyCandidates: [],
-      pageFacts: [],
-      implicitSubmissions: [],
-    },
+    payload: createAuthenticationPolicyInputs(),
     transportabilityIndices: [],
     advanceControlIndices: [],
     passwordDisclosureControlIndices: [],
@@ -117,7 +121,7 @@ export function authenticationPolicyInputsAreEmpty(
   );
 }
 
-function policyPayloadBytes(payload: MutablePolicyPayload): number {
+function policyPayloadBytes(payload: AuthenticationPolicyInputs): number {
   return new TextEncoder().encode(JSON.stringify(payload)).byteLength;
 }
 
