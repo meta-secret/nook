@@ -54,7 +54,7 @@ impl VaultProjection {
                             self.insert_secret(&entry.created_by, secret, entry.origin.clone())?;
                         }
                         _ => {
-                            self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?
+                            self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?;
                         }
                     }
                 }
