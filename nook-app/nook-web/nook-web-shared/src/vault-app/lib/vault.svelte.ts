@@ -18,7 +18,6 @@ import {
   set_vault_session_locked,
   ProviderSyncFreshness,
   ProviderSyncVisibility,
-  type NookProviderSyncRevision,
   type NookSecretPage,
   type StartSentinelGenesisArgs,
   type StoreId,
@@ -27,6 +26,7 @@ import type { ProviderKind } from "$lib/auth/providers";
 import type { VaultArchitecture } from "$lib/vault/architecture-model";
 import type {
   ProviderActionsContext,
+  ProviderSyncMetadataRequest,
   ProviderSyncRequest,
   SyncFromProvidersRequest,
   NookStorageConnection,
@@ -78,12 +78,6 @@ export {
 interface LocalVaultRenameRequest {
   readonly storeId: StoreId;
   readonly label: string;
-}
-
-interface ProviderSyncMetadataChange {
-  readonly providerId: string;
-  readonly yaml: string;
-  readonly revision: NookProviderSyncRevision;
 }
 
 interface ReplacementConflictChoice {
@@ -584,17 +578,10 @@ export class VaultState extends VaultRuntimeState {
     });
   }
 
-  async updateProviderSyncMetadata({
-    providerId,
-    yaml,
-    revision,
-  }: ProviderSyncMetadataChange) {
-    // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
-    return new syncActions.VaultSyncActions(this).updateProviderSyncMetadata({
-      providerId,
-      yaml,
-      revision,
-    });
+  async updateProviderSyncMetadata(request: ProviderSyncMetadataRequest) {
+    return new syncActions.VaultSyncActions(this).updateProviderSyncMetadata(
+      request,
+    );
   }
 
   async refreshReplacementConflicts() {

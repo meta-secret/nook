@@ -341,7 +341,8 @@ export type SyncFromProvidersRequest = {
   readonly freshness: ProviderSyncFreshness;
 };
 
-type ProviderSyncMetadataRequest = {
+export type ProviderSyncMetadataRequest = {
+  readonly rosterRound?: ProviderRosterRound;
   readonly providerId: string;
   readonly yaml: string;
   readonly revision: NookProviderSyncRevision;
