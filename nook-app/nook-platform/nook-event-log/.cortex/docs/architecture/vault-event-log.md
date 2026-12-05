@@ -180,6 +180,17 @@ topological order, and set union live in
 `nook-app/nook-platform/nook-replication/src/causal_graph.rs`. Vault event-envelope validation
 and actor authorization live in `nook-app/nook-platform/nook-event-log/src/graph.rs`.
 
+For example, two devices can add secrets while both see the same head.
+Each publishes a separate signed event under its own digest. Either event
+can arrive first. Set union preserves both, and receiving one twice has no
+additional effect. This grow-only set has CRDT semantics. The reducer still
+applies the conflict and key-epoch rules below.
+
+Each device can publish without locking or replacing a shared manifest.
+Even a manifest per device could miss a write when two sessions share
+one device key. A list of known publishers can also miss a new device.
+The event objects themselves remain discoverable independently.
+
 ## Domain projection
 
 The reducer (`nook-app/nook-platform/nook-event-log/src/projection.rs`) must yield the same
@@ -290,8 +301,8 @@ local-folder paths as keys, below the mount's optional key prefix:
   keys. Identity folders and namespaces are the common prefixes. A listed key
   is read back against this layout and is never sent in a request.
 
-A write is create-only: a `PUT` with `If-None-Match: *`. The adapter does not
-retry it.
+An event write uses a create-only `PUT` with `If-None-Match: *`. The adapter
+does not retry it.
 
 1. A `2xx` answer means the event is created.
 2. A `412` answer means the key is taken. Read the object back and settle it as
@@ -310,10 +321,40 @@ again until the key looks free.
 **Required:** read the object back and compare. The key names the event by its
 digest, so the same bytes are a success and any other bytes are corruption.
 
-Deleting a vault everywhere deletes its event objects and nothing else. S3 has
-no folders, so a namespace stays listed while any object sits under it. A
-foreign object therefore keeps a deleted vault's namespace listed with no
-events.
+Deleting a vault everywhere removes its event objects first. S3 has no
+folders, so a foreign object under the same namespace can keep it listed
+with no events.
+
+### S3 publisher hints
+
+After a successful flush that wrote events, the manager tries to publish
+the current heads at
+`[prefix/]meta-secret-nook-heads/{placement}/{publisher}.json`.
+The first digest hashes the vault path. The second hashes that digest
+and the device ID. Both use SHA-256. The `V1` JSON contains these digests,
+a fresh 16-byte nonce and up to 128 head IDs. If publishing fails, the
+confirmed event writes still stand.
+
+Two sessions on one device can overwrite each other’s hint while both
+sets of immutable events remain available. Older clients can publish
+events without hints. A hint cannot establish completeness, confirm a
+write, authorize a device or advance a sync checkpoint.
+
+A successful regular pull lets the manager remember publisher names and
+ETag fingerprints for this connection and placement. An extra browser
+wake can defer a vault pull only for an unlocked vault with an empty
+provider outbox and the same nonempty publisher listing. Missing grants,
+changed credentials or a missing baseline require ordinary discovery.
+
+The manager accepts a single complete hint listing of at most 128 entries
+and 256 KiB. Each changed announcement is limited to 16 KiB. Together
+they can nominate at most 128 distinct heads. The manager still lists the
+event prefix before using any nominated ID.
+
+After deleting the vault events, Nook tries to remove the corresponding
+publisher hints. Denied access, an invalid listing or a failed delete can
+leave hints behind. They contain no event payloads and cannot restore the
+vault.
 
 ### Provider vault listing
 
@@ -406,6 +447,69 @@ listed name alone as proof the event is already present.
 Drive list only counts files whose `appProperties.event_id` matches the filename
 digest. Name-only junk cannot inflate assess/sync downloads. Provider sync
 fetches only remote event ids that are missing locally.
+
+### Incremental event discovery
+
+The WASM manager keeps separate in-memory inventories for Drive, iCloud
+and GitHub. Each mount tracks the identity control log separately from
+the vault log. Switching between mounts preserves their inventories.
+Reuse requires the same credential, target and log location. The manager
+checks placement and discards stale entries when authorization changes.
+Locking or resetting the manager clears all inventories. The signed
+event format and IndexedDB schema stay the same.
+
+- **Google Drive** takes a start token before listing the resolved folder,
+  then drains the account’s changes through the final start token. It tracks
+  each file ID separately, so removing one duplicate leaves the others.
+  Moves, trash and removals update the inventory. When a folder change
+  makes visibility uncertain, Drive lists the folder directly and discards
+  the cursor.
+- **iCloud** reads CloudKit zone changes in the owner’s private database
+  or a participant’s shared database. For a custom zone it tracks records
+  by name, groups them by location and applies deletions. The same scan
+  resolves placement and event IDs. Ambiguous placement fails the pull.
+  The inventory and sync token advance together after the last page.
+  The default zone uses a record query.
+- **GitHub** reads the current default branch commit on every pull. An
+  unchanged root tree SHA lets the manager reuse the placement and event
+  IDs. Otherwise it reads the recursive tree at that exact SHA and rejects
+  truncated trees or ambiguous placement. A force push can replace the
+  entire inventory.
+- **S3** lists the exact event prefix on every regular pull. It processes one
+  `ListObjectsV2` page at a time and collects distinct event IDs. A repeated
+  continuation token fails the listing. S3 has no standard prefix revision,
+  and a concurrent writer’s digest can sort before the last key seen.
+  Listing work still grows with the number of keys.
+
+A failed change feed surfaces an error and invalidates its cursor. The
+next ordinary pull starts without that cursor. No partial page sequence
+establishes a new baseline. Local folders still use a full listing.
+
+Discovery only identifies candidate events. The manager checks current
+access and fetches missing bodies for validation under the signed graph
+and epoch rules above. A remote deletion does not remove local history.
+Outbox delivery and repair still check the provider directly before
+writing, even when a pull found no new events.
+
+### Unchanged vault pulls
+
+The manager reads the event index, indexed bodies, projection heads and
+key epoch in one read-only IndexedDB transaction. A missing body counts
+as missing locally even when its ID is indexed. A matching remote ID set
+alone cannot justify reusing the session projection.
+
+The manager skips the local union and projection rebuild only if all of
+these checks pass against the last validated projection:
+
+- The unlocked session belongs to the same vault and device.
+- The remote IDs match the available local IDs. The index and SHA-256
+  digests of the stored event bytes still match the validated set.
+- The in-memory and persisted heads and key epoch agree with the checkpoint.
+- The current session projection and the stored vault snapshot match the
+  last synchronized content.
+
+This still reads and hashes local history. An unchanged pull saves the
+cost of rebuilding the graph, projecting events and rewriting local state.
 
 ## IndexedDB storage
 
