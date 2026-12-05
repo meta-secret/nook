@@ -742,11 +742,12 @@ prefix and the operations it needs.
 
 - **Scope.** Grant `s3:ListBucket` for the paths under
   `[prefix/]meta-secret-nook/` and `s3:GetObject` and `s3:PutObject` for
-  the events, segments and manifests there. Deleting a vault everywhere
-  also requires `s3:DeleteObject` on those objects.
+  the [vault placement claims](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-vault-placement),
+  events, segments and manifests there. Deleting a vault everywhere also
+  requires `s3:DeleteObject` on those objects.
 - **Conditional requests.** The service must return quoted ETags in
   `ListObjectsV2` and enforce `If-Match` on manifest reads, updates and
-  deletes.
+  deletes, and on placement claim reads and deletes during removal.
   It must reject a create with `If-None-Match: *` when the object exists.
   A service that ignores these conditions can lose concurrent writes.
 - **CORS:** a web vault sends every request cross-origin, and the

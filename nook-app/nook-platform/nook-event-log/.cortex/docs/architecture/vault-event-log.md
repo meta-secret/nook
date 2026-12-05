@@ -10,11 +10,10 @@
 
 Replace mutable projection replication with an **immutable, content-addressed event log** synchronized by **set union** across providers. Rebuild the encrypted materialized vault with a **causal DAG** and a **deterministic Nook-specific reducer**.
 
-Do **not** use:
-
-- a scalar revision counter as the source of truth;
-- wall-clock or hash last-writer-wins for secrets or security state;
-- a generic CRDT library as the initial merge engine.
+The Rust `crdts` crate (7.3.2) supplies set union and multi-value registers. Nook
+validates the signed graph, authorizes edits and applies the rules
+for secrets and security epochs. A scalar revision, wall clock or
+hash ordering cannot choose a winning secret or security state.
 
 ### Identity-owned DEKs
 
@@ -40,7 +39,7 @@ See [identity-vault-architecture.md](../../../../.cortex/docs/architecture/ident
 local command
   → signed encrypted event (canonical JSON + Ed25519)
   → IndexedDB event store
-  ↔ set union ↔ GitHub / Drive / iCloud immutable event records
+  ↔ set union ↔ GitHub / Drive / iCloud / S3 / local folder
   → validate hash, signature, schema, parents
   → causal DAG
   → deterministic encrypted projection
@@ -190,7 +189,7 @@ the writer saw every event.
 Unknown-parent events stay **pending** until dependencies arrive.
 
 Provider-neutral parent indexing, heads, ancestry, concurrency, pending events,
-topological order, and set union live in
+and topological order live in
 `nook-app/nook-platform/nook-replication/src/causal_graph.rs`. Vault event-envelope validation
 and actor authorization live in `nook-app/nook-platform/nook-event-log/src/graph.rs`.
 
@@ -200,6 +199,10 @@ For an accepted vault history, the immutable signed events form a
 state-based conflict-free replicated data type (CRDT) called a
 grow-only set (G-Set). Each replica holds events keyed by content hash.
 Replicas merge by set union, even when they transfer only missing events.
+`LocalEventStore::union_remote` in `nook-event-log/src/store/remote.rs`
+uses `crdts::GSet` to join immutable event IDs after envelope validation.
+The graph still determines authorization, pending ancestry and quarantine.
+The library’s internal state stays out of storage and the wire format.
 
 - **Associative** — grouping a batch differently gives the same result.
 - **Commutative** — exchanging the two inputs gives the same result.
@@ -275,11 +278,22 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
-For valid replacements of one secret, the live branch tips behave like
-a causal multi-value register. An edit supersedes the version it names.
-Concurrent replacements remain separate values until an explicit
-decision settles them. This rule applies to secret versions. Membership
-and security epochs have their own authorization and conflict checks.
+The reducer uses `crdts::MVReg`, a multi-value register, to keep the
+concurrent version IDs of a secret. An edit supersedes the version it
+names. To choose a version, the reducer writes its ID with the causal
+context of the named versions the signer observed.
+
+The reducer derives each `VClock` from the signed history. Event and
+secret IDs distinguish two forks signed by one device and separate
+edits in one event. These clocks exist only in the projection. No actor
+counter, vector clock or register enters the signed event format.
+
+Register reads supply candidate versions. Nook also checks that they
+belong to the right lineage and excludes deleted or retired versions.
+Membership and security epochs keep their own authorization and
+conflict checks.
+
+#### What a resolution can reject
 
 A resolution records a choice among observed versions. A version counts
 as observed when its creation event is an ancestor of the resolution
@@ -432,6 +446,20 @@ again until the key looks free.
 **Required:** read the object back and compare. The key names the event by its
 digest, so the same bytes are a success and any other bytes are corruption.
 
+### S3 vault placement
+
+Each vault has one claim at
+`[prefix/]meta-secret-nook/placements/{store_id}.json`. This `V1`
+object names the vault in `store` and its owning identity in `identity`.
+Cold discovery reads that key directly. Warm discovery can reuse the
+validated placement while listing the current publisher manifests.
+Identity logs already have an unambiguous path and need no claim.
+
+Before publishing a vault pointer, create its claim with
+`If-None-Match: *`. If the key already exists, verify its contents.
+Two identities racing to publish the same vault cannot both claim it.
+The claim locates the log. It grants no access and commits no events.
+
 ### S3 publisher manifests
 
 The publisher is the device uploading a batch. It may relay signed events
@@ -462,7 +490,8 @@ in each log.
    membership and epoch rules before using it.
 
 The reader accepts at most 4,096 publishers across 128 listing pages
-of up to 1 MiB each. A manifest or segment can occupy at most 4 KiB.
+of up to 1 MiB each. A claim, manifest or segment can occupy at most
+4 KiB. Each publisher chain holds at most 1,000,000 segments.
 Duplicate publishers, repeated continuation tokens and incomplete
 listings fail the read. Each chain must reach its previously observed
 tip, if any. Cycles and repeated event IDs within one chain fail the read.
@@ -487,8 +516,11 @@ writers that only upload event objects with manifest publishers.
 
 Different devices advance independent pointers. Two sessions on one
 device can read the same tip. If one wins the conditional write, the
-other must read the winning tip and append its missing events to that
-chain. It cannot overwrite the winning pointer unconditionally.
+other must read the winning tip before appending missing events.
+An event outside the approved history and pending batch could revoke
+access. In that case publication stops until a later sync validates the
+new history. Missing approved events also stop publication.
+
 The adapter allows three attempts. A changed pointer read (`404`, `409`
 or `412`), a segment create conflict (`409`) or a conditional pointer
 write conflict (`409` or `412`) triggers a fresh listing within that
@@ -515,9 +547,13 @@ deleting anything. This includes unpublished objects left by interrupted
 writes.
 
 1. Delete the listed manifests with `If-Match` so a changed pointer
-   stops deletion.
-2. Delete the listed segments, then the listed event objects.
-3. Clear the local [observed tips](#reusing-s3-segments-after-restart)
+   stops deletion. Check the manifest listing again before continuing.
+2. Delete the listed segments, then the listed event objects. Check
+   again that no publisher manifest remains.
+3. List the exact placement claim key to obtain its ETag. If present,
+   verify the store and owner with a conditional read and delete the
+   claim with the same `If-Match` value.
+4. Clear the local [observed tips](#reusing-s3-segments-after-restart)
    only if they still match the snapshot taken before deletion.
 
 The first error stops the operation. Deletion spans multiple requests.
@@ -712,8 +748,11 @@ The database version stays at `2`.
   publisher and segment digest.
 - **Observed tips** track the last accepted publisher tips for the logical
   identity or vault log. Each tip also binds its publisher and placement.
-  A new observation must include the previous tips in its chains. The
-  read, comparison and update share a transaction so another tab cannot
+  A new observation must include the previous tips in its chains.
+  Discovery checks this condition before returning event IDs. Only
+  admission of the verified history or confirmed publication can
+  advance the stored tips. The read, comparison and update share a
+  transaction so another tab cannot
   silently replace newer observations with an older view.
 
 #### Lifetime and trust
@@ -729,7 +768,8 @@ The database version stays at `2`.
 
 Remembered tips can reject a rollback. They cannot authorize a read or
 establish that a publisher has disclosed its latest write. A fresh
-device or a new credential scope has no prior observation to compare.
+device or a replacement access key ID starts without those observations.
+Changing the key ID leaves the local signed event history intact.
 
 ## Rollout phases
 
@@ -750,7 +790,9 @@ device or a new credential scope has no prior observation to compare.
 
 ## Testing requirements
 
-Nook uses a **causal DAG** (parent head sets), not scalar vector clocks. Concurrency is `are_concurrent(a, b)` — neither event is an ancestor of the other. Sync is **set union** of immutable events.
+Test the signed parent graph and the CRDT projection together.
+`are_concurrent(a, b)` holds when neither event is an ancestor of
+the other. Merging immutable event IDs must preserve both branches.
 
 These behaviors must be covered by **Rust tests** (~99% of sync correctness). E2e does not substitute.
 
