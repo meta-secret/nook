@@ -9,6 +9,7 @@ use crate::EventDbQueueOutboxEntry;
 use crate::EventDbRemoveOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
+use crate::manager::prepared_provider::S3Pull;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
 use crate::storage::remote_event::RemoteEventRead;
 use nook_core::{
@@ -383,12 +384,12 @@ impl NookVaultManager {
         {
             return Ok(());
         }
-        self.event_log.inventories.s3.pending = Default::default();
+        self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         let location = self.current_vault_location()?;
         let result = self.pull_vault_inventory(&location).await;
         if result.is_err() {
             self.event_log.inventories.invalidate(&location);
-            self.event_log.inventories.s3.pending = Default::default();
+            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         }
         result
     }
@@ -411,39 +412,34 @@ impl NookVaultManager {
             .cloned()
             .collect::<BTreeSet<_>>();
         let heads = self.event_log.inventories.s3.pending.announced();
-        let mut fetched = match heads.is_empty() {
-            true => Vec::new(),
-            false => {
-                self.fetch_announced_events(announced::AnnouncedEvents {
-                    heads,
-                    local_ids: &local_ids,
-                    remote_ids: &remote_ids,
-                })
-                .await?
-            }
+        let mut fetched = if heads.is_empty() {
+            Vec::new()
+        } else {
+            self.fetch_announced_events(announced::AnnouncedEvents {
+                heads,
+                local_ids: &local_ids,
+                remote_ids: &remote_ids,
+            })
+            .await?
         };
         fetched.retain(|(id, _)| missing_ids.remove(id));
         fetched.extend(self.fetch_current_provider_events(missing_ids).await?);
         if fetched.len() != remote_ids.difference(&local_ids).count() {
             self.event_log.inventories.invalidate(location);
-            self.event_log.inventories.s3.pending = Default::default();
+            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         }
         let classification = RemoteEventBatch::new(&fetched).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
         )?;
         Self::guard_remote_event_log_classification(&classification)?;
-        let mut remote_events = Vec::new();
-        for (event_id, bytes) in fetched {
-            if !CheckedRemoteEvent::parse(&event_id, &bytes)
-                .map(|event| event.belongs_to_store(&self.vault.store_id))?
-            {
-                continue;
-            }
-            remote_events.push((event_id, bytes));
+        // Classification already verified every envelope and ruled out mixed stores.
+        // Retain the exact local ID check even though classification trims its input.
+        if let RemoteEventLogClassification::SameStore { store_id } = classification
+            && store_id != self.vault.store_id
+        {
+            fetched.clear();
         }
-
-        self.persist_merged_remote_events(&remote_events, false)
-            .await?;
+        self.persist_merged_remote_events(&fetched, false).await?;
         // Locked sentinel sessions keep share/join meta in memory for ceremony
         // without rewriting a keyless projection cache.
         Ok(())

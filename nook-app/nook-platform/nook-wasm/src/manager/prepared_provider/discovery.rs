@@ -4,8 +4,12 @@ use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore};
 use crate::storage::event_store::EventStore;
-use crate::storage::github_events::{GitHubDiscovery, GitHubDiscoveryRequest, GitHubRepository};
-use crate::storage::icloud::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudLocation};
+use crate::storage::github_events::{
+    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubRepository,
+};
+use crate::storage::icloud::{
+    ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation,
+};
 use nook_core::{EventId, EventLogLocation, ProviderSecretText, Sha256Hex, VaultPlacement};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,14 +54,11 @@ impl<'a, T: Default> InventoryRequest<'a, T> {
                 generation: generation.clone(),
                 inventory: T::default(),
             });
-        match scope.generation == generation {
-            true => {}
-            false => {
-                *scope = AuthorizedScope {
-                    generation,
-                    inventory: T::default(),
-                }
-            }
+        if scope.generation != generation {
+            *scope = AuthorizedScope {
+                generation,
+                inventory: T::default(),
+            };
         }
         &mut scope.inventory
     }
@@ -92,7 +93,7 @@ impl PreparedRemote {
                     token: &github.token,
                 }
                 .scoped();
-                let listing: crate::storage::github_events::GitHubListing =
+                let listing: GitHubListing =
                     GitHubRepository::prepared(&github.token, github.repository.as_str())
                         .discover(GitHubDiscoveryRequest {
                             location,
@@ -108,7 +109,7 @@ impl PreparedRemote {
                     token: &icloud.token,
                 }
                 .scoped();
-                let listing: crate::storage::icloud::ICloudListing = ICloudLocation {
+                let listing: ICloudListing = ICloudLocation {
                     token: &icloud.token,
                     share: Cow::Borrowed(&icloud.share),
                 }

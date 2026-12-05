@@ -9,8 +9,10 @@ use crate::NookDatabase;
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
 
+use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
 use nook_core::{StorageConnection, StorageMode, VaultAccessStatus};
+use std::mem;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -53,9 +55,9 @@ impl NookVaultManager {
 
         if self.event_log.enabled || NookDatabase::is_event_log_mode().await? {
             self.event_log.enabled = true;
-            self.event_log.inventories.s3.pending = Default::default();
+            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
             let sync_result = self.sync_event_log_from_storage().await;
-            let candidate = std::mem::take(&mut self.event_log.inventories.s3.pending);
+            let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
             let result = self
                 .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
                 .await;

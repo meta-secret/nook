@@ -4,7 +4,7 @@ use super::{
     EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
     VaultSnapshotLookup,
 };
-use crate::storage::event_db::LocalInventory;
+use crate::storage::event_db::{InventoryCoverage, LocalInventory};
 use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::{DeviceId, LocalEventStore, Sha256Hex};
 use std::collections::BTreeMap;
@@ -66,7 +66,7 @@ impl NookVaultManager {
         else {
             return Ok(false);
         };
-        if inventory.coverage != crate::storage::event_db::InventoryCoverage::Complete
+        if inventory.coverage != InventoryCoverage::Complete
             || !self.vault.crypto.is_unlocked()
             || store.as_str() != self.vault.store_id
             || self.event_log.heads != *heads
@@ -104,6 +104,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::storage::event_db::VaultEventPersistence;
+    use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -125,10 +126,10 @@ mod tests {
             .inventory()
             .await?;
         assert!(manager.can_retain_projection(&inventory).await?);
-        let heads = std::mem::take(&mut inventory.heads);
+        let heads = mem::take(&mut inventory.heads);
         assert!(!manager.can_retain_projection(&inventory).await?);
         inventory.heads = heads;
-        let saved = std::mem::take(&mut manager.vault.meta);
+        let saved = mem::take(&mut manager.vault.meta);
         assert!(!manager.can_retain_projection(&inventory).await?);
         manager.vault.meta = saved;
         let id = inventory
