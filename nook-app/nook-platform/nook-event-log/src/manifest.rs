@@ -1,7 +1,9 @@
 //! Append-only discovery metadata. Only locally constructed Automerge changes
 //! enter a document. The signed event graphs still authorize every event.
 mod cloud;
-pub use cloud::{CloudInventory, CloudInventoryCheckpoint, CloudInventoryUpdate};
+pub use cloud::{
+    CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
+};
 
 use crate::{EventError, EventId, EventResult, Sha256Hex};
 use automerge::ObjId;

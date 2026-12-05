@@ -7,7 +7,7 @@ use super::{
     ManifestPlacement, ManifestPublisher,
 };
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
-pub use checkpoint::CloudInventoryCheckpoint;
+pub use checkpoint::{CloudInventoryCheckpoint, CloudInventorySave};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
