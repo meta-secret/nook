@@ -19,6 +19,7 @@ import {
   PasswordFormScopeKind,
   passwordFormInteraction,
 } from '../../nook-web-shared/src/extension/password-forms'
+import { BROWSER_MESSAGE_KEYS } from '../src/lib/browser-message-keys'
 import { ExtensionRuntimeRequestType } from '../src/lib/extension-runtime-request-type'
 import type {
   WebsiteLoginSaveActionResponse,
@@ -937,6 +938,12 @@ test('validates before publishing an authenticator picker and accepts its select
     await authenticatorInteraction.continueWithAuthenticator(request)
     expect(open).toHaveBeenCalledTimes(1)
     expect(continueButton.disabled).toBe(false)
+    expect(progress.mock.calls.at(-1)?.[0]).toMatchObject({
+      ...authentication_workflow_activity_progress(
+        AuthenticationWorkflowActivity.FillingAuthenticator,
+      ),
+      titleKey: BROWSER_MESSAGE_KEYS.WidgetAuthenticatorTitle,
+    })
 
     const pending = Promise.withResolvers<void>()
     readiness.mockReturnValueOnce(pending.promise)

@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { Effect } from 'effect'
 import {
   AuthenticationWorkflowAction,
+  AuthenticationWorkflowActivity,
   classify_authentication_authenticator_setup_batch,
   type AuthenticationAuthenticatorSetupBatch,
   AuthenticatorCodeResponseKind,
   GeneratedPasswordResponseKind,
   WebsiteLoginOptionsKind,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 import { PasswordFormScopeKind } from '../../../../nook-web-shared/src/extension/password-form-fields'
 import { RevalidatedAuthenticationActionOutcomeKind } from '../../../../nook-web-extension/src/content/autofill/workflow-revalidation'
 import type { AuthenticationWorkflowApproval } from '../../../../nook-web-extension/src/lib/auth-workflow-messages'
@@ -27,6 +29,8 @@ type RevalidationOutcome = Awaited<
 >
 
 const actionMocks = vi.hoisted(() => ({
+  activity: vi.fn(() => ({ currentStep: 1, totalSteps: 3 })),
+  progress: vi.fn(),
   clearLoginCredentials: vi.fn(),
   fillLoginCredentials: vi.fn(() => true),
   fillGeneratedPassword: vi.fn(() => true),
@@ -83,10 +87,7 @@ vi.mock(
     )
     return {
       authenticationActivityProgress: activity.authenticationActivityProgress,
-      authentication_workflow_activity_progress: () => ({
-        currentStep: 1,
-        totalSteps: 3,
-      }),
+      authentication_workflow_activity_progress: actionMocks.activity,
     }
   },
 )
@@ -179,7 +180,7 @@ vi.mock(
       typeof import('../../../../nook-web-extension/src/content/autofill/workflow-ui')
     >()),
     workflowUi: {
-      setFlightProgress: vi.fn(),
+      setFlightProgress: actionMocks.progress,
       translatedMessage: (key: string) => key,
     },
   }),
@@ -401,6 +402,17 @@ describe('revalidated authentication actions', () => {
     const request = { workflow, approval, ...controls() }
     await loginPasskeyInteraction.continueWithNook(request)
     expect(startup).toHaveBeenCalledOnce()
+    expect(actionMocks.activity).toHaveBeenLastCalledWith(
+      AuthenticationWorkflowActivity.ReadyLogin,
+    )
+    expect(actionMocks.progress).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        titleKey: BROWSER_MESSAGE_KEYS.WidgetLoginTitle,
+      }),
+    )
+    expect(request.description.textContent).toBe(
+      BROWSER_MESSAGE_KEYS.WidgetFillFailed,
+    )
     expect(actionMocks.openLoginPicker).not.toHaveBeenCalled()
     expect(actionMocks.sendLoginFill).not.toHaveBeenCalled()
     expect(widgetState.busy).toBe(false)
