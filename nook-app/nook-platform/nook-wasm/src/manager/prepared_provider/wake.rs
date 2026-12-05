@@ -40,6 +40,16 @@ impl S3Wakes {
             .or_default()
     }
 
+    /// A failed write or a read-only pull must never leave an approval for
+    /// another operation. Keep only the scoped immutable discovery data.
+    pub(in crate::manager) fn finish_operation(&self, location: &EventLogLocation) {
+        if let Some(logs) = self.logs.get(location) {
+            for discovery in logs.values() {
+                discovery.discard_claim();
+            }
+        }
+    }
+
     pub(in crate::manager) fn snapshot(
         &self,
         provider: &ProviderCacheRef,
