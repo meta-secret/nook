@@ -87,6 +87,28 @@ impl LocalGraphProjection<'_> {
     }
 }
 impl crate::EventGraph {
+    /// A local checkpoint outside the advertised set cannot commit a remote
+    /// revocation. Only inspect signed members of this particular manifest.
+    pub(crate) fn validate_manifest_epochs(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
+        let mut triggers = Vec::new();
+        let mut committed = BTreeSet::new();
+        for id in ids {
+            let crate::EventLookup::Recorded(event) = self.get(id) else {
+                return Err(crate::EventError::IncompleteEventManifest);
+            };
+            if event.starts_security_epoch() {
+                triggers.push(id);
+            }
+            if let CheckpointCommit::Commits(parent) = event.committed_epoch_parent() {
+                committed.insert(parent);
+            }
+        }
+        if triggers.iter().any(|id| !committed.contains(id)) {
+            return Err(crate::EventError::IncompleteEventManifest);
+        }
+        Ok(())
+    }
+
     pub(crate) fn incomplete_security_transition_events(&self) -> EventResult<BTreeSet<EventId>> {
         let committed = self
             .applicable_events()
@@ -342,6 +364,27 @@ mod tests {
         ));
         assert_eq!(writes, original);
         Ok(())
+    }
+
+    #[test]
+    fn a_manifest_cannot_rely_on_a_local_only_security_checkpoint() -> EventResult<()> {
+        let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::new()?;
+        let mut ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
+        ids.insert(trigger.0.clone());
+        let checkpoint_id = checkpoint.0.clone();
+        let graph = LocalGraphProjection {
+            local: &local,
+            remote: &[trigger, checkpoint],
+            store_id: STORE,
+            excluded: &BTreeSet::new(),
+        }
+        .build()?;
+        assert!(matches!(
+            graph.validate_manifest(&ids),
+            Err(EventError::IncompleteEventManifest)
+        ));
+        ids.insert(checkpoint_id);
+        graph.validate_manifest(&ids)
     }
 
     #[test]

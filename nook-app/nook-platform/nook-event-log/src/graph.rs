@@ -114,7 +114,8 @@ pub enum EventLookup<'a> {
 impl EventGraph {
     /// Require one admitted, parent-closed history within the advertised IDs.
     pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
-        ManifestClosure(&self.causal).validate(ids)
+        ManifestClosure(&self.causal).validate(ids)?;
+        self.validate_manifest_epochs(ids)
     }
 
     #[must_use]
