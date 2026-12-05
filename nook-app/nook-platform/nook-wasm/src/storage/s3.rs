@@ -20,8 +20,8 @@ use js_sys::Date;
 use nook_core::{
     EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
     S3EventAddress, S3ExistingEvent, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage,
-    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectRead,
-    S3ObjectUpload, S3ObjectWrite, S3RequestSigner, S3Response,
+    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing,
+    S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3RequestFailure, S3RequestSigner, S3Response,
 };
 use reqwest::{Client, Request};
 
@@ -31,12 +31,6 @@ use super::remote_event::RemoteEventRead;
 use crate::NookError;
 
 pub(crate) use vault_listing::S3VaultListing;
-
-/// Every key and folder one listing reported, across all of its pages.
-struct S3ListedObjects {
-    keys: Vec<String>,
-    folders: Vec<String>,
-}
 
 /// One S3 location, reached with this device's key.
 #[derive(Clone, Copy)]
@@ -79,12 +73,14 @@ impl S3Storage<'_> {
         Ok(S3Response { status, body })
     }
 
-    /// Every key and folder directly below a prefix, page after page.
-    async fn list(&self, prefix: String) -> Result<S3ListedObjects, NookError> {
-        let mut listed = S3ListedObjects {
-            keys: Vec::new(),
-            folders: Vec::new(),
-        };
+    /// Consume each page before fetching the next. A continuation belongs
+    /// only to this listing, never to a later sync or another prefix.
+    async fn list(
+        &self,
+        prefix: String,
+        mut visit: impl FnMut(&S3ObjectListing),
+    ) -> Result<(), NookError> {
+        let mut continuations = BTreeSet::new();
         let mut listing = S3ListObjects {
             prefix,
             page: S3ListPage::First,
@@ -93,11 +89,15 @@ impl S3Storage<'_> {
             let answer = Self::send(self.signer().list_objects(&listing)?)
                 .await?
                 .into_listing()?;
-            listed.keys.extend(answer.keys);
-            listed.folders.extend(answer.folders);
+            visit(&answer);
             match answer.continuation {
-                S3ListingContinuation::Complete => return Ok(listed),
-                S3ListingContinuation::Continues(token) => listing.page = S3ListPage::After(token),
+                S3ListingContinuation::Complete => return Ok(()),
+                S3ListingContinuation::Continues(token) => {
+                    match continuations.insert(token.clone()) {
+                        true => listing.page = S3ListPage::After(token),
+                        false => return Err(S3RequestFailure::MalformedResponse.into()),
+                    }
+                }
             }
         }
     }
@@ -109,26 +109,33 @@ impl S3Storage<'_> {
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<PlacedNamespace>, NookError> {
         let connection = self.connection;
-        let identity_folders = self.list(connection.identity_folders_listing()).await?;
+        let mut identities = BTreeSet::new();
+        self.list(connection.identity_folders_listing(), |page| {
+            for folder in &page.folders {
+                if let S3IdentityFolder::Identity(identity) =
+                    connection.listed_identity_folder(folder)
+                {
+                    identities.insert(identity);
+                }
+            }
+        })
+        .await?;
         let mut placed = Vec::new();
-        for folder in &identity_folders.folders {
-            let S3IdentityFolder::Identity(identity) = connection.listed_identity_folder(folder)
-            else {
-                continue;
-            };
-            let namespaces = self
-                .list(connection.identity_namespaces_listing(&identity))
-                .await?;
-            placed.extend(
-                namespaces
-                    .folders
-                    .iter()
-                    .filter_map(|folder| match connection.listed_namespace(folder) {
-                        S3ListedNamespace::Namespace(namespace) => Some(namespace),
-                        S3ListedNamespace::Unrelated => None,
-                    })
-                    .filter(|namespace| namespace.location().kind() == kind),
-            );
+        for identity in identities {
+            self.list(connection.identity_namespaces_listing(&identity), |page| {
+                placed.extend(
+                    page.folders
+                        .iter()
+                        .filter_map(|folder| match connection.listed_namespace(folder) {
+                            S3ListedNamespace::Namespace(namespace) => Some(namespace),
+                            S3ListedNamespace::Unrelated => None,
+                        })
+                        .filter(|namespace| {
+                            namespace.identity() == &identity && namespace.location().kind() == kind
+                        }),
+                );
+            })
+            .await?;
         }
         Ok(placed)
     }
@@ -143,26 +150,25 @@ pub(crate) struct S3EventStore<'a> {
 
 impl EventStore for S3EventStore<'_> {
     /// The events the namespace holds, read from the event keys directly in
-    /// its `events/` folder.
+    /// its `events/` folder. Publishers can add keys anywhere in the sort
+    /// order, so every pass starts at the first page of this namespace.
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let connection = self.storage.connection;
-        let listed = self
-            .storage
-            .list(connection.namespace_listing(self.placed))
-            .await?;
-        Ok(listed
-            .keys
-            .iter()
-            .filter_map(|key| {
-                match connection.listed_event(S3ListedKey {
-                    placed: self.placed,
-                    key,
-                }) {
-                    S3ListedEvent::Event(event_id) => Some(event_id),
-                    S3ListedEvent::Unrelated => None,
-                }
+        let mut ids = BTreeSet::new();
+        self.storage
+            .list(connection.namespace_listing(self.placed), |page| {
+                ids.extend(page.keys.iter().filter_map(|key| {
+                    match connection.listed_event(S3ListedKey {
+                        placed: self.placed,
+                        key,
+                    }) {
+                        S3ListedEvent::Event(event_id) => Some(event_id),
+                        S3ListedEvent::Unrelated => None,
+                    }
+                }));
             })
-            .collect())
+            .await?;
+        Ok(ids)
     }
 
     /// One event's stored bytes, or that the namespace does not hold it.
@@ -292,6 +298,94 @@ mod browser_tests {
             contents + "<Contents><Key>" + key + "</Key></Contents>"
         });
         format!("<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>")
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn each_inventory_starts_fresh_and_merges_all_pages_of_its_own_namespace()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let first = format!("{KEYS}/{}.yaml", fixture.digest());
+        let second = format!("{KEYS}/{DIGEST}.yaml");
+        let prefix =
+            "prefix=e2e%2Fmeta-secret-nook%2Fidn_abcdefghijk%2Fstore_testtoken11%2Fevents%2F";
+        let stub = FetchStub::install(vec![
+            answer("GET", prefix, 200, &listing(&[
+                first.clone(),
+                format!("e2e/meta-secret-nook/idn_abcdefghijk/store_otherstore11/events/{DIGEST}.yaml"),
+            ])),
+            answer(
+                "GET",
+                prefix,
+                200,
+                &format!(
+                    "<ListBucketResult><IsTruncated>true</IsTruncated>\
+                 <Contents><Key>{second}</Key></Contents>\
+                 <NextContinuationToken>a/+b=</NextContinuationToken></ListBucketResult>"
+                ),
+            ),
+            answer(
+                "GET",
+                "continuation-token=a%2F%2Bb%3D",
+                200,
+                &listing(&[first, second]),
+            ),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let store = fixture.store();
+        let before = store
+            .event_ids()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(before.len(), 1);
+        let after = store
+            .event_ids()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(after.len(), 2);
+        assert!(before.is_subset(&after));
+        assert!(after.iter().any(|id| id.encoded_digest() == DIGEST));
+        assert_eq!(stub.calls().len(), 3);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn cyclic_pages_fail_before_a_partial_inventory_can_delete_events() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let page = |token: &str| {
+            format!(
+                "<ListBucketResult><IsTruncated>true</IsTruncated>\
+             <Contents><Key>{KEYS}/{DIGEST}.yaml</Key></Contents>\
+             <NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>"
+            )
+        };
+        let stub = FetchStub::install(vec![
+            answer("GET", "list-type=2", 200, &page("a")),
+            answer("GET", "continuation-token=a", 200, &page("b")),
+            answer("GET", "continuation-token=b", 200, &page("a")),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let result = fixture.store().delete_events().await;
+        assert!(matches!(
+            result,
+            Err(NookError::S3Request(S3RequestFailure::MalformedResponse))
+        ));
+        assert_eq!(stub.calls().len(), 3);
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -539,6 +633,7 @@ mod browser_tests {
                 200,
                 "<ListBucketResult><IsTruncated>false</IsTruncated>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/</Prefix></CommonPrefixes>\
+                 <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/backups/</Prefix></CommonPrefixes>\
                  </ListBucketResult>",
             ),
@@ -549,6 +644,7 @@ mod browser_tests {
                 "<ListBucketResult><IsTruncated>false</IsTruncated>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/log/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/</Prefix></CommonPrefixes>\
+                 <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_lmnopqrstuv/store_abcdefghijk/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/archive/</Prefix></CommonPrefixes>\
                  </ListBucketResult>",
             ),
