@@ -1,3 +1,4 @@
+import { Effect, Latch } from 'effect'
 import {
   test,
   expect,
@@ -153,6 +154,57 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     await waitForSecretOnDevice(deviceA, joinerSecretKey, target)
     const revealed = await revealSecretValue(deviceA, joinerSecretKey)
     expect(revealed).toBe(joinerSecretValue)
+  })
+
+  test('concurrent uploads preserve both branches on both devices', async () => {
+    const keyA = uniqueSecretKey('concurrent-a')
+    const keyB = uniqueSecretKey('concurrent-b')
+    const writers = new Set<Page>()
+    const bothReady = Latch.makeUnsafe()
+    // Hold each upload before the shared provider stub can observe it. Starting
+    // two UI actions together alone can still produce two sequential writes.
+    const upload =
+      /\/upload\/drive\/v3\/files\?|\/records\/modify\?|\/repos\/[^/]+\/[^/]+\/contents\//
+    for (const page of [deviceA, deviceB]) {
+      await waitForVaultOperationsIdle(page)
+      await page.route(upload, async (route) => {
+        if (['PUT', 'POST'].includes(route.request().method())) {
+          writers.add(page)
+          if (writers.size === 2) bothReady.openUnsafe()
+          await Effect.runPromise(
+            bothReady.await.pipe(Effect.timeout('15 seconds')),
+          )
+        }
+        await route.fallback()
+      })
+    }
+    try {
+      await Effect.runPromise(
+        Effect.all(
+          [
+            Effect.promise(() => addSecret(deviceA, keyA, 'value-a', target)),
+            Effect.promise(() => addSecret(deviceB, keyB, 'value-b', target)),
+          ],
+          { concurrency: 2 },
+        ),
+      )
+      expect(writers.size).toBe(2)
+    } finally {
+      bothReady.openUnsafe()
+      for (const page of [deviceA, deviceB]) await page.unroute(upload)
+    }
+
+    const remote = await waitForSyncRemoteState(
+      target,
+      (state) => state.secretIds.length >= 4,
+    )
+    expect(new Set(remote.secretIds).size).toBe(4)
+    for (const page of [deviceA, deviceB]) {
+      await waitForSecretOnDevice(page, keyA, target)
+      await waitForSecretOnDevice(page, keyB, target)
+      expect(await revealSecretValue(page, keyA)).toBe('value-a')
+      expect(await revealSecretValue(page, keyB)).toBe('value-b')
+    }
   })
 
   test('management keeps sync and devices on their own pages', async () => {
