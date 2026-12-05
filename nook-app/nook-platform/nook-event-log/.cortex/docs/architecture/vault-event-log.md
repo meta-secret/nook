@@ -340,21 +340,32 @@ sets of immutable events remain available. Older clients can publish
 events without hints. A hint cannot establish completeness, confirm a
 write, authorize a device or advance a sync checkpoint.
 
-A successful regular pull lets the manager remember publisher names and
-ETag fingerprints for this connection and placement. An extra browser
-wake can defer a vault pull only for an unlocked vault with an empty
-provider outbox and the same nonempty publisher listing. Missing grants,
-changed credentials or a missing baseline require ordinary discovery.
+A successful regular pull lets the manager remember publisher IDs and
+ETag fingerprints in memory. A local fingerprint binds the comparison
+to the endpoint, region, bucket, placement prefix and both parts of the
+access key. The announcement contains neither credentials nor their
+fingerprint. An extra browser wake can defer a vault pull only for an
+unlocked vault with an empty provider outbox and the same nonempty
+publisher listing. A failed hint listing, changed credentials or a missing
+baseline requires ordinary discovery.
 
 The manager accepts a single complete hint listing of at most 128 entries
 and 256 KiB. Each changed announcement is limited to 16 KiB. Together
-they can nominate at most 128 distinct heads. The manager still lists the
-event prefix before using any nominated ID.
+they can nominate at most 128 head IDs, counting duplicates. An unreadable
+announcement leaves ordinary event discovery in charge.
+
+Changed heads guide the order of reads. The manager deduplicates IDs and
+only fetches events listed in the vault’s event prefix and missing locally.
+It verifies the digest, schema, signature and vault ID before following
+parent links. An unavailable or invalid event on this walk stops the
+pull before union. The walk stages at most 256 events and 16 MiB. The
+ordinary pull still fetches every remaining missing ID, including any
+event that exceeded the staging budget.
 
 After deleting the vault events, Nook tries to remove the corresponding
-publisher hints. Denied access, an invalid listing or a failed delete can
-leave hints behind. They contain no event payloads and cannot restore the
-vault.
+publisher hints for that placement. Denied access, an invalid listing or
+a failed delete produces a redacted warning and can leave hints behind.
+They contain no event payloads and cannot restore the vault.
 
 ### Provider vault listing
 
@@ -398,8 +409,8 @@ Apply these rules during provider sync:
 
 - During outbox flush, upload queued events that are absent remotely. Then
   repair the provider with any missing local event-store events.
-- During pull, validate fetched remote event hashes and signatures. Ignore
-  events whose signed body belongs to another `store_id`.
+- During pull, validate fetched remote event hashes and signatures. Stop
+  before import if a signed body belongs to another `store_id`.
 - Publish epoch checkpoints before triggers for every provider, including local
   folders. Quarantine incomplete pairs and descendants.
 - Treat old-frontier concurrency as a blocking conflict. Commit import unions
@@ -469,7 +480,8 @@ event format and IndexedDB schema stay the same.
   by name, groups them by location and applies deletions. The same scan
   resolves placement and event IDs. Ambiguous placement fails the pull.
   The inventory and sync token advance together after the last page.
-  The default zone uses a record query.
+  A failed `changes/zone` request stops the pull. Only `_defaultZone`
+  uses `records/query` for discovery.
 - **GitHub** reads the current default branch commit on every pull. An
   unchanged root tree SHA lets the manager reuse the placement and event
   IDs. Otherwise it reads the recursive tree at that exact SHA and rejects
@@ -489,7 +501,10 @@ Discovery only identifies candidate events. The manager checks current
 access and fetches missing bodies for validation under the signed graph
 and epoch rules above. A remote deletion does not remove local history.
 Outbox delivery and repair still check the provider directly before
-writing, even when a pull found no new events.
+writing, even when a pull found no new events. Before publishing missing
+identity events, the manager lists the identity namespace again and
+validates newly discovered events, including revocations. A previously
+listed event disappearing during that check stops the write.
 
 ### Unchanged vault pulls
 
