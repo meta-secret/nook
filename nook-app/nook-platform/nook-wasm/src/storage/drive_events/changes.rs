@@ -26,6 +26,7 @@ pub(crate) struct DriveDiscovery(DiscoveryState);
 enum DiscoveryState {
     #[default]
     Cold,
+    Restored(DriveIndex),
     Current(DriveIndex),
 }
 
@@ -97,7 +98,7 @@ impl DriveEventStore<'_> {
         let client = Client::new();
         let mut dirty = BTreeSet::new();
         let result = match mem::take(&mut discovery.0) {
-            DiscoveryState::Current(index)
+            DiscoveryState::Restored(index) | DiscoveryState::Current(index)
                 if index.parent == self.parent && index.location == *self.location =>
             {
                 match self.drain_changes(&client, index, &mut dirty).await? {
@@ -110,7 +111,7 @@ impl DriveEventStore<'_> {
                     result => result,
                 }
             }
-            DiscoveryState::Current(_) | DiscoveryState::Cold => {
+            DiscoveryState::Current(_) | DiscoveryState::Restored(_) | DiscoveryState::Cold => {
                 self.bootstrap(&client, &mut dirty, BTreeMap::new()).await?
             }
         };

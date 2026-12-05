@@ -8,6 +8,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use crate::DriveStorageClient;
 use nook_core::ProviderSecretText;
 use nook_core::{DriveEventParent, EventLogNamespaceKind, IdentityId, PlacedNamespace};
 use reqwest::Client;
@@ -147,17 +148,17 @@ impl DriveNamespace<'_> {
         let mut folders = Vec::new();
         let mut seen = BTreeSet::new();
         loop {
-            let mut request = client
-                .get("https://www.googleapis.com/drive/v3/files")
-                .bearer_auth(token.expose())
-                .query(&[
-                    ("q", q.as_str()),
-                    (
-                        "fields",
-                        "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime)",
-                    ),
-                    ("pageSize", "1000"),
-                ]);
+            let mut request =
+                DriveStorageClient::fresh(client.get("https://www.googleapis.com/drive/v3/files"))
+                    .bearer_auth(token.expose())
+                    .query(&[
+                        ("q", q.as_str()),
+                        (
+                            "fields",
+                            "nextPageToken,incompleteSearch,files(id,name,mimeType,createdTime)",
+                        ),
+                        ("pageSize", "1000"),
+                    ]);
             if let DrivePageRequest::Continuation(page) = &page_token {
                 request = request.query(&[("pageToken", page.as_str())]);
             }

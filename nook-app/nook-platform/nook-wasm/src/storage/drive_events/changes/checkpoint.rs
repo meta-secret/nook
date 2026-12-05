@@ -50,8 +50,13 @@ impl DriveCheckpoint {
 impl DriveDiscovery {
     pub(crate) fn revision(&self) -> ResumeEvidence<Sha256Hex> {
         match &self.0 {
-            DiscoveryState::Cold => ResumeEvidence::Cold,
-            DiscoveryState::Current(index) => ResumeEvidence::Available(index.cursor.revision()),
+            DiscoveryState::Restored(_) | DiscoveryState::Cold => ResumeEvidence::Cold,
+            DiscoveryState::Current(index) => {
+                // The cursor is account-wide. A replacement folder must refresh
+                // the durable mapping even when the terminal token is unchanged.
+                let scope = format!("{}:{}", index.cursor.revision(), index.parent.folder_id);
+                ResumeEvidence::Available(Sha256Hex::from_bytes(scope.as_bytes()))
+            }
         }
     }
 
@@ -119,12 +124,235 @@ impl DriveDiscovery {
                 }
             }
         }
-        Ok(Self(DiscoveryState::Current(DriveIndex {
+        Ok(Self(DiscoveryState::Restored(DriveIndex {
             parent,
             location: placed.location().clone(),
             cursor: checkpoint.cursor,
             files,
             verified,
         })))
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::super::tests::{FIRST, Fixture};
+    use super::*;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use std::str;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    impl Fixture {
+        fn placement() -> anyhow::Result<PlacedNamespace> {
+            Ok(PlacedNamespace::vault(
+                IdentityId::parse("idn_abcdefghijk")?,
+                StoreId::parse("store_testtoken11")?,
+            ))
+        }
+
+        async fn snapshot(&self) -> anyhow::Result<DriveCheckpoint> {
+            let stub =
+                FetchStub::install(vec![Self::start()?, Self::list()?, Self::idle("initial")?])?;
+            let mut discovery = DriveDiscovery::default();
+            let ids = self
+                .store("vault")
+                .discover_event_ids(&mut discovery)
+                .await?;
+            assert_eq!(ids, Self::ids(&[FIRST])?);
+            assert_eq!(stub.calls().len(), 3);
+            let ResumeEvidence::Available(saved) = discovery.checkpoint()? else {
+                anyhow::bail!("Expected Drive checkpoint")
+            };
+            let encoded = serde_json::to_string(&saved)?;
+            assert!(!encoded.contains("drive-test"));
+            Ok(serde_json::from_str(&encoded)?)
+        }
+
+        async fn restart(&self) -> anyhow::Result<DriveDiscovery> {
+            Ok(DriveDiscovery::restore(
+                self.snapshot().await?,
+                &Self::placement()?,
+                &Self::ids(&[FIRST])?,
+            )?)
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn restart_requires_live_changes_and_preserves_last_copy_protection() -> anyhow::Result<()>
+    {
+        let fixture = Fixture::new()?;
+        let store = fixture.store("vault");
+        let mut discovery = fixture.restart().await?;
+        let ids = Fixture::ids(&[FIRST])?;
+        let Some(id) = ids.first() else {
+            anyhow::bail!("Expected fixture event")
+        };
+        let digest = Sha256Hex::from_bytes(FIRST.as_bytes());
+        assert!(!discovery.confirms(id, &digest));
+        assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+        assert!(matches!(discovery.checkpoint()?, ResumeEvidence::Cold));
+        let stub = FetchStub::install(vec![
+            Fixture::idle("warm")?,
+            Fixture::remove("warm", "a", "deleted")?,
+        ])?;
+        assert_eq!(store.discover_event_ids(&mut discovery).await?, ids);
+        assert!(discovery.confirms(id, &digest));
+        assert!(matches!(discovery.revision(), ResumeEvidence::Available(_)));
+        assert!(store.discover_event_ids(&mut discovery).await.is_err());
+        assert!(matches!(discovery.checkpoint()?, ResumeEvidence::Cold));
+        assert_eq!(stub.calls().len(), 2);
+        assert!(
+            stub.calls()
+                .iter()
+                .all(|call| call.contains("changes?pageToken=warm&"))
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn restart_revalidates_surviving_duplicate_bytes_after_removal() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let event = EventFixture::new()?;
+        for body in [str::from_utf8(&event.bytes)?, "invalid"] {
+            let mut saved = fixture.snapshot().await?;
+            saved.events = vec![CheckpointEvent {
+                id: event.event_id.clone(),
+                digest: Sha256Hex::from_bytes(&event.bytes),
+                copies: vec!["a".to_owned(), "b".to_owned()],
+            }];
+            let ids = BTreeSet::from([event.event_id.clone()]);
+            let mut discovery = DriveDiscovery::restore(saved, &Fixture::placement()?, &ids)?;
+            let stub = FetchStub::install(vec![
+                Fixture::remove("warm", "a", "next")?,
+                FetchRoute::ok("GET", "files/b?alt=media", body),
+            ])?;
+            let result = fixture
+                .store("vault")
+                .discover_event_ids(&mut discovery)
+                .await;
+            if body == "invalid" {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result?, ids);
+            }
+            assert_eq!(stub.calls().len(), 2);
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn only_expiry_restarts_once_and_keeps_the_original_admitted_inventory()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store("vault");
+        for (listing, final_page, success) in [
+            (Fixture::list()?, Fixture::idle("initial")?, true),
+            (Fixture::empty()?, Fixture::idle("initial")?, false),
+            (
+                Fixture::list()?,
+                FetchRoute::failing("GET", "pageToken=initial", 410),
+                false,
+            ),
+        ] {
+            let mut discovery = fixture.restart().await?;
+            let stub = FetchStub::install(vec![
+                Fixture::partial_removal()?,
+                FetchRoute::failing("GET", "pageToken=last", 410),
+                Fixture::start()?,
+                listing,
+                final_page,
+            ])?;
+            let result = store.discover_event_ids(&mut discovery).await;
+            if success {
+                assert_eq!(result?, Fixture::ids(&[FIRST])?);
+            } else {
+                assert!(result.is_err());
+                assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+            }
+            assert_eq!(stub.calls().len(), 5);
+        }
+        let mut discovery = fixture.restart().await?;
+        let stub = FetchStub::install(vec![FetchRoute::failing("GET", "pageToken=warm", 403)])?;
+        assert!(store.discover_event_ids(&mut discovery).await.is_err());
+        assert_eq!(stub.calls().len(), 1);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn restore_rejects_wrong_log_unadmitted_ids_and_duplicate_files_and_resolves_new_parent()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let placed = Fixture::placement()?;
+        let ids = Fixture::ids(&[FIRST])?;
+        let other = PlacedNamespace::identity_log(placed.identity().clone());
+        assert!(DriveDiscovery::restore(fixture.snapshot().await?, &other, &ids).is_err());
+        assert!(
+            DriveDiscovery::restore(fixture.snapshot().await?, &placed, &BTreeSet::new()).is_err()
+        );
+        let mut snapshot = fixture.snapshot().await?;
+        let Some(row) = snapshot.events.first_mut() else {
+            anyhow::bail!("Missing expected copy")
+        };
+        row.copies.push("a".to_owned());
+        assert!(DriveDiscovery::restore(snapshot, &placed, &ids).is_err());
+        let mut restored_under_new_parent = fixture.restart().await?;
+        let mut discovery = fixture.restart().await?;
+        let stub = FetchStub::install(vec![
+            Fixture::idle("warm")?,
+            Fixture::start()?,
+            Fixture::list()?,
+            Fixture::idle("initial")?,
+        ])?;
+        fixture
+            .store("vault")
+            .discover_event_ids(&mut discovery)
+            .await?;
+        let prior = discovery.revision();
+        assert_eq!(
+            fixture
+                .store("replaced")
+                .discover_event_ids(&mut restored_under_new_parent)
+                .await?,
+            ids
+        );
+        assert_eq!(stub.calls().len(), 4);
+        assert!(restored_under_new_parent.revision() != prior);
+        assert_eq!(
+            stub.calls()
+                .iter()
+                .filter(|url| url.contains("pageToken=warm"))
+                .count(),
+            1
+        );
+        Ok(())
     }
 }

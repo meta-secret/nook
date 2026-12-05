@@ -11,6 +11,7 @@ mod publication;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery};
 pub(crate) use publication::DrivePublication;
 
+use crate::DriveStorageClient;
 use futures_util::{StreamExt, TryStreamExt, stream};
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
@@ -325,7 +326,10 @@ impl DriveEventStore<'_> {
                 request_url.push_str("&pageToken=");
                 request_url.push_str(&urlencoding::encode(page));
             }
-            let response = client.get(&request_url).bearer_auth(token).send().await?;
+            let response = DriveStorageClient::fresh(client.get(&request_url))
+                .bearer_auth(token)
+                .send()
+                .await?;
             if !response.status().is_success() {
                 return Err(NookError::Drive(format!(
                     "Drive list events failed: {}",
@@ -444,7 +448,10 @@ impl DriveEventStore<'_> {
             "https://www.googleapis.com/drive/v3/files/{}?alt=media",
             urlencoding::encode(file_id)
         );
-        let download = client.get(&download_url).bearer_auth(token).send().await?;
+        let download = DriveStorageClient::fresh(client.get(&download_url))
+            .bearer_auth(token)
+            .send()
+            .await?;
         if !download.status().is_success() {
             return Err(NookError::Drive(format!(
                 "Drive download event failed: {}",

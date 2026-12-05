@@ -1,28 +1,36 @@
 //! Google Drive cursor and page transport, scoped to the indexed event folder.
 use super::{DriveEventStore, DriveIndex, IndexedEvent, NookError};
-use crate::storage::drive_events::{DriveEventFile, ListedEvent, PageCompletion};
-use nook_core::EventId;
+use crate::DriveStorageClient;
+use crate::storage::drive_events::{DriveEventFile, ListedEvent};
+use nook_core::{EventId, ProviderSecretText, Sha256Hex};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
+use zeroize::Zeroize;
+
+// Opaque query parameter. Bound both encrypted hints and live feed responses.
+const MAX_CHANGE_TOKEN_BYTES: usize = 16 * 1024;
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(try_from = "String")]
-pub(super) struct ChangeToken(String);
+pub(super) struct ChangeToken(ProviderSecretText);
 
 impl ChangeToken {
-    pub(super) fn revision(&self) -> nook_core::Sha256Hex {
-        nook_core::Sha256Hex::from_bytes(self.0.as_bytes())
+    pub(super) fn revision(&self) -> Sha256Hex {
+        Sha256Hex::from_bytes(self.0.expose().as_bytes())
     }
 }
 
 impl TryFrom<String> for ChangeToken {
     type Error = &'static str;
 
-    fn try_from(token: String) -> Result<Self, Self::Error> {
-        if token.is_empty() || token.trim() != token {
-            return Err("Missing Drive change token");
+    fn try_from(mut token: String) -> Result<Self, Self::Error> {
+        if token.is_empty() || token.trim() != token || token.len() > MAX_CHANGE_TOKEN_BYTES {
+            token.zeroize();
+            return Err("Invalid Drive change token");
         }
-        Ok(Self(token))
+        ProviderSecretText::try_from(token)
+            .map(Self)
+            .map_err(|_| "Invalid Drive change token")
     }
 }
 
@@ -36,8 +44,24 @@ struct Start {
 #[serde(rename_all = "camelCase")]
 struct Page {
     changes: Vec<Change>,
-    next_page_token: PageCompletion,
-    new_start_page_token: PageCompletion,
+    next_page_token: CursorField,
+    new_start_page_token: CursorField,
+}
+
+/// Boundary conversion: Drive supplies exactly one continuation or terminal cursor.
+#[derive(Deserialize)]
+#[serde(from = "Option<ChangeToken>")]
+enum CursorField {
+    Absent,
+    Present(ChangeToken),
+}
+impl From<Option<ChangeToken>> for CursorField {
+    fn from(value: Option<ChangeToken>) -> Self {
+        match value {
+            Some(token) => Self::Present(token),
+            None => Self::Absent,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -142,11 +166,12 @@ impl DriveIndex {
 
 impl DriveEventStore<'_> {
     pub(super) async fn drive_start(&self, client: &Client) -> Result<ChangeToken, NookError> {
-        let response = client
-            .get("https://www.googleapis.com/drive/v3/changes/startPageToken")
-            .bearer_auth(self.token.expose())
-            .send()
-            .await?;
+        let response = DriveStorageClient::fresh(
+            client.get("https://www.googleapis.com/drive/v3/changes/startPageToken"),
+        )
+        .bearer_auth(self.token.expose())
+        .send()
+        .await?;
         if !response.status().is_success() {
             return Err(NookError::Drive(format!(
                 "Drive start cursor failed: {}",
@@ -165,11 +190,10 @@ impl DriveEventStore<'_> {
         client: &Client,
         token: &ChangeToken,
     ) -> Result<PageRead, NookError> {
-        let response = client
-            .get("https://www.googleapis.com/drive/v3/changes")
+        let response = DriveStorageClient::fresh(client.get("https://www.googleapis.com/drive/v3/changes"))
             .bearer_auth(self.token.expose())
             .query(&[
-                ("pageToken", token.0.as_str()),
+                ("pageToken", token.0.expose()),
                 ("includeRemoved", "true"),
                 ("pageSize", "1000"),
                 ("fields", "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,trashed,appProperties,createdTime,sha256Checksum))"),
@@ -200,7 +224,7 @@ impl DriveEventStore<'_> {
     ) -> Result<FeedResult, NookError> {
         let mut seen = BTreeSet::new();
         loop {
-            if !seen.insert(index.cursor.clone()) {
+            if !seen.insert(index.cursor.revision()) {
                 return Err(NookError::Drive("Repeated Drive change page".to_owned()));
             }
             let PageRead::Received(page) = self.drive_change_page(client, &index.cursor).await?
@@ -208,16 +232,8 @@ impl DriveEventStore<'_> {
                 return Ok(FeedResult::Expired(index));
             };
             let continuation = match (page.next_page_token, page.new_start_page_token) {
-                (PageCompletion::Continue(next), PageCompletion::Complete) => {
-                    PageAdvance::Continue(
-                        ChangeToken::try_from(next)
-                            .map_err(|message| NookError::Drive(message.to_owned()))?,
-                    )
-                }
-                (PageCompletion::Complete, PageCompletion::Continue(start)) => PageAdvance::Finish(
-                    ChangeToken::try_from(start)
-                        .map_err(|message| NookError::Drive(message.to_owned()))?,
-                ),
+                (CursorField::Present(next), CursorField::Absent) => PageAdvance::Continue(next),
+                (CursorField::Absent, CursorField::Present(start)) => PageAdvance::Finish(start),
                 _ => return Err(NookError::Drive("Incomplete Drive change page".to_owned())),
             };
             for change in page.changes {
@@ -243,5 +259,32 @@ impl DriveEventStore<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::{ChangeToken, MAX_CHANGE_TOKEN_BYTES};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn bounds_encrypted_and_live_cursors_before_request_construction() -> anyhow::Result<()> {
+        for value in [
+            String::new(),
+            " ".to_owned(),
+            " padded ".to_owned(),
+            "x".repeat(MAX_CHANGE_TOKEN_BYTES + 1),
+        ] {
+            assert!(serde_json::from_str::<ChangeToken>(&serde_json::to_string(&value)?).is_err());
+        }
+        assert!(ChangeToken::try_from("x".repeat(MAX_CHANGE_TOKEN_BYTES)).is_ok());
+        Ok(())
     }
 }
