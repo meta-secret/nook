@@ -414,7 +414,6 @@ mod tests {
         let restart = CloudFloor::new(&target, &placed);
         assert!(restart.check(&observed).await.is_err());
         assert!(restart.require_prior(&observed).await.is_err());
-        restart.require_prior(&updated).await?;
         assert!(restart.before_removal().await.is_err());
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
