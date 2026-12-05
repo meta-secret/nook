@@ -34,6 +34,11 @@ export class ProviderRosterRound {
     );
   }
 
+  accepts(providerId: string): boolean {
+    const live = this.state.providers.find((row) => row.id === providerId);
+    return this.current && Boolean(live && this.sameMount(live));
+  }
+
   sameMount(provider: StorageProvider): boolean {
     const original = this.providers.find((entry) => entry.id === provider.id);
     // Checkpoint publication replaces the row. Ignore only presentation and
@@ -47,12 +52,15 @@ export class ProviderRosterRound {
   }
 
   record(provider: StorageProvider): void {
-    if (this.current && this.sameMount(provider)) this.pulled.add(provider.id);
+    if (this.accepts(provider.id) && this.sameMount(provider))
+      this.pulled.add(provider.id);
   }
 
   includes(provider: StorageProvider): boolean {
     return (
-      this.current && this.pulled.has(provider.id) && this.sameMount(provider)
+      this.accepts(provider.id) &&
+      this.pulled.has(provider.id) &&
+      this.sameMount(provider)
     );
   }
 }

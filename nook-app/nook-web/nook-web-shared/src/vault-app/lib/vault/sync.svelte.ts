@@ -13,6 +13,7 @@ import {
 
 /** Sync actions that snapshot reactive Svelte state at WASM boundaries. */
 import type {
+  ProviderSyncMetadataRequest,
   EventOutboxFlushOutcome,
   LocalSaveFanOutOutcome,
   RosterHydrationOutcome,
@@ -33,7 +34,6 @@ import {
 } from "$lib/nook";
 import {
   NookManagerStoreScope,
-  NookProviderSyncRevision,
   ProviderSyncFailureHandling,
   ProviderSyncFreshness,
   ProviderSyncVisibility,
@@ -83,12 +83,6 @@ interface EventOutboxTargetSelection {
 
 interface RemoteEventOutboxFlush {
   readonly request: EventOutboxRequest;
-}
-
-interface ProviderSyncMetadataUpdate {
-  readonly providerId: string;
-  readonly yaml: string;
-  readonly revision: NookProviderSyncRevision;
 }
 
 type SyncFromProvidersExecution = SyncFromProvidersRequest;
@@ -193,13 +187,15 @@ export class VaultSyncActions {
       new VaultStorageFailure(StorageOperationFailureKind.GenerationChanged);
     const mergedJoins: JoinRequest[] = [];
     try {
-      for (const provider of state.syncProviders) {
-        if (stale()) return storageErr(replaced());
+      const reads = new ProviderRosterRound(state);
+      for (const provider of reads.providers) {
+        if (stale() || !reads.accepts(provider.id))
+          return storageErr(replaced());
         if (round?.includes(provider)) continue;
         if (provider.provider.type === "local-folder") {
           const localSync: Parameters<
             ProviderSyncActions["syncLocalFolderProvider"]
-          >[0] = { provider };
+          >[0] = { provider, rosterRound: reads };
           const synced = await new ProviderSyncActions(
             state,
           ).syncLocalFolderProvider(localSync);
@@ -210,7 +206,8 @@ export class VaultSyncActions {
         }
         const connection = state.providerWasmArgs(provider);
         const joins = await state.enqueueStorage(async () => {
-          if (stale()) return storageErr(replaced());
+          if (stale() || !reads.accepts(provider.id))
+            return storageErr(replaced());
           const admitted = state.admitManager();
           if (admitted.isErr()) return storageErr(admitted.error);
           try {
@@ -225,6 +222,7 @@ export class VaultSyncActions {
           return storageErr(joins.error);
         }
         mergedJoins.push(...joins.value);
+        if (!reads.accepts(provider.id)) return storageErr(replaced());
       }
       const snapshot = await state.enqueueStorage(async () => {
         if (stale()) return storageErr(replaced());
@@ -344,7 +342,13 @@ export class VaultSyncActions {
     if (state.isAuthenticated && rosterRound.providers.length > 0) {
       const roster = await state.hydrateMultiDeviceState(rosterRound);
       if (roster.isErr()) return storageErr(roster.error);
-      if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
+      if (
+        !rosterRound.current ||
+        !rosterRound.providers.every((provider) =>
+          rosterRound.accepts(provider.id),
+        )
+      )
+        return storageOk(ProviderSyncOutcome.Skipped);
     }
     return storageOk(outcome);
   }
@@ -516,13 +520,29 @@ export class VaultSyncActions {
     providerId,
     yaml,
     revision,
-  }: ProviderSyncMetadataUpdate): Promise<
+    rosterRound,
+  }: ProviderSyncMetadataRequest): Promise<
     Result<ProviderSyncMetadataUpdateOutcome, StorageOperationFailure>
   > {
     const state = this.state;
     try {
-      const persisted = await state.updateStoredProviders<never>(
+      const persisted = await state.updateStoredProviders<VaultStorageFailure>(
         ({ snapshot, manager }) => {
+          if (rosterRound) {
+            const stored = snapshot.providers.find(
+              (row) => row.id === providerId,
+            );
+            if (
+              !stored ||
+              !rosterRound.accepts(providerId) ||
+              !rosterRound.sameMount(stored)
+            )
+              return storageErr(
+                new VaultStorageFailure(
+                  StorageOperationFailureKind.GenerationChanged,
+                ),
+              );
+          }
           const storeId = manager.vaultStoreId;
           const scope = storeId
             ? NookManagerStoreScope.scoped(storeId)

@@ -29,6 +29,7 @@ import type { StorageProvider } from "$lib/auth/providers";
 const log = browserLogRuntime.createLogger("vault-sync");
 
 interface LocalFolderProviderSync {
+  readonly rosterRound?: ProviderSyncRequest["rosterRound"];
   readonly provider: StorageProvider;
 }
 
@@ -62,11 +63,16 @@ export class ProviderSyncActions {
 
   async syncLocalFolderProvider({
     provider,
+    rosterRound,
   }: LocalFolderProviderSync): Promise<
     Result<LocalFolderProviderSyncOutcome, VaultStorageFailure>
   > {
     const state = this.state;
     const localYaml = await state.enqueueStorage(async () => {
+      if (rosterRound && !rosterRound.accepts(provider.id))
+        return err(
+          new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+        );
       const admitted = state.admitManager();
       if (admitted.isErr()) return err(admitted.error);
       try {
@@ -80,12 +86,17 @@ export class ProviderSyncActions {
       }
     });
     if (localYaml.isErr()) return err(localYaml.error);
+    if (rosterRound && !rosterRound.accepts(provider.id))
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     if (localYaml.value.trim()) {
       const revision = NookProviderSyncRevision.untracked();
       const metadataRequest: Parameters<
         typeof state.updateProviderSyncMetadata
       >[0] = {
         providerId: provider.id,
+        ...(rosterRound ? { rosterRound } : {}),
         yaml: localYaml.value,
         revision,
       };
@@ -159,6 +170,7 @@ export class ProviderSyncActions {
       if (provider.provider.type === "local-folder") {
         const localSync: Parameters<typeof this.syncLocalFolderProvider>[0] = {
           provider,
+          ...(rosterRound ? { rosterRound } : {}),
         };
         const synced = await this.syncLocalFolderProvider(localSync);
         if (synced.isErr()) {
@@ -172,7 +184,11 @@ export class ProviderSyncActions {
         }
       } else {
         const connection = state.providerWasmArgs(provider);
-        const synced = await state.enqueueStorage(async () => {
+        const synced = await state.enqueueStorage<
+          NookVaultSyncResult | ProviderSyncOutcome.Skipped
+        >(async () => {
+          if (rosterRound && !rosterRound.accepts(providerId))
+            return ok(ProviderSyncOutcome.Skipped);
           const admitted = state.admitManager();
           if (admitted.isErr()) return err(admitted.error);
           const synchronizationArgs: ConstructorParameters<
@@ -205,7 +221,9 @@ export class ProviderSyncActions {
           };
           return this.presentFailure(failurePresentation);
         }
-        if (rosterRound && !rosterRound.current) {
+        if (synced.value === ProviderSyncOutcome.Skipped)
+          return ok(ProviderSyncOutcome.Skipped);
+        if (rosterRound && !rosterRound.accepts(providerId)) {
           synced.value.free();
           return ok(ProviderSyncOutcome.Skipped);
         }
@@ -220,7 +238,7 @@ export class ProviderSyncActions {
           return this.presentFailure(failurePresentation);
         }
       }
-      if (rosterRound && !rosterRound.current)
+      if (rosterRound && !rosterRound.accepts(providerId))
         return ok(ProviderSyncOutcome.Skipped);
       if (state.isAuthenticated) {
         const secretRefresh1 = await state.refreshSecretsFromSession();
@@ -228,7 +246,7 @@ export class ProviderSyncActions {
           return err(secretRefresh1.error);
         }
       }
-      if (rosterRound && !rosterRound.current)
+      if (rosterRound && !rosterRound.accepts(providerId))
         return ok(ProviderSyncOutcome.Skipped);
       const conflicts = await state.refreshReplacementConflicts();
       if (conflicts.isErr()) {
@@ -238,7 +256,7 @@ export class ProviderSyncActions {
         const roster = await state.hydrateMultiDeviceState();
         if (roster.isErr()) return err(roster.error);
       }
-      if (rosterRound && !rosterRound.current)
+      if (rosterRound && !rosterRound.accepts(providerId))
         return ok(ProviderSyncOutcome.Skipped);
       if (unconfirmed && state.isAuthenticated)
         return ok(ProviderSyncOutcome.Skipped);
@@ -258,12 +276,13 @@ export class ProviderSyncActions {
           };
           return this.presentFailure(failurePresentation);
         }
-        if (rosterRound && !rosterRound.current)
+        if (rosterRound && !rosterRound.accepts(providerId))
           return ok(ProviderSyncOutcome.Skipped);
         const metadataRequest: Parameters<
           typeof state.updateProviderSyncMetadata
         >[0] = {
           providerId,
+          ...(rosterRound ? { rosterRound } : {}),
           yaml,
           revision: NookProviderSyncRevision.untracked(),
         };

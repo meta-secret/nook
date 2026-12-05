@@ -244,6 +244,55 @@ describe('provider synchronization', () => {
     expect(merge).toHaveBeenCalledOnce()
   })
 
+  test.each(['remote', 'local folder'])(
+    'a queued %s pull never uses the replacement session',
+    async (kind) => {
+      const { state, manager, follow } = providerRound()
+      const first = state.providers[0]
+      if (!first) throw new Error('Missing mount')
+      const folderRequest: Parameters<
+        typeof ProviderRowFixture.localFolder
+      >[0] = { id: first.id, storeId: first.storeId }
+      if (kind === 'local folder')
+        state.providers = [ProviderRowFixture.localFolder(folderRequest)]
+      const local = vi
+        .spyOn(manager, 'sync_local_folder_provider_row_js')
+        .mockResolvedValue('old-yaml')
+      const queued = async <Value, Failure = VaultStorageFailure>(
+        operation: () =>
+          Result<Value, Failure> | Promise<Result<Value, Failure>>,
+      ): Promise<Result<Value, Failure>> => {
+        state.sessionEpoch++
+        return operation()
+      }
+      state.enqueueStorage = queued
+      expect(await state.manualSync()).toEqual(ok(ProviderSyncOutcome.Skipped))
+      expect(local).not.toHaveBeenCalled()
+      expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
+      expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+      expect(follow).not.toHaveBeenCalled()
+    },
+  )
+
+  test('a replaced row cannot receive the old result or first checkpoint', async () => {
+    const { state, merge } = providerRound()
+    state.providers = state.providers.slice(0, 1)
+    const result = approvedSyncResult()
+    vi.mocked(VaultStorageSynchronization.prototype.run).mockImplementationOnce(
+      async () => {
+        const github = state.providers[0]?.provider
+        if (github?.type !== 'github') throw new Error('Missing mount')
+        github.token = 'TEST-ONLY-replacement'
+        return ok(result)
+      },
+    )
+    expect(await state.manualSync()).toEqual(ok(ProviderSyncOutcome.Skipped))
+    expect(state.applyVaultSyncResult).not.toHaveBeenCalled()
+    expect(result.free).toHaveBeenCalledOnce()
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    expect(merge).toHaveBeenCalledOnce()
+  })
+
   test('a legacy pull still reads remote joins once for every provider', async () => {
     const { state, eventLog, follow, merge } = providerRound()
     eventLog.mockReturnValue(false)
