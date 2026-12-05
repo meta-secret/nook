@@ -34,6 +34,7 @@ pub struct NookReplacementConflict {
 #[wasm_bindgen]
 impl NookReplacementConflict {
     /// Own the rendered choices across an asynchronous save, even if the dialog closes.
+    #[must_use]
     pub fn snapshot(&self) -> Self {
         self.clone()
     }
