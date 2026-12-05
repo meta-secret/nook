@@ -36,7 +36,7 @@ impl AnnouncedEvents<'_> {
     ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
         const MAX_EVENTS: usize = 256;
         const MAX_BYTES: usize = 16 * 1024 * 1024;
-        let mut queued = self.heads;
+        let mut queued: BTreeSet<_> = self.heads.into_iter().take(MAX_EVENTS).collect();
         let mut visited = BTreeSet::new();
         let mut staged = Vec::new();
         let mut remaining = MAX_BYTES;
@@ -63,7 +63,7 @@ impl AnnouncedEvents<'_> {
                 break;
             }
             for parent in checked.parents() {
-                if queued.len() == MAX_EVENTS {
+                if queued.len() >= MAX_EVENTS {
                     break;
                 }
                 if !visited.contains(parent) {
