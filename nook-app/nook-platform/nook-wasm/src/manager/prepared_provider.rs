@@ -286,7 +286,16 @@ impl PreparedRemote {
             RemoteProvider::ICloud(icloud) => {
                 ICloudEventStore::find_icloud_vault(&icloud.token, &icloud.share, store_id).await
             }
-            RemoteProvider::Github(_) | RemoteProvider::GoogleDrive(_) | RemoteProvider::S3(_) => {
+            RemoteProvider::S3(s3) => {
+                let storage = S3Storage {
+                    connection: &s3.connection,
+                };
+                Ok(match storage.vault_placement(store_id).await? {
+                    VaultPlacement::Filed(placed) => vec![placed],
+                    VaultPlacement::Unfiled => Vec::new(),
+                })
+            }
+            RemoteProvider::Github(_) | RemoteProvider::GoogleDrive(_) => {
                 let location = EventLogLocation::Vault(store_id.clone());
                 Ok(self
                     .namespaces(EventLogNamespaceKind::Vault)

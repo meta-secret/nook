@@ -159,6 +159,7 @@ impl PreparedRemote {
                     placed: &placed,
                 };
                 let ids = store.discover_event_ids(inventory).await?;
+                inventories.s3.remember(provider.clone(), placed.clone());
                 if matches!(location, EventLogLocation::Vault(_)) {
                     inventories.s3.pending = S3Pull::Observed { provider, placed };
                 }

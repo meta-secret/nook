@@ -30,6 +30,7 @@ use crate::manager::{PreparedProvider, SyncOutbox};
 mod checkpoint;
 mod manifest;
 pub(in crate::manager) use checkpoint::PullCheckpoint;
+pub(in crate::manager) use manifest::ManifestWrite;
 mod outbox;
 use outbox::{OutboxIndexScope, PendingOutboxEvent};
 
@@ -394,7 +395,11 @@ impl NookVaultManager {
         location: &nook_core::EventLogLocation,
     ) -> Result<(), NookError> {
         let remote_ids = self.discover_provider_event_ids_at(location).await?;
-        self.merge_provider_inventory(location, &remote_ids).await
+        self.merge_provider_inventory(location, &remote_ids).await?;
+        if self.storage.mode() == StorageMode::S3 && !remote_ids.is_empty() {
+            self.admit_s3_manifest(location).await?;
+        }
+        Ok(())
     }
 
     async fn merge_provider_inventory(

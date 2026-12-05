@@ -16,6 +16,7 @@ use nook_core::{
 mod extension_import;
 mod provider_io;
 mod provider_sync;
+pub(in crate::manager) use provider_sync::ManifestWrite;
 pub(in crate::manager) use provider_sync::PullCheckpoint;
 mod provider_sync_export;
 mod records;

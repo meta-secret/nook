@@ -7,7 +7,16 @@ use super::{
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
-use nook_core::{EventLogLocation, LocalEventStore};
+use nook_core::{
+    EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventLogLocation, KeyEpoch,
+    LocalEventStore, MultiDeviceError, ProjectionEpoch, VaultMetaGraphProjection, VaultMetaState,
+    VaultPlacement, VaultProjection, VaultType,
+};
+
+pub(in crate::manager) struct ManifestWrite<'a> {
+    pub(in crate::manager) approved: &'a BTreeSet<EventId>,
+    pub(in crate::manager) events: &'a [(EventId, EventStorageBytes)],
+}
 
 struct PendingManifest {
     pending: BTreeSet<EventId>,
@@ -18,7 +27,7 @@ impl PendingManifest {
     fn prepare(
         local: &LocalEventStore,
         remote: &BTreeSet<EventId>,
-        pending: BTreeSet<EventId>,
+        pending: &BTreeSet<EventId>,
     ) -> Result<Self, NookError> {
         let mut events = Vec::new();
         let mut current = BTreeSet::new();
@@ -47,18 +56,20 @@ impl NookVaultManager {
     pub(super) async fn flush_s3_manifest(&mut self) -> Result<(), NookError> {
         let location = self.current_vault_location()?;
         let remote = self.discover_provider_event_ids_at(&location).await?;
-        let mut local = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        let mut ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
-        if !remote.is_subset(&ids) {
+        let inventory = super::VaultEventPersistence::new(&self.vault.store_id)
+            .inventory()
+            .await?;
+        if !remote.is_subset(&inventory.available()) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
             self.merge_provider_inventory(&location, &remote).await?;
-            local = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-            ids = local.event_ids().into_iter().collect();
         }
+        let local = NookDatabase::load_local_event_store_strict(&self.vault.store_id).await?;
+        let ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
         let graph = local.load_graph(&self.vault.store_id)?;
         if !remote.is_empty() {
             graph.validate_manifest(&remote)?;
+            self.admit_s3_manifest(&location).await?;
         }
         graph.validate_manifest(&ids)?;
         let provider_id = self.local_cache_ref();
@@ -67,8 +78,19 @@ impl NookVaultManager {
             .into_iter()
             .map(|(id, _)| EventId::parse(&id))
             .collect::<Result<BTreeSet<_>, _>>()?;
-        let batch = PendingManifest::prepare(&local, &remote, pending)?;
-        self.publish_s3_events_at(&location, &batch.events).await?;
+        let batch = PendingManifest::prepare(&local, &remote, &pending)?;
+        if batch.events.is_empty() {
+            return Ok(());
+        }
+        self.authorize_manifest_writer(&graph).await?;
+        self.publish_s3_events_at(
+            &location,
+            ManifestWrite {
+                approved: &remote,
+                events: &batch.events,
+            },
+        )
+        .await?;
         for id in batch.pending {
             NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
                 provider_id: &provider_id,
@@ -79,11 +101,73 @@ impl NookVaultManager {
         Ok(())
     }
 
+    async fn authorize_manifest_writer(&mut self, graph: &EventGraph) -> Result<(), NookError> {
+        let publisher = self.unlocked_app_key()?;
+        let signing_key = self.ensure_signing_identity().await?.public_key();
+        let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
+        if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(epoch)) if epoch.as_str() == self.event_log.key_epoch)
+            || graph
+                .authorized_roster()?
+                .revoked
+                .contains(publisher.app_id())
+        {
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+        }
+        let authorized = match self.vault.architecture.vault_type {
+            VaultType::Simple => {
+                EventGraphDeviceAccess::new(graph).has_access(&EventGraphDeviceAccessRequest {
+                    expected_device_id: publisher.app_id(),
+                    expected_public_key: &publisher.public_key(),
+                    expected_signing_public_key: &signing_key,
+                })?
+            }
+            VaultType::Sentinel => {
+                let mut state = VaultMetaState::default();
+                VaultMetaGraphProjection::new(graph).materialize(&mut state)?;
+                state
+                    .sentinel_participants
+                    .get(publisher.app_id())
+                    .is_some_and(|participant| {
+                        participant.encryption_public_key == publisher.public_key()
+                            && participant.signing_public_key == signing_key
+                    })
+            }
+        };
+        if !authorized {
+            return Err(MultiDeviceError::IdentityEnrollmentRequired.into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::manager) async fn admit_s3_manifest(
+        &self,
+        location: &EventLogLocation,
+    ) -> Result<(), NookError> {
+        let PreparedProvider::Remote(remote) = &self.storage.provider else {
+            return Err(NookError::Database(
+                "Missing prepared S3 provider.".to_owned(),
+            ));
+        };
+        let VaultPlacement::Filed(placed) = remote.placement(location).await? else {
+            return Err(NookError::Database("Missing S3 namespace.".to_owned()));
+        };
+        let RemoteEventStore::S3(store) = remote.event_store(&placed).await? else {
+            return Err(NookError::Database("Missing S3 manifest store.".to_owned()));
+        };
+        let snapshot = self
+            .event_log
+            .inventories
+            .s3
+            .snapshot(&remote.cache_ref(), location)?;
+        snapshot.admit(&store).await
+    }
+
     pub(in crate::manager) async fn publish_s3_events_at(
         &mut self,
         location: &EventLogLocation,
-        events: &[(EventId, EventStorageBytes)],
+        write: ManifestWrite<'_>,
     ) -> Result<(), NookError> {
+        let ManifestWrite { approved, events } = write;
         if events.is_empty() {
             return Ok(());
         }
@@ -120,7 +204,13 @@ impl NookVaultManager {
                 publisher: publisher.device_id(),
                 events: &checked,
                 discovery,
+                approved,
             })
-            .await
+            .await?;
+        self.event_log
+            .inventories
+            .s3
+            .remember(remote.cache_ref(), placed);
+        Ok(())
     }
 }

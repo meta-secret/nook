@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(in crate::manager) struct S3Wakes {
     confirmed: BTreeMap<ProviderCacheRef, PlacedNamespace>,
+    placements: BTreeMap<ProviderCacheRef, PlacedNamespace>,
     pub(in crate::manager) pending: S3Pull,
     logs: BTreeMap<EventLogLocation, BTreeMap<ProviderCacheRef, S3Discovery>>,
 }
@@ -40,12 +41,33 @@ impl S3Wakes {
             .or_default()
     }
 
+    pub(in crate::manager) fn remember(
+        &mut self,
+        provider: ProviderCacheRef,
+        placed: PlacedNamespace,
+    ) {
+        if matches!(placed.location(), EventLogLocation::Vault(_)) {
+            self.placements.insert(provider, placed);
+        }
+    }
+
+    pub(in crate::manager) fn snapshot(
+        &self,
+        provider: &ProviderCacheRef,
+        location: &EventLogLocation,
+    ) -> Result<&S3Discovery, NookError> {
+        self.logs
+            .get(location)
+            .and_then(|logs| logs.get(provider))
+            .ok_or_else(|| NookError::Database("Missing S3 discovery snapshot.".to_owned()))
+    }
+
     pub(super) fn prior_placement(
         &self,
         provider: &ProviderCacheRef,
         connection: &S3Connection,
     ) -> Option<&PlacedNamespace> {
-        let placed = self.confirmed.get(provider)?;
+        let placed = self.placements.get(provider)?;
         let inventory = self.logs.get(placed.location())?.get(provider)?;
         let store = S3EventStore {
             storage: S3Storage { connection },
@@ -78,7 +100,8 @@ impl NookVaultManager {
         let Some(placed) = wakes.prior_placement(&provider, connection) else {
             return Ok(true);
         };
-        if placed.location() != &self.current_vault_location()?
+        if wakes.confirmed.get(&provider) != Some(placed)
+            || placed.location() != &self.current_vault_location()?
             || !NookDatabase::load_outbox(provider.as_str())
                 .await?
                 .is_empty()
