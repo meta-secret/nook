@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { GithubTreeStub } from '../../../e2e/github-tree-stub'
-import { CloudKitZoneChanges } from '../../../e2e/icloud-stub'
+import { parseDriveEventQuery } from '../../../e2e/event-log-stub'
+import { CloudKitZoneChanges, requestZone } from '../../../e2e/icloud-stub'
 import { DriveChangesStub } from '../../../e2e/drive-changes-stub'
 
 test('GitHub tree reads stay pinned across concurrent uploads and removal', () => {
@@ -34,15 +35,17 @@ test('CloudKit pages stay scoped and report deletions only to returning readers'
   const changes = new CloudKitZoneChanges()
   const zoneID = { zoneName: 'vault', ownerRecordName: 'owner' }
   const request = { zoneID }
+  const zone = requestZone(request)
+  const other = { zoneID: { ...zoneID, zoneName: 'other' } }
   const first = {
     recordName: 'first',
     recordType: 'NookLogEvent',
     fields: { location: { value: 'scope' }, event_id: { value: 'event' } },
   }
   const second = { ...first, recordName: 'second' }
-  changes.record('vault', first)
-  changes.record('other', first)
-  changes.record('vault', second)
+  changes.record(zone, first)
+  changes.record(requestZone(other), first)
+  changes.record(zone, second)
   const initial = changes.page(request, 1)
   expect(initial).toMatchObject({ records: [first], moreComing: true })
   const resume = { zoneID, syncToken: initial.syncToken }
@@ -54,13 +57,21 @@ test('CloudKit pages stay scoped and report deletions only to returning readers'
     syncToken: last.syncToken,
   })
   const deletion = { recordName: 'first', deleted: true } as const
-  changes.record('vault', deletion)
+  changes.record(zone, deletion)
   expect(changes.page(current, 10)).toMatchObject({ records: [deletion] })
   expect(changes.page(request, 10)).toMatchObject({ records: [second] })
-  const foreign = { ...current, zoneID: { zoneName: 'other' } }
+  const foreign = { ...current, ...other }
   expect(changes.page(foreign, 10)).toMatchObject({
     serverErrorCode: 'CHANGE_TOKEN_EXPIRED',
   })
+  const differentOwner = {
+    zoneID: { ...zoneID, ownerRecordName: 'other-owner' },
+  }
+  const crossed = { ...current, ...differentOwner }
+  expect(changes.page(crossed, 10)).toMatchObject({
+    serverErrorCode: 'CHANGE_TOKEN_EXPIRED',
+  })
+  expect(changes.page(differentOwner, 10)).toMatchObject({ records: [] })
   expect(changes.incrementalZoneReads).toBe(3)
 })
 
@@ -100,4 +111,20 @@ test('Drive exposes old-writer uploads, paginated removals, and a stable no-chan
   expect(feed.read(new URL(url + '?pageToken=expired'))).toMatchObject({
     status: 410,
   })
+})
+
+test('Drive lists one parent or one exact file, rejecting the misleading suffix filter', () => {
+  const scope = "'owner\\'s-folder' in parents and trashed=false"
+  expect(parseDriveEventQuery(scope)).toMatchObject({
+    parent: "owner's-folder",
+  })
+  const digest = 'x'.repeat(43)
+  expect(parseDriveEventQuery(`name = '${digest}.yaml' and ${scope}`)).toEqual({
+    parent: "owner's-folder",
+    digest,
+  })
+  expect(
+    parseDriveEventQuery(`name contains '.yaml' and ${scope}`),
+  ).toMatchObject({ status: 400 })
+  expect(parseDriveEventQuery('trashed=false')).toBe(false)
 })
