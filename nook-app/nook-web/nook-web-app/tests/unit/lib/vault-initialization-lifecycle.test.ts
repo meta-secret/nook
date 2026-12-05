@@ -256,6 +256,39 @@ describe('vault initialization lifecycle', () => {
     }
   })
 
+  test.each([
+    ok(ProviderSyncOutcome.Synced),
+    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+  ])(
+    'keeps vault selection gated until the startup device refresh settles (%#)',
+    async (result) => {
+      const fixture = new VaultLifecycleFixture()
+      try {
+        fixture.state.localVaultPresent = true
+        fixture.prepareAutomaticUnlock(DeviceProtectionStatus.Unlocked)
+        const loadDb = fixture.observePersistedVaultLoad()
+        vi.spyOn(fixture.state, 'shouldAutoUnlock').mockReturnValue(false)
+        let busyDuringRefresh = false
+        vi.spyOn(fixture.state, 'refreshDeviceState').mockImplementation(
+          async () => {
+            await Promise.resolve()
+            busyDuringRefresh = fixture.state.isInitializing
+            return result
+          },
+        )
+        await fixture.lifecycle.initOnce()
+        expect(busyDuringRefresh).toBe(true)
+        expect(fixture.state.isInitializing).toBe(false)
+        expect(fixture.state.errorMsg).toBe(
+          result.isErr() ? result.error.translationKey : '',
+        )
+        expect(loadDb).not.toHaveBeenCalled()
+      } finally {
+        fixture.dispose()
+      }
+    },
+  )
+
   test('defers website unlock while an invite link waits to be admitted', async () => {
     const fixture = new VaultLifecycleFixture()
     try {

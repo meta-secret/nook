@@ -520,8 +520,15 @@ class DeviceInitializationContinuation {
     } else if (!hasPendingEnrollment) {
       // Enrollment owns its first device/provider sync after the invite admits
       // this browser to the vault; no roster authority exists before that step.
-      const devices = await state.refreshDeviceState();
-      if (devices.isErr()) return storageErr(devices.error);
+      // Selecting a vault replaces the session captured by this initial
+      // provider read. Keep the login controls gated until it settles.
+      state.isInitializing = true;
+      try {
+        const devices = await state.refreshDeviceState();
+        if (devices.isErr()) return storageErr(devices.error);
+      } finally {
+        state.isInitializing = false;
+      }
     }
 
     const enrollment = state.enrollmentLinkState;
