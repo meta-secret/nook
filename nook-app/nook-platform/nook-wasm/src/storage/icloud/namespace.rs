@@ -7,7 +7,7 @@ use reqwest::Client;
 use super::wire::{
     FieldText, ICloudDelete, ICloudDeleteOperation, ICloudFilter, ICloudQuery, ICloudQueryPage,
     ICloudQueryResult, ICloudRecord, ICloudRecordReference, ICloudTextField, QueryCompletion,
-    QueryContinuation,
+    QueryPages,
 };
 use super::{ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore};
 use crate::NookError;
@@ -44,7 +44,7 @@ impl ICloudEventStore<'_> {
         const PATH: &str = "records/query";
         let client = Client::new();
         let mut records = Vec::new();
-        let mut continuation_marker = QueryContinuation::FirstPage;
+        let mut pages = QueryPages::default();
         loop {
             let body = Self::with_icloud_zone(
                 ICloudQueryPage {
@@ -59,7 +59,7 @@ impl ICloudEventStore<'_> {
                         }],
                     },
                     results_limit: 200,
-                    continuation_marker: continuation_marker.clone(),
+                    continuation_marker: pages.current.clone(),
                 },
                 target,
             );
@@ -86,9 +86,9 @@ impl ICloudEventStore<'_> {
                 ICloudQueryResult::Refused { code } => return Err(NookError::ICloud(code)),
             };
             records.extend(parsed.records.into_rows());
-            continuation_marker = match parsed.continuation_marker {
+            pages = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,
-                QueryCompletion::Continue(marker) => QueryContinuation::Continue(marker),
+                QueryCompletion::Continue(marker) => pages.advance(marker)?,
             };
         }
         Ok(records)

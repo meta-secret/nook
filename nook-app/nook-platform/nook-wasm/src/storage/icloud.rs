@@ -38,7 +38,7 @@ mod wire;
 use wire::{
     EventIdentity, FieldText, ICloudFilter, ICloudLookup, ICloudQuery, ICloudQueryPage,
     ICloudQueryResponse, ICloudQueryResult, ICloudRecordReference, ICloudRecordsResponse,
-    ICloudRequest, ICloudTextField, ICloudZone, QueryCompletion, QueryContinuation, RecordLookup,
+    ICloudRequest, ICloudTextField, ICloudZone, QueryCompletion, QueryPages, RecordLookup,
 };
 #[cfg(test)]
 use wire::{ICloudFieldValue, ICloudRecord, RecordFields};
@@ -199,7 +199,7 @@ impl ICloudEventStore<'_> {
         let namespace = self.namespace();
         let client = Client::new();
         let mut event_ids = Vec::new();
-        let mut continuation_marker = QueryContinuation::FirstPage;
+        let mut pages = QueryPages::default();
         const OPERATION: &str = "query";
         const PATH: &str = "records/query";
 
@@ -217,7 +217,7 @@ impl ICloudEventStore<'_> {
                         }],
                     },
                     results_limit: 200,
-                    continuation_marker: continuation_marker.clone(),
+                    continuation_marker: pages.current.clone(),
                 },
                 target,
             );
@@ -229,7 +229,7 @@ impl ICloudEventStore<'_> {
                 path = PATH,
                 record_type = ICLOUD_EVENT_RECORD_TYPE,
                 results_limit = 200,
-                continuation_present = !continuation_marker.is_first(),
+                continuation_present = !pages.current.is_first(),
                 "CloudKit event query prepared"
             );
             let mut request = client
@@ -274,9 +274,9 @@ impl ICloudEventStore<'_> {
                     event_ids.push(event_id);
                 }
             }
-            continuation_marker = match completion {
+            pages = match completion {
                 QueryCompletion::Complete => break,
-                QueryCompletion::Continue(marker) => QueryContinuation::Continue(marker),
+                QueryCompletion::Continue(marker) => pages.advance(marker)?,
             };
         }
         event_ids.sort();
