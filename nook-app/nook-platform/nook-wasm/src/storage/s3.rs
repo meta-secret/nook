@@ -12,9 +12,11 @@
 //! only keys the event layout builds; a listed key is read back, never sent.
 
 mod heads;
+mod segment_cache;
 mod vault_listing;
 
-pub(crate) use nook_core::{S3HeadPublication, S3PublisherHeads};
+pub(crate) use heads::{S3Discovery, S3Publication};
+pub(crate) use segment_cache::SegmentCache;
 
 use std::collections::BTreeSet;
 use std::time::{Duration, UNIX_EPOCH};
@@ -155,11 +157,9 @@ pub(crate) struct S3EventStore<'a> {
     pub(crate) placed: &'a PlacedNamespace,
 }
 
-impl EventStore for S3EventStore<'_> {
-    /// The events the namespace holds, read from the event keys directly in
-    /// its `events/` folder. Publishers can add keys anywhere in the sort
-    /// order, so every pass starts at the first page of this namespace.
-    async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
+impl S3EventStore<'_> {
+    /// Only explicit removal enumerates raw objects, including interrupted uploads.
+    async fn admin_event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let connection = self.storage.connection;
         let mut ids = BTreeSet::new();
         self.storage
@@ -178,21 +178,9 @@ impl EventStore for S3EventStore<'_> {
         Ok(ids)
     }
 
-    /// One event's stored bytes, or that the namespace does not hold it.
-    async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
-        let request = self.storage.signer().get_object(S3EventAddress {
-            placed: self.placed,
-            event_id,
-        })?;
-        Ok(match S3Storage::send(request).await?.into_object_read()? {
-            S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
-            S3ObjectRead::Absent => RemoteEventRead::Unavailable,
-        })
-    }
-
     /// Create one event object. A key already taken is read back: the same
     /// bytes mean the event is stored, any other bytes fail the write.
-    async fn put_checked(&self, checked: CheckedEventWrite<'_>) -> Result<(), NookError> {
+    async fn upload_event(&self, checked: &CheckedEventWrite<'_>) -> Result<(), NookError> {
         let event_id = checked.event_id();
         let event = S3EventAddress {
             placed: self.placed,
@@ -203,7 +191,7 @@ impl EventStore for S3EventStore<'_> {
             event,
             body: &requested,
         })?;
-        match S3Storage::send(request).await?.into_object_write()? {
+        match S3Storage::head_status(request).await?.into_object_write()? {
             S3ObjectWrite::Created => Ok(()),
             S3ObjectWrite::AlreadyExists => {
                 let stored = S3Storage::send(self.storage.signer().get_object(event)?)
@@ -217,23 +205,51 @@ impl EventStore for S3EventStore<'_> {
             }
         }
     }
+}
 
-    /// Delete every event the namespace holds. An object already gone is
-    /// deleted as well.
+impl EventStore for S3EventStore<'_> {
+    async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
+        self.discover_event_ids(&mut S3Discovery::default()).await
+    }
+
+    /// A published immutable event disappearing invalidates the entire read.
+    async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
+        let request = self.storage.signer().get_object(S3EventAddress {
+            placed: self.placed,
+            event_id,
+        })?;
+        Ok(match S3Storage::send(request).await?.into_object_read()? {
+            S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
+            S3ObjectRead::Absent => {
+                return Err(S3RequestFailure::EventConflictUnresolved {
+                    event_id: event_id.clone(),
+                }
+                .into());
+            }
+        })
+    }
+
+    /// Only a publisher-bound batch can make an S3 write discoverable.
+    async fn put_checked(&self, _checked: CheckedEventWrite<'_>) -> Result<(), NookError> {
+        Err(NookError::Serialization(
+            "S3 publication requires a device".to_owned(),
+        ))
+    }
+
     async fn delete_events(&self) -> Result<(), NookError> {
-        for event_id in self.event_ids().await? {
+        let pins = SegmentCache::before_removal(self).await?;
+        let events = self.admin_event_ids().await?;
+        self.remove_heads().await?;
+        for event_id in events {
             let request = self.storage.signer().delete_object(S3EventAddress {
                 placed: self.placed,
                 event_id: &event_id,
             })?;
-            S3Storage::send(request).await?.into_object_deletion()?;
+            S3Storage::head_status(request)
+                .await?
+                .into_object_deletion()?;
         }
-        // Legacy grants may cover only the authoritative event namespace.
-        // Failure here cannot undo its removal or expose request details.
-        if self.remove_heads().await.is_err() {
-            tracing::warn!("S3 publisher hint cleanup incomplete");
-        }
-        Ok(())
+        SegmentCache::retire(self, pins).await
     }
 }
 

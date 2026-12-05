@@ -1,24 +1,98 @@
-//! Optional interactive probes. No marker read or write replaces an event operation.
+//! Per-device pointers publish immutable, digest-bound chains. Session state
+//! avoids rereading an unchanged chain. Durable pins reject lost history.
 use futures_util::{
     TryStreamExt,
     future::{Either, select},
 };
 use gloo_timers::future::TimeoutFuture;
 use nook_core::{
-    EventId, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3RequestFailure, S3Response,
+    DeviceId, EventId, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HttpRequest, S3ManifestPage,
+    S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3RequestFailure, S3Response, S3Segment,
+    S3SegmentWrite,
 };
-use std::collections::BTreeSet;
+use reqwest::StatusCode;
+use std::{collections::BTreeSet, rc::Rc};
 
-use super::{S3EventStore, S3HeadPublication, S3PublisherHeads, S3Storage};
+use super::{CheckedEventWrite, S3EventStore, S3Storage, SegmentCache};
 use crate::NookError;
 
+const ATTEMPTS: usize = 3;
+const MAX_SEGMENTS: usize = 1_000_000;
+
+pub(crate) struct S3Publication<'a> {
+    pub(crate) publisher: &'a DeviceId,
+    pub(crate) events: &'a [CheckedEventWrite<'a>],
+    pub(crate) discovery: &'a mut S3Discovery,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct S3Discovery {
+    snapshot: Option<Rc<Snapshot>>,
+}
+
+struct Snapshot {
+    heads: S3PublisherHeads,
+    chains: Vec<Rc<PublisherChain>>,
+}
+
+#[derive(Clone)]
+struct PublisherChain {
+    marker: S3HeadMarker,
+    tip: S3Segment,
+    lineage: BTreeSet<S3Segment>,
+    events: BTreeSet<EventId>,
+}
+
+enum Attempt<T> {
+    Complete(T),
+    Contended,
+}
+
+impl S3Discovery {
+    pub(crate) fn matches_scope(&self, store: &S3EventStore<'_>) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|snapshot| store.head_namespace().matches_scope(&snapshot.heads))
+    }
+
+    pub(crate) async fn unchanged(&self, store: &S3EventStore<'_>) -> Result<bool, NookError> {
+        let Some(snapshot) = &self.snapshot else {
+            return Ok(false);
+        };
+        if snapshot.heads.is_empty() || !self.matches_scope(store) {
+            return Ok(false);
+        }
+        let latest = store.list_heads().await?;
+        if latest != snapshot.heads {
+            return Ok(false);
+        }
+        snapshot.pin(store).await?;
+        Ok(true)
+    }
+}
+
+impl Snapshot {
+    fn publisher(&self, marker: &S3HeadMarker) -> Option<&Rc<PublisherChain>> {
+        self.chains
+            .iter()
+            .find(|chain| chain.marker.same_publisher(marker))
+    }
+
+    async fn pin(&self, store: &S3EventStore<'_>) -> Result<(), NookError> {
+        SegmentCache::pin(
+            store,
+            self.chains.iter().map(|chain| &chain.tip),
+            self.chains.iter().flat_map(|chain| chain.lineage.iter()),
+        )
+        .await
+    }
+}
+
 impl S3Storage<'_> {
-    /// Drop the in-flight fetch (including its abort guard) on expiry. One
-    /// deadline covers the whole batch, irrespective of publisher count.
-    async fn bounded_hint<T>(
+    async fn bounded_manifest<T>(
         operation: impl Future<Output = Result<T, NookError>>,
     ) -> Result<T, NookError> {
-        const TIMEOUT_MS: u32 = 3_000;
+        const TIMEOUT_MS: u32 = 15_000;
         match select(Box::pin(operation), TimeoutFuture::new(TIMEOUT_MS)).await {
             Either::Left((result, _)) => result,
             Either::Right(_) => Err(S3RequestFailure::HeadTimeout.into()),
@@ -26,110 +100,293 @@ impl S3Storage<'_> {
     }
 
     /// Abort an oversized response even when Content-Length is absent or inaccurate.
-    async fn receive_head(
+    pub(super) async fn receive_head(
         request: S3HttpRequest,
         payload: S3HeadPayload,
     ) -> Result<S3Response, NookError> {
-        let response = Self::execute(request).await?;
-        let status = response.status();
-        let mut body = payload.body();
-        if status.is_success() {
-            let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream
-                .try_next()
-                .await
-                .map_err(|error| NookError::Network(error.without_url()))?
-            {
-                body = body.with_chunk(&chunk)?;
+        Self::bounded_manifest(async {
+            let response = Self::execute(request).await?;
+            let status = response.status();
+            let mut body = payload.body();
+            if status.is_success() {
+                let mut stream = response.bytes_stream();
+                while let Some(chunk) = stream
+                    .try_next()
+                    .await
+                    .map_err(|error| NookError::Network(error.without_url()))?
+                {
+                    body = body.with_chunk(&chunk)?;
+                }
             }
-        }
-        Ok(S3Response {
-            status,
-            body: body.into(),
+            Ok(S3Response {
+                status,
+                body: body.into(),
+            })
         })
+        .await
     }
 
-    /// Neither PUT nor DELETE needs an untrusted response body.
-    async fn head_status(request: S3HttpRequest) -> Result<S3Response, NookError> {
-        Ok(S3Response {
-            status: Self::execute(request).await?.status(),
-            body: Vec::new().into(),
+    pub(super) async fn head_status(request: S3HttpRequest) -> Result<S3Response, NookError> {
+        Self::bounded_manifest(async {
+            Ok(S3Response {
+                status: Self::execute(request).await?.status(),
+                body: Vec::new().into(),
+            })
         })
+        .await
     }
 }
 
 impl S3EventStore<'_> {
-    fn head_namespace(&self) -> S3HeadNamespace<'_> {
+    pub(super) fn head_namespace(&self) -> S3HeadNamespace<'_> {
         S3HeadNamespace {
             connection: self.storage.connection,
             placed: self.placed,
         }
     }
 
-    pub(crate) fn matches_scope(&self, prior: &S3PublisherHeads) -> bool {
-        self.head_namespace().matches_scope(prior)
-    }
-
-    pub(crate) async fn publisher_heads(&self) -> Result<S3PublisherHeads, NookError> {
-        S3Storage::bounded_hint(self.list_heads()).await
-    }
-
     async fn list_heads(&self) -> Result<S3PublisherHeads, NookError> {
-        let namespace = self.head_namespace();
-        let request = self.storage.signer().list_objects(&namespace.listing())?;
-        Ok(namespace.inventory(S3Storage::receive_head(request, S3HeadPayload::Listing).await?)?)
-    }
-
-    pub(crate) async fn read_changed(
-        &self,
-        latest: &S3PublisherHeads,
-        previous: &S3PublisherHeads,
-    ) -> Result<BTreeSet<EventId>, NookError> {
-        S3Storage::bounded_hint(async {
-            let mut candidates = Vec::new();
-            for marker in self.head_namespace().changed(latest, previous)? {
-                let request = marker.read(self.storage.signer())?;
-                candidates = marker.collect(
-                    S3Storage::receive_head(request, S3HeadPayload::Marker).await?,
-                    candidates,
-                )?;
+        let mut pages = self.head_namespace().pages();
+        loop {
+            let request = self.storage.signer().list_objects(&pages.listing())?;
+            let response = S3Storage::receive_head(request, S3HeadPayload::Listing).await?;
+            match pages.accept(response)? {
+                S3ManifestPage::More(next) => pages = next,
+                S3ManifestPage::Complete(heads) => return Ok(heads),
             }
-            Ok(candidates.into_iter().collect())
-        })
-        .await
+        }
     }
 
-    pub(crate) async fn publish_head(
+    /// Every observed tip must reach the exact previous tip for this publisher.
+    /// An event ID seen on another device is never a chain boundary.
+    async fn load_chain(
         &self,
-        request: S3HeadPublication<'_>,
-    ) -> Result<(), NookError> {
-        let put = self.storage.signer().publish_head(self.placed, request)?;
-        S3Storage::bounded_hint(S3Storage::head_status(put))
-            .await?
-            .into_head_publication()?;
-        Ok(())
+        marker: S3HeadMarker,
+        previous: Option<&Rc<PublisherChain>>,
+    ) -> Result<Attempt<Rc<PublisherChain>>, NookError> {
+        if let Some(prior) = previous
+            && marker == prior.marker
+        {
+            return Ok(Attempt::Complete(Rc::clone(prior)));
+        }
+        let response =
+            S3Storage::receive_head(marker.read(self.storage.signer())?, S3HeadPayload::Marker)
+                .await?;
+        if matches!(
+            response.status,
+            StatusCode::NOT_FOUND | StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
+        ) {
+            return Ok(Attempt::Contended);
+        }
+        let tip = marker.decode(response)?;
+        let mut cursor = tip.clone();
+        let mut lineage = previous.map_or_else(BTreeSet::new, |chain| chain.lineage.clone());
+        let mut events = previous.map_or_else(BTreeSet::new, |chain| chain.events.clone());
+        while !previous.is_some_and(|chain| chain.tip == cursor) {
+            if lineage.len() >= MAX_SEGMENTS || !lineage.insert(cursor.clone()) {
+                return Err(S3RequestFailure::ManifestRollback.into());
+            }
+            let entry = SegmentCache::read(self, &cursor).await?;
+            if !events.insert(entry.event) {
+                return Err(S3RequestFailure::MalformedResponse.into());
+            }
+            match entry.previous {
+                S3PreviousSegment::Prior(prior) => cursor = prior,
+                S3PreviousSegment::First if previous.is_none() => break,
+                S3PreviousSegment::First => return Err(S3RequestFailure::ManifestRollback.into()),
+            }
+        }
+        Ok(Attempt::Complete(Rc::new(PublisherChain {
+            marker,
+            tip,
+            lineage,
+            events,
+        })))
+    }
+
+    async fn refresh(&self, discovery: &S3Discovery) -> Result<Attempt<Rc<Snapshot>>, NookError> {
+        let heads = self.list_heads().await?;
+        let previous = discovery
+            .snapshot
+            .as_ref()
+            .filter(|old| heads.same_scope(&old.heads));
+        let markers = self.head_namespace().manifests(&heads)?;
+        if previous.is_some_and(|old| {
+            old.chains.iter().any(|chain| {
+                !markers
+                    .iter()
+                    .any(|marker| marker.same_publisher(&chain.marker))
+            })
+        }) {
+            return Err(S3RequestFailure::ManifestRollback.into());
+        }
+        let mut chains = Vec::with_capacity(markers.len());
+        for marker in markers {
+            let prior = previous.and_then(|old| old.publisher(&marker));
+            match self.load_chain(marker, prior).await? {
+                Attempt::Complete(chain) => chains.push(chain),
+                Attempt::Contended => return Ok(Attempt::Contended),
+            }
+        }
+        let snapshot = Rc::new(Snapshot { heads, chains });
+        snapshot.pin(self).await?;
+        Ok(Attempt::Complete(snapshot))
+    }
+
+    pub(crate) async fn discover_event_ids(
+        &self,
+        discovery: &mut S3Discovery,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        for _ in 0..ATTEMPTS {
+            if let Attempt::Complete(snapshot) = self.refresh(discovery).await? {
+                let ids = snapshot
+                    .chains
+                    .iter()
+                    .flat_map(|chain| chain.events.iter().cloned())
+                    .collect();
+                discovery.snapshot = Some(snapshot);
+                return Ok(ids);
+            }
+        }
+        Err(S3RequestFailure::ManifestConflict.into())
+    }
+
+    async fn create_segment(&self, write: &S3SegmentWrite) -> Result<Attempt<()>, NookError> {
+        let request = write.create(self.storage.signer())?;
+        let body = request.body().clone();
+        let response = S3Storage::head_status(request).await?;
+        if response.status == StatusCode::CONFLICT {
+            return Ok(Attempt::Contended);
+        }
+        if response.into_object_write()? == S3ObjectWrite::AlreadyExists {
+            let request = write.segment().read(self.storage.signer())?;
+            write.verify(S3Storage::receive_head(request, S3HeadPayload::Segment).await?)?;
+        }
+        SegmentCache::remember(&write.segment(), &body).await?;
+        Ok(Attempt::Complete(()))
+    }
+
+    /// All immutable objects must have settled before one conditional pointer
+    /// write. Rebuild the entire unpublished suffix on each CAS conflict.
+    pub(crate) async fn publish_events(&self, request: S3Publication<'_>) -> Result<(), NookError> {
+        let S3Publication {
+            publisher,
+            events,
+            discovery,
+        } = request;
+        if events.is_empty() {
+            return Ok(());
+        }
+        if events
+            .iter()
+            .any(|event| event.location() != self.placed.location())
+        {
+            return Err(S3RequestFailure::MalformedResponse.into());
+        }
+        let mut uploaded = BTreeSet::new();
+        for _ in 0..ATTEMPTS {
+            let Attempt::Complete(snapshot) = self.refresh(discovery).await? else {
+                continue;
+            };
+            discovery.snapshot = Some(Rc::clone(&snapshot));
+            for event in events {
+                if uploaded.insert(event.event_id().clone()) {
+                    self.upload_event(event).await?;
+                }
+            }
+            let marker = self
+                .head_namespace()
+                .publisher(&snapshot.heads, publisher)?;
+            if let Attempt::Complete(()) = self.append_events(&snapshot, marker, &uploaded).await? {
+                return Ok(());
+            }
+        }
+        Err(S3RequestFailure::ManifestConflict.into())
+    }
+
+    async fn append_events(
+        &self,
+        snapshot: &Snapshot,
+        marker: S3HeadMarker,
+        events: &BTreeSet<EventId>,
+    ) -> Result<Attempt<()>, NookError> {
+        let prior = snapshot.publisher(&marker);
+        let mut suffix = Vec::new();
+        let mut last = None;
+        for event in events {
+            if prior.is_some_and(|chain| chain.events.contains(event)) {
+                continue;
+            }
+            if prior.map_or(0, |chain| chain.lineage.len()) + suffix.len() >= MAX_SEGMENTS {
+                return Err(S3RequestFailure::MalformedResponse.into());
+            }
+            let write = match suffix.last().or_else(|| prior.map(|chain| &chain.tip)) {
+                None => marker.first(event)?,
+                Some(tip) => marker.append(tip, event)?,
+            };
+            if let Attempt::Contended = self.create_segment(&write).await? {
+                return Ok(Attempt::Contended);
+            }
+            suffix.push(write.segment());
+            last = Some(write);
+        }
+        let Some(write) = last else {
+            return Ok(Attempt::Complete(()));
+        };
+        let response = S3Storage::head_status(write.publish(self.storage.signer())?).await?;
+        if matches!(
+            response.status,
+            StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
+        ) {
+            return Ok(Attempt::Contended);
+        }
+        response.into_head_publication()?;
+        // Keep the session's pre-write validators. A subsequent read must
+        // independently observe this tip (or a descendant) before skipping it.
+        let tip = write.segment();
+        let tips = snapshot
+            .chains
+            .iter()
+            .filter(|chain| !chain.marker.same_publisher(&marker))
+            .map(|chain| &chain.tip)
+            .chain(std::iter::once(&tip));
+        let lineage = snapshot
+            .chains
+            .iter()
+            .flat_map(|chain| chain.lineage.iter())
+            .chain(suffix.iter());
+        SegmentCache::pin(self, tips, lineage).await?;
+        Ok(Attempt::Complete(()))
     }
 
     pub(super) async fn remove_heads(&self) -> Result<(), NookError> {
-        S3Storage::bounded_hint(async {
-            let current = self.list_heads().await?;
-            let mut result = Ok(());
-            for marker in self.head_namespace().removal(&current)? {
-                let request = marker.delete(self.storage.signer())?;
-                let deletion = S3Storage::head_status(request).await.and_then(|reply| {
-                    reply
-                        .into_object_deletion()
-                        .map(drop)
-                        .map_err(NookError::from)
-                });
-                result = result.and(deletion);
-            }
-            result
-        })
-        .await
+        let namespace = self.head_namespace();
+        let heads = self.list_heads().await?;
+        let mut keys = BTreeSet::new();
+        self.storage
+            .list(namespace.segments().prefix, |page| {
+                keys.extend(page.keys.iter().cloned())
+            })
+            .await?;
+        // Validate every listed key before issuing the first destructive request.
+        for key in &keys {
+            namespace.delete_segment(self.storage.signer(), key)?;
+        }
+        for marker in namespace.removal(&heads)? {
+            let request = marker.delete(self.storage.signer())?;
+            S3Storage::head_status(request)
+                .await?
+                .into_object_deletion()?;
+        }
+        for key in keys {
+            let request = namespace.delete_segment(self.storage.signer(), &key)?;
+            S3Storage::head_status(request)
+                .await?
+                .into_object_deletion()?;
+        }
+        Ok(())
     }
 }
-
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use std::{future::pending, rc::Rc};
@@ -148,7 +405,7 @@ mod browser_tests {
     async fn an_unresponsive_publisher_releases_its_in_flight_operation() {
         let resource = Rc::new(());
         let retained = Rc::clone(&resource);
-        let result = S3Storage::bounded_hint(async move {
+        let result = S3Storage::bounded_manifest(async move {
             pending::<()>().await;
             Ok(retained)
         })
