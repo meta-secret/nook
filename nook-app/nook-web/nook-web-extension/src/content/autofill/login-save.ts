@@ -434,8 +434,20 @@ class LoginSaveInteraction {
         }
         return
       }
-      case 'locked':
       case 'rejected':
+        // The offscreen host may have stored the offer before its reply
+        // was lost. Only a new document can supply navigation evidence.
+        if (
+          response.reason ===
+            ExtensionSessionTransportFailureKind.ResponseMissing ||
+          response.reason ===
+            ExtensionSessionTransportFailureKind.DeliveryFailed ||
+          response.reason === ExtensionSessionTransportFailureKind.Closed
+        ) {
+          this.pendingLookup = { kind: PendingSaveLookupKind.LocalSubmission }
+        }
+        return
+      case 'locked':
       case 'unavailable':
         return
       case 'offer-available':

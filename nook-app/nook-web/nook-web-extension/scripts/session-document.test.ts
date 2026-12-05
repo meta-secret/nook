@@ -4,6 +4,7 @@ import {
   extensionSessionDocument,
   ExtensionSessionDocumentOwner,
   ExtensionSessionDocumentStateKind,
+  ExtensionSessionReplyFailure,
   ExtensionSessionTransportFailure,
   ExtensionSessionTransportFailureKind,
   type DecodedExtensionSessionTransportDelivery,
@@ -659,6 +660,17 @@ describe('extension session document ownership', () => {
         ),
       ),
     )
+    const missing = await delivery
+    if (missing.isOk()) throw new Error('expected missing reply')
+    expect(missing.error).toBeInstanceOf(ExtensionSessionReplyFailure)
+    const failed = opened.value.sendMessage(decodedDelivery)
+    expect(fixture.respond(false, true)).toEqual(ok())
+    const lost = await failed
+    if (lost.isOk()) throw new Error('expected lost reply')
+    expect(lost.error).toBeInstanceOf(ExtensionSessionReplyFailure)
+    expect(lost.error.kind).toBe(
+      ExtensionSessionTransportFailureKind.DeliveryFailed,
+    )
     expect(decodeResponse).not.toHaveBeenCalled()
   })
 
@@ -692,7 +704,10 @@ describe('extension session document ownership', () => {
     }
     const delivery = opened.value.sendMessage(deliveryRequest)
     const closing = fixture.owner.close()
-    expect(await opened.value.sendMessage(deliveryRequest)).toEqual(
+    const revoked = await opened.value.sendMessage(deliveryRequest)
+    if (revoked.isOk()) throw new Error('expected revoked transport')
+    expect(revoked.error).not.toBeInstanceOf(ExtensionSessionReplyFailure)
+    expect(revoked).toEqual(
       err(
         new ExtensionSessionTransportFailure(
           ExtensionSessionTransportFailureKind.Closed,
@@ -700,7 +715,10 @@ describe('extension session document ownership', () => {
       ),
     )
     expect(fixture.respond({ ok: true })).toEqual(ok())
-    expect(await delivery).toEqual(
+    const late = await delivery
+    if (late.isOk()) throw new Error('expected revoked reply')
+    expect(late.error).toBeInstanceOf(ExtensionSessionReplyFailure)
+    expect(late).toEqual(
       err(
         new ExtensionSessionTransportFailure(
           ExtensionSessionTransportFailureKind.Closed,
