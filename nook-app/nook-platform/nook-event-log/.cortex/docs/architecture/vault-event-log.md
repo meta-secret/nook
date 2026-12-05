@@ -190,10 +190,11 @@ union of their content-derived IDs.
 - **Commutative** — exchanging the two inputs gives the same result.
 - **Idempotent** — receiving the same event again adds nothing.
 
-Replicas that eventually receive the same valid events compute the same
-projection. They can disagree while one sees only part of the history.
-The merge laws apply to the event set. The reducer separately determines
-which secrets are live and which conflicts require a decision.
+Replicas converge when they receive the same valid events and apply the
+same schema and reducer rules. Readers can disagree while one sees only
+part of the history or uses older conflict rules. The merge laws apply
+to the event set. The reducer determines which secrets are live and
+which conflicts require a decision.
 
 ### Concurrent writers
 
@@ -214,8 +215,9 @@ Signed parent links establish causality even when the clocks disagree.
 Timestamps contribute to event identity, but a later timestamp cannot
 make one branch a descendant of another. Event IDs break ties in
 deterministic traversal. Joining the heads alone does not choose a
-winning secret. Devices can keep writing offline without waiting for
-consensus, so a local view carries no guarantee of global freshness.
+winning secret. Offline writes require an unlocked vault and remain
+subject to membership and key-epoch checks. They need no consensus,
+so a local view carries no guarantee of global freshness.
 
 Writers publish separate event objects without locking a shared manifest.
 Two sessions on one device can overwrite the same publisher hint. A
@@ -257,8 +259,10 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
-A resolution records a choice among versions the signer has observed.
-Consider the competing replacements of `C` above.
+A resolution records a choice among observed versions. A version counts
+as observed when its creation event is an ancestor of the resolution
+through signed parent links. Merely storing its bytes locally is
+insufficient. Consider the competing replacements of `C` above.
 
 - **Successive edits.** If a device replaces the version from `Fa` again,
   the new version competes with the version from `Fb`. The superseded
@@ -272,6 +276,13 @@ Consider the competing replacements of `C` above.
 - **Explicit deletion.** Deleting one candidate cannot by itself approve
   the other. The surviving version still needs confirmation. A resolution
   cannot restore a deleted version.
+
+An epoch checkpoint or vault clear resets the preceding replacement
+history. A choice made in the web dialog belongs to the displayed
+conflict and unlocked session. The browser discards a queued choice
+when the session or dialog changes. If Rust rejects a stale choice,
+the browser refreshes the candidates for review without replaying the
+click.
 
 The fork fixture in `nook-event-log/src/projection/partial_visibility.rs`
 checks all 24 delivery orders of the four events after `C`, with the
