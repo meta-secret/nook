@@ -1,6 +1,7 @@
 //! A receipt can seed only a cold feed, and only for its original account.
 //! The feed remains unreadable until the next live provider response.
 use super::super::checkpoint::{Cursor, Feed, LocalCoverage, Restart};
+use super::NativeScope;
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
@@ -102,6 +103,13 @@ impl PreparedRemote {
             ids,
             checkpoint,
         } = snapshot;
+        state.validate_resume(
+            NativeScope {
+                target: &target,
+                placed: &placed,
+            },
+            &ids,
+        )?;
         let expected = CloudInventoryUpdate {
             scope: &Sha256Hex::from_bytes(target.as_bytes()),
             placement: &placed,

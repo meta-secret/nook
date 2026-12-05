@@ -96,6 +96,23 @@ impl NativeLog {
         self.revision = ResumeEvidence::Cold;
     }
 
+    /// A prior process may have sealed less history than this manager has
+    /// already admitted. Credential renewal must never weaken that bound.
+    pub(super) fn validate_resume(
+        &self,
+        scope: NativeScope<'_>,
+        ids: &BTreeSet<EventId>,
+    ) -> Result<(), NookError> {
+        if self.admitted.require_empty().is_err() {
+            self.admitted.observe(CloudInventoryUpdate {
+                scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+                placement: scope.placed,
+                ids,
+            })?;
+        }
+        Ok(())
+    }
+
     pub(super) fn resume(&mut self, membership: CloudInventory, revision: Sha256Hex) {
         self.admitted = membership;
         self.revision = ResumeEvidence::Available(revision);
@@ -281,6 +298,10 @@ mod tests {
             .await?;
         log.published(candidate, CheckpointAction::FloorOnly)
             .await?;
+        log.reset_guard();
+        assert!(log.validate_resume(scope, &ids).is_err());
+        log.validate_resume(scope, &complete)?;
+        assert_eq!(log.admitted.event_ids(), complete);
         assert!(restarted.observe(scope, &ids).await.is_err());
         assert!(restarted.prepare(scope, &ids, &batch).await.is_err());
         restarted.observe(scope, &complete).await?;
