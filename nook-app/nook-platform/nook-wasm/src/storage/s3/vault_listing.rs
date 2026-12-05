@@ -12,8 +12,6 @@
 //! its own: an identity's log is at the location only while it holds an
 //! event. Nothing is decrypted.
 
-mod manifest;
-
 use nook_core::{
     EventId, EventLogLocation, EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace,
     ProviderVaultObservation, S3RequestFailure, StoreId, VaultPlacement,
@@ -23,7 +21,7 @@ use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ProviderLocation,
 };
 use crate::storage::remote_event::RemoteEventRead;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -73,7 +71,11 @@ impl S3EventStore<'_> {
             .buffered(Self::READ_CONCURRENCY)
             .try_collect()
             .await?;
-        self.validate_manifest_events(&events)?;
+        DirectLog {
+            placed: self.placed,
+            events: &events,
+        }
+        .validate()?;
         inventory.discovery.admit(self).await?;
         Ok(events)
     }
