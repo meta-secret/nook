@@ -22,6 +22,8 @@ use super::event_store::EventStore;
 use super::github::{GitHubRootDiscovery, GitHubVaultDiscovery};
 use super::remote_event::RemoteEventRead;
 
+mod discovery;
+pub(crate) use discovery::{GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing};
 mod namespace;
 mod vault_listing;
 use crate::NookError;
@@ -108,13 +110,7 @@ impl GitHubEventStore<'_> {
 
         let tree: GitTreeResponse =
             serde_json::from_str(text).map_err(|e| NookError::Serialization(e.to_string()))?;
-        if tree.truncated {
-            return Err(NookError::GitHub(
-                "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
-            ));
-        }
-
-        Ok(TreeDiscovery::Loaded(tree))
+        Ok(TreeDiscovery::Loaded(tree.complete()?))
     }
 
     fn event_ids_from_tree(entries: &[GitTreeEntry], root: &str) -> Vec<String> {
@@ -127,6 +123,16 @@ impl GitHubEventStore<'_> {
                     TreeEvent::Unrelated => None,
                 },
             )
+            .collect()
+    }
+
+    fn parsed_event_ids(
+        entries: &[GitTreeEntry],
+        root: &str,
+    ) -> Result<BTreeSet<EventId>, NookError> {
+        Self::event_ids_from_tree(entries, root)
+            .iter()
+            .map(|raw| Ok(EventId::parse(raw)?))
             .collect()
     }
 
@@ -146,17 +152,37 @@ struct GitHubRepoResponse {
 }
 
 #[derive(Deserialize)]
-struct GitTreeResponse {
+#[cfg_attr(test, derive(serde::Serialize))]
+struct GitTreeResponse<Metadata = Unpinned> {
+    // Decode the potentially large entry array directly, outside the metadata buffer.
+    #[serde(flatten)]
+    metadata: Metadata,
     tree: Vec<GitTreeEntry>,
     truncated: bool,
 }
 
 #[derive(Deserialize)]
+struct Unpinned {}
+
+impl<Metadata> GitTreeResponse<Metadata> {
+    fn complete(self) -> Result<Self, NookError> {
+        match self.truncated {
+            true => Err(NookError::GitHub(
+                "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
+            )),
+            false => Ok(self),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubTreeConflict {
     message: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct GitTreeEntry {
     path: String,
     #[serde(rename = "type")]
@@ -346,10 +372,7 @@ impl EventStore for GitHubEventStore<'_> {
     /// The events in the namespace's folder of the default branch's tree.
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let root = self.placed.root();
-        Self::event_ids_from_tree(&self.tree_entries(&root).await?, &root)
-            .iter()
-            .map(|raw| Ok(EventId::parse(raw)?))
-            .collect()
+        Self::parsed_event_ids(&self.tree_entries(&root).await?, &root)
     }
 
     /// A contents answer of 404 is an event the namespace does not hold.

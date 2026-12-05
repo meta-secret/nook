@@ -93,7 +93,7 @@ impl GitHubStorageClient<'_> {
 }
 
 impl GitHubStorageClient<'_> {
-    fn github_cache_bust_url(url: &str) -> String {
+    pub(super) fn github_cache_bust_url(url: &str) -> String {
         let stamp = Date::now();
         if url.contains('?') {
             format!("{url}&_={stamp}")
