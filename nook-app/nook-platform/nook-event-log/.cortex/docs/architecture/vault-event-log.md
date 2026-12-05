@@ -180,18 +180,48 @@ topological order, and set union live in
 `nook-app/nook-platform/nook-replication/src/causal_graph.rs`. Vault event-envelope validation
 and actor authorization live in `nook-app/nook-platform/nook-event-log/src/graph.rs`.
 
+### Merge guarantees
+
+The immutable events in a vault form a grow-only set, a conflict-free
+replicated data type (CRDT). Replicas merge valid events by taking the
+union of their content-derived IDs.
+
+- **Associative** — grouping a batch differently gives the same result.
+- **Commutative** — exchanging the two inputs gives the same result.
+- **Idempotent** — receiving the same event again adds nothing.
+
+Replicas that eventually receive the same valid events compute the same
+projection. They can disagree while one sees only part of the history.
+The merge laws apply to the event set. The reducer separately determines
+which secrets are live and which conflicts require a decision.
+
 ### Concurrent writers
 
-Two devices can add secrets while both see the same head.
-Each publishes a separate signed event under its own digest. Either event
-can arrive first. Set union preserves both, and receiving one twice has no
-additional effect. This grow-only set has CRDT semantics. The reducer still
-applies the conflict and key-epoch rules below.
+In this example, `A` creates the vault, `B` approves the second device
+and `C` creates a secret. Each device adds an independent secret and
+then replaces the secret from `C` without seeing the other branch.
 
-Each device can publish without locking or replacing a shared manifest.
-Even a manifest per device could miss a write when two sessions share
-one device key. A list of known publishers can also miss a new device.
-The event objects themselves remain discoverable independently.
+- The laptop sees `A → B → C → D → Fa`. Event `D` adds a secret and `Fa`
+  replaces the version created by `C`.
+- The phone sees `A → B → C → E → Fb`. Event `E` adds another secret and
+  `Fb` replaces the same version independently.
+- After exchange, both retain all seven events. The heads are `Fa` and
+  `Fb`. If `Fb` arrives before `E`, it stays pending until its ancestry
+  is available. The additions from `D` and `E` both survive. The two
+  replacements of `C` form a conflict.
+
+Signed parent links establish causality even when the clocks disagree.
+Timestamps contribute to event identity, but a later timestamp cannot
+make one branch a descendant of another. Event IDs break ties in
+deterministic traversal. Joining the heads alone does not choose a
+winning secret. Devices can keep writing offline without waiting for
+consensus, so a local view carries no guarantee of global freshness.
+
+Writers publish separate event objects without locking a shared manifest.
+Two sessions on one device can overwrite the same publisher hint. A
+regular provider listing can still find both event objects. No hint can
+prove a provider has disclosed every branch, and a permanently hidden
+event cannot contribute to convergence.
 
 ## Domain projection
 
@@ -201,13 +231,15 @@ result for every permutation of the same valid event set.
 - **`secret-created`**
   - **Semantics:** Grow-only; idempotent duplicate
 - **`secret-deleted`**
-  - **Semantics:** Tombstone when delete is causal descendant of create
+  - **Semantics:** A delete tombstones the version it observed. A concurrent
+    replacement has a different ID and survives deletion of the old version.
 - **`secret-replaced`**
   - **Semantics:** Atomic tombstone + new record
 - **Concurrent replacements**
   - **Semantics:** Both new records live; conflict group on old id
 - **`secret-conflict-resolved`**
-  - **Semantics:** Tombstones rejected candidates and causally clears the conflict
+  - **Semantics:** An explicit choice can reject only observed candidates
+    in the same conflict. See [Resolving a partial view](#resolving-a-partial-view).
 - **Independent concurrent adds**
   - **Semantics:** Both preserved
 - **Concurrent creates with the same login identity (same website+username, different secret ids / passwords)**
@@ -222,6 +254,30 @@ result for every permutation of the same valid event set.
 File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline concurrent
 `login-a-1` creates, reconnect):
 `nook-app/nook-platform/nook-core/tests/event_log_file_sync_replication.rs`.
+
+### Resolving a partial view
+
+A resolution records a choice among versions the signer has observed.
+Consider the competing replacements of `C` above.
+
+- **Successive edits.** If a device replaces the version from `Fa` again,
+  the new version competes with the version from `Fb`. The superseded
+  version stays tombstoned.
+- **Unseen edit.** A choice between `Fa` and `Fb` cannot reject a third
+  concurrent replacement `Fc` that the signer has never seen. If the
+  signer chose `Fa`, the remaining conflict is between `Fa` and `Fc`.
+- **Opposite choices.** If two devices independently choose opposite
+  versions, both remain candidates. A later resolution can settle the
+  conflict after observing both decisions.
+- **Explicit deletion.** Deleting one candidate cannot by itself approve
+  the other. The surviving version still needs confirmation. A resolution
+  cannot restore a deleted version.
+
+The fork fixture in `nook-event-log/src/projection/partial_visibility.rs`
+checks all 24 delivery orders of the four events after `C`, with the
+phone clock behind, matching or ahead of the laptop clock. The cases
+in `nook-event-log/src/projection/replacements.rs` cover later edits
+and conflicting decisions.
 
 ## Key epochs
 
