@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+mod checkpoint;
+pub(crate) use checkpoint::DriveCheckpoint;
 mod feed;
 mod verification;
 use feed::{ChangeToken, FeedResult};
@@ -49,6 +51,44 @@ impl DriveDiscovery {
 }
 
 impl DriveEventStore<'_> {
+    async fn bootstrap(
+        &self,
+        client: &Client,
+        dirty: &mut BTreeSet<EventId>,
+        verified: BTreeMap<EventId, nook_core::Sha256Hex>,
+    ) -> Result<FeedResult, NookError> {
+        dirty.extend(verified.keys().cloned());
+        let cursor = self.drive_start(client).await?;
+        let listing = self.list_drive_events().await?;
+        let mut files = BTreeMap::new();
+        for event in listing {
+            dirty.insert(event.event_id.clone());
+            if event.file_id.trim().is_empty()
+                || files
+                    .insert(
+                        event.file_id,
+                        IndexedEvent {
+                            id: event.event_id,
+                            checksum: event.checksum,
+                        },
+                    )
+                    .is_some()
+            {
+                return Err(NookError::Drive(
+                    "Invalid or duplicate Drive file ID".to_owned(),
+                ));
+            }
+        }
+        let index = DriveIndex {
+            parent: self.parent.clone(),
+            location: self.location.clone(),
+            cursor,
+            files,
+            verified,
+        };
+        self.drain_changes(client, index, dirty).await
+    }
+
     /// The same scoped discovery guards both pulls and checked publication.
     pub(crate) async fn discover_event_ids(
         &self,
@@ -56,44 +96,28 @@ impl DriveEventStore<'_> {
     ) -> Result<BTreeSet<EventId>, NookError> {
         let client = Client::new();
         let mut dirty = BTreeSet::new();
-        let index = match mem::take(&mut discovery.0) {
+        let result = match mem::take(&mut discovery.0) {
             DiscoveryState::Current(index)
                 if index.parent == self.parent && index.location == *self.location =>
             {
-                index
+                match self.drain_changes(&client, index, &mut dirty).await? {
+                    // A refused cursor is no longer evidence. Discard partial pages
+                    // but keep the prior immutable digests through one fresh listing.
+                    FeedResult::Expired(index) => {
+                        dirty.clear();
+                        self.bootstrap(&client, &mut dirty, index.verified).await?
+                    }
+                    result => result,
+                }
             }
             DiscoveryState::Current(_) | DiscoveryState::Cold => {
-                let cursor = self.drive_start(&client).await?;
-                let listing = self.list_drive_events().await?;
-                let mut files = BTreeMap::new();
-                for event in listing {
-                    dirty.insert(event.event_id.clone());
-                    if event.file_id.trim().is_empty()
-                        || files
-                            .insert(
-                                event.file_id,
-                                IndexedEvent {
-                                    id: event.event_id,
-                                    checksum: event.checksum,
-                                },
-                            )
-                            .is_some()
-                    {
-                        return Err(NookError::Drive(
-                            "Invalid or duplicate Drive file ID".to_owned(),
-                        ));
-                    }
-                }
-                DriveIndex {
-                    parent: self.parent.clone(),
-                    location: self.location.clone(),
-                    cursor,
-                    files,
-                    verified: BTreeMap::new(),
-                }
+                self.bootstrap(&client, &mut dirty, BTreeMap::new()).await?
             }
         };
-        match self.drain_changes(&client, index, &mut dirty).await? {
+        match result {
+            FeedResult::Expired(_) => Err(NookError::Drive(
+                "Fresh Drive change token expired".to_owned(),
+            )),
             // A parent or visibility change requires a new authenticated
             // resolution, never another read through the old folder ID.
             FeedResult::InspectFolder => Err(NookError::CloudInventoryConflict),
@@ -399,7 +423,7 @@ mod tests {
 
     const START: &str = "drive/v3/changes/startPageToken";
     const FILES: &str = "drive/v3/files?";
-    const FIRST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
+    pub(super) const FIRST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
     const SECOND: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
     #[derive(Serialize)]
@@ -498,20 +522,20 @@ mod tests {
         Truncated { incomplete_search: bool },
     }
 
-    struct Fixture {
+    pub(super) struct Fixture {
         token: ProviderSecretText,
         location: EventLogLocation,
     }
 
     impl Fixture {
-        fn new() -> anyhow::Result<Self> {
+        pub(super) fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 token: WasmFixture::secret("drive-test")?,
                 location: EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             })
         }
 
-        fn store(&self, folder: &str) -> DriveEventStore<'_> {
+        pub(super) fn store(&self, folder: &str) -> DriveEventStore<'_> {
             DriveEventStore {
                 token: &self.token,
                 parent: DriveEventParent::shared_folder_id(folder),
@@ -519,7 +543,7 @@ mod tests {
             }
         }
 
-        fn start() -> anyhow::Result<FetchRoute> {
+        pub(super) fn start() -> anyhow::Result<FetchRoute> {
             let response = StartPage {
                 start_page_token: "initial",
             };
@@ -537,11 +561,29 @@ mod tests {
                 &serde_json::to_string(&response)?,
             ))
         }
-        fn list() -> anyhow::Result<FetchRoute> {
+        pub(super) fn list() -> anyhow::Result<FetchRoute> {
             Self::inventory(vec![File::event("a", FIRST)], InventoryEnd::Complete {})
         }
-        fn empty() -> anyhow::Result<FetchRoute> {
+        pub(super) fn empty() -> anyhow::Result<FetchRoute> {
             Self::inventory(vec![], InventoryEnd::Complete {})
+        }
+        pub(super) fn remove(
+            token: &str,
+            file: &'static str,
+            next: &'static str,
+        ) -> anyhow::Result<FetchRoute> {
+            Self::page(
+                token,
+                vec![Delta::remove(file)],
+                Continuation::NewStartPageToken(next),
+            )
+        }
+        pub(super) fn partial_removal() -> anyhow::Result<FetchRoute> {
+            Self::page(
+                "warm",
+                vec![Delta::remove("a")],
+                Continuation::NextPageToken("last"),
+            )
         }
         fn page(
             token: &str,
@@ -558,10 +600,10 @@ mod tests {
                 &serde_json::to_string(&response)?,
             ))
         }
-        fn idle(token: &str) -> anyhow::Result<FetchRoute> {
+        pub(super) fn idle(token: &str) -> anyhow::Result<FetchRoute> {
             Self::page(token, vec![], Continuation::NewStartPageToken("warm"))
         }
-        fn ids(digests: &[&str]) -> anyhow::Result<BTreeSet<EventId>> {
+        pub(super) fn ids(digests: &[&str]) -> anyhow::Result<BTreeSet<EventId>> {
             digests
                 .iter()
                 .map(|digest| Ok(EventId::parse(&format!("sha256u:{digest}"))?))
@@ -702,7 +744,6 @@ mod tests {
         let store = fixture.store("vault");
         for fault in [
             FetchRoute::failing("GET", "pageToken=last", 403),
-            FetchRoute::failing("GET", "pageToken=last", 410),
             FetchRoute::ok("GET", "pageToken=last", r#"{"changes":[]}"#),
             Fixture::page("last", vec![], Continuation::NextPageToken("warm"))?,
             FetchRoute::ok(

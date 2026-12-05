@@ -8,7 +8,7 @@
 
 mod changes;
 mod publication;
-pub(crate) use changes::DriveDiscovery;
+pub(crate) use changes::{DriveCheckpoint, DriveDiscovery};
 pub(crate) use publication::DrivePublication;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
