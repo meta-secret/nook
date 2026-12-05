@@ -53,3 +53,17 @@ export async function fulfillEventMetadata(
     }),
   })
 }
+
+// Drive's name-contains operator matches prefixes. Enumerate the parent instead,
+// retaining exact-name lookups for a single immutable event.
+const driveEventQuery = new RegExp(
+  String.raw`^(?:name\s*=\s*'(${EVENT_DIGEST_PATTERN})\.yaml' and )?'((?:[^'\\]|\\.)+)' in parents and trashed\s*=\s*false$`,
+)
+
+export function parseDriveEventQuery(query: string) {
+  if (query.includes("name contains '.yaml'"))
+    return { status: 400, body: 'Invalid Drive event filter' }
+  const match = driveEventQuery.exec(query)
+  if (!match?.[2]) return false
+  return { parent: match[2].replace(/\\(.)/g, '$1'), digest: match[1] }
+}
