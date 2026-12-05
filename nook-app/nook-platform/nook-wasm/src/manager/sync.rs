@@ -243,8 +243,10 @@ mod browser_tests {
     -> Result<(), JsError> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        let device = nook_core::DeviceIdentity::generate()?;
-        owner.use_unlocked_app_key(&device, String::new());
+        owner
+            .finish_pin_device_protection("first identity pin".to_owned())
+            .await?;
+        let device = owner.unlocked_app_key()?;
         owner.initialize_genesis_vault(&device)?;
         owner.initialize_empty().await?;
         owner.ensure_identity_after_connect(&device).await?;
@@ -257,15 +259,11 @@ mod browser_tests {
             fresh.restore_active_vault_session(other.as_str()).await?,
             NookActiveVaultSelectionState::NotSelected
         );
-        let second = nook_core::DeviceIdentity::generate()?;
-        NookDatabase::ensure_local_identity_for_app_key(
-            crate::IdentityDbEnsureLocalIdentityForAppKey {
-                app_key: &second,
-                label: "Second",
-            },
-        )
-        .await?;
-        fresh.use_unlocked_app_key(&second, String::new());
+        fresh.begin_local_identity_creation("Work").await?;
+        fresh
+            .finish_pin_device_protection("second identity pin".to_owned())
+            .await?;
+        assert_ne!(fresh.device_id(), owner.device_id());
         assert_eq!(
             fresh.restore_active_vault_session(&held).await?,
             NookActiveVaultSelectionState::NotSelected
