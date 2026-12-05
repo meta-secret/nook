@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import {
   EVENT_DIGEST_PATTERN,
+  parseDriveEventQuery,
   fulfillEventMetadata,
   parseEventMultipart,
   EventMultipartParseKind,
@@ -42,7 +43,6 @@ const NAMESPACE_LOOKUP_PATTERN =
 /** Listing every child folder of one parent. */
 const NAMESPACE_CHILDREN_PATTERN =
   /^mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
-const EVENT_PARENT_PATTERN = /'((?:[^'\\]|\\.)*)' in parents/
 const MULTIPART_PARENT_PATTERN = /"parents"\s*:\s*\[\s*"([^"]+)"/
 
 function unescapeDriveQueryValue(value: string): string {
@@ -380,23 +380,21 @@ export function createLocalE2eFileSyncVaultStub(
             })
             return
           }
-          const decoded = decodeURIComponent(fullUrl)
-          const eventParent = unescapeDriveQueryValue(
-            ((v) => (v ? v : ''))(query.match(EVENT_PARENT_PATTERN)?.[1]),
-          )
-          const eventDigest = decoded.match(
-            new RegExp(`name\\s*=\\s*'(${EVENT_DIGEST_PATTERN})\\.yaml'`),
-          )?.[1]
-          if (
-            eventDigest ||
-            (decoded.includes("name contains '.yaml'") &&
-              decoded.includes('in parents'))
-          ) {
+          const events = parseDriveEventQuery(query)
+          if (events && 'status' in events) {
+            await route.fulfill(events)
+            return
+          }
+          if (events) {
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
               body: JSON.stringify({
-                files: eventListEntries(eventDigest, eventDirFor(eventParent)),
+                incompleteSearch: false,
+                files: eventListEntries(
+                  events.digest,
+                  eventDirFor(events.parent),
+                ),
               }),
             })
             return

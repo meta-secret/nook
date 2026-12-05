@@ -1,7 +1,7 @@
 import { DriveChangesStub } from './drive-changes-stub'
 import type { Page } from '@playwright/test'
 import {
-  EVENT_DIGEST_PATTERN,
+  parseDriveEventQuery,
   fulfillEventMetadata,
   parseEventMultipart as parseMultipartEvent,
   EventMultipartParseKind,
@@ -139,10 +139,6 @@ export function createLocalE2eGoogleDriveVaultStub(
       }
     }
     return merged
-  }
-
-  function parentFromQuery(decoded: string): string {
-    return ((v) => (v ? v : ''))(decoded.match(/'([^']+)' in parents/)?.[1])
   }
 
   function parseParentsFromBody(body: string): string {
@@ -396,21 +392,18 @@ export function createLocalE2eGoogleDriveVaultStub(
             })
             return
           }
-          const decoded = decodeURIComponent(fullUrl)
-          const eventDigest = decoded.match(
-            new RegExp(`name\\s*=\\s*'(${EVENT_DIGEST_PATTERN})\\.yaml'`),
-          )?.[1]
-          const isEventList =
-            Boolean(eventDigest) ||
-            (decoded.includes("name contains '.yaml'") &&
-              decoded.includes('in parents'))
-          if (isEventList) {
-            const parentId = parentFromQuery(decoded)
+          const events = parseDriveEventQuery(query)
+          if (events && 'status' in events) {
+            await route.fulfill(events)
+            return
+          }
+          if (events) {
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
               body: JSON.stringify({
-                files: eventListEntries(parentId, eventDigest),
+                incompleteSearch: false,
+                files: eventListEntries(events.parent, events.digest),
               }),
             })
             return
