@@ -120,3 +120,19 @@ test('a failed lookup releases all waiting scans without retaining the failure',
   expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
   expect(send).toHaveBeenCalledTimes(2)
 })
+
+test('a missing password grant stops polling without suppressing offers after pairing', async () => {
+  const { lookup, send } = await newDocument()
+  const denied: PendingDelivery = {
+    kind: RuntimeMessageDeliveryKind.Delivered,
+    response: { ok: false, reason: 'login-vault-not-granted' },
+  }
+  send.mockResolvedValueOnce(denied)
+  const first = lookup()
+  await vi.advanceTimersByTimeAsync(8000)
+  expect((await first).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  expect(send).toHaveBeenCalledTimes(1)
+  send.mockResolvedValue(available)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
+  expect(send).toHaveBeenCalledTimes(2)
+})

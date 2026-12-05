@@ -212,7 +212,9 @@ export async function websiteLoginSavePending({
   const browserSender = new LoginSaveBrowserSender(sender).read()
   const grants = await extensionPairingIdentity.passwordPairingGrants()
   if (grants.length === 0) {
-    return { ok: true, state: 'unavailable' }
+    // Only an authorized submission can be staged across navigation.
+    // An empty grant set ends this lookup without starting a polling window.
+    return { ok: false, reason: 'login-vault-not-granted' }
   }
 
   const nookTypedArgs0_9: Parameters<
