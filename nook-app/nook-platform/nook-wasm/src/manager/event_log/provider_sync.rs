@@ -8,6 +8,7 @@ use crate::EventDbQueueOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::manager::prepared_provider::S3Pull;
+use crate::storage::ResumeEvidence;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
 use crate::storage::remote_event::RemoteEventRead;
 use nook_core::{
@@ -279,6 +280,15 @@ impl NookVaultManager {
         }
     }
 
+    fn checkpoint_device(&self) -> Result<ResumeEvidence<nook_core::AppKey>, NookError> {
+        if self.device.identity_private_key.is_empty()
+            || matches!(self.storage.mode(), StorageMode::S3 | StorageMode::Local)
+        {
+            return Ok(ResumeEvidence::Cold);
+        }
+        self.unlocked_app_key().map(ResumeEvidence::Available)
+    }
+
     pub(in crate::manager) async fn discover_provider_event_ids_at(
         &mut self,
         location: &nook_core::EventLogLocation,
@@ -288,6 +298,7 @@ impl NookVaultManager {
             PreparedProvider::Remote(remote) => {
                 remote
                     .discover_event_ids(crate::manager::prepared_provider::PullDiscovery {
+                        device: self.checkpoint_device()?,
                         location,
                         inventories: &mut self.event_log.inventories,
                     })

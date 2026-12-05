@@ -1,0 +1,225 @@
+//! Device-encrypted restart material is a starting position for one live
+//! provider query. It cannot add events to either signed graph.
+use crate::storage::ResumeEvidence;
+use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor};
+use crate::storage::drive_events::{DriveCheckpoint, DriveDiscovery};
+use crate::storage::github_events::{GitHubCheckpoint, GitHubDiscovery};
+use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
+use crate::{NookDatabase, NookError};
+use nook_core::{
+    AppKey, CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, EventId,
+    EventLogLocation, IdentityControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Restart {
+    pub(super) membership: CloudInventoryCheckpoint,
+    pub(super) cursor: Cursor,
+    pub(super) revision: Sha256Hex,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Cursor {
+    Github {
+        account: Sha256Hex,
+        state: GitHubCheckpoint,
+    },
+    Drive {
+        account: Sha256Hex,
+        state: DriveCheckpoint,
+    },
+    ICloud(ICloudCheckpoint),
+}
+
+pub(super) enum Feed<'a> {
+    Github(&'a Sha256Hex, &'a GitHubDiscovery),
+    Drive(&'a Sha256Hex, &'a DriveDiscovery),
+    ICloud(&'a ICloudDiscovery),
+}
+
+impl Feed<'_> {
+    fn revision(&self) -> ResumeEvidence<Sha256Hex> {
+        match self {
+            Self::Github(_, feed) => feed.revision(),
+            Self::Drive(_, feed) => feed.revision(),
+            Self::ICloud(feed) => feed.revision(),
+        }
+    }
+
+    fn capture(&self) -> Result<ResumeEvidence<Cursor>, NookError> {
+        let cursor = match self {
+            Self::Github(account, feed) => {
+                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
+                    return Ok(ResumeEvidence::Cold);
+                };
+                Cursor::Github {
+                    account: (*account).clone(),
+                    state,
+                }
+            }
+            Self::Drive(account, feed) => {
+                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
+                    return Ok(ResumeEvidence::Cold);
+                };
+                Cursor::Drive {
+                    account: (*account).clone(),
+                    state,
+                }
+            }
+            Self::ICloud(feed) => {
+                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
+                    return Ok(ResumeEvidence::Cold);
+                };
+                Cursor::ICloud(state)
+            }
+        };
+        Ok(ResumeEvidence::Available(cursor))
+    }
+}
+
+pub(super) enum CheckpointAction<'a> {
+    FloorOnly,
+    Record { device: &'a AppKey, feed: Feed<'a> },
+}
+
+pub(super) enum Origin {
+    Discovered,
+    Published,
+}
+
+pub(super) struct Receipt<'a> {
+    pub(super) floor: &'a CloudFloor,
+    pub(super) membership: &'a CloudInventory,
+    pub(super) ids: &'a BTreeSet<EventId>,
+    pub(super) origin: Origin,
+}
+
+impl Receipt<'_> {
+    async fn floor_only(&self) -> Result<ResumeEvidence<Sha256Hex>, NookError> {
+        match self.origin {
+            Origin::Discovered => self.floor.admit(self.ids).await?,
+            Origin::Published => self.floor.published(self.ids).await?,
+        }
+        Ok(ResumeEvidence::Cold)
+    }
+
+    pub(super) async fn confirm(
+        &self,
+        action: CheckpointAction<'_>,
+        previous: &ResumeEvidence<Sha256Hex>,
+    ) -> Result<ResumeEvidence<Sha256Hex>, NookError> {
+        let CheckpointAction::Record { device, feed } = action else {
+            return self.floor_only().await;
+        };
+        let ResumeEvidence::Available(revision) = feed.revision() else {
+            self.floor.omit_checkpoint(self.ids).await?;
+            return Ok(ResumeEvidence::Cold);
+        };
+        if matches!(self.origin, Origin::Discovered)
+            && matches!(previous,ResumeEvidence::Available(known) if *known==revision)
+        {
+            self.floor.admit_unchanged(self.ids).await?;
+            return Ok(ResumeEvidence::Available(revision));
+        }
+        let CloudInventorySave::Ready(membership) = self.membership.bounded_checkpoint()? else {
+            tracing::warn!(
+                "Cloud inventory exceeds the restart cache limit; a fresh inventory is required on restart."
+            );
+            self.floor.omit_checkpoint(self.ids).await?;
+            return Ok(ResumeEvidence::Available(revision));
+        };
+        let ResumeEvidence::Available(cursor) = feed.capture()? else {
+            self.floor.omit_checkpoint(self.ids).await?;
+            return Ok(ResumeEvidence::Cold);
+        };
+        let checkpoint = Restart {
+            membership,
+            cursor,
+            revision: revision.clone(),
+        };
+        let record = CloudCheckpoint {
+            device,
+            ids: self.ids,
+            checkpoint: &checkpoint,
+        };
+        match self.origin {
+            Origin::Discovered => self.floor.admit_checkpoint(record).await?,
+            Origin::Published => self.floor.published_checkpoint(record).await?,
+        }
+        Ok(ResumeEvidence::Available(revision))
+    }
+}
+
+pub(super) struct LocalCoverage<'a> {
+    pub(super) device: &'a AppKey,
+    pub(super) ids: &'a BTreeSet<EventId>,
+}
+
+impl LocalCoverage<'_> {
+    pub(super) async fn covers(&self, location: &EventLogLocation) -> Result<bool, NookError> {
+        if self.ids.is_empty() {
+            return Ok(false);
+        }
+        match location {
+            EventLogLocation::Identity(id) => {
+                let log = NookDatabase::load_identity_log(id).await?;
+                if log.validate_manifest(self.ids).is_err() {
+                    return Ok(false);
+                }
+                log.validate_manifest(&log.event_ids().into_iter().collect())?;
+                let state = IdentityControlState::project(&log)?;
+                Ok(!state.revoked.contains(self.device.app_id())
+                    && state
+                        .member(self.device.app_id())
+                        .is_some_and(|m| m.keys.encryption_public_key == self.device.public_key()))
+            }
+            EventLogLocation::Vault(id) => {
+                let local = match NookDatabase::load_local_event_store_strict(id.as_str()).await {
+                    Ok(local) => local,
+                    Err(NookError::IndexedDb(_)) => {
+                        // A missing indexed body requires ordinary authenticated
+                        // repair. Never restore a cursor over a partial log.
+                        let inventory =
+                            crate::storage::event_db::VaultEventPersistence::new(id.as_str())
+                                .inventory()
+                                .await?;
+                        if !self.ids.is_subset(&inventory.available()) {
+                            return Ok(false);
+                        }
+                        return Err(NookError::CloudInventoryConflict);
+                    }
+                    Err(error) => return Err(error),
+                };
+                let ids = local.event_ids().into_iter().collect();
+                if !self.ids.is_subset(&ids) {
+                    return Ok(false);
+                }
+                let graph = local.load_graph(id.as_str())?;
+                graph.validate_manifest(&ids)?;
+                if graph.validate_manifest(self.ids).is_err() {
+                    return Ok(false);
+                }
+                let roster = graph.authorized_roster()?;
+                if roster.revoked.contains(self.device.app_id()) {
+                    return Ok(false);
+                }
+                if roster.members.iter().any(|m| {
+                    &m.device_id == self.device.app_id()
+                        && m.encryption_public_key == self.device.public_key()
+                }) {
+                    return Ok(true);
+                }
+                let mut state = VaultMetaState::default();
+                VaultMetaGraphProjection::new(&graph).materialize(&mut state)?;
+                Ok(state
+                    .sentinel_participants
+                    .get(self.device.app_id())
+                    .is_some_and(|m| m.encryption_public_key == self.device.public_key()))
+            }
+        }
+    }
+}

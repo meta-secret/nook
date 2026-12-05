@@ -154,11 +154,13 @@ impl NookVaultManager {
             return Err(NookError::Database("Missing cloud namespace.".to_owned()));
         };
         if remote.mode() != StorageMode::S3 {
+            let device = self.checkpoint_device()?;
             return self
                 .event_log
                 .inventories
                 .admit_native(NativeAdmission {
-                    target: &remote.floor_ref()?,
+                    remote,
+                    device,
                     placed: &placed,
                     ids,
                 })
@@ -207,6 +209,7 @@ impl NookVaultManager {
                 .event_log
                 .inventories
                 .publish_native(CloudPublication {
+                    device: &publisher,
                     remote,
                     placed: &placed,
                     approved,

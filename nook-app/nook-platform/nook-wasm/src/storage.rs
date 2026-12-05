@@ -11,8 +11,9 @@ use std::{cell::RefCell, ops::Deref, rc::Rc};
 
 /// A cold provider must establish its inventory under fresh authorization.
 /// Available evidence is only a cursor for a follow-up authenticated probe.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) enum ResumeEvidence<T> {
+    #[default]
     Cold,
     Available(T),
 }
