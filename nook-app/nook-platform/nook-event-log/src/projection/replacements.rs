@@ -1,5 +1,7 @@
 //! Causal replacement conflicts and the choices that settle them.
 
+mod register;
+
 use super::{ProjectedSecretLifecycle, SecretReplacementConflict, VaultProjection};
 use crate::{EventGraph, EventId};
 use nook_auth2::SecretId;
@@ -12,7 +14,16 @@ pub(super) struct ReplacementHistory {
     // tombstones so an unrelated record cannot inherit an earlier fork.
     pub(super) retired: BTreeMap<SecretId, ProjectedSecretLifecycle>,
     pub(super) by_old: BTreeMap<SecretId, Vec<(EventId, SecretId)>>,
-    pub(super) resolutions: Vec<Resolution>,
+    pub(super) changes: Vec<Change>,
+}
+
+pub(super) enum Change {
+    Replace {
+        event: EventId,
+        from: SecretId,
+        to: SecretId,
+    },
+    Resolve(Resolution),
 }
 
 pub(super) struct Resolution {
@@ -26,7 +37,6 @@ pub(super) struct Resolution {
 // when multiple branches remain, but only their current tips are selectable.
 struct Fork<'a> {
     branches: BTreeMap<&'a SecretId, &'a SecretId>,
-    tips: BTreeSet<&'a SecretId>,
 }
 
 impl ReplacementHistory {
@@ -51,76 +61,42 @@ impl ReplacementHistory {
                 continue;
             };
             let mut branches = BTreeMap::new();
-            let mut tips = BTreeSet::new();
+
             let mut stack: Vec<_> = entries.iter().map(|(_, id)| (id, id)).collect();
             while let Some((id, branch)) = stack.pop() {
                 if let Some(_visited) = branches.insert(id, branch) {
                     continue;
                 }
-                match self.by_old.get(id) {
-                    Some(next) => stack.extend(next.iter().map(|(_, child)| (child, branch))),
-                    None => {
-                        tips.insert(id);
-                    }
+                if let Some(next) = self.by_old.get(id) {
+                    stack.extend(next.iter().map(|(_, child)| (child, branch)));
                 }
             }
-            forks.insert(old, Fork { branches, tips });
+            forks.insert(old, Fork { branches });
         }
         forks
     }
 
     pub(super) fn project(self, graph: &EventGraph, projection: &mut VaultProjection) {
         let forks = self.forks(graph);
-        let mut votes = BTreeMap::<&SecretId, Vec<&Resolution>>::new();
-        for decision in &self.resolutions {
+        if forks.is_empty() {
+            return;
+        }
+        let register = self.register(graph, &forks, projection);
+        let survivors = register.read();
+        for decision in &register.choices {
             let Some(fork) = forks.get(&decision.old) else {
                 continue;
             };
-            // A later arriving fork cannot retroactively validate a vote
-            // that only observed a nested fork on a single branch.
-            let observed_branches: Vec<_> = self
-                .by_old
-                .get(&decision.old)
-                .into_iter()
-                .flatten()
-                .filter(|(event, _)| graph.is_ancestor(event, &decision.event))
-                .map(|(event, _)| event)
-                .collect();
-            if !observed_branches
-                .windows(2)
-                .any(|pair| matches!(pair, [a, b] if graph.are_concurrent(a, b)))
-            {
-                continue;
-            }
-            let Some(chosen) = projection.secrets.get(&decision.chosen) else {
-                continue;
-            };
-            if !fork.branches.contains_key(&decision.chosen)
-                || !graph.is_ancestor(&chosen.created_by, &decision.event)
-                || matches!(&chosen.lifecycle, ProjectedSecretLifecycle::Deleted { by } if graph.is_ancestor(by, &decision.event))
-            {
-                continue;
-            }
-            // A choice cannot bring back a version already rejected in its
-            // own causal past. Concurrent choices are independent.
-            let prior = votes.entry(&decision.chosen).or_default();
-            let observed = prior
-                .iter()
-                .copied()
-                .filter(|vote| graph.is_ancestor(&vote.event, &decision.event));
-            if let Decision::Rejected(_) = Decision::from_votes(graph, &decision.chosen, observed) {
-                continue;
-            }
-            prior.push(decision);
-            for rejected in &decision.rejected {
-                let Some(version) = projection.secrets.get(rejected) else {
-                    continue;
-                };
-                if fork.branches.contains_key(rejected)
+            for id in &decision.rejected {
+                if !survivors.contains(id)
+                    && fork.branches.contains_key(id)
+                    && let Some(version) = projection.secrets.get_mut(id)
                     && graph.is_ancestor(&version.created_by, &decision.event)
-                    && rejected != &decision.chosen
+                    && matches!(version.lifecycle, ProjectedSecretLifecycle::Live)
                 {
-                    votes.entry(rejected).or_default().push(decision);
+                    version.lifecycle = ProjectedSecretLifecycle::Deleted {
+                        by: decision.event.clone(),
+                    };
                 }
             }
         }
@@ -128,14 +104,14 @@ impl ReplacementHistory {
         for (old, fork) in forks {
             let mut active = BTreeSet::new();
             let mut candidates = BTreeSet::new();
-            for id in fork.tips {
+            for &id in &survivors {
                 let Some(branch) = fork.branches.get(id) else {
                     continue;
                 };
                 let confirmed = |by: &EventId| {
-                    votes
-                        .values()
-                        .flatten()
+                    register
+                        .choices
+                        .iter()
                         .any(|vote| &vote.old == old && graph.is_ancestor(by, &vote.event))
                 };
                 let Some(version) = projection.secrets.get_mut(id) else {
@@ -146,11 +122,6 @@ impl ReplacementHistory {
                     }
                     continue;
                 };
-                let decisions = votes.get(id).into_iter().flatten().copied();
-                if let Decision::Rejected(by) = Decision::from_votes(graph, id, decisions) {
-                    version.lifecycle = ProjectedSecretLifecycle::Deleted { by: by.clone() };
-                    continue;
-                }
                 match &version.lifecycle {
                     ProjectedSecretLifecycle::Deleted { by }
                         if graph.is_ancestor(&version.created_by, by) =>
@@ -176,31 +147,6 @@ impl ReplacementHistory {
                     },
                 );
             }
-        }
-    }
-}
-
-enum Decision<'a> {
-    Retained,
-    Rejected(&'a EventId),
-}
-
-impl<'a> Decision<'a> {
-    fn from_votes(
-        graph: &EventGraph,
-        id: &SecretId,
-        votes: impl Iterator<Item = &'a Resolution>,
-    ) -> Self {
-        let mut latest: Vec<&Resolution> = Vec::new();
-        for vote in votes {
-            latest.retain(|prior| !graph.is_ancestor(&prior.event, &vote.event));
-            latest.push(vote);
-        }
-        match latest.first() {
-            Some(last) if latest.iter().all(|vote| &vote.chosen != id) => {
-                Self::Rejected(&last.event)
-            }
-            _ => Self::Retained,
         }
     }
 }
