@@ -203,15 +203,15 @@ export class ProviderSyncActions {
             provider.provider.type === "s3"
           ) {
             // Only a definite negative can defer this additional wake.
-            // An absent, malformed or failed hint falls back to a full pull.
-            let defer = false;
+            // Rust requests a full pull when the marker is unavailable.
+            let defer: boolean;
             try {
               defer =
                 admitted.value.event_log_mode() &&
                 (await admitted.value.should_sync_vault_on_wake(connection)) ===
                   false;
-            } catch {
-              defer = false;
+            } catch (failure) {
+              return err(new NativeVaultStorageFailure(failure));
             }
             if (!rosterRound.accepts(providerId))
               return ok(ProviderSyncOutcome.Skipped);

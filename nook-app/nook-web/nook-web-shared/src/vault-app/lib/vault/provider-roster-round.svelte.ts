@@ -37,10 +37,11 @@ export class ProviderRosterRound {
   }
 
   get mountsCurrent(): boolean {
+    if (!this.current) return false;
+    const live = this.state.syncProviders;
     return (
-      this.current &&
-      this.providers.every((row) => this.accepts(row.id)) &&
-      this.state.syncProviders.length === this.providers.length
+      live.length === this.providers.length &&
+      live.every((row) => this.sameMount(row))
     );
   }
 
