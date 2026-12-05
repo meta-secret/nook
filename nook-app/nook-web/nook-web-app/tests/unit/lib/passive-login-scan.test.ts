@@ -1,3 +1,8 @@
+import {
+  focusedCredentialInteraction,
+  FocusedSurfaceKind,
+  FocusedUiDisposition,
+} from '../../../../nook-web-extension/src/content/autofill/focused-credential-interaction'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   authenticationFactObserverOptions,
@@ -9,6 +14,7 @@ import {
   type CompanionWasmSessionResponse,
 } from '../../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import {
+  NookPageInputClassifier,
   AuthenticationWorkflowAction,
   classify_companion_authentication_workflow_facts,
   AuthenticationWorkflowSnapshotResponseKind,
@@ -28,7 +34,10 @@ import {
 import { loginSaveInteraction } from '../../../../nook-web-extension/src/content/autofill/login-save'
 import { authenticationWidgetRenderer } from '../../../../nook-web-extension/src/content/autofill/widget-rendering'
 import { workflowUi } from '../../../../nook-web-extension/src/content/autofill/workflow-ui'
-import { PilotVaultConnectionKind } from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
+import {
+  PilotVaultConnectionKind,
+  type PilotVaultConnection,
+} from '../../../../nook-web-extension/src/content/autofill/widget-presentation-state'
 
 import { passwordFieldDiscovery } from '../../../../nook-web-shared/src/extension/password-forms'
 import {
@@ -111,7 +120,13 @@ async function snapshot(
   }
 }
 
-async function loginPage() {
+type LoginFixtureOptions = {
+  malformedFirstScan?: boolean
+  hiddenField?: HTMLInputElement
+  initialConnection?: PilotVaultConnection
+}
+
+async function loginPage(options?: LoginFixtureOptions) {
   vi.useFakeTimers()
   vi.stubGlobal('__NOOK_EXTENSION_DIAGNOSTICS_ENABLED__', false)
   const runtime = new ScanRuntime()
@@ -122,6 +137,7 @@ async function loginPage() {
   const lifecycle = new AuthenticationScanRenderLifecycle(request)
   document.body.innerHTML =
     '<form id="login" method="post" action="/login"><input autocomplete="username" name="username"><input autocomplete="current-password" name="password" type="password"><button type="submit">Sign in</button></form>'
+  if (options?.hiddenField) document.forms[0]?.prepend(options.hiddenField)
   const counter = document.createElement('button')
   counter.type = 'button'
   const text = document.createTextNode('Feed 0')
@@ -154,6 +170,8 @@ async function loginPage() {
   const connection = vi
     .spyOn(workflowUi, 'loadPilotVaultConnection')
     .mockResolvedValue({ kind: PilotVaultConnectionKind.Connected })
+  if (options?.initialConnection)
+    connection.mockResolvedValueOnce(options.initialConnection)
   vi.spyOn(authenticationWidgetRenderer, 'renderWidget').mockImplementation(
     async ({ workflow, facts }) => {
       const root: Parameters<typeof widgetState.setRenderedWorkflowRoot>[0] = {
@@ -169,6 +187,23 @@ async function loginPage() {
       widgetState.setRenderedWorkflowRoot(root)
     },
   )
+  if (options?.malformedFirstScan) {
+    vi.spyOn(runtime, 'sendMessage').mockImplementationOnce(
+      (message, reply) => {
+        if (message.type !== CompanionWasmSessionMessageType.ClassifyPageInputs)
+          throw new Error('Expected classification')
+        const result = NookPageInputClassifier.classify_page_inputs(
+          message.payload,
+        )
+        Reflect.set(result, 'usernameEvidenceByStrength', 'invalid')
+        const incomplete: Reply = { ok: true, result }
+        reply(incomplete)
+      },
+    )
+    await lifecycle.scanAndRender()
+    expect(lookup).not.toHaveBeenCalled()
+    expect(host.isConnected).toBe(false)
+  }
   await lifecycle.scanAndRender()
   expect(runtime.classifications).toHaveLength(1)
   expect(lookup).toHaveBeenCalledOnce()
@@ -176,11 +211,11 @@ async function loginPage() {
   expect(host.isConnected).toBe(true)
   const observer = new MutationObserver(() => {})
   observers.push(observer)
-  const options: MutationObserverInit = {
+  const observerOptions: MutationObserverInit = {
     ...authenticationFactObserverOptions,
     attributeFilter: [...authenticationFactObserverOptions.attributeFilter],
   }
-  observer.observe(document.body, options)
+  observer.observe(document.body, observerOptions)
   const mutate = () => {
     const records = observer.takeRecords()
     expect(records.length).toBeGreaterThan(0)
@@ -213,6 +248,13 @@ afterEach(() => {
   widgetState.clearRenderedWidget()
   scanState.clearPendingTimer()
   document.body.replaceChildren()
+})
+
+// Exercise the cold module before the first valid evidence ranking arrives.
+test('a malformed first classification fails closed and recovers on the next scan', async () => {
+  const options: LoginFixtureOptions = { malformedFirstScan: true }
+  const page = await loginPage(options)
+  expect(page.lookup).toHaveBeenCalledOnce()
 })
 
 test('a stylesheet change revealed by a passive counter scan forces full discovery', async () => {
@@ -263,6 +305,35 @@ test('an unrelated counter keeps the live login without repeating workflow or va
   expect(page.pending).toHaveBeenCalledOnce()
   expect(page.host.isConnected).toBe(true)
 })
+
+test.each(['visible', 'replaced'])(
+  'a static hidden CSRF input stays passive until it is %s',
+  async (change) => {
+    const csrf = document.createElement('input')
+    csrf.type = 'hidden'
+    csrf.name = 'csrf_token'
+    csrf.value = 'synthetic-csrf-value'
+    const options: LoginFixtureOptions = { hiddenField: csrf }
+    const page = await loginPage(options)
+    expect(csrf.isConnected).toBe(true)
+    const initial = page.runtime.requests.length
+    page.text.data = 'Feed 1'
+    page.mutate()
+    await page.flush()
+    expect(
+      page.runtime.requests.slice(initial).map((message) => message.type),
+    ).toEqual([CompanionWasmSessionMessageType.ClassifyPageInputs])
+    expect(page.lookup).toHaveBeenCalledOnce()
+    expect(JSON.stringify(page.runtime.requests)).not.toContain(csrf.value)
+    expect(JSON.stringify(page.lookup.mock.calls)).not.toContain(csrf.value)
+    if (change === 'visible') csrf.type = 'text'
+    else csrf.replaceWith(csrf.cloneNode())
+    page.mutate()
+    await page.flush()
+    expect(page.runtime.classifications).toHaveLength(3)
+    expect(page.lookup).toHaveBeenCalledTimes(2)
+  },
+)
 
 test.each(['before', 'after'])(
   'an explicit refresh %s a passive mutation always rechecks authorization',
@@ -410,4 +481,138 @@ test('a delayed passive classification cannot replace a newer passkey decision',
       .findPasskeyControls()
       .map((candidate) => candidate.control),
   ).toContain(page.counter)
+})
+
+test.each(['missing field evidence', 'missing rank', 'non-array ranks'])(
+  'an incomplete classifier response (%s) cannot retain the prior login decision',
+  async (problem) => {
+    const page = await loginPage()
+    vi.spyOn(page.runtime, 'sendMessage').mockImplementationOnce(
+      (message, reply) => {
+        if (message.type !== CompanionWasmSessionMessageType.ClassifyPageInputs)
+          throw new Error('Expected field classification')
+        const result = NookPageInputClassifier.classify_page_inputs(
+          message.payload,
+        )
+        const password = result.fields[1]
+        if (!password) throw new Error('Expected the password field')
+        if (problem === 'missing field evidence')
+          Reflect.deleteProperty(password, 'authenticationUsernameEvidence')
+        if (problem === 'missing rank') result.usernameEvidenceByStrength.pop()
+        if (problem === 'non-array ranks')
+          Reflect.set(result, 'usernameEvidenceByStrength', 'invalid')
+        const incomplete: Reply = { ok: true, result }
+        reply(incomplete)
+      },
+    )
+    page.text.data = 'Feed 1'
+    page.mutate()
+    await page.flush()
+    expect(page.lookup).toHaveBeenCalledTimes(2)
+  },
+)
+
+test('a previously unavailable vault connection is checked again on the next mutation', async () => {
+  const options: LoginFixtureOptions = {
+    initialConnection: { kind: PilotVaultConnectionKind.Unavailable },
+  }
+  const page = await loginPage(options)
+  page.connection.mockResolvedValueOnce({
+    kind: PilotVaultConnectionKind.NotConnected,
+  })
+  page.text.data = 'Feed 1'
+  page.mutate()
+  await page.flush()
+  expect(page.lookup).toHaveBeenCalledTimes(2)
+  expect(page.connection).toHaveBeenCalledTimes(2)
+})
+
+test.each(['passwordDisclosureControls', 'implicitSubmissions'] as const)(
+  'a partial %s policy response cannot authorize passive reuse',
+  async (key) => {
+    const page = await loginPage()
+    const send = page.runtime.sendMessage.bind(page.runtime)
+    let truncated = false
+    vi.spyOn(page.runtime, 'sendMessage').mockImplementation((message, reply) =>
+      send(message, (value) => {
+        if (
+          !truncated &&
+          message.type ===
+            CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies &&
+          value.ok &&
+          value.result &&
+          typeof value.result === 'object' &&
+          'implicitSubmissions' in value.result &&
+          value.result[key].length > 0
+        ) {
+          truncated = true
+          const partial: Reply = {
+            ok: true,
+            result: { ...value.result, [key]: [] },
+          }
+          reply(partial)
+          return
+        }
+        reply(value)
+      }),
+    )
+    await page.lifecycle.scanAndRender()
+    expect(truncated).toBe(true)
+    page.runtime.requests.length = 0
+    page.text.data = 'Feed 1'
+    page.mutate()
+    await page.flush()
+    expect(page.runtime.requests.map((request) => request.type)).toContain(
+      CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
+    )
+  },
+)
+
+test('a rejected workflow is retried even with a mounted focused fallback', async () => {
+  const page = await loginPage()
+  page.lookup.mockResolvedValueOnce({
+    kind: RuntimeMessageDeliveryKind.Delivered,
+    response: {
+      verdict: {
+        kind: AuthenticationWorkflowSnapshotResponseKind.Rejected,
+        reason: 'extension-session-response-missing',
+      },
+      loginMatches: { kind: 'unavailable' },
+      selectedFacts: { state: 'notApplicable' },
+      pilotCapability: 'hidden',
+      savedLoginCapability: 'unavailable',
+      factsBindingToken: false,
+      savedLoginActionAvailable: false,
+    },
+  })
+  vi.spyOn(focusedCredentialInteraction, 'hasSurface', 'get').mockReturnValue(
+    FocusedSurfaceKind.Visible,
+  )
+  vi.spyOn(
+    focusedCredentialInteraction,
+    'canRetainPassiveSurface',
+  ).mockReturnValue(true)
+  const fallback = vi
+    .spyOn(focusedCredentialInteraction, 'tryRender')
+    .mockImplementation(async () => {
+      const root: Parameters<typeof widgetState.setRenderedWorkflowRoot>[0] = {
+        kind: WidgetWorkflowRootKind.Unassigned,
+      }
+      widgetState.setRenderedWorkflowRoot(root)
+      return FocusedUiDisposition.Ready
+    })
+  await page.lifecycle.scanAndRender()
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(page.host.isConnected).toBe(true)
+  expect(widgetState.renderedWorkflowRoot.kind).toBe(
+    WidgetWorkflowRootKind.Unassigned,
+  )
+  page.text.data = 'Feed 1'
+  page.mutate()
+  await page.flush()
+  expect(page.lookup).toHaveBeenCalledTimes(3)
+  expect(page.connection).toHaveBeenCalledTimes(2)
+  expect(widgetState.renderedWorkflowRoot.kind).toBe(
+    WidgetWorkflowRootKind.Assigned,
+  )
 })
