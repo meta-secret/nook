@@ -108,6 +108,13 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     async fn pull_proof_requires_the_live_durable_and_projected_session() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager

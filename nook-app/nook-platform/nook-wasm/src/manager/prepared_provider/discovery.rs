@@ -175,6 +175,13 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     fn alternating_targets_retain_inventories_until_the_credential_changes() -> anyhow::Result<()> {
         let mut inventories = BTreeMap::new();
         let token = ProviderSecretText::try_from("first-token".to_owned())?;
