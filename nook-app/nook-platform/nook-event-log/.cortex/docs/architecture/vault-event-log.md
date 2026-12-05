@@ -199,8 +199,10 @@ For an accepted vault history, the immutable signed events form a
 state-based conflict-free replicated data type (CRDT) called a
 grow-only set (G-Set). Each replica holds events keyed by content hash.
 Replicas merge by set union, even when they transfer only missing events.
-`LocalEventStore::union_remote` in `nook-event-log/src/store/remote.rs`
-uses `crdts::GSet` to join immutable event IDs after envelope validation.
+`LocalEventStore::union_remote` delegates the join to
+`nook-event-log/src/remote_epoch_visibility.rs`. It verifies each incoming
+envelope, including duplicates, before merging the remote and local
+event IDs with `crdts::GSet`. A repeated ID keeps its local bytes.
 The graph still determines authorization, pending ancestry and quarantine.
 The library’s internal state stays out of storage and the wire format.
 
@@ -278,10 +280,10 @@ File-sync disconnect/reconnect coverage (shared vault bucket cleared, offline co
 
 ### Resolving a partial view
 
-The reducer uses `crdts::MVReg`, a multi-value register, to keep the
-concurrent version IDs of a secret. An edit supersedes the version it
-names. To choose a version, the reducer writes its ID with the causal
-context of the named versions the signer observed.
+When replacements fork, the reducer uses `crdts::MVReg`, a multi-value
+register, to keep the concurrent version IDs of a secret. An edit
+supersedes the version it names. To choose a version, the reducer writes
+its ID with the causal context of the named versions the signer observed.
 
 The reducer derives each `VClock` from the signed history. Event and
 secret IDs distinguish two forks signed by one device and separate
@@ -491,7 +493,8 @@ in each log.
 
 The reader accepts at most 4,096 publishers across 128 listing pages
 of up to 1 MiB each. A claim, manifest or segment can occupy at most
-4 KiB. Each publisher chain holds at most 1,000,000 segments.
+4 KiB. A namespace can contain at most 1,000,000 published segments
+across its publisher chains.
 Duplicate publishers, repeated continuation tokens and incomplete
 listings fail the read. Each chain must reach its previously observed
 tip, if any. Cycles and repeated event IDs within one chain fail the read.
@@ -590,6 +593,9 @@ Transports report what their listings carry cheaply:
   file. A malformed timestamp fails the listing closed.
 - **GitHub, iCloud, local folder, S3:** the event count and short id only.
   Their times stay `Unreported` and the UI omits them.
+  S3 skips folders with no published events and verifies each listed
+  vault’s placement. Counting event IDs checks prior observations
+  without advancing them.
 
 A namespace duplicated by hand fails the listing closed, as sync does. How
 setup groups listed vaults under their identities and decides per identity is
@@ -750,10 +756,10 @@ The database version stays at `2`.
   identity or vault log. Each tip also binds its publisher and placement.
   A new observation must include the previous tips in its chains.
   Discovery checks this condition before returning event IDs. Only
-  admission of the verified history or confirmed publication can
-  advance the stored tips. The read, comparison and update share a
-  transaction so another tab cannot
-  silently replace newer observations with an older view.
+  admission of a verified history or confirmed publication can advance
+  the stored tips.
+  The read, comparison and update share a transaction so another tab
+  cannot silently replace newer observations with an older view.
 
 #### Lifetime and trust
 
