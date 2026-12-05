@@ -155,18 +155,12 @@ struct GitHubRepoResponse {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
-struct GitTreeResponse<Metadata = Unpinned> {
-    // Decode the potentially large entry array directly, outside the metadata buffer.
-    #[serde(flatten)]
-    metadata: Metadata,
+struct GitTreeResponse {
     tree: Vec<GitTreeEntry>,
     truncated: bool,
 }
 
-#[derive(Deserialize)]
-struct Unpinned {}
-
-impl<Metadata> GitTreeResponse<Metadata> {
+impl GitTreeResponse {
     fn complete(self) -> Result<Self, NookError> {
         if self.truncated {
             return Err(NookError::GitHub(
