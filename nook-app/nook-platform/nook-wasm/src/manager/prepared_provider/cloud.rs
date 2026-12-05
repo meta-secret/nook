@@ -9,6 +9,7 @@ use nook_core::{
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 
 impl PreparedRemote {
     pub(in crate::manager) fn floor_ref(&self) -> Result<String, NookError> {
@@ -64,7 +65,7 @@ impl NativeLog {
     // without signed admission. Never reuse that cursor as a known copy.
     pub(super) fn begin(&mut self) -> bool {
         self.staged = None;
-        std::mem::replace(&mut self.in_flight, true)
+        mem::replace(&mut self.in_flight, true)
     }
 
     pub(super) async fn unfiled(
