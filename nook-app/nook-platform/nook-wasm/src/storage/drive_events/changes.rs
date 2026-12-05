@@ -56,7 +56,6 @@ impl DriveEventStore<'_> {
     ) -> Result<BTreeSet<EventId>, NookError> {
         let client = Client::new();
         let mut dirty = BTreeSet::new();
-        let mut local = nook_core::LocalEventStore::new();
         let index = match mem::take(&mut discovery.0) {
             DiscoveryState::Current(index)
                 if index.parent == self.parent && index.location == *self.location =>
@@ -66,9 +65,6 @@ impl DriveEventStore<'_> {
             DiscoveryState::Current(_) | DiscoveryState::Cold => {
                 let cursor = self.drive_start(&client).await?;
                 let listing = self.drive_listing().await?;
-                if let EventLogLocation::Vault(store) = self.location {
-                    local = crate::NookDatabase::load_local_event_store(store.as_str()).await?;
-                }
                 if matches!(listing.quality, ListingQuality::SkippedRows) {
                     return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
                 }
@@ -103,11 +99,9 @@ impl DriveEventStore<'_> {
         match self.drain_changes(&client, index, &mut dirty).await? {
             // A parent or visibility change requires a new authenticated
             // resolution, never another read through the old folder ID.
-            FeedResult::InspectFolder => Err(NookError::Drive(
-                "Drive inventory changed or lost visibility".to_owned(),
-            )),
+            FeedResult::InspectFolder => Err(NookError::CloudInventoryConflict),
             FeedResult::Current(index) => {
-                let index = index.verified_changes(self, &dirty, &local).await?;
+                let index = index.verified_changes(self, &dirty).await?;
                 let ids = index.verified.keys().cloned().collect();
                 discovery.0 = DiscoveryState::Current(index);
                 Ok(ids)

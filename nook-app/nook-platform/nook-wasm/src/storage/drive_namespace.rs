@@ -12,6 +12,7 @@ use nook_core::ProviderSecretText;
 use nook_core::{DriveEventParent, EventLogNamespaceKind, IdentityId, PlacedNamespace};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::drive::wire::{
     CreatedTime, DriveCreatedFolder, DrivePageRequest, PageAfter, PageCompletion,
@@ -144,7 +145,7 @@ impl DriveNamespace<'_> {
         let q = Self::query(parent, &query);
         let mut page_token = DrivePageRequest::FirstPage;
         let mut folders = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         loop {
             let mut request = client
                 .get("https://www.googleapis.com/drive/v3/files")

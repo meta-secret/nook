@@ -2,7 +2,8 @@
 //! whole-file checksum per observed event, not a vote from each duplicate.
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_core::{EventId, LocalEventBytes, LocalEventStore, Sha256Hex};
+use crate::NookDatabase;
+use nook_core::{EventId, LocalEventBytes, Sha256Hex};
 use reqwest::Client;
 
 use super::{DriveChecksum, DriveEventStore, DriveIndex, NookError};
@@ -20,7 +21,6 @@ impl DriveIndex {
         mut self,
         store: &DriveEventStore<'_>,
         dirty: &BTreeSet<EventId>,
-        local: &LocalEventStore,
     ) -> Result<Self, NookError> {
         if dirty.is_empty() {
             return Ok(self);
@@ -47,7 +47,8 @@ impl DriveIndex {
                 }
                 continue;
             };
-            let digest = copies.resolve(store, id, local.get_bytes(id)).await?;
+            let local = NookDatabase::local_event_bytes(store.location, id).await?;
+            let digest = copies.resolve(store, id, local).await?;
             if let Some(prior) = self.verified.insert(id.clone(), digest.clone())
                 && prior != digest
             {
@@ -99,5 +100,69 @@ impl Copies {
             ));
         }
         Ok(Sha256Hex::from_bytes(bytes.as_ref()))
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::event_db::EventDbSaveEventBytes;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{DriveEventParent, Ed25519Signature, EventLogLocation, StoreId, VaultEvent};
+    use std::str;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn a_pending_local_event_rejects_signature_replacement_even_without_a_provider_checksum()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let store_id = StoreId::parse("store_testtoken11")?;
+        let location = EventLogLocation::Vault(store_id.clone());
+        let token = WasmFixture::secret("drive-test")?;
+        let store = DriveEventStore {
+            token: &token,
+            parent: DriveEventParent::shared_folder_id("vault"),
+            location: &location,
+        };
+        NookDatabase::save_event_bytes(EventDbSaveEventBytes {
+            store_id: store_id.as_str(),
+            event_id: fixture.event_id.as_str(),
+            bytes: &fixture.bytes,
+        })
+        .await?;
+        let signed = NookDatabase::local_event_bytes(&location, &fixture.event_id).await?;
+        let other = EventLogLocation::Vault(StoreId::generate()?);
+        assert_eq!(
+            NookDatabase::local_event_bytes(&other, &fixture.event_id).await?,
+            LocalEventBytes::UnknownEvent
+        );
+        NookDatabase::clear_local_event_store(store_id.as_str()).await?;
+        let mut edited = fixture.event;
+        edited.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
+        let bytes = VaultEvent::serialize_event_storage_yaml(&edited)?;
+        assert_eq!(edited.id()?, fixture.event_id);
+        let stub = FetchStub::install(vec![FetchRoute::ok(
+            "GET",
+            "files/edited?alt=media",
+            str::from_utf8(bytes.as_ref())?,
+        )])?;
+        let copies = Copies {
+            files: vec!["edited".to_owned()],
+            digests: BTreeSet::new(),
+            missing_digest: true,
+        };
+        let result = copies.resolve(&store, &fixture.event_id, signed).await;
+        assert!(matches!(result, Err(NookError::Drive(_))));
+        assert_eq!(stub.calls().len(), 1);
+        Ok(())
     }
 }
