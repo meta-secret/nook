@@ -91,6 +91,11 @@ impl crate::EventGraph {
             order.push(id);
             order.extend(checkpoint.map(|id| (*id).clone()));
         }
+        // Pre-V3 checkpoints did not have a sole-operation requirement. A
+        // checkpoint that itself parents another must never drop a write.
+        if order.len() != all.len() {
+            return Err(crate::EventError::IncompleteEventManifest);
+        }
         let state = if observed.is_empty() || self.validate_manifest(observed).is_ok() {
             NativeHistory::Complete
         } else {
@@ -126,8 +131,16 @@ impl crate::EventGraph {
         prefix.remove(trigger);
         prefix.remove(checkpoint);
         self.validate_manifest(&prefix)?;
-        if !event.starts_security_epoch()
-            || event.body.parents.iter().any(|id| !prefix.contains(id))
+        let crate::EventLookup::Recorded(commit) = self.get(checkpoint) else {
+            return Err(crate::EventError::IncompleteEventManifest);
+        };
+        if !matches!(
+            event.body.operations.as_slice(),
+            [VaultOperation::DeviceRevoked { .. }]
+        ) || !matches!(
+            commit.body.operations.as_slice(),
+            [VaultOperation::EpochCheckpoint { .. }]
+        ) || event.body.parents.iter().any(|id| !prefix.contains(id))
         {
             return Err(crate::EventError::IncompleteEventManifest);
         }
@@ -481,6 +494,36 @@ mod tests {
             )?);
             assert!(graph.native_publication(&foreign).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_mixed_checkpoint_cannot_authorize_pair_repair() -> EventResult<()> {
+        let key = test_support::signing_key();
+        let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::signed(&key)?;
+        let mut body = VaultEvent::parse_event_storage_bytes(&checkpoint.1)?.body;
+        body.schema_version = VaultEventSchemaVersion::V2;
+        body.operations.push(VaultOperation::VaultCleared);
+        let mixed = VaultEvent::sign(body, &key)?;
+        let mut prefix = local.event_ids().into_iter().collect::<BTreeSet<_>>();
+        prefix.insert(trigger.0.clone());
+        let graph = LocalGraphProjection {
+            local: &local,
+            remote: &[
+                trigger,
+                (
+                    mixed.id()?,
+                    VaultEvent::serialize_event_storage_yaml(&mixed)?,
+                ),
+            ],
+            store_id: STORE,
+            excluded: &BTreeSet::new(),
+        }
+        .build()?;
+        assert!(graph.native_publication(&prefix).is_err());
+        prefix.insert(mixed.id()?);
+        // A complete legacy graph remains readable without losing any writes.
+        assert_eq!(graph.native_publication(&prefix)?.order.len(), prefix.len());
         Ok(())
     }
 
