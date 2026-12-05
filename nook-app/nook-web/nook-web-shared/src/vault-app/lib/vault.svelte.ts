@@ -80,11 +80,6 @@ interface LocalVaultRenameRequest {
   readonly label: string;
 }
 
-interface ReplacementConflictChoice {
-  readonly oldSecretId: string;
-  readonly chosenSecretId: string;
-}
-
 interface SecretPageSelection {
   readonly query: string;
   readonly requestedOffset: number;
@@ -590,16 +585,11 @@ export class VaultState extends VaultRuntimeState {
     ).refreshReplacementConflicts();
   }
 
-  async resolveReplacementConflict({
-    oldSecretId,
-    chosenSecretId,
-  }: ReplacementConflictChoice): Promise<void> {
+  async resolveReplacementConflict(
+    choice: syncActions.ReplacementConflictResolution,
+  ): Promise<void> {
     return new syncActions.SyncConflictActions(this).resolveReplacementConflict(
-      // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
-      {
-        oldSecretId,
-        chosenSecretId,
-      },
+      choice,
     );
   }
 
