@@ -5,8 +5,8 @@ mod register;
 use super::{ProjectedSecretLifecycle, SecretReplacementConflict, VaultProjection};
 use crate::{EventGraph, EventId};
 use nook_auth2::SecretId;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::iter;
 
 #[derive(Default)]
 pub(super) struct ReplacementHistory {
@@ -39,6 +39,14 @@ struct Fork<'a> {
     branches: BTreeMap<&'a SecretId, &'a SecretId>,
 }
 
+// Nested forks share one register. Unrelated secrets never compete for
+// values and do not pay for each other's observation clocks.
+struct Lineage<'a> {
+    history: &'a ReplacementHistory,
+    forks: BTreeMap<&'a SecretId, Fork<'a>>,
+    changes: Vec<&'a Change>,
+}
+
 impl ReplacementHistory {
     pub(super) fn require_available(&self, id: &SecretId) -> crate::EventResult<()> {
         if self.retired.contains_key(id) {
@@ -50,16 +58,14 @@ impl ReplacementHistory {
     fn forks(&self, graph: &EventGraph) -> BTreeMap<&SecretId, Fork<'_>> {
         let mut forks = BTreeMap::new();
         for (old, entries) in &self.by_old {
-            let [first, others @ ..] = entries.as_slice() else {
+            // Entries are topologically ordered. If every adjacent pair is
+            // ordered, transitivity rules out any concurrent pair.
+            if !entries
+                .windows(2)
+                .any(|pair| matches!(pair, [(a, _), (b, _)] if graph.are_concurrent(a, b)))
+            {
                 continue;
-            };
-            let Some(_) = others.iter().enumerate().find(|(index, (id, _))| {
-                iter::once(first)
-                    .chain(others.iter().take(*index))
-                    .any(|(other, _)| graph.are_concurrent(id, other))
-            }) else {
-                continue;
-            };
+            }
             let mut branches = BTreeMap::new();
 
             let mut stack: Vec<_> = entries.iter().map(|(_, id)| (id, id)).collect();
@@ -77,14 +83,48 @@ impl ReplacementHistory {
     }
 
     pub(super) fn project(self, graph: &EventGraph, projection: &mut VaultProjection) {
-        let forks = self.forks(graph);
+        let mut forks = self.forks(graph).into_iter().collect::<Vec<_>>();
         if forks.is_empty() {
             return;
         }
-        let register = self.register(graph, &forks, projection);
+        // Every enclosing fork has strictly more members than its nested
+        // forks. Assign outer owners first, independent of secret ID order.
+        forks.sort_by_key(|(_, fork)| Reverse(fork.branches.len()));
+        let mut owners = BTreeMap::new();
+        let mut groups = BTreeMap::new();
+        for (old, fork) in forks {
+            let owner = owners.get(old).copied().unwrap_or(old);
+            owners.extend(fork.branches.keys().map(|&id| (id, owner)));
+            let group = groups.entry(owner).or_insert_with(|| Lineage {
+                history: &self,
+                forks: BTreeMap::new(),
+                changes: Vec::new(),
+            });
+            group.forks.insert(old, fork);
+        }
+        for change in &self.changes {
+            let owner = match change {
+                Change::Replace { to, .. } => owners.get(to).copied(),
+                Change::Resolve(decision) => {
+                    Some(owners.get(&decision.old).copied().unwrap_or(&decision.old))
+                }
+            };
+            if let Some(group) = owner.and_then(|id| groups.get_mut(id)) {
+                group.changes.push(change);
+            }
+        }
+        for group in groups.into_values() {
+            group.project(graph, projection);
+        }
+    }
+}
+
+impl Lineage<'_> {
+    fn project(&self, graph: &EventGraph, projection: &mut VaultProjection) {
+        let register = self.register(graph, projection);
         let survivors = register.read();
         for decision in &register.choices {
-            let Some(fork) = forks.get(&decision.old) else {
+            let Some(fork) = self.forks.get(&decision.old) else {
                 continue;
             };
             for id in &decision.rejected {
@@ -101,7 +141,7 @@ impl ReplacementHistory {
             }
         }
 
-        for (old, fork) in forks {
+        for (&old, fork) in &self.forks {
             let mut active = BTreeSet::new();
             let mut candidates = BTreeSet::new();
             for &id in &survivors {
@@ -115,7 +155,8 @@ impl ReplacementHistory {
                         .any(|vote| &vote.old == old && graph.is_ancestor(by, &vote.event))
                 };
                 let Some(version) = projection.secrets.get_mut(id) else {
-                    if let Some(ProjectedSecretLifecycle::Deleted { by }) = self.retired.get(id)
+                    if let Some(ProjectedSecretLifecycle::Deleted { by }) =
+                        self.history.retired.get(id)
                         && !confirmed(by)
                     {
                         active.insert(branch);
@@ -443,6 +484,24 @@ mod tests {
                 .secrets
                 .get(&Fixture::sid(ROOT))
                 .map(|entry| &entry.lifecycle),
+            Some(crate::ProjectedSecretLifecycle::Deleted { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn replaying_rejected_replacement_bytes_cannot_create_a_new_contender() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let keep = fork.resolve(LEFT)?;
+        let mut replay = fork.right.body.clone();
+        replay.parents = vec![keep.id()?];
+        let projected = fork.project(&[keep, VaultEvent::sign(replay, &fork.key)?])?;
+        assert!(projected.replacement_conflicts.is_empty());
+        assert!(matches!(
+            projected
+                .secrets
+                .get(&Fixture::sid(RIGHT))
+                .map(|version| &version.lifecycle),
             Some(crate::ProjectedSecretLifecycle::Deleted { .. })
         ));
         Ok(())

@@ -16,6 +16,11 @@ use crate::event::{EncryptedSecretPayload, VaultOperation};
 use crate::{EventError, EventResult};
 use std::mem;
 
+enum Insertion {
+    New,
+    Duplicate,
+}
+
 impl VaultProjection {
     #[allow(clippy::too_many_lines)] // One exhaustive match keeps event projection behavior auditable.
     pub(super) fn apply_operation(
@@ -80,18 +85,21 @@ impl VaultProjection {
             }
             VaultOperation::SecretReplaced { old_id, new_secret } => {
                 history.require_available(&new_secret.id)?;
-                if let Some(entry) = self.secrets.get_mut(old_id) {
-                    entry.lifecycle = ProjectedSecretLifecycle::Deleted {
-                        by: event_id.clone(),
-                    };
-                }
-                self.insert_secret(
+                let insertion = self.insert_secret(
                     event_id,
                     new_secret,
                     ProjectedSecretOrigin::Replacement {
                         from: old_id.clone(),
                     },
                 )?;
+                if matches!(insertion, Insertion::Duplicate) {
+                    return Ok(());
+                }
+                if let Some(entry) = self.secrets.get_mut(old_id) {
+                    entry.lifecycle = ProjectedSecretLifecycle::Deleted {
+                        by: event_id.clone(),
+                    };
+                }
                 history.changes.push(Change::Replace {
                     event: event_id.clone(),
                     from: old_id.clone(),
@@ -139,7 +147,7 @@ impl VaultProjection {
         event_id: &EventId,
         secret: &EncryptedSecretPayload,
         origin: ProjectedSecretOrigin,
-    ) -> EventResult<()> {
+    ) -> EventResult<Insertion> {
         if let Some(existing) = self.secrets.get(&secret.id) {
             // Exact reimports are idempotent, including for tombstones.
             if existing.record == secret.to_stored()
@@ -147,7 +155,7 @@ impl VaultProjection {
                 && existing.fingerprint == secret.fingerprint
                 && existing.origin == origin
             {
-                return Ok(());
+                return Ok(Insertion::Duplicate);
             }
             return Err(EventError::ConflictingSecretVersion);
         }
@@ -162,7 +170,7 @@ impl VaultProjection {
                 origin,
             },
         );
-        Ok(())
+        Ok(Insertion::New)
     }
 }
 
