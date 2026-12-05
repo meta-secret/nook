@@ -29,16 +29,40 @@ use crate::NookError;
 
 /// Boundary conversion: Drive's optional `appProperties`, read here as declared or unattested.
 #[derive(Deserialize)]
-#[serde(from = "Option<DriveEventProperties>")]
+#[serde(from = "Option<ReportedProperties>")]
 enum EventAttestation {
-    Declared(DriveEventProperties),
+    Declared(String),
     Unattested,
 }
-impl From<Option<DriveEventProperties>> for EventAttestation {
-    fn from(properties: Option<DriveEventProperties>) -> Self {
+/// Other files in a Drive account can have an empty map or unrelated keys.
+/// Decode only the Nook key. A present but non-string value remains invalid.
+#[derive(Deserialize)]
+struct ReportedProperties {
+    #[serde(default)]
+    event_id: ReportedEventId,
+}
+#[derive(Default, Deserialize)]
+#[serde(from = "String")]
+enum ReportedEventId {
+    #[default]
+    Absent,
+    Present(String),
+}
+impl From<String> for ReportedEventId {
+    fn from(value: String) -> Self {
+        Self::Present(value)
+    }
+}
+impl From<Option<ReportedProperties>> for EventAttestation {
+    fn from(properties: Option<ReportedProperties>) -> Self {
         match properties {
-            Some(properties) => Self::Declared(properties),
-            None => Self::Unattested,
+            Some(ReportedProperties {
+                event_id: ReportedEventId::Present(id),
+            }) => Self::Declared(id),
+            Some(ReportedProperties {
+                event_id: ReportedEventId::Absent,
+            })
+            | None => Self::Unattested,
         }
     }
 }
@@ -124,8 +148,7 @@ enum DriveEventListRow {
     File(DriveEventFile),
     Unrelated(IgnoredAny),
 }
-#[derive(Deserialize, Serialize)]
-
+#[derive(Serialize)]
 struct DriveEventProperties {
     event_id: String,
 }
@@ -153,7 +176,7 @@ impl DriveEventStore<'_> {
 /// / sync do not download leftover non-event files.
 impl DriveEventStore<'_> {
     fn drive_listed_event_id(file: &DriveEventFile) -> ListedEvent {
-        let EventAttestation::Declared(properties) = &file.app_properties else {
+        let EventAttestation::Declared(id) = &file.app_properties else {
             return ListedEvent::Unrelated;
         };
         let name = &file.name;
@@ -164,7 +187,7 @@ impl DriveEventStore<'_> {
             return ListedEvent::Unrelated;
         }
         let expected = format!("sha256u:{digest}");
-        if properties.event_id == expected {
+        if id == &expected {
             ListedEvent::Event(expected)
         } else {
             ListedEvent::Unrelated
