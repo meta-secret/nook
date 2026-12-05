@@ -7,6 +7,8 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 mod operation_application;
+#[cfg(test)]
+mod partial_visibility;
 mod security_conflicts;
 
 use crate::EventLookup;
