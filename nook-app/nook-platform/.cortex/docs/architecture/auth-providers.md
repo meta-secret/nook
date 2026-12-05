@@ -736,11 +736,15 @@ inviter's connection and key instead.
 
 ### S3 administrator note
 
-Give each app its own key, scoped to the key prefix that every app uses. Nook
-writes only below `[prefix/]meta-secret-nook/` and does not create keys.
+Give each app its own access key. Scope its permissions to the configured
+prefix and the operations it needs.
 
-- **Permissions:** list, read, create, and delete objects below the prefix. With
-  an empty key prefix, scope the key to `meta-secret-nook/`.
+- **Event storage** requires listing, reading, creating and deleting objects
+  under `[prefix/]meta-secret-nook/`.
+- **Optional publisher hints** use list, read and write permissions under
+  `[prefix/]meta-secret-nook-heads/`. Allow `s3:DeleteObject` there for
+  cleanup when deleting a vault everywhere. With an empty prefix, a grant
+  for `meta-secret-nook/` alone still supports regular sync.
 - **Conditional create:** the service must answer `412` to a `PUT` with
   `If-None-Match: *` for an existing key.
 - **CORS:** a web vault sends every request cross-origin, and the
@@ -886,6 +890,28 @@ still requires selecting that identity.
 Whole-blob reconciliation and scalar `vault_version` comparison are
 historical context in [unified-vault.md](unified-vault.md), not the primary
 provider sync path.
+
+### Pulls and roster refresh
+
+While sync is active, the browser requests a pull when it regains focus,
+becomes visible or comes online. The first signal starts a 200 ms timer.
+Further signals share that timer. A periodic tick cancels a pending wake.
+Rust still decides whether sync may run, and the periodic timer keeps its
+original schedule (60 seconds by default). Stopping sync removes the
+listeners and cancels any pending wake.
+
+An authenticated **Sync all**, background pull or save fan-out checks each
+mount separately. A successful event-log or local-folder pull supplies
+join requests only for the same mount, vault and session in this round.
+One final roster refresh checks outstanding mounts for remote joins,
+projects the local roster and syncs the identity control log. Standalone
+provider and roster requests still run independently.
+
+Only an extra browser wake can defer a confirmed S3 mount’s vault pull
+and the corresponding remote join read. This decision leaves sync status
+and pending invalidations untouched. Identity sync and checks on other
+mounts still run. Scheduled, manual and forced sync always use regular
+discovery.
 
 ---
 
