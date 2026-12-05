@@ -1,3 +1,4 @@
+import { WorkflowPolicyDecisions } from "./workflow-policy-decisions";
 import type {
   PasswordFormObservation,
   AuthenticationObservationFactsRequest,
@@ -120,16 +121,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     | false = false;
   private collectingSettledPageFacts:
     AuthenticationPageObservationFacts[] | false = false;
-  private readonly transportabilityPolicies = new Map<string, boolean>();
-  private readonly advanceControlPolicies = new Map<string, boolean>();
-  private readonly passwordDisclosureControlPolicies = new Map<
-    string,
-    boolean
-  >();
-  private readonly passkeyCandidatePolicies = new Map<string, boolean>();
-  private readonly pageFactsPriorities = new Map<string, number>();
-  private readonly pageFactsAdmissibility = new Map<string, boolean>();
-  private readonly implicitSubmissionPolicies = new Map<string, boolean>();
+  private readonly decisions = new WorkflowPolicyDecisions();
+  private preparation = 0;
+  private completedPreparation = 0;
   private emptyScanGeneration = 0;
   private readonly activityProgress = new Map<
     AuthenticationWorkflowActivity,
@@ -176,7 +170,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     return this.collectOrReadBooleanPolicy(
       request,
       this.collectingPolicies ? this.collectingPolicies.advanceControls : false,
-      this.advanceControlPolicies,
+      this.decisions.advanceControls,
       authentication_advance_control_is_safe,
     );
   }
@@ -189,7 +183,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       this.collectingPolicies
         ? this.collectingPolicies.passwordDisclosureControls
         : false,
-      this.passwordDisclosureControlPolicies,
+      this.decisions.passwordDisclosureControls,
       authentication_advance_control_allows_password_disclosure_planning,
     );
   }
@@ -202,7 +196,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       this.collectingPolicies
         ? this.collectingPolicies.passkeyCandidates
         : false,
-      this.passkeyCandidatePolicies,
+      this.decisions.passkeyCandidates,
       authentication_passkey_control_candidate_is_safe,
     );
   }
@@ -216,27 +210,18 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       controlLabel: "",
       controlMachineIdentity: "",
     };
-    const cached = this.implicitSubmissionPolicies.get(this.policyKey(request));
+    const cached = this.decisions.implicitSubmissions.get(
+      this.policyKey(request),
+    );
     if (typeof cached === "boolean") return cached;
     return companionExtensionRuntimePresent()
       ? false
       : authentication_implicit_submit_actuation_is_safe(request);
   }
 
-  private clearWorkflowDecisions(): void {
-    this.transportabilityPolicies.clear();
-    this.advanceControlPolicies.clear();
-    this.passwordDisclosureControlPolicies.clear();
-    this.passkeyCandidatePolicies.clear();
-    this.pageFactsPriorities.clear();
-    this.pageFactsAdmissibility.clear();
-    this.implicitSubmissionPolicies.clear();
-  }
-
-  async prepareCompanionWorkflowPolicies(
+  private collectWorkflowInputs(
     request: PrepareCompanionWorkflowPoliciesRequest,
-  ): Promise<void> {
-    this.preparedWorkflowHints = request;
+  ): AuthenticationPolicyInputs {
     const collection = {
       ...createAuthenticationPolicyInputs(),
       authenticatorSetupHint: request.authenticatorSetupHint,
@@ -248,6 +233,29 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     } finally {
       this.collectingPolicies = false;
     }
+    return collection;
+  }
+
+  get completedWorkflowPreparation(): number {
+    return this.completedPreparation;
+  }
+
+  matchesPreparedWorkflowInputs(
+    request: PrepareCompanionWorkflowPoliciesRequest,
+  ): boolean {
+    return (
+      this.completedPreparation !== 0 &&
+      this.decisions.matchesDiscovery(this.collectWorkflowInputs(request))
+    );
+  }
+
+  async prepareCompanionWorkflowPolicies(
+    request: PrepareCompanionWorkflowPoliciesRequest,
+  ): Promise<void> {
+    const preparation = ++this.preparation;
+    this.completedPreparation = 0;
+    this.preparedWorkflowHints = request;
+    const collection = this.collectWorkflowInputs(request);
     // An empty request only supplies invariant Rust display progress. Clear
     // all DOM decisions and invalidate pending replies before reusing it.
     if (
@@ -257,7 +265,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       )
     ) {
       this.emptyScanGeneration++;
-      this.clearWorkflowDecisions();
+      this.decisions.clear();
       return;
     }
     const generation = this.emptyScanGeneration;
@@ -266,7 +274,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       collection,
     );
     if (generation !== this.emptyScanGeneration) return;
-    this.clearWorkflowDecisions();
+    this.decisions.clear();
     this.activityProgress.clear();
     if (
       delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered ||
@@ -284,46 +292,8 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       return;
     }
     const response = delivery.response;
-    collection.transportability.forEach((request, index) =>
-      this.transportabilityPolicies.set(
-        this.policyKey(request),
-        response.transportability[index] === true,
-      ),
-    );
-    collection.advanceControls.forEach((request, index) =>
-      this.advanceControlPolicies.set(
-        this.policyKey(request),
-        response.advanceControls[index] === true,
-      ),
-    );
-    collection.passwordDisclosureControls.forEach((request, index) =>
-      this.passwordDisclosureControlPolicies.set(
-        this.policyKey(request),
-        response.passwordDisclosureControls[index] === true,
-      ),
-    );
-    collection.passkeyCandidates.forEach((request, index) =>
-      this.passkeyCandidatePolicies.set(
-        this.policyKey(request),
-        response.passkeyCandidates[index] === true,
-      ),
-    );
-    const applyPageFacts = (
-      facts: readonly AuthenticationPageObservationFacts[],
-      decisions: typeof response,
-    ) => {
-      facts.forEach((request, index) => {
-        const key = this.policyKey(request);
-        const priority = decisions.pageFactsPriorities[index];
-        if (typeof priority === "number")
-          this.pageFactsPriorities.set(key, priority);
-        this.pageFactsAdmissibility.set(
-          key,
-          decisions.pageFactsAdmissibility[index] === true,
-        );
-      });
-    };
-    applyPageFacts(collection.pageFacts, response);
+    const projection = { inputs: collection, decisions: response };
+    this.decisions.apply(projection);
     workflowActivities.forEach((activity, index) => {
       const progress = response.activityProgress[index];
       if (progress) this.activityProgress.set(activity, progress);
@@ -359,7 +329,11 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       ) {
         return;
       }
-      applyPageFacts(settledPageFacts, settledDelivery.response);
+      const settledProjection = {
+        facts: settledPageFacts,
+        decisions: settledDelivery.response,
+      };
+      this.decisions.applyPageFacts(settledProjection);
     }
     const settledWorkflowForms = this.summarizeAuthenticationWorkflowForms();
     if (settledWorkflowForms.length === 0) return;
@@ -394,11 +368,13 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
     const implicitResponses: readonly boolean[] =
       implicitResponse.implicitSubmissions;
     implicitSubmissions.forEach((request, index) =>
-      this.implicitSubmissionPolicies.set(
+      this.decisions.implicitSubmissions.set(
         this.policyKey(request),
         implicitResponses[index] === true,
       ),
     );
+    this.completedPreparation =
+      preparation === this.preparation ? preparation : 0;
   }
 
   private passwordFormPriority(observation: PasswordFormObservation): number {
@@ -407,7 +383,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       this.collectPageFactsPolicy(facts);
       return 0;
     }
-    const cached = this.pageFactsPriorities.get(this.policyKey(facts));
+    const cached = this.decisions.pageFactsPriorities.get(
+      this.policyKey(facts),
+    );
     if (typeof cached === "number") return cached;
     return companionExtensionRuntimePresent()
       ? 0
@@ -459,7 +437,9 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
   authenticationPageObservationFactsIsAdmissible(
     facts: AuthenticationPageObservationFacts,
   ): boolean {
-    const cached = this.pageFactsAdmissibility.get(this.policyKey(facts));
+    const cached = this.decisions.pageFactsAdmissibility.get(
+      this.policyKey(facts),
+    );
     if (typeof cached === "boolean") return cached;
     return companionExtensionRuntimePresent()
       ? false
@@ -580,7 +560,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
         this.collectingPolicies
           ? this.collectingPolicies.transportability
           : false,
-        this.transportabilityPolicies,
+        this.decisions.transportability,
         authentication_control_transportable,
       )
     )
@@ -640,7 +620,7 @@ export class PasswordFormWorkflowObservation extends PasswordFormSummaryObservat
       this.collectingPolicies
         ? this.collectingPolicies.passkeyCandidates
         : false,
-      this.passkeyCandidatePolicies,
+      this.decisions.passkeyCandidates,
       authentication_passkey_control_candidate_is_safe,
     );
   }

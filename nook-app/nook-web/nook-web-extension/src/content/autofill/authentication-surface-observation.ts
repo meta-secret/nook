@@ -407,6 +407,13 @@ class AuthenticationSurfaceObservation {
       (node.matches(AUTHENTICATION_WORKFLOW_MUTATION_SELECTOR) ||
         Boolean(node.querySelector(AUTHENTICATION_WORKFLOW_MUTATION_SELECTOR)))
     if (record.type === 'childList') {
+      // Replacing textContent delivers childList records with text nodes.
+      // The containing control can become a login or passkey affordance.
+      if (
+        record.target instanceof Element &&
+        record.target.closest(AUTHENTICATION_WORKFLOW_MUTATION_SELECTOR)
+      )
+        return true
       return [...record.addedNodes, ...record.removedNodes].some(
         containsAuthenticationControl,
       )

@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { PassiveLoginScan } from './autofill/passive-login-scan'
 /* eslint-disable nook-typed-api/no-raw-object-arguments -- DOM observations are converted into typed Rust requests at this content boundary. */
 import {
   authenticationRouteBrowser,
@@ -172,7 +173,11 @@ export class AuthenticationScanRenderLifecycle {
     }
   }
 
-  private async performScanAndRender(): Promise<AuthenticationScanOutcome> {
+  private lastScan: PassiveLoginScan | false = false
+
+  private async performScanAndRender(
+    passive: PassiveLoginScan,
+  ): Promise<AuthenticationScanOutcome> {
     switch (widgetState.credentialActuation) {
       case WidgetCredentialActuation.WorkflowFill:
       case WidgetCredentialActuation.FocusedSelection:
@@ -279,9 +284,12 @@ export class AuthenticationScanRenderLifecycle {
       authenticatorSetupHint: enrollmentHints.qr,
       backupCodesHint: enrollmentHints.backupCodes,
     }
-    await passwordFormInteraction.prepareCompanionWorkflowPolicies(
-      companionPoliciesRequest,
-    )
+    passive.observe(companionPoliciesRequest)
+    if (!passive.candidate) {
+      await passwordFormInteraction.prepareCompanionWorkflowPolicies(
+        companionPoliciesRequest,
+      )
+    }
     const pendingOffer = await loginSaveInteraction.loadPendingSaveOffer()
     if (sequence !== this.request.scanState.sequence)
       return AuthenticationScanOutcome.Stale
@@ -294,6 +302,21 @@ export class AuthenticationScanRenderLifecycle {
       }
       this.recordDiagnostic(diagnostic)
       return AuthenticationScanOutcome.Watching
+    }
+    if (passive.candidate) {
+      if (
+        this.lastScan === passive &&
+        pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(
+          setupSnapshot,
+        ) &&
+        passive.retain()
+      )
+        return AuthenticationScanOutcome.Suppressed
+      await passwordFormInteraction.prepareCompanionWorkflowPolicies(
+        companionPoliciesRequest,
+      )
+      if (sequence !== this.request.scanState.sequence)
+        return AuthenticationScanOutcome.Stale
     }
     const workflowForms = passwordFormInteraction
       .summarizeAuthenticationWorkflowForms()
@@ -454,6 +477,7 @@ export class AuthenticationScanRenderLifecycle {
       return AuthenticationScanOutcome.Removed
     }
     const { response } = delivery
+    passive.snapshotDelivered()
     const { verdict, loginMatches } = response
     if (
       verdict.kind !== AuthenticationWorkflowSnapshotResponseKind.Matched ||
@@ -517,11 +541,19 @@ export class AuthenticationScanRenderLifecycle {
   }
 
   scanAndRender(): Promise<void> {
+    return this.runScan(false)
+  }
+
+  private runScan(previous: PassiveLoginScan | false): Promise<void> {
+    const passive = new PassiveLoginScan(previous)
+    this.lastScan = passive
     const generatorContext: AuthenticationScanRenderLifecycleGeneratorContext =
       { self: this }
     return Effect.runPromise(
       Effect.gen(generatorContext, function* () {
-        const outcome = yield* Effect.promise(() => this.performScanAndRender())
+        const outcome = yield* Effect.promise(() =>
+          this.performScanAndRender(passive),
+        )
         switch (outcome) {
           case AuthenticationScanOutcome.Inconclusive: {
             const sequence = scanState.sequence
@@ -539,12 +571,15 @@ export class AuthenticationScanRenderLifecycle {
                 yield* Effect.promise(() => this.renderPersonalFill(sequence))
                 break
               case FocusedUiDisposition.Ready:
+                passive.rememberMount()
                 break
             }
             break
           }
-          case AuthenticationScanOutcome.Removed:
           case AuthenticationScanOutcome.Rendered:
+            passive.rememberMount()
+            break
+          case AuthenticationScanOutcome.Removed:
           case AuthenticationScanOutcome.Stale:
           case AuthenticationScanOutcome.Suppressed:
           case AuthenticationScanOutcome.Watching:
@@ -555,7 +590,6 @@ export class AuthenticationScanRenderLifecycle {
   }
 
   schedule(mutations?: AuthenticationMutationBatch): void {
-    const { scanState } = this.request
     if (
       Array.isArray(mutations) &&
       mutations.length > 0 &&
@@ -567,6 +601,13 @@ export class AuthenticationScanRenderLifecycle {
     ) {
       return
     }
+    // Any explicit wake wins, even if a DOM update shares this timer.
+    this.lastScan = false
+    this.enqueue()
+  }
+
+  private enqueue(): void {
+    const { scanState } = this.request
     if (scanState.scheduleState.kind === ScanScheduleKind.Scheduled) {
       window.clearTimeout(scanState.scheduleState.timer)
     }
@@ -576,7 +617,7 @@ export class AuthenticationScanRenderLifecycle {
     scanState.scheduleTimer(
       window.setTimeout(() => {
         scanState.clearPendingTimer()
-        void this.scanAndRender()
+        void this.runScan(this.lastScan)
       }, delay),
     )
   }
@@ -654,7 +695,8 @@ export class AuthenticationScanRenderLifecycle {
       this.invalidateRenderedAuthenticationAction()
       removeScannedWidget()
     }
-    this.schedule()
+    if (this.lastScan && this.lastScan.allowsMutation(records)) this.enqueue()
+    else this.schedule()
   }
 
   handleAuthenticationControlActivation(event: Event): void {

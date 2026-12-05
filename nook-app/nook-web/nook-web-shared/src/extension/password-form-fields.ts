@@ -165,6 +165,25 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   >();
   private requestedClassification = 0;
   private appliedClassification = 0;
+  private completeClassification = 0;
+
+  get nextClassification(): number {
+    return this.requestedClassification + 1;
+  }
+
+  classificationIsCurrent(sequence: number): boolean {
+    return (
+      this.requestedClassification === sequence &&
+      this.completeClassification === sequence
+    );
+  }
+
+  isLoginAdvanceControl(control: HTMLElement): boolean {
+    return this.cachedLabel(
+      CompanionWasmLabelKind.LoginAdvance,
+      this.localActivationControlLabel(control),
+    );
+  }
   /** Rust's username evidence order, strongest first, once classified. */
   private companionUsernameEvidenceOrder: readonly AuthenticationUsernameEvidence[] =
     [];
@@ -247,6 +266,23 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     }
     if ("usernameEvidenceByStrength" in response) {
       this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
+      if (
+        response.fields.every(
+          (field, index) =>
+            field.index === index &&
+            fields[index]?.isConnected &&
+            typeof field.loginContext === "boolean" &&
+            typeof field.looksLikeUsernameField === "boolean" &&
+            typeof field.looksLikeOneTimeCodeField === "boolean",
+        ) &&
+        response.labels.every(
+          (label, index) =>
+            label.kind === labels[index]?.kind &&
+            label.value === labels[index]?.value &&
+            typeof label.matches === "boolean",
+        )
+      )
+        this.completeClassification = sequence;
     }
   }
 
