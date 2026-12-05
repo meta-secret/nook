@@ -643,15 +643,15 @@ bucket of an S3-compatible service. Its row is an identity mount, and its
 `storeId` is `unscoped`. The mount record in the identity log holds the
 endpoint, bucket, and key prefix, and never a key or a region. The
 [vault event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-objects-and-create-only-writes)
-owns the object keys, the create-only writes, and the listings.
+defines object keys, immutable writes and conditional manifest updates.
 
 - **Location:** the endpoint, bucket, and key prefix identify one mount,
   whatever key or region a row signs with. A second row for the same location
   is a duplicate.
   - The label is `S3 · bucket[/prefix]`. The detail line is
     `host[:port] · accessKeyId`. Neither names the secret.
-  - The local cache and the sync outbox are named after the location, never
-    after a key.
+  - The vault cache and sync outbox use the location. The S3 segment
+    cache and rollback checks also distinguish region and access key ID.
 - **Validation:** Rust validates the form in one call,
   `validate_s3_connection_draft`. It reports every wrong field once, in form
   order, with an `errors.validation.s3_*` translation key. The web renders the
@@ -668,9 +668,10 @@ owns the object keys, the create-only writes, and the listings.
   `Authorization` header, through the `aws-sigv4` crate. The URLs are
   path-style, the body's real SHA-256 is signed, and the browser clock supplies
   the time. `nook-wasm` sends the request unchanged.
-  - The secret enters only the signing-key derivation. It appears in no URL,
-    header, log line, error, or `Debug` output. The logger drops the signer's
-    `aws_sigv4` trace events at every level.
+  - Rust uses the secret for signing and for an in-memory fingerprint
+    that invalidates the publisher listing on credential changes. The
+    secret appears in no URL, header, log line, error or `Debug` output.
+    The logger drops the signer’s `aws_sigv4` trace events at every level.
   - Any failure other than the key refusal below keeps its category and status.
     An error body is never read, because its message can name keys.
 
@@ -739,14 +740,16 @@ inviter's connection and key instead.
 Give each app its own access key. Scope its permissions to the configured
 prefix and the operations it needs.
 
-- **Event storage** requires listing, reading, creating and deleting objects
-  under `[prefix/]meta-secret-nook/`.
-- **Optional publisher hints** use list, read and write permissions under
-  `[prefix/]meta-secret-nook-heads/`. Allow `s3:DeleteObject` there for
-  cleanup when deleting a vault everywhere. With an empty prefix, a grant
-  for `meta-secret-nook/` alone still supports regular sync.
-- **Conditional create:** the service must answer `412` to a `PUT` with
-  `If-None-Match: *` for an existing key.
+- **Scope.** Grant `s3:ListBucket` for the paths under
+  `[prefix/]meta-secret-nook/` and `s3:GetObject` and `s3:PutObject` for
+  the [vault placement claims](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-vault-placement),
+  events, segments and manifests there. Deleting a vault everywhere also
+  requires `s3:DeleteObject` on those objects.
+- **Conditional requests.** The service must return quoted ETags in
+  `ListObjectsV2` and enforce `If-Match` on manifest reads, updates and
+  deletes, and on placement claim reads and deletes during removal.
+  It must reject a create with `If-None-Match: *` when the object exists.
+  A service that ignores these conditions can lose concurrent writes.
 - **CORS:** a web vault sends every request cross-origin, and the
   `Authorization` header forces a preflight.
   - Allow the exact origin of each web vault that connects, with no wildcard.
@@ -755,10 +758,11 @@ prefix and the operations it needs.
     add that origin for the extension.
   - Allow the methods `GET`, `PUT`, and `DELETE`.
   - Allow the request headers `authorization`, `x-amz-content-sha256`,
-    `x-amz-date`, and `if-none-match`.
-  - Send the CORS headers on `403`, `404`, and `412` answers too, because Nook
-    reads those statuses.
-  - Expose no response header. Nook reads the status and the body only.
+    `x-amz-date`, `if-match` and `if-none-match`.
+  - Send CORS headers on `403`, `404`, `409` and `412` responses so the
+    browser can distinguish access failures from concurrent writes.
+  - Nook reads ETags from the listing XML. The browser needs no access
+    to the `ETag` response header.
 
 An AWS-style policy for one app's key follows the IAM policy grammar. Nook's
 tests have not exercised it against AWS.
@@ -908,12 +912,13 @@ One final roster refresh checks outstanding mounts for remote joins,
 projects the local roster and syncs the identity control log. Standalone
 provider and roster requests still run independently.
 
-Only an extra browser wake can use
-[S3 publisher hints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-publisher-hints)
-to defer a confirmed mount’s vault pull and remote join read. This leaves
-sync status and pending invalidations untouched. Identity sync and checks
-on other mounts still run. Scheduled, manual and forced sync always use
-regular discovery.
+S3 uses [publisher manifests](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-publisher-manifests)
+for vault and identity discovery. Only an extra browser wake can defer a
+confirmed vault pull and its remote join read when the publisher listing
+is unchanged. The vault must be unlocked, the mount and credentials must
+match and its outbox must be empty. Deferral leaves sync status and
+pending invalidations untouched. Identity sync, other mounts, scheduled
+pulls and manual sync still run.
 
 ---
 
