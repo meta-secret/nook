@@ -305,7 +305,7 @@ impl CloudFloor {
                     JsString::from(""),
                 ));
                 if let Err(error) = db.write(rows).await {
-                    let _ = db.transaction.abort().await;
+                    db.transaction.abort().await.map_err(Receipt::failed)?;
                     return Err(error);
                 }
                 next
@@ -366,7 +366,7 @@ impl CloudRemoval {
             db.rows.delete(self.keys.revision.into()),
         );
         if let Err(error) = deleted {
-            let _ = db.transaction.abort().await;
+            db.transaction.abort().await.map_err(Receipt::failed)?;
             return Err(Receipt::failed(error));
         }
         db.finish().await
