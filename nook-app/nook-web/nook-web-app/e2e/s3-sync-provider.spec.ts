@@ -1,3 +1,4 @@
+import { completedSync } from './incremental-sync-requests'
 import { createHash } from 'node:crypto'
 import type { Request } from '@playwright/test'
 import { Effect, Latch, Option, Schema } from 'effect'
@@ -217,25 +218,6 @@ function expectManifestSync(traffic: ReturnType<typeof observeSync>) {
   expect(traffic.unconditionalWrites).toBe(0)
 }
 
-async function completedSync(page: Page) {
-  await waitForVaultSyncIdle(page)
-  // A queued provider refresh can still own the operation. Retry only a skipped
-  // request. A provider error must fail the test, never be masked by a retry.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const vault = window.__nookVault
-          if (!vault) throw new Error('Missing vault session')
-          const result = await vault.manualSync()
-          if (result.isErr()) throw new Error(result.error.translationKey)
-          return result.value
-        }),
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe('synced')
-}
-
 function vaultManifest(url: URL) {
   return (
     url.origin === new URL(LOCAL_S3_ENDPOINT).origin &&
@@ -285,16 +267,22 @@ test.describe('S3-compatible storage as the sync provider', () => {
     const traffic = observeSync(page)
     await keepSecretOnS3(page, keptKeyring(uniqueS3KeyPrefix('steady')))
     await completedSync(page)
-    const before = { ...traffic }
-    await completedSync(page)
-    await expect
-      .poll(() => traffic.manifestLists)
-      .toBeGreaterThan(before.manifestLists)
-    await waitForVaultSyncIdle(page)
-    expect(traffic.segmentReads).toBe(before.segmentReads)
-    expect(traffic.namespaceLists).toBe(before.namespaceLists)
-    expect(traffic.eventReads).toBe(before.eventReads)
-    expect(traffic.eventWrites).toBe(before.eventWrites)
+    const verifyUnchanged = async (before: typeof traffic) => {
+      await completedSync(page)
+      await waitForVaultSyncIdle(page)
+      expect(traffic.manifestLists).toBeGreaterThan(before.manifestLists)
+      expect(traffic.segmentReads).toBe(before.segmentReads)
+      expect(traffic.namespaceLists).toBe(before.namespaceLists)
+      expect(traffic.eventReads).toBe(before.eventReads)
+      expect(traffic.eventWrites).toBe(before.eventWrites)
+      expect(traffic.vaultAttempts).toBe(before.vaultAttempts)
+    }
+    await verifyUnchanged({ ...traffic })
+    const beforeRestart = { ...traffic }
+    await disableLoginAutoUnlock(page)
+    await page.reload()
+    await unlockVaultOnLogin(page)
+    await verifyUnchanged(beforeRestart)
     expectManifestSync(traffic)
   })
 

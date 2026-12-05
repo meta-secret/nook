@@ -1,4 +1,7 @@
-import { IncrementalSyncRequests } from './incremental-sync-requests'
+import {
+  IncrementalSyncRequests,
+  restartAndSync,
+} from './incremental-sync-requests'
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   beginAddSyncProvider,
@@ -441,6 +444,9 @@ test.describe('iCloud provider setup', () => {
     expect(save.writes).toBe(1)
     expect(remote.getEventFileCount()).toBe(stored + 1)
     await assertVaultReady(page)
+    const restart = await restartAndSync(page)
+    restart.expectUnchanged()
+    expect(remote.getEventFileCount()).toBe(stored + 1)
   })
 
   test('always offers the CloudKit share step', async ({ page }) => {
