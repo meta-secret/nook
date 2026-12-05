@@ -133,13 +133,22 @@ export async function installCloudKitShareStub(
   )
 }
 
-/** The zone a CloudKit Web Services request addresses (`zoneID.zoneName`). */
-function requestZone(body: Record<string, unknown>): string {
+/** Owners and participants use the same zone ID through different databases. */
+export function requestZone(body: Record<string, unknown>): string {
   const zone =
     typeof body.zoneID === 'object' && Object(body.zoneID) === body.zoneID
       ? requireRecord(body.zoneID, 'CloudKit zone')
       : {}
-  return typeof zone.zoneName === 'string' ? zone.zoneName : ''
+  if (
+    typeof zone.zoneName !== 'string' ||
+    !zone.zoneName ||
+    typeof zone.ownerRecordName !== 'string' ||
+    !zone.ownerRecordName
+  )
+    return ''
+  return Buffer.from(
+    JSON.stringify([zone.ownerRecordName, zone.zoneName]),
+  ).toString('base64url')
 }
 
 type ZoneEvent = {
@@ -226,6 +235,7 @@ export function createLocalE2eICloudVaultStub(
   const eventRecords = new Map<
     string,
     {
+      recordName: string
       eventId: string
       location: string
       content: string
@@ -236,8 +246,7 @@ export function createLocalE2eICloudVaultStub(
 
   const changes = new CloudKitZoneChanges()
   function removeEvent(zone: string, recordName: string) {
-    if (eventRecords.get(recordName)?.zone !== zone) return
-    eventRecords.delete(recordName)
+    if (!eventRecords.delete(`${zone}:${recordName}`)) return
     changes.record(zone, { recordName, deleted: true })
   }
 
@@ -265,8 +274,8 @@ export function createLocalE2eICloudVaultStub(
       : location === wanted
   }
 
-  function eventRecord(recordName: string) {
-    const event = eventRecords.get(recordName)
+  function eventRecord(zone: string, recordName: string) {
+    const event = eventRecords.get(`${zone}:${recordName}`)
     if (!event) return
     return {
       recordName,
@@ -290,7 +299,8 @@ export function createLocalE2eICloudVaultStub(
     getEventFileContents: () =>
       [...eventRecords.values()].map((event) => event.content),
     clearEventFiles: () => {
-      for (const [name, event] of eventRecords) removeEvent(event.zone, name)
+      for (const event of eventRecords.values())
+        removeEvent(event.zone, event.recordName)
     },
     getFileName: () => fileName,
     async install(
@@ -377,22 +387,21 @@ export function createLocalE2eICloudVaultStub(
               : {}
           const requested =
             typeof firstRecordValue === 'string' ? firstRecordValue : fileName
-          const event = eventRecord(requested)
-          const records =
-            event && eventRecords.get(requested)?.zone === zone
-              ? [event]
-              : requested === fileName && vaultYaml.trim().length > 0
-                ? [
-                    {
-                      recordName: fileName,
-                      recordType: 'NookVault',
-                      recordChangeTag,
-                      fields: {
-                        content: { value: vaultYaml },
-                      },
+          const event = eventRecord(zone, requested)
+          const records = event
+            ? [event]
+            : requested === fileName && vaultYaml.trim().length > 0
+              ? [
+                  {
+                    recordName: fileName,
+                    recordType: 'NookVault',
+                    recordChangeTag,
+                    fields: {
+                      content: { value: vaultYaml },
                     },
-                  ]
-                : []
+                  },
+                ]
+              : []
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -412,12 +421,12 @@ export function createLocalE2eICloudVaultStub(
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
-              records: Array.from(eventRecords.entries())
+              records: Array.from(eventRecords.values())
                 .filter(
-                  ([, event]) =>
+                  (event) =>
                     event.zone === zone && matchesFilter(event.location, query),
                 )
-                .map(([name]) => eventRecord(name))
+                .map((event) => eventRecord(zone, event.recordName))
                 .filter(Boolean),
             }),
           })
@@ -502,7 +511,8 @@ export function createLocalE2eICloudVaultStub(
                 event_id: { value: eventId },
               },
             })
-            eventRecords.set(name, {
+            eventRecords.set(`${zone}:${name}`, {
+              recordName: name,
               eventId,
               location,
               content,
