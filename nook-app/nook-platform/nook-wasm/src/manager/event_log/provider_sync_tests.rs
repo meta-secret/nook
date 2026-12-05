@@ -71,6 +71,13 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
 }
 
 #[wasm_bindgen_test]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+    )
+)]
 fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Result<()> {
     let (id, bytes, _) = event_fixture()?;
     let active = RemoteStoreIdentity::Identified("store_local12345");
