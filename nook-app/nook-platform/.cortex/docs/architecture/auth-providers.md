@@ -869,10 +869,10 @@ the only secret field, and preparing S3 storage makes no network call.
 
 ## 5. Sync replication (status)
 
-Event-log sync is the live provider path — see
-[vault-event-log.md](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md). UI uses the local `vault:{store_id}`
-projection cache and fans events out to sync providers listed in `nook_auth`
-(`fanOutSyncToProviders`).
+[Event-log sync](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md)
+is the live provider path. The UI uses the local `vault:{store_id}` projection
+cache. After a local save, `runFanOutSyncAfterLocalSave` publishes to the
+extension and flushes eligible outboxes without refreshing the roster.
 
 - **Multiple sync providers per vault**
   - **Status:** Done — fan-out after local save
@@ -900,18 +900,20 @@ Rust still decides whether sync may run, and the periodic timer keeps its
 original schedule (60 seconds by default). Stopping sync removes the
 listeners and cancels any pending wake.
 
-An authenticated **Sync all**, background pull or save fan-out checks each
-mount separately. A successful event-log or local-folder pull supplies
-join requests only for the same mount, vault and session in this round.
+Authenticated all-provider pulls, including **Sync all**, background
+pulls and `runFanOutSyncToProviders`, check each mount separately.
+A successful event-log or local-folder pull supplies join requests only
+for the same mount, vault and session in this round.
 One final roster refresh checks outstanding mounts for remote joins,
 projects the local roster and syncs the identity control log. Standalone
 provider and roster requests still run independently.
 
-Only an extra browser wake can defer a confirmed S3 mount’s vault pull
-and the corresponding remote join read. This decision leaves sync status
-and pending invalidations untouched. Identity sync and checks on other
-mounts still run. Scheduled, manual and forced sync always use regular
-discovery.
+Only an extra browser wake can use
+[S3 publisher hints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-publisher-hints)
+to defer a confirmed mount’s vault pull and remote join read. This leaves
+sync status and pending invalidations untouched. Identity sync and checks
+on other mounts still run. Scheduled, manual and forced sync always use
+regular discovery.
 
 ---
 
