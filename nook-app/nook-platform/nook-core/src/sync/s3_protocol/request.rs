@@ -128,8 +128,11 @@ impl S3RequestSigner<'_> {
     /// `<endpoint>/<bucket>/<key>`, each `/`-separated part of the key that
     /// the layout builds for the event encoded alone.
     fn object_url(self, event: S3EventAddress<'_>) -> String {
+        self.key_url(&self.connection.event_key(event))
+    }
+
+    pub(super) fn key_url(self, key: &str) -> String {
         let connection = self.connection;
-        let key = connection.event_key(event);
         iter::once(connection.bucket.as_str())
             .chain(key.split('/'))
             .fold(connection.endpoint.clone(), |url, segment| {
@@ -140,7 +143,10 @@ impl S3RequestSigner<'_> {
     /// Sign the request the `http` builder produced, with S3's settings: the
     /// URL is signed exactly as encoded, and the body hash is sent as
     /// `x-amz-content-sha256`.
-    fn sign(self, built: http::Result<S3HttpRequest>) -> Result<S3HttpRequest, S3SigningError> {
+    pub(super) fn sign(
+        self,
+        built: http::Result<S3HttpRequest>,
+    ) -> Result<S3HttpRequest, S3SigningError> {
         let mut request = built.map_err(|_| S3SigningError::Unsignable)?;
         // The signer writes the instant through `time`, which panics after
         // the year 9999, so an unwritable clock fails here instead.
