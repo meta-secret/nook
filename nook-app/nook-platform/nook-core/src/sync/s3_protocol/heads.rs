@@ -9,10 +9,12 @@
 use bytes::Bytes;
 use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
-use quick_xml::de;
+mod directory;
+pub use directory::{S3ManifestPage, S3ManifestPages};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
 use super::{
@@ -20,8 +22,6 @@ use super::{
     S3SigningError,
 };
 use crate::{DeviceId, EventId, EventLogLocation, PlacedNamespace, S3Connection, StoreId};
-const MAX_PUBLISHERS: usize = 4096;
-const MAX_PAGES: usize = 128;
 const MAX_LIST_BYTES: usize = 1024 * 1024;
 const MAX_MARKER_BYTES: usize = 4096;
 
@@ -142,83 +142,6 @@ pub struct S3PublisherHeads {
     validators: BTreeMap<DigestKey, Validator>,
 }
 
-#[derive(Deserialize)]
-struct Listing {
-    #[serde(rename = "IsTruncated")]
-    truncated: bool,
-    #[serde(rename = "NextContinuationToken", default)]
-    next: String,
-    #[serde(rename = "Contents", default)]
-    entries: Vec<Entry>,
-}
-#[derive(Deserialize)]
-struct Entry {
-    #[serde(rename = "Key")]
-    key: String,
-    #[serde(rename = "ETag")]
-    tag: String,
-}
-
-pub struct S3ManifestPages {
-    listing: S3ListObjects,
-    seen: BTreeSet<String>,
-    inventory: S3PublisherHeads,
-}
-
-pub enum S3ManifestPage {
-    More(S3ManifestPages),
-    Complete(S3PublisherHeads),
-}
-
-impl S3ManifestPages {
-    #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        self.listing.clone()
-    }
-
-    pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
-        let body = response.successful_body()?;
-        S3HeadPayload::Listing.check_chunk(&[], &body)?;
-        let page: Listing =
-            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if self
-            .inventory
-            .validators
-            .len()
-            .saturating_add(page.entries.len())
-            > MAX_PUBLISHERS
-        {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
-        for entry in page.entries {
-            let publisher = DigestKey::listed(&entry.key, &self.listing.prefix)?;
-            let validator = Validator::try_from(entry.tag)?;
-            if self
-                .inventory
-                .validators
-                .insert(publisher, validator)
-                .is_some()
-            {
-                return Err(S3RequestFailure::MalformedResponse);
-            }
-        }
-        match (page.truncated, page.next.is_empty()) {
-            (false, true) => Ok(S3ManifestPage::Complete(self.inventory)),
-            (true, false) => {
-                if self.seen.len() + 1 >= MAX_PAGES
-                    || page.next.len() > 4096
-                    || !self.seen.insert(page.next.clone())
-                {
-                    return Err(S3RequestFailure::MalformedResponse);
-                }
-                self.listing.page = S3ListPage::After(page.next);
-                Ok(S3ManifestPage::More(self))
-            }
-            (true, true) | (false, false) => Err(S3RequestFailure::MalformedResponse),
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Address {
     provider: DigestKey,
@@ -306,18 +229,6 @@ impl S3HeadNamespace<'_> {
         S3ListObjects {
             prefix: format!("{}/manifests/", self.directory()),
             page: S3ListPage::First,
-        }
-    }
-
-    #[must_use]
-    pub fn pages(self) -> S3ManifestPages {
-        S3ManifestPages {
-            listing: self.listing(),
-            seen: BTreeSet::new(),
-            inventory: S3PublisherHeads {
-                generation: self.generation(),
-                validators: BTreeMap::new(),
-            },
         }
     }
 
@@ -481,11 +392,40 @@ struct SegmentWire {
     previous: Previous,
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone)]
 pub struct S3Segment {
     address: Address,
     digest: DigestKey,
+    origin: SegmentOrigin,
 }
+
+/// A chain ancestor proves inclusion, not permission to replace its tip.
+#[derive(Clone, PartialEq, Eq)]
+enum SegmentOrigin {
+    Tip(Condition),
+    Ancestor,
+}
+
+// Immutable content identity survives a new validator and a walk from a newer tip.
+impl Ord for S3Segment {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (&self.address, &self.digest).cmp(&(&other.address, &other.digest))
+    }
+}
+
+impl PartialOrd for S3Segment {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for S3Segment {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for S3Segment {}
 
 pub struct S3SegmentEntry {
     pub event: EventId,
@@ -571,6 +511,7 @@ impl S3HeadMarker {
         Ok(S3Segment {
             address: self.address.clone(),
             digest: wire.tip,
+            origin: SegmentOrigin::Tip(self.condition.clone()),
         })
     }
 
@@ -588,6 +529,9 @@ impl S3HeadMarker {
     ) -> Result<S3SegmentWrite, S3RequestFailure> {
         if self.address != prior.address {
             return Err(S3RequestFailure::MalformedResponse);
+        }
+        if prior.origin != SegmentOrigin::Tip(self.condition.clone()) {
+            return Err(S3RequestFailure::ManifestRollback);
         }
         self.prepare(Previous::Prior(prior.digest.clone()), event)
     }
@@ -610,6 +554,7 @@ impl S3HeadMarker {
         let segment = S3Segment {
             address: self.address.clone(),
             digest: DigestKey::hash(&body),
+            origin: SegmentOrigin::Tip(self.condition.clone()),
         };
         Ok(S3SegmentWrite {
             marker: self.clone(),
@@ -668,6 +613,7 @@ impl S3Segment {
             Previous::Prior(digest) => S3PreviousSegment::Prior(Self {
                 address: self.address.clone(),
                 digest,
+                origin: SegmentOrigin::Ancestor,
             }),
         };
         Ok(S3SegmentEntry {
