@@ -65,7 +65,7 @@ impl Keys {
 }
 
 impl CloudGuard {
-    fn open<T: DeserializeOwned>(&self, device: &AppKey, row: Uint8Array) -> Option<Envelope<T>> {
+    fn open<T: DeserializeOwned>(&self, device: &AppKey, row: &Uint8Array) -> Option<Envelope<T>> {
         let stamp = self.stamp.as_ref()?;
         let revision = self.revision.as_ref()?;
         if !CloudCheckpointSize::from(row.length()).supported() {
@@ -116,7 +116,7 @@ impl CloudFloor {
             .await
             .map_err(Receipt::failed)?
             .and_then(|row| row.dyn_into::<Uint8Array>().ok())
-            .and_then(|row| guard.open::<T>(device, row));
+            .and_then(|row| guard.open::<T>(device, &row));
         let restored = if let Some(Envelope {
             identity,
             checkpoint,
@@ -191,7 +191,7 @@ impl CloudFloor {
         let (snapshot, guard) = match result {
             Ok(staged) => staged,
             Err(error) => {
-                let _ = db.transaction.abort().await;
+                db.transaction.abort().await.map_err(Receipt::failed)?;
                 return Err(error);
             }
         };
@@ -231,8 +231,9 @@ impl CloudFloor {
             .seal(&Envelope {
                 identity: self.identity.clone(),
                 checkpoint: snapshot.checkpoint,
-            }),
-            None => Ok(Default::default()),
+            })
+            .map(Some),
+            None => Ok(None),
         };
         let bytes = match encoded {
             Ok(bytes) => bytes,
@@ -240,7 +241,7 @@ impl CloudFloor {
                 tracing::warn!(
                     "Cloud checkpoint exceeds the local limit. Restart will use fresh discovery."
                 );
-                Default::default()
+                None
             }
             Err(CloudCheckpointError::Unavailable) => {
                 return Err(NookError::Database(
@@ -248,9 +249,10 @@ impl CloudFloor {
                 ));
             }
         };
-        let stamp = Sha256Hex::from_bytes(&bytes);
+        let body = bytes.as_deref().unwrap_or_default();
+        let stamp = Sha256Hex::from_bytes(body);
         rows.extend([
-            ReceiptRow::Body(self.keys.resume.clone(), Uint8Array::from(bytes.as_ref())),
+            ReceiptRow::Body(self.keys.resume.clone(), Uint8Array::from(body)),
             ReceiptRow::Digest(self.keys.stamp.clone(), JsString::from(stamp.as_str())),
         ]);
         db.write(rows).await?;
