@@ -226,4 +226,71 @@ mod tests {
         }
         Ok(())
     }
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn resumed_identity_accepts_a_peer_addition_via_compare_without_another_tree()
+    -> anyhow::Result<()> {
+        use super::super::{BranchCommit, GitCommit, GitHubDiscovery, GitHubDiscoveryRequest};
+        use crate::storage::ResumeEvidence;
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let original = EventId::from_sha256_hex(&"ca".repeat(32))?;
+        let peer = EventId::from_sha256_hex(&"db".repeat(32))?;
+        let mut inventory = Inventory::empty(placed.location());
+        inventory
+            .blobs
+            .insert(original.clone(), GitSha("e".repeat(40)));
+        let prior = ObservedListing {
+            scope: Scope::new(&repo, placed.location())?,
+            commit: GitSha("a".repeat(40)),
+            tree: GitSha("b".repeat(40)),
+            inventory,
+        };
+        let tip = BranchCommit {
+            sha: GitSha("c".repeat(40)),
+            commit: GitCommit {
+                tree: Revision {
+                    sha: GitSha("f".repeat(40)),
+                },
+            },
+        };
+        let compare = Comparison::addition(&prior, &tip.sha, &placed.event_path(&peer));
+        let uri = format!("/compare/{}...{}", prior.commit.0, tip.sha.0);
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/commits?per_page=1&_=",
+                &serde_json::to_string(&[tip])?,
+            ),
+            FetchRoute::ok("GET", &uri, &serde_json::to_string(&compare)?),
+        ])?;
+        let ResumeEvidence::Available(cursor) =
+            GitHubDiscovery::Complete(Box::new(prior)).checkpoint()?
+        else {
+            anyhow::bail!("missing prior")
+        };
+        let mut restored = GitHubDiscovery::restore(
+            cursor,
+            &repo.store(&placed),
+            &BTreeSet::from([original.clone()]),
+        )?;
+        let listing = repo
+            .discover(GitHubDiscoveryRequest {
+                location: placed.location(),
+                discovery: &mut restored,
+            })
+            .await?;
+        assert_eq!(listing.ids, BTreeSet::from([original, peer]));
+        assert_eq!(stub.calls().len(), 2);
+        Ok(())
+    }
 }
