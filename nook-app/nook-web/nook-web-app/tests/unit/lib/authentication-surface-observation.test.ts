@@ -167,6 +167,79 @@ describe('authentication surface mutation filtering', () => {
     expect(dependencyQueries.length).toBeLessThanOrEqual(5)
   })
 
+  test.each([false, true])(
+    'bounds sibling label searches during a burst of style changes (labelled control: %s)',
+    (labelled) => {
+      if (labelled) {
+        document.body.innerHTML = `
+          <button aria-labelledby="control-label"></button>
+          <span id="control-label">Continue</span>
+        `
+      }
+      const feed = document.createElement('main')
+      document.body.append(feed)
+      for (let index = 0; index < 64; index += 1) {
+        const tile = document.createElement('div')
+        tile.id = 'tile-' + index
+        feed.append(tile)
+      }
+      const observer = new MutationObserver(() => {})
+      observer.observe(feed, { attributes: true, subtree: true })
+      for (const tile of feed.children)
+        tile.setAttribute('style', 'opacity: 0.5')
+      const records = observer.takeRecords()
+      observer.disconnect()
+      expect(records).toHaveLength(64)
+      const queries = vi.spyOn(feed, 'querySelectorAll')
+      const request: Parameters<
+        typeof authenticationSurfaceObservation.authenticationMutationImpact
+      >[0] = { records, mountedHost: false, renderedWorkflow: false }
+      expect(
+        authenticationSurfaceObservation.authenticationMutationImpact(request)
+          .shouldScheduleScan,
+      ).toBe(false)
+      const searches = queries.mock.calls.filter(
+        ([selector]) => selector === '[id]',
+      )
+      expect(searches.length).toBeLessThanOrEqual(labelled ? 1 : 0)
+    },
+  )
+
+  test('a repeated target retains earlier label IDs and removed label subtrees', () => {
+    document.body.innerHTML = '<button aria-labelledby="step-label"></button>'
+    const feed = document.createElement('main')
+    const tile = document.createElement('div')
+    feed.append(tile)
+    document.body.append(feed)
+    const observer = new MutationObserver(() => {})
+    observer.observe(feed, {
+      attributes: true,
+      attributeOldValue: true,
+      childList: true,
+      subtree: true,
+    })
+    function expectLabelScan() {
+      const records = observer.takeRecords()
+      const request: Parameters<
+        typeof authenticationSurfaceObservation.authenticationMutationImpact
+      >[0] = { records, mountedHost: false, renderedWorkflow: false }
+      expect(
+        authenticationSurfaceObservation.authenticationMutationImpact(request)
+          .shouldScheduleScan,
+      ).toBe(true)
+    }
+    tile.id = 'step-label'
+    tile.id = 'unrelated'
+    expectLabelScan()
+    const caption = document.createElement('span')
+    caption.id = 'step-label'
+    tile.append(caption)
+    observer.takeRecords()
+    tile.remove()
+    expectLabelScan()
+    observer.disconnect()
+  })
+
   test('retains the panel for identical adornment writes but invalidates a hidden input', () => {
     const form = document.createElement('form')
     const input = document.createElement('input')
