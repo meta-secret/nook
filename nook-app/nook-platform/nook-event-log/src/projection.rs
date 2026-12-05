@@ -9,6 +9,7 @@
 mod operation_application;
 #[cfg(test)]
 mod partial_visibility;
+mod replacements;
 mod security_conflicts;
 
 use crate::EventLookup;
@@ -164,7 +165,7 @@ impl VaultProjection {
 
         let mut epoch_events: BTreeMap<EventId, EpochRotationReason> = BTreeMap::new();
         let mut security_events: BTreeMap<EventId, EpochRotationReason> = BTreeMap::new();
-        let mut replacements_by_old: BTreeMap<SecretId, Vec<(EventId, SecretId)>> = BTreeMap::new();
+        let mut replacements = replacements::ReplacementHistory::default();
 
         for event_id in order {
             let event = match graph.get(&event_id) {
@@ -203,7 +204,7 @@ impl VaultProjection {
                         .entry(event_id.clone())
                         .or_insert(EpochRotationReason::ConcurrentVaultMutation);
                 }
-                projection.apply_operation(&event_id, operation, &mut replacements_by_old);
+                projection.apply_operation(&event_id, operation, &mut replacements);
             }
 
             if let Ok(epoch_id) = EventId::parse(event.body.key_epoch.as_str()) {
@@ -222,38 +223,8 @@ impl VaultProjection {
         }
 
         projection.security_conflicts = Self::detect_security_conflicts(graph, &security_events);
-        projection.replacement_conflicts =
-            Self::detect_replacement_conflicts(graph, &replacements_by_old);
+        replacements.project(graph, &mut projection);
         Ok(projection)
-    }
-
-    fn detect_replacement_conflicts(
-        graph: &EventGraph,
-        replacements_by_old: &BTreeMap<SecretId, Vec<(EventId, SecretId)>>,
-    ) -> BTreeMap<SecretId, SecretReplacementConflict> {
-        let mut conflicts = BTreeMap::new();
-        for (old_id, entries) in replacements_by_old {
-            let unique_events: Vec<&EventId> =
-                entries.iter().map(|(event_id, _)| event_id).collect();
-            let has_concurrent = unique_events.iter().any(|left| {
-                unique_events
-                    .iter()
-                    .any(|right| left != right && graph.are_concurrent(left, right))
-            });
-            if has_concurrent && entries.len() > 1 {
-                conflicts.insert(
-                    old_id.clone(),
-                    SecretReplacementConflict {
-                        old_secret_id: old_id.clone(),
-                        candidates: entries
-                            .iter()
-                            .map(|(event_id, new_id)| (event_id.clone(), new_id.clone()))
-                            .collect(),
-                    },
-                );
-            }
-        }
-        conflicts
     }
 
     /// Verify projection invariance under event permutation (property-style check).
