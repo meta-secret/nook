@@ -897,11 +897,13 @@ provider sync path.
 
 ### Pulls and roster refresh
 
-The browser polls eligible authenticated cloud mounts at the interval
-Rust supplies, normally 60 seconds. A successful scheduled check with
-no changes doubles the delay, up to four times the base interval. With
-the default setting, successive idle checks wait 60, 120 and then 240
-seconds. A change, failure or resume returns to the base interval.
+The browser starts with the interval Rust supplies, normally 60
+seconds. A successful scheduled check can double the delay when every
+mount reports no changes, the session and mounts still match and no
+join is pending. With the default setting, successive idle checks wait
+60, 120 and then 240 seconds. The delay stops growing at four times the
+base interval. A change, failed scheduled check or resume returns to
+the base interval.
 
 #### Browser wake signals
 
@@ -911,11 +913,13 @@ seconds. A change, failure or resume returns to the base interval.
   local folder. A visible tab can still check a local folder alone.
 - **Another tab.** After a successful local write fan-out, the browser
   sends `changed` on the same-origin `BroadcastChannel` named
-  `nook-vault-sync:${storeId}`. The message carries no event or credential. Receiving a
-  message resets the delay and requests a check. Pulls do not rebroadcast.
+  `nook-vault-sync:${storeId}`. The message carries no event or credential.
+  Receiving it resets the delay and requests a check. Pulls do not
+  rebroadcast.
 - **Coalescing.** The first signal starts a 200 ms timer. Further
-  signals share it. A scheduled check cancels a pending wake. Stopping
-  sync cancels the timers and removes the listeners.
+  signals share it. If sync is busy, the wake waits another 500 ms.
+  A scheduled check cancels a pending wake. Stopping sync cancels the
+  timers, closes the channel and removes the listeners.
 
 These signals request a fresh check under the current session. They
 cannot authorize a sync. Browsers without `BroadcastChannel` still poll.

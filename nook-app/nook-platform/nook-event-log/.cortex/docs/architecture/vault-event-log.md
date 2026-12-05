@@ -732,18 +732,29 @@ The inventory tells the manager which signed events to fetch.
 It cannot grant access or select a winning secret.
 
 Each mount tracks the identity control log separately from the vault
-log. Switching mounts preserves their in-memory inventories. Reuse
-requires matching credentials, target, log and placement. Locking or
-resetting the manager clears its in-memory inventories.
+log. Switching mounts preserves their in-memory inventories. Reusing
+a provider cursor requires matching credentials, target, log and
+placement. Locking or resetting the manager clears its in-memory
+inventories. [Previously admitted IDs](#checking-native-cloud-history-after-restart)
+can still detect missing history after a credential change.
 
 #### Native cloud inventories
 
 Drive, iCloud and GitHub keep their existing remote formats. Rust
-converts each newly observed event ID into an independent Automerge
-addition. Its actor derives from the event ID and placement. Each
-addition starts at sequence one with no dependencies, so devices can
-learn about events in any order. The manager keeps these changes in
-bounded documents in memory. It never uploads them to these providers.
+reconstructs Automerge additions in memory. It never uploads these
+changes to the native providers.
+
+- **Identity.** Hash the event ID string with SHA-256 to derive a
+  publisher. The [same change builder](#merging-the-discovery-inventory)
+  used by S3 binds that publisher to the placement. Each event starts
+  at sequence one with no dependencies. Arrival order does not matter.
+- **Limits.** The first two hexadecimal digits of the publisher select
+  one of 256 documents. Each allows up to 8,192 actors. A log allows
+  up to 1,000,000 IDs in total. Exceeding either limit fails discovery.
+- **Cost.** The manager reads the root keys to compare membership.
+  It adds only unseen IDs and shares unchanged documents with the
+  previous view. A small network response can still require checking
+  the full local ID set.
 
 For example, a Drive listing that adds two files for one event contributes
 one key. Deleting one file leaves the key visible. If a later complete
@@ -761,8 +772,9 @@ An ambiguous folder change requires a fresh folder listing.
 
 Before creating an event, Drive checks all pages of exact-name matches
 and verifies the bytes. It reads back a new upload by its returned file
-ID. Drive has no atomic comparison across the whole folder. A competing
-writer can publish between a check and an upload.
+ID. Drive has no atomic comparison across the whole folder. The writer
+checks the feed before publishing and after each write. An unexpected
+change stops acknowledgement and requires fresh validation.
 
 #### iCloud
 
@@ -775,14 +787,21 @@ page. The inventory and sync token advance together. A failed
 `changes/zone` request stops the operation. Only `_defaultZone` uses
 `records/query` for discovery.
 
+The writer verifies any records already present in a retried batch
+before creating missing records. It keeps the cursor from the preflight
+read. Advancing it from the write response could skip another writer’s
+changes.
+
 #### GitHub
 
 GitHub reads the default branch tip and its root tree over an
 authenticated connection. Cold discovery reads the recursive tree at
 that exact SHA. A matching tree allows reuse of the inventory. For a
 changed tip, compare the previous and current commits by SHA. If the
-comparison cannot establish the full change set, read the current
-pinned tree again. Truncation or ambiguous placement fails discovery.
+comparison shows a non-additive change, diverging history, at least
+300 changed files or more than 250 commits, read the current pinned
+tree again. An inconsistent comparison, an access failure, a truncated
+tree or ambiguous placement fails discovery.
 
 For an existing branch, `createCommitOnBranch` adds missing event paths
 only when `expectedHeadOid` matches. A competing commit invalidates that
@@ -852,15 +871,24 @@ event source.
 Drive, iCloud and GitHub start with fresh authenticated discovery
 after a restart. The browser retains no native change cursor. The
 `provider_receipts` store keeps a lower bound on the signed history that
-the manager previously accepted. A `cloud_floor_v1` record binds the
-provider target and logical log to the placement and admitted event IDs.
+the manager previously accepted. Two rows share a key suffix derived
+from the provider target and logical log. The `cloud_floor_v1` row holds
+a revision digest. The `cloud_ids_v1` row holds the event digests bound
+to the exact placement.
+
+The target is the lowercase GitHub owner and repository, the Drive
+root folder ID or the CloudKit container, environment and share target.
+Rotating credentials for the same target preserves the check. A new
+target starts without previous observations.
 
 - **Check.** A listing that changes placement or omits an admitted ID
   fails. A matching record cannot grant access or prove that a provider
   has disclosed newer events.
 - **Advance.** After validating the signed graph or confirming a
   publication, extend the record transactionally. A warm manager checks
-  the stored revision before reusing its in-memory set.
+  the stored revision before reusing its in-memory set. A publication
+  must cover the approved inventory plus the confirmed batch. If a
+  second tab has already admitted more IDs, refresh before retrying.
 - **Remove.** Locking or disconnecting leaves the record intact.
   Successful administrative deletion can retire it only if it has
   not changed since deletion began. Wiping the local database removes
