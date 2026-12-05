@@ -29,6 +29,9 @@ struct Observed {
     target: Sha256Hex,
     placement: ManifestPlacement,
     partitions: BTreeMap<Partition, Arc<ManifestDocument>>,
+    // Derived exclusively from Automerge root keys. Never hydrate from the
+    // provider listing, cursors, or a local event store.
+    materialized: BTreeSet<EventId>,
 }
 
 // A digest prefix yields at most 256 partitions, independent of input names.
@@ -68,11 +71,15 @@ impl CloudInventory {
         {
             return Err(EventError::InvalidManifestChange);
         }
-        let previous = self.event_ids()?;
+        let empty = BTreeSet::new();
+        let previous = self
+            .observed
+            .as_ref()
+            .map_or(&empty, |prior| &prior.materialized);
         if !previous.is_subset(update.ids) {
             return Err(EventError::IncompleteEventManifest);
         }
-        if self.observed.is_some() && previous == *update.ids {
+        if self.observed.is_some() && previous == update.ids {
             return Ok(self.clone());
         }
         let mut observed = self
@@ -83,8 +90,12 @@ impl CloudInventory {
                 target: update.scope.clone(),
                 placement,
                 partitions: BTreeMap::new(),
+                materialized: BTreeSet::new(),
             });
-        observed.extend(update.ids.difference(&previous))?;
+        observed.extend(update.ids.difference(previous))?;
+        if observed.materialized != *update.ids {
+            return Err(EventError::IncompleteEventManifest);
+        }
         Ok(Self {
             observed: Some(Arc::new(observed)),
         })
@@ -103,12 +114,11 @@ impl CloudInventory {
     }
 
     /// The materialized Automerge root keys are the only membership index.
-    pub fn event_ids(&self) -> EventResult<BTreeSet<EventId>> {
+    #[must_use]
+    pub fn event_ids(&self) -> BTreeSet<EventId> {
         self.observed
-            .iter()
-            .flat_map(|state| state.partitions.values())
-            .flat_map(|partition| partition.event_keys())
-            .collect()
+            .as_ref()
+            .map_or_else(BTreeSet::new, |state| state.materialized.clone())
     }
 }
 
@@ -146,6 +156,11 @@ impl Observed {
                     })
                     .collect::<EventResult<Vec<_>>>()?;
                 partition.apply_batch(changes)?;
+            }
+            // Additions are immutable. Refresh only the touched partition's
+            // materialized keys, keeping all other documents shared.
+            for key in partition.event_keys() {
+                self.materialized.insert(key?);
             }
         }
         Ok(())
