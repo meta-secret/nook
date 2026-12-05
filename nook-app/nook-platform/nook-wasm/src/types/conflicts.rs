@@ -58,6 +58,10 @@ impl NookReplacementConflict {
 }
 
 impl NookReplacementConflict {
+    pub(crate) fn heads(&self) -> &[EventId] {
+        &self.heads
+    }
+
     pub(crate) fn into_heads(self) -> Vec<EventId> {
         self.heads
     }
