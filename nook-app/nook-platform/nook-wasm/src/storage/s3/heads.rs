@@ -6,9 +6,10 @@ use futures_util::{
 };
 use gloo_timers::future::TimeoutFuture;
 use nook_core::{
-    DeviceId, EventId, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3HttpRequest,
-    S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
-    S3Response, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
+    DeviceId, EventId, ManifestChange, ManifestDocument, S3HeadMarker, S3HeadNamespace,
+    S3HeadPayload, S3HeadScope, S3HttpRequest, S3ManifestPage, S3ObjectWrite, S3PreviousSegment,
+    S3PublisherHeads, S3RequestFailure, S3Response, S3Segment, S3SegmentWrite, StoreId,
+    VaultPlacement,
 };
 use reqwest::StatusCode;
 use std::{cell::Cell, collections::BTreeSet, iter, rc::Rc};
@@ -44,16 +45,24 @@ pub(crate) struct S3Discovery {
 }
 
 struct Snapshot {
+    manifest: ManifestDocument,
+    ids: BTreeSet<EventId>,
     heads: S3PublisherHeads,
     chains: Vec<Rc<PublisherChain>>,
 }
 
-#[derive(Clone)]
+/// A publisher's own chain remains necessary for anti-rollback and
+/// idempotence even when another publisher added the same event.
 struct PublisherChain {
     marker: S3HeadMarker,
     tip: S3Segment,
     lineage: BTreeSet<S3Segment>,
     events: BTreeSet<EventId>,
+}
+
+struct ChainDelta {
+    chain: Rc<PublisherChain>,
+    changes: Vec<ManifestChange>,
 }
 
 enum Attempt<T> {
@@ -95,7 +104,7 @@ impl S3Discovery {
         let snapshot = self.snapshot.as_ref()?;
         if scope != store.head_namespace().scope()
             || !self.matches_scope(store)
-            || snapshot.ids() != *approved
+            || snapshot.ids != *approved
         {
             return None;
         }
@@ -142,12 +151,25 @@ impl S3Discovery {
 }
 
 impl Snapshot {
-    fn ids(&self) -> BTreeSet<EventId> {
-        self.chains
-            .iter()
-            .flat_map(|chain| chain.events.iter().cloned())
-            .collect()
+    /// Apply the verified suffix to an isolated document. An uncommitted
+    /// sibling from a lost CAS must never enter the admitted snapshot.
+    fn validate_append(
+        &self,
+        changes: Vec<ManifestChange>,
+        batch: &BTreeSet<EventId>,
+    ) -> Result<(), NookError> {
+        let candidate = self.manifest.clone().apply(changes)?.event_ids()?;
+        if !self.ids.is_subset(&candidate)
+            || !batch.is_subset(&candidate)
+            || candidate
+                .difference(&self.ids)
+                .any(|id| !batch.contains(id))
+        {
+            return Err(S3RequestFailure::MalformedResponse.into());
+        }
+        Ok(())
     }
+
     fn publisher(&self, marker: &S3HeadMarker) -> Option<&Rc<PublisherChain>> {
         self.chains
             .iter()
@@ -249,11 +271,14 @@ impl S3EventStore<'_> {
         marker: S3HeadMarker,
         previous: Option<&Rc<PublisherChain>>,
         remaining: usize,
-    ) -> Result<Attempt<Rc<PublisherChain>>, NookError> {
+    ) -> Result<Attempt<ChainDelta>, NookError> {
         if let Some(prior) = previous
             && marker == prior.marker
         {
-            return Ok(Attempt::Complete(Rc::clone(prior)));
+            return Ok(Attempt::Complete(ChainDelta {
+                chain: Rc::clone(prior),
+                changes: Vec::new(),
+            }));
         }
         let response =
             S3Storage::receive_head(marker.read(self.storage.signer())?, S3HeadPayload::Marker)
@@ -266,6 +291,7 @@ impl S3EventStore<'_> {
         }
         let tip = marker.decode(response)?;
         let mut cursor = tip.clone();
+        let mut changes = Vec::new();
         let mut lineage = previous.map_or_else(BTreeSet::new, |chain| chain.lineage.clone());
         let mut events = previous.map_or_else(BTreeSet::new, |chain| chain.events.clone());
         while previous.is_none_or(|chain| chain.tip != cursor) {
@@ -276,18 +302,24 @@ impl S3EventStore<'_> {
             if !events.insert(entry.event) {
                 return Err(S3RequestFailure::MalformedResponse.into());
             }
+            changes.push(entry.change);
             match entry.previous {
                 S3PreviousSegment::Prior(prior) => cursor = prior,
                 S3PreviousSegment::First if previous.is_none() => break,
                 S3PreviousSegment::First => return Err(S3RequestFailure::ManifestRollback.into()),
             }
         }
-        Ok(Attempt::Complete(Rc::new(PublisherChain {
-            marker,
-            tip,
-            lineage,
-            events,
-        })))
+        // Segment links point backwards. Automerge dependencies come first.
+        changes.reverse();
+        Ok(Attempt::Complete(ChainDelta {
+            changes,
+            chain: Rc::new(PublisherChain {
+                marker,
+                tip,
+                lineage,
+                events,
+            }),
+        }))
     }
 
     async fn refresh(&self, discovery: &S3Discovery) -> Result<Attempt<Rc<Snapshot>>, NookError> {
@@ -296,6 +328,12 @@ impl S3EventStore<'_> {
             .snapshot
             .as_ref()
             .filter(|old| heads.same_scope(&old.heads));
+        if let Some(snapshot) = previous
+            && snapshot.heads == heads
+        {
+            snapshot.check(self).await?;
+            return Ok(Attempt::Complete(Rc::clone(snapshot)));
+        }
         let markers = self.head_namespace().manifests(&heads)?;
         if previous.is_some_and(|old| {
             old.chains.iter().any(|chain| {
@@ -308,19 +346,30 @@ impl S3EventStore<'_> {
         }
         let mut remaining = MAX_SEGMENTS;
         let mut chains = Vec::with_capacity(markers.len());
+        let mut changes = Vec::new();
         for marker in markers {
             let prior = previous.and_then(|old| old.publisher(&marker));
             match self.load_chain(marker, prior, remaining).await? {
-                Attempt::Complete(chain) => {
+                Attempt::Complete(delta) => {
                     remaining = remaining
-                        .checked_sub(chain.lineage.len())
+                        .checked_sub(delta.chain.lineage.len())
                         .ok_or(S3RequestFailure::MalformedResponse)?;
-                    chains.push(chain);
+                    chains.push(delta.chain);
+                    changes.extend(delta.changes);
                 }
                 Attempt::Contended => return Ok(Attempt::Contended),
             }
         }
-        let snapshot = Rc::new(Snapshot { heads, chains });
+        let manifest = previous
+            .map_or_else(ManifestDocument::default, |old| old.manifest.clone())
+            .apply(changes)?;
+        let ids = manifest.event_ids()?;
+        let snapshot = Rc::new(Snapshot {
+            heads,
+            chains,
+            manifest,
+            ids,
+        });
         snapshot.check(self).await?;
         Ok(Attempt::Complete(snapshot))
     }
@@ -332,7 +381,7 @@ impl S3EventStore<'_> {
         let claim = discovery.claim.take();
         for _ in 0..ATTEMPTS {
             if let Attempt::Complete(snapshot) = self.refresh(discovery).await? {
-                let ids = snapshot.ids();
+                let ids = snapshot.ids.clone();
                 if let Claim::Resolved(scope) = claim
                     && scope == self.head_namespace().scope()
                 {
@@ -401,8 +450,8 @@ impl S3EventStore<'_> {
             };
             // A competing writer may have introduced a revocation. The manager
             // must admit any new history before we extend it or reuse it on wake.
-            let observed = snapshot.ids();
-            if !approved.is_subset(&observed) {
+            let observed = &snapshot.ids;
+            if !approved.is_subset(observed) {
                 return Err(S3RequestFailure::ManifestRollback.into());
             }
             if observed.difference(approved).any(|id| !batch.contains(id)) {
@@ -436,6 +485,7 @@ impl S3EventStore<'_> {
             .map(|chain| chain.lineage.len())
             .sum::<usize>();
         let mut suffix = Vec::new();
+        let mut changes = Vec::new();
         let mut last = None;
         for event in events {
             if prior.is_some_and(|chain| chain.events.contains(event)) {
@@ -451,6 +501,7 @@ impl S3EventStore<'_> {
             if let Attempt::Contended = self.create_segment(&write).await? {
                 return Ok(Attempt::Contended);
             }
+            changes.push(write.change());
             suffix.push(write.segment());
             last = Some(write);
         }
@@ -458,6 +509,7 @@ impl S3EventStore<'_> {
             snapshot.pin(self).await?;
             return Ok(Attempt::Complete(()));
         };
+        snapshot.validate_append(changes, events)?;
         let response = S3Storage::head_status(write.publish(self.storage.signer())?).await?;
         if matches!(
             response.status,
