@@ -5,7 +5,6 @@ use crate::{NookDatabase, NookError};
 use nook_core::{EventId, Sha256Hex};
 use rexie::{KeyRange, TransactionMode};
 use std::collections::{BTreeMap, BTreeSet};
-use wasm_bindgen::JsValue;
 
 pub(crate) struct LocalInventory {
     pub(crate) bodies: BTreeMap<EventId, Sha256Hex>,
@@ -28,11 +27,15 @@ impl LocalInventory {
 }
 
 impl VaultEventPersistence<'_> {
-    fn body_range(&self, after: &JsValue) -> Result<KeyRange, NookError> {
+    fn body_range(&self, after: &str) -> Result<KeyRange, NookError> {
         let start = self.event_key("");
+        let key = |text: &str| {
+            serde_wasm_bindgen::to_value(text)
+                .map_err(|_| NookError::IndexedDb("Unable to encode inventory key.".to_owned()))
+        };
         KeyRange::bound(
-            after,
-            &JsValue::from_str(&format!("{start}\u{ffff}")),
+            &key(after)?,
+            &key(&format!("{start}\u{ffff}"))?,
             Some(true),
             None,
         )
@@ -75,14 +78,16 @@ impl VaultEventPersistence<'_> {
         let prefix = self.event_key("");
         let indexed: BTreeSet<_> = index.iter().map(String::as_str).collect();
         let mut bodies = BTreeMap::new();
-        let mut after = JsValue::from_str(&prefix);
+        let mut after = prefix.clone();
         let mut coverage = InventoryCoverage::Complete;
         loop {
             let keys = events
                 .get_all_keys(Some(self.body_range(&after)?), Some(PAGE))
                 .await
                 .map_err(failure)?;
-            let Some(last) = keys.last() else { break };
+            if keys.is_empty() {
+                break;
+            }
             let values = events
                 .get_all(Some(self.body_range(&after)?), Some(PAGE))
                 .await
@@ -92,13 +97,12 @@ impl VaultEventPersistence<'_> {
                     "Inconsistent event inventory page.".to_owned(),
                 ));
             }
-            after = last.clone();
             let count = keys.len();
             for (key, value) in keys.into_iter().zip(values) {
-                let key = key
+                after = key
                     .as_string()
                     .ok_or_else(|| NookError::IndexedDb("Malformed event key.".to_owned()))?;
-                let raw = key
+                let raw = after
                     .strip_prefix(&prefix)
                     .ok_or_else(|| NookError::IndexedDb("Unexpected event scope.".to_owned()))?;
                 match (
