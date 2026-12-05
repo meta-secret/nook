@@ -216,6 +216,51 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
+    async fn startup_restores_only_the_active_held_vault_without_unlocking_it()
+    -> Result<(), JsError> {
+        let mut owner = NookVaultManager::new();
+        owner.delete_local_browser_data().await?;
+        let device = nook_core::DeviceIdentity::generate()?;
+        owner.use_unlocked_app_key(&device, String::new());
+        owner.initialize_genesis_vault(&device)?;
+        owner.initialize_empty().await?;
+        let held = owner.vault_store_id();
+        let other = StoreId::generate()?;
+        let mut fresh = NookVaultManager::new();
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        fresh.use_unlocked_app_key(&device, String::new());
+        assert!(
+            fresh
+                .restore_active_vault_session(other.as_str())
+                .await
+                .is_err()
+        );
+        NookDatabase::set_active_vault_id(other.as_str()).await?;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert!(fresh.vault.store_id.is_empty());
+        NookDatabase::switch_active_vault(&held).await?;
+        fresh.application = nook_core::VaultApplication::Sentinel;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        fresh.application = nook_core::VaultApplication::Simple;
+        fresh.event_log.enabled = true;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert!(fresh.event_log.enabled);
+        fresh.event_log.enabled = false;
+        fresh.restore_active_vault_session(&held).await?;
+        assert_eq!(fresh.vault.store_id, held);
+        assert!(!fresh.vault.crypto.is_unlocked());
+        assert!(fresh.vault.secrets_key.is_empty());
+        assert!(fresh.vault.members_key.is_empty());
+        fresh.begin_vault_session(other.as_str())?;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert_eq!(fresh.vault.store_id, other.as_str());
+        owner.restore_active_vault_session(&held).await?;
+        assert!(owner.vault.crypto.is_unlocked());
+        owner.delete_local_browser_data().await?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), JsError> {
         use serde::Serialize;
         let mut manager = NookVaultManager::new();
