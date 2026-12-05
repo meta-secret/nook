@@ -119,36 +119,63 @@ function holdClassification(runtime: PageInputRuntime) {
   }
 }
 
-describe('document label snapshots', () => {
-  test('keeps only the latest classified checkpoint and passkey labels across repeated page updates', async () => {
+describe('document label classification', () => {
+  test('negative page text does not accumulate across repeated updates', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })
     const action = document.createElement('button')
     document.body.append(action)
     for (let index = 0; index < 30; index += 1) {
-      action.textContent = 'Verify your email for update ' + index
+      action.textContent = 'Feed update ' + index
       await passwordFieldDiscovery.prepareCompanionClassification(document)
-      expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(
-        true,
-      )
-    }
-    action.textContent = 'Use passkey'
-    await passwordFieldDiscovery.prepareCompanionClassification(document)
-    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
-    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(1)
-    for (let index = 0; index < 30; index += 1) {
-      action.textContent = 'Verify your email for update ' + index
       expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(
         false,
       )
     }
-    await passwordFieldDiscovery.prepareCompanionClassification(document)
-    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
-    action.textContent = 'Use passkey'
-    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(0)
+    // The direct host invokes Rust on a miss, which makes even negative
+    // cache entries observable without exposing the cache to production.
+    vi.stubGlobal('chrome', {})
+    const classify = vi.spyOn(NookPageInputClassifier, 'classify_label')
+    for (let index = 0; index < 30; index += 1) {
+      action.textContent = 'Feed update ' + index
+      expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(
+        false,
+      )
+    }
+    expect(classify).toHaveBeenCalledTimes(30)
   })
 
-  test('a late response cannot restore stale body or field classifications', async () => {
+  test('a restored checkpoint or passkey control is recognized before the next scan', async () => {
+    const runtime = new PageInputRuntime()
+    vi.stubGlobal('chrome', { runtime })
+    const copy = document.createElement('div')
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    const button = document.createElement('button')
+    document.body.append(copy, checkbox, button)
+    copy.textContent = 'Verify your email to continue'
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+
+    copy.textContent = ''
+    button.textContent = 'Use passkey'
+    checkbox.setAttribute('aria-label', 'accept terms')
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    button.textContent = ''
+    checkbox.removeAttribute('aria-label')
+    await passwordFieldDiscovery.prepareCompanionClassification(document)
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
+    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(0)
+
+    copy.textContent = 'Verify your email to continue'
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    copy.textContent = ''
+    checkbox.setAttribute('aria-label', 'accept terms')
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
+    button.textContent = 'Use passkey'
+    expect(passwordFieldDiscovery.findPasskeyControls()).toHaveLength(1)
+  })
+
+  test('late positive labels remain usable without reverting a newer field classification', async () => {
     const runtime = new PageInputRuntime()
     vi.stubGlobal('chrome', { runtime })
     const field = document.createElement('input')
@@ -165,7 +192,7 @@ describe('document label snapshots', () => {
       passwordFieldDiscovery.findOneTimeCodeFields({ root: document }),
     ).toEqual([field])
     text.data = 'Check your email'
-    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(false)
+    expect(passwordFieldDiscovery.pageHasManualCheckpoint(document)).toBe(true)
   })
 
   test('an incomplete reply leaves the previous login context and checkpoint usable', async () => {

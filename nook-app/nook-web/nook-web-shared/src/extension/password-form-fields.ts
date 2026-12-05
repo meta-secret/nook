@@ -159,7 +159,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     HTMLInputElement,
     CachedFieldClassification
   >();
-  private readonly companionLabels = new Map<string, boolean>();
+  private readonly companionLabels = new Set<string>();
   private requestedClassification = 0;
   private appliedClassification = 0;
   /** Rust's username evidence order, strongest first, once classified. */
@@ -216,13 +216,19 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       !Array.isArray(response.fields) ||
       !Array.isArray(response.labels) ||
       response.fields.length !== fields.length ||
-      response.labels.length !== labels.length ||
-      sequence < this.appliedClassification
+      response.labels.length !== labels.length
     ) {
       return;
     }
-    // Document scans can overlap. A pending or failed newer
-    // request must not prevent a complete response from becoming usable.
+    // A missing label is already negative in the extension. Keep positive
+    // matches so a restored checkpoint can interrupt a live action at once.
+    for (const label of response.labels) {
+      if (label.matches === true)
+        this.companionLabels.add(`${label.kind}:${label.value}`);
+    }
+    // Label matches depend only on their text and kind. Field observations
+    // depend on the live DOM, so an older response cannot replace newer ones.
+    if (sequence < this.appliedClassification) return;
     this.appliedClassification = sequence;
     for (const field of response.fields) {
       const element = fields[field.index];
@@ -236,12 +242,6 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     }
     if ("usernameEvidenceByStrength" in response) {
       this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
-    }
-    // These keys include the visible page text. Retain one snapshot only,
-    // after the previous snapshot has helped build this request's context.
-    this.companionLabels.clear();
-    for (const label of response.labels) {
-      this.companionLabels.set(`${label.kind}:${label.value}`, label.matches);
     }
   }
 
@@ -378,8 +378,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     kind: CompanionWasmLabelRequest["kind"],
     value: string,
   ): boolean {
-    const cached = this.companionLabels.get(`${kind}:${value}`);
-    if (typeof cached === "boolean") return cached;
+    if (this.companionLabels.has(`${kind}:${value}`)) return true;
     const labelRequest: CompanionWasmLabelRequest = { kind, value };
     return !this.directClassificationAvailable()
       ? false
