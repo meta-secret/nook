@@ -1,6 +1,6 @@
 //! A lower bound on admitted cloud history, never a source of membership.
 //! Every restart obtains a fresh authorized inventory. Only its omissions can
-//! be detected here. Provider cursors and credentials stay out of IndexedDB.
+//! be detected here. Provider cursors and credentials stay out of `IndexedDB`.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use js_sys::{JsString, Uint8Array};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex};
@@ -189,7 +189,7 @@ impl CloudFloor {
             return Err(Self::rollback());
         }
         let mut ids = BTreeSet::new();
-        for chunk in data.chunks_exact(DIGEST_BYTES) {
+        for chunk in data.as_chunks::<DIGEST_BYTES>().0 {
             let id = EventId::from_sha256_hex(&hex::encode(chunk)).map_err(|_| Self::rollback())?;
             if !ids.insert(id) {
                 return Err(Self::rollback());
@@ -307,5 +307,109 @@ impl CloudRemoval {
             .await
             .map_err(Receipt::failed)?;
         db.finish().await
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use nook_core::{IdentityId, StoreId};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn cloud_floor_rechecks_restarts_and_rejects_competing_publication_or_removal()
+    -> anyhow::Result<()> {
+        let store = StoreId::generate()?;
+        let placed = PlacedNamespace::vault(IdentityId::parse("idn_abcdefghijk")?, store.clone());
+        let moved = PlacedNamespace::vault(IdentityId::parse("idn_zyxwvutsrqp")?, store);
+        let target = "github:owner/nook:";
+        let first = CloudFloor::new(target, &placed);
+        let observed = BTreeSet::from([EventId::from_sha256_hex(&"ac".repeat(32))?]);
+        let mut updated = observed.clone();
+        updated.insert(EventId::from_sha256_hex(&"de".repeat(32))?);
+        first.check(&updated).await?;
+        CloudFloor::require_unfiled(target, placed.location()).await?;
+        first.admit(&observed).await?;
+        let initial = Rc::clone(&first.cached.borrow());
+        first.check(&observed).await?;
+        first.admit(&observed).await?;
+        assert!(Rc::ptr_eq(&initial, &first.cached.borrow()));
+        assert!(first.matches(target, &placed));
+        assert!(!first.matches(target, &moved));
+        assert!(!first.matches("drive:elsewhere", &placed));
+        CloudFloor::require_unfiled("drive:elsewhere", placed.location()).await?;
+        assert!(
+            CloudFloor::require_unfiled(target, placed.location())
+                .await
+                .is_err()
+        );
+        assert!(
+            CloudFloor::new(target, &moved)
+                .check(&updated)
+                .await
+                .is_err()
+        );
+        let other = CloudFloor::new(target, &placed);
+        other.check(&observed).await?;
+        let stale = other.before_removal().await?;
+        first.published(&updated).await?;
+        assert!(matches!(
+            other.published(&observed).await,
+            Err(NookError::CloudInventoryConflict)
+        ));
+        assert!(stale.retire().await.is_err());
+        let restart = CloudFloor::new(target, &placed);
+        assert!(restart.check(&observed).await.is_err());
+        assert!(restart.admit(&observed).await.is_err());
+        restart.admit(&updated).await?;
+        restart.before_removal().await?.retire().await?;
+        CloudFloor::require_unfiled(target, placed.location()).await?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn cloud_floor_rejects_corrupt_or_partial_identity_receipts() -> anyhow::Result<()> {
+        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let target = format!("drive:{}", StoreId::generate()?.as_str());
+        let floor = CloudFloor::new(&target, &placed);
+        let observed = BTreeSet::from([EventId::from_sha256_hex(&"ca".repeat(32))?]);
+        floor.admit(&observed).await?;
+        let db = Receipt::open(TransactionMode::ReadWrite).await?;
+        let corrupt = Uint8Array::new_with_length(96);
+        db.rows
+            .put(&corrupt, Some(&floor.keys.history))
+            .await
+            .map_err(Receipt::failed)?;
+        db.finish().await?;
+        let restart = CloudFloor::new(&target, &placed);
+        assert!(restart.check(&observed).await.is_err());
+        assert!(restart.before_removal().await.is_err());
+        let db = Receipt::open(TransactionMode::ReadWrite).await?;
+        db.rows
+            .delete(floor.keys.revision.into())
+            .await
+            .map_err(Receipt::failed)?;
+        db.finish().await?;
+        assert!(restart.admit(&observed).await.is_err());
+        assert!(
+            CloudFloor::require_unfiled(&target, placed.location())
+                .await
+                .is_err()
+        );
+        Ok(())
     }
 }

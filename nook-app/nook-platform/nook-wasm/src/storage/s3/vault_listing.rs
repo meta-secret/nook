@@ -194,7 +194,7 @@ mod browser_tests {
     use nook_core::{
         AppKey, DeviceId, EventId, EventStorageBytes, IdentityEvent, IdentityEventSigning,
         IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp, MemberLabel,
-        PlacedNamespace, S3Placement, SigningIdentity, StoreId,
+        PlacedNamespace, S3Connection, S3Placement, SigningIdentity, StoreId,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -381,6 +381,52 @@ mod browser_tests {
         );
         Ok(())
     }
+    impl WasmFixture {
+        fn s3_identity_genesis(
+            identity_id: &IdentityId,
+            founder: &AppKey,
+        ) -> anyhow::Result<IdentityEvent> {
+            let (signer, _) = SigningIdentity::generate()?;
+            let event = IdentityEvent::genesis(IdentityGenesisRequest {
+                identity_id,
+                founder: IdentityMemberKeys {
+                    app_id: founder.app_id().clone(),
+                    encryption_public_key: founder.public_key(),
+                    signing_public_key: signer.public_key(),
+                    label: MemberLabel::from_trusted("Founder".to_owned()),
+                },
+                signing: IdentityEventSigning {
+                    signing_key: signer.signing_key(),
+                    created_at: &IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned()),
+                },
+            })?;
+            Ok(event)
+        }
+
+        pub(crate) fn s3_identity_routes(
+            connection: &S3Connection,
+            identity_id: &IdentityId,
+        ) -> anyhow::Result<Vec<FetchRoute>> {
+            let founder = AppKey::generate()?;
+            let event = Self::s3_identity_genesis(identity_id, &founder)?;
+            let placed = PlacedNamespace::identity_log(identity_id.clone());
+            let store = S3EventStore {
+                storage: S3Storage { connection },
+                placed: &placed,
+            };
+            let marker =
+                Published::publisher(&store, &page(&[], &[]), founder.device_id().as_str())?;
+            let committed = Published::new(&store, &marker.first(&event.id()?)?)?;
+            let mut routes = Vec::from(committed.routes());
+            routes.push(FetchRoute::ok(
+                "GET",
+                "/events/",
+                str::from_utf8(event.serialize_storage_yaml()?.as_ref())?,
+            ));
+            Ok(routes)
+        }
+    }
+
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -393,20 +439,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let identity_id = IdentityId::generate()?;
         let founder = AppKey::generate()?;
-        let (signer, _) = SigningIdentity::generate()?;
-        let event = IdentityEvent::genesis(IdentityGenesisRequest {
-            identity_id: &identity_id,
-            founder: IdentityMemberKeys {
-                app_id: founder.app_id().clone(),
-                encryption_public_key: founder.public_key(),
-                signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted("Founder".to_owned()),
-            },
-            signing: IdentityEventSigning {
-                signing_key: signer.signing_key(),
-                created_at: &IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned()),
-            },
-        })?;
+        let event = WasmFixture::s3_identity_genesis(&identity_id, &founder)?;
         let bytes = event.serialize_storage_yaml()?;
         let put = IdentityEventPut {
             identity_id: &identity_id,

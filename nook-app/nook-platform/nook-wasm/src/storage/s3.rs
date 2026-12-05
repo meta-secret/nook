@@ -468,7 +468,7 @@ mod browser_tests {
             Self::publisher(store, page, DEVICE)
         }
 
-        fn publisher(
+        pub(super) fn publisher(
             store: &S3EventStore<'_>,
             page: &str,
             device: &str,

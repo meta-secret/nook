@@ -137,7 +137,7 @@ mod browser_tests {
     use crate::public_api::{NookAccessCheckSource, NookRemoteSource};
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::DriveVaultFolderLookup;
+    use nook_core::{DriveVaultFolderLookup, S3Connection, StoreId};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -175,36 +175,37 @@ mod browser_tests {
     /// one that keeps no vault there included.
     #[wasm_bindgen_test]
     async fn the_current_provider_reports_an_identity_that_files_no_vault() -> anyhow::Result<()> {
-        let root = "<ListBucketResult><IsTruncated>false</IsTruncated>\
-             <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/</Prefix></CommonPrefixes>\
-             </ListBucketResult>";
-        let identity_folder = "<ListBucketResult><IsTruncated>false</IsTruncated>\
-             <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/log/</Prefix></CommonPrefixes>\
-             </ListBucketResult>";
-        let empty = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
-        let listing = |contains: &str, body: &str| FetchRoute {
-            method: "GET",
-            url_contains: contains.to_owned(),
-            status: 200,
-            body: body.to_owned(),
-        };
-        // The vault namespaces, then the identity namespaces, each read from
-        // the root and the identity folder; then the identity log's events.
-        let _stub = FetchStub::install(vec![
-            listing("prefix=e2e%2Fmeta-secret-nook%2F", root),
-            listing(
-                "prefix=e2e%2Fmeta-secret-nook%2Fidn_abcdefghijk%2F",
-                identity_folder,
-            ),
-            listing("prefix=e2e%2Fmeta-secret-nook%2F", root),
-            listing(
-                "prefix=e2e%2Fmeta-secret-nook%2Fidn_abcdefghijk%2F",
-                identity_folder,
-            ),
-            listing("idn_abcdefghijk%2Flog%2F", empty),
-        ])?;
+        let mut draft = WasmFixture::s3_draft();
+        draft.key_prefix = StoreId::generate()?.to_string();
+        let prefix = format!("{}/meta-secret-nook/", draft.key_prefix);
+        let query = format!("prefix={}%2Fmeta-secret-nook%2F", draft.key_prefix);
+        let connection = S3Connection::try_from(draft)?;
+        let identity = IdentityId::parse("idn_abcdefghijk")?;
+        let folder = format!("{prefix}{}/", identity.as_str());
+        let root = format!(
+            "<ListBucketResult><IsTruncated>false</IsTruncated>\
+             <CommonPrefixes><Prefix>{folder}</Prefix></CommonPrefixes>\
+             </ListBucketResult>"
+        );
+        let identity_folder = format!(
+            "<ListBucketResult><IsTruncated>false</IsTruncated>\
+             <CommonPrefixes><Prefix>{folder}log/</Prefix></CommonPrefixes>\
+             </ListBucketResult>"
+        );
+        let mut routes = Vec::new();
+        // Check access lists the vault and identity namespaces independently.
+        for _ in 0..2 {
+            routes.push(FetchRoute::ok("GET", &query, &root));
+            routes.push(FetchRoute::ok(
+                "GET",
+                "idn_abcdefghijk%2F",
+                &identity_folder,
+            ));
+        }
+        routes.extend(WasmFixture::s3_identity_routes(&connection, &identity)?);
+        let stub = FetchStub::install(routes)?;
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::s3_fixture(connection);
         let contents = manager
             .provider_source_contents(&NookProviderSource::CurrentProvider)
             .await?;
@@ -215,6 +216,7 @@ mod browser_tests {
             .map(|log| log.identity_id.as_str())
             .collect();
         assert_eq!(identities, ["idn_abcdefghijk"]);
+        assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
     }
 
