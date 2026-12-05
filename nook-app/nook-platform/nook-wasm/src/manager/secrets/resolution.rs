@@ -1,0 +1,426 @@
+//! Sign a replacement choice only for the verified alternatives shown by the dialog.
+
+use super::NookVaultManager;
+use crate::NookError;
+use nook_core::{SecretId, VaultOperation};
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+
+#[wasm_bindgen]
+impl NookVaultManager {
+    #[wasm_bindgen]
+    pub async fn resolve_projection_conflict(
+        &mut self,
+        observed: crate::NookReplacementConflict,
+        chosen_secret_id: String,
+    ) -> Result<(), JsError> {
+        let chosen_id = SecretId::parse(&chosen_secret_id)?;
+        // The opaque snapshot binds the exact event-to-secret map and the heads
+        // observed by the user. Never infer rejection of a newly arrived branch.
+        self.vault.crypto.get()?;
+        if !self.event_log.observes(observed.heads())
+            || !self.list_projection_conflicts().await?.contains(&observed)
+        {
+            return Err(NookError::Database(
+                "Vault changed before the event could commit.".to_owned(),
+            )
+            .into());
+        }
+        let old_id = SecretId::parse(&observed.old_secret_id())?;
+        let candidates = observed.candidate_secret_ids();
+        if !candidates
+            .iter()
+            .any(|candidate| candidate == chosen_id.as_str())
+        {
+            return Err(NookError::Database(
+                "Chosen secret is not part of this replacement conflict.".to_owned(),
+            )
+            .into());
+        }
+        let rejected_secret_ids = candidates
+            .into_iter()
+            .filter(|candidate| candidate != chosen_id.as_str())
+            .map(|id| SecretId::parse(&id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let resolution = VaultOperation::SecretConflictResolved {
+            old_id,
+            chosen_secret_id: chosen_id,
+            rejected_secret_ids,
+        };
+        self.activate_event_log_mode().await?;
+        self.append_observed_operations(vec![resolution], observed.into_heads())
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::NookVaultManager;
+    use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+    use crate::{NookDatabase, NookReplacementConflict};
+    use nook_core::{
+        DeviceIdentity, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId,
+        SecretType, SecretValue, StoreId, SymmetricKey, VaultOperation,
+    };
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Fork {
+        manager: NookVaultManager,
+        original: SecretId,
+        left: SecretId,
+        right: SecretId,
+    }
+
+    impl Fork {
+        fn login(value: &str) -> SecretValue {
+            SecretValue::Login(LoginSecret {
+                website_url: "https://fixture.invalid".to_owned(),
+                username: "fixture".to_owned(),
+                password: value.to_owned(),
+                notes: String::new(),
+            })
+        }
+
+        async fn new() -> anyhow::Result<Self> {
+            let mut manager = NookVaultManager::new();
+            manager
+                .delete_local_browser_data()
+                .await
+                .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+            let identity = DeviceIdentity::generate()?;
+            manager.device.identity_private_key = identity.secret_string().into_inner();
+            manager.initialize_genesis_vault(&identity)?;
+            manager.vault.store_id = StoreId::generate()?.to_string();
+            manager.bootstrap_event_log_genesis().await?;
+            let original = SecretId::generate()?;
+            let left = SecretId::generate()?;
+            let right = SecretId::generate()?;
+            manager
+                .add_secret(
+                    original.to_string(),
+                    SecretType::Login,
+                    Self::login("original").to_yaml()?.into_inner(),
+                )
+                .await
+                .map_err(|_| anyhow::anyhow!("create fixture"))?;
+            let offline = Self::login("offline");
+            let key = SymmetricKey::parse(&manager.vault.secrets_key)?;
+            let encrypted = manager
+                .vault
+                .crypto
+                .get()?
+                .encrypt_value(offline.to_yaml()?.as_str())?;
+            let operation = VaultOperation::SecretReplaced {
+                old_id: original.clone(),
+                new_secret: EncryptedSecretPayload::from_armored(
+                    &right,
+                    SecretType::Login,
+                    encrypted.as_str(),
+                    offline.identity_fingerprint(&key)?,
+                    offline.fingerprint(&key)?,
+                ),
+            };
+            let parents = manager
+                .event_log
+                .heads
+                .iter()
+                .map(|id| EventId::parse(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let epoch = EventId::parse(&manager.event_log.key_epoch)?;
+            let remote = manager
+                .build_vault_operations_event(vec![operation], parents, epoch)
+                .await?;
+            manager
+                .replace_secret(
+                    original.to_string(),
+                    left.to_string(),
+                    SecretType::Login,
+                    Self::login("local").to_yaml()?.into_inner(),
+                )
+                .await
+                .map_err(|_| anyhow::anyhow!("local branch"))?;
+            let (heads, _) = VaultEventPersistence::new(&manager.vault.store_id)
+                .union_remote(RemoteEventUnion {
+                    events: &[(remote.event.id()?, remote.bytes)],
+                })
+                .await?;
+            manager.event_log.heads = heads;
+            manager.apply_event_projection_to_session().await?;
+            Ok(Self {
+                manager,
+                original,
+                left,
+                right,
+            })
+        }
+
+        async fn conflict(&self) -> anyhow::Result<NookReplacementConflict> {
+            let mut conflicts = self
+                .manager
+                .list_projection_conflicts()
+                .await
+                .map_err(|_| anyhow::anyhow!("list choices"))?;
+            assert_eq!(conflicts.len(), 1);
+            let conflict = conflicts
+                .pop()
+                .ok_or_else(|| anyhow::anyhow!("missing conflict"))?;
+            assert_eq!(conflict.old_secret_id(), self.original.as_str());
+            Ok(conflict)
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn causal_choice_binds_the_displayed_successors_and_all_signed_parents()
+    -> anyhow::Result<()> {
+        let mut fork = Fork::new().await?;
+        let original = fork.conflict().await?;
+        let successor = SecretId::generate()?;
+        fork.manager
+            .replace_secret(
+                fork.left.to_string(),
+                successor.to_string(),
+                SecretType::Login,
+                Fork::login("successor").to_yaml()?.into_inner(),
+            )
+            .await
+            .map_err(|_| anyhow::anyhow!("successor edit"))?;
+        let after_edit = fork.manager.event_log.heads.clone();
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(original, fork.right.to_string())
+                .await
+                .is_err()
+        );
+        assert_eq!(fork.manager.event_log.heads, after_edit);
+        let changed = fork.conflict().await?;
+        assert!(
+            changed
+                .candidate_secret_ids()
+                .contains(&successor.to_string())
+        );
+        assert!(
+            !changed
+                .candidate_secret_ids()
+                .contains(&fork.left.to_string())
+        );
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(changed.snapshot(), fork.left.to_string())
+                .await
+                .is_err()
+        );
+        fork.manager
+            .delete_secret(fork.right.to_string())
+            .await
+            .map_err(|_| anyhow::anyhow!("delete branch"))?;
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(changed, successor.to_string())
+                .await
+                .is_err()
+        );
+        let survivor = fork.conflict().await?;
+        assert_eq!(survivor.candidate_secret_ids(), vec![successor.to_string()]);
+        let parents = survivor.snapshot().into_heads();
+        fork.manager
+            .resolve_projection_conflict(survivor, successor.to_string())
+            .await
+            .map_err(|_| anyhow::anyhow!("confirm surviving branch"))?;
+        let store_id = &fork.manager.vault.store_id;
+        let graph = NookDatabase::load_local_event_store(store_id)
+            .await?
+            .load_graph(store_id)?;
+        let heads = graph.heads();
+        let [head] = heads.as_slice() else {
+            anyhow::bail!("single resolved head expected")
+        };
+        let EventLookup::Recorded(event) = graph.get(head) else {
+            anyhow::bail!("missing resolution")
+        };
+        assert_eq!(event.body.parents, parents);
+        assert!(
+            matches!(event.body.operations.as_slice(), [VaultOperation::SecretConflictResolved {old_id,chosen_secret_id,rejected_secret_ids}] if *old_id == fork.original && *chosen_secret_id == successor && rejected_secret_ids.is_empty())
+        );
+        assert!(
+            fork.manager
+                .list_projection_conflicts()
+                .await
+                .map_err(|_| anyhow::anyhow!("recheck projection"))?
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn causal_choice_rejects_a_new_frontier_even_with_the_same_choices() -> anyhow::Result<()>
+    {
+        let mut fork = Fork::new().await?;
+        let displayed = fork.conflict().await?;
+        let old_heads = fork.manager.event_log.heads.clone();
+        let epoch = EventId::parse(&fork.manager.event_log.key_epoch)?;
+        let signed = fork
+            .manager
+            .build_vault_operations_event(
+                vec![VaultOperation::SecretConflictResolved {
+                    old_id: fork.original.clone(),
+                    chosen_secret_id: fork.left.clone(),
+                    rejected_secret_ids: vec![fork.right.clone()],
+                }],
+                displayed.heads().to_vec(),
+                epoch,
+            )
+            .await?;
+        fork.manager.append_vault_operations(Vec::new()).await?;
+        assert!(
+            fork.manager
+                .persist_built_vault_event(signed)
+                .await
+                .is_err()
+        );
+        let current = fork.conflict().await?;
+        assert_eq!(
+            displayed.candidate_secret_ids(),
+            current.candidate_secret_ids()
+        );
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(displayed, fork.left.to_string())
+                .await
+                .is_err()
+        );
+        let durable = fork.manager.event_log.heads.clone();
+        fork.manager.event_log.heads = old_heads;
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(current.snapshot(), fork.left.to_string())
+                .await
+                .is_err()
+        );
+        let before = fork.manager.vault.meta.secrets.clone();
+        assert!(
+            fork.manager
+                .delete_secret(fork.left.to_string())
+                .await
+                .is_err()
+        );
+        assert!(
+            fork.manager
+                .replace_secret(
+                    fork.right.to_string(),
+                    SecretId::generate()?.to_string(),
+                    SecretType::Login,
+                    Fork::login("stale").to_yaml()?.into_inner()
+                )
+                .await
+                .is_err()
+        );
+        assert!(fork.manager.vault.meta.secrets == before);
+        fork.manager.event_log.heads.clone_from(&durable);
+        fork.manager.clear_vault_keys();
+        assert!(
+            fork.manager
+                .resolve_projection_conflict(current, fork.left.to_string())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            NookDatabase::load_heads(&fork.manager.vault.store_id).await?,
+            durable
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn causal_choice_uses_both_heads_and_rejects_only_the_other_live_tip()
+    -> anyhow::Result<()> {
+        let mut fork = Fork::new().await?;
+        let displayed = fork.conflict().await?;
+        let parents = displayed.heads().to_vec();
+        assert_eq!(parents.len(), 2);
+        fork.manager
+            .resolve_projection_conflict(displayed, fork.left.to_string())
+            .await
+            .map_err(|_| anyhow::anyhow!("select left"))?;
+        let store_id = &fork.manager.vault.store_id;
+        let graph = NookDatabase::load_local_event_store(store_id)
+            .await?
+            .load_graph(store_id)?;
+        let heads = graph.heads();
+        let [head] = heads.as_slice() else {
+            anyhow::bail!("expected single resolution")
+        };
+        let EventLookup::Recorded(event) = graph.get(head) else {
+            anyhow::bail!("missing resolution")
+        };
+        assert_eq!(event.body.parents, parents);
+        assert!(matches!(event.body.operations.as_slice(),
+        [VaultOperation::SecretConflictResolved {old_id,chosen_secret_id,rejected_secret_ids}]
+        if *old_id == fork.original && *chosen_secret_id == fork.left && rejected_secret_ids.as_slice() == [fork.right]));
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn causal_choice_reused_tombstone_id_cannot_poison_the_durable_log() -> anyhow::Result<()>
+    {
+        let mut fork = Fork::new().await?;
+        let initial = fork.manager.event_log.heads.clone();
+        let before = fork.manager.vault.meta.secrets.clone();
+        let collision = Fork::login("colliding version").to_yaml()?.into_inner();
+        assert!(
+            fork.manager
+                .add_secret(
+                    fork.original.to_string(),
+                    SecretType::Login,
+                    collision.clone()
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            fork.manager
+                .replace_secret(
+                    fork.left.to_string(),
+                    fork.original.to_string(),
+                    SecretType::Login,
+                    collision
+                )
+                .await
+                .is_err()
+        );
+        assert!(fork.manager.vault.meta.secrets == before);
+        assert_eq!(
+            NookDatabase::load_heads(&fork.manager.vault.store_id).await?,
+            initial
+        );
+        assert_eq!(fork.conflict().await?.candidate_secret_ids().len(), 2);
+        Ok(())
+    }
+}

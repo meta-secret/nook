@@ -11,12 +11,11 @@ use nook_core::{
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-mod causal_tests;
 mod event_log;
 pub use event_log::*;
 mod passkey_details;
 mod provider_vault_request;
+mod resolution;
 mod secret_history;
 mod secret_import;
 
@@ -430,51 +429,6 @@ impl NookVaultManager {
             count = self.vault.meta.secrets.len(),
             "secret deleted"
         );
-        Ok(())
-    }
-
-    #[wasm_bindgen]
-    pub async fn resolve_projection_conflict(
-        &mut self,
-        observed: crate::NookReplacementConflict,
-        chosen_secret_id: String,
-    ) -> Result<(), JsError> {
-        let chosen_id = SecretId::parse(&chosen_secret_id)?;
-        // The opaque snapshot binds the exact event-to-secret map and the heads
-        // observed by the user. Never infer rejection of a newly arrived branch.
-        self.vault.crypto.get()?;
-        if !self.event_log.observes(observed.heads())
-            || !self.list_projection_conflicts().await?.contains(&observed)
-        {
-            return Err(NookError::Database(
-                "Vault changed before the event could commit.".to_owned(),
-            )
-            .into());
-        }
-        let old_id = SecretId::parse(&observed.old_secret_id())?;
-        let candidates = observed.candidate_secret_ids();
-        if !candidates
-            .iter()
-            .any(|candidate| candidate == chosen_id.as_str())
-        {
-            return Err(NookError::Database(
-                "Chosen secret is not part of this replacement conflict.".to_owned(),
-            )
-            .into());
-        }
-        let rejected_secret_ids = candidates
-            .into_iter()
-            .filter(|candidate| candidate != chosen_id.as_str())
-            .map(|id| SecretId::parse(&id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let resolution = VaultOperation::SecretConflictResolved {
-            old_id,
-            chosen_secret_id: chosen_id,
-            rejected_secret_ids,
-        };
-        self.activate_event_log_mode().await?;
-        self.append_observed_operations(vec![resolution], observed.into_heads())
-            .await?;
         Ok(())
     }
 }
