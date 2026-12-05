@@ -320,18 +320,9 @@ export function createLocalE2eFileSyncVaultStub(
         const [url = ''] = [request.url().split('?')[0]]
         const fullUrl = request.url()
 
-        if (
-          method === 'GET' &&
-          url.startsWith('https://www.googleapis.com/drive/v3/changes')
-        ) {
-          const response = changes.read(new URL(fullUrl))
-          if (response) {
-            await route.fulfill({
-              ...response,
-              headers: { 'access-control-allow-origin': '*' },
-            })
-            return
-          }
+        if (url.startsWith('https://www.googleapis.com/drive/v3/changes')) {
+          await route.fulfill(changes.read(new URL(fullUrl), method))
+          return
         }
 
         if (url === 'https://www.googleapis.com/drive/v3/about') {
