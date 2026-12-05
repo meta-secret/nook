@@ -69,6 +69,7 @@ import {
   workflowUi,
 } from './workflow-ui'
 import { WIDGET_HOST_ID } from '../in-page-surface'
+import { PendingSaveEvidenceMonitor } from './pending-save-evidence-monitor'
 
 type StageSaveOfferRequest = {
   credentials: LoginCredentials
@@ -176,7 +177,10 @@ class LoginSaveInteraction {
     const request: StageSaveOfferRequest = { credentials, snapshot }
     return this.trackSaveOffer(request)
   }
+  private evidenceMonitor: PendingSaveEvidenceMonitor | false = false
+
   stopPendingSaveWatch(): void {
+    this.evidenceMonitor = false
     if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
     const { watch } = saveOfferState.watch
     if ('timer' in watch) {
@@ -224,23 +228,24 @@ class LoginSaveInteraction {
   }
 
   async evaluatePendingSaveEvidence(): Promise<void> {
-    if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
-    const { watch } = saveOfferState.watch
+    const monitor = this.evidenceMonitor
+    if (!monitor) return
+    await monitor.run(this.evaluateWatch.bind(this))
+  }
+
+  private async evaluateWatch(
+    monitor: PendingSaveEvidenceMonitor,
+  ): Promise<void> {
+    const { watch } = monitor
     const evidence = await watch.sensor.collect()
+    if (!monitor.current) return
     switch (evidence.kind) {
       case 'SubmittedLogin': {
         const decision = await watch.sensor.eligibility(evidence)
-        switch (
-          saveOfferState.watch.kind === SavePageWatchKind.Watching &&
-          saveOfferState.watch.watch === watch
-        ) {
-          case false:
-            return
-          case true:
-            break
-        }
+        if (!monitor.current) return
         switch (decision.eligibility) {
           case 'Eligible':
+            if (watch.sensor.submissionSurfaceChanged(evidence)) return
             this.stopPendingSaveWatch()
             widgetState.dismissed = false
             saveOfferState.showOffer(watch.offer)
@@ -252,6 +257,8 @@ class LoginSaveInteraction {
             await this.dismissSaveOffer(watch.offer)
             return
           case 'Waiting':
+            if (evidence.observation.observation.authFieldsPresent)
+              monitor.waitForFormChange()
             return
         }
         break
@@ -272,12 +279,9 @@ class LoginSaveInteraction {
       await authenticationOutcomeObservation.classifyOutcomeEvidence(
         observation,
       )
-    if (
-      verdictRead.kind === AuthenticationOutcomeReadKind.Unavailable ||
-      saveOfferState.watch.kind !== SavePageWatchKind.Watching ||
-      saveOfferState.watch.watch.offer.offerId !== watch.offer.offerId
-    ) {
-      return
+    if (!monitor.current) return
+    if (verdictRead.kind === AuthenticationOutcomeReadKind.Unavailable) {
+      throw new Error('Authentication outcome unavailable')
     }
     const { verdict } = verdictRead
     if (verdict.allowsCredentialCommit) {
@@ -334,23 +338,21 @@ class LoginSaveInteraction {
       authPath,
       sawMutation: false,
     }
-    watch.observer = new MutationObserver(() => {
-      if (saveOfferState.watch.kind === SavePageWatchKind.Idle) return
-      saveOfferState.watch.watch.sawMutation = true
-      sensor.sawMutation = true
-      void this.evaluatePendingSaveEvidence()
-    })
-    const nookTypedArgs0_2: Parameters<typeof watch.observer.observe>[1] = {
-      childList: true,
-      subtree: true,
-      attributes: true,
-    }
-    watch.observer.observe(document.documentElement, nookTypedArgs0_2)
-    watch.timer = window.setInterval(() => {
-      void this.evaluatePendingSaveEvidence()
-    }, OUTCOME_EVIDENCE_POLL_MS)
+    const request: ConstructorParameters<typeof PendingSaveEvidenceMonitor>[0] =
+      {
+        watch,
+        poll: () => {
+          void this.evaluatePendingSaveEvidence()
+        },
+        fail: () => {
+          this.stopPendingSaveWatch()
+          this.offerSensors.delete(offer.offerId)
+          saveOfferState.dismissedOfferIds.add(offer.offerId)
+        },
+      }
+    this.evidenceMonitor = new PendingSaveEvidenceMonitor(request)
     saveOfferState.watchPage(watch)
-    void this.evaluatePendingSaveEvidence()
+    this.evidenceMonitor.start()
   }
 
   private trackSaveOffer(stageRequest: StageSaveOfferRequest): Promise<void> {
