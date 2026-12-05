@@ -12,6 +12,7 @@
 //! only keys the event layout builds; a listed key is read back, never sent.
 
 mod heads;
+mod placement;
 mod segment_cache;
 mod vault_listing;
 
@@ -19,6 +20,7 @@ pub(crate) use heads::{S3Discovery, S3Publication};
 pub(crate) use segment_cache::SegmentCache;
 
 use std::collections::BTreeSet;
+use std::future;
 use std::time::{Duration, UNIX_EPOCH};
 
 use js_sys::Date;
@@ -230,10 +232,13 @@ impl EventStore for S3EventStore<'_> {
     }
 
     /// Only a publisher-bound batch can make an S3 write discoverable.
-    async fn put_checked(&self, _checked: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        Err(NookError::Serialization(
+    fn put_checked(
+        &self,
+        _checked: CheckedEventWrite<'_>,
+    ) -> impl Future<Output = Result<(), NookError>> {
+        future::ready(Err(NookError::Serialization(
             "S3 publication requires a device".to_owned(),
-        ))
+        )))
     }
 
     async fn delete_events(&self) -> Result<(), NookError> {
@@ -249,34 +254,35 @@ impl EventStore for S3EventStore<'_> {
                 .await?
                 .into_object_deletion()?;
         }
+        self.require_removed().await?;
+        self.remove_placement().await?;
         SegmentCache::retire(self, pins).await
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::{S3EventStore, S3HeadPublication, S3Storage};
+    use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
     use crate::NookError;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::storage::remote_event::RemoteEventRead;
+
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection,
-        S3HeadNamespace, S3RequestFailure, StoreId,
+        DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
+        S3ManifestPage, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
-    use std::{slice, str};
+    use std::{collections::BTreeSet, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     /// The digest of an event the listing names but no object holds.
     const DIGEST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
-    const EVENTS: &str = "/nook-dev/e2e/meta-secret-nook/idn_abcdefghijk/store_testtoken11/events";
     const KEYS: &str = "e2e/meta-secret-nook/idn_abcdefghijk/store_testtoken11/events";
 
-    struct Fixture {
+    pub(super) struct Fixture {
         connection: S3Connection,
         vault: PlacedNamespace,
         event: EventFixture,
@@ -285,17 +291,17 @@ mod browser_tests {
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                connection: WasmFixture::s3_connection()?,
+                connection: {
+                    let mut draft = WasmFixture::s3_draft();
+                    draft.key_prefix = StoreId::generate()?.to_string();
+                    S3Connection::try_from(draft)?
+                },
                 vault: PlacedNamespace::vault(
                     IdentityId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: EventFixture::new()?,
             })
-        }
-
-        fn digest(&self) -> &str {
-            self.event.event_id.encoded_digest()
         }
 
         fn body(&self) -> anyhow::Result<&str> {
@@ -327,147 +333,6 @@ mod browser_tests {
             contents + "<Contents><Key>" + key + "</Key></Contents>"
         });
         format!("<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>")
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn advisory_wakes_fetch_only_a_changed_publisher_without_listing_events()
-    -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let store = fixture.store();
-        let publisher = DeviceId::parse("0123456789abcdef")?;
-        let publication = || S3HeadPublication {
-            publisher: &publisher,
-            heads: slice::from_ref(&fixture.event.event_id),
-        };
-        let put = store
-            .storage
-            .signer()
-            .publish_head(store.placed, publication())?;
-        let key = put
-            .uri()
-            .path()
-            .strip_prefix("/nook-dev/")
-            .ok_or_else(|| anyhow::anyhow!("missing bucket"))?;
-        let prefix = "prefix=e2e%2Fmeta-secret-nook-heads%2F";
-        let page = format!(
-            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key>\
-             <ETag>&#34;changed&#34;</ETag></Contents></ListBucketResult>"
-        );
-        let stub = FetchStub::install(vec![
-            answer("GET", prefix, 200, &listing(&[])),
-            answer("PUT", key, 200, ""),
-            answer("GET", prefix, 200, &page),
-            answer("GET", key, 200, str::from_utf8(put.body())?),
-            answer("GET", prefix, 200, &page),
-            answer("PUT", key, 403, "denied"),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let before = store
-            .publisher_heads()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert!(before.is_empty());
-        assert!(store.matches_scope(&before));
-        store
-            .publish_head(publication())
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let after = store
-            .publisher_heads()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let changed = store
-            .read_changed(&after, &before)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(
-            changed.into_iter().collect::<Vec<_>>(),
-            vec![fixture.event.event_id.clone()]
-        );
-        let stable = store
-            .publisher_heads()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert!(
-            store
-                .read_changed(&stable, &after)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .is_empty()
-        );
-        assert!(matches!(
-            store.publish_head(publication()).await,
-            Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
-        ));
-        assert_eq!(stub.calls().len(), 6);
-        assert!(
-            stub.calls()
-                .iter()
-                .all(|call| call.contains("meta-secret-nook-heads"))
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn each_inventory_starts_fresh_and_merges_all_pages_of_its_own_namespace()
-    -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let first = format!("{KEYS}/{}.yaml", fixture.digest());
-        let second = format!("{KEYS}/{DIGEST}.yaml");
-        let prefix =
-            "prefix=e2e%2Fmeta-secret-nook%2Fidn_abcdefghijk%2Fstore_testtoken11%2Fevents%2F";
-        let stub = FetchStub::install(vec![
-            answer("GET", prefix, 200, &listing(&[
-                first.clone(),
-                format!("e2e/meta-secret-nook/idn_abcdefghijk/store_otherstore11/events/{DIGEST}.yaml"),
-            ])),
-            answer(
-                "GET",
-                prefix,
-                200,
-                &format!(
-                    "<ListBucketResult><IsTruncated>true</IsTruncated>\
-                 <Contents><Key>{second}</Key></Contents>\
-                 <NextContinuationToken>a/+b=</NextContinuationToken></ListBucketResult>"
-                ),
-            ),
-            answer(
-                "GET",
-                "continuation-token=a%2F%2Bb%3D",
-                200,
-                &listing(&[first, second]),
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let store = fixture.store();
-        let before = store
-            .event_ids()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(before.len(), 1);
-        let after = store
-            .event_ids()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(after.len(), 2);
-        assert!(before.is_subset(&after));
-        assert!(after.iter().any(|id| id.encoded_digest() == DIGEST));
-        assert_eq!(stub.calls().len(), 3);
-        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -511,306 +376,10 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn an_s3_namespace_lists_reads_and_settles_its_event_objects() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let key = format!("{KEYS}/{digest}.yaml");
-        let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[
-                    key.clone(),
-                    format!("{key}.tmp"),
-                    "e2e/notes.txt".to_owned(),
-                ]),
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
-            answer(
-                "PUT",
-                &format!("{EVENTS}/{digest}.yaml"),
-                412,
-                "<Error><Code>PreconditionFailed</Code></Error>",
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let store = fixture.store();
-        let ids = store
-            .event_ids()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(
-            ids.into_iter().collect::<Vec<_>>(),
-            vec![fixture.event.event_id.clone()]
-        );
-        assert_eq!(
-            store
-                .read(&fixture.event.event_id)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            RemoteEventRead::Retrieved(fixture.event.bytes.clone().into())
-        );
-        // A taken key holding the same bytes is the event already stored.
-        store
-            .put_checked(fixture.event.checked(fixture.vault.location())?)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let calls = stub.calls();
-        assert_eq!(calls.len(), 4, "{calls:?}");
-        for call in &calls {
-            assert!(!call.contains("TEST-ONLY"), "{call}");
-        }
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn a_refused_key_and_diverged_bytes_fail_without_the_request() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let _stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                403,
-                "<Error><Code>AccessDenied</Code></Error>",
-            ),
-            answer("PUT", &format!("{EVENTS}/{digest}.yaml"), 412, ""),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                "event: other\n",
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                404,
-                "<Error><Code>NoSuchKey</Code></Error>",
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let store = fixture.store();
-        let refused = store.event_ids().await;
-        assert!(
-            matches!(
-                refused,
-                Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
-            ),
-            "{refused:?}"
-        );
-        let diverged = store
-            .put_checked(fixture.event.checked(fixture.vault.location())?)
-            .await;
-        assert!(
-            matches!(
-                diverged,
-                Err(NookError::S3Request(
-                    S3RequestFailure::EventContentDiverged { .. }
-                ))
-            ),
-            "{diverged:?}"
-        );
-        assert_eq!(
-            store
-                .read(&fixture.event.event_id)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            RemoteEventRead::Unavailable
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn every_listed_event_is_read_and_a_vanished_one_left_out() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[
-                    format!("{KEYS}/{digest}.yaml"),
-                    format!("{KEYS}/{DIGEST}.yaml"),
-                ]),
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{DIGEST}.yaml"),
-                404,
-                "<Error><Code>NoSuchKey</Code></Error>",
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let events = fixture
-            .store()
-            .events()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(events.len(), 1);
-        assert!(
-            events
-                .iter()
-                .all(|event| event.event_id == fixture.event.event_id)
-        );
-        assert_eq!(stub.calls().len(), 3);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn legacy_grants_still_delete_events_when_advisory_listing_is_denied()
-    -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let key = format!("{KEYS}/{digest}.yaml");
-        let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[key.clone(), format!("{KEYS}/../x.yaml")]),
-            ),
-            answer("DELETE", &format!("{EVENTS}/{digest}.yaml"), 204, ""),
-            answer("GET", "meta-secret-nook-heads", 403, "denied"),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        fixture
-            .store()
-            .delete_events()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        // The listed `..` key is never echoed into a request.
-        let calls = stub.calls();
-        assert_eq!(calls.len(), 3);
-        assert_eq!(
-            calls
-                .iter()
-                .filter(|call| call.starts_with("DELETE "))
-                .count(),
-            1,
-            "{calls:?}"
-        );
-        assert!(calls.iter().all(|call| !call.contains("..")), "{calls:?}");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn removal_reconstructs_scoped_head_keys_and_refuses_unrelated_prefixes()
-    -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let store = fixture.store();
-        let location = S3HeadNamespace {
-            placed: store.placed,
-            connection: store.storage.connection,
-        };
-        let key = format!("{}{}.json", location.listing().prefix, "ab".repeat(32));
-        let page = format!(
-            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key>\
-             <ETag>current</ETag></Contents></ListBucketResult>"
-        );
-        let stub = FetchStub::install(vec![
-            answer("GET", "list-type=2", 200, &listing(&[])),
-            answer("GET", "meta-secret-nook-heads", 200, &page),
-            answer("DELETE", &key, 204, ""),
-            answer("GET", "list-type=2", 200, &listing(&[])),
-            answer(
-                "GET",
-                "meta-secret-nook-heads",
-                200,
-                &page.replace(&key, "other/publisher.json"),
-            ),
-            answer(
-                "GET",
-                "meta-secret-nook-heads",
-                200,
-                &format!("{page}{}", " ".repeat(256 * 1024)),
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        for _ in 0..2 {
-            store
-                .delete_events()
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?;
-        }
-        assert!(matches!(
-            store.publisher_heads().await,
-            Err(NookError::S3Request(S3RequestFailure::MalformedResponse))
-        ));
-        let calls = stub.calls();
-        assert_eq!(calls.len(), 6);
-        assert_eq!(
-            calls
-                .iter()
-                .filter(|call| call.starts_with("DELETE "))
-                .count(),
-            1
-        );
-        assert!(
-            calls
-                .iter()
-                .any(|call| call.starts_with("DELETE ") && call.ends_with(&key))
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
     async fn namespaces_are_read_from_identity_folders_and_unrelated_folders_ignored()
     -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
+        let mut fixture = Fixture::new()?;
+        fixture.connection = WasmFixture::s3_connection()?;
         let _stub = FetchStub::install(vec![
             answer(
                 "GET",
