@@ -10,8 +10,13 @@ type VaultSyncInterval =
     }
   | { readonly kind: VaultSyncIntervalPhase.Stopped };
 
-type VaultSyncScheduleRequest = {
-  readonly callback: () => void;
+export enum VaultSyncTrigger {
+  Periodic = "periodic",
+  Resume = "resume",
+}
+
+export type SyncScheduleRequest = {
+  readonly callback: (trigger?: VaultSyncTrigger) => void;
   readonly intervalMs: number;
 };
 
@@ -28,17 +33,17 @@ export class ActiveVaultSyncSchedule {
       this.wakeTimer !== false
     )
       return;
-    this.wakeTimer = setTimeout(this.tick, 200);
+    this.wakeTimer = setTimeout(() => this.tick(VaultSyncTrigger.Resume), 200);
   };
 
   private readonly visible = (): void => {
     if (document.visibilityState === "visible") this.wake();
   };
 
-  private readonly tick = (): void => {
+  private readonly tick = (trigger: VaultSyncTrigger): void => {
     this.cancelWake();
     if (this.interval.kind === VaultSyncIntervalPhase.Scheduled)
-      this.request.callback();
+      this.request.callback(trigger);
   };
 
   private cancelWake(): void {
@@ -46,10 +51,13 @@ export class ActiveVaultSyncSchedule {
     this.wakeTimer = false;
   }
 
-  constructor(private readonly request: VaultSyncScheduleRequest) {
+  constructor(private readonly request: SyncScheduleRequest) {
     this.interval = {
       kind: VaultSyncIntervalPhase.Scheduled,
-      timer: setInterval(this.tick, request.intervalMs),
+      timer: setInterval(
+        () => this.tick(VaultSyncTrigger.Periodic),
+        request.intervalMs,
+      ),
     };
     window.addEventListener("online", this.wake);
     window.addEventListener("focus", this.wake);

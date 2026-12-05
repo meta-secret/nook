@@ -25,6 +25,7 @@ import {
   ProviderSyncMetadataUpdateOutcome,
   VaultSyncActions,
 } from '$lib/vault/sync.svelte'
+import { VaultSyncTrigger } from '$lib/vault/sync-schedule'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { VaultState } from '$lib/vault.svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -167,7 +168,90 @@ function providerRound() {
   return { manager, state, follow, eventLog, merge, hydrate }
 }
 
+function wakeRound() {
+  const fixture = providerRound()
+  const { manager, state } = fixture
+  const [first] = state.providers
+  if (!first) throw new Error('Missing S3 mount')
+  const mount: Parameters<typeof ProviderRowFixture.s3>[0] = {
+    id: 'object-store',
+    storeId: first.storeId,
+  }
+  state.providers = [
+    { ...ProviderRowFixture.s3(mount), syncCheckpoint: first.syncCheckpoint },
+  ]
+  const hint = vi
+    .spyOn(manager, 'should_sync_vault_on_wake')
+    .mockResolvedValue(false)
+  const request: Parameters<VaultState['syncFromSyncProviders']>[0] = {
+    visibility: ProviderSyncVisibility.Quiet,
+    freshness: ProviderSyncFreshness.Scheduled,
+    trigger: VaultSyncTrigger.Resume,
+  }
+  return { ...fixture, hint, request, other: first }
+}
+
 describe('provider synchronization', () => {
+  test('an unchanged S3 wake still checks identity without certifying a sync or reading joins twice', async () => {
+    const { state, hint, merge, follow, request } = wakeRound()
+    const mark = vi.spyOn(state, 'markSynced')
+    expect(await state.syncFromSyncProviders(request)).toEqual(
+      ok(ProviderSyncOutcome.Skipped),
+    )
+    expect(hint).toHaveBeenCalledOnce()
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
+    expect(merge).not.toHaveBeenCalled()
+    expect(follow).toHaveBeenCalledOnce()
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    expect(mark).not.toHaveBeenCalled()
+  })
+
+  test('a deferred mount cannot defer its active siblings', async () => {
+    const { state, other, hint, merge, follow, request } = wakeRound()
+    state.providers = [...state.providers, other]
+    expect(await state.syncFromSyncProviders(request)).toEqual(
+      ok(ProviderSyncOutcome.Skipped),
+    )
+    expect(hint).toHaveBeenCalledOnce()
+    expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+    expect(merge).not.toHaveBeenCalled()
+    expect(follow).toHaveBeenCalledOnce()
+  })
+
+  test.each(['changed', 'failed'])(
+    'a %s S3 hint falls back to full synchronization',
+    async (kind) => {
+      const { state, hint, request } = wakeRound()
+      if (kind === 'changed') hint.mockResolvedValue(true)
+      else hint.mockRejectedValue(new Error('No advisory marker'))
+      expect(await state.syncFromSyncProviders(request)).toEqual(
+        ok(ProviderSyncOutcome.Synced),
+      )
+      expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+    },
+  )
+
+  test('a hint cannot defer manual, forced or periodic checks', async () => {
+    const { state, hint, request } = wakeRound()
+    const forced: typeof request = {
+      ...request,
+      freshness: ProviderSyncFreshness.Forced,
+    }
+    const periodic: typeof request = {
+      ...request,
+      trigger: VaultSyncTrigger.Periodic,
+    }
+    expect(await state.manualSync()).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(await state.syncFromSyncProviders(forced)).toEqual(
+      ok(ProviderSyncOutcome.Synced),
+    )
+    expect(await state.syncFromSyncProviders(periodic)).toEqual(
+      ok(ProviderSyncOutcome.Synced),
+    )
+    expect(hint).not.toHaveBeenCalled()
+    expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledTimes(3)
+  })
+
   test.each(['manual', 'scheduled', 'fan-out'])(
     'a %s round pulls each provider once and reconciles the keyring once',
     async (trigger) => {

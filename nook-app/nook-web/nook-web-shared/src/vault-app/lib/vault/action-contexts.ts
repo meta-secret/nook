@@ -1,3 +1,8 @@
+import type {
+  SyncScheduleRequest,
+  VaultSyncTrigger,
+} from "$lib/vault/sync-schedule";
+export type { SyncScheduleRequest } from "$lib/vault/sync-schedule";
 import type { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
@@ -189,6 +194,7 @@ export enum InitialProviderConnection {
 }
 
 export type ProviderSyncRequest = {
+  readonly trigger?: VaultSyncTrigger;
   readonly rosterRound?: ProviderRosterRound;
   /** A pull alone cannot certify that a new mount published its first events. */
   readonly initialConnection?: InitialProviderConnection;
@@ -308,11 +314,6 @@ type SyncSessionFields = Pick<
   | "vaultMembers"
 >;
 
-export type SyncScheduleRequest = {
-  readonly callback: () => void;
-  readonly intervalMs: number;
-};
-
 type SyncStateFields = Pick<
   VaultSyncState,
   | "beginManualProviderSync"
@@ -337,6 +338,7 @@ type StorageTimeoutRace<T, E> = {
 };
 
 export type SyncFromProvidersRequest = {
+  readonly trigger?: VaultSyncTrigger;
   readonly visibility: ProviderSyncVisibility;
   readonly freshness: ProviderSyncFreshness;
 };

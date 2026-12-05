@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { ActiveVaultSyncSchedule } from '$lib/vault/sync-schedule'
+import {
+  ActiveVaultSyncSchedule,
+  VaultSyncTrigger,
+} from '$lib/vault/sync-schedule'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -19,9 +22,10 @@ describe('active vault sync schedule', () => {
       window.dispatchEvent(new Event('online'))
       document.dispatchEvent(new Event('visibilitychange'))
       await vi.advanceTimersByTimeAsync(500)
-      expect(callback).toHaveBeenCalledOnce()
+      expect(callback).toHaveBeenCalledExactlyOnceWith(VaultSyncTrigger.Resume)
       await vi.advanceTimersByTimeAsync(500)
       expect(callback).toHaveBeenCalledTimes(2)
+      expect(callback).toHaveBeenLastCalledWith(VaultSyncTrigger.Periodic)
       window.dispatchEvent(new Event('focus'))
       schedule.stop()
       window.dispatchEvent(new Event('online'))

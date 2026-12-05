@@ -4,10 +4,12 @@ import type { StorageProvider } from "$lib/auth/providers";
 import type { SyncActionsContext } from "$lib/vault/action-contexts";
 
 /** A single all-provider pass. Only completed pulls of the same binding
- * may stand in for the otherwise identical remote join merge. */
+ * replace a remote join merge. An advisory deferral only cancels an extra
+ * wake for that mount; ordinary synchronization remains due. */
 export class ProviderRosterRound {
   readonly providers: readonly StorageProvider[];
   private readonly pulled = new SvelteSet<string>();
+  private readonly deferred = new SvelteSet<string>();
   private readonly authenticated: boolean;
   private readonly epoch: number;
   private readonly vault: SyncActionsContext["activeVault"];
@@ -34,6 +36,14 @@ export class ProviderRosterRound {
     );
   }
 
+  get mountsCurrent(): boolean {
+    return (
+      this.current &&
+      this.providers.every((row) => this.accepts(row.id)) &&
+      this.state.syncProviders.length === this.providers.length
+    );
+  }
+
   accepts(providerId: string): boolean {
     const live = this.state.providers.find((row) => row.id === providerId);
     return this.current && Boolean(live && this.sameMount(live));
@@ -56,10 +66,21 @@ export class ProviderRosterRound {
       this.pulled.add(provider.id);
   }
 
+  deferWake(provider: StorageProvider): void {
+    if (this.accepts(provider.id) && this.sameMount(provider))
+      this.deferred.add(provider.id);
+  }
+
+  get allDeferred(): boolean {
+    return (
+      this.providers.length > 0 && this.deferred.size === this.providers.length
+    );
+  }
+
   includes(provider: StorageProvider): boolean {
     return (
       this.accepts(provider.id) &&
-      this.pulled.has(provider.id) &&
+      (this.pulled.has(provider.id) || this.deferred.has(provider.id)) &&
       this.sameMount(provider)
     );
   }

@@ -1,3 +1,4 @@
+import { VaultSyncTrigger } from "$lib/vault/sync-schedule";
 import { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { ProviderSyncOutcome } from "$lib/vault/provider-sync.svelte";
@@ -93,6 +94,7 @@ type RosterHydrationSnapshot = {
 };
 
 type ProviderSyncBatch = {
+  readonly trigger?: VaultSyncTrigger;
   readonly visibility: ProviderSyncVisibility;
   readonly rosterRound: ProviderRosterRound;
 };
@@ -102,6 +104,7 @@ type FanOutSyncExecution = {
 };
 
 type StorageSyncExecution = {
+  readonly trigger?: VaultSyncTrigger;
   readonly freshness: ProviderSyncFreshness;
 };
 
@@ -182,12 +185,13 @@ export class VaultSyncActions {
       };
       return storageOk(outcome);
     }
-    const stale = (): boolean => Boolean(round && !round.current);
+    const reads = new ProviderRosterRound(state);
+    const stale = (): boolean =>
+      !reads.current || Boolean(round && !round.current);
     const replaced = (): VaultStorageFailure =>
       new VaultStorageFailure(StorageOperationFailureKind.GenerationChanged);
     const mergedJoins: JoinRequest[] = [];
     try {
-      const reads = new ProviderRosterRound(state);
       for (const provider of reads.providers) {
         if (stale() || !reads.accepts(provider.id))
           return storageErr(replaced());
@@ -225,12 +229,12 @@ export class VaultSyncActions {
         if (!reads.accepts(provider.id)) return storageErr(replaced());
       }
       const snapshot = await state.enqueueStorage(async () => {
-        if (stale()) return storageErr(replaced());
+        if (stale() || !reads.mountsCurrent) return storageErr(replaced());
         const admitted = state.admitManager();
         if (admitted.isErr()) return storageErr(admitted.error);
         try {
           await admitted.value.ensure_vault_roster_hydrated_js();
-          if (stale()) return storageErr(replaced());
+          if (stale() || !reads.mountsCurrent) return storageErr(replaced());
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));
         }
@@ -254,7 +258,7 @@ export class VaultSyncActions {
       if (snapshot.isErr()) {
         return storageErr(snapshot.error);
       }
-      if (stale()) {
+      if (stale() || !reads.mountsCurrent) {
         for (const join of snapshot.value.pendingJoins) join.free();
         for (const member of snapshot.value.vaultMembers) member.free();
         return storageErr(replaced());
@@ -278,6 +282,7 @@ export class VaultSyncActions {
   }
 
   async syncFromSyncProviders({
+    trigger = VaultSyncTrigger.Periodic,
     visibility,
     freshness,
   }: SyncFromProvidersExecution): Promise<VaultSynchronizationResult> {
@@ -302,10 +307,18 @@ export class VaultSyncActions {
     state.isSyncing = true;
     try {
       await PaintOpportunity.next();
-      const batch: ProviderSyncBatch = { visibility, rosterRound };
+      const batch: ProviderSyncBatch = {
+        visibility,
+        rosterRound,
+        trigger:
+          freshness === ProviderSyncFreshness.Scheduled
+            ? trigger
+            : VaultSyncTrigger.Periodic,
+      };
       const synchronized = await this.synchronizeProviders(batch);
       if (synchronized.isErr()) return synchronized;
-      if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
+      if (!rosterRound.current || rosterRound.allDeferred)
+        return storageOk(ProviderSyncOutcome.Skipped);
       const publication = await new ExtensionSyncPublication(
         state,
       ).publishExtensionEventLogUpdateForVault();
@@ -320,6 +333,7 @@ export class VaultSyncActions {
   }
 
   private async synchronizeProviders({
+    trigger = VaultSyncTrigger.Periodic,
     visibility,
     rosterRound,
   }: ProviderSyncBatch): Promise<VaultSynchronizationResult> {
@@ -329,6 +343,7 @@ export class VaultSyncActions {
       if (!rosterRound.current) return storageOk(ProviderSyncOutcome.Skipped);
       const syncRequest: Parameters<typeof state.syncProviderById>[0] = {
         providerId: provider.id,
+        trigger,
         rosterRound,
         visibility,
         failureHandling: ProviderSyncFailureHandling.Capture,
@@ -342,12 +357,7 @@ export class VaultSyncActions {
     if (state.isAuthenticated && rosterRound.providers.length > 0) {
       const roster = await state.hydrateMultiDeviceState(rosterRound);
       if (roster.isErr()) return storageErr(roster.error);
-      if (
-        !rosterRound.current ||
-        !rosterRound.providers.every((provider) =>
-          rosterRound.accepts(provider.id),
-        )
-      )
+      if (!rosterRound.mountsCurrent)
         return storageOk(ProviderSyncOutcome.Skipped);
     }
     return storageOk(outcome);
@@ -611,7 +621,7 @@ export class VaultSyncActions {
     }
     const scheduledEpoch = state.sessionEpoch;
     const scheduleSyncArgs: Parameters<typeof state.scheduleSync>[0] = {
-      callback: () => {
+      callback: (trigger = VaultSyncTrigger.Periodic) => {
         if (
           state.localDataDeletionStarted ||
           !this.automaticSyncBelongsToCurrentSession(scheduledEpoch)
@@ -632,16 +642,22 @@ export class VaultSyncActions {
         }
         const sessionEpoch = state.sessionEpoch;
         const errorMsgRevision = state.errorMsgRevision;
-        void state
-          .syncFromStorage(ProviderSyncFreshness.Scheduled)
-          .then((synchronized) => {
-            const automaticSyncResult: AutomaticSyncResult = {
-              sessionEpoch,
-              errorMsgRevision,
-              synchronized,
-            };
-            this.handleAutomaticSyncResult(automaticSyncResult);
-          });
+        const request: StorageSyncExecution = {
+          freshness: ProviderSyncFreshness.Scheduled,
+          trigger,
+        };
+        const operation =
+          trigger === VaultSyncTrigger.Resume
+            ? this.syncFromStorage(request)
+            : state.syncFromStorage(ProviderSyncFreshness.Scheduled);
+        void operation.then((synchronized) => {
+          const automaticSyncResult: AutomaticSyncResult = {
+            sessionEpoch,
+            errorMsgRevision,
+            synchronized,
+          };
+          this.handleAutomaticSyncResult(automaticSyncResult);
+        });
       },
       intervalMs,
     };
@@ -656,6 +672,7 @@ export class VaultSyncActions {
   }
 
   async syncFromStorage({
+    trigger = VaultSyncTrigger.Periodic,
     freshness,
   }: StorageSyncExecution): Promise<VaultSynchronizationResult> {
     const state = this.state;
@@ -684,6 +701,7 @@ export class VaultSyncActions {
       const syncRequest: Parameters<typeof state.syncFromSyncProviders>[0] = {
         visibility: ProviderSyncVisibility.Quiet,
         freshness,
+        trigger,
       };
       return state.syncFromSyncProviders(syncRequest);
     }
