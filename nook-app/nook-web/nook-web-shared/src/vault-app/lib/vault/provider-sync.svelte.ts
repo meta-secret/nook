@@ -126,6 +126,7 @@ export class ProviderSyncActions {
 
   async syncProviderById({
     initialConnection,
+    rosterRound,
     providerId,
     visibility,
     failureHandling,
@@ -151,6 +152,7 @@ export class ProviderSyncActions {
       provider.provider.type !== "local-folder" &&
       !initialConnection &&
       provider.syncCheckpoint?.state !== "synced";
+    let rosterPulled = provider.provider.type === "local-folder";
     state.beginManualProviderSync(providerId);
     if (visibility === ProviderSyncVisibility.Visible) state.errorMsg = "";
     try {
@@ -183,7 +185,16 @@ export class ProviderSyncActions {
             promise: new VaultStorageSynchronization(synchronizationArgs).run(),
             releaseLateValue: (result) => result.free(),
           };
-          return state.raceStorageTimeout(timeoutRequest);
+          const result = await state.raceStorageTimeout(timeoutRequest);
+          if (result.isOk() && rosterRound) {
+            try {
+              rosterPulled = admitted.value.event_log_mode();
+            } catch (failure) {
+              result.value.free();
+              return err(new NativeVaultStorageFailure(failure));
+            }
+          }
+          return result;
         });
         if (synced.isErr()) {
           const failurePresentation: ProviderFailurePresentation = {
@@ -193,6 +204,10 @@ export class ProviderSyncActions {
             failure: synced.error,
           };
           return this.presentFailure(failurePresentation);
+        }
+        if (rosterRound && !rosterRound.current) {
+          synced.value.free();
+          return ok(ProviderSyncOutcome.Skipped);
         }
         const applied = state.applyVaultSyncResult(synced.value);
         if (applied.isErr()) {
@@ -205,20 +220,26 @@ export class ProviderSyncActions {
           return this.presentFailure(failurePresentation);
         }
       }
+      if (rosterRound && !rosterRound.current)
+        return ok(ProviderSyncOutcome.Skipped);
       if (state.isAuthenticated) {
         const secretRefresh1 = await state.refreshSecretsFromSession();
         if (secretRefresh1.isErr()) {
           return err(secretRefresh1.error);
         }
       }
+      if (rosterRound && !rosterRound.current)
+        return ok(ProviderSyncOutcome.Skipped);
       const conflicts = await state.refreshReplacementConflicts();
       if (conflicts.isErr()) {
         return err(conflicts.error);
       }
-      if (state.isAuthenticated) {
+      if (state.isAuthenticated && !rosterRound) {
         const roster = await state.hydrateMultiDeviceState();
         if (roster.isErr()) return err(roster.error);
       }
+      if (rosterRound && !rosterRound.current)
+        return ok(ProviderSyncOutcome.Skipped);
       if (unconfirmed && state.isAuthenticated)
         return ok(ProviderSyncOutcome.Skipped);
       // Scheduled sync can successfully pull an empty event log after a
@@ -237,6 +258,8 @@ export class ProviderSyncActions {
           };
           return this.presentFailure(failurePresentation);
         }
+        if (rosterRound && !rosterRound.current)
+          return ok(ProviderSyncOutcome.Skipped);
         const metadataRequest: Parameters<
           typeof state.updateProviderSyncMetadata
         >[0] = {
@@ -256,6 +279,7 @@ export class ProviderSyncActions {
           return this.presentFailure(failurePresentation);
         }
       }
+      if (rosterPulled) rosterRound?.record(provider);
       log.debug("provider sync finished");
       return ok(ProviderSyncOutcome.Synced);
     } finally {

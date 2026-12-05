@@ -25,7 +25,8 @@ import {
   ProviderSyncMetadataUpdateOutcome,
   VaultSyncActions,
 } from '$lib/vault/sync.svelte'
-import type { VaultState } from '$lib/vault.svelte'
+import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { VaultState } from '$lib/vault.svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { VaultAccessStatus } from '$lib/nook'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -123,7 +124,136 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+function providerRound() {
+  const { manager, state } = providerSyncScenario(true)
+  state.openActiveVault('joiner-store')
+  const github = githubProvider()
+  const driveRequest: Parameters<typeof ProviderRowFixture.googleDrive>[0] = {
+    id: 'drive',
+    storeId: github.storeId,
+  }
+  state.providers = [github, ProviderRowFixture.googleDrive(driveRequest)].map(
+    (provider): StorageProvider => ({
+      ...provider,
+      syncCheckpoint: {
+        state: 'synced',
+        version: { state: 'version', version: 1 },
+        synced_at: '2026-01-01T00:00:00.000Z',
+        revision: { state: 'unknown' },
+        common_content_hash: 'fixture',
+      },
+    }),
+  )
+  vi.spyOn(state, 'syncProviders', 'get').mockImplementation(
+    () => state.providers,
+  )
+  vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
+    ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
+  )
+  state.hydrateMultiDeviceState =
+    VaultState.prototype.hydrateMultiDeviceState.bind(state)
+  const follow = vi
+    .spyOn(state.identityControl, 'followOpenVault')
+    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+  const eventLog = vi.spyOn(manager, 'event_log_mode').mockReturnValue(true)
+  const merge = vi
+    .spyOn(manager, 'merge_remote_joins_from_provider')
+    .mockResolvedValue([])
+  const hydrate = vi
+    .spyOn(manager, 'ensure_vault_roster_hydrated_js')
+    .mockResolvedValue(true)
+  vi.spyOn(manager, 'list_pending_joins').mockReturnValue([])
+  vi.spyOn(manager, 'list_vault_members').mockReturnValue([])
+  return { manager, state, follow, eventLog, merge, hydrate }
+}
+
 describe('provider synchronization', () => {
+  test.each(['manual', 'scheduled', 'fan-out'])(
+    'a %s round pulls each provider once and reconciles the keyring once',
+    async (trigger) => {
+      const { state, follow, merge, hydrate } = providerRound()
+      const request: Parameters<VaultState['syncFromSyncProviders']>[0] = {
+        visibility: ProviderSyncVisibility.Quiet,
+        freshness: ProviderSyncFreshness.Scheduled,
+      }
+      const result = await (trigger === 'manual'
+        ? state.manualSync()
+        : trigger === 'scheduled'
+          ? state.syncFromSyncProviders(request)
+          : state.runFanOutSyncToProviders(ProviderSyncVisibility.Quiet))
+      expect(result).toEqual(ok(ProviderSyncOutcome.Synced))
+      expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledTimes(2)
+      expect(merge).not.toHaveBeenCalled()
+      expect(hydrate).toHaveBeenCalledOnce()
+      expect(follow).toHaveBeenCalledOnce()
+      expect(state.updateProviderSyncMetadata).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  test('a replaced session discards an in-flight result without refreshing the replacement vault', async () => {
+    const { state, follow, merge } = providerRound()
+    const result = approvedSyncResult()
+    vi.mocked(VaultStorageSynchronization.prototype.run).mockImplementationOnce(
+      async () => {
+        state.sessionEpoch++
+        return ok(result)
+      },
+    )
+    expect(await state.manualSync()).toEqual(ok(ProviderSyncOutcome.Skipped))
+    expect(result.free).toHaveBeenCalledOnce()
+    expect(state.applyVaultSyncResult).not.toHaveBeenCalled()
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    expect(merge).not.toHaveBeenCalled()
+    expect(follow).not.toHaveBeenCalled()
+  })
+
+  test('a replaced binding under the same row id cannot borrow a prior pull', async () => {
+    const { state, merge } = providerRound()
+    vi.mocked(state.updateProviderSyncMetadata).mockImplementationOnce(
+      async () => {
+        state.providers = state.providers.map((row) =>
+          row.id === 'joiner-provider'
+            ? {
+                ...row,
+                provider: {
+                  type: 'github',
+                  token: 'TEST-ONLY-replacement',
+                  repository: { state: 'repository', value: 'replacement' },
+                },
+              }
+            : row,
+        )
+        return ok(ProviderSyncMetadataUpdateOutcome.Updated)
+      },
+    )
+    await state.manualSync()
+    expect(merge).toHaveBeenCalledOnce()
+  })
+
+  test('a legacy pull still reads remote joins once for every provider', async () => {
+    const { state, eventLog, follow, merge } = providerRound()
+    eventLog.mockReturnValue(false)
+    expect(await state.manualSync()).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(merge).toHaveBeenCalledTimes(2)
+    expect(follow).toHaveBeenCalledOnce()
+  })
+
+  test('a captured provider failure cannot prove its roster is current', async () => {
+    const { state, merge } = providerRound()
+    const failure = new VaultStorageFailure(
+      VaultStorageFailureKind.OperationFailed,
+    )
+    vi.mocked(VaultStorageSynchronization.prototype.run).mockResolvedValueOnce(
+      err(failure),
+    )
+    const mark = vi.spyOn(state, 'markSynced')
+    expect(await state.manualSync()).toEqual(
+      ok(ProviderSyncOutcome.FailureCaptured),
+    )
+    expect(merge).toHaveBeenCalledOnce()
+    expect(mark).not.toHaveBeenCalled()
+  })
+
   test('keeps the pending join open after unauthenticated storage sync without reading secrets', async () => {
     const scenario = providerSyncScenario(false)
     scenario.state.openActiveVault('joiner-store')

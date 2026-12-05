@@ -15,21 +15,52 @@ type VaultSyncScheduleRequest = {
   readonly intervalMs: number;
 };
 
-/** Only a scheduled browser interval owns cancellation. Rust still admits every tick. */
+/** Coalesce the event burst when a tab resumes without sliding the periodic
+ * deadline. Every wake uses the same Rust-admitted tick as the interval. */
 export class ActiveVaultSyncSchedule {
   private interval: VaultSyncInterval;
 
-  constructor(request: VaultSyncScheduleRequest) {
+  private wakeTimer: ReturnType<typeof setTimeout> | false = false;
+
+  private readonly wake = (): void => {
+    if (
+      this.interval.kind !== VaultSyncIntervalPhase.Scheduled ||
+      this.wakeTimer !== false
+    )
+      return;
+    this.wakeTimer = setTimeout(this.tick, 200);
+  };
+
+  private readonly visible = (): void => {
+    if (document.visibilityState === "visible") this.wake();
+  };
+
+  private readonly tick = (): void => {
+    this.cancelWake();
+    if (this.interval.kind === VaultSyncIntervalPhase.Scheduled)
+      this.request.callback();
+  };
+
+  private cancelWake(): void {
+    if (this.wakeTimer !== false) clearTimeout(this.wakeTimer);
+    this.wakeTimer = false;
+  }
+
+  constructor(private readonly request: VaultSyncScheduleRequest) {
     this.interval = {
       kind: VaultSyncIntervalPhase.Scheduled,
-      timer: setInterval(() => {
-        if (this.interval.kind === VaultSyncIntervalPhase.Scheduled)
-          request.callback();
-      }, request.intervalMs),
+      timer: setInterval(this.tick, request.intervalMs),
     };
+    window.addEventListener("online", this.wake);
+    window.addEventListener("focus", this.wake);
+    document.addEventListener("visibilitychange", this.visible);
   }
 
   stop(): void {
+    window.removeEventListener("online", this.wake);
+    window.removeEventListener("focus", this.wake);
+    document.removeEventListener("visibilitychange", this.visible);
+    this.cancelWake();
     const interval = this.interval;
     this.interval = { kind: VaultSyncIntervalPhase.Stopped };
     if (interval.kind === VaultSyncIntervalPhase.Scheduled)
