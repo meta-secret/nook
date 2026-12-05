@@ -12,6 +12,7 @@ tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-auth2 = { path = "../nook-auth2" }
 nook-replication = { path = "../nook-replication" }
 base64 = "0.23.1"
+crdts = { version = "7.3.2", default-features = false }
 ed25519-dalek = { version = "3.0.0", features = ["rand_core"] }
 getrandom = "0.4.3"
 hex = "0.4.3"

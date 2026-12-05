@@ -667,6 +667,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crdts"
+version = "7.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "387808c885b79055facbd4b2e806a683fe1bc37abc7dfa5fea1974ad2d4137b0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2126,6 +2135,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "crdts",
  "ed25519-dalek",
  "getrandom",
  "hex",
