@@ -7,6 +7,8 @@ use ed25519_dalek::SigningKey;
 use nook_auth2::{AgeArmoredCiphertext, DeviceId, DevicePublicKey, MemberLabel};
 
 struct Fork {
+    laptop: SigningKey,
+    phone: SigningKey,
     prefix: EventGraph,
     writes: [VaultEvent; 4],
 }
@@ -51,6 +53,8 @@ impl Fork {
             })?;
         }
         Ok(Self {
+            laptop,
+            phone,
             prefix,
             writes: [d, e, fa, fb],
         })
@@ -133,5 +137,41 @@ fn stale_prefix_preserves_both_edits_in_every_delivery_order() -> anyhow::Result
     ] {
         Fork::create(clock)?.check()?;
     }
+    Ok(())
+}
+
+#[test]
+fn independently_signed_successors_commit_to_both_heads_without_resolving_the_password()
+-> anyhow::Result<()> {
+    let fork = Fork::create("2020-01-01T00:00:00Z")?;
+    let [d, e, fa, fb] = &fork.writes;
+    let a = fork.receive(&[d, fa, fb, e])?;
+    let b = fork.receive(&[e, fb, fa, d])?;
+    assert_eq!(a.heads(), b.heads());
+    assert_eq!(a.heads().len(), 2);
+    // Ordinary writes acknowledge the same past independently. Neither
+    // writer may silently choose a password just by covering both tips.
+    let first = Fixture::secret_created(a.heads(), "secret_after0001", &fork.laptop)?;
+    let second = Fixture::secret_created(b.heads(), "secret_after0002", &fork.phone)?;
+    let mut forged = first.clone();
+    forged.body.parents.truncate(1);
+    assert_eq!(forged.body.parents.len(), 1);
+    assert!(forged.validate_actor_signature().is_err());
+    let left = Fixture::insert(ProjectionGraphInsert {
+        graph: a,
+        event: first,
+    })?;
+    let right = Fixture::insert(ProjectionGraphInsert {
+        graph: b,
+        event: second,
+    })?;
+    let ab = left.clone().union(&right);
+    let ba = right.union(&left);
+    assert_eq!(ab.heads(), ba.heads());
+    assert_eq!(ab.heads().len(), 2);
+    let joined = VaultProjection::from_graph(&ab, STORE)?;
+    assert_eq!(joined, VaultProjection::from_graph(&ba, STORE)?);
+    assert_eq!(joined.live_secrets(&ab).len(), 6);
+    assert_eq!(joined.replacement_conflicts.len(), 1);
     Ok(())
 }
