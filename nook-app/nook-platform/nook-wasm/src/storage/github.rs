@@ -18,7 +18,7 @@ pub(crate) use response_mapping::{
 };
 
 use js_sys::Date;
-use nook_core::ProviderSecretText;
+use nook_core::{ProviderSecretText, Sha256Hex};
 use reqwest::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use reqwest::{Client, Method, RequestBuilder, StatusCode};
 
@@ -101,8 +101,16 @@ impl GitHubStorageClient<'_> {
     }
 }
 
+pub(crate) struct GitHubOwner {
+    pub(crate) login: String,
+    pub(crate) account: Sha256Hex,
+}
+
 impl GitHubStorageClient<'_> {
     pub(crate) async fn fetch_github_username(&self) -> Result<String, NookError> {
+        Ok(self.authenticated_owner().await?.login)
+    }
+    pub(crate) async fn authenticated_owner(&self) -> Result<GitHubOwner, NookError> {
         let response = self
             .call(GitHubRequest {
                 method: Method::GET,

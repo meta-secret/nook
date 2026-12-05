@@ -23,7 +23,7 @@ use super::remote_event::RemoteEventRead;
 
 mod discovery;
 pub(crate) use discovery::{
-    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication,
+    GitHubCheckpoint, GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication,
 };
 mod namespace;
 mod vault_listing;

@@ -3,7 +3,7 @@
 use super::super::{CheckedEventWrite, GitHubRepoResponse};
 use super::{
     GitHubDiscovery, GitHubEventStore, GitHubRepository, GitHubRequest, GitHubStorageClient,
-    GitSha, Inventory, NookError, Revision, Scope,
+    GitSha, Inventory, NookError, ObservedListing, Revision, Scope,
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -93,6 +93,7 @@ struct Created {
 #[cfg_attr(test, derive(Serialize))]
 struct InitialCommit {
     sha: GitSha,
+    tree: Revision,
     parents: Vec<Revision>,
 }
 #[derive(Serialize)]
@@ -170,7 +171,7 @@ struct Blob {
 }
 
 impl Answer {
-    fn confirmed(self, parent: &GitSha) -> Result<GitSha, NookError> {
+    fn confirmed(self, parent: &GitSha) -> Result<Commit, NookError> {
         if !self.errors.is_empty() {
             if self.errors.iter().all(|error| {
                 matches!(
@@ -190,7 +191,7 @@ impl Answer {
         if &result.commit.oid == parent || result.commit.oid == result.commit.tree.oid {
             return Err(NookError::CloudInventoryConflict);
         }
-        Ok(result.commit.oid)
+        Ok(result.commit)
     }
 }
 
@@ -198,7 +199,7 @@ impl GitHubEventStore<'_> {
     const MESSAGE: &'static str = "Append encrypted Nook events";
     const MUTATION: &'static str = "mutation Append($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid tree { oid } } } }";
 
-    async fn create_root(&self, first: &Addition) -> Result<GitSha, NookError> {
+    async fn create_root(&self, first: &Addition) -> Result<Commit, NookError> {
         let url = format!(
             "https://api.github.com/repos/{}/contents/{}",
             self.repo, first.path
@@ -220,7 +221,12 @@ impl GitHubEventStore<'_> {
                 if !created.commit.parents.is_empty() {
                     return Err(NookError::CloudInventoryConflict);
                 }
-                Ok(created.commit.sha)
+                Ok(Commit {
+                    oid: created.commit.sha,
+                    tree: Tree {
+                        oid: created.commit.tree.sha,
+                    },
+                })
             }
             StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY => {
                 Err(NookError::CloudInventoryConflict)
@@ -237,7 +243,7 @@ impl GitHubEventStore<'_> {
         branch: Branch<'_>,
         parent: &GitSha,
         additions: &[Addition],
-    ) -> Result<GitSha, NookError> {
+    ) -> Result<Commit, NookError> {
         let input = CommitInput {
             branch,
             expected_head_oid: parent,
@@ -349,9 +355,15 @@ impl GitHubEventStore<'_> {
         )?;
         let empty = Inventory::empty(&scope.location);
         let (inventory, head) = match &*request.discovery {
-            GitHubDiscovery::Complete(old) if old.scope == scope => {
-                (&old.inventory, Some(old.commit.clone()))
-            }
+            GitHubDiscovery::Complete(old) if old.scope == scope => (
+                &old.inventory,
+                Some(Commit {
+                    oid: old.commit.clone(),
+                    tree: Tree {
+                        oid: old.tree.clone(),
+                    },
+                }),
+            ),
             GitHubDiscovery::Empty(saved) if **saved == scope => (&empty, None),
             _ => return Err(NookError::CloudInventoryConflict),
         };
@@ -372,24 +384,44 @@ impl GitHubEventStore<'_> {
                 self.create_root(first).await?
             }
         };
-        if pending.is_empty() {
-            return Ok(());
+        if !pending.is_empty() {
+            let name = self.default_branch(&scope).await?;
+            while !pending.is_empty() {
+                let (batch, rest) = Addition::batch(pending)?;
+                parent = self
+                    .commit(
+                        Branch {
+                            repository_name_with_owner: self.repo,
+                            branch_name: &name,
+                        },
+                        &parent.oid,
+                        batch,
+                    )
+                    .await?;
+                pending = rest;
+            }
         }
-        let name = self.default_branch(&scope).await?;
-        while !pending.is_empty() {
-            let (batch, rest) = Addition::batch(pending)?;
-            parent = self
-                .commit(
-                    Branch {
-                        repository_name_with_owner: self.repo,
-                        branch_name: &name,
-                    },
-                    &parent,
-                    batch,
+        // Advance only after every conditional commit was confirmed. Never
+        // predict a branch tip for a partial or ambiguous publication.
+        let mut blobs = inventory.blobs.clone();
+        for event in request.events {
+            blobs.entry(event.event_id().clone()).or_insert_with(|| {
+                GitSha(
+                    GitBlobChecksum::of(&event.bytes().to_vec().into())
+                        .as_str()
+                        .to_owned(),
                 )
-                .await?;
-            pending = rest;
+            });
         }
+        *request.discovery = GitHubDiscovery::Complete(Box::new(ObservedListing {
+            scope,
+            commit: parent.oid,
+            tree: parent.tree.oid,
+            inventory: Inventory {
+                placement: VaultPlacement::Filed(self.placed.clone()),
+                blobs,
+            },
+        }));
         Ok(())
     }
     pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
@@ -428,7 +460,7 @@ impl GitHubEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-    use super::super::ObservedListing;
+
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};

@@ -300,7 +300,7 @@ mod browser_tests {
         const USER: &str = "api.github.com/user";
         const REPO: &str = "api.github.com/repos/owner/chosen";
         const TREE: &str = "chosen/git/trees/main?recursive=1";
-        let user = || FetchRoute::ok("GET", USER, r#"{"login":"owner"}"#);
+        let user = || FetchRoute::ok("GET", USER, r#"{"login":"owner","node_id":"MDQ6VXNlcjE="}"#);
         let repo = || FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#);
         let source = NookRemoteSource::Github {
             token: WasmFixture::secret("test-token")?,
