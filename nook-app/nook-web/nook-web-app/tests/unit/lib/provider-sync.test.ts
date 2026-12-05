@@ -26,7 +26,7 @@ import {
   ProviderSyncMetadataUpdateOutcome,
   VaultSyncActions,
 } from '$lib/vault/sync.svelte'
-import { VaultSyncTrigger } from '$lib/vault/sync-schedule'
+import { VaultSyncTick, VaultSyncTrigger } from '$lib/vault/sync-schedule'
 import { EventOutboxRequestKind } from '$lib/vault/sync-operation-state'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { VaultState } from '$lib/vault.svelte'
@@ -59,13 +59,18 @@ function githubProvider(): StorageProvider {
   }
 }
 
+enum RemoteChange {
+  Changed = 'changed',
+  Unchanged = 'unchanged',
+}
+
 function approvedSyncResult(
-  change: 'changed' | 'unchanged' = 'changed',
+  change = RemoteChange.Changed,
 ): NookVaultSyncResult {
   return {
     accessState: NookVaultSyncAccessState.Assessed,
     accessStatus: VaultAccessStatus.Ready,
-    changed: change === 'changed',
+    changed: change === RemoteChange.Changed,
     pendingJoins: [],
     secrets: [],
     vaultMembers: [],
@@ -256,7 +261,7 @@ describe('provider synchronization', () => {
     vi.useFakeTimers()
     const { state } = providerRound()
     const sync = vi.mocked(VaultStorageSynchronization.prototype.run)
-    const unchanged = approvedSyncResult('unchanged')
+    const unchanged = approvedSyncResult(RemoteChange.Unchanged)
     sync.mockResolvedValue(ok(unchanged))
     const nextIdleInterval = vi.fn((current: number) =>
       state.runtimeConfig.next_vault_sync_interval_ms(1000, current),
@@ -269,6 +274,7 @@ describe('provider synchronization', () => {
     const schedule: Parameters<typeof state.scheduleSync>[0] = {
       callback: () => {
         checks.push(state.syncFromSyncProviders(request))
+        return VaultSyncTick.Started
       },
       intervalMs: 1000,
       nextIdleInterval,

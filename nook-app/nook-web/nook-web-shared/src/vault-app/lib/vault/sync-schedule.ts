@@ -18,7 +18,7 @@ export type VaultSyncAvailability = {
 };
 
 export type SyncScheduleRequest = VaultSyncAvailability & {
-  readonly callback: (trigger?: VaultSyncTrigger) => void | VaultSyncTick;
+  readonly callback: (trigger?: VaultSyncTrigger) => VaultSyncTick;
   readonly intervalMs: number;
   readonly nextIdleInterval?: (currentMs: number) => number;
   readonly storeId?: string;
