@@ -5,14 +5,13 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::replacements::{ReplacementHistory, Resolution};
 use super::{
     ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName,
     VaultProjection,
 };
 use crate::canonical::EventId;
 use crate::event::{EncryptedSecretPayload, VaultOperation};
-use nook_auth2::SecretId;
-use std::collections::BTreeMap;
 
 impl VaultProjection {
     #[allow(clippy::too_many_lines)] // One exhaustive match keeps event projection behavior auditable.
@@ -20,7 +19,7 @@ impl VaultProjection {
         &mut self,
         event_id: &EventId,
         operation: &VaultOperation,
-        replacements_by_old: &mut BTreeMap<SecretId, Vec<(EventId, SecretId)>>,
+        history: &mut ReplacementHistory,
     ) {
         match operation {
             VaultOperation::VaultImported { secrets, .. } => {
@@ -34,6 +33,7 @@ impl VaultProjection {
                 ..
             } => {
                 self.secrets.clear();
+                *history = ReplacementHistory::default();
                 // The checkpoint carries the name under the new key; a name
                 // under the retired key could not be read after the rotation.
                 self.vault_name = match vault_name {
@@ -67,7 +67,8 @@ impl VaultProjection {
                         from: old_id.clone(),
                     },
                 );
-                replacements_by_old
+                history
+                    .by_old
                     .entry(old_id.clone())
                     .or_default()
                     .push((event_id.clone(), new_secret.id.clone()));
@@ -77,24 +78,19 @@ impl VaultProjection {
                 chosen_secret_id,
                 rejected_secret_ids,
             } => {
-                for rejected in rejected_secret_ids {
-                    if let Some(entry) = self.secrets.get_mut(rejected) {
-                        entry.lifecycle = ProjectedSecretLifecycle::Deleted {
-                            by: event_id.clone(),
-                        };
-                    }
-                }
-                replacements_by_old.remove(old_id);
-                self.replacement_conflicts.remove(old_id);
-                if let Some(chosen) = self.secrets.get(chosen_secret_id) {
-                    let _ = chosen;
-                }
+                history.resolutions.push(Resolution {
+                    event: event_id.clone(),
+                    old: old_id.clone(),
+                    chosen: chosen_secret_id.clone(),
+                    rejected: rejected_secret_ids.clone(),
+                });
             }
             VaultOperation::VaultNamed { name } => {
                 self.vault_name = ProjectedVaultName::Named(name.clone());
             }
             VaultOperation::VaultCleared => {
                 self.cleared = true;
+                *history = ReplacementHistory::default();
                 self.secrets.clear();
             }
             VaultOperation::JoinRequested { .. }
@@ -131,7 +127,7 @@ impl VaultProjection {
 mod tests {
     use super::*;
     use crate::SecretFingerprint;
-    use nook_auth2::{OpaqueCiphertext, SecretType, Sha256Hex};
+    use nook_auth2::{OpaqueCiphertext, SecretId, SecretType, Sha256Hex};
 
     impl EventId {
         fn projection_fixture() -> crate::EventResult<Self> {
@@ -154,7 +150,7 @@ mod tests {
     #[test]
     fn secret_lifecycle_operations_update_records_and_replacement_history() -> anyhow::Result<()> {
         let mut projection = VaultProjection::default();
-        let mut replacements = BTreeMap::new();
+        let mut replacements = ReplacementHistory::default();
         let creator = EventId::projection_fixture()?;
         let original_id = SecretId::from_vault_record("secret_original1");
 
@@ -199,6 +195,7 @@ mod tests {
             }
         );
         let replacement_history = replacements
+            .by_old
             .get(&original_id)
             .ok_or_else(|| anyhow::anyhow!("replacement history must retain the original"))?;
         let first_replacement = replacement_history
@@ -227,7 +224,7 @@ mod tests {
     #[test]
     fn import_materializes_state_and_clear_removes_it() -> anyhow::Result<()> {
         let mut projection = VaultProjection::default();
-        let mut replacements = BTreeMap::new();
+        let mut replacements = ReplacementHistory::default();
         let importer = EventId::projection_fixture()?;
         projection.apply_operation(
             &importer,
@@ -270,7 +267,7 @@ mod tests {
                 members_checkpoint_hash: Sha256Hex::from_trusted("deadbeef".repeat(8)),
                 rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
             },
-            &mut BTreeMap::new(),
+            &mut ReplacementHistory::default(),
         );
 
         assert_eq!(projection.secrets.len(), 1);
@@ -286,7 +283,7 @@ mod tests {
     #[test]
     fn the_latest_name_wins_and_each_checkpoint_carries_it_forward() -> anyhow::Result<()> {
         let mut projection = VaultProjection::default();
-        let mut replacements = BTreeMap::new();
+        let mut replacements = ReplacementHistory::default();
         let event = EventId::projection_fixture()?;
         let name = |ciphertext: &str| OpaqueCiphertext::from_trusted(ciphertext.to_owned());
         let checkpoint = |vault_name| VaultOperation::EpochCheckpoint {
