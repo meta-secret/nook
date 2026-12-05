@@ -284,7 +284,7 @@ when the session or dialog changes. If Rust rejects a stale choice,
 the browser refreshes the candidates for review without replaying the
 click.
 
-The fork fixture in `nook-event-log/src/projection/partial_visibility.rs`
+The fork fixture in `nook-event-log/src/projection.rs`
 checks all 24 delivery orders of the four events after `C`, with the
 phone clock behind, matching or ahead of the laptop clock. The cases
 in `nook-event-log/src/projection/replacements.rs` cover later edits
