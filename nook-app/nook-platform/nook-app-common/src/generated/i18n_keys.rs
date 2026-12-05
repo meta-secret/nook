@@ -1846,10 +1846,20 @@ pub const IDENTITY_PROTECTION_EXTENSION_CHOOSE_SIGN_IN: &str =
 pub const IDENTITY_PROTECTION_EXTENSION_CONNECT_WHY: &str =
     "identity_protection.extension_connect_why";
 pub const IDENTITY_PROTECTION_EXTENSION_CONNECTED: &str = "identity_protection.extension_connected";
-pub const IDENTITY_PROTECTION_EXTENSION_MORE_DETAIL: &str =
-    "identity_protection.extension_more_detail";
+pub const IDENTITY_PROTECTION_EXTENSION_GENERATE_DETAIL: &str =
+    "identity_protection.extension_generate_detail";
+pub const IDENTITY_PROTECTION_EXTENSION_GENERATE_TITLE: &str =
+    "identity_protection.extension_generate_title";
 pub const IDENTITY_PROTECTION_EXTENSION_MORE_TITLE: &str =
     "identity_protection.extension_more_title";
+pub const IDENTITY_PROTECTION_EXTENSION_PASSKEY_DETAIL: &str =
+    "identity_protection.extension_passkey_detail";
+pub const IDENTITY_PROTECTION_EXTENSION_PASSKEY_TITLE: &str =
+    "identity_protection.extension_passkey_title";
+pub const IDENTITY_PROTECTION_EXTENSION_SAVE_DETAIL: &str =
+    "identity_protection.extension_save_detail";
+pub const IDENTITY_PROTECTION_EXTENSION_SAVE_TITLE: &str =
+    "identity_protection.extension_save_title";
 pub const IDENTITY_PROTECTION_EXTENSION_SIGNED_IN: &str = "identity_protection.extension_signed_in";
 pub const IDENTITY_PROTECTION_EXTENSION_TITLE: &str = "identity_protection.extension_title";
 pub const IDENTITY_PROTECTION_EXTENSION_VISIT_SITE: &str =

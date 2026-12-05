@@ -162,7 +162,15 @@ describe('identity protection checklist', () => {
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionSignedIn),
     ])
     const more = view.getByText(view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle))
-    expect(more.closest('details')?.open).toBe(false)
+    const guide = more.closest('details')
+    expect(guide?.open).toBe(false)
+    await fireEvent.click(more)
+    expect(guide?.open).toBe(true)
+    expect(Array.from(guide?.querySelectorAll('figcaption h5') ?? [], (heading) => heading.textContent)).toEqual([
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSaveTitle),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionGenerateTitle),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionPasskeyTitle),
+    ])
     expect(anytime.contains(install)).toBe(true)
     expect(install.hasAttribute('title')).toBe(false)
     await fireEvent.click(install)
