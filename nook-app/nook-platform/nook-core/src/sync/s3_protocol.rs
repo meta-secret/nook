@@ -29,7 +29,8 @@ pub use classification::{
     S3ObjectWrite, S3RequestFailure, S3Response,
 };
 pub use heads::{
-    S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadPublication, S3PublisherHeads,
+    S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3ManifestPage, S3ManifestPages,
+    S3PreviousSegment, S3PublisherHeads, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
 };
 pub use object_keys::{
     S3EventAddress, S3IdentityFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace,

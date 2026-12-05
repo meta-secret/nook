@@ -71,8 +71,12 @@ pub struct S3ObjectListing {
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum S3RequestFailure {
-    #[error("S3 publisher hint operation timed out")]
+    #[error("S3 manifest operation timed out")]
     HeadTimeout,
+    #[error("S3 publisher manifest regressed")]
+    ManifestRollback,
+    #[error("S3 publisher manifest changed concurrently")]
+    ManifestConflict,
     /// Any `403`: the server refused this key, did not know it, rejected its
     /// signature, or gave it no access to the bucket and prefix.
     #[error("{}", i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED)]
@@ -212,7 +216,7 @@ impl S3ObjectListing {
 }
 
 impl S3Response {
-    /// Advisory PUTs never settle an existing immutable event.
+    /// Manifest PUTs never settle an existing immutable event.
     pub fn into_head_publication(self) -> Result<(), S3RequestFailure> {
         self.successful_body().map(drop)
     }
