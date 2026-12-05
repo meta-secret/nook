@@ -341,6 +341,13 @@ export function createLocalE2eICloudVaultStub(
         const [url = ''] = [request.url().split('?')[0]]
         const method = request.method()
 
+        if (url.endsWith('/public/users/caller') && method === 'GET') {
+          return route.fulfill({
+            json: {
+              users: [{ userRecordName: E2E_ICLOUD_SHARE.ownerRecordName }],
+            },
+          })
+        }
         if (url.endsWith('/users/current') && method === 'GET') {
           await route.fulfill({
             status: 200,
