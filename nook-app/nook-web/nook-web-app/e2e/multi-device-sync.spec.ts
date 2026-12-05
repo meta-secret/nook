@@ -1,4 +1,8 @@
-import { IncrementalSyncRequests } from './incremental-sync-requests'
+import {
+  completedSync,
+  IncrementalSyncRequests,
+  restartAndSync,
+} from './incremental-sync-requests'
 import { Effect, Latch } from 'effect'
 import {
   test,
@@ -12,6 +16,9 @@ import {
   expectIdentityMembers,
   assertVaultReady,
   createIsolatedContext,
+  disableLoginAutoUnlock,
+  keepVaultIdleLockDisabled,
+  unlockVaultOnLogin,
   disableVaultIdleLock,
   expandSettingsSection,
   expandSecretRow,
@@ -28,6 +35,7 @@ import {
   waitForGithubVaultState,
   waitForSecretOnDevice,
   waitForVaultOperationsIdle,
+  waitForVaultSyncIdle,
   openVaultPage,
   openManagePage,
   ManagePage,
@@ -147,10 +155,10 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
   test('both devices can add secrets and see shared vault state', async () => {
     // Both devices have completed enrollment. Bring the writer and reader
     // up to the same frontier, then measure their next real operations.
-    await triggerVaultSyncRefresh(deviceA)
-    await triggerVaultSyncRefresh(deviceB)
+    await completedSync(deviceA)
+    await completedSync(deviceB)
     const idle = new IncrementalSyncRequests(deviceB)
-    await triggerVaultSyncRefresh(deviceB)
+    await completedSync(deviceB)
     idle.expectUnchanged()
 
     const write = new IncrementalSyncRequests(deviceB)
@@ -314,6 +322,63 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     await expect(deviceA.getByTestId('vault-members-list')).toBeVisible()
     await openVaultPage(deviceA)
     await assertVaultReady(deviceA)
+  })
+
+  test('restart resumes an unchanged vault and then only fetches a peer addition', async () => {
+    await completedSync(deviceA)
+    const idle = await restartAndSync(deviceA)
+    idle.expectUnchanged()
+
+    // Leave the application before the peer writes. The old reader cannot
+    // consume the delta or advance its checkpoint in the background.
+    await disableLoginAutoUnlock(deviceA)
+    await deviceA.goto('about:blank')
+    const key = uniqueSecretKey('restart-peer')
+    await addSecret(deviceB, key, 'peer-value', target)
+    const pull = new IncrementalSyncRequests(deviceA)
+    await deviceA.goto('/app/')
+    await unlockVaultOnLogin(deviceA)
+    await completedSync(deviceA)
+    expect(await revealSecretValue(deviceA, key)).toBe('peer-value')
+    pull.expectIncremental()
+    expect(pull.accountChecks).toBeGreaterThan(0)
+    expect(pull.deltas).toBeGreaterThan(0)
+    expect(pull.eventReads).toBe(1)
+    expect(pull.writes).toBe(0)
+  })
+
+  test('interrupted event download is retried after restart', async () => {
+    await keepVaultIdleLockDisabled(deviceA)
+    await waitForVaultSyncIdle(deviceA)
+    const key = uniqueSecretKey('interrupted-pull')
+    const download = (url: URL) =>
+      (url.hostname === 'api.github.com' &&
+        url.pathname.includes('/git/blobs/')) ||
+      (url.hostname === 'www.googleapis.com' &&
+        url.searchParams.get('alt') === 'media')
+    let blocked = 0
+    await deviceA.route(download, async (route) => {
+      blocked++
+      await route.abort('failed')
+    })
+    try {
+      await addSecret(deviceB, key, 'retried-value', target)
+      await deviceA.getByTestId('vault-sync-refresh-btn').click()
+      await expect
+        .poll(() => blocked, { timeout: UI_TIMEOUT_MS })
+        .toBeGreaterThan(0)
+      await waitForVaultSyncIdle(deviceA)
+      await expect(
+        deviceA.getByTestId('secret-row').filter({ hasText: key }),
+      ).toHaveCount(0)
+    } finally {
+      await deviceA.unroute(download)
+    }
+    const retry = await restartAndSync(deviceA)
+    expect(await revealSecretValue(deviceA, key)).toBe('retried-value')
+    retry.expectIncremental()
+    expect(retry.eventReads).toBe(1)
+    expect(retry.writes).toBe(0)
   })
 })
 

@@ -1,9 +1,16 @@
+import {
+  disableLoginAutoUnlock,
+  unlockVaultOnLogin,
+  waitForVaultSyncIdle,
+  ENROLLMENT_UNLOCK_TIMEOUT_MS,
+} from './helpers'
 import { expect, type Page } from './fixtures'
 import { parseDriveEventQuery } from './event-log-stub'
 import { requireRecord } from './helpers/guards'
 
 /** Browser-side HTTP counts only. Signed URLs and event bodies are never recorded. */
 export class IncrementalSyncRequests {
+  accountChecks = 0
   inventories = 0
   probes = 0
   deltas = 0
@@ -19,6 +26,9 @@ export class IncrementalSyncRequests {
       const method = request.method()
       if (method === 'OPTIONS') return
       if (url.hostname === 'api.github.com') {
+        if (path === '/user' && method === 'GET') this.accountChecks++
+        if (path.includes('/contents/') && ['PUT', 'DELETE'].includes(method))
+          this.writes++
         if (path.endsWith('/commits')) this.probes++
         if (path.includes('/compare/')) this.deltas++
         if (path.includes('/git/blobs/')) this.eventReads++
@@ -31,6 +41,15 @@ export class IncrementalSyncRequests {
       }
       if (url.hostname === 'www.googleapis.com') {
         const fields = url.searchParams.getAll('fields').join('')
+        if (
+          path === '/drive/v3/about' &&
+          method === 'GET' &&
+          (!fields ||
+            fields.includes('permissionId') ||
+            fields === 'user' ||
+            fields === '*')
+        )
+          this.accountChecks++
         if (path === '/drive/v3/changes') {
           this.probes++
           this.deltas++
@@ -48,6 +67,12 @@ export class IncrementalSyncRequests {
         if (path === '/upload/drive/v3/files' && method === 'POST')
           this.writes++
       }
+      if (
+        url.hostname === 'api.apple-cloudkit.com' &&
+        method === 'GET' &&
+        path.endsWith('/public/users/caller')
+      )
+        this.accountChecks++
       if (url.hostname === 'api.apple-cloudkit.com' && method === 'POST') {
         if (path.endsWith('/records/query')) this.inventories++
         if (path.endsWith('/records/modify')) this.writes++
@@ -91,4 +116,37 @@ export class IncrementalSyncRequests {
     expect(this.writes).toBe(0)
     expect(this.eventReads).toBe(0)
   }
+}
+
+export async function completedSync(page: Page) {
+  await waitForVaultSyncIdle(page)
+  // A queued provider refresh can still own the operation. Retry only a skipped
+  // request. A provider error must fail the test, never be masked by a retry.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const vault = window.__nookVault
+          if (!vault) throw new Error('Missing vault session')
+          const result = await vault.manualSync()
+          if (result.isErr()) throw new Error(result.error.translationKey)
+          return result.value
+        }),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe('synced')
+}
+
+// Count startup requests too. No in-memory manager survives navigation.
+export async function restartAndSync(page: Page) {
+  await disableLoginAutoUnlock(page)
+  const requests = new IncrementalSyncRequests(page)
+  await page.reload()
+  await unlockVaultOnLogin(page)
+  await completedSync(page)
+  expect(
+    requests.accountChecks,
+    'fresh account check on restart',
+  ).toBeGreaterThan(0)
+  return requests
 }
