@@ -5,6 +5,7 @@ use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::identity_record::LocalIdentitySigner;
 use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest};
 use crate::{NookDatabase, NookError};
 use nook_core::StoredSigningSeed;
 use nook_core::{
@@ -479,9 +480,22 @@ impl NookVaultManager {
 
     pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
         let yaml = self.session_projection_yaml()?;
-        NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
+        // The projection already contains its name. Update the registry during
+        // this save rather than parsing and rewriting the same blob to label it.
+        let label = match (&self.vault.projected_name, &self.vault.vault_name) {
+            (nook_core::ProjectedVaultName::Named(_), VaultNameState::Named(name)) => {
+                RegistryLabelUpdate::Set(name)
+            }
+            _ => RegistryLabelUpdate::PreserveOrDefault,
+        };
+        let store_id = NookDatabase::store_id_from_yaml(yaml.as_str())?;
+        SaveVaultBlobRequest {
+            store_id: &store_id,
+            content: yaml.as_str(),
+        }
+        .save_with_label(label)
+        .await?;
         self.vault.last_synced_content = yaml.into_inner();
-        self.label_local_vault_with_projected_name().await?;
         Ok(())
     }
 

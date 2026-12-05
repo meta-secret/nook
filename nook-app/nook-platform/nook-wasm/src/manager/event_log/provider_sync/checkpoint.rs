@@ -128,6 +128,10 @@ mod tests {
         manager.initialize_genesis_vault(&manager.device_identity()?)?;
         manager.vault.store_id = StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
+        manager
+            .set_vault_name("Named test vault")
+            .await
+            .map_err(|_| anyhow::anyhow!("name fixture"))?;
         manager.persist_merged_remote_events(&[], false).await?;
         let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
             .inventory()
