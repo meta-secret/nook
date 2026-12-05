@@ -53,11 +53,16 @@ impl AnnouncedEvents<'_> {
                 }
                 .into());
             };
+            // An oversized item remains in the authoritative inventory. Never
+            // retain it or use its parent links for this speculative batch.
+            let Some(left) = remaining.checked_sub(bytes.as_ref().len()) else {
+                break;
+            };
             let checked = CheckedRemoteEvent::parse(&id, &bytes)?;
             if checked.store_id() != store {
                 return Err(NookError::VaultFolderHoldsAnotherVault);
             }
-            remaining = remaining.saturating_sub(bytes.as_ref().len());
+            remaining = left;
             staged.push((id, bytes));
             if remaining == 0 || staged.len() == MAX_EVENTS {
                 break;
