@@ -351,7 +351,7 @@ impl GitHubEventStore<'_> {
                 format!("GitHub blob read failed: {status}"),
             ));
         }
-        let blob: Blob = response.json().await?;
+        let blob: Blob = GitHubRepository::bounded(response).await?;
         if blob.sha != *sha || blob.encoding != "base64" {
             return Err(NookError::CloudInventoryConflict);
         }

@@ -4,7 +4,7 @@
 mod compare;
 mod publication;
 
-use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict};
+use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead};
 use crate::NookError;
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 use compare::ComparisonResult;
@@ -12,8 +12,10 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
+use reqwest::Response;
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
@@ -234,6 +236,22 @@ impl DefaultBranch {
 }
 
 impl GitHubRepository<'_> {
+    async fn bounded<T: DeserializeOwned>(response: Response) -> Result<T, NookError> {
+        const MAX_RESPONSE: usize = 24 * 1024 * 1024;
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.try_next().await? {
+            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE {
+                return Err(NookError::GitHub(
+                    "GitHub response exceeded the transfer budget.".into(),
+                ));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&body)
+            .map_err(|_| NookError::GitHub("Invalid GitHub response.".into()))
+    }
+
     async fn pinned(&self, scope: &Scope, tree: &GitSha) -> Result<Inventory, NookError> {
         let url = format!("{}/git/trees/{}?recursive=1", scope.repository, tree.0);
         let response = GitHubStorageClient::new(self.token)?
@@ -250,8 +268,7 @@ impl GitHubRepository<'_> {
                 format!("Failed to read pinned GitHub tree: {status}"),
             ));
         }
-        let pinned: PinnedTree = serde_json::from_slice(&response.bytes().await?)
-            .map_err(|_| NookError::GitHub("Invalid GitHub tree response.".into()))?;
+        let pinned: PinnedTree = Self::bounded(response).await?;
         if pinned.sha != *tree || pinned.truncated {
             return Err(NookError::CloudInventoryConflict);
         }
@@ -327,6 +344,31 @@ impl GitHubRepository<'_> {
 }
 
 impl GitHubDiscovery {
+    pub(crate) async fn read(
+        &self,
+        store: &GitHubEventStore<'_>,
+        id: &EventId,
+    ) -> Result<RemoteEventRead, NookError> {
+        let Self::Complete(observed) = self else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        if observed.scope
+            != Scope::new(
+                &GitHubRepository::prepared(store.token, store.repo),
+                store.placed.location(),
+            )?
+            || !matches!(&observed.inventory.placement,VaultPlacement::Filed(placed) if placed==store.placed)
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        let sha = observed
+            .inventory
+            .blobs
+            .get(id)
+            .ok_or(NookError::CloudInventoryConflict)?;
+        Ok(RemoteEventRead::Retrieved(store.blob(sha).await?.into()))
+    }
+
     pub(super) async fn read_all(
         &self,
         store: &GitHubEventStore<'_>,
