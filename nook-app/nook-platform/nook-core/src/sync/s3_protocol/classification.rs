@@ -71,6 +71,8 @@ pub struct S3ObjectListing {
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum S3RequestFailure {
+    #[error("S3 publisher hint operation timed out")]
+    HeadTimeout,
     /// Any `403`: the server refused this key, did not know it, rejected its
     /// signature, or gave it no access to the bucket and prefix.
     #[error("{}", i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED)]
@@ -151,19 +153,25 @@ impl S3ListingPage {
         token: PageToken::Absent,
     };
 
-    fn with(mut self, element: ListBucketElement) -> Self {
+    fn with(mut self, element: ListBucketElement) -> Result<Self, S3RequestFailure> {
         match element {
             ListBucketElement::IsTruncated(truncated) => {
+                if let PageTruncation::Stated(_) = self.truncation {
+                    return Err(S3RequestFailure::MalformedResponse);
+                }
                 self.truncation = PageTruncation::Stated(truncated);
             }
             ListBucketElement::NextContinuationToken(token) => {
+                if let PageToken::Present(_) = self.token {
+                    return Err(S3RequestFailure::MalformedResponse);
+                }
                 self.token = PageToken::Present(token);
             }
             ListBucketElement::Contents(object) => self.keys.push(object.key),
             ListBucketElement::CommonPrefixes(folder) => self.folders.push(folder.prefix),
             ListBucketElement::Unrelated => {}
         }
-        self
+        Ok(self)
     }
 
     /// A page must say whether it is truncated, and a truncated page must
@@ -198,7 +206,7 @@ impl S3ObjectListing {
             .ok_or(S3RequestFailure::MalformedResponse)?;
         page.elements
             .into_iter()
-            .fold(S3ListingPage::EMPTY, S3ListingPage::with)
+            .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
             .finish()
     }
 }
@@ -210,9 +218,9 @@ impl S3Response {
     }
 
     pub(super) fn successful_body(self) -> Result<Bytes, S3RequestFailure> {
-        match self.status.is_success() {
-            true => Ok(self.body),
-            false => Err(self.failure()),
+        match self.status.as_u16() {
+            200..=299 => Ok(self.body),
+            _ => Err(self.failure()),
         }
     }
 
@@ -507,6 +515,8 @@ mod tests {
             b"not xml",
             b"<ListBucketResult/>",
             b"<ListBucketResult><Name>bucket</Name></ListBucketResult>",
+            b"<ListBucketResult><IsTruncated>true</IsTruncated><IsTruncated>false</IsTruncated></ListBucketResult>",
+            b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a</NextContinuationToken><NextContinuationToken>b</NextContinuationToken></ListBucketResult>",
             &[0xff, 0xfe, 0x00],
         ] {
             assert_eq!(

@@ -26,7 +26,7 @@ use nook_core::{
     S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing,
     S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3RequestFailure, S3RequestSigner, S3Response,
 };
-use reqwest::{Client, Request};
+use reqwest::{Client, Request, Response};
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
@@ -61,13 +61,17 @@ impl S3Storage<'_> {
     /// Send one signed request exactly as built. The URL sets `Host`; a
     /// failed fetch, a refused CORS preflight included, is a network failure
     /// without the URL.
-    async fn send(request: S3HttpRequest) -> Result<S3Response, NookError> {
+    async fn execute(request: S3HttpRequest) -> Result<Response, NookError> {
         let request =
             Request::try_from(request).map_err(|error| NookError::Network(error.without_url()))?;
-        let response = Client::new()
+        Client::new()
             .execute(request)
             .await
-            .map_err(|error| NookError::Network(error.without_url()))?;
+            .map_err(|error| NookError::Network(error.without_url()))
+    }
+
+    async fn send(request: S3HttpRequest) -> Result<S3Response, NookError> {
+        let response = Self::execute(request).await?;
         let status = response.status();
         let body = response
             .bytes()
@@ -96,10 +100,10 @@ impl S3Storage<'_> {
             match answer.continuation {
                 S3ListingContinuation::Complete => return Ok(()),
                 S3ListingContinuation::Continues(token) => {
-                    match continuations.insert(token.clone()) {
-                        true => listing.page = S3ListPage::After(token),
-                        false => return Err(S3RequestFailure::MalformedResponse.into()),
+                    if !continuations.insert(token.clone()) {
+                        return Err(S3RequestFailure::MalformedResponse.into());
                     }
+                    listing.page = S3ListPage::After(token);
                 }
             }
         }
@@ -224,13 +228,18 @@ impl EventStore for S3EventStore<'_> {
             })?;
             S3Storage::send(request).await?.into_object_deletion()?;
         }
+        // Legacy grants may cover only the authoritative event namespace.
+        // Failure here cannot undo its removal or expose request details.
+        if self.remove_heads().await.is_err() {
+            tracing::warn!("S3 publisher hint cleanup incomplete");
+        }
         Ok(())
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::{S3EventStore, S3Storage};
+    use super::{S3EventStore, S3HeadPublication, S3Storage};
     use crate::NookError;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::event_store::EventStore;
@@ -238,9 +247,10 @@ mod browser_tests {
     use crate::storage::remote_event::RemoteEventRead;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3RequestFailure, StoreId,
+        DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection,
+        S3HeadNamespace, S3RequestFailure, StoreId,
     };
-    use std::str;
+    use std::{slice, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -301,6 +311,92 @@ mod browser_tests {
             contents + "<Contents><Key>" + key + "</Key></Contents>"
         });
         format!("<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>")
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn advisory_wakes_fetch_only_a_changed_publisher_without_listing_events()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let publisher = DeviceId::parse("0123456789abcdef")?;
+        let publication = || S3HeadPublication {
+            publisher: &publisher,
+            heads: slice::from_ref(&fixture.event.event_id),
+        };
+        let put = store
+            .storage
+            .signer()
+            .publish_head(store.placed, publication())?;
+        let key = put
+            .uri()
+            .path()
+            .strip_prefix("/nook-dev/")
+            .ok_or_else(|| anyhow::anyhow!("missing bucket"))?;
+        let prefix = "prefix=e2e%2Fmeta-secret-nook-heads%2F";
+        let page = format!(
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key>\
+             <ETag>&#34;changed&#34;</ETag></Contents></ListBucketResult>"
+        );
+        let stub = FetchStub::install(vec![
+            answer("GET", prefix, 200, &listing(&[])),
+            answer("PUT", key, 200, ""),
+            answer("GET", prefix, 200, &page),
+            answer("GET", key, 200, str::from_utf8(put.body())?),
+            answer("GET", prefix, 200, &page),
+            answer("PUT", key, 403, "denied"),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let before = store
+            .publisher_heads()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(before.is_empty());
+        assert!(store.matches_scope(&before));
+        store
+            .publish_head(publication())
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let after = store
+            .publisher_heads()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let changed = store
+            .read_changed(&after, &before)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(
+            changed.into_iter().collect::<Vec<_>>(),
+            vec![fixture.event.event_id.clone()]
+        );
+        let stable = store
+            .publisher_heads()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(
+            store
+                .read_changed(&stable, &after)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+                .is_empty()
+        );
+        assert!(matches!(
+            store.publish_head(publication()).await,
+            Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+        ));
+        assert_eq!(stub.calls().len(), 6);
+        assert!(
+            stub.calls()
+                .iter()
+                .all(|call| call.contains("meta-secret-nook-heads"))
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -585,7 +681,8 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn deleting_a_namespace_deletes_only_its_event_objects() -> anyhow::Result<()> {
+    async fn legacy_grants_still_delete_events_when_advisory_listing_is_denied()
+    -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let digest = fixture.digest();
         let key = format!("{KEYS}/{digest}.yaml");
@@ -597,6 +694,7 @@ mod browser_tests {
                 &listing(&[key.clone(), format!("{KEYS}/../x.yaml")]),
             ),
             answer("DELETE", &format!("{EVENTS}/{digest}.yaml"), 204, ""),
+            answer("GET", "meta-secret-nook-heads", 403, "denied"),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         fixture
@@ -606,6 +704,7 @@ mod browser_tests {
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         // The listed `..` key is never echoed into a request.
         let calls = stub.calls();
+        assert_eq!(calls.len(), 3);
         assert_eq!(
             calls
                 .iter()
@@ -615,6 +714,73 @@ mod browser_tests {
             "{calls:?}"
         );
         assert!(calls.iter().all(|call| !call.contains("..")), "{calls:?}");
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn removal_reconstructs_scoped_head_keys_and_refuses_unrelated_prefixes()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let location = S3HeadNamespace {
+            placed: store.placed,
+            connection: store.storage.connection,
+        };
+        let key = format!("{}{}.json", location.listing().prefix, "ab".repeat(32));
+        let page = format!(
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key>\
+             <ETag>current</ETag></Contents></ListBucketResult>"
+        );
+        let stub = FetchStub::install(vec![
+            answer("GET", "list-type=2", 200, &listing(&[])),
+            answer("GET", "meta-secret-nook-heads", 200, &page),
+            answer("DELETE", &key, 204, ""),
+            answer("GET", "list-type=2", 200, &listing(&[])),
+            answer(
+                "GET",
+                "meta-secret-nook-heads",
+                200,
+                &page.replace(&key, "other/publisher.json"),
+            ),
+            answer(
+                "GET",
+                "meta-secret-nook-heads",
+                200,
+                &format!("{page}{}", " ".repeat(256 * 1024)),
+            ),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        for _ in 0..2 {
+            store
+                .delete_events()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+        }
+        assert!(matches!(
+            store.publisher_heads().await,
+            Err(NookError::S3Request(S3RequestFailure::MalformedResponse))
+        ));
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 6);
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("DELETE "))
+                .count(),
+            1
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.starts_with("DELETE ") && call.ends_with(&key))
+        );
         Ok(())
     }
 

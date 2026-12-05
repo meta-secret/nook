@@ -384,11 +384,11 @@ pub use provider_vault_listing::{
     ProviderVaultTime,
 };
 pub use s3_protocol::{
-    S3EventAddress, S3ExistingEvent, S3HeadMarker, S3HeadNamespace, S3HeadPublication,
-    S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent, S3ListedKey,
-    S3ListedNamespace, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
-    S3ObjectUpload, S3ObjectWrite, S3PublisherHeads, S3RequestFailure, S3RequestSigner, S3Response,
-    S3SigningError,
+    S3EventAddress, S3ExistingEvent, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
+    S3HeadPublication, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage, S3ListedEvent,
+    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing,
+    S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3PublisherHeads, S3RequestFailure,
+    S3RequestSigner, S3Response, S3SigningError,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{
