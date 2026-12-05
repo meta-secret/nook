@@ -325,8 +325,8 @@ pub use nook_event_log::{
     VaultProjection,
 };
 pub use nook_event_log::{
-    CloudInventory, CloudInventoryUpdate, ManifestAddition, ManifestChange, ManifestDocument,
-    ManifestHead, ManifestPlacement, ManifestPublisher,
+    CloudInventory, CloudInventoryCheckpoint, CloudInventoryUpdate, ManifestAddition,
+    ManifestChange, ManifestDocument, ManifestHead, ManifestPlacement, ManifestPublisher,
 };
 pub use nook_event_log::{
     EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, IdentityApprovalRequest,

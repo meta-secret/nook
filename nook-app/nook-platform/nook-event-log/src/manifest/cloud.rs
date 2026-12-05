@@ -1,11 +1,13 @@
 //! Native change feeds transport immutable event IDs without an Automerge
 //! envelope. Reconstruct an independent addition for each verified address.
 //! Provider credentials, cursors and signed events never enter the document.
+mod checkpoint;
 use super::{
     MAX_CHANGES, ManifestAddition, ManifestChange, ManifestDigest, ManifestDocument,
     ManifestPlacement, ManifestPublisher,
 };
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
+pub use checkpoint::CloudInventoryCheckpoint;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -40,6 +42,22 @@ const MAX_PARTITION_ACTORS: u64 = 8192;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Partition([u8; 2]);
+
+impl ManifestPublisher {
+    fn for_event(event: &EventId) -> Self {
+        Self(ManifestDigest(Sha256Hex::from_bytes(
+            event.as_str().as_bytes(),
+        )))
+    }
+}
+
+impl ManifestPlacement {
+    fn for_namespace(namespace: &PlacedNamespace) -> Self {
+        Self(ManifestDigest(Sha256Hex::from_bytes(
+            namespace.root().as_bytes(),
+        )))
+    }
+}
 
 impl Partition {
     fn for_publisher(publisher: &ManifestPublisher) -> EventResult<Self> {
@@ -83,9 +101,7 @@ impl CloudInventory {
         {
             return Err(EventError::InvalidManifestChange);
         }
-        let placement = ManifestPlacement(ManifestDigest(Sha256Hex::from_bytes(
-            update.placement.root().as_bytes(),
-        )));
+        let placement = ManifestPlacement::for_namespace(update.placement);
         if let Some(prior) = &self.observed
             && (&prior.target != update.scope || prior.placement != placement)
         {
@@ -159,9 +175,7 @@ impl Observed {
             }
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
-            let publisher = ManifestPublisher(ManifestDigest(Sha256Hex::from_bytes(
-                event.as_str().as_bytes(),
-            )));
+            let publisher = ManifestPublisher::for_event(event);
             let key = Partition::for_publisher(&publisher)?;
             let group = groups.entry(key).or_default();
             let prior = self.partitions.get(&key).map_or(0, |doc| doc.count);

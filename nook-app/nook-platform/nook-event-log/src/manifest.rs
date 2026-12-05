@@ -1,7 +1,7 @@
 //! Append-only discovery metadata. Only locally constructed Automerge changes
 //! enter a document. The signed event graphs still authorize every event.
 mod cloud;
-pub use cloud::{CloudInventory, CloudInventoryUpdate};
+pub use cloud::{CloudInventory, CloudInventoryCheckpoint, CloudInventoryUpdate};
 
 use crate::{EventError, EventId, EventResult, Sha256Hex};
 use automerge::ObjId;
@@ -110,16 +110,22 @@ pub struct ManifestChange {
     change: Change,
 }
 
+impl ManifestPublisher {
+    fn actor(&self, placement: &ManifestPlacement) -> ActorId {
+        let digest = Sha256::new()
+            .chain_update(b"nook:manifest:automerge:v1:")
+            .chain_update(placement.0.as_str())
+            .chain_update(self.0.as_str())
+            .finalize();
+        ActorId::from(digest.as_slice())
+    }
+}
+
 impl ManifestChange {
     pub fn build(input: ManifestAddition<'_>) -> EventResult<Self> {
         if EventId::parse(input.event.as_str())? != *input.event {
             return Err(EventError::InvalidManifestChange);
         }
-        let actor = Sha256::new()
-            .chain_update(b"nook:manifest:automerge:v1:")
-            .chain_update(input.placement.0.as_str())
-            .chain_update(input.publisher.0.as_str())
-            .finalize();
         let (sequence, deps) = match input.prior {
             None => (NonZeroU64::MIN, Vec::new()),
             Some(prior) => {
@@ -146,7 +152,7 @@ impl ManifestChange {
                 pred: SortedVec::new(),
                 insert: false,
             }],
-            actor_id: ActorId::from(actor.as_slice()),
+            actor_id: input.publisher.actor(input.placement),
             hash: None,
             seq: sequence.get(),
             start_op: sequence,
