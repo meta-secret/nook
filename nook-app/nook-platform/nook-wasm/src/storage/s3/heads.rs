@@ -62,12 +62,16 @@ enum Attempt<T> {
 }
 
 impl S3Discovery {
+    pub(crate) fn discard_claim(&self) {
+        self.claim.set(Claim::Missing);
+    }
+
     pub(crate) async fn vault_placement(
         discovery: &mut Self,
         storage: &S3Storage<'_>,
         id: &StoreId,
     ) -> Result<VaultPlacement, NookError> {
-        discovery.claim.set(Claim::Missing);
+        discovery.discard_claim();
         let placement = storage.vault_placement(id).await?;
         if let VaultPlacement::Filed(placed) = &placement {
             let scope = S3HeadNamespace {
@@ -121,7 +125,7 @@ impl S3Discovery {
     }
 
     pub(crate) async fn unchanged(&self, store: &S3EventStore<'_>) -> Result<bool, NookError> {
-        self.claim.set(Claim::Missing);
+        self.discard_claim();
         let Some(snapshot) = &self.snapshot else {
             return Ok(false);
         };
