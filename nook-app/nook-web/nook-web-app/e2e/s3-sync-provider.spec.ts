@@ -27,6 +27,7 @@ import {
   openOnboardDevicePanel,
   openStoreId,
   openVaultAfterIdentityJoin,
+  openVaultPage,
   redeemIdentityEnrollmentCode,
   revealSecretValue,
   submitOnboardEnrollmentCode,
@@ -129,6 +130,7 @@ test.describe('S3-compatible storage as the sync provider', () => {
 
       const key = uniqueSecretKey('s3-joiner')
       await addSecret(joiner, key, 'joiner-value')
+      await openVaultPage(page)
       await waitForSecretOnDevice(page, key)
       expect(await revealSecretValue(page, key)).toBe('joiner-value')
       await expect.poll(() => joinerMarkers.size).toBe(1)
