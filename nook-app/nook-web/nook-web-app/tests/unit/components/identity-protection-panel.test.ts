@@ -130,7 +130,9 @@ describe('identity protection checklist', () => {
       name: view.vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle),
     })
     expect(anytime.querySelectorAll('ul > li')).toHaveLength(2)
-    expect(anytime.textContent).toContain(view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail))
+    expect(anytime.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail),
+    )
     const importAction = view.getByTestId('identity-protection-import')
     expect(anytime.contains(importAction)).toBe(true)
     await fireEvent.click(importAction)
@@ -156,17 +158,26 @@ describe('identity protection checklist', () => {
     const story = view.getByRole('list', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     })
-    expect(Array.from(story.children, (step) => step.textContent?.trim())).toEqual([
+    expect(
+      Array.from(story.children, (step) => step.textContent?.trim()),
+    ).toEqual([
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionVisitSite),
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionChooseSignIn),
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionSignedIn),
     ])
-    const more = view.getByText(view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle))
+    const more = view.getByText(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle),
+    )
     const guide = more.closest('details')
     expect(guide?.open).toBe(false)
     await fireEvent.click(more)
     expect(guide?.open).toBe(true)
-    expect(Array.from(guide?.querySelectorAll('figcaption h5') ?? [], (heading) => heading.textContent)).toEqual([
+    expect(
+      Array.from(
+        guide?.querySelectorAll('figcaption h5') ?? [],
+        (heading) => heading.textContent,
+      ),
+    ).toEqual([
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionSaveTitle),
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionGenerateTitle),
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionPasskeyTitle),
