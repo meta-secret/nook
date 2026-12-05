@@ -954,6 +954,9 @@ pulls and manual sync still run.
   access key) are **sealed with the device's hybrid age key** (in Rust/WASM)
   before hitting IndexedDB. They are never stored as plaintext. A raw
   `nook_auth` dump exposes age-armored ciphertext, not tokens.
+- [Native discovery checkpoints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#resuming-native-cloud-discovery)
+  protect provider cursors separately in `nook_db.provider_receipts`.
+  Restoring one still requires a fresh authenticated provider request.
 - The device secret is itself wrapped at rest in `nook_db.device_identity_wrapped`
   with AES-256-GCM. The preferred wrapping key is derived in Rust/WASM from a
   WebAuthn PRF result with HKDF-SHA256. On PRF-missing platforms, a versioned PIN
