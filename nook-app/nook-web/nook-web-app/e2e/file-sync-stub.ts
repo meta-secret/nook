@@ -1,3 +1,4 @@
+import { DriveChangesStub } from './drive-changes-stub'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -82,6 +83,7 @@ export function createLocalE2eFileSyncVaultStub(
   let vaultFileExists = initialYaml.trim().length > 0
   let fileId = `e2e-file-vault-${fileName.replace(/\W/g, '-')}`
   let md5Checksum = 'e2e-file-stub-md5'
+  const changes = new DriveChangesStub()
   const vaultFolders = createDriveVaultFolders('e2e-file')
   let namespaceFolders: NamespaceFolderResource[] = []
   const offlinePages = new WeakSet<Page>()
@@ -243,6 +245,7 @@ export function createLocalE2eFileSyncVaultStub(
         for (const name of fs.readdirSync(dir)) {
           if (EVENT_FILE_NAME_PATTERN.test(path.basename(name))) {
             fs.unlinkSync(path.join(dir, name))
+            changes.remove(eventFileId(name.slice(0, -'.yaml'.length)))
           }
         }
       }
@@ -316,6 +319,20 @@ export function createLocalE2eFileSyncVaultStub(
 
         const [url = ''] = [request.url().split('?')[0]]
         const fullUrl = request.url()
+
+        if (
+          method === 'GET' &&
+          url.startsWith('https://www.googleapis.com/drive/v3/changes')
+        ) {
+          const response = changes.read(new URL(fullUrl))
+          if (response) {
+            await route.fulfill({
+              ...response,
+              headers: { 'access-control-allow-origin': '*' },
+            })
+            return
+          }
+        }
 
         if (url === 'https://www.googleapis.com/drive/v3/about') {
           await route.fulfill({
@@ -435,6 +452,13 @@ export function createLocalE2eFileSyncVaultStub(
               mimeType: DRIVE_FOLDER_MIME_TYPE,
               parent: folderParent,
             }
+            const changedFolder = {
+              id: folder.id,
+              name: folder.name,
+              mimeType: folder.mimeType,
+              parents: [folder.parent],
+            }
+            changes.record(changedFolder)
             namespaceFolders = namespaceFolders
               .filter((existing) => existing.id !== folder.id)
               .concat(folder)
@@ -531,6 +555,7 @@ export function createLocalE2eFileSyncVaultStub(
               await route.fulfill({ status: 409, body: '{}' })
               return
             }
+            changes.upload(eventFileId(event.digest), writeParent, event.digest)
             await route.fulfill({
               status: 200,
               contentType: 'application/json',
