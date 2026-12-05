@@ -5,15 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+mod feed;
 mod verification;
+use feed::{ChangeToken, FeedResult};
 
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
-use serde::Deserialize;
 
-use super::{
-    DriveChecksum, DriveEventFile, DriveEventStore, ListedEvent, ListingQuality, PageCompletion,
-};
+use super::{DriveChecksum, DriveEventStore, ListingQuality};
 use crate::NookError;
 
 /// The manager scopes this to the exact prepared connection, including its
@@ -43,225 +42,13 @@ struct IndexedEvent {
     checksum: DriveChecksum,
 }
 
-#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone)]
-#[serde(try_from = "String")]
-struct ChangeToken(String);
-
-impl TryFrom<String> for ChangeToken {
-    type Error = &'static str;
-
-    fn try_from(token: String) -> Result<Self, Self::Error> {
-        if token.trim().is_empty() {
-            return Err("Missing Drive change token");
-        }
-        Ok(Self(token))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Start {
-    start_page_token: ChangeToken,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Page {
-    changes: Vec<Change>,
-    next_page_token: PageCompletion,
-    new_start_page_token: PageCompletion,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Change {
-    file_id: String,
-    removed: bool,
-    file: ChangeDetails,
-}
-
-/// Boundary conversion: Drive omits the file for a deletion or loss of access.
-#[derive(Deserialize)]
-#[serde(from = "Option<ChangedFile>")]
-enum ChangeDetails {
-    Removed,
-    Present(ChangedFile),
-}
-
-impl From<Option<ChangedFile>> for ChangeDetails {
-    fn from(value: Option<ChangedFile>) -> Self {
-        match value {
-            Some(file) => Self::Present(file),
-            None => Self::Removed,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ChangedFile {
-    mime_type: String,
-    trashed: bool,
-    // Drive can omit parents when the user cannot see the containing folder.
-    #[serde(default)]
-    parents: Vec<String>,
-    #[serde(flatten)]
-    metadata: DriveEventFile,
-}
-
-enum PageAdvance {
-    Continue(ChangeToken),
-    Finish(ChangeToken),
-}
-
-enum FeedResult {
-    Current(DriveIndex),
-    // Folder updates can change inherited visibility without one child change
-    // per event. An unidentified removal could itself have been a folder.
-    InspectFolder,
-}
-
-impl DriveIndex {
-    fn apply(mut self, change: Change) -> Result<FeedResult, NookError> {
-        let Change {
-            file_id,
-            removed,
-            file,
-        } = change;
-        if file_id.trim().is_empty() {
-            return Err(NookError::Drive("Drive change has no file ID".to_owned()));
-        }
-        let known = self.files.remove(&file_id).is_some();
-        match (removed, file) {
-            (true, ChangeDetails::Removed) if known => {}
-            (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder),
-            (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
-                if file.mime_type == "application/vnd.google-apps.folder"
-                    || file_id == self.parent.folder_id
-                    || file.parents.is_empty()
-                {
-                    return Ok(FeedResult::InspectFolder);
-                }
-                if !file.trashed
-                    && file.parents.contains(&self.parent.folder_id)
-                    && let ListedEvent::Event(event_id) =
-                        DriveEventStore::drive_listed_event_id(&file.metadata)
-                {
-                    self.files.insert(
-                        file_id,
-                        IndexedEvent {
-                            id: EventId::parse(&event_id)?,
-                            checksum: file.metadata.sha256_checksum,
-                        },
-                    );
-                }
-            }
-            _ => {
-                return Err(NookError::Drive(
-                    "Inconsistent Drive file change".to_owned(),
-                ));
-            }
-        }
-        Ok(FeedResult::Current(self))
+impl DriveDiscovery {
+    pub(super) fn confirms(&self, id: &EventId, digest: &nook_core::Sha256Hex) -> bool {
+        matches!(&self.0, DiscoveryState::Current(index) if index.verified.get(id) == Some(digest))
     }
 }
 
 impl DriveEventStore<'_> {
-    async fn drive_start(&self, client: &Client) -> Result<ChangeToken, NookError> {
-        let response = client
-            .get("https://www.googleapis.com/drive/v3/changes/startPageToken")
-            .bearer_auth(self.token.expose())
-            .send()
-            .await?;
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive start cursor failed: {}",
-                response.status()
-            )));
-        }
-        let start: Start = response
-            .json()
-            .await
-            .map_err(|_| NookError::Drive("Invalid Drive start cursor".to_owned()))?;
-        Ok(start.start_page_token)
-    }
-
-    async fn drive_change_page(
-        &self,
-        client: &Client,
-        token: &ChangeToken,
-    ) -> Result<Page, NookError> {
-        let response = client
-            .get("https://www.googleapis.com/drive/v3/changes")
-            .bearer_auth(self.token.expose())
-            .query(&[
-                ("pageToken", token.0.as_str()),
-                ("includeRemoved", "true"),
-                ("pageSize", "1000"),
-                ("fields", "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,parents,mimeType,trashed,appProperties,createdTime,sha256Checksum))"),
-            ])
-            .send()
-            .await.map_err(|_| NookError::Drive("Drive changes request failed".to_owned()))?;
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive changes failed: {}",
-                response.status()
-            )));
-        }
-        response
-            .json()
-            .await
-            .map_err(|_| NookError::Drive("Invalid Drive changes response".to_owned()))
-    }
-
-    async fn drain_changes(
-        &self,
-        client: &Client,
-        mut index: DriveIndex,
-        dirty: &mut BTreeSet<EventId>,
-    ) -> Result<FeedResult, NookError> {
-        let mut seen = BTreeSet::new();
-        loop {
-            if !seen.insert(index.cursor.clone()) {
-                return Err(NookError::Drive("Repeated Drive change page".to_owned()));
-            }
-            let page = self.drive_change_page(client, &index.cursor).await?;
-            let continuation = match (page.next_page_token, page.new_start_page_token) {
-                (PageCompletion::Continue(next), PageCompletion::Complete) => {
-                    PageAdvance::Continue(
-                        ChangeToken::try_from(next)
-                            .map_err(|message| NookError::Drive(message.to_owned()))?,
-                    )
-                }
-                (PageCompletion::Complete, PageCompletion::Continue(start)) => PageAdvance::Finish(
-                    ChangeToken::try_from(start)
-                        .map_err(|message| NookError::Drive(message.to_owned()))?,
-                ),
-                _ => return Err(NookError::Drive("Incomplete Drive change page".to_owned())),
-            };
-            for change in page.changes {
-                let file_id = change.file_id.clone();
-                if let Some(file) = index.files.get(&file_id) {
-                    dirty.insert(file.id.clone());
-                }
-                index = match index.apply(change)? {
-                    FeedResult::Current(updated) => updated,
-                    FeedResult::InspectFolder => return Ok(FeedResult::InspectFolder),
-                };
-                if let Some(file) = index.files.get(&file_id) {
-                    dirty.insert(file.id.clone());
-                }
-            }
-            match continuation {
-                PageAdvance::Continue(next) => index.cursor = next,
-                PageAdvance::Finish(start) => {
-                    index.cursor = start;
-                    return Ok(FeedResult::Current(index));
-                }
-            }
-        }
-    }
-
     /// The same scoped discovery guards both pulls and checked publication.
     pub(crate) async fn discover_event_ids(
         &self,
@@ -280,8 +67,7 @@ impl DriveEventStore<'_> {
                 let cursor = self.drive_start(&client).await?;
                 let listing = self.drive_listing().await?;
                 if let EventLogLocation::Vault(store) = self.location {
-                    local =
-                        crate::NookDatabase::load_local_event_store_strict(store.as_str()).await?;
+                    local = crate::NookDatabase::load_local_event_store(store.as_str()).await?;
                 }
                 if matches!(listing.quality, ListingQuality::SkippedRows) {
                     return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
@@ -332,7 +118,275 @@ impl DriveEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-    mod publication;
+    mod publication {
+        use super::{
+            Continuation, Delta, DriveDiscovery, FIRST, FetchRoute, FetchStub, File, Fixture,
+            InventoryEnd, SECOND,
+        };
+        use crate::NookError;
+        use crate::storage::checked_event_write::tests::EventFixture;
+        use crate::storage::drive_events::DrivePublication;
+        use crate::storage::event_store::EventStore;
+        use nook_core::Sha256Hex;
+        use std::{collections::BTreeSet, str};
+        use wasm_bindgen_test::wasm_bindgen_test;
+
+        const UPLOAD: &str = "upload/drive/v3/files?uploadType=multipart";
+        const MEDIA: &str = "files/created?alt=media";
+
+        impl File {
+            fn signed(id: &'static str, event: &EventFixture) -> Self {
+                Self {
+                    sha256_checksum: Sha256Hex::from_bytes(&event.bytes).into_inner(),
+                    ..Self::event(id, event.event_id.encoded_digest())
+                }
+            }
+        }
+
+        #[derive(serde::Serialize)]
+        struct Created {
+            id: &'static str,
+        }
+
+        impl Created {
+            fn route() -> anyhow::Result<FetchRoute> {
+                Ok(FetchRoute::ok(
+                    "POST",
+                    UPLOAD,
+                    &serde_json::to_string(&Self { id: "created" })?,
+                ))
+            }
+        }
+
+        #[wasm_bindgen_test]
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                unowned_function,
+                reason = "framework boundary: wasm-bindgen-test callback"
+            )
+        )]
+        async fn warm_publication_checks_only_the_target_name_and_confirms_uploaded_bytes_and_feed()
+        -> anyhow::Result<()> {
+            let fixture = Fixture::new()?;
+            let store = fixture.store("vault");
+            let event = EventFixture::new()?;
+            let mut discovery = DriveDiscovery::default();
+            let stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::list()?,
+                Fixture::idle("initial")?,
+                Fixture::idle("warm")?,
+                Fixture::empty()?,
+                Created::route()?,
+                FetchRoute::ok("GET", MEDIA, str::from_utf8(&event.bytes)?),
+                Fixture::page(
+                    "warm",
+                    vec![File::signed("created", &event).change()],
+                    Continuation::NewStartPageToken("saved"),
+                )?,
+                Fixture::idle("saved")?,
+            ])?;
+            let approved = store.discover_event_ids(&mut discovery).await?;
+            store
+                .publish_events(DrivePublication {
+                    approved: &approved,
+                    discovery: &mut discovery,
+                    events: &[event.checked(&fixture.location)?],
+                })
+                .await?;
+            let mut expected = approved;
+            expected.insert(event.event_id);
+            assert_eq!(store.discover_event_ids(&mut discovery).await?, expected);
+            let calls = stub.calls();
+            let [_, _, _, pre, lookup, create, read, post, next] = calls.as_slice() else {
+                anyhow::bail!("unexpected Drive traffic")
+            };
+            assert!(pre.contains("pageToken=warm"));
+            assert!(urlencoding::decode(lookup)?.contains("?q=name = '"));
+            assert!(create.contains(UPLOAD) && read.contains(MEDIA));
+            assert!(post.contains("pageToken=warm") && next.contains("pageToken=saved"));
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                unowned_function,
+                reason = "framework boundary: wasm-bindgen-test callback"
+            )
+        )]
+        async fn new_unapproved_event_and_failed_readback_never_acknowledge_an_upload()
+        -> anyhow::Result<()> {
+            let fixture = Fixture::new()?;
+            let store = fixture.store("vault");
+            let event = EventFixture::new()?;
+            let mut discovery = DriveDiscovery::default();
+            let stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::empty()?,
+                Fixture::idle("initial")?,
+                Fixture::page(
+                    "warm",
+                    vec![File::event("b", SECOND).change()],
+                    Continuation::NewStartPageToken("peer"),
+                )?,
+                Fixture::idle("peer")?,
+                Fixture::empty()?,
+                Created::route()?,
+                FetchRoute::ok("GET", MEDIA, "corrupt"),
+            ])?;
+            let approved = store.discover_event_ids(&mut discovery).await?;
+            let checked = [event.checked(&fixture.location)?];
+            assert!(matches!(
+                store
+                    .publish_events(DrivePublication {
+                        approved: &approved,
+                        discovery: &mut discovery,
+                        events: &checked
+                    })
+                    .await,
+                Err(NookError::CloudInventoryConflict)
+            ));
+            assert!(stub.calls().iter().all(|call| call.starts_with("GET")));
+            assert!(matches!(
+                store
+                    .publish_events(DrivePublication {
+                        approved: &Fixture::ids(&[SECOND])?,
+                        discovery: &mut discovery,
+                        events: &checked
+                    })
+                    .await,
+                Err(NookError::Drive(_))
+            ));
+            assert!(stub.calls().last().is_some_and(|call| call.contains(MEDIA)));
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                unowned_function,
+                reason = "framework boundary: wasm-bindgen-test callback"
+            )
+        )]
+        async fn paginated_duplicates_check_every_copy_before_accepting_a_retry()
+        -> anyhow::Result<()> {
+            let fixture = Fixture::new()?;
+            let store = fixture.store("vault");
+            let event = EventFixture::new()?;
+            let stub = FetchStub::install(vec![
+                Fixture::inventory(
+                    vec![File::signed("a", &event)],
+                    InventoryEnd::Next {
+                        next_page_token: "second",
+                    },
+                )?,
+                Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
+                FetchRoute::ok("GET", "files/a?alt=media", "junk"),
+                FetchRoute::ok("GET", "files/b?alt=media", str::from_utf8(&event.bytes)?),
+            ])?;
+            store.put_checked(event.checked(&fixture.location)?).await?;
+            let calls = stub.calls();
+            assert_eq!(calls.len(), 4);
+            assert!(
+                calls
+                    .get(1)
+                    .is_some_and(|call| call.contains("pageToken=second"))
+            );
+            assert!(calls.iter().all(|call| call.starts_with("GET")));
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                unowned_function,
+                reason = "framework boundary: wasm-bindgen-test callback"
+            )
+        )]
+        async fn a_new_junk_duplicate_cannot_replace_a_valid_copy_in_a_later_page()
+        -> anyhow::Result<()> {
+            let fixture = Fixture::new()?;
+            let store = fixture.store("vault");
+            let event = EventFixture::new()?;
+            let mut discovery = DriveDiscovery::default();
+            let junk = File {
+                sha256_checksum: Sha256Hex::from_bytes(b"junk").into_inner(),
+                ..File::signed("b", &event)
+            };
+            let stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::inventory(vec![File::signed("a", &event)], InventoryEnd::Complete {})?,
+                Fixture::idle("initial")?,
+                Fixture::page(
+                    "warm",
+                    vec![junk.change()],
+                    Continuation::NewStartPageToken("copied"),
+                )?,
+                FetchRoute::ok("GET", "files/a?alt=media", str::from_utf8(&event.bytes)?),
+                FetchRoute::ok("GET", "files/b?alt=media", "junk"),
+                Fixture::page(
+                    "copied",
+                    vec![Delta::remove("a")],
+                    Continuation::NewStartPageToken("removed"),
+                )?,
+            ])?;
+            for _ in 0..2 {
+                assert_eq!(
+                    store.discover_event_ids(&mut discovery).await?,
+                    BTreeSet::from([event.event_id.clone()])
+                );
+            }
+            assert!(matches!(
+                store.discover_event_ids(&mut discovery).await,
+                Err(NookError::Drive(_))
+            ));
+            assert_eq!(stub.calls().len(), 7);
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                unowned_function,
+                reason = "framework boundary: wasm-bindgen-test callback"
+            )
+        )]
+        async fn a_changed_checksum_is_not_a_new_admission_for_the_same_event() -> anyhow::Result<()>
+        {
+            let fixture = Fixture::new()?;
+            let mut discovery = DriveDiscovery::default();
+            let store = fixture.store("vault");
+            let edited = File {
+                sha256_checksum: Sha256Hex::from_bytes(b"tampered").into_inner(),
+                ..File::event("a", FIRST)
+            };
+            let _stub = FetchStub::install(vec![
+                Fixture::start()?,
+                Fixture::list()?,
+                Fixture::idle("initial")?,
+                Fixture::page(
+                    "warm",
+                    vec![edited.change()],
+                    Continuation::NewStartPageToken("edited"),
+                )?,
+            ])?;
+            assert_eq!(
+                store.discover_event_ids(&mut discovery).await?,
+                Fixture::ids(&[FIRST])?
+            );
+            assert!(matches!(
+                store.discover_event_ids(&mut discovery).await,
+                Err(NookError::Drive(_))
+            ));
+            Ok(())
+        }
+    }
 
     use super::{DiscoveryState, DriveEventStore};
     use crate::storage::drive_events::DriveDiscovery;

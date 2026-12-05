@@ -487,7 +487,10 @@ impl DriveEventStore<'_> {
 
     /// The same event already stored is a success; other bytes fail. The
     /// created file's id is required in Drive's answer.
-    async fn put_drive_event(&self, checked: &CheckedEventWrite<'_>) -> Result<(), NookError> {
+    async fn put_drive_event(
+        &self,
+        checked: &CheckedEventWrite<'_>,
+    ) -> Result<nook_core::Sha256Hex, NookError> {
         if checked.location() != self.location {
             return Err(NookError::Drive(
                 "Drive write targets another log".to_owned(),
@@ -499,7 +502,7 @@ impl DriveEventStore<'_> {
         let bytes = checked.bytes();
         match self.read_drive_event(event_id).await? {
             RemoteEventRead::Retrieved(existing) if checked.matches(existing.as_ref()) => {
-                return Ok(());
+                return Ok(nook_core::Sha256Hex::from_bytes(existing.as_ref()));
             }
             RemoteEventRead::Retrieved(_) => {
                 return Err(NookError::Drive(
@@ -543,7 +546,7 @@ impl DriveEventStore<'_> {
                 "Drive event read-back does not match the upload".to_owned(),
             ));
         }
-        Ok(())
+        Ok(nook_core::Sha256Hex::from_bytes(bytes))
     }
 
     fn event_upload_body(
@@ -593,7 +596,7 @@ impl EventStore for DriveEventStore<'_> {
     }
 
     async fn put_checked(&self, event: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        self.put_drive_event(&event).await
+        self.put_drive_event(&event).await.map(drop)
     }
 
     /// Delete the namespace folder, which is this store's parent.
