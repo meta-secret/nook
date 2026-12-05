@@ -1,9 +1,12 @@
 //! Native feeds survive re-preparation, never authorization or a lock.
 //! A fresh observation is required for every pull and publication.
+mod restore;
 use super::S3Pull;
+use super::checkpoint::CheckpointAction;
 use super::cloud::{NativeInventories, NativeScope};
 use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
+use crate::storage::ResumeEvidence;
 use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
@@ -15,6 +18,7 @@ use crate::storage::icloud::{
 };
 use crate::storage::remote_event::RemoteEventRead;
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
+use nook_core::AppKey;
 use nook_core::{
     EventId, EventLogLocation, PlacedNamespace, ProviderSecretText, Sha256Hex, VaultPlacement,
 };
@@ -36,6 +40,7 @@ impl ProviderInventories {
 
 #[derive(Default)]
 struct LogInventories {
+    sessions: BTreeMap<ProviderCacheRef, restore::LiveSession>,
     github: BTreeMap<ProviderCacheRef, AuthorizedScope<GitHubDiscovery>>,
     drive: BTreeMap<ProviderCacheRef, AuthorizedScope<DriveDiscovery>>,
     icloud: BTreeMap<ProviderCacheRef, AuthorizedScope<ICloudDiscovery>>,
@@ -73,6 +78,7 @@ impl<'a, T: Default> InventoryRequest<'a, T> {
 }
 
 pub(in crate::manager) struct PullDiscovery<'a> {
+    pub(in crate::manager) device: ResumeEvidence<AppKey>,
     pub(in crate::manager) location: &'a EventLogLocation,
     pub(in crate::manager) inventories: &'a mut ProviderInventories,
 }
@@ -117,36 +123,13 @@ impl PreparedRemote {
         }
     }
 
-    fn begin_discovery(&self, request: &mut PullDiscovery<'_>) -> Result<(), NookError> {
-        if matches!(&self.provider, RemoteProvider::S3(_)) {
-            return Ok(());
-        }
-        let target = self.floor_ref()?;
-        if request
-            .inventories
-            .native
-            .log(&target, request.location)
-            .begin()
-        {
-            let log = request
-                .inventories
-                .logs
-                .entry(request.location.clone())
-                .or_default();
-            let provider = self.cache_ref();
-            log.github.remove(&provider);
-            log.drive.remove(&provider);
-            log.icloud.remove(&provider);
-        }
-        Ok(())
-    }
-
     pub(in crate::manager) async fn discover_event_ids(
         &self,
         mut request: PullDiscovery<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
-        self.begin_discovery(&mut request)?;
+        self.begin_discovery(&mut request).await?;
         let PullDiscovery {
+            device: _,
             location,
             inventories,
         } = request;
@@ -215,6 +198,7 @@ impl PreparedRemote {
                     .discover_s3(
                         &s3.connection,
                         PullDiscovery {
+                            device: ResumeEvidence::Cold,
                             location,
                             inventories,
                         },
@@ -250,6 +234,7 @@ impl PreparedRemote {
         request: PullDiscovery<'_>,
     ) -> Result<BTreeSet<EventId>, NookError> {
         let PullDiscovery {
+            device: _,
             location,
             inventories,
         } = request;
@@ -284,6 +269,7 @@ impl PreparedRemote {
 }
 
 pub(in crate::manager) struct CloudPublication<'a> {
+    pub(in crate::manager) device: &'a AppKey,
     pub(in crate::manager) placed: &'a PlacedNamespace,
     pub(in crate::manager) events: &'a [CheckedEventWrite<'a>],
     pub(in crate::manager) approved: &'a BTreeSet<EventId>,
@@ -296,13 +282,35 @@ impl ProviderInventories {
         request: NativeAdmission<'_>,
     ) -> Result<(), NookError> {
         let NativeAdmission {
-            target,
+            remote,
+            device,
             placed,
             ids,
         } = request;
+        let target = remote.floor_ref()?;
+        let action = match &device {
+            ResumeEvidence::Cold => CheckpointAction::FloorOnly,
+            ResumeEvidence::Available(device) => {
+                let log = self
+                    .logs
+                    .get(placed.location())
+                    .ok_or(NookError::CloudInventoryConflict)?;
+                CheckpointAction::Record {
+                    device,
+                    feed: log.feed(remote)?,
+                }
+            }
+        };
         self.native
-            .log(target, placed.location())
-            .admit(NativeScope { target, placed }, ids)
+            .log(&target, placed.location())
+            .admit(
+                NativeScope {
+                    target: &target,
+                    placed,
+                },
+                ids,
+                action,
+            )
             .await
     }
 
@@ -316,6 +324,7 @@ impl ProviderInventories {
         request: CloudPublication<'_>,
     ) -> Result<(), NookError> {
         let CloudPublication {
+            device,
             remote,
             placed,
             approved,
@@ -390,11 +399,19 @@ impl ProviderInventories {
             }
             _ => return Err(NookError::CloudInventoryConflict),
         }
-        slot.published(next).await
+        slot.published(
+            next,
+            CheckpointAction::Record {
+                device,
+                feed: log.feed(remote)?,
+            },
+        )
+        .await
     }
 }
 pub(in crate::manager) struct NativeAdmission<'a> {
-    pub(in crate::manager) target: &'a str,
+    pub(in crate::manager) remote: &'a PreparedRemote,
+    pub(in crate::manager) device: ResumeEvidence<AppKey>,
     pub(in crate::manager) placed: &'a PlacedNamespace,
     pub(in crate::manager) ids: &'a BTreeSet<EventId>,
 }

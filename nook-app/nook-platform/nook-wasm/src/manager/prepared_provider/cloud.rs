@@ -1,8 +1,10 @@
 //! Native change feeds propose a complete inventory. Only signed graph
 //! admission or a confirmed create can advance the durable rollback floor.
+use super::checkpoint::{CheckpointAction, Origin, Receipt};
 use super::{PreparedRemote, RemoteProvider};
 use crate::NookError;
-use crate::storage::cloud_floor::CloudFloor;
+use crate::storage::ResumeEvidence;
+use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
 use crate::storage::icloud::ICloudLocation;
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventLogLocation, PlacedNamespace, Sha256Hex,
@@ -38,8 +40,17 @@ pub(super) struct NativeInventories {
 pub(super) struct NativeLog {
     in_flight: bool,
     admitted: CloudInventory,
-    staged: Option<CloudInventory>,
-    floor: Option<CloudFloor>,
+    staged: ResumeEvidence<CloudInventory>,
+    floor: FloorState,
+    revision: ResumeEvidence<Sha256Hex>,
+}
+
+#[derive(Default)]
+enum FloorState {
+    #[default]
+    Cold,
+    Guarded(CloudGuard),
+    Mounted(CloudFloor),
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +75,7 @@ impl NativeLog {
     // A dropped or failed operation can leave an advanced native cursor
     // without signed admission. Never reuse that cursor as a known copy.
     pub(super) fn begin(&mut self) -> bool {
-        self.staged = None;
+        self.staged = ResumeEvidence::Cold;
         mem::replace(&mut self.in_flight, true)
     }
 
@@ -73,17 +84,41 @@ impl NativeLog {
         target: &str,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
-        self.staged = None;
+        self.staged = ResumeEvidence::Cold;
         self.admitted.require_empty()?;
         CloudFloor::require_unfiled(target, location).await?;
         self.in_flight = false;
         Ok(())
     }
 
+    pub(super) fn guard(&mut self, guard: CloudGuard) {
+        self.floor = FloorState::Guarded(guard);
+        self.revision = ResumeEvidence::Cold;
+    }
+
+    pub(super) fn resume(&mut self, membership: CloudInventory, revision: Sha256Hex) {
+        self.admitted = membership;
+        self.revision = ResumeEvidence::Available(revision);
+    }
+
+    pub(super) fn reset_guard(&mut self) {
+        self.floor = FloorState::Cold;
+        self.revision = ResumeEvidence::Cold;
+    }
+
     fn floor(&mut self, scope: NativeScope<'_>) -> Result<&CloudFloor, NookError> {
-        let floor = self
-            .floor
-            .get_or_insert_with(|| CloudFloor::new(scope.target, scope.placed));
+        if !matches!(self.floor, FloorState::Mounted(_)) {
+            self.floor = FloorState::Mounted(match mem::take(&mut self.floor) {
+                FloorState::Guarded(guard) => {
+                    CloudFloor::with_guard(scope.target, scope.placed, guard)
+                }
+                FloorState::Cold => CloudFloor::new(scope.target, scope.placed),
+                FloorState::Mounted(floor) => floor,
+            });
+        }
+        let FloorState::Mounted(floor) = &self.floor else {
+            return Err(NookError::CloudInventoryConflict);
+        };
         if !floor.matches(scope.target, scope.placed) {
             return Err(NookError::Database(
                 "Cloud namespace placement changed.".to_owned(),
@@ -97,7 +132,7 @@ impl NativeLog {
         scope: NativeScope<'_>,
         ids: &BTreeSet<EventId>,
     ) -> Result<BTreeSet<EventId>, NookError> {
-        self.staged = None;
+        self.staged = ResumeEvidence::Cold;
         let next = self.admitted.observe(CloudInventoryUpdate {
             scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
             placement: scope.placed,
@@ -105,7 +140,7 @@ impl NativeLog {
         })?;
         self.floor(scope)?.check(ids).await?;
         let observed = next.event_ids();
-        self.staged = Some(next);
+        self.staged = ResumeEvidence::Available(next);
         self.in_flight = !ids.is_empty();
         Ok(observed)
     }
@@ -114,15 +149,26 @@ impl NativeLog {
         &mut self,
         scope: NativeScope<'_>,
         ids: &BTreeSet<EventId>,
+        action: CheckpointAction<'_>,
     ) -> Result<(), NookError> {
-        let staged = self
-            .staged
-            .take()
-            .ok_or(NookError::CloudInventoryConflict)?;
+        let ResumeEvidence::Available(staged) = mem::take(&mut self.staged) else {
+            return Err(NookError::CloudInventoryConflict);
+        };
         if staged.event_ids() != *ids {
             return Err(NookError::CloudInventoryConflict);
         }
-        self.floor(scope)?.admit(ids).await?;
+        let previous = if self.admitted.event_ids() == *ids {
+            self.revision.clone()
+        } else {
+            ResumeEvidence::Cold
+        };
+        let confirmation = Receipt {
+            floor: self.floor(scope)?,
+            ids,
+            membership: &staged,
+            origin: Origin::Discovered,
+        };
+        self.revision = confirmation.confirm(action, &previous).await?;
         self.admitted = staged;
         self.in_flight = false;
         Ok(())
@@ -142,10 +188,9 @@ impl NativeLog {
             // Only a verified interrupted epoch pair reaches publication without
             // prior admission. Its visible half is never itself a new floor.
             self.floor(scope)?.require_prior(approved).await?;
-            let staged = self
-                .staged
-                .as_ref()
-                .ok_or(NookError::CloudInventoryConflict)?;
+            let ResumeEvidence::Available(staged) = &self.staged else {
+                return Err(NookError::CloudInventoryConflict);
+            };
             if staged.event_ids() != *approved {
                 return Err(NookError::CloudInventoryConflict);
             }
@@ -158,15 +203,25 @@ impl NativeLog {
         })?)
     }
 
-    pub(super) async fn published(&mut self, next: CloudInventory) -> Result<(), NookError> {
-        let floor = self
-            .floor
-            .as_ref()
-            .ok_or(NookError::CloudInventoryConflict)?;
-        floor.published(&next.event_ids()).await?;
+    pub(super) async fn published(
+        &mut self,
+        next: CloudInventory,
+        action: CheckpointAction<'_>,
+    ) -> Result<(), NookError> {
+        let FloorState::Mounted(floor) = &self.floor else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        let ids = next.event_ids();
+        let confirmation = Receipt {
+            floor,
+            ids: &ids,
+            membership: &next,
+            origin: Origin::Published,
+        };
+        self.revision = confirmation.confirm(action, &self.revision).await?;
         self.admitted = next;
         self.in_flight = false;
-        self.staged = None;
+        self.staged = ResumeEvidence::Cold;
         Ok(())
     }
 }
@@ -201,10 +256,14 @@ mod tests {
         assert!(log.prepare(scope, &ids, &batch).await.is_err());
         // Interrupted after discovery: the next operation must discard its cursor.
         assert!(log.begin());
-        assert!(log.admit(scope, &ids).await.is_err());
+        assert!(
+            log.admit(scope, &ids, CheckpointAction::FloorOnly)
+                .await
+                .is_err()
+        );
         CloudFloor::require_unfiled(scope.target, placed.location()).await?;
         log.observe(scope, &ids).await?;
-        log.admit(scope, &ids).await?;
+        log.admit(scope, &ids, CheckpointAction::FloorOnly).await?;
         assert!(!log.begin());
         let candidate = log.prepare(scope, &ids, &batch).await?;
         assert_eq!(candidate.event_ids(), complete);
@@ -217,12 +276,17 @@ mod tests {
                 .is_err()
         );
         restarted.observe(scope, &ids).await?;
-        restarted.admit(scope, &ids).await?;
-        log.published(candidate).await?;
+        restarted
+            .admit(scope, &ids, CheckpointAction::FloorOnly)
+            .await?;
+        log.published(candidate, CheckpointAction::FloorOnly)
+            .await?;
         assert!(restarted.observe(scope, &ids).await.is_err());
         assert!(restarted.prepare(scope, &ids, &batch).await.is_err());
         restarted.observe(scope, &complete).await?;
-        restarted.admit(scope, &complete).await?;
+        restarted
+            .admit(scope, &complete, CheckpointAction::FloorOnly)
+            .await?;
         assert_eq!(restarted.admitted.event_ids(), complete);
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! The storage a session reads and writes: this browser's own store, or one
 //! sync provider prepared with exactly its own credential and target.
 
+mod checkpoint;
 mod cloud;
 mod discovery;
 pub(in crate::manager) use discovery::{CloudPublication, InventoryRead, NativeAdmission};
@@ -13,8 +14,8 @@ pub(in crate::manager) use wake::S3Pull;
 
 use nook_core::{
     DriveEventParent, EventLogLocation, EventLogNamespaceKind, GithubRepoName, ICloudShareTargetId,
-    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, StorageConnection,
-    StorageMode, StoreId, VaultPlacement,
+    ICloudSharedTarget, PlacedNamespace, ProviderSecretText, S3Connection, Sha256Hex,
+    StorageConnection, StorageMode, StoreId, VaultPlacement,
 };
 
 use crate::NookError;
@@ -61,6 +62,7 @@ pub(in crate::manager) enum RemoteProvider {
 /// A repository reached with this browser's token; the owner is the login
 /// GitHub reported for it.
 pub(in crate::manager) struct PreparedGithub {
+    account: Sha256Hex,
     pub(in crate::manager) token: ProviderSecretText,
     pub(in crate::manager) repository: GithubRepositoryPath,
 }
@@ -142,14 +144,15 @@ impl PreparedProvider {
                 let name = GithubRepoName::parse(repo)?;
                 drop(status.send("GITHUB_USER_FETCH".to_owned()));
                 let owner = GitHubStorageClient::new(token)?
-                    .fetch_github_username()
+                    .authenticated_owner()
                     .await?;
-                let repository = GithubRepositoryPath(format!("{owner}/{name}"));
+                let repository = GithubRepositoryPath(format!("{}/{name}", owner.login));
                 drop(status.send("GITHUB_REPO_ENSURE".to_owned()));
                 GitHubStorageClient::new(token)?
                     .ensure_github_repo_exists(repository.as_str())
                     .await?;
                 RemoteProvider::Github(PreparedGithub {
+                    account: owner.account,
                     token: token.clone(),
                     repository,
                 })
@@ -453,6 +456,7 @@ impl PreparedProvider {
     ) -> Result<Self, ValidationError> {
         Ok(Self::remote_fixture(RemoteProvider::Github(
             PreparedGithub {
+                account: Sha256Hex::from_bytes(b"test-github-principal"),
                 token: WasmFixture::secret(token)?,
                 repository: GithubRepositoryPath(repository.to_owned()),
             },
