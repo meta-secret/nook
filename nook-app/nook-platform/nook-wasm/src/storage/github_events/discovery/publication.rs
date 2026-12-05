@@ -28,10 +28,12 @@ struct Bootstrap<'a> {
     content: &'a str,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct Created {
     commit: InitialCommit,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct InitialCommit {
     sha: GitSha,
     parents: Vec<Revision>,
@@ -68,35 +70,42 @@ struct Message {
     headline: &'static str,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct Answer {
     #[serde(default)]
     errors: Vec<ApiError>,
     data: Option<Data>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct ApiError {
     #[serde(rename = "type")]
     kind: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(rename_all = "camelCase")]
 struct Data {
     create_commit_on_branch: Option<ResultCommit>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct ResultCommit {
     commit: Commit,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct Commit {
     oid: GitSha,
     tree: Tree,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct Tree {
     oid: GitSha,
 }
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct Blob {
     sha: GitSha,
     encoding: String,
@@ -358,5 +367,153 @@ impl GitHubEventStore<'_> {
         STANDARD
             .decode(blob.content.replace(['\r', '\n'], ""))
             .map_err(|_| NookError::CloudInventoryConflict)
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::super::ObservedListing;
+    use super::*;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use std::collections::BTreeMap;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Workspace {
+        placed: PlacedNamespace,
+        event: EventFixture,
+    }
+
+    impl Workspace {
+        fn new() -> anyhow::Result<Self> {
+            Ok(Self {
+                placed: PlacedNamespace::vault(
+                    IdentityId::parse("idn_abcdefghijk")?,
+                    StoreId::parse("store_testtoken11")?,
+                ),
+                event: EventFixture::new()?,
+            })
+        }
+
+        fn observed(
+            &self,
+            repo: &GitHubRepository<'_>,
+            blobs: BTreeMap<EventId, GitSha>,
+        ) -> anyhow::Result<GitHubDiscovery> {
+            Ok(GitHubDiscovery::Complete(Box::new(ObservedListing {
+                scope: Scope::new(repo, self.placed.location())?,
+                commit: GitSha("a".repeat(40)),
+                tree: GitSha("b".repeat(40)),
+                inventory: Inventory {
+                    placement: VaultPlacement::Filed(self.placed.clone()),
+                    blobs,
+                },
+            })))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn an_existing_event_is_compared_at_the_pinned_blob_and_never_replaced()
+    -> anyhow::Result<()> {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let sha = GitSha("f".repeat(40));
+        let mut discovery =
+            work.observed(&repo, [(work.event.event_id.clone(), sha.clone())].into())?;
+        let approved = BTreeSet::from([work.event.event_id.clone()]);
+        let route = |bytes: &[u8]| -> anyhow::Result<FetchRoute> {
+            Ok(FetchRoute::ok(
+                "GET",
+                &format!("/git/blobs/{}", sha.0),
+                &serde_json::to_string(&Blob {
+                    sha: sha.clone(),
+                    encoding: "base64".into(),
+                    content: STANDARD.encode(bytes),
+                })?,
+            ))
+        };
+        let stub = FetchStub::install(vec![route(b"wrong")?, route(&work.event.bytes)?])?;
+        let events = [work.event.checked(work.placed.location())?];
+        let store = repo.store(&work.placed);
+        assert!(matches!(
+            store
+                .publish_events(GitHubPublication {
+                    events: &events,
+                    approved: &approved,
+                    discovery: &mut discovery
+                })
+                .await,
+            Err(NookError::CloudInventoryConflict)
+        ));
+        store
+            .publish_events(GitHubPublication {
+                events: &events,
+                approved: &approved,
+                discovery: &mut discovery,
+            })
+            .await?;
+        assert_eq!(stub.calls().len(), 2);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn stale_branch_and_wrong_authorization_cannot_fall_back_to_a_contents_write()
+    -> anyhow::Result<()> {
+        let work = Workspace::new()?;
+        let token = WasmFixture::secret("pat")?;
+        let repo = GitHubRepository::prepared(&token, "owner/repo");
+        let mut discovery = work.observed(&repo, BTreeMap::new())?;
+        let refused = Answer {
+            errors: vec![ApiError {
+                kind: Some("UNPROCESSABLE".into()),
+            }],
+            data: None,
+        };
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                "/repos/owner/repo?_=",
+                &serde_json::to_string(&GitHubRepoResponse {
+                    default_branch: "main".into(),
+                })?,
+            ),
+            FetchRoute::ok("POST", "/graphql", &serde_json::to_string(&refused)?),
+        ])?;
+        let events = [work.event.checked(work.placed.location())?];
+        let replacement = WasmFixture::secret("different")?;
+        let other = GitHubRepository::prepared(&replacement, "owner/repo");
+        for candidate in [&other, &repo] {
+            assert!(matches!(
+                candidate
+                    .store(&work.placed)
+                    .publish_events(GitHubPublication {
+                        events: &events,
+                        approved: &BTreeSet::new(),
+                        discovery: &mut discovery
+                    })
+                    .await,
+                Err(NookError::CloudInventoryConflict)
+            ));
+        }
+        assert_eq!(stub.calls().len(), 2);
+        assert_eq!(stub.calls()[1], "POST https://api.github.com/graphql");
+        Ok(())
     }
 }
