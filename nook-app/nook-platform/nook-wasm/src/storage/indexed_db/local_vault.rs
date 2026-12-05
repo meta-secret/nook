@@ -12,6 +12,18 @@ pub(crate) enum RegistryLabelUpdate<'a> {
     Set(&'a str),
 }
 
+impl RegistryLabelUpdate<'_> {
+    pub(crate) fn validated_label(label: &str) -> Result<&str, NookError> {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            return Err(NookError::Database(
+                "Vault label cannot be empty.".to_owned(),
+            ));
+        }
+        Ok(trimmed)
+    }
+}
+
 /// Named values required by `NookDatabase::upsert_registry_entry`.
 pub(crate) struct UpsertRegistryEntryRequest<'a> {
     pub(crate) registry: &'a mut VaultRegistry,
@@ -469,12 +481,7 @@ impl NookDatabase {
         request: SetLocalVaultLabelRequest<'_>,
     ) -> Result<(), NookError> {
         let SetLocalVaultLabelRequest { store_id, label } = request;
-        let trimmed = label.trim();
-        if trimmed.is_empty() {
-            return Err(NookError::Database(
-                "Vault label cannot be empty.".to_owned(),
-            ));
-        }
+        let trimmed = RegistryLabelUpdate::validated_label(label)?;
         let mut registry = NookDatabase::load_vault_registry().await?;
         if !registry
             .vaults

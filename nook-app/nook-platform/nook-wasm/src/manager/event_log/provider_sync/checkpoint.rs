@@ -104,6 +104,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::storage::event_db::VaultEventPersistence;
+    use crate::storage::indexed_db::SetLocalVaultLabelRequest;
     use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -129,13 +130,28 @@ mod tests {
         manager.vault.store_id = StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
         manager
-            .set_vault_name("Named test vault")
+            .set_vault_name("  Named test vault  ")
             .await
             .map_err(|_| anyhow::anyhow!("name fixture"))?;
         manager.persist_merged_remote_events(&[], false).await?;
         let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
             .inventory()
             .await?;
+        assert!(manager.can_retain_projection(&inventory).await?);
+        assert!(
+            NookDatabase::list_vault_registry_entries()
+                .await?
+                .iter()
+                .any(|entry| entry.store_id == manager.vault.store_id
+                    && entry.label == "Named test vault")
+        );
+        NookDatabase::set_local_vault_label(SetLocalVaultLabelRequest {
+            store_id: &manager.vault.store_id,
+            label: "External rename",
+        })
+        .await?;
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        manager.persist_projection_cache().await?;
         assert!(manager.can_retain_projection(&inventory).await?);
         let heads = mem::take(&mut inventory.heads);
         assert!(!manager.can_retain_projection(&inventory).await?);

@@ -484,7 +484,7 @@ impl NookVaultManager {
         // this save rather than parsing and rewriting the same blob to label it.
         let label = match (&self.vault.projected_name, &self.vault.vault_name) {
             (nook_core::ProjectedVaultName::Named(_), VaultNameState::Named(name)) => {
-                RegistryLabelUpdate::Set(name)
+                RegistryLabelUpdate::Set(RegistryLabelUpdate::validated_label(name)?)
             }
             _ => RegistryLabelUpdate::PreserveOrDefault,
         };
