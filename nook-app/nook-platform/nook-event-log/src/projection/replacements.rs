@@ -399,6 +399,93 @@ mod tests {
     }
 
     #[test]
+    fn one_batch_advancing_both_branches_preserves_both_tips() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let mut batch = Edit {
+            parent: &fork.left,
+            from: LEFT,
+            to: LEFT_TIP,
+            timestamp: "2030-01-01T00:00:00Z",
+        }
+        .sign(&fork.key)?
+        .body;
+        let other = Edit {
+            parent: &fork.right,
+            from: RIGHT,
+            to: RIGHT_TIP,
+            timestamp: "2020-01-01T00:00:00Z",
+        }
+        .sign(&fork.key)?;
+        batch.parents.push(fork.right.id()?);
+        batch.operations.extend(other.body.operations);
+        let both = VaultEvent::sign(batch, &fork.key)?;
+        assert_eq!(
+            fork.candidates(&[both])?,
+            BTreeSet::from([Fixture::sid(LEFT_TIP), Fixture::sid(RIGHT_TIP)])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_hidden_outer_branch_cannot_validate_a_vote_on_a_nested_fork() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let edit = |to| {
+            Edit {
+                parent: &fork.left,
+                from: LEFT,
+                to,
+                timestamp: "2030-01-01T00:00:00Z",
+            }
+            .sign(&fork.key)
+        };
+        let first = edit(LEFT_TIP)?;
+        let second = edit(RIGHT_TIP)?;
+        let forged = Fixture::signed_operation(
+            &fork.key,
+            vec![first.id()?, second.id()?],
+            VaultOperation::SecretConflictResolved {
+                old_id: Fixture::sid(ROOT),
+                chosen_secret_id: Fixture::sid(LEFT_TIP),
+                rejected_secret_ids: vec![Fixture::sid(RIGHT_TIP)],
+            },
+        )?;
+        let events = [first, second, forged];
+        assert_eq!(
+            fork.candidates(&events)?,
+            BTreeSet::from([
+                Fixture::sid(LEFT_TIP),
+                Fixture::sid(RIGHT_TIP),
+                Fixture::sid(RIGHT)
+            ])
+        );
+        let result = fork.project(&events)?;
+        assert_eq!(
+            result
+                .replacement_conflicts
+                .get(&Fixture::sid(LEFT))
+                .map(|fork| fork.candidates.len()),
+            Some(2)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exact_reimport_cannot_resurrect_the_replaced_original() -> anyhow::Result<()> {
+        let fork = Fork::new()?;
+        let repeated =
+            Fixture::secret_created(vec![fork.left.id()?, fork.right.id()?], ROOT, &fork.key)?;
+        let result = fork.project(&[repeated])?;
+        assert!(matches!(
+            result
+                .secrets
+                .get(&Fixture::sid(ROOT))
+                .map(|entry| &entry.lifecycle),
+            Some(crate::ProjectedSecretLifecycle::Deleted { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn agreeing_choices_coalesce_and_do_not_reopen_a_conflict() -> anyhow::Result<()> {
         let fork = Fork::new()?;
         let left = fork.resolve(LEFT)?;
@@ -527,9 +614,11 @@ mod tests {
         };
         new_secret.id = Fixture::sid(LEFT);
         let collision = VaultEvent::sign(body, &fork.key)?;
-        let result = fork.project(&[collision]);
+        let Err(error) = fork.project(&[collision]) else {
+            anyhow::bail!("expected a version collision");
+        };
         assert!(matches!(
-            result.unwrap_err().downcast_ref::<crate::EventError>(),
+            error.downcast_ref::<crate::EventError>(),
             Some(crate::EventError::ConflictingSecretVersion)
         ));
         Ok(())
