@@ -14,6 +14,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+mod manifest;
+pub(crate) use manifest::DirectLog;
+
 use nook_core::{
     BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents, DeviceId,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
