@@ -569,9 +569,9 @@ mod tests {
                 Continuation::NewStartPageToken(next),
             )
         }
-        pub(super) fn sibling(token: &str) -> anyhow::Result<FetchRoute> {
+        pub(super) fn sibling(token: &str, name: &str) -> anyhow::Result<FetchRoute> {
             let folder = File {
-                name: "log".to_owned(),
+                name: name.to_owned(),
                 parents: vec!["identity-folder"],
                 mime_type: "application/vnd.google-apps.folder",
                 app_properties: Properties::Empty {},
