@@ -27,12 +27,14 @@ import {
   VaultSyncActions,
 } from '$lib/vault/sync.svelte'
 import { VaultSyncTrigger } from '$lib/vault/sync-schedule'
+import { EventOutboxRequestKind } from '$lib/vault/sync-operation-state'
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { VaultState } from '$lib/vault.svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { VaultAccessStatus } from '$lib/nook'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import {
+  EventOutboxFlushKind,
   InitialProviderConnection,
   RosterHydrationKind,
   VaultSyncApplicationKind,
@@ -57,11 +59,13 @@ function githubProvider(): StorageProvider {
   }
 }
 
-function approvedSyncResult(): NookVaultSyncResult {
+function approvedSyncResult(
+  change: 'changed' | 'unchanged' = 'changed',
+): NookVaultSyncResult {
   return {
     accessState: NookVaultSyncAccessState.Assessed,
     accessStatus: VaultAccessStatus.Ready,
-    changed: true,
+    changed: change === 'changed',
     pendingJoins: [],
     secrets: [],
     vaultMembers: [],
@@ -118,11 +122,13 @@ function providerSyncScenario(authenticated: boolean): ProviderSyncScenario {
 
 afterEach(() => {
   for (const scenario of ownedScenarios) {
+    scenario.state.stopScheduledSync()
     scenario.state.clearManager()
     scenario.manager.free()
   }
   ownedScenarios.length = 0
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -193,6 +199,103 @@ function wakeRound() {
 }
 
 describe('provider synchronization', () => {
+  test('a committed deletion hints peers only after both outboxes flush, without pulling locally', async () => {
+    const { state, manager } = providerRound()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    const postMessage = vi.fn()
+    const close = vi.fn()
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        postMessage = postMessage
+        close = close
+      },
+    )
+    const callback = vi.fn()
+    const request: Parameters<typeof state.scheduleSync>[0] = {
+      callback,
+      intervalMs: 60000,
+      storeId: 'joiner-store',
+    }
+    state.scheduleSync(request)
+    const remove = vi.spyOn(manager, 'delete_secret').mockResolvedValue()
+    const flush = vi
+      .spyOn(state, 'flushRemoteEventOutboxNow')
+      .mockResolvedValue(
+        ok({
+          kind: EventOutboxFlushKind.RemoteOutboxFlushed,
+          requestKind: EventOutboxRequestKind.Remote,
+        }),
+      )
+    expect((await state.handleDeleteSecret('deleted-record')).isOk()).toBe(true)
+    expect(remove).toHaveBeenCalledExactlyOnceWith('deleted-record')
+    expect(flush).toHaveBeenCalledTimes(2)
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith('changed')
+    expect(postMessage.mock.invocationCallOrder[0]).toBeGreaterThan(
+      Math.max(...flush.mock.invocationCallOrder),
+    )
+    expect(callback).not.toHaveBeenCalled()
+    expect(VaultStorageSynchronization.prototype.run).not.toHaveBeenCalled()
+    const schedule = state.activeSyncSchedule
+    if (!schedule) throw new Error('Expected an active schedule')
+    const reset = vi.spyOn(schedule, 'localChange')
+    flush.mockResolvedValueOnce(
+      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    )
+    expect((await state.handleDeleteSecret('another-record')).isErr()).toBe(
+      true,
+    )
+    expect(reset).toHaveBeenCalledOnce()
+    expect(postMessage).toHaveBeenCalledOnce()
+    state.clearUnlockedSession(false)
+    expect(state.isSyncScheduled()).toBe(false)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  test('only complete unchanged scheduled reads back off and a failed pass restores the original cadence', async () => {
+    vi.useFakeTimers()
+    const { state } = providerRound()
+    const sync = vi.mocked(VaultStorageSynchronization.prototype.run)
+    const unchanged = approvedSyncResult('unchanged')
+    sync.mockResolvedValue(ok(unchanged))
+    const nextIdleInterval = vi.fn((current: number) =>
+      state.runtimeConfig.next_vault_sync_interval_ms(1000, current),
+    )
+    const request: Parameters<typeof state.syncFromSyncProviders>[0] = {
+      visibility: ProviderSyncVisibility.Quiet,
+      freshness: ProviderSyncFreshness.Scheduled,
+    }
+    const checks: Array<ReturnType<typeof state.syncFromSyncProviders>> = []
+    const schedule: Parameters<typeof state.scheduleSync>[0] = {
+      callback: () => {
+        checks.push(state.syncFromSyncProviders(request))
+      },
+      intervalMs: 1000,
+      nextIdleInterval,
+    }
+    state.scheduleSync(schedule)
+    await vi.advanceTimersByTimeAsync(1000)
+    await Promise.all(checks)
+    expect(nextIdleInterval).toHaveBeenCalledExactlyOnceWith(1000)
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(checks).toHaveLength(1)
+    sync.mockResolvedValueOnce(ok(approvedSyncResult()))
+    await vi.advanceTimersByTimeAsync(1)
+    await Promise.all(checks)
+    expect(checks).toHaveLength(2)
+    expect(nextIdleInterval).toHaveBeenCalledOnce()
+    sync.mockResolvedValueOnce(
+      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    )
+    await vi.advanceTimersByTimeAsync(1000)
+    await Promise.all(checks)
+    expect(checks).toHaveLength(3)
+    expect(nextIdleInterval).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1000)
+    await Promise.all(checks)
+    expect(checks).toHaveLength(4)
+    expect(nextIdleInterval.mock.calls).toEqual([[1000], [1000]])
+  })
   test('only a live unlocked idle resume reaches the discretionary provider path', async () => {
     const { state } = providerRound()
     state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked

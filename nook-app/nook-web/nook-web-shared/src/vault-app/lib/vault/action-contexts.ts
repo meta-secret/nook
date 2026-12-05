@@ -1,4 +1,5 @@
 import type {
+  ActiveVaultSyncSchedule,
   SyncScheduleRequest,
   VaultSyncTrigger,
 } from "$lib/vault/sync-schedule";
@@ -328,6 +329,7 @@ type SyncStateFields = Pick<
   | "securityConflicts"
 > & {
   fanOutSyncChain: Promise<void>;
+  readonly activeSyncSchedule: ActiveVaultSyncSchedule | false;
   isSyncScheduled(): boolean;
   scheduleSync(request: SyncScheduleRequest): void;
 };

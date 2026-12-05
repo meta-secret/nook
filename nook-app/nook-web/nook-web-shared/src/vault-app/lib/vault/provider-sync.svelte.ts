@@ -166,6 +166,7 @@ export class ProviderSyncActions {
       !initialConnection &&
       provider.syncCheckpoint?.state !== "synced";
     let rosterPulled = provider.provider.type === "local-folder";
+    let unchanged = false;
     state.beginManualProviderSync(providerId);
     if (visibility === ProviderSyncVisibility.Visible) state.errorMsg = "";
     try {
@@ -256,6 +257,14 @@ export class ProviderSyncActions {
           synced.value.free();
           return ok(ProviderSyncOutcome.Skipped);
         }
+        if (rosterRound) {
+          try {
+            unchanged = synced.value.changed === false;
+          } catch (failure) {
+            synced.value.free();
+            return err(new NativeVaultStorageFailure(failure));
+          }
+        }
         const applied = state.applyVaultSyncResult(synced.value);
         if (applied.isErr()) {
           const failurePresentation: ProviderFailurePresentation = {
@@ -328,6 +337,7 @@ export class ProviderSyncActions {
         }
       }
       if (rosterPulled) rosterRound?.record(provider);
+      if (unchanged) rosterRound?.recordUnchanged(provider);
       log.debug("provider sync finished");
       return ok(ProviderSyncOutcome.Synced);
     } finally {
