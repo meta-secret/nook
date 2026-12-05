@@ -106,7 +106,7 @@ impl ICloudLocation<'_> {
                         location,
                         ICloudDiscovery::default(),
                     )),
-                    caller if caller == index.caller => Ok(*index),
+                    caller @ ResumeEvidence::Available(_) if caller == index.caller => Ok(*index),
                     caller @ ResumeEvidence::Available(_) => {
                         // Another participant may be independently authorized
                         // for this share. Never send the previous user's token.
