@@ -13,6 +13,9 @@ use super::{
 use crate::canonical::EventId;
 use crate::event::{EncryptedSecretPayload, VaultOperation};
 
+use crate::{EventError, EventResult};
+use std::mem;
+
 impl VaultProjection {
     #[allow(clippy::too_many_lines)] // One exhaustive match keeps event projection behavior auditable.
     pub(super) fn apply_operation(
@@ -20,11 +23,11 @@ impl VaultProjection {
         event_id: &EventId,
         operation: &VaultOperation,
         history: &mut ReplacementHistory,
-    ) {
+    ) -> EventResult<()> {
         match operation {
             VaultOperation::VaultImported { secrets, .. } => {
                 for secret in secrets {
-                    self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created);
+                    self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?;
                 }
             }
             VaultOperation::EpochCheckpoint {
@@ -32,8 +35,7 @@ impl VaultProjection {
                 vault_name,
                 ..
             } => {
-                self.secrets.clear();
-                *history = ReplacementHistory::default();
+                let previous = mem::take(&mut self.secrets);
                 // The checkpoint carries the name under the new key; a name
                 // under the retired key could not be read after the rotation.
                 self.vault_name = match vault_name {
@@ -41,11 +43,24 @@ impl VaultProjection {
                     crate::EpochVaultName::Unnamed => ProjectedVaultName::Unnamed,
                 };
                 for secret in secrets {
-                    self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created);
+                    // Re-encryption changes the payload, not the branch that created it.
+                    match previous.get(&secret.id) {
+                        Some(entry)
+                            if matches!(
+                                entry.origin,
+                                ProjectedSecretOrigin::Replacement { .. }
+                            ) =>
+                        {
+                            self.insert_secret(&entry.created_by, secret, entry.origin.clone())?;
+                        }
+                        _ => {
+                            self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?
+                        }
+                    }
                 }
             }
             VaultOperation::SecretCreated { secret } => {
-                self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created);
+                self.insert_secret(event_id, secret, ProjectedSecretOrigin::Created)?;
             }
             VaultOperation::SecretDeleted { secret_id } => {
                 if let Some(entry) = self.secrets.get_mut(secret_id) {
@@ -66,7 +81,7 @@ impl VaultProjection {
                     ProjectedSecretOrigin::Replacement {
                         from: old_id.clone(),
                     },
-                );
+                )?;
                 history
                     .by_old
                     .entry(old_id.clone())
@@ -101,6 +116,7 @@ impl VaultProjection {
             | VaultOperation::MemberRenamed { .. }
             | VaultOperation::DeviceRevoked { .. } => {}
         }
+        Ok(())
     }
 
     fn insert_secret(
@@ -108,7 +124,18 @@ impl VaultProjection {
         event_id: &EventId,
         secret: &EncryptedSecretPayload,
         origin: ProjectedSecretOrigin,
-    ) {
+    ) -> EventResult<()> {
+        if let Some(existing) = self.secrets.get(&secret.id) {
+            // Exact reimports are idempotent, including for tombstones.
+            if existing.record == secret.to_stored()
+                && existing.identity_fingerprint == secret.identity_fingerprint
+                && existing.fingerprint == secret.fingerprint
+                && existing.origin == origin
+            {
+                return Ok(());
+            }
+            return Err(EventError::ConflictingSecretVersion);
+        }
         self.secrets.insert(
             secret.id.clone(),
             ProjectedSecret {
@@ -120,6 +147,7 @@ impl VaultProjection {
                 origin,
             },
         );
+        Ok(())
     }
 }
 
@@ -160,7 +188,7 @@ mod tests {
                 secret: EncryptedSecretPayload::projection_fixture("secret_original1"),
             },
             &mut replacements,
-        );
+        )?;
         let original = projection
             .secrets
             .get(&original_id)
@@ -175,7 +203,7 @@ mod tests {
                 new_secret: EncryptedSecretPayload::projection_fixture("secret_replaced1"),
             },
             &mut replacements,
-        );
+        )?;
         let original = projection
             .secrets
             .get(&original_id)
@@ -209,7 +237,7 @@ mod tests {
                 secret_id: SecretId::from_vault_record("secret_replaced1"),
             },
             &mut replacements,
-        );
+        )?;
         let replacement = projection
             .secrets
             .get(&SecretId::from_vault_record("secret_replaced1"))
@@ -235,14 +263,14 @@ mod tests {
                 )],
             },
             &mut replacements,
-        );
+        )?;
         assert!(
             projection
                 .secrets
                 .contains_key(&SecretId::from_vault_record("secret_imported1"))
         );
 
-        projection.apply_operation(&importer, &VaultOperation::VaultCleared, &mut replacements);
+        projection.apply_operation(&importer, &VaultOperation::VaultCleared, &mut replacements)?;
         assert!(projection.cleared);
         assert!(projection.secrets.is_empty());
         Ok(())
@@ -256,7 +284,7 @@ mod tests {
             &old_event,
             &EncryptedSecretPayload::projection_fixture("secret_oldrecord1"),
             ProjectedSecretOrigin::Created,
-        );
+        )?;
         let replacement = EncryptedSecretPayload::projection_fixture("secret_newrecord1");
 
         projection.apply_operation(
@@ -268,7 +296,7 @@ mod tests {
                 rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
             },
             &mut ReplacementHistory::default(),
-        );
+        )?;
 
         assert_eq!(projection.secrets.len(), 1);
         assert!(
@@ -301,7 +329,7 @@ mod tests {
                     name: name(ciphertext),
                 },
                 &mut replacements,
-            );
+            )?;
         }
         assert_eq!(
             projection.vault_name,
@@ -314,7 +342,7 @@ mod tests {
                 "cipher-family-next-epoch",
             ))),
             &mut replacements,
-        );
+        )?;
         assert_eq!(
             projection.vault_name,
             ProjectedVaultName::Named(name("cipher-family-next-epoch"))
@@ -325,7 +353,7 @@ mod tests {
             &event,
             &checkpoint(crate::EpochVaultName::Unnamed),
             &mut replacements,
-        );
+        )?;
         assert_eq!(projection.vault_name, ProjectedVaultName::Unnamed);
         Ok(())
     }

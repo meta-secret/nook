@@ -21,7 +21,7 @@ use crate::{ConcurrentEpochRotations, VaultOperation};
 use crate::{EventError, EventResult};
 use nook_auth2::{OpaqueCiphertext, StoredSecretRecord};
 use nook_auth2::{SecretId, StoreId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One live or tombstoned secret in the encrypted projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,8 +60,8 @@ impl ProjectedSecret {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretReplacementConflict {
     pub old_secret_id: SecretId,
-    /// event id → new secret id
-    pub candidates: BTreeMap<EventId, SecretId>,
+    /// An event can advance multiple branches in a single batch.
+    pub candidates: BTreeSet<(EventId, SecretId)>,
 }
 
 /// Concurrent security-sensitive epoch transitions.
@@ -204,7 +204,7 @@ impl VaultProjection {
                         .entry(event_id.clone())
                         .or_insert(EpochRotationReason::ConcurrentVaultMutation);
                 }
-                projection.apply_operation(&event_id, operation, &mut replacements);
+                projection.apply_operation(&event_id, operation, &mut replacements)?;
             }
 
             if let Ok(epoch_id) = EventId::parse(event.body.key_epoch.as_str()) {

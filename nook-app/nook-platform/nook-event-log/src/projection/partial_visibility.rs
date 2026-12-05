@@ -94,13 +94,15 @@ impl Fork {
             .get(&Fixture::sid("secret_original1"))
             .ok_or_else(|| anyhow::anyhow!("both edits must require resolution"))?;
         assert_eq!(conflict.candidates.len(), 2);
-        assert_eq!(
-            conflict.candidates.get(&fa.id()?),
-            Some(&Fixture::sid("secret_newaaaaaaa"))
+        assert!(
+            conflict
+                .candidates
+                .contains(&(fa.id()?, Fixture::sid("secret_newaaaaaaa")))
         );
-        assert_eq!(
-            conflict.candidates.get(&fb.id()?),
-            Some(&Fixture::sid("secret_newbbbbbbb"))
+        assert!(
+            conflict
+                .candidates
+                .contains(&(fb.id()?, Fixture::sid("secret_newbbbbbbb")))
         );
         let verify = |graph: EventGraph| -> EventResult<()> {
             assert!(graph.pending_events().is_empty());

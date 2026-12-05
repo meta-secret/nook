@@ -66,6 +66,22 @@ impl ReplacementHistory {
             let Some(fork) = forks.get(&decision.old) else {
                 continue;
             };
+            // A later arriving fork cannot retroactively validate a vote
+            // that only observed a nested fork on a single branch.
+            let observed_branches: Vec<_> = self
+                .by_old
+                .get(&decision.old)
+                .into_iter()
+                .flatten()
+                .filter(|(event, _)| graph.is_ancestor(event, &decision.event))
+                .map(|(event, _)| event)
+                .collect();
+            if !observed_branches
+                .windows(2)
+                .any(|pair| matches!(pair, [a, b] if graph.are_concurrent(a, b)))
+            {
+                continue;
+            }
             let Some(chosen) = projection.secrets.get(&decision.chosen) else {
                 continue;
             };
@@ -101,7 +117,7 @@ impl ReplacementHistory {
 
         for (old, fork) in forks {
             let mut active = BTreeSet::new();
-            let mut candidates = BTreeMap::new();
+            let mut candidates = BTreeSet::new();
             for id in fork.tips {
                 let Some(version) = projection.secrets.get_mut(id) else {
                     continue;
@@ -129,7 +145,7 @@ impl ReplacementHistory {
                         }
                     }
                     ProjectedSecretLifecycle::Live | ProjectedSecretLifecycle::Deleted { .. } => {
-                        candidates.insert(version.created_by.clone(), id.clone());
+                        candidates.insert((version.created_by.clone(), id.clone()));
                     }
                 }
                 active.insert(branch);
@@ -253,7 +269,7 @@ mod tests {
             assert_eq!(result, VaultProjection::from_graph(&reverse, STORE)?);
             let live = result.live_secrets(&forward);
             for conflict in result.replacement_conflicts.values() {
-                for id in conflict.candidates.values() {
+                for (_, id) in &conflict.candidates {
                     assert!(live.contains_key(id.as_str()));
                 }
             }
@@ -266,7 +282,11 @@ mod tests {
                 .replacement_conflicts
                 .get(&Fixture::sid(ROOT))
                 .ok_or_else(|| anyhow::anyhow!("the divergent edits must remain visible"))?;
-            Ok(conflict.candidates.values().cloned().collect())
+            Ok(conflict
+                .candidates
+                .iter()
+                .map(|(_, id)| id.clone())
+                .collect())
         }
     }
 
@@ -508,7 +528,10 @@ mod tests {
         new_secret.id = Fixture::sid(LEFT);
         let collision = VaultEvent::sign(body, &fork.key)?;
         let result = fork.project(&[collision]);
-        assert!(result.is_err());
+        assert!(matches!(
+            result.unwrap_err().downcast_ref::<crate::EventError>(),
+            Some(crate::EventError::ConflictingSecretVersion)
+        ));
         Ok(())
     }
 

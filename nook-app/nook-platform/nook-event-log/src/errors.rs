@@ -11,6 +11,9 @@ pub type EventResult<T> = Result<T, EventError>;
 
 #[derive(Debug, Error)]
 pub enum EventError {
+    #[error("distinct secret versions reuse a secret id")]
+    ConflictingSecretVersion,
+
     #[error("local event {event_id} was quarantined: {reason}")]
     LocalAppendQuarantined { event_id: EventId, reason: String },
 

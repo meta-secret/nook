@@ -271,7 +271,7 @@ mod tests {
             secret_id.clone(),
             crate::SecretReplacementConflict {
                 old_secret_id: secret_id,
-                candidates: BTreeMap::new(),
+                candidates: Default::default(),
             },
         );
         assert_eq!(
