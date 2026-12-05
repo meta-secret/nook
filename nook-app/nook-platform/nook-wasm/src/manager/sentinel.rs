@@ -33,7 +33,9 @@ mod unlock_finalization;
 
 pub use delivery::NookSentinelStoredDeliveriesRequest;
 
-use super::{CeremonyState, NookVaultManager, VaultCryptoState, VaultNameState};
+#[cfg(test)]
+use super::VaultCryptoState;
+use super::{CeremonyState, NookVaultManager, VaultNameState};
 use crate::NookError;
 use crate::conversion::LoadedVault;
 
@@ -453,9 +455,7 @@ impl NookVaultManager {
         self.vault.vault_version = metadata.version.into();
         self.vault.architecture = architecture;
         self.vault.meta = meta;
-        self.vault.secrets_key.clear();
-        self.vault.members_key.clear();
-        self.vault.crypto = VaultCryptoState::Locked;
+        self.clear_vault_keys();
         self.vault.last_synced_content = content.to_owned();
         Ok(())
     }

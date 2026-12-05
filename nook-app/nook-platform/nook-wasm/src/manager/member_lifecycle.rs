@@ -1,7 +1,7 @@
 //! Vault member rename and revocation effects for an unlocked manager.
 
+use super::NookVaultManager;
 use super::event_log::SecurityEpochRotationFailure;
-use super::{NookVaultManager, VaultCryptoState};
 use nook_core::{
     AuthKeyId, DeviceId, MemberLabel, MultiDeviceError, RenameVaultMemberRequest,
     ResolveMemberRosterRequest, RevokeVaultMemberRequest, SymmetricKey, VaultMember,
@@ -81,9 +81,7 @@ impl NookVaultManager {
                 self.vault.meta = live_meta;
                 return Err(error.into());
             }
-            self.vault.secrets_key.clear();
-            self.vault.members_key.clear();
-            self.vault.crypto = VaultCryptoState::Locked;
+            self.clear_vault_keys();
             return Ok(());
         }
 

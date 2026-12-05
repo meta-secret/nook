@@ -15,6 +15,7 @@ use nook_core::{
 mod extension_import;
 mod provider_io;
 mod provider_sync;
+pub(in crate::manager) use provider_sync::PullCheckpoint;
 mod provider_sync_export;
 mod records;
 mod security_epoch;
@@ -461,7 +462,7 @@ impl NookVaultManager {
         Ok(())
     }
 
-    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+    fn session_projection_yaml(&self) -> Result<nook_core::StoredVaultYaml, NookError> {
         let records = self.vault.meta.to_stored_records();
         let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
             &records,
@@ -473,6 +474,11 @@ impl NookVaultManager {
             VaultVersionWrite::Initial,
             &self.vault.architecture,
         )?;
+        Ok(yaml)
+    }
+
+    pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
+        let yaml = self.session_projection_yaml()?;
         NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
         self.vault.last_synced_content = yaml.into_inner();
         self.label_local_vault_with_projected_name().await?;

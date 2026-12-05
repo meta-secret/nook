@@ -11,7 +11,8 @@ mod security_epoch;
 use rexie::TransactionMode;
 
 pub(crate) use security_epoch::{
-    EpochPairAppend, EventAppend, RemoteEventUnion, VaultEventPersistence,
+    EpochPairAppend, EventAppend, InventoryCoverage, LocalInventory, RemoteEventUnion,
+    VaultEventPersistence,
 };
 
 use std::collections::HashSet;
