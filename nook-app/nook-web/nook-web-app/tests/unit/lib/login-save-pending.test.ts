@@ -52,61 +52,107 @@ async function newDocument() {
   const send = vi
     .spyOn(authenticationRuntimeTransport, 'sendLoginSavePendingRuntimeMessage')
     .mockResolvedValue(absent)
+  const { scanState, saveOfferState } =
+    await import('../../../../nook-web-extension/src/content/autofill/state')
+  const schedule = vi.spyOn(scanState, 'schedule')
+  const chromeFixture = {
+    runtime: { id: 'nook-extension', onMessage: { addListener: () => {} } },
+  }
+  vi.stubGlobal('chrome', chromeFixture)
+  const { routeAutofillMessage } =
+    await import('../../../../nook-web-extension/src/content/autofill/message-router')
+  const staged = (id = 'nook-extension') => {
+    const acknowledge = vi.fn()
+    routeAutofillMessage(
+      { type: 'nook:login-save-staged' },
+      { id },
+      acknowledge,
+    )
+    return acknowledge
+  }
   vi.useFakeTimers()
   return {
     send,
+    schedule,
+    staged,
+    scanState,
+    saveOfferState,
+    loginSaveInteraction,
     lookup:
       loginSaveInteraction.loadPendingSaveOffer.bind(loginSaveInteraction),
   }
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.useRealTimers()
   document.body.replaceChildren()
 })
 
-test('a later scan receives the same late navigation offer as the interrupted scan', async () => {
-  const { lookup, send } = await newDocument()
-  const interrupted = lookup()
-  await vi.advanceTimersByTimeAsync(400)
-  const latest = lookup()
-  send.mockResolvedValue(available)
-  await vi.advanceTimersByTimeAsync(250)
-  expect(send).toHaveBeenCalledTimes(3)
-  for (const result of await Promise.all([interrupted, latest])) {
-    expect(result).toEqual({ kind: PendingSaveOfferLoadKind.Loaded, offer })
-  }
-})
-
-test('busy pages share one bounded navigation window and later scans can still find new offers', async () => {
-  const { lookup, send } = await newDocument()
-  const scans = []
+test('a delayed staging signal wakes a quiet document once, with no timer or mutation polling', async () => {
+  const { lookup, send, staged, schedule } = await newDocument()
   for (let i = 0; i < 20; i++) {
-    scans.push(lookup())
+    expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
     await vi.advanceTimersByTimeAsync(400)
   }
-  expect(send).toHaveBeenCalledTimes(33)
-  for (const result of await Promise.all(scans)) {
-    expect(result.kind).toBe(PendingSaveOfferLoadKind.Absent)
-  }
-  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(staged('foreign-extension')).not.toHaveBeenCalled()
+  expect(schedule).not.toHaveBeenCalled()
   send.mockResolvedValue(available)
-  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
-  expect(send).toHaveBeenCalledTimes(35)
+  expect(staged()).toHaveBeenCalledWith({ ok: true })
+  staged()
+  expect(schedule).toHaveBeenCalledTimes(1)
+  expect(await lookup()).toEqual({
+    kind: PendingSaveOfferLoadKind.Loaded,
+    offer,
+  })
+  expect(send).toHaveBeenCalledTimes(2)
 })
 
-test('a login form added during navigation ends the wait on the next probe', async () => {
-  const { lookup, send } = await newDocument()
-  const first = lookup()
-  await vi.advanceTimersByTimeAsync(100)
-  document.body.innerHTML =
-    '<form><input type="password" autocomplete="current-password"></form>'
+test('an old empty reply cannot retire a newer read triggered during navigation', async () => {
+  const { lookup, send, staged, schedule, scanState } = await newDocument()
+  const first = Promise.withResolvers<PendingDelivery>()
+  const second = Promise.withResolvers<PendingDelivery>()
+  send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const interrupted = lookup()
+  const joined = lookup()
+  const previous = scanState.sequence
+  staged()
+  staged()
+  expect(scanState.sequence).toBeGreaterThan(previous)
+  expect(schedule).toHaveBeenCalledTimes(1)
   const latest = lookup()
-  await vi.advanceTimersByTimeAsync(250)
-  expect((await latest).kind).toBe(PendingSaveOfferLoadKind.Absent)
-  expect((await first).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  first.resolve(absent)
+  expect((await interrupted).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  expect((await joined).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  second.resolve(available)
+  expect(await latest).toEqual({ kind: PendingSaveOfferLoadKind.Loaded, offer })
   expect(send).toHaveBeenCalledTimes(2)
+})
+
+test('a stale successful scan leaves the offer available for a fresh authorized read', async () => {
+  const { lookup, send, staged, saveOfferState } = await newDocument()
+  staged()
+  send.mockResolvedValue(available)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
+  saveOfferState.dismissedOfferIds.add(offer.offerId)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  expect(send).toHaveBeenCalledTimes(3)
+})
+
+test('an unavailable transport still accepts a subsequent staging wake', async () => {
+  const { lookup, send, staged, schedule } = await newDocument()
+  const failed: PendingDelivery = {
+    kind: RuntimeMessageDeliveryKind.Unavailable,
+  }
+  send.mockResolvedValueOnce(failed)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+  send.mockResolvedValue(available)
+  staged()
+  expect(schedule).toHaveBeenCalledTimes(1)
+  expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
 })
 
 test('a failed lookup releases all waiting scans without retaining the failure', async () => {
@@ -122,7 +168,7 @@ test('a failed lookup releases all waiting scans without retaining the failure',
 })
 
 test('a missing password grant stops polling without suppressing offers after pairing', async () => {
-  const { lookup, send } = await newDocument()
+  const { lookup, send, loginSaveInteraction } = await newDocument()
   const denied: PendingDelivery = {
     kind: RuntimeMessageDeliveryKind.Delivered,
     response: { ok: false, reason: 'login-vault-not-granted' },
@@ -132,6 +178,7 @@ test('a missing password grant stops polling without suppressing offers after pa
   await vi.advanceTimersByTimeAsync(8000)
   expect((await first).kind).toBe(PendingSaveOfferLoadKind.Absent)
   expect(send).toHaveBeenCalledTimes(1)
+  loginSaveInteraction.resetPendingSaveLookup()
   send.mockResolvedValue(available)
   expect((await lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
   expect(send).toHaveBeenCalledTimes(2)

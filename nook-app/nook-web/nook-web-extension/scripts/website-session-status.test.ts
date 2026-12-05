@@ -1,4 +1,9 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { RuntimeLoginSaveCaptureFixture } from './runtime-login-save-capture-fixture'
+import {
+  NookWebsiteLoginSaveDecision,
+  type WebsiteLoginSaveOfferView,
+} from '../src/lib/login-save-messages'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { ok } from 'neverthrow'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import { DeviceProtectionStatus } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
@@ -195,5 +200,95 @@ test('pending login save rejects missing password access but checks again after 
   } finally {
     session.mockRestore()
     read.mockRestore()
+  }
+})
+
+test('only a successfully staged save wakes the current receiver in the submitting frame', async () => {
+  const sendMessage = mock(async () => ({ ok: true }))
+  Object.assign(globalThis, {
+    __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
+    chrome: { runtime: { id: 'nook-extension' }, tabs: { sendMessage } },
+  })
+  const { websiteLoginSaveOffer } =
+    await import('../src/background/service-worker/login-operations')
+  const { extensionPairingIdentity } =
+    await import('../src/background/service-worker/pairing-identity')
+  const origin = 'https://example.test'
+  const submit = (url: string) => {
+    const request: Parameters<typeof websiteLoginSaveOffer>[0] = {
+      sender: {
+        ...authorizedWebsiteSender(),
+        url,
+        frameId: 7,
+        documentId: 'old-document',
+      },
+      message: {
+        payload: {
+          origin,
+          username: 'fixture',
+          password: 'fixture',
+          capture: RuntimeLoginSaveCaptureFixture.capture(origin),
+          capturedValues: ['fixture', 'fixture'],
+        },
+      },
+    }
+    return websiteLoginSaveOffer(request)
+  }
+  const staged: Omit<WebsiteLoginSaveOfferView, 'vaultName'> & { ok: true } = {
+    ok: true,
+    decision: NookWebsiteLoginSaveDecision.Create,
+    offerId: 'offer-1',
+    vaultStoreId: storedPasswordGrant.vaultStoreId,
+    baseline: {
+      source: 'SubmittedLogin',
+      submitted_at: 1000,
+      submitted_url: origin + '/login',
+      captured_workflow: 0,
+      initial_auth_fields: 'Present',
+      controls: ['Sign in'],
+    },
+    selection: {
+      kind: 'SubmittedLogin',
+      username_field_index: { value: 0 },
+      password_field_index: { value: 1 },
+    },
+  }
+  const grants = spyOn(
+    extensionPairingIdentity,
+    'passwordPairingGrants',
+  ).mockResolvedValue([storedPasswordGrant])
+  const session = spyOn(
+    extensionPairingIdentity,
+    'sendSessionMessage',
+  ).mockResolvedValue(ok(staged))
+  try {
+    expect((await submit('https://foreign.test')).kind).toBe('rejected')
+    grants.mockResolvedValueOnce([])
+    expect((await submit(origin)).kind).toBe('unavailable')
+    expect(session).not.toHaveBeenCalled()
+    const saved = {
+      ok: true,
+      decision: NookWebsiteLoginSaveDecision.AlreadySaved,
+      secretId: 'saved',
+    }
+    session.mockResolvedValueOnce(ok(saved))
+    expect((await submit(origin)).kind).toBe('not-required')
+    expect(sendMessage).not.toHaveBeenCalled()
+    sendMessage.mockRejectedValueOnce(new Error('frame navigating'))
+    expect((await submit(origin)).kind).toBe('offer-available')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    await Bun.sleep(300)
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    for (const attempt of [1, 2]) {
+      expect(sendMessage).toHaveBeenNthCalledWith(
+        attempt,
+        42,
+        { type: 'nook:login-save-staged' },
+        { frameId: 7 },
+      )
+    }
+  } finally {
+    grants.mockRestore()
+    session.mockRestore()
   }
 })
