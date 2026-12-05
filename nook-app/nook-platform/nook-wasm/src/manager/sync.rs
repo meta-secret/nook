@@ -4,20 +4,68 @@
 //! pending_joins?, vault_members?}`) consumed by the web layer's sync timer.
 //! Event-log vaults union remote events. Projection YAML is never a sync source.
 
-use super::NookVaultManager;
-use crate::NookDatabase;
+use super::{CeremonyState, NookVaultManager, SyncOutbox};
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
+use crate::{NookDatabase, VaultSnapshotLookup};
 
 use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
-use nook_core::{StorageConnection, StorageMode, VaultAccessStatus};
+use nook_core::{
+    ActiveVaultScope, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
+    VaultFormatDocument, i18n_keys,
+};
 use std::mem;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl NookVaultManager {
+    /// Bind the held vault selected at startup before the first provider pull.
+    /// This only scopes discovery. It grants no keys and never resets a ceremony.
+    pub async fn restore_active_vault_session(&mut self, store_id: &str) -> Result<(), JsError> {
+        let selected = StoreId::parse(store_id)?;
+        let id = selected.as_str();
+        let refused = || JsError::new(i18n_keys::ERRORS_VAULT_SELECTION_FAILED);
+        self.unlocked_app_key()?;
+        if !self.vault.store_id.is_empty() && self.vault.store_id != id {
+            return Err(refused());
+        }
+        if self.vault.store_id.is_empty()
+            && (self.vault.crypto.is_unlocked()
+                || self.event_log.enabled
+                || !self.event_log.heads.is_empty()
+                || !matches!(self.sync_outbox, SyncOutbox::Unbound)
+                || !matches!(self.sentinel_genesis, CeremonyState::Inactive)
+                || !matches!(self.sentinel_unlock, CeremonyState::Inactive)
+                || !matches!(
+                    self.pending_sentinel_genesis_request,
+                    CeremonyState::Inactive
+                ))
+        {
+            return Err(refused());
+        }
+        let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
+            return Err(refused());
+        };
+        let architecture = VaultFormatDocument::new(&content).architecture()?;
+        self.application
+            .validate_session_access(architecture.vault_type)?;
+        if NookDatabase::store_id_from_yaml(&content)? != id
+            || !NookDatabase::list_vault_registry_entries()
+                .await?
+                .iter()
+                .any(|entry| entry.store_id == id)
+            || !matches!(NookDatabase::get_active_vault_id().await?, ActiveVaultScope::StoreId(active) if active == id)
+        {
+            return Err(refused());
+        }
+        if self.vault.store_id.is_empty() {
+            id.clone_into(&mut self.vault.store_id);
+        }
+        Ok(())
+    }
+
     /// Only for additional focus/online wakes. Periodic and explicit sync always run.
     pub async fn should_sync_vault_on_wake(
         &self,
