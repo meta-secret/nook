@@ -76,7 +76,7 @@ impl S3Discovery {
         if latest != snapshot.heads {
             return Ok(false);
         }
-        snapshot.pin(store).await?;
+        snapshot.check(store).await?;
         Ok(true)
     }
 }
@@ -86,6 +86,15 @@ impl Snapshot {
         self.chains
             .iter()
             .find(|chain| chain.marker.same_publisher(marker))
+    }
+
+    async fn check(&self, store: &S3EventStore<'_>) -> Result<(), NookError> {
+        SegmentCache::check(
+            store,
+            self.chains.iter().map(|chain| &chain.tip),
+            self.chains.iter().flat_map(|chain| chain.lineage.iter()),
+        )
+        .await
     }
 
     async fn pin(&self, store: &S3EventStore<'_>) -> Result<(), NookError> {
@@ -173,6 +182,7 @@ impl S3EventStore<'_> {
         &self,
         marker: S3HeadMarker,
         previous: Option<&Rc<PublisherChain>>,
+        remaining: usize,
     ) -> Result<Attempt<Rc<PublisherChain>>, NookError> {
         if let Some(prior) = previous
             && marker == prior.marker
@@ -193,7 +203,7 @@ impl S3EventStore<'_> {
         let mut lineage = previous.map_or_else(BTreeSet::new, |chain| chain.lineage.clone());
         let mut events = previous.map_or_else(BTreeSet::new, |chain| chain.events.clone());
         while previous.is_none_or(|chain| chain.tip != cursor) {
-            if lineage.len() >= MAX_SEGMENTS || !lineage.insert(cursor.clone()) {
+            if lineage.len() >= remaining || !lineage.insert(cursor.clone()) {
                 return Err(S3RequestFailure::ManifestRollback.into());
             }
             let entry = SegmentCache::read(self, &cursor).await?;
@@ -230,24 +240,22 @@ impl S3EventStore<'_> {
         }) {
             return Err(S3RequestFailure::ManifestRollback.into());
         }
+        let mut remaining = MAX_SEGMENTS;
         let mut chains = Vec::with_capacity(markers.len());
         for marker in markers {
             let prior = previous.and_then(|old| old.publisher(&marker));
-            match self.load_chain(marker, prior).await? {
-                Attempt::Complete(chain) => chains.push(chain),
+            match self.load_chain(marker, prior, remaining).await? {
+                Attempt::Complete(chain) => {
+                    remaining = remaining
+                        .checked_sub(chain.lineage.len())
+                        .ok_or(S3RequestFailure::MalformedResponse)?;
+                    chains.push(chain);
+                }
                 Attempt::Contended => return Ok(Attempt::Contended),
             }
         }
         let snapshot = Rc::new(Snapshot { heads, chains });
-        SegmentCache::check(
-            self,
-            snapshot.chains.iter().map(|chain| &chain.tip),
-            snapshot
-                .chains
-                .iter()
-                .flat_map(|chain| chain.lineage.iter()),
-        )
-        .await?;
+        snapshot.check(self).await?;
         Ok(Attempt::Complete(snapshot))
     }
 
@@ -346,13 +354,18 @@ impl S3EventStore<'_> {
         events: &BTreeSet<EventId>,
     ) -> Result<Attempt<()>, NookError> {
         let prior = snapshot.publisher(&marker);
+        let occupied = snapshot
+            .chains
+            .iter()
+            .map(|chain| chain.lineage.len())
+            .sum::<usize>();
         let mut suffix = Vec::new();
         let mut last = None;
         for event in events {
             if prior.is_some_and(|chain| chain.events.contains(event)) {
                 continue;
             }
-            if prior.map_or(0, |chain| chain.lineage.len()) + suffix.len() >= MAX_SEGMENTS {
+            if occupied + suffix.len() >= MAX_SEGMENTS {
                 return Err(S3RequestFailure::MalformedResponse.into());
             }
             let write = match suffix.last().or_else(|| prior.map(|chain| &chain.tip)) {
@@ -389,7 +402,13 @@ impl S3EventStore<'_> {
         let lineage = snapshot
             .chains
             .iter()
-            .flat_map(|chain| chain.lineage.iter())
+            .map(|chain| &chain.tip)
+            .chain(
+                snapshot
+                    .chains
+                    .iter()
+                    .flat_map(|chain| chain.lineage.iter()),
+            )
             .chain(suffix.iter());
         SegmentCache::pin(self, tips, lineage).await?;
         Ok(Attempt::Complete(()))
