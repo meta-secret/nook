@@ -63,18 +63,12 @@ async function notifyLoginSaveStaged(
     type: ExtensionRuntimeRequestType.LoginSaveStaged,
   }
   const target: chrome.tabs.MessageSendOptions = { frameId: sender.frame_id }
-  const deliver = () => chrome.tabs.sendMessage(sender.tab_id, notice, target)
   try {
-    await deliver()
+    await chrome.tabs.sendMessage(sender.tab_id, notice, target)
   } catch {
-    // A navigation can temporarily leave the frame without a receiver.
-    // Its first scan also checks the store if both deliveries miss it.
-    await new Promise<void>((resolve) => setTimeout(resolve, 250))
-    try {
-      await deliver()
-    } catch {
-      return
-    }
+    // A frame between documents has no receiver. Its first scan reads the
+    // store after installing the listener, so there is no delivery timer.
+    return
   }
 }
 

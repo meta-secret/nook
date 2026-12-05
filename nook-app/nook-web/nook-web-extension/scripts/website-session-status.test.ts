@@ -275,17 +275,18 @@ test('only a successfully staged save wakes the current receiver in the submitti
     expect((await submit(origin)).kind).toBe('not-required')
     expect(sendMessage).not.toHaveBeenCalled()
     sendMessage.mockRejectedValueOnce(new Error('frame navigating'))
-    expect((await submit(origin)).kind).toBe('offer-available')
-    expect(sendMessage).toHaveBeenCalledTimes(1)
-    await Bun.sleep(300)
-    expect(sendMessage).toHaveBeenCalledTimes(2)
-    for (const attempt of [1, 2]) {
-      expect(sendMessage).toHaveBeenNthCalledWith(
-        attempt,
+    const timer = spyOn(globalThis, 'setTimeout')
+    try {
+      expect((await submit(origin)).kind).toBe('offer-available')
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+      expect(sendMessage).toHaveBeenCalledWith(
         42,
         { type: 'nook:login-save-staged' },
         { frameId: 7 },
       )
+      expect(timer).not.toHaveBeenCalled()
+    } finally {
+      timer.mockRestore()
     }
   } finally {
     grants.mockRestore()

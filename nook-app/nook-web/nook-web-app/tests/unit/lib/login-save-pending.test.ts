@@ -73,6 +73,7 @@ async function newDocument() {
   vi.useFakeTimers()
   return {
     send,
+    authenticationRuntimeTransport,
     schedule,
     staged,
     scanState,
@@ -88,6 +89,71 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   document.body.replaceChildren()
+})
+
+async function rejectedSubmission(reason: string) {
+  const page = await newDocument()
+  const { decode_website_login_save_offer_response } =
+    await import('../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js')
+  const reply: Parameters<typeof decode_website_login_save_offer_response>[0] =
+    {
+      kind: 'rejected',
+      reason,
+    }
+  const stage = vi
+    .spyOn(
+      page.authenticationRuntimeTransport,
+      'sendLoginSaveOfferRuntimeMessage',
+    )
+    .mockResolvedValue({
+      kind: RuntimeMessageDeliveryKind.Delivered,
+      response: decode_website_login_save_offer_response(reply),
+    })
+  const form = document.createElement('form')
+  form.innerHTML =
+    '<input autocomplete="username" value="fixture"><input type="password" autocomplete="current-password" value="fixture">'
+  document.body.append(form)
+  const event = new SubmitEvent('submit')
+  const trust: PropertyDescriptor = { value: true }
+  Object.defineProperty(event, 'isTrusted', trust)
+  form.dispatchEvent(event)
+  await page.loginSaveInteraction.captureSubmission(event)
+  expect(stage).toHaveBeenCalledTimes(1)
+  form.remove()
+  page.loginSaveInteraction.resetPendingSaveLookup()
+  page.staged()
+  page.send.mockResolvedValue(available)
+  return page
+}
+
+test.each([
+  'extension-session-response-missing',
+  'extension-session-delivery-failed',
+  'extension-session-document-closed',
+])(
+  'a lost staging reply (%s) cannot turn a local capture into navigation evidence',
+  async (reason) => {
+    const page = await rejectedSubmission(reason)
+    expect((await page.lookup()).kind).toBe(PendingSaveOfferLoadKind.Absent)
+    expect(page.send).not.toHaveBeenCalled()
+    expect(page.schedule).not.toHaveBeenCalled()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    const fresh = await newDocument()
+    // The frame had no receiver while navigating. No second signal is needed.
+    fresh.send.mockResolvedValue(available)
+    expect(await fresh.lookup()).toEqual({
+      kind: PendingSaveOfferLoadKind.Loaded,
+      offer,
+    })
+    expect(fresh.send).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('a definitive staging rejection preserves navigation recovery', async () => {
+  const page = await rejectedSubmission('login-save-forbidden-origin')
+  expect((await page.lookup()).kind).toBe(PendingSaveOfferLoadKind.Loaded)
+  expect(page.send).toHaveBeenCalledTimes(1)
 })
 
 test('a delayed staging signal wakes a quiet document once, with no timer or mutation polling', async () => {
