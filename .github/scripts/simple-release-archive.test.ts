@@ -758,9 +758,37 @@ void test(
       tag: fixture.active.value,
       commit: fixture.active.commit(),
     });
-    assert.equal(
-      archive.unpack(fixture.active).commit,
-      fixture.active.commit(),
+    const measured = archive.unpack(fixture.active);
+    assert.deepEqual(measured.vaultCapabilityEvidence, {
+      tag: fixture.active.value,
+      commit: fixture.active.commit(),
+      path: fixture.active.path,
+      sourceSha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    const manifestFile = join(site, 'release-manifest.json');
+    const original = readObject(manifestFile);
+    const measuredSimple = object(original.simple);
+    writeFileSync(
+      manifestFile,
+      JSON.stringify({
+        ...original,
+        simple: {
+          ...measuredSimple,
+          vaultCapabilities: {
+            ...object(measuredSimple.vaultCapabilities),
+            readerProfile: 'unmeasured',
+          },
+        },
+      }),
+    );
+    assert.throws(
+      () => archive.pack(fixture.active),
+      /measured reader disagree/,
+    );
+    rmSync(manifestFile);
+    assert.throws(
+      () => archive.pack(fixture.active),
+      /measured reader disagree/,
     );
   },
 );
@@ -842,6 +870,10 @@ void test('non-production installs verified release bytes before advertising the
   assert.deepEqual(
     rows.find((release) => release.tag === tag.value)?.vaultCapabilities,
     fixtureCapabilities(['baseline', 'isolated']),
+  );
+  assert.ok(
+    !rows.find((release) => release.tag === tag.value)?.vaultCapabilityEvidence,
+    'older fixture without its own packaged manifest cannot gain measured-reader provenance',
   );
   assert.equal(
     readObject(join(fixture.dist, 'releases', tag.value, 'release.json'))

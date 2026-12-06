@@ -9,6 +9,7 @@ export interface CatalogEntry {
   readonly path: string;
   readonly releasedAt?: string;
   readonly publicationPending?: true;
+  readonly vaultCapabilityEvidence?: Record<string, unknown>;
   readonly vaultCapabilities?: Record<string, unknown>;
   readonly vaultFormatLineage?: readonly string[];
   /** SHA-256 of the production archive, or the original baseline's complete file manifest. */
@@ -103,8 +104,11 @@ export function catalogEntry(value: unknown): CatalogEntry {
     ...('vaultFormatLineage' in entry
       ? { vaultFormatLineage: formatLineage(entry.vaultFormatLineage) }
       : {}),
-    ...('vaultCapabilities' in entry
-      ? { vaultCapabilities: object(entry.vaultCapabilities) }
+    ...(record(entry.vaultCapabilityEvidence)
+      ? { vaultCapabilityEvidence: entry.vaultCapabilityEvidence }
+      : {}),
+    ...(record(entry.vaultCapabilities)
+      ? { vaultCapabilities: entry.vaultCapabilities }
       : {}),
     ...('sourceSha256' in entry
       ? { sourceSha256: text(entry.sourceSha256) }
