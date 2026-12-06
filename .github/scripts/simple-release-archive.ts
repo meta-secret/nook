@@ -2,6 +2,7 @@ import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
+  historicalReader,
   publicationEntry,
   originalBaseline,
   readObject,
@@ -55,9 +56,9 @@ function checkedMetadata(
   directory: string,
   tag: ReleaseTag,
   requireFormat = false,
+  commit = tag.commit(),
 ): CatalogEntry {
   const metadata = readObject(join(directory, 'release.json'));
-  const commit = tag.commit();
   const shell = readFileSync(join(directory, 'index.html'), 'utf8');
   if (
     metadata.tag !== tag.value ||
@@ -75,6 +76,9 @@ function checkedMetadata(
     commit,
     path: tag.path,
     ...(format ? { vaultFormatLineage: format.vaultFormatLineage } : {}),
+    ...(format && format.vaultCapabilities
+      ? { vaultCapabilities: format.vaultCapabilities }
+      : {}),
   };
 }
 
@@ -145,7 +149,7 @@ export class SimpleReleaseArchive {
     }
   }
 
-  unpack(tag: ReleaseTag): CatalogEntry {
+  unpack(tag: ReleaseTag, commit = tag.commit()): CatalogEntry {
     const file = join(this.cache, `${tag.value}.tar.gz`);
     const names = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' })
       .trimEnd()
@@ -167,12 +171,12 @@ export class SimpleReleaseArchive {
       '-C',
       destination,
     ]);
-    return {
-      ...checkedMetadata(destination, tag),
+    return historicalReader({
+      ...checkedMetadata(destination, tag, false, commit),
       sourceSha256: createHash('sha256')
         .update(readFileSync(file))
         .digest('hex'),
-    };
+    });
   }
 }
 
