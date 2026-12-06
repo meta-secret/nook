@@ -215,7 +215,8 @@ reflect Serde structure or an explicit adapter for a custom encoding.
    Local manifest tasks use the merge base with `origin/main` by default.
    The PR workflow uses its event’s exact base SHA. The release workflow
    reads `formatRegistry` from the preceding stable release’s manifest
-   after verifying the asset digest, tag and commit. For missing prior
+   after verifying the asset digest, tag and commit. It compares that
+   published prefix in read-only `check --released-prefix` mode. For missing prior
    history the workflow passes `--bootstrap` only at the pinned pre-registry
    boundary, `v3.1.0` at `effde22148c1c329fbb377b0c5155fbf7c0b2a04`.
    The raw Cargo command trusts its supplied base. Its initial observations
@@ -234,7 +235,10 @@ reflect Serde structure or an explicit adapter for a custom encoding.
    use `update` in place of `check`. Review the resulting JSON diff and
    run `check` before committing. The deterministic update carries the
    unmodified history forward. Capture each changed descriptor while that
-   revision is compiled. The tool rejects missing intermediate descriptors.
+   revision is compiled. When introducing several revisions together, record
+   the captured predecessor’s `descriptorSha256` in its successor’s
+   `previousDescriptorSha256`. The source check rejects an unbound
+   intermediate descriptor.
    Use `task release:manifest:write` and
    `task release:manifest:check` to rebuild and verify the release inventory.
 
