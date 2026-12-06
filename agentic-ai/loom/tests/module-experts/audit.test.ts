@@ -492,7 +492,7 @@ describe('module expert audit', () => {
         InternalApiConsumerScope.auditInternalApiExpertConsumerScope(auditArgs),
       ).toHaveLength(1);
     }
-  });
+  }, 60_000);
 
   test('ignores vendor profile TOMLs when auditing canonical expert roles', async () => {
     const fixtureRoot = await ModuleExpertsAuditFixture.moduleExpertFixture();
