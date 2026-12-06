@@ -1,0 +1,10 @@
+{
+  "tag": "v3.0.1",
+  "commit": "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5",
+  "path": "/simple/",
+  "origin": "https://simple.dev.nokey.sh",
+  "deployment": "https://0634f55e.nokey-simple.pages.dev",
+  "run": "https://github.com/meta-secret/nook/actions/runs/47573795948",
+  "artifact": "15954969816",
+  "artifactSha256": "b676b5a39c20f1a51f84150b2426633261734f4c9a9fb1bceebb256d665119d1"
+}

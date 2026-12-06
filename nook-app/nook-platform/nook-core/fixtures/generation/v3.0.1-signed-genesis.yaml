@@ -1,0 +1,12 @@
+schema_version: 3
+store_id: store_requestvlt1
+actor_id: key_10ba682c8ad13513971e8b56881aab8bd702bb807796eca81932c735a94d6e6d
+actor_signing_public_key: d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737
+parents: []
+created_at: 2026-07-22T00:00:00Z
+key_epoch: sha256u:ERERERERERERERERERERERERERERERERERERERERERE
+operations:
+- type: vault-imported
+  source_content_hash: '0000000000000000000000000000000000000000000000000000000000000000'
+  secrets: []
+signature: ed25519:e8fb6b9525765a524970a5a0ccc612a2d1276aeddf93c4610faf77928a9d18d795616bfe3e965560984fe9eac5ed799ceb97a03398be5e7f41c1041207bee50e

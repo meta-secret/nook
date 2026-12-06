@@ -134,7 +134,11 @@ impl TypeScriptApplicationState<'_> {
         ) -> Result<Vec<usize>, tree_sitter::LanguageError>,
     ) -> io::Result<Vec<Violation>> {
         let Self { root } = self;
-        let files = source_files::AuthoredSourceFiles { directory: root }.collect()?;
+        let files = source_files::AuthoredSourceFiles {
+            directory: root,
+            next_wasm_package: &root.join(crate::wasm_web_sources::NEXT_WASM_PACKAGE),
+        }
+        .collect()?;
 
         let mut violations = Vec::new();
         for path in files {

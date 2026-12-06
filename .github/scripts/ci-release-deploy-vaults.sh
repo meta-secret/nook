@@ -25,10 +25,12 @@ wrangler() {
 deploy_logs="$(mktemp -d)"
 trap 'rm -rf "$deploy_logs"' EXIT
 
-for spec in \
-  "nook-app/nook-web/nook-vault-simple/dist:nokey-simple" \
-  "nook-app/nook-web/nook-vault-sentinel/dist:nokey-sentinel"
-do
+specs=("nook-app/nook-web/nook-vault-simple/dist:nokey-simple"
+       "nook-app/nook-web/nook-vault-sentinel/dist:nokey-sentinel")
+if [[ "${1:-}" == release-links ]]; then
+  specs=(".nook/simple-release-links:nokey-simple-release-links")
+fi
+for spec in "${specs[@]}"; do
   dist_dir="${spec%%:*}"
   project="${spec#*:}"
   wrangler pages project create "$project" --production-branch=main >/dev/null 2>&1 || true
@@ -38,6 +40,9 @@ do
     --branch=main \
     --commit-dirty=true | tee "$deploy_logs/$project.log"
 done
+if [[ "${1:-}" == release-links ]]; then
+  exit 0
+fi
 
 simple_deployment_url="$(
   sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' "$deploy_logs/nokey-simple.log" \

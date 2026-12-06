@@ -1,0 +1,106 @@
+import { Effect } from "effect";
+import {
+  simple_release_kinds,
+  simple_release_switcher,
+  type NookAppLocale,
+} from "$app-wasm";
+import { ApplicationPath } from "$lib/runtime/routes";
+
+type ReleaseIndexResponse = Response;
+
+/** Locate the public chooser within the running artifact's own mount. */
+class SimpleReleaseArchive {
+  get kinds(): ReturnType<typeof simple_release_kinds> {
+    return simple_release_kinds();
+  }
+
+  get href(): string {
+    return ApplicationPath.current.link("/releases/");
+  }
+
+  get matches(): boolean {
+    const path = ApplicationPath.current.relative;
+    return (
+      path === "/releases" ||
+      path === "/releases/ru" ||
+      path === "/releases/ru.html"
+    );
+  }
+
+  get locale(): NookAppLocale {
+    return ApplicationPath.current.relative.startsWith("/releases/ru")
+      ? "ru"
+      : "en";
+  }
+
+  localizedHref(locale: NookAppLocale): string {
+    return locale === "ru" ? this.href + "ru" : this.href;
+  }
+
+  open = (event: MouseEvent): void => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.currentTarget;
+    if (!(link instanceof HTMLAnchorElement)) return;
+    event.preventDefault();
+    const state: Record<PropertyKey, never> = {};
+    window.history.pushState(state, "", link.href);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+
+  private async request(method: string) {
+    const options: RequestInit = {
+      method,
+      mode: "same-origin",
+      redirect: "error",
+      credentials: "same-origin",
+      cache: "no-cache",
+      referrerPolicy: "no-referrer",
+    };
+    return Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() => fetch("/releases/index.json", options)),
+      ),
+    );
+  }
+
+  private json(response: ReleaseIndexResponse): boolean {
+    const mime = response.headers.get("content-type")?.split(";")[0];
+    return (
+      response.status === 200 &&
+      mime?.trim().toLowerCase() === "application/json"
+    );
+  }
+
+  async available(): Promise<boolean> {
+    const result = await this.request("HEAD");
+    return result._tag === "Success" && this.json(result.success);
+  }
+
+  model(catalog = ""): ReturnType<typeof simple_release_switcher> {
+    const stamp = document.getElementById("nook-release-build");
+    return simple_release_switcher(
+      stamp?.textContent || "",
+      catalog,
+      window.location.pathname,
+    );
+  }
+
+  async load(): Promise<ReturnType<typeof simple_release_switcher>> {
+    const response = await this.request("GET");
+    if (response._tag === "Failure" || !this.json(response.success))
+      return this.model();
+    const text = await Effect.runPromise(
+      Effect.result(Effect.tryPromise(() => response.success.text())),
+    );
+    return this.model(text._tag === "Success" ? text.success : "");
+  }
+}
+export const simpleReleaseArchive = new SimpleReleaseArchive();

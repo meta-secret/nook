@@ -24,6 +24,11 @@ thread_local! {
 }
 
 impl ConfiguredVaultApplication {
+    pub(crate) fn simple_configured() -> bool {
+        CONFIGURED_APPLICATION.with(|configured| matches!(configured.get(),
+            ApplicationConfiguration::Configured(value) if value.application == nook_core::VaultApplication::Simple))
+    }
+
     pub fn configure_vault_application(application: nook_core::VaultApplication) {
         CONFIGURED_APPLICATION.with(|configured| match configured.get() {
             ApplicationConfiguration::Unconfigured => configured.set(

@@ -1,0 +1,593 @@
+import {
+  PreviousDeploymentKind,
+  verifyRetention,
+} from './simple-release-retention.ts';
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { stampPreview } from './simple-release-build.ts';
+import { execFileSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import {
+  ReleaseTag,
+  SimpleReleaseArchive,
+  stage,
+} from './simple-release-archive.ts';
+import releaseLink from './simple-release-link-worker.js';
+import {
+  catalogEntry,
+  publicationEntry,
+  list,
+  readObject,
+  writeBaselineRedirects,
+} from './simple-release-catalog.ts';
+
+void test('stable releases use readable names; prerelease and build labels preserve exact identity', () => {
+  assert.equal(new ReleaseTag('v3.1.2').vanityHost, 'simple-v3-1-2.nokey.sh');
+  assert.notEqual(
+    new ReleaseTag('v3.1.2-rc.1').vanityHost,
+    new ReleaseTag('v3.1.2-rc-1').vanityHost,
+  );
+  assert.notEqual(
+    new ReleaseTag('v3.1.2+test').vanityHost,
+    new ReleaseTag('v3.1.2+Test').vanityHost,
+  );
+  assert.throws(() => new ReleaseTag('../main'));
+});
+
+void test('publishable tags match the vault reader’s SemVer grammar and baseline', () => {
+  for (const invalid of [
+    'v3.01.0',
+    'v03.1.0',
+    'v3.1.00',
+    'v3.1.0-rc.01',
+    'v3.1.0-00',
+    'v3.1.0-rc..1',
+    'v3.0.1-rc.1',
+    'v2.9.9',
+    'v18446744073709551616.1.0',
+    'v3.2.1+',
+  ]) {
+    assert.throws(() => new ReleaseTag(invalid), invalid);
+  }
+  for (const valid of [
+    'v3.1.0-rc.0',
+    'v3.1.0-01a',
+    'v3.1.0-rc--01.-',
+    'v3.1.0--',
+    'v3.0.1+01.build-7',
+    'v18446744073709551615.1.0',
+  ]) {
+    assert.equal(new ReleaseTag(valid).value, valid);
+  }
+});
+
+void test('the release host only redirects to its pinned path on the enrolled origin', async () => {
+  const host = 'simple-v3-1-0.nokey.sh';
+  const catalog = { [host]: '/releases/v3.1.0/' };
+  const env = {
+    ASSETS: {
+      fetch() {
+        return Promise.resolve(Response.json(catalog));
+      },
+    },
+  };
+  const response = await releaseLink.fetch(
+    new Request(`https://${host}/identity/keys?item=123`),
+    env,
+  );
+  assert.equal(response.status, 302);
+  assert.equal(
+    response.headers.get('location'),
+    'https://simple.nokey.sh/releases/v3.1.0/identity/keys?item=123',
+  );
+  assert.equal(
+    (await releaseLink.fetch(new Request('https://unknown.nokey.sh/'), env))
+      .status,
+    404,
+  );
+  assert.equal(
+    (
+      await releaseLink.fetch(
+        new Request(`https://${host}/`, { method: 'POST' }),
+        env,
+      )
+    ).status,
+    405,
+  );
+});
+
+void test('baseline redirects take precedence over an existing Pages fallback and survive restaging', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'simple-preview-redirects-'));
+  try {
+    const file = join(dist, '_redirects');
+    writeFileSync(file, '/* /index.html 200\n');
+    writeBaselineRedirects(dist);
+    writeBaselineRedirects(dist);
+    assert.equal(
+      readFileSync(file, 'utf8'),
+      '/releases/v3.0.1 /simple/ 302\n/releases/v3.0.1/* /simple/:splat 302\n/* /index.html 200\n',
+    );
+  } finally {
+    rmSync(dist, { recursive: true });
+  }
+});
+
+function fixtureFormat(
+  directory: string,
+  wasm: string,
+  vaultFormatLineage: readonly string[],
+): string {
+  const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
+  mkdirSync(join(directory, 'assets'), { recursive: true });
+  writeFileSync(join(directory, wasmAsset), wasm);
+  const report = JSON.stringify({
+    wasmAsset,
+    wasmSha256: createHash('sha256').update(wasm).digest('hex'),
+    vaultFormatLineage,
+  });
+  writeFileSync(join(directory, 'simple-vault-format.json'), report);
+  return `<meta name="nook-vault-format" content="${createHash('sha256').update(report).digest('hex')}">`;
+}
+
+void test('preview stamps the running shell and native chooser without changing archived applications', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'simple-build-label-'));
+  const shell =
+    '<script type="application/json" id="nook-release-build">{}</script>';
+  const sha = 'abcd'.repeat(10);
+  try {
+    for (const route of ['', 'releases', 'simple', 'releases/v3.2.0']) {
+      mkdirSync(join(directory, route), { recursive: true });
+      writeFileSync(join(directory, route, 'index.html'), shell);
+    }
+    writeFileSync(
+      join(directory, 'index.html'),
+      shell + fixtureFormat(directory, 'preview wasm', ['baseline']),
+    );
+    stampPreview(directory, sha, '1867');
+    const metadata = { channel: 'preview', commit: sha, preview: '1867' };
+    assert.deepEqual(readObject(join(directory, 'release.json')), metadata);
+    for (const route of ['', 'releases'])
+      assert.ok(
+        readFileSync(join(directory, route, 'index.html'), 'utf8').includes(
+          JSON.stringify(metadata),
+        ),
+      );
+    for (const route of ['simple', 'releases/v3.2.0'])
+      assert.equal(
+        readFileSync(join(directory, route, 'index.html'), 'utf8'),
+        shell,
+      );
+    assert.throws(() => stampPreview(directory, 'main', '1867'));
+    assert.throws(() => stampPreview(directory, sha, '<script>'));
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+class ArchiveFixture {
+  readonly directory: string;
+  constructor(directory: string) {
+    this.directory = directory;
+  }
+  readonly cache = resolve('.nook/simple-archives');
+  readonly dist = resolve('dist');
+  readonly baseline = new ReleaseTag('v3.0.1');
+  readonly active = new ReleaseTag('v4.0.0-rc.1');
+  readonly older = new ReleaseTag('v3.1.0');
+
+  setup(source: string): void {
+    mkdirSync(this.cache, { recursive: true });
+    mkdirSync(this.dist);
+    for (const file of [
+      '.github/scripts/simple-release-link-worker.js',
+      'nook-app/nook-platform/nook-app-common/locales/en.json',
+      'nook-app/nook-platform/nook-app-common/locales/ru.json',
+    ])
+      cpSync(join(source, file), file);
+    execFileSync('git', ['init', '--quiet']);
+    execFileSync('git', [
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '--quiet',
+      '--allow-empty',
+      '-m',
+      'Fixture',
+    ]);
+    for (const tag of [this.baseline, this.older, this.active])
+      execFileSync('git', ['tag', tag.value]);
+    this.writeSite(this.baseline, join(this.dist, 'simple'));
+    this.writeSite(this.active, this.dist);
+    mkdirSync('infra/release-history/v3.0.1', { recursive: true });
+    writeFileSync(
+      'infra/release-history/v3.0.1/format.json',
+      JSON.stringify({
+        tag: this.baseline.value,
+        commit: this.baseline.commit(),
+        releasedAt: '2026-12-05T22:26:15Z',
+        vaultFormatLineage: ['baseline'],
+      }),
+    );
+    writeFileSync(
+      'infra/release-history/v3.0.1/site.sha256',
+      'Baseline fixture',
+    );
+  }
+
+  writeSite(
+    tag: ReleaseTag,
+    target: string,
+    lineage: readonly string[] = ['baseline'],
+  ): void {
+    mkdirSync(join(target, 'assets'), { recursive: true });
+    const marker = fixtureFormat(target, tag.value, lineage);
+    mkdirSync(join(target, 'releases'), { recursive: true });
+    for (const alias of ['index', 'ru'])
+      writeFileSync(
+        join(target, 'releases', alias + '.html'),
+        'native chooser ' + tag.value,
+      );
+    writeFileSync(
+      join(target, 'index.html'),
+      `<meta name="nook-app-kind" content="simple">${marker}<link href="./assets/nook_wasm_bg-fixture.wasm">`,
+    );
+    writeFileSync(
+      join(target, 'release.json'),
+      JSON.stringify({
+        tag: tag.value,
+        commit: tag.commit(),
+        released_at: '2026-12-05T22:25:32Z',
+      }),
+    );
+  }
+
+  pack(tag: ReleaseTag, lineage: readonly string[] = ['baseline']): string {
+    const site = join(this.directory, tag.value);
+    this.writeSite(tag, site, lineage);
+    this.compress(tag, site);
+    return site;
+  }
+
+  compress(tag: ReleaseTag, site: string): void {
+    execFileSync('tar', [
+      '-czf',
+      join(this.cache, tag.value + '.tar.gz'),
+      '-C',
+      site,
+      '.',
+    ]);
+  }
+}
+
+void test('stage restores pinned bytes for every retained tag and keeps the baseline on its historical mount', (context) => {
+  const source = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'simple-release-'));
+  process.chdir(directory);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(directory);
+  fixture.setup(source);
+  fixture.pack(fixture.older);
+  fixture.pack(fixture.active, ['baseline', 'isolated']);
+  const patches = Array.from(
+    { length: 12 },
+    (_, index) => new ReleaseTag('v3.1.' + (index + 1)),
+  );
+  for (const patch of patches) {
+    execFileSync('git', ['tag', patch.value]);
+    fixture.pack(patch, ['baseline']);
+  }
+  // All fixture tags are lightweight; the patch was published long after its source.
+  const publications = {
+    [fixture.older.value]: '2027-01-20T01:00:00Z',
+    [fixture.active.value]: 'draft',
+  };
+  writeFileSync(
+    join(fixture.cache, 'publications.json'),
+    JSON.stringify(publications),
+  );
+  const archive = new SimpleReleaseArchive(fixture.dist, fixture.cache);
+  stage(archive, fixture.active);
+  const catalog = list(
+    readObject(join(fixture.dist, 'releases/index.json')).releases,
+  ).map(catalogEntry);
+  assert.equal(catalog.length, patches.length + 3);
+  for (const patch of patches)
+    assert.deepEqual(
+      catalog.find((row) => row.tag === patch.value)?.vaultFormatLineage,
+      ['baseline'],
+    );
+  assert.deepEqual(
+    catalog.find((entry) => entry.tag === fixture.active.value)
+      ?.vaultFormatLineage,
+    ['baseline', 'isolated'],
+  );
+  assert.deepEqual(
+    catalog.find((entry) => entry.tag === fixture.older.value)
+      ?.vaultFormatLineage,
+    ['baseline'],
+  );
+  const current = catalog.find((entry) => entry.tag === fixture.active.value);
+  assert.ok(current?.publicationPending);
+  assert.ok(!('releasedAt' in current));
+  assert.equal(
+    catalog.find((entry) => entry.tag === fixture.older.value)?.releasedAt,
+    '2027-01-20T01:00:00Z',
+  );
+  assert.equal(
+    catalog.find((entry) => entry.tag === fixture.baseline.value)?.releasedAt,
+    '2026-12-05T22:26:15Z',
+  );
+  for (const patch of patches) {
+    const row = catalog.find((entry) => entry.tag === patch.value);
+    assert.ok(row && !('releasedAt' in row) && !('publicationPending' in row));
+  }
+  assert.equal(
+    readFileSync(join(fixture.dist, 'releases/index.html'), 'utf8'),
+    'native chooser ' + fixture.active.value,
+  );
+  for (const tag of [fixture.active, fixture.older]) {
+    for (const alias of ['index', 'ru'])
+      assert.equal(
+        readFileSync(
+          join(
+            fixture.dist,
+            'releases',
+            tag.value,
+            'releases',
+            alias + '.html',
+          ),
+          'utf8',
+        ),
+        'native chooser ' + tag.value,
+      );
+    assert.equal(
+      readFileSync(
+        join(
+          fixture.dist,
+          'releases',
+          tag.value,
+          'assets/nook_wasm_bg-fixture.wasm',
+        ),
+        'utf8',
+      ),
+      tag.value,
+    );
+    assert.equal(
+      catalog.find((entry) => entry.tag === tag.value)?.path,
+      tag.path,
+    );
+  }
+  const aliases = readObject('.nook/simple-release-links/hosts.json');
+  assert.equal(aliases[fixture.baseline.vanityHost], '/simple/');
+  assert.equal(aliases[fixture.older.vanityHost], fixture.older.path);
+  assert.doesNotMatch(
+    readFileSync(join(fixture.dist, 'releases/404.html'), 'utf8'),
+    /<script/i,
+  );
+});
+
+void test('release pack verifies both the compiled WASM and format report before publication', (context) => {
+  const source = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'simple-format-'));
+  process.chdir(directory);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(directory);
+  fixture.setup(source);
+  const site = join(directory, 'verified');
+  fixture.writeSite(fixture.active, site);
+  const archive = new SimpleReleaseArchive(site, fixture.cache);
+  writeFileSync(
+    join(site, 'assets/nook_wasm_bg-fixture.wasm'),
+    'different WASM',
+  );
+  assert.throws(
+    () => archive.pack(fixture.active),
+    /does not match its compiled WASM/,
+  );
+  fixture.writeSite(fixture.active, site);
+  const report = readObject(join(site, 'simple-vault-format.json'));
+  writeFileSync(
+    join(site, 'simple-vault-format.json'),
+    JSON.stringify({ ...report, vaultFormatLineage: ['baseline', 'isolated'] }),
+  );
+  assert.throws(() => archive.pack(fixture.active), /format report disagree/);
+  rmSync(join(site, 'simple-vault-format.json'));
+  writeFileSync(
+    join(site, 'index.html'),
+    '<meta name="nook-app-kind" content="simple">',
+  );
+  assert.throws(() => archive.pack(fixture.active));
+  // Earlier published archives remain available without claiming a storage format.
+  writeFileSync(
+    join(site, 'release.json'),
+    JSON.stringify({
+      tag: fixture.older.value,
+      commit: fixture.older.commit(),
+    }),
+  );
+  fixture.compress(fixture.older, site);
+  assert.ok(!('vaultFormatLineage' in archive.unpack(fixture.older)));
+});
+
+void test('a repeat deployment records GitHub publication after draft capture', () => {
+  const release = {
+    tag: 'v3.1.1',
+    commit: 'a'.repeat(40),
+    path: '/releases/v3.1.1/',
+  };
+  const draft = publicationEntry(
+    release,
+    { [release.tag]: 'draft' },
+    release.tag,
+  );
+  assert.equal(draft.publicationPending, true);
+  assert.ok(!('releasedAt' in draft));
+  const observed = { [release.tag]: '2027-01-31T22:00:00Z' };
+  const published = publicationEntry(release, observed, release.tag);
+  assert.equal(published.releasedAt, observed[release.tag]);
+  assert.ok(!('publicationPending' in published));
+  assert.deepEqual(publicationEntry(release, observed, 'v3.2.0'), published);
+  assert.throws(() =>
+    publicationEntry(
+      release,
+      { [release.tag]: '2027-02-30T00:00:00Z' },
+      release.tag,
+    ),
+  );
+  assert.throws(() =>
+    publicationEntry(release, { [release.tag]: 'draft' }, 'v3.2.0'),
+  );
+});
+
+void test('mislabeled releases and links cannot enter the deployed archive', (context) => {
+  const source = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'simple-archive-'));
+  process.chdir(directory);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(directory);
+  fixture.setup(source);
+  const site = fixture.pack(fixture.older);
+  const archive = new SimpleReleaseArchive(fixture.dist, fixture.cache);
+  mkdirSync(join(fixture.dist, 'releases'), { recursive: true });
+  fixture.compress(fixture.active, site);
+  assert.throws(
+    () => archive.unpack(fixture.active),
+    /identity does not match/,
+  );
+  writeFileSync(join(site, 'releases/index.json'), '{}');
+  fixture.compress(fixture.older, site);
+  assert.throws(
+    () => archive.unpack(fixture.older),
+    /Unsupported Simple archive member/,
+  );
+  rmSync(join(site, 'releases/index.json'));
+  symlinkSync('index.html', join(site, 'linked'));
+  fixture.compress(fixture.older, site);
+  assert.throws(() => archive.unpack(fixture.older), /Unsupported file type/);
+});
+
+void test(
+  'the production packer yields identical archive bytes for repeated release packaging',
+  {
+    skip:
+      !execFileSync('tar', ['--version'], { encoding: 'utf8' }).includes(
+        'GNU tar',
+      ) && 'release Pod uses GNU tar',
+  },
+  (context) => {
+    const source = process.cwd();
+    const directory = mkdtempSync(join(tmpdir(), 'simple-pack-'));
+    process.chdir(directory);
+    context.after(() => {
+      process.chdir(source);
+      rmSync(directory, { recursive: true, force: true });
+    });
+    const fixture = new ArchiveFixture(directory);
+    fixture.setup(source);
+    const site = join(directory, 'verified');
+    fixture.writeSite(fixture.active, site);
+    const archive = new SimpleReleaseArchive(site, fixture.cache);
+    archive.pack(fixture.active);
+    const saved = join(fixture.cache, fixture.active.value + '.tar.gz');
+    const bytes = readFileSync(saved);
+    assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the packaging time');
+    fixture.writeSite(fixture.active, site);
+    archive.pack(fixture.active);
+    assert.deepEqual(readFileSync(saved), bytes);
+    assert.equal(
+      archive.unpack(fixture.active).commit,
+      fixture.active.commit(),
+    );
+  },
+);
+
+void test('activation preserves all published release identities and bytes when tags disappear or move', () => {
+  const baseline = {
+    tag: 'v3.0.1',
+    commit: 'base',
+    path: '/simple/',
+    sourceSha256: '0'.repeat(64),
+  };
+  const pinned = {
+    tag: 'v3.0.2',
+    commit: 'second',
+    path: '/releases/v3.0.2/',
+    sourceSha256: 'a'.repeat(64),
+    releasedAt: '2026-12-06T00:00:00Z',
+    vaultFormatLineage: ['baseline'],
+  };
+  const next = {
+    tag: 'v3.0.3',
+    commit: 'third',
+    path: '/releases/v3.0.3/',
+    sourceSha256: 'b'.repeat(64),
+  };
+  const previous = {
+    kind: PreviousDeploymentKind.Catalog as const,
+    releases: [baseline, pinned],
+  };
+  verifyRetention(pinned, previous, [...previous.releases, next]);
+  assert.throws(
+    () =>
+      verifyRetention(pinned, previous, [
+        { ...baseline, sourceSha256: 'c'.repeat(64) },
+        pinned,
+        next,
+      ]),
+    /omits or changes/,
+  );
+  assert.throws(
+    () => verifyRetention(pinned, previous, [baseline, next]),
+    /omits or changes/,
+  );
+  for (const modified of [
+    { ...pinned, commit: 'moved' },
+    { ...pinned, vaultFormatLineage: ['baseline', 'isolated'] },
+    { ...pinned, releasedAt: '2026-12-04T00:00:00Z' },
+    { ...pinned, path: '/somewhere/' },
+    { ...pinned, sourceSha256: 'c'.repeat(64) },
+  ])
+    assert.throws(
+      () => verifyRetention(pinned, previous, [baseline, modified, next]),
+      /omits or changes/,
+    );
+  assert.throws(
+    () => verifyRetention(next, previous, [baseline, pinned, next]),
+    /active release/,
+  );
+  verifyRetention(baseline, { kind: PreviousDeploymentKind.Original }, [
+    baseline,
+    pinned,
+  ]);
+  assert.throws(
+    () =>
+      verifyRetention(pinned, { kind: PreviousDeploymentKind.Original }, [
+        baseline,
+        pinned,
+      ]),
+    /after the first cutover/,
+  );
+});

@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import {
+  catalogEntry,
+  formatLineage,
+  list,
+  object,
+  readObject,
+} from './simple-release-catalog.ts';
+
+async function get(
+  origin: string,
+  path: string,
+  expected = 200,
+): Promise<Response> {
+  const response = await fetch(new URL(path, origin), {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(15000),
+  });
+  assert.equal(
+    response.status,
+    expected,
+    `${path} returned HTTP ${response.status}`,
+  );
+  return response;
+}
+
+export async function verifySimplePreview(
+  origin: string,
+  sha: string,
+  preview: string,
+): Promise<void> {
+  const manifest = readFileSync(
+    'infra/release-history/v3.0.1/site.sha256',
+    'utf8',
+  );
+  const hashes = new Map(
+    manifest
+      .trimEnd()
+      .split('\n')
+      .map((line) => [line.slice(66), line.slice(0, 64)]),
+  );
+  const catalog = object(
+    await (await get(origin, '/releases/index.json')).json(),
+  );
+  const baseline = list(catalog.releases)
+    .map(catalogEntry)
+    .find((entry) => entry.tag === 'v3.0.1');
+  assert.ok(baseline, 'Missing v3.0.1 in preview catalog');
+  assert.equal(baseline.path, '/simple/');
+  const original = readObject('infra/release-history/v3.0.1/format.json');
+  assert.deepEqual(baseline.vaultFormatLineage, original.vaultFormatLineage);
+  assert.equal(baseline.releasedAt, original.releasedAt);
+  assert.equal(
+    baseline.sourceSha256,
+    createHash('sha256').update(manifest).digest('hex'),
+  );
+  const build = { channel: 'preview', commit: sha, preview };
+  assert.deepEqual(await (await get(origin, '/release.json')).json(), build);
+  const home = await (await get(origin, '/')).text();
+  const formatBytes = Buffer.from(
+    await (await get(origin, '/simple-vault-format.json')).arrayBuffer(),
+  );
+  const formatDigest = createHash('sha256').update(formatBytes).digest('hex');
+  assert.ok(
+    home.includes(`<meta name="nook-vault-format" content="${formatDigest}">`),
+    'Wrong running application format report',
+  );
+  const format = object(JSON.parse(formatBytes.toString('utf8')));
+  formatLineage(format.vaultFormatLineage);
+  assert.ok(
+    home.includes(
+      '<script type="application/json" id="nook-release-build">' +
+        JSON.stringify(build) +
+        '</script>',
+    ),
+  );
+  assert.match(home, /<script[^>]+src="\.\/assets\//);
+  for (const page of ['/releases/', '/releases/ru']) {
+    assert.equal(
+      await (await get(origin, page)).text(),
+      home.replaceAll('="./', '="../'),
+      'Wrong Simple app shell at ' + page,
+    );
+  }
+
+  for (const suffix of ['', 'identity/devices/add']) {
+    const path = '/releases/v3.0.1/' + suffix;
+    const response = await get(origin, path, 302);
+    const location = response.headers.get('location');
+    assert.ok(location, `Missing redirect on ${path}`);
+    assert.equal(
+      new URL(location, origin).href,
+      new URL('/simple/' + suffix, origin).href,
+    );
+  }
+
+  for (const [path, file] of [
+    ['', 'index.html'],
+    ['identity/devices/add', 'identity/devices/add.html'],
+    ['release.json', 'release.json'],
+    ['assets/index-BSG8qDSx.js', 'assets/index-BSG8qDSx.js'],
+    ['assets/nook_wasm_bg-Caem8Ktx.wasm', 'assets/nook_wasm_bg-Caem8Ktx.wasm'],
+  ] as const) {
+    const response = await get(origin, '/simple/' + path);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(
+      createHash('sha256').update(bytes).digest('hex'),
+      hashes.get(file),
+      `Wrong archive bytes at /simple/${path}`,
+    );
+    if (file === 'release.json')
+      assert.equal(
+        object(JSON.parse(bytes.toString())).commit,
+        baseline.commit,
+      );
+  }
+}
+
+if (import.meta.main) {
+  const origin = process.argv[2];
+  assert.ok(origin, 'Expected the Simple preview origin');
+  const sha = process.env.HEAD_SHA;
+  const preview = process.env.DEPLOYMENT_TAG;
+  assert.ok(sha && preview, 'Expected exact preview commit and deployment tag');
+  await verifySimplePreview(origin, sha, preview);
+}

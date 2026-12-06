@@ -7,6 +7,7 @@ type EnrollmentSiteRootSources = {
   readonly appKind: VaultApplication;
   readonly configuredUrl: string;
   readonly servingOrigin: string;
+  readonly pathname: string;
   readonly basePath: string;
 };
 
@@ -20,6 +21,7 @@ import {
   normalize_enrollment_code,
   VaultApplication,
 } from "$app-wasm";
+import { ApplicationPath } from "$lib/runtime/routes";
 
 const ENROLLMENT_HASH_PREFIX = "#enroll=";
 
@@ -68,15 +70,16 @@ class EnrollmentBrowser {
       : `${normalized}/app/`;
   }
 
-  /** Isolated vault apps are served at their own root, so links use the origin serving the page. */
+  /** Pinned releases invite devices to the same release on the serving origin. */
   enrollmentSiteRoot({
     appKind,
     configuredUrl,
     servingOrigin,
+    pathname,
     basePath,
   }: EnrollmentSiteRootSources): string {
     if (isIsolatedVaultApplication(appKind)) {
-      return servingOrigin;
+      return servingOrigin + new ApplicationPath(pathname).releaseMount;
     }
     return configuredUrl || `${servingOrigin}${basePath}`;
   }
@@ -94,6 +97,7 @@ class EnrollmentBrowser {
         import.meta.env.VITE_PUBLIC_APP_URL,
       ).trim(),
       servingOrigin: this.browser.window.location.origin,
+      pathname: this.browser.window.location.pathname,
       basePath: ((...[v = "/"]) => v)(import.meta.env.BASE_URL).replace(
         /\/$/,
         "",

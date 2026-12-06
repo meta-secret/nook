@@ -163,6 +163,21 @@ if [ "$site_ok" != true ] || [ "$simple_ok" != true ] || [ "$sentinel_ok" != tru
   echo "::error::Development domains failed verification (site=$root_status/$site_status/$simple_status/$sentinel_status/$app_status/$extension_status, simple=$simple_root_status/$simple_extension_status, sentinel=$sentinel_root_status/$sentinel_extension_status)"
   exit 1
 fi
+# Compare the published picker and legacy entry point with the verified handoff.
+simple_dist="nook-app/nook-web/nook-vault-simple/dist"
+for path in release.json releases/index.json releases/ releases/ru simple/ simple/vault; do
+  case "$path" in
+    release.json) expected="$simple_dist/release.json" ;;
+    releases/ru) expected="$simple_dist/releases/ru.html" ;;
+    releases/index.json) expected="$simple_dist/releases/index.json" ;;
+    releases/) expected="$simple_dist/releases/index.html" ;;
+    simple/) expected="$simple_dist/simple/index.html" ;;
+    simple/vault) expected="$simple_dist/simple/vault.html" ;;
+  esac
+  curl --fail --silent --show-error "https://$SIMPLE_DOMAIN/$path" -o "$root_body"
+  cmp "$expected" "$root_body"
+done
+
 EXTENSION_METADATA_URL="https://$DEV_DOMAIN/downloads/extension.json" \
 EXTENSION_CACHE_BUST="$COMMIT_SHA" \
 EXPECTED_EXTENSION_CHANNEL="development" \

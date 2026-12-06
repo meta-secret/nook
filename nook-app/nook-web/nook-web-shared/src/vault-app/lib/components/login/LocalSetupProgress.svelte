@@ -111,7 +111,7 @@
   }
   li[aria-current='step'] .number {
     color: var(--setup-canvas);
-    border-color: var(--setup-ink);
-    background: var(--setup-ink);
+    border-color: var(--setup-emphasis, var(--setup-ink));
+    background: var(--setup-emphasis, var(--setup-ink));
   }
 </style>

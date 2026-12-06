@@ -61,6 +61,7 @@ describe('enrollment-code links', () => {
       appKind: VaultApplication.Simple,
       configuredUrl,
       servingOrigin: 'https://simple.meta-secret.io',
+      pathname: '/vault',
       basePath: '.',
     })
     expect(alias).toBe('https://simple.meta-secret.io')
@@ -75,9 +76,29 @@ describe('enrollment-code links', () => {
         appKind: VaultApplication.Sentinel,
         configuredUrl: 'https://sentinel.nokey.sh',
         servingOrigin: 'https://sentinel.dev.nokey.sh',
+        pathname: '/identity/devices/add',
         basePath: '.',
       }),
     ).toBe('https://sentinel.dev.nokey.sh')
+  })
+
+  test('an invitation from an archived release opens that release on the same origin', () => {
+    const siteRoot = enrollmentBrowser.enrollmentSiteRoot({
+      appKind: VaultApplication.Simple,
+      configuredUrl: 'https://simple.nokey.sh',
+      servingOrigin: 'https://simple.nokey.sh',
+      pathname: '/releases/v3.2.1/identity/devices/add',
+      basePath: '.',
+    })
+    const baseUrl = enrollmentBrowser.enrollmentAppRootUrl({
+      siteRoot,
+      appKind: VaultApplication.Simple,
+    })
+    const link = enrollmentBrowser.buildEnrollmentLink({
+      baseUrl,
+      code: RAW_CODE,
+    })
+    expect(new URL(link).pathname).toBe('/releases/v3.2.1/')
   })
 
   test('the unified development application keeps its configured URL and /app route', () => {
@@ -85,6 +106,7 @@ describe('enrollment-code links', () => {
       appKind: VaultApplication.UnifiedDevelopment,
       configuredUrl: 'https://nokey.sh',
       servingOrigin: 'https://pr-1.nook-1n8.pages.dev',
+      pathname: '/app/identities',
       basePath: '',
     })
     expect(siteRoot).toBe('https://nokey.sh')
@@ -99,6 +121,7 @@ describe('enrollment-code links', () => {
         appKind: VaultApplication.UnifiedDevelopment,
         configuredUrl: '',
         servingOrigin: 'https://localhost:5173',
+        pathname: '/app/identities',
         basePath: '/app',
       }),
     ).toBe('https://localhost:5173/app')

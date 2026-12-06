@@ -1,0 +1,520 @@
+import { createAuthenticator } from './helpers/native-passkey'
+import {
+  baselineTest as nativeTest,
+  catalogTest,
+} from './helpers/historical-simple-release'
+import { expect, test, type Page } from './fixtures'
+import {
+  createLocalVaultOnLogin,
+  disableLoginAutoUnlock,
+  revealSecretValue,
+  saveApiKeyInVault,
+  unlockVaultOnLogin,
+  waitForVaultAppMount,
+} from './helpers'
+
+enum HistoricalStore {
+  Vault = 'vault',
+  Outbox = 'outbox',
+}
+
+type HistoricalRow = {
+  readonly store: HistoricalStore
+  readonly key: string
+  readonly value: string
+}
+
+/** Install a row at the original release's schema before any application JS runs. */
+async function openHistoricalStorage(page: Page, row: HistoricalRow) {
+  await page.route('**/migration-fixture', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  )
+  await page.route('**/releases/index.json', (route) =>
+    route.fulfill({ contentType: 'application/json', body: '{"releases":[]}' }),
+  )
+  await page.goto('/migration-fixture')
+  await page.evaluate(
+    (input) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onupgradeneeded = () => {
+          for (const name of [
+            'vault',
+            'events',
+            'projections',
+            'provider_receipts',
+            'outbox',
+          ]) {
+            request.result.createObjectStore(name)
+          }
+        }
+        request.onerror = () =>
+          reject(new Error('Cannot create historical database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(input.store, 'readwrite')
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot install historical row'))
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.objectStore(input.store).put(input.value, input.key)
+        }
+      }),
+    row,
+  )
+  await page.goto('/')
+}
+
+test('opens Simple storage only after explicit migration and retains the historical rows', async ({
+  page,
+}, testInfo) => {
+  const row: HistoricalRow = {
+    store: HistoricalStore.Vault,
+    key: 'vault_registry',
+    value: '{"vaults":[]}',
+  }
+  await openHistoricalStorage(page, row)
+  if (testInfo.project.name !== 'simple-next-format') {
+    await waitForVaultAppMount(page)
+    await expect(page.getByTestId('vault-migration-gate')).toHaveCount(0)
+    const databases = await page.evaluate(() => indexedDB.databases())
+    expect(databases.map(({ name }) => name)).not.toContain(
+      'nook_simple_generation_2',
+    )
+    const locatorCount = await page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const request = indexedDB.open('nook_db', 2)
+          request.onerror = () =>
+            reject(new Error('Cannot read baseline database'))
+          request.onsuccess = () => {
+            const db = request.result
+            const tx = db.transaction('projections', 'readonly')
+            const count = tx
+              .objectStore('projections')
+              .count('simple_generation_2_committed_image_sha256')
+            tx.oncomplete = () => {
+              db.close()
+              resolve(count.result)
+            }
+            tx.onabort = () => {
+              db.close()
+              reject(new Error('Cannot inspect baseline projections'))
+            }
+          }
+        }),
+    )
+    expect(locatorCount).toBe(0)
+    return
+  }
+  const gate = page.getByTestId('vault-migration-gate')
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
+  await expect(page.getByTestId('app-shell-content')).toHaveCount(0)
+  await page.route('**/releases/index.json', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  )
+  await page.reload()
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate).toContainText('The release archive could not be reached')
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
+  await gate.getByRole('button', { name: 'Create upgraded copy' }).click()
+  await waitForVaultAppMount(page)
+  await expect(gate).toHaveCount(0)
+  const retained = await page.evaluate(
+    (input) =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onerror = () =>
+          reject(new Error('Cannot reopen historical database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(input.store, 'readonly')
+          const loaded = tx.objectStore(input.store).get(input.key)
+          loaded.onsuccess = () => resolve(String(loaded.result))
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot read historical row'))
+          }
+          tx.oncomplete = () => db.close()
+        }
+      }),
+    row,
+  )
+  expect(retained).toBe(row.value)
+})
+
+test('keeps pending provider edits in the earlier Simple release', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'simple-next-format',
+    'Next-format Simple migration only',
+  )
+  const pending: HistoricalRow = {
+    store: HistoricalStore.Outbox,
+    key: 'outbox_index:local',
+    value: '["event"]',
+  }
+  await openHistoricalStorage(page, pending)
+  const gate = page.getByTestId('vault-migration-gate')
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate).toContainText('finish syncing pending changes')
+  await expect(gate.getByRole('button')).toHaveCount(0)
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
+})
+
+nativeTest(
+  'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
+  async ({ page, baseURL }, testInfo) => {
+    nativeTest.skip(
+      testInfo.project.name === 'sentinel-isolation',
+      'Simple vault baseline',
+    )
+    const nextFormat = testInfo.project.name === 'simple-next-format'
+    // Three cold app mounts, two releases and real browser WebAuthn ceremonies.
+    nativeTest.slow()
+    const old = new URL('/simple/', baseURL)
+    old.hostname = 'localhost'
+    const latest = new URL('/', old.origin)
+    const authenticator = await createAuthenticator(page)
+    await page.goto(old.href)
+    await createLocalVaultOnLogin(page, 'Historical Simple vault')
+    expect(authenticator.registrations()).toBe(1)
+    const label = 'Before upgrade'
+    const originalValue = 'fixture-only-before-upgrade'
+    await saveApiKeyInVault(page, label, originalValue)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    await disableLoginAutoUnlock(page)
+    await page.goto(latest.href)
+    const upgrade = page.getByRole('button', { name: 'Create upgraded copy' })
+    if (nextFormat) {
+      await expect(upgrade).toBeVisible({ timeout: 75_000 })
+      await upgrade.click()
+    }
+    await waitForVaultAppMount(page)
+    await expect(upgrade).toHaveCount(0)
+    await unlockVaultOnLogin(page)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    const newLabel = 'Created after upgrade'
+    const newValue = 'fixture-only-after-upgrade'
+    await saveApiKeyInVault(page, newLabel, newValue)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: newLabel }),
+    ).toBeVisible()
+    await disableLoginAutoUnlock(page)
+    await page.goto(old.href)
+    await unlockVaultOnLogin(page)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: newLabel }),
+    ).toHaveCount(nextFormat ? 0 : 1)
+    if (!nextFormat) {
+      expect(await revealSecretValue(page, newLabel)).toBe(newValue)
+    }
+    const { credentials } = await authenticator.session.send(
+      'WebAuthn.getCredentials',
+      { authenticatorId: authenticator.authenticatorId },
+    )
+    expect(credentials).toHaveLength(1)
+    expect(credentials[0]?.rpId).toBe('localhost')
+    expect(authenticator.registrations()).toBe(1)
+  },
+)
+
+catalogTest(
+  'opens the published v3.0.1 from the Simple release list before and after vault setup',
+  async ({ page, baseURL }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple release navigation',
+    )
+    const latest = new URL('/', baseURL)
+    latest.hostname = 'localhost'
+    await page.goto(latest.href)
+    const releases = page.getByRole('link', {
+      name: 'Choose version',
+      exact: true,
+    })
+    await expect(releases).toBeVisible()
+    await releases.click()
+    await expect(
+      page.getByRole('heading', { name: 'Choose a version', exact: true }),
+    ).toBeVisible()
+    const baseline = page.getByRole('link', {
+      name: 'Open v3.0.1',
+      exact: true,
+    })
+    await expect(baseline).toHaveAttribute('href', '/simple/')
+    await baseline.getByText('v3.0.1', { exact: true }).click()
+    await expect(page).toHaveURL(new URL('/simple/', latest.origin).href)
+    await waitForVaultAppMount(page)
+    const metadata = await page.evaluate(async () => {
+      const response = await fetch('/simple/release.json')
+      const document: unknown = await response.json()
+      return document
+    })
+    expect(metadata).toMatchObject({
+      version: '3.0.1',
+      tag: 'v3.0.1',
+      commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+    })
+    await page.goto(latest.href)
+    await createAuthenticator(page)
+    await createLocalVaultOnLogin(page, 'Release navigation vault')
+    const location = page.url()
+    const documentStart = await page.evaluate(() => performance.timeOrigin)
+    await releases.click()
+    await page.getByRole('button', { name: 'Back to Nook' }).click()
+    await expect(page).toHaveURL(location)
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+      documentStart,
+    )
+    await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
+    await page.getByTestId('header-language-select').click()
+    await page.getByTestId('header-language-option-ru').click()
+    const localized = page.getByRole('link', {
+      name: 'Выбрать версию',
+      exact: true,
+    })
+    await expect(localized).toBeVisible()
+    await page.getByTestId('header-lock-vault-btn').click()
+    await expect(page.getByTestId('login-gate')).toBeVisible()
+    await localized.click()
+    await expect(
+      page.getByRole('heading', { name: 'Выбор версии', exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'Открыть v3.0.1' }),
+    ).toHaveAttribute('href', '/simple/')
+    await page.reload()
+    await expect(
+      page.getByRole('heading', { name: 'Выбор версии', exact: true }),
+    ).toBeVisible()
+  },
+)
+
+catalogTest(
+  'keeps a direct release chooser public and distinguishes a preview from its matching commit',
+  async ({ page }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple public release chooser',
+    )
+    const commit = '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5'
+    await page.route('**/releases/', async (route) => {
+      const document = await route.fetch()
+      const stamp = JSON.stringify({
+        channel: 'preview',
+        preview: 'pr-1867',
+        commit,
+      })
+      const body = (await document.text())
+        .replace(
+          /<script type="application\/json" id="nook-release-build">[^<]*<\/script>/,
+          '',
+        )
+        .replace(
+          '</head>',
+          '<script type="application/json" id="nook-release-build">' +
+            stamp +
+            '</script></head>',
+        )
+      await route.fulfill({ response: document, body })
+    })
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({
+        json: {
+          releases: [
+            { tag: 'v3.0.1', path: '/simple/', commit },
+            {
+              tag: 'v3.1.0',
+              path: '/releases/v3.1.0/',
+              commit: '1'.repeat(40),
+            },
+          ],
+        },
+      }),
+    )
+    await page.goto('/releases/')
+    await expect(page.getByTestId('release-running-build')).toHaveText(
+      'Preview build',
+    )
+    await expect(page.getByRole('link', { name: 'Open v3.0.1' })).toBeVisible()
+    await expect(page.getByRole('listitem').first()).toContainText('v3.1.0')
+    await expect(page.getByRole('listitem').first()).toContainText('Latest')
+    await expect(
+      page.getByRole('link', { name: 'Open v3.1.0' }),
+    ).toHaveAttribute('href', '/releases/v3.1.0/')
+    await expect(page.getByText('Currently running')).toHaveCount(0)
+    const runningSource = page.locator(
+      'section[aria-labelledby="running-build"] details',
+    )
+    await runningSource.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(runningSource.locator('code').last()).toHaveText(commit)
+    await expect(runningSource.locator('code').last()).toBeVisible()
+    await page.keyboard.press('Space')
+    await expect(runningSource.locator('code').last()).toBeHidden()
+    const rowSource = page.getByRole('listitem').first().locator('details')
+    await rowSource.locator('summary').click()
+    await expect(rowSource.locator('code').last()).toHaveText('1'.repeat(40))
+    await expect(rowSource.locator('code').last()).toBeVisible()
+    expect(await page.evaluate(() => indexedDB.databases())).toHaveLength(0)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ status: 503 }),
+    )
+    await page.reload()
+    await expect(
+      page.getByText('The release list could not be loaded.'),
+    ).toBeVisible()
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases: [] } }),
+    )
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(
+      page.getByText('No releases have been published on this site.'),
+    ).toBeVisible()
+  },
+)
+
+catalogTest(
+  'shows format milestones first and finds any exact version in a long archive',
+  async ({ page }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple release catalog',
+    )
+    const historical = {
+      tag: 'v3.0.1',
+      path: '/simple/',
+      commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+      vaultFormatLineage: ['baseline'],
+      releasedAt: '2026-12-05T22:25:32Z',
+    }
+    const release = (
+      tag: string,
+      days: number,
+      vaultFormatLineage: string[],
+    ) => ({
+      tag,
+      path: '/releases/' + tag + '/',
+      commit: days.toString(16).padStart(40, '0'),
+      vaultFormatLineage,
+      releasedAt: new Date(Date.UTC(2027, 0, days)).toISOString(),
+    })
+    const baseline = ['baseline']
+    const next = ['baseline', 'isolated']
+    const releases = [
+      historical,
+      release('v3.0.2', 1, baseline),
+      release('v3.1.0-rc.1', 2, next),
+      ...Array.from({ length: 100 }, (_, patch) =>
+        release('v3.1.' + patch, 3 + patch, next),
+      ),
+    ]
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases } }),
+    )
+    await page.goto('/releases/')
+    const rows = page.getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('v3.1.99')
+    await expect(rows.nth(1)).toContainText('v3.1.0')
+    await expect(rows.nth(1).getByRole('link')).toHaveAccessibleDescription(
+      /previous format/,
+    )
+    await expect(rows.nth(2)).toContainText('Baseline')
+    await page
+      .getByRole('button', { name: 'All versions (103)' })
+      .press('Enter')
+    await expect(rows).toHaveCount(30)
+    await page.getByRole('button', { name: 'Show more versions' }).click()
+    await expect(rows).toHaveCount(60)
+    const search = page.getByRole('searchbox', { name: 'Search by version' })
+    await search.fill('V3.1.0-RC')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.getByRole('link')).toHaveAttribute(
+      'href',
+      '/releases/v3.1.0-rc.1/',
+    )
+    await expect(rows.first()).not.toContainText('previous format')
+    await search.fill('v123.0.0')
+    await expect(page.getByRole('status')).toHaveText(
+      'No versions match your search.',
+    )
+    await page.getByRole('button', { name: 'Key versions' }).click()
+    await expect(rows).toHaveCount(3)
+    await expect(search).toHaveCount(0)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases: [historical] } }),
+    )
+    await page.reload()
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(
+      page.getByRole('button', { name: /All versions/ }),
+    ).toHaveCount(0)
+  },
+)
+
+catalogTest(
+  'keeps a pinned prerelease chooser inside its own mount on navigation and reload',
+  async ({ page, baseURL }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Pinned Simple release',
+    )
+    const tag = 'v3.2.0-rc--1+linux--arm'
+    const mount = '/releases/' + tag
+    const commit = '1'.repeat(40)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({
+        json: { releases: [{ tag, path: mount + '/', commit }] },
+      }),
+    )
+    // Serve the actual app binary at a synthetic future mount; deep pages share its asset base.
+    await page.route(
+      (url) => url.pathname.startsWith(mount + '/'),
+      async (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        const isDocument = request.resourceType() === 'document'
+        url.pathname = isDocument ? '/' : url.pathname.slice(mount.length)
+        const response = await route.fetch({ url: url.href })
+        if (!isDocument) {
+          await route.fulfill({ response })
+          return
+        }
+        const stamp = JSON.stringify({ version: tag.slice(1), tag, commit })
+        const shell = (await response.text())
+          .replace(
+            /<script type="application\/json" id="nook-release-build">[^<]*<\/script>/,
+            '',
+          )
+          .replace('<head>', '<head><base href="' + mount + '/">')
+          .replace(
+            '</head>',
+            '<script type="application/json" id="nook-release-build">' +
+              stamp +
+              '</script></head>',
+          )
+        await route.fulfill({ response, body: shell })
+      },
+    )
+    await page.goto(mount + '/')
+    await page.getByTestId('header-releases-link').click()
+    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
+    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await expect(page.getByText('Currently running')).toBeVisible()
+    await expect(page.getByRole('listitem').getByRole('link')).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await page.getByRole('button', { name: 'Back to Nook' }).click()
+    await expect(page.getByTestId('header-releases-link')).toBeVisible()
+    expect(new URL(page.url()).pathname.startsWith(mount + '/')).toBeTruthy()
+  },
+)

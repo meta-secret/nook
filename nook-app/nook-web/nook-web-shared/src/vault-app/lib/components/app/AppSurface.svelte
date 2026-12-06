@@ -25,6 +25,7 @@
   import AccessCheckPage from '$lib/components/access-check/AccessCheckPage.svelte'
   import AppPersistentChrome from '$lib/components/app/AppPersistentChrome.svelte'
   import InvalidExtensionConnectWorkspace from '$lib/components/app/InvalidExtensionConnectWorkspace.svelte'
+  import SimpleReleasesPage from './SimpleReleasesPage.svelte'
   import AppHeader from '$lib/components/app/AppHeader.svelte'
   import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
   import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
@@ -47,6 +48,7 @@
 
   let {
     vault,
+    releasesPage,
     appLogsPage,
     colorMode,
     shellWidth,
@@ -64,6 +66,7 @@
     onFinishExtensionConnect,
   }: {
     vault: VaultState
+    releasesPage: boolean
     appLogsPage: boolean
     colorMode: ColorMode
     shellWidth: string
@@ -155,11 +158,16 @@
 
 <svelte:window onpopstate={restoreSetupStep} />
 
+{#if releasesPage}
+  <SimpleReleasesPage embedded {colorMode} />
+{/if}
 {#if appLogsPage}
   <AppLogsApiPage />
 {:else}
   <main
     class="nk-stage min-h-svh min-w-0 max-w-full overflow-x-clip bg-background text-foreground"
+    hidden={releasesPage}
+    inert={releasesPage}
     class:dark={colorMode === ColorMode.Dark}
   >
     <AppHeader

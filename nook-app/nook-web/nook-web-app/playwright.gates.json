@@ -52,5 +52,5 @@
     "live/google-drive-shared-grant.smoke.spec.ts",
     "live/sync.smoke.spec.ts"
   ],
-  "isolation": ["app-isolation.spec.ts"]
+  "isolation": ["app-isolation.spec.ts", "vault-migration.spec.ts"]
 }

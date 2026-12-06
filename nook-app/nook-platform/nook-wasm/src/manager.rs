@@ -23,6 +23,7 @@ use crate::LoggerState;
 use crate::NookDatabase;
 use crate::NookError;
 use crate::VaultMemberProjectionRequest;
+use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
     DeviceIdentity, DeviceIdentitySecret, MultiDeviceError, SelfRosterSync, SentinelGenesisPhase,
@@ -266,7 +267,7 @@ impl NookVaultManager {
         if let Err(error) = AuthProviderDatabase::clear_auth_providers_db().await {
             errors.push(error.to_string());
         }
-        if let Err(error) = NookDatabase::clear_vault_db().await {
+        if let Err(error) = SimpleGeneration::clear_browser_vaults().await {
             errors.push(error.to_string());
         }
         if errors.is_empty() {

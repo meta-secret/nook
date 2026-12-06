@@ -13,6 +13,10 @@ use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+mod generation;
+pub use generation::*;
+mod simple_release;
+pub use simple_release::*;
 mod localization;
 pub use localization::*;
 mod enrollment_entry;

@@ -9,6 +9,7 @@ nook-web/nook-vault-sentinel/dist/
 nook-web/nook-web-app/test-results/
 nook-web/nook-web-app/package-lock.json
 nook-web/nook-web-app/src/lib/nook-wasm/
+nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next/
 nook-web/nook-web-app/.env
 nook-web/nook-web-app/.env.local
 nook-web/nook-web-app/.env.*.local

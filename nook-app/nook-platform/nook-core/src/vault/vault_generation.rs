@@ -1,0 +1,674 @@
+//! Browser generation 1 → 2 moves the five vault stores into an isolated
+//! namespace. The transformation never serializes, decrypts or re-signs rows.
+//!
+//! For every admitted v3.0.1 source, staging sees the very same immutable
+//! map. Its domain, value types and values are identical by construction.
+//! The adapter copies these rows into the new namespace and compares a
+//! complete reread, covering signing inputs, wrapped keys, and rollback floors.
+//! This argument concerns the transformation; the storage adapter separately
+//! checks the staged image and guards publication against a changed source.
+
+mod fingerprint;
+
+use std::{collections::BTreeMap, iter};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tsify::Tsify;
+
+use crate::{
+    EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, LocalIdentityKeyring, StoreId,
+    VaultEvent, VaultFormatDocument, VaultStoreIdentity,
+};
+
+/// Format identity is independent of release and save revision. The normal
+/// v3.0.1 release opens the baseline in place. Only a writer explicitly
+/// targeting the isolated layout needs a new generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum VaultGenerationFormat {
+    Baseline,
+    Isolated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultGenerationOpen {
+    Current,
+    UpgradeRequired,
+    UpdateRequired,
+}
+
+impl VaultGenerationFormat {
+    /// Each persisted target names the immediately preceding migration format.
+    /// Adding a format requires extending this match before its build can compile.
+    pub(crate) const fn predecessor(self) -> Option<Self> {
+        match self {
+            Self::Baseline => None,
+            Self::Isolated => Some(Self::Baseline),
+        }
+    }
+
+    #[must_use]
+    pub fn lineage(self) -> VaultGenerationLineage {
+        let mut formats: Vec<_> =
+            iter::successors(Some(self), |format| format.predecessor()).collect();
+        formats.reverse();
+        VaultGenerationLineage(formats)
+    }
+
+    #[must_use]
+    pub const fn open_with(self, writer_target: Self) -> VaultGenerationOpen {
+        // Derived PartialEq is not callable in a const fn. These discriminants
+        // serve only for in-process equality; the wire uses the named formats.
+        if self as usize == writer_target as usize {
+            return VaultGenerationOpen::Current;
+        }
+        let mut ancestor = writer_target.predecessor();
+        while let Some(format) = ancestor {
+            if self as usize == format as usize {
+                return VaultGenerationOpen::UpgradeRequired;
+            }
+            ancestor = format.predecessor();
+        }
+        VaultGenerationOpen::UpdateRequired
+    }
+}
+
+/// Oldest through native writer target, inclusive. Serialized as an array so
+/// old consumers can safely skip unfamiliar or incomplete migration histories.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct VaultGenerationLineage(Vec<VaultGenerationFormat>);
+
+impl VaultGenerationLineage {
+    pub(crate) fn verified_target(&self) -> Option<VaultGenerationFormat> {
+        let target = *self.0.last()?;
+        (target.lineage() == *self).then_some(target)
+    }
+}
+
+/// Object stores in the v3.0.1 baseline browser vault layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VaultGenerationStore {
+    Vault,
+    Events,
+    Projections,
+    ProviderReceipts,
+    Outbox,
+}
+
+impl VaultGenerationStore {
+    pub const ALL: [Self; 5] = [
+        Self::Vault,
+        Self::Events,
+        Self::Projections,
+        Self::ProviderReceipts,
+        Self::Outbox,
+    ];
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Vault => "vault",
+            Self::Events => "events",
+            Self::Projections => "projections",
+            Self::ProviderReceipts => "provider_receipts",
+            Self::Outbox => "outbox",
+        }
+    }
+}
+
+/// Keep the structured-clone type. In particular an array of strings can be
+/// an S3 publisher floor, while a byte array can be an encrypted checkpoint.
+#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
+pub enum VaultGenerationValue {
+    Text(String),
+    Bytes(
+        #[cfg_attr(
+            dylint_lib = "nook_domain_api",
+            expect(
+                raw_numeric_public_api,
+                reason = "database boundary: preserves an IndexedDB Uint8Array without conversion"
+            )
+        )]
+        Vec<u8>,
+    ),
+    TextList(Vec<String>),
+}
+
+impl VaultGenerationValue {
+    fn text(&self) -> Result<&str, VaultGenerationMigrationError> {
+        match self {
+            Self::Text(text) => Ok(text),
+            Self::Bytes(_) | Self::TextList(_) => Err(VaultGenerationMigrationError::InvalidRecord),
+        }
+    }
+}
+
+/// Errors deliberately contain no row keys, event bytes, decrypted values or
+/// parser diagnostics, all of which can contain user-identifying information.
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum VaultGenerationMigrationError {
+    #[error("The source generation is missing an object store")]
+    MissingStore,
+    #[error("The source generation contains duplicate object keys")]
+    DuplicateKey,
+    #[error("Enable device protection in the previous release before upgrading")]
+    ProtectionRequired,
+    #[error("Sync pending edits in the previous release before upgrading")]
+    PendingOutbox,
+    #[error("A stored record cannot be opened by this release")]
+    InvalidRecord,
+    #[error("The observed generation differs from the expected image")]
+    ImageMismatch,
+}
+
+type RecordMap = BTreeMap<String, VaultGenerationValue>;
+
+/// The active generation is owned by the publication record. Only pass
+/// independently deletable, superseded generations in oldest-first order.
+/// Older copies which the user can still edit from a pinned release are not
+/// owned by cleanup.
+pub struct VaultGenerationRetention;
+
+impl VaultGenerationRetention {
+    #[must_use]
+    pub fn expired_predecessors<T>(committed_oldest_first: &[T]) -> &[T] {
+        const RETAIN_PREDECESSORS: usize = 2;
+        committed_oldest_first
+            .split_at(
+                committed_oldest_first
+                    .len()
+                    .saturating_sub(RETAIN_PREDECESSORS),
+            )
+            .0
+    }
+}
+
+/// A snapshot has an explicit entry even for each empty store. Keys are
+/// unique within a store; equal keys in different stores remain independent.
+#[derive(PartialEq, Eq)]
+pub struct VaultGenerationImage {
+    stores: BTreeMap<VaultGenerationStore, RecordMap>,
+}
+
+impl VaultGenerationImage {
+    pub fn from_stores(
+        scanned: BTreeMap<VaultGenerationStore, Vec<(String, VaultGenerationValue)>>,
+    ) -> Result<Self, VaultGenerationMigrationError> {
+        if !VaultGenerationStore::ALL
+            .iter()
+            .all(|store| scanned.contains_key(store))
+        {
+            return Err(VaultGenerationMigrationError::MissingStore);
+        }
+        let mut stores = BTreeMap::new();
+        for (store, rows) in scanned {
+            let mut records = RecordMap::new();
+            for (key, value) in rows {
+                if records.insert(key, value).is_some() {
+                    return Err(VaultGenerationMigrationError::DuplicateKey);
+                }
+            }
+            stores.insert(store, records);
+        }
+        Ok(Self { stores })
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.stores.values().all(RecordMap::is_empty)
+    }
+
+    pub fn rows(
+        &self,
+        store: VaultGenerationStore,
+    ) -> impl Iterator<Item = (&str, &VaultGenerationValue)> {
+        self.stores
+            .get(&store)
+            .into_iter()
+            .flatten()
+            .map(|(key, value)| (key.as_str(), value))
+    }
+
+    pub fn validate_migration(&self) -> Result<(), VaultGenerationMigrationError> {
+        let vault = self
+            .stores
+            .get(&VaultGenerationStore::Vault)
+            .ok_or(VaultGenerationMigrationError::MissingStore)?;
+        if vault.contains_key("signing_seed") {
+            return Err(VaultGenerationMigrationError::ProtectionRequired);
+        }
+        for (key, value) in self.rows(VaultGenerationStore::Outbox) {
+            if key.starts_with("outbox:") {
+                return Err(VaultGenerationMigrationError::PendingOutbox);
+            }
+            if key.starts_with("outbox_index:") {
+                let pending: Vec<String> = serde_json::from_str(value.text()?)
+                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                if !pending.is_empty() {
+                    return Err(VaultGenerationMigrationError::PendingOutbox);
+                }
+            }
+        }
+        Self::validate_identity(vault)?;
+        for (key, value) in vault {
+            // The v3.0.1 storage policy forbids persisting a plaintext search
+            // catalog. A source outside that policy cannot be cloned.
+            if key.starts_with("secret_search:") {
+                return Err(VaultGenerationMigrationError::InvalidRecord);
+            }
+            if let Some(id) = key.strip_prefix("vault:") {
+                let document = VaultFormatDocument::new(value.text()?);
+                if document.store_id().ok() != Some(VaultStoreIdentity::Assigned(id.to_owned())) {
+                    return Err(VaultGenerationMigrationError::InvalidRecord);
+                }
+                document
+                    .deserialize_yaml()
+                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+            }
+        }
+        for (key, value) in self.rows(VaultGenerationStore::Events) {
+            Self::validate_event(key, value)?;
+        }
+        Ok(())
+    }
+
+    fn validate_identity(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
+        let invalid = VaultGenerationMigrationError::InvalidRecord;
+        let directory = match vault.get("identity_directory_v1") {
+            Some(value) => {
+                let directory: IdentityDirectory =
+                    serde_json::from_str(value.text()?).map_err(|_| invalid)?;
+                directory.validate().map_err(|_| invalid)?;
+                directory
+            }
+            None => IdentityDirectory::empty(),
+        };
+        if let Some(value) = vault.get("local_identity_keyring_v1") {
+            let keyring: LocalIdentityKeyring =
+                serde_json::from_str(value.text()?).map_err(|_| invalid)?;
+            keyring.validate().map_err(|_| invalid)?;
+            for entry in keyring.entries() {
+                if !directory.identities().iter().any(|identity| {
+                    &identity.identity_id == entry.identity_id()
+                        && identity.has_app_id(entry.app_id())
+                }) {
+                    return Err(invalid);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_event(
+        key: &str,
+        value: &VaultGenerationValue,
+    ) -> Result<(), VaultGenerationMigrationError> {
+        let invalid = VaultGenerationMigrationError::InvalidRecord;
+        if let Some(key) = key.strip_prefix("event:") {
+            let (store, id) = key.split_once(':').ok_or(invalid)?;
+            let store = StoreId::parse(store).map_err(|_| invalid)?;
+            let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
+            let event = VaultEvent::parse_event_storage_bytes(&bytes).map_err(|_| invalid)?;
+            if event
+                .validate_envelope(&store)
+                .map_err(|_| invalid)?
+                .as_str()
+                != id
+            {
+                return Err(invalid);
+            }
+        } else if let Some(key) = key.strip_prefix("identity_event:") {
+            let (identity, id) = key.split_once(':').ok_or(invalid)?;
+            let identity = IdentityId::parse(identity).map_err(|_| invalid)?;
+            let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
+            let event = IdentityEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
+            if event
+                .validate_envelope(&identity)
+                .map_err(|_| invalid)?
+                .as_str()
+                != id
+            {
+                return Err(invalid);
+            }
+        }
+        Ok(())
+    }
+
+    /// Stage the forward layout from this admitted, immutable baseline.
+    /// All five stores retain their wire representation across this edge,
+    /// so the adapter can write directly from the snapshot it already holds.
+    pub fn migrate(&self) -> Result<&Self, VaultGenerationMigrationError> {
+        self.validate_migration()?;
+        Ok(self)
+    }
+
+    /// Use on the complete reread of the candidate and on the final reread
+    /// of the source. Enumeration order is immaterial; type, keys and bytes are exact.
+    pub fn verify(&self, reopened: &Self) -> Result<(), VaultGenerationMigrationError> {
+        if self == reopened {
+            Ok(())
+        } else {
+            Err(VaultGenerationMigrationError::ImageMismatch)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, EventId, SecretValue, Sha256Hex};
+
+    struct SourceFixture;
+    impl SourceFixture {
+        fn stores() -> BTreeMap<VaultGenerationStore, Vec<(String, VaultGenerationValue)>> {
+            VaultGenerationStore::ALL
+                .into_iter()
+                .map(|store| (store, Vec::new()))
+                .collect()
+        }
+
+        fn image(
+            rows: Vec<(VaultGenerationStore, &str, VaultGenerationValue)>,
+        ) -> Result<VaultGenerationImage, VaultGenerationMigrationError> {
+            let mut stores = Self::stores();
+            for (store, key, value) in rows {
+                stores
+                    .entry(store)
+                    .or_default()
+                    .push((key.to_owned(), value));
+            }
+            VaultGenerationImage::from_stores(stores)
+        }
+
+        fn text(value: &str) -> VaultGenerationValue {
+            VaultGenerationValue::Text(value.to_owned())
+        }
+    }
+
+    #[test]
+    fn migration_preserves_released_projection_bytes_and_secret_values() -> anyhow::Result<()> {
+        // This fixture is in tag v3.0.1. Pin its digest separately from the
+        // runtime encoder so a regenerated fixture cannot change the oracle.
+        const ORIGINAL: &str = include_str!("../../fixtures/nook-projection.example.yaml");
+        assert_eq!(
+            Sha256Hex::from_bytes(ORIGINAL.as_bytes()).as_str(),
+            "7f1e47f279335859ead8252d09bd9c8336a21663c58a3d2267242e5efbeeac76"
+        );
+        let source = SourceFixture::image(vec![(
+            VaultGenerationStore::Vault,
+            "vault:store_SMypl8K0w9Y",
+            SourceFixture::text(ORIGINAL),
+        )])?;
+        let candidate = source.migrate()?;
+        let (key, value) = candidate
+            .rows(VaultGenerationStore::Vault)
+            .next()
+            .ok_or(anyhow::anyhow!("vault missing"))?;
+        assert_eq!(key, "vault:store_SMypl8K0w9Y");
+        assert_eq!(value.text()?, ORIGINAL);
+        let database = Database::from_stored_auto(value.text()?, &"deadbeef".repeat(8))?;
+        let records = database.list();
+        assert_eq!(records.len(), 3);
+        for (record, (id, expected)) in records.iter().zip([
+            ("github.com", "hunter2"),
+            ("notes", "multiline\nsecret\nwith\ttabs"),
+            ("work-vpn", "token-abc"),
+        ]) {
+            assert_eq!(record.id.as_str(), id);
+            let SecretValue::ApiKey(secret) = &record.data else {
+                anyhow::bail!("wrong migrated secret type");
+            };
+            assert_eq!(secret.key, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn event_signature_identity_and_original_yaml_survive_the_move() -> anyhow::Result<()> {
+        // The archived v3.0.1 writer signed this event and reported this ID.
+        const SIGNED: &str = include_str!("../../fixtures/generation/v3.0.1-signed-genesis.yaml");
+        let store = StoreId::parse("store_requestvlt1")?;
+        let id = EventId::parse("sha256u:4qqou7VpmiFgS3pZvRqFNfS7M6nHIh9N5Je-rDX84Xo")?;
+        // A YAML comment has no effect on the signing input, but
+        // exposes any migration which decodes and then rewrites the envelope.
+        let text = format!("# writer layout\n{SIGNED}");
+        let key = format!("event:{store}:{id}");
+        let source = SourceFixture::image(vec![(
+            VaultGenerationStore::Events,
+            &key,
+            SourceFixture::text(&text),
+        )])?;
+        let migrated = source.migrate()?;
+        let (_, stored) = migrated
+            .rows(VaultGenerationStore::Events)
+            .next()
+            .ok_or(anyhow::anyhow!("event missing"))?;
+        assert_eq!(stored.text()?, text);
+        let reopened =
+            VaultEvent::parse_event_storage_bytes(&stored.text()?.as_bytes().to_vec().into())?;
+        assert_eq!(reopened.validate_envelope(&store)?, id);
+        let wrong = SourceFixture::image(vec![(
+            VaultGenerationStore::Events,
+            "event:store_requestvlt1:wrong",
+            SourceFixture::text(&text),
+        )])?;
+        assert_eq!(
+            wrong.validate_migration(),
+            Err(VaultGenerationMigrationError::InvalidRecord)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_an_explicit_forward_format_change_requires_migration() {
+        use VaultGenerationFormat::{Baseline, Isolated};
+        assert_eq!(Baseline.open_with(Baseline), VaultGenerationOpen::Current);
+        assert_eq!(Isolated.open_with(Isolated), VaultGenerationOpen::Current);
+        assert_eq!(
+            Baseline.open_with(Isolated),
+            VaultGenerationOpen::UpgradeRequired
+        );
+        assert_eq!(
+            Isolated.open_with(Baseline),
+            VaultGenerationOpen::UpdateRequired
+        );
+    }
+
+    #[test]
+    fn every_admitted_store_and_value_is_preserved() -> anyhow::Result<()> {
+        use VaultGenerationStore::{Events, Outbox, Projections, ProviderReceipts, Vault};
+        let source = SourceFixture::image(vec![
+            (
+                Vault,
+                "secret_search_v2:a:02",
+                SourceFixture::text("encrypted"),
+            ),
+            (Projections, "projection:a", SourceFixture::text("state")),
+            (Events, "identity_event_index:a", SourceFixture::text("[]")),
+            (
+                ProviderReceipts,
+                "s3_floor_v1:provider",
+                VaultGenerationValue::TextList(vec!["digest".into()]),
+            ),
+            (
+                ProviderReceipts,
+                "s3_segment_v1:cache",
+                VaultGenerationValue::Bytes(vec![0, 255]),
+            ),
+            (Outbox, "outbox_index:provider", SourceFixture::text("[]")),
+        ])?;
+        let candidate = source.migrate()?;
+        let written = VaultGenerationStore::ALL
+            .into_iter()
+            .map(|store| {
+                let rows = candidate
+                    .rows(store)
+                    .map(|(key, value)| (key.to_owned(), value.clone()))
+                    .collect();
+                (store, rows)
+            })
+            .collect();
+        let reopened = VaultGenerationImage::from_stores(written)?;
+        source.verify(&reopened)?;
+        Ok(())
+    }
+
+    #[test]
+    fn verification_detects_extra_missing_modified_retyped_or_relocated_rows() -> anyhow::Result<()>
+    {
+        use VaultGenerationStore::{Projections, ProviderReceipts};
+        let source =
+            SourceFixture::image(vec![(ProviderReceipts, "floor", SourceFixture::text("1"))])?;
+        for rows in [
+            vec![],
+            vec![
+                (ProviderReceipts, "floor", SourceFixture::text("1")),
+                (Projections, "extra", SourceFixture::text("")),
+            ],
+            vec![(ProviderReceipts, "floor", SourceFixture::text("2"))],
+            vec![(
+                ProviderReceipts,
+                "floor",
+                VaultGenerationValue::Bytes(vec![b'1']),
+            )],
+            vec![(
+                ProviderReceipts,
+                "floor",
+                VaultGenerationValue::TextList(vec!["1".into()]),
+            )],
+            vec![(Projections, "floor", SourceFixture::text("1"))],
+        ] {
+            assert_eq!(
+                source.verify(&SourceFixture::image(rows)?),
+                Err(VaultGenerationMigrationError::ImageMismatch)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn admission_rejects_unprotected_signers_pending_writes_and_unopenable_records()
+    -> anyhow::Result<()> {
+        use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox, ProtectionRequired};
+        use VaultGenerationStore::{Events, Outbox, Vault};
+        for (store, key, value, error) in [
+            (Vault, "signing_seed", "unprotected", ProtectionRequired),
+            (Vault, "secret_search:a", "plaintext", InvalidRecord),
+            (Outbox, "outbox:drive:abc", "pending", PendingOutbox),
+            (Outbox, "outbox_index:drive", r#"["abc"]"#, PendingOutbox),
+            (Outbox, "outbox_index:drive", "malformed", InvalidRecord),
+            (
+                Vault,
+                "local_identity_keyring_v1",
+                r#"{"version":99,"entries":[]}"#,
+                InvalidRecord,
+            ),
+            (Vault, "identity_directory_v1", "malformed", InvalidRecord),
+            (Vault, "vault:store_requestvlt1", "", InvalidRecord),
+            (
+                Events,
+                "identity_event:idn_requesterrq:invalid",
+                "malformed",
+                InvalidRecord,
+            ),
+        ] {
+            let source = SourceFixture::image(vec![(store, key, SourceFixture::text(value))])?;
+            assert_eq!(source.validate_migration(), Err(error));
+            assert!(matches!(source.migrate(), Err(actual) if actual == error));
+            assert_eq!(source.rows(store).count(), 1);
+        }
+        Ok(())
+    }
+
+    /// The fixture was generated by v3.0.1's `nook-auth2` directory and
+    /// protected-keyring writers. The PIN and signing seed are test-only.
+    #[test]
+    fn a_v3_0_1_keyring_unlocks_after_the_forward_layout_move() -> anyhow::Result<()> {
+        const DIRECTORY: &str =
+            include_str!("../../fixtures/generation/v3.0.1-public-directory.json");
+        const KEYRING: &str =
+            include_str!("../../fixtures/generation/v3.0.1-protected-keyring.json");
+        let source = SourceFixture::image(vec![
+            (
+                VaultGenerationStore::Vault,
+                "identity_directory_v1",
+                SourceFixture::text(DIRECTORY),
+            ),
+            (
+                VaultGenerationStore::Vault,
+                "local_identity_keyring_v1",
+                SourceFixture::text(KEYRING),
+            ),
+        ])?;
+        let candidate = source.migrate()?;
+
+        let (_, value) = candidate
+            .rows(VaultGenerationStore::Vault)
+            .find(|(key, _)| *key == "local_identity_keyring_v1")
+            .ok_or(anyhow::anyhow!("keyring missing"))?;
+        let keyring: LocalIdentityKeyring = serde_json::from_str(value.text()?)?;
+        let entry = keyring
+            .entries()
+            .first()
+            .ok_or(anyhow::anyhow!("protected entry missing"))?;
+        let material = entry
+            .wrapped_app_key()
+            .unwrap_pin("migration fixture test only")?;
+        let app = crate::AppKey::from_secret_str(&material)?;
+        assert_eq!(app.app_id(), entry.app_id());
+        assert_eq!(entry.open_signing_seed(&app)?.as_str(), "11".repeat(32));
+        assert!(
+            entry
+                .wrapped_app_key()
+                .unwrap_pin("different fixture PIN")
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_retains_the_two_latest_completed_predecessors() {
+        for (history, expired) in [
+            (&[][..], &[][..]),
+            (&["A"][..], &[][..]),
+            (&["A", "B"][..], &[][..]),
+            (&["A", "B", "C"][..], &["A"][..]),
+            (&["A", "B", "C", "D"][..], &["A", "B"][..]),
+        ] {
+            assert_eq!(
+                VaultGenerationRetention::expired_predecessors(history),
+                expired
+            );
+        }
+    }
+
+    #[test]
+    fn empty_stores_must_be_explicit_and_duplicates_never_shadow_rows() -> anyhow::Result<()> {
+        let mut missing = SourceFixture::stores();
+        missing.remove(&VaultGenerationStore::Events);
+        assert!(matches!(
+            VaultGenerationImage::from_stores(missing),
+            Err(VaultGenerationMigrationError::MissingStore)
+        ));
+        let duplicates = SourceFixture::image(vec![
+            (
+                VaultGenerationStore::Vault,
+                "id",
+                SourceFixture::text("first"),
+            ),
+            (
+                VaultGenerationStore::Vault,
+                "id",
+                SourceFixture::text("second"),
+            ),
+        ]);
+        assert!(matches!(
+            duplicates,
+            Err(VaultGenerationMigrationError::DuplicateKey)
+        ));
+        assert!(SourceFixture::image(vec![])?.migrate()?.is_empty());
+        Ok(())
+    }
+}

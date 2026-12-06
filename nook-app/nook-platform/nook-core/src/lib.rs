@@ -18,6 +18,7 @@ mod auth;
 mod crypto;
 mod errors;
 mod secrets;
+pub mod simple_release;
 mod sync;
 mod vault;
 
@@ -67,6 +68,11 @@ pub use vault::passkey_detail_read::{
 pub use vault::secret_history::{
     SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryLocalSigner,
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
+};
+pub use vault::vault_generation::{
+    VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
+    VaultGenerationStore, VaultGenerationValue,
 };
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,

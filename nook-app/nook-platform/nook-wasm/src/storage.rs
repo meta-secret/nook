@@ -29,6 +29,7 @@ pub(crate) mod drive_shared;
 pub(crate) mod event_db;
 pub(crate) mod event_store;
 pub(crate) mod extension_state;
+pub(crate) mod generation;
 pub(crate) mod github;
 pub(crate) mod github_events;
 pub(crate) mod icloud;
@@ -67,29 +68,46 @@ impl Deref for NookDatabase {
 
 impl NookDatabase {
     pub(crate) async fn open_nook_database() -> Result<NookDatabase, NookError> {
-        if let Some(connection) =
-            NOOK_DATABASE_CONNECTIONS.with(|connections| connections.borrow().first().cloned())
-            && connection
-                .transaction(&["vault"], TransactionMode::ReadOnly)
-                .is_ok()
+        if crate::ConfiguredVaultApplication::simple_configured()
+            && generation::SimpleGeneration::uses_isolated_layout()
+        {
+            return generation::SimpleGeneration::open_active().await;
+        }
+        Self::open_named_database(generation::GenerationDatabase::Baseline).await
+    }
+
+    async fn open_named_database(
+        database: generation::GenerationDatabase,
+    ) -> Result<Self, NookError> {
+        let name = database.name();
+        if let Some(connection) = NOOK_DATABASE_CONNECTIONS.with(|connections| {
+            connections
+                .borrow()
+                .iter()
+                .find(|connection| connection.name() == name)
+                .cloned()
+        }) && connection
+            .transaction(&["vault"], TransactionMode::ReadOnly)
+            .is_ok()
         {
             return Ok(NookDatabase { connection });
         }
 
-        let connection = Rc::new(
-            Rexie::builder("nook_db")
-                .version(2)
-                .add_object_store(ObjectStore::new("vault"))
-                .add_object_store(ObjectStore::new("events"))
-                .add_object_store(ObjectStore::new("projections"))
-                .add_object_store(ObjectStore::new("provider_receipts"))
-                .add_object_store(ObjectStore::new("outbox"))
-                .build()
-                .await
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("IndexedDB build error: {error:?}"))
-                })?,
-        );
+        let mut builder = Rexie::builder(name);
+        for store in nook_core::VaultGenerationStore::ALL {
+            builder = builder.add_object_store(ObjectStore::new(store.as_str()));
+        }
+        builder = match database {
+            generation::GenerationDatabase::Baseline => builder.version(2),
+            generation::GenerationDatabase::BaselineInspection => builder,
+            generation::GenerationDatabase::IsolatedV2 => {
+                builder.add_object_store(ObjectStore::new(generation::CONTROL))
+            }
+        };
+        let connection =
+            Rc::new(builder.build().await.map_err(|_| {
+                NookError::IndexedDb("Cannot open the vault database version".into())
+            })?);
         let connection = NOOK_DATABASE_CONNECTIONS.with(|connections| {
             let mut connections = connections.borrow_mut();
             connections.retain(|existing| {
@@ -97,7 +115,11 @@ impl NookDatabase {
                     .transaction(&["vault"], TransactionMode::ReadOnly)
                     .is_ok()
             });
-            if let Some(existing) = connections.first().cloned() {
+            if let Some(existing) = connections
+                .iter()
+                .find(|connection| connection.name() == name)
+                .cloned()
+            {
                 connections.push(connection);
                 existing
             } else {

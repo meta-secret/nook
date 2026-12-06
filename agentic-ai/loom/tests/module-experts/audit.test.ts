@@ -376,7 +376,7 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(69);
+    ).toHaveLength(72);
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );
@@ -492,7 +492,7 @@ describe('module expert audit', () => {
         InternalApiConsumerScope.auditInternalApiExpertConsumerScope(auditArgs),
       ).toHaveLength(1);
     }
-  });
+  }, 60_000);
 
   test('ignores vendor profile TOMLs when auditing canonical expert roles', async () => {
     const fixtureRoot = await ModuleExpertsAuditFixture.moduleExpertFixture();

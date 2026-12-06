@@ -457,6 +457,7 @@
   {colorMode}
   {shellWidth}
   {shellSpacing}
+  releasesPage={routeCoordinator.releasesPage}
   legalPageState={routeCoordinator.legalPageState}
   logsPage={routeCoordinator.logsPage}
   extensionConnectRoute={routeCoordinator.extensionConnectRoute}
