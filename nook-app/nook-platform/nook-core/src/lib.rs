@@ -70,7 +70,7 @@ pub use vault::secret_history::{
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
     VaultGenerationStore, VaultGenerationValue,
 };

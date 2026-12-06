@@ -12,6 +12,7 @@ mod fingerprint;
 
 use std::{collections::BTreeMap, iter};
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tsify::Tsify;
@@ -38,7 +39,27 @@ pub enum VaultGenerationOpen {
     UpdateRequired,
 }
 
+/// Release metadata for the selected browser layout. The version string is
+/// produced from the layout's typed semantic version declaration.
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+pub struct SimpleVaultSchema {
+    format: VaultGenerationFormat,
+    version: String,
+}
+
 impl VaultGenerationFormat {
+    #[must_use]
+    pub fn schema(self) -> SimpleVaultSchema {
+        let version = match self {
+            Self::Baseline => Version::new(1, 0, 0),
+            Self::Isolated => Version::new(2, 0, 0),
+        };
+        SimpleVaultSchema {
+            format: self,
+            version: version.to_string(),
+        }
+    }
+
     /// Each persisted target names the immediately preceding migration format.
     /// Adding a format requires extending this match before its build can compile.
     pub(crate) const fn predecessor(self) -> Option<Self> {

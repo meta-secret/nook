@@ -10,6 +10,7 @@ use crate::DeviceIdentityProtection;
 use std::collections::HashSet;
 
 use ed25519_dalek::SigningKey;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -156,6 +157,9 @@ pub struct LocalIdentityKeyring {
 }
 
 impl LocalIdentityKeyring {
+    /// Independently declared semantic version of the current writer contract.
+    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+
     #[must_use]
     pub const fn empty() -> Self {
         Self {
