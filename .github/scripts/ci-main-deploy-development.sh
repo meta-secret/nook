@@ -42,13 +42,6 @@ deploy() {
   fi
 }
 
-# Restore the exact pre-migration development build on its original origin.
-simple_dist="$ROOT/nook-app/nook-web/nook-vault-simple/dist"
-task --taskfile infra/release-history/Taskfile.yml restore \
-  BASELINE_DIR="$ROOT/infra/release-history/development/v3.0.1" \
-  TARGET_DIR="$simple_dist/simple" EXTENSION_ASSET=embedded
-node .github/scripts/ci-main-release-catalog.ts
-
 # Every development surface uses the stable non-production branch alias so
 # the main-channel build cannot replace the public production deployment.
 deploy nokey-sh development nook-app/nook-web/nook-web-app/dist/site site_pages_url Site

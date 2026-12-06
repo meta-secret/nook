@@ -538,6 +538,10 @@ jobs:
         with:
           version: 3.52.0
 
+      - name: Stage the current Simple development release
+        working-directory: .
+        run: task ci:main:stage-current-simple
+
       - name: Deploy isolated development applications to Cloudflare Pages
         id: deploy-dev
         env:

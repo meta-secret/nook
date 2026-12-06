@@ -32,9 +32,21 @@ tasks:
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-pr-deploy-and-verify-previews.sh"
 
+  ci:main:stage-current-simple:
+    desc: Restore the verified v3.0.1 development reader and render its same-origin release catalog.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - >-
+        task --taskfile infra/release-history/Taskfile.yml restore
+        BASELINE_DIR="{{.ROOT_DIR}}/infra/release-history/development/v3.0.1"
+        TARGET_DIR="{{.ROOT_DIR}}/nook-app/nook-web/nook-vault-simple/dist/simple"
+        EXTENSION_ASSET=embedded
+      - node .github/scripts/ci-main-release-catalog.ts
+
   ci:main:deploy-development:
     desc: Deploy isolated development applications to Cloudflare Pages.
     cmds:
+      - task: ci:main:stage-current-simple
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-main-deploy-development.sh"
 
   ci:main:configure-dev-domains:
