@@ -10,8 +10,13 @@ import {
   waitForVaultAppMount,
 } from './helpers'
 
+enum HistoricalStore {
+  Vault = 'vault',
+  Outbox = 'outbox',
+}
+
 type HistoricalRow = {
-  readonly store: 'vault' | 'outbox'
+  readonly store: HistoricalStore
   readonly key: string
   readonly value: string
 }
@@ -65,7 +70,7 @@ test('opens Simple storage only after explicit migration and retains the histori
   page,
 }, testInfo) => {
   const row: HistoricalRow = {
-    store: 'vault',
+    store: HistoricalStore.Vault,
     key: 'vault_registry',
     value: '{"vaults":[]}',
   }
@@ -148,7 +153,7 @@ test('keeps pending provider edits in the earlier Simple release', async ({
     'Next-format Simple migration only',
   )
   const pending: HistoricalRow = {
-    store: 'outbox',
+    store: HistoricalStore.Outbox,
     key: 'outbox_index:local',
     value: '["event"]',
   }
