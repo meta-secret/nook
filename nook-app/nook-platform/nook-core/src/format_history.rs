@@ -154,7 +154,7 @@ mod tests {
         let current = Version::new(3, 1, 0);
         assert_eq!(
             serde_json::to_value(history.for_current(&current)?)?,
-            serde_json::to_value(source)?
+            serde_json::to_value(&source)?
         );
         let prior = Version::new(3, 0, 0);
         assert!(history.for_current(&prior).is_err());
