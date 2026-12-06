@@ -4,6 +4,7 @@ import {
 } from './simple-release-retention.ts';
 
 import assert from 'node:assert/strict';
+import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
@@ -41,6 +42,33 @@ void test('stable releases use readable names; prerelease and build labels prese
     new ReleaseTag('v3.1.2+Test').vanityHost,
   );
   assert.throws(() => new ReleaseTag('../main'));
+});
+
+void test('publishable tags match the vault reader’s SemVer grammar and baseline', () => {
+  for (const invalid of [
+    'v3.01.0',
+    'v03.1.0',
+    'v3.1.00',
+    'v3.1.0-rc.01',
+    'v3.1.0-00',
+    'v3.1.0-rc..1',
+    'v3.0.1-rc.1',
+    'v2.9.9',
+    'v18446744073709551616.1.0',
+    'v3.2.1+',
+  ]) {
+    assert.throws(() => new ReleaseTag(invalid), invalid);
+  }
+  for (const valid of [
+    'v3.1.0-rc.0',
+    'v3.1.0-01a',
+    'v3.1.0-rc--01.-',
+    'v3.1.0--',
+    'v3.0.1+01.build-7',
+    'v18446744073709551615.1.0',
+  ]) {
+    assert.equal(new ReleaseTag(valid).value, valid);
+  }
 });
 
 void test('the release host only redirects to its pinned path on the enrolled origin', async () => {
@@ -94,6 +122,37 @@ void test('baseline redirects take precedence over an existing Pages fallback an
   }
 });
 
+void test('preview stamps the running shell and native chooser without changing archived applications', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'simple-build-label-'));
+  const shell =
+    '<script type="application/json" id="nook-release-build">{}</script>';
+  const sha = 'abcd'.repeat(10);
+  try {
+    for (const route of ['', 'releases', 'simple', 'releases/v3.2.0']) {
+      mkdirSync(join(directory, route), { recursive: true });
+      writeFileSync(join(directory, route, 'index.html'), shell);
+    }
+    stampPreview(directory, sha, '1867');
+    const metadata = { channel: 'preview', commit: sha, preview: '1867' };
+    assert.deepEqual(readObject(join(directory, 'release.json')), metadata);
+    for (const route of ['', 'releases'])
+      assert.ok(
+        readFileSync(join(directory, route, 'index.html'), 'utf8').includes(
+          JSON.stringify(metadata),
+        ),
+      );
+    for (const route of ['simple', 'releases/v3.2.0'])
+      assert.equal(
+        readFileSync(join(directory, route, 'index.html'), 'utf8'),
+        shell,
+      );
+    assert.throws(() => stampPreview(directory, 'main', '1867'));
+    assert.throws(() => stampPreview(directory, sha, '<script>'));
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
 class ArchiveFixture {
   readonly directory: string;
   constructor(directory: string) {
@@ -129,6 +188,7 @@ class ArchiveFixture {
     for (const tag of [this.baseline, this.older, this.active])
       execFileSync('git', ['tag', tag.value]);
     this.writeSite(this.baseline, join(this.dist, 'simple'));
+    this.writeSite(this.active, this.dist);
     mkdirSync('infra/release-history/v3.0.1', { recursive: true });
     writeFileSync(
       'infra/release-history/v3.0.1/site.sha256',
@@ -139,6 +199,12 @@ class ArchiveFixture {
   writeSite(tag: ReleaseTag, target: string): void {
     mkdirSync(join(target, 'assets'), { recursive: true });
     writeFileSync(join(target, 'assets/vault.wasm'), tag.value);
+    mkdirSync(join(target, 'releases'), { recursive: true });
+    for (const alias of ['index', 'ru'])
+      writeFileSync(
+        join(target, 'releases', alias + '.html'),
+        'native chooser ' + tag.value,
+      );
     writeFileSync(
       join(target, 'index.html'),
       '<meta name="nook-app-kind" content="simple">',
@@ -185,7 +251,25 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     readObject(join(fixture.dist, 'releases/index.json')).releases,
   ).map(catalogEntry);
   assert.equal(catalog.length, 3);
+  assert.equal(
+    readFileSync(join(fixture.dist, 'releases/index.html'), 'utf8'),
+    'native chooser ' + fixture.active.value,
+  );
   for (const tag of [fixture.active, fixture.older]) {
+    for (const alias of ['index', 'ru'])
+      assert.equal(
+        readFileSync(
+          join(
+            fixture.dist,
+            'releases',
+            tag.value,
+            'releases',
+            alias + '.html',
+          ),
+          'utf8',
+        ),
+        'native chooser ' + tag.value,
+      );
     assert.equal(
       readFileSync(
         join(fixture.dist, 'releases', tag.value, 'assets/vault.wasm'),
@@ -219,12 +303,19 @@ void test('mislabeled releases and links cannot enter the deployed archive', (co
   fixture.setup(source);
   const site = fixture.pack(fixture.older);
   const archive = new SimpleReleaseArchive(fixture.dist, fixture.cache);
-  mkdirSync(join(fixture.dist, 'releases'));
+  mkdirSync(join(fixture.dist, 'releases'), { recursive: true });
   fixture.compress(fixture.active, site);
   assert.throws(
     () => archive.unpack(fixture.active),
     /identity does not match/,
   );
+  writeFileSync(join(site, 'releases/index.json'), '{}');
+  fixture.compress(fixture.older, site);
+  assert.throws(
+    () => archive.unpack(fixture.older),
+    /Unsupported Simple archive member/,
+  );
+  rmSync(join(site, 'releases/index.json'));
   symlinkSync('index.html', join(site, 'linked'));
   fixture.compress(fixture.older, site);
   assert.throws(() => archive.unpack(fixture.older), /Unsupported file type/);
@@ -254,10 +345,10 @@ void test(
     archive.pack(fixture.active);
     const saved = join(fixture.cache, fixture.active.value + '.tar.gz');
     const bytes = readFileSync(saved);
+    assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the packaging time');
     fixture.writeSite(fixture.active, site);
     archive.pack(fixture.active);
     assert.deepEqual(readFileSync(saved), bytes);
-    mkdirSync(join(site, 'releases'));
     assert.equal(
       archive.unpack(fixture.active).commit,
       fixture.active.commit(),

@@ -20,7 +20,11 @@ async function get(
   return response;
 }
 
-export async function verifySimplePreview(origin: string): Promise<void> {
+export async function verifySimplePreview(
+  origin: string,
+  sha: string,
+  preview: string,
+): Promise<void> {
   const manifest = readFileSync(
     'infra/release-history/v3.0.1/site.sha256',
     'utf8',
@@ -43,10 +47,22 @@ export async function verifySimplePreview(origin: string): Promise<void> {
     baseline.sourceSha256,
     createHash('sha256').update(manifest).digest('hex'),
   );
+  const build = { channel: 'preview', commit: sha, preview };
+  assert.deepEqual(await (await get(origin, '/release.json')).json(), build);
+  const home = await (await get(origin, '/')).text();
+  assert.ok(
+    home.includes(
+      '<script type="application/json" id="nook-release-build">' +
+        JSON.stringify(build) +
+        '</script>',
+    ),
+  );
+  assert.match(home, /<script[^>]+src="\.\/assets\//);
   for (const page of ['/releases/', '/releases/ru']) {
-    assert.match(
+    assert.equal(
       await (await get(origin, page)).text(),
-      /href="\/simple\/">v3\.0\.1<\/a>/,
+      home.replaceAll('="./', '="../'),
+      'Wrong Simple app shell at ' + page,
     );
   }
 
@@ -86,5 +102,8 @@ export async function verifySimplePreview(origin: string): Promise<void> {
 if (import.meta.main) {
   const origin = process.argv[2];
   assert.ok(origin, 'Expected the Simple preview origin');
-  await verifySimplePreview(origin);
+  const sha = process.env.HEAD_SHA;
+  const preview = process.env.DEPLOYMENT_TAG;
+  assert.ok(sha && preview, 'Expected exact preview commit and deployment tag');
+  await verifySimplePreview(origin, sha, preview);
 }

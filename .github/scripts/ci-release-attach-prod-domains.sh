@@ -89,6 +89,14 @@ for spec in "${specs[@]}"; do
   if [ "$app_kind" = simple ]; then
     pinned="https://$domain/releases/$RELEASE_TAG"
     curl -fsS "$pinned/release.json" | jq -e --arg sha "$RELEASE_SHA" --arg tag "$RELEASE_TAG" '.tag == $tag and .commit == $sha' >/dev/null
+    for route in releases/ releases/ru; do
+      for mount in "https://$domain" "$pinned"; do
+        curl -fsS "$mount/$route" -o "$body"
+        grep -Fq 'id="nook-release-build"' "$body"
+        grep -Fq "$RELEASE_SHA" "$body"
+        grep -Fq 'src="../assets/' "$body"
+      done
+    done
     curl -fsS "$pinned/identity/devices" -o "$body"
     grep -Fq 'name="nook-app-kind" content="simple"' "$body"
   fi

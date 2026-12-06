@@ -165,8 +165,10 @@ if [ "$site_ok" != true ] || [ "$simple_ok" != true ] || [ "$sentinel_ok" != tru
 fi
 # Compare the published picker and legacy entry point with the verified handoff.
 simple_dist="nook-app/nook-web/nook-vault-simple/dist"
-for path in releases/index.json releases/ simple/ simple/vault; do
+for path in release.json releases/index.json releases/ releases/ru simple/ simple/vault; do
   case "$path" in
+    release.json) expected="$simple_dist/release.json" ;;
+    releases/ru) expected="$simple_dist/releases/ru.html" ;;
     releases/index.json) expected="$simple_dist/releases/index.json" ;;
     releases/) expected="$simple_dist/releases/index.html" ;;
     simple/) expected="$simple_dist/simple/index.html" ;;
