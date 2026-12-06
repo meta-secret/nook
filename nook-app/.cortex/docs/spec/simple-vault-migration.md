@@ -59,7 +59,8 @@ requires information from the browser.
 
 - **Which release introduced a migration?** The compiled WASM in each new
   release reports its ordered format lineage through `simple_vault_format_lineage()`.
-  The catalog records it in `vaultFormatLineage` alongside `releasedAt`.
+  The catalog records it in `vaultFormatLineage` and includes `releasedAt`
+  when the matching GitHub Release has a verified publication time.
   Rust compares RFC 3339 publication times across stable releases. It marks
   the first stable release for a transition only when the evidence identifies
   it uniquely. An earlier archive with unknown lineage, a missing timestamp,
@@ -76,11 +77,16 @@ A build reporting `["baseline", "isolated"]` targets isolated storage and
 supports migration from baseline. Both a vault already converted to isolated
 storage and a baseline vault may open the same release picker.
 
-The build reads the lineage from its compiled WASM and binds the evidence
-to the digest of the shipped WASM. The publisher takes `releasedAt` from
-the original release manifest’s `released_at`. The frozen v3.0.1 baseline
-is identified by its exact tag and commit. An archived build without format
-evidence remains selectable, with its migration history unknown.
+The build binds its reported lineage to the digest of the shipped WASM.
+The frozen v3.0.1 baseline is identified by its exact tag and commit. An
+archived build without format evidence remains selectable.
+
+Only the matching published GitHub Release’s `published_at` supplies the
+catalog’s `releasedAt`. For v3.0.1 that instant is `2026-12-05T22:26:15Z`.
+A draft at staging time has no publication date. Its exact link remains
+available. A subsequent catalog build, including a release rerun, can record
+the date after publication. Tag creation, commit and asset upload dates do
+not establish when a release became public.
 
 ### Publication and availability
 
