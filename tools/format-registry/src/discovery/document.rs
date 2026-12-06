@@ -1,0 +1,228 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use super::{Result, err};
+
+pub(super) struct Shape {
+    pub kind: String,
+    pub definition: Value,
+    pub links: BTreeSet<String>,
+}
+#[derive(Default)]
+pub(super) struct Graph {
+    pub shapes: BTreeMap<String, Result<Shape>>,
+    pub versions: BTreeMap<String, (String, semver::Version)>,
+    pub handwritten: BTreeSet<String>,
+}
+
+struct Doc<'a>(&'a Value);
+impl Doc<'_> {
+    fn index(&self, id: &Value) -> Result<&Value> {
+        self.0["index"]
+            .get(id.to_string())
+            .ok_or_else(|| err(format!("missing private rustdoc item {id}")))
+    }
+    fn path(&self, id: &Value) -> Result<String> {
+        let parts = array(&self.0["paths"][id.to_string()]["path"])?;
+        Ok(parts
+            .iter()
+            .map(string)
+            .collect::<Result<Vec<_>>>()?
+            .join("::"))
+    }
+    fn ty(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
+        if let Some(reference) = ty.get("resolved_path") {
+            let path = self.path(&reference["id"])?;
+            links.insert(path.clone());
+            return Ok(json!({"path":path,"args":self.ty(&reference["args"],links)?}));
+        }
+        match ty {
+            Value::Object(obj) => {
+                let mut out = serde_json::Map::new();
+                for (k, v) in obj {
+                    if k == "id" {
+                        return Err(err("unsupported compiler reference inside durable type"));
+                    }
+                    out.insert(k.clone(), self.ty(v, links)?);
+                }
+                Ok(Value::Object(out))
+            }
+            Value::Array(seq) => Ok(Value::Array(
+                seq.iter()
+                    .map(|it| self.ty(it, links))
+                    .collect::<Result<_>>()?,
+            )),
+            other => Ok(other.clone()),
+        }
+    }
+    fn fields(&self, kind: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
+        if matches!(kind.as_str(), Some("unit" | "plain")) {
+            return Ok(json!({"style":"unit","fields":[]}));
+        }
+        let (style, fields) = if let Some(tuple) = kind.get("tuple") {
+            ("tuple", array(tuple)?)
+        } else {
+            let body = kind
+                .get("plain")
+                .or_else(|| kind.get("struct"))
+                .ok_or_else(|| err("unknown rustdoc field shape"))?;
+            if body["has_stripped_fields"] != false {
+                return Err(err("incomplete private field inventory"));
+            }
+            ("struct", array(&body["fields"])?)
+        };
+        let fields=fields.iter().map(|id| {
+            let field=self.index(id)?;
+            let ty=field["inner"].get("struct_field").ok_or_else(||err("expected rustdoc field"))?;
+            let attrs=serde_attrs(field)?;
+            // A field skipped in both directions has no serialized children.
+            let ignored = super::serde_model::skipped(&attrs)?;
+            let mut transient=BTreeSet::new();
+            Ok(json!({"name":field["name"],"attrs":attrs,"ty":self.ty(ty,if ignored {&mut transient} else {links})?}))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(json!({"style":style,"fields":fields}))
+    }
+    fn shape(&self, item: &Value, kind: &str) -> Result<Shape> {
+        let mut links = BTreeSet::new();
+        let inner = &item["inner"][kind];
+        let mut definition = json!({"kind":kind,"name":item["name"],"attrs":serde_attrs(item)?});
+        match kind {
+            "struct" => definition["body"] = self.fields(&inner["kind"], &mut links)?,
+            "enum" => {
+                if inner["has_stripped_variants"] != false {
+                    return Err(err("incomplete private enum inventory"));
+                }
+                let variants=array(&inner["variants"])?.iter().map(|id| {
+                    let v=self.index(id)?;
+                    let attrs=serde_attrs(v)?;
+                    let mut transient=BTreeSet::new();
+                    let selected=if super::serde_model::skipped(&attrs)? {&mut transient} else {&mut links};
+                    let body=self.fields(&v["inner"]["variant"]["kind"],selected)?;
+                    Ok(json!({"name":v["name"],"attrs":attrs,"body":body,"discriminant":v["inner"]["variant"]["discriminant"]}))
+                }).collect::<Result<Vec<_>>>()?;
+                definition["variants"] = Value::Array(variants);
+            }
+            "type_alias" => definition["ty"] = self.ty(&inner["type"], &mut links)?,
+            _ => return Err(err("unexpected model kind")),
+        }
+        Ok(Shape {
+            kind: kind.to_owned(),
+            definition,
+            links,
+        })
+    }
+    fn read_impl(&self, graph: &mut Graph, item: &Value) -> Result<()> {
+        let imp = &item["inner"]["impl"];
+        if imp["trait"].is_null() {
+            return Ok(());
+        }
+        let Ok(path) = self.path(&imp["trait"]["id"]) else {
+            return Ok(());
+        };
+        if matches!(
+            path.as_str(),
+            "serde_core::ser::Serialize" | "serde_core::de::Deserialize"
+        ) {
+            if let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"])
+                && !array(&item["attrs"])?
+                    .iter()
+                    .any(|v| v == "automatically_derived")
+            {
+                graph.handwritten.insert(owner);
+            }
+            return Ok(());
+        }
+        if path != "nook_app_common::versioned::Versioned" {
+            return Ok(());
+        }
+        let owner = self.path(&imp["for"]["resolved_path"]["id"])?;
+        if !array(&imp["generics"]["params"])?.is_empty() {
+            return Err(err(format!(
+                "generic Versioned implementation needs a concrete descriptor: {owner}"
+            )));
+        }
+        let members = array(&imp["items"])?
+            .iter()
+            .map(|id| self.index(id))
+            .collect::<Result<Vec<_>>>()?;
+        let literal = |name: &str| -> Result<String> {
+            let value = members
+                .iter()
+                .find(|m| m["name"] == name)
+                .and_then(|m| m["inner"]["assoc_const"]["value"].as_str())
+                .ok_or_else(|| err(format!("{owner} must declare its {name} string literal")))?;
+            syn::parse_str::<syn::LitStr>(value)
+                .map(|s| s.value())
+                .map_err(|_| err(format!("{owner}::{name} must be a string literal")))
+        };
+        let id = literal("ID")?;
+        let version = semver::Version::parse(&literal("VERSION")?)
+            .map_err(|e| err(format!("{owner}: {e}")))?;
+        if graph
+            .versions
+            .insert(owner.clone(), (id, version))
+            .is_some()
+        {
+            return Err(err(format!(
+                "duplicate Versioned implementation for {owner}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn add_document(graph: &mut Graph, value: &Value) -> Result<()> {
+    if value["format_version"] != 61 || value["includes_private"] != true {
+        return Err(err("expected format 61 rustdoc JSON with private items"));
+    }
+    let doc = Doc(value);
+    for item in value["index"]
+        .as_object()
+        .ok_or_else(|| err("missing rustdoc index"))?
+        .values()
+    {
+        if item["crate_id"] != 0 {
+            continue;
+        }
+        if item["inner"].get("impl").is_some() {
+            doc.read_impl(graph, item)?;
+            continue;
+        }
+        for kind in ["enum", "struct", "type_alias"] {
+            if item["inner"].get(kind).is_none() {
+                continue;
+            }
+            let Ok(path) = doc.path(&item["id"]) else {
+                continue;
+            };
+            if graph
+                .shapes
+                .insert(path.clone(), doc.shape(item, kind))
+                .is_some()
+            {
+                return Err(err(format!("ambiguous Rust type path {path}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn array(value: &Value) -> Result<&Vec<Value>> {
+    value
+        .as_array()
+        .ok_or_else(|| err("expected compiler list"))
+}
+pub(super) fn string(value: &Value) -> Result<&str> {
+    value
+        .as_str()
+        .ok_or_else(|| err("expected compiler string"))
+}
+fn serde_attrs(item: &Value) -> Result<Vec<String>> {
+    Ok(array(&item["attrs"])?
+        .iter()
+        .filter_map(|v| v["other"].as_str())
+        .filter(|s| s.starts_with("#[serde("))
+        .map(str::to_owned)
+        .collect())
+}
