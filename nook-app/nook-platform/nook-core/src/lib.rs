@@ -21,8 +21,9 @@ impl VersionedTypes {
     #[must_use]
     pub fn all() -> Vec<nook_app_common::VersionedObject> {
         use nook_app_common::Versioned;
+        use vault::vault_format::StoredVaultYaml;
         vec![
-            vault::vault_format::StoredVaultYaml::descriptor(),
+            StoredVaultYaml::descriptor(),
             VaultStoreIdentity::descriptor(),
             VaultName::descriptor(),
             DeviceMode::descriptor(),
