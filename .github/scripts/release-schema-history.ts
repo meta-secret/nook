@@ -8,11 +8,10 @@ export function checkedSchemaHistory(schema: Record<string, unknown>) {
   if (
     !isSemanticVersion(version) ||
     !changes.length ||
-    changes.length > 3 ||
     changes[0]?.version !== version
   )
     throw new Error(
-      'Expected one to three schema changes starting at the current semantic version',
+      'Expected schema history starting at the current semantic version',
     );
   const versions = new Set<string>();
   for (const change of changes) {

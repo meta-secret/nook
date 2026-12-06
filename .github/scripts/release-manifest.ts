@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,6 +18,7 @@ export function publishManifest(tagName: string, sha: string): void {
     JSON.parse(
       execFileSync('git', ['show', head + ':' + inventoryFile], {
         encoding: 'utf8',
+        maxBuffer: constants.MAX_LENGTH,
       }),
     ),
   );

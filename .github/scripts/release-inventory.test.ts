@@ -14,6 +14,8 @@ void test('workspace inheritance, independent project versions and writer change
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contents);
   }
+  const formatRegistry = { schemaVersion: 1, objects: [] };
+  put('tools/format-registry/history.json', JSON.stringify(formatRegistry));
   const platform = 'nook-app/nook-platform';
   const workspace = platform + '/Cargo.toml';
   const web = 'nook-app/nook-web';
@@ -51,6 +53,7 @@ void test('workspace inheritance, independent project versions and writer change
   syncInventory(root, true);
   syncInventory(root, false);
   const before = sourceInventory(root);
+  assert.deepEqual(before.formatRegistry, formatRegistry);
   assert.deepEqual(
     before.packages.rust.map(({ version }) => version),
     ['0.4.1', '2.0.0'],
