@@ -1,6 +1,7 @@
 import { mount, type ComponentProps, type MountOptions } from "svelte";
 import { err, ok, type Result } from "neverthrow";
 import "./app.css";
+import { simpleReleaseArchive } from "$lib/app/release-archive";
 import {
   configured_vault_application,
   simple_vault_migration_status,
@@ -46,7 +47,10 @@ class VaultAppMount {
         return err(VaultMountFailure.ApplicationMismatch);
       }
       let status = SimpleVaultMigrationStatus.Ready;
-      if (this.application === VaultApplication.Simple) {
+      const releases =
+        this.application === VaultApplication.Simple &&
+        simpleReleaseArchive.matches;
+      if (this.application === VaultApplication.Simple && !releases) {
         const check = Effect.tryPromise(() => simple_vault_migration_status());
         const format = await Effect.runPromise(Effect.result(check));
         if (format._tag === "Failure") {
@@ -56,7 +60,18 @@ class VaultAppMount {
         status = format.success;
       }
       let outcome: VaultMountOutcome;
-      if (status === SimpleVaultMigrationStatus.Ready) {
+      if (releases) {
+        const { default: Releases } =
+          await import("./lib/components/app/SimpleReleasesPage.svelte");
+        if (!target.isConnected || document.getElementById("app") !== target)
+          return err(VaultMountFailure.DetachedTarget);
+        const options: MountOptions<ComponentProps<typeof Releases>> = {
+          target,
+          props: {},
+        };
+        mount(Releases, options);
+        outcome = VaultMountOutcome.Mounted;
+      } else if (status === SimpleVaultMigrationStatus.Ready) {
         const { default: App } = await import("./App.svelte");
         if (!target.isConnected || document.getElementById("app") !== target)
           return err(VaultMountFailure.DetachedTarget);

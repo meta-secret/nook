@@ -123,7 +123,11 @@ fn vault_apps_keep_rust_owned_runtime_boundaries() {
         "the vault WASM must initialize before application modules can call its exports"
     );
     let remove_shell = shared_entry.find("startupShell.remove()").unwrap_or(0);
-    for mount in ["mount(App, mountOptions)", "mount(Gate, options)"] {
+    for mount in [
+        "mount(App, mountOptions)",
+        "mount(Gate, options)",
+        "mount(Releases, options)",
+    ] {
         assert!(
             shared_entry.find(mount).unwrap_or(usize::MAX) < remove_shell,
             "the startup shell must remain connected until {mount}"

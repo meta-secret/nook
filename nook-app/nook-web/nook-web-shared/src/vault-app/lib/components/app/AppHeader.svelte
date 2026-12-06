@@ -1,8 +1,11 @@
 <script lang="ts">
+  import AppHeaderFrame from './AppHeaderFrame.svelte'
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
+    configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
     VaultType,
     simple_vault_app_url,
@@ -130,13 +133,8 @@
   }
 </script>
 
-<header
-  class="app-header border-b border-border bg-card"
->
-  <div
-    class="mx-auto flex items-center justify-between gap-4 px-4 py-2 sm:px-6 {shellWidth}"
-  >
-    <div class="flex min-w-0 flex-1 items-center gap-3">
+<AppHeaderFrame {shellWidth}>
+    <div class="flex min-w-0 flex-1 items-center gap-3 max-[400px]:gap-1">
       {#if identitiesLinkVisible}
         <button
           type="button"
@@ -166,6 +164,12 @@
           class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
           >Nook</span
         >
+      {/if}
+      {#if configured_vault_application_is_simple()}
+        <a class="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-sm font-medium leading-tight text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+          {vault.t(I18N_KEYS.ReleaseCatalogNavigation)}
+          <ChevronDown class="size-3.5 shrink-0 max-[400px]:hidden" aria-hidden="true" />
+        </a>
       {/if}
       {#if setupVaultName}
         <span
@@ -375,5 +379,4 @@
         </Button>
       {/if}
     </div>
-  </div>
-</header>
+</AppHeaderFrame>

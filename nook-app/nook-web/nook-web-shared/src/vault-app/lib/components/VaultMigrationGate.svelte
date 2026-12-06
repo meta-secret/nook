@@ -84,16 +84,12 @@
           href="/">{messages.migrationCurrentRelease}</a
         >
       {:else if copyState !== CopyState.Copying}
+        <a
+          class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+          href={simpleReleaseArchive.href}>{messages.migrationReleases}</a>
         {#await archiveAvailable then available}
-          {#if available}
-            <a
-              class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
-              href={simpleReleaseArchive.href}>{messages.migrationReleases}</a
-            >
-          {:else}
-            <p class="text-sm text-muted-foreground">
-              {messages.migrationArchiveUnavailable}
-            </p>
+          {#if !available}
+            <p class="text-sm text-muted-foreground">{messages.migrationArchiveUnavailable}</p>
           {/if}
         {/await}
       {/if}

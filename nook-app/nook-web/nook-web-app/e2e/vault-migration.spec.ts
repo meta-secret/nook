@@ -121,7 +121,7 @@ test('opens Simple storage only after explicit migration and retains the histori
   await page.reload()
   await expect(gate).toBeVisible({ timeout: 75_000 })
   await expect(gate).toContainText('The release archive could not be reached')
-  await expect(gate.getByRole('link')).toHaveCount(0)
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
   await gate.getByRole('button', { name: 'Create upgraded copy' }).click()
   await waitForVaultAppMount(page)
   await expect(gate).toHaveCount(0)
@@ -236,13 +236,19 @@ catalogTest(
     const latest = new URL('/', baseURL)
     latest.hostname = 'localhost'
     await page.goto(latest.href)
-    const releases = page.getByRole('link', { name: 'Nook Simple releases' })
+    const releases = page.getByRole('link', {
+      name: 'Choose version',
+      exact: true,
+    })
     await expect(releases).toBeVisible()
     await releases.click()
     await expect(
-      page.getByRole('heading', { name: 'Nook Simple releases' }),
+      page.getByRole('heading', { name: 'Choose a version', exact: true }),
     ).toBeVisible()
-    const baseline = page.getByRole('link', { name: 'v3.0.1', exact: true })
+    const baseline = page.getByRole('link', {
+      name: 'Open v3.0.1',
+      exact: true,
+    })
     await expect(baseline).toHaveAttribute('href', '/simple/')
     await baseline.click()
     await expect(page).toHaveURL(new URL('/simple/', latest.origin).href)
@@ -260,16 +266,175 @@ catalogTest(
     await page.goto(latest.href)
     await createAuthenticator(page)
     await createLocalVaultOnLogin(page, 'Release navigation vault')
+    const location = page.url()
+    const documentStart = await page.evaluate(() => performance.timeOrigin)
+    await releases.click()
+    await page.getByRole('button', { name: 'Back to Nook' }).click()
+    await expect(page).toHaveURL(location)
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+      documentStart,
+    )
+    await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
-    const localized = page.getByRole('link', { name: 'Версии Nook Simple' })
+    const localized = page.getByRole('link', {
+      name: 'Выбрать версию',
+      exact: true,
+    })
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
     await localized.click()
     await expect(
-      page.getByRole('heading', { name: 'Версии Nook Simple' }),
+      page.getByRole('heading', { name: 'Выбор версии', exact: true }),
     ).toBeVisible()
-    await expect(baseline).toHaveAttribute('href', '/simple/')
+    await expect(
+      page.getByRole('link', { name: 'Открыть v3.0.1' }),
+    ).toHaveAttribute('href', '/simple/')
+    await page.reload()
+    await expect(
+      page.getByRole('heading', { name: 'Выбор версии', exact: true }),
+    ).toBeVisible()
+  },
+)
+
+catalogTest(
+  'keeps a direct release chooser public and distinguishes a preview from its matching commit',
+  async ({ page }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple public release chooser',
+    )
+    const commit = '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5'
+    await page.route('**/releases/', async (route) => {
+      const document = await route.fetch()
+      const stamp = JSON.stringify({
+        channel: 'preview',
+        preview: 'pr-1867',
+        commit,
+      })
+      const body = (await document.text())
+        .replace(
+          /<script type="application\/json" id="nook-release-build">[^<]*<\/script>/,
+          '',
+        )
+        .replace(
+          '</head>',
+          '<script type="application/json" id="nook-release-build">' +
+            stamp +
+            '</script></head>',
+        )
+      await route.fulfill({ response: document, body })
+    })
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({
+        json: {
+          releases: [
+            { tag: 'v3.0.1', path: '/simple/', commit },
+            {
+              tag: 'v3.1.0',
+              path: '/releases/v3.1.0/',
+              commit: '1'.repeat(40),
+            },
+          ],
+        },
+      }),
+    )
+    await page.goto('/releases/')
+    await expect(page.getByTestId('release-running-build')).toHaveText(
+      'Preview build',
+    )
+    await expect(page.getByRole('link', { name: 'Open v3.0.1' })).toBeVisible()
+    await expect(page.getByRole('listitem').first()).toContainText('v3.1.0')
+    await expect(page.getByRole('listitem').first()).toContainText('Latest')
+    await expect(
+      page.getByRole('link', { name: 'Open v3.1.0' }),
+    ).toHaveAttribute('href', '/releases/v3.1.0/')
+    await expect(page.getByText('Open now')).toHaveCount(0)
+    const runningSource = page.locator(
+      'section[aria-labelledby="running-build"] details',
+    )
+    await runningSource.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(runningSource.locator('code').last()).toHaveText(commit)
+    await expect(runningSource.locator('code').last()).toBeVisible()
+    await page.keyboard.press('Space')
+    await expect(runningSource.locator('code').last()).toBeHidden()
+    const rowSource = page.getByRole('listitem').first().locator('details')
+    await rowSource.locator('summary').click()
+    await expect(rowSource.locator('code').last()).toHaveText('1'.repeat(40))
+    await expect(rowSource.locator('code').last()).toBeVisible()
+    expect(await page.evaluate(() => indexedDB.databases())).toHaveLength(0)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ status: 503 }),
+    )
+    await page.reload()
+    await expect(
+      page.getByText('The release list could not be loaded.'),
+    ).toBeVisible()
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases: [] } }),
+    )
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(
+      page.getByText('No releases have been published on this site.'),
+    ).toBeVisible()
+  },
+)
+
+catalogTest(
+  'keeps a pinned prerelease chooser inside its own mount on navigation and reload',
+  async ({ page, baseURL }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Pinned Simple release',
+    )
+    const tag = 'v3.2.0-rc--1+linux--arm'
+    const mount = '/releases/' + tag
+    const commit = '1'.repeat(40)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({
+        json: { releases: [{ tag, path: mount + '/', commit }] },
+      }),
+    )
+    // Serve the actual app binary at a synthetic future mount; deep pages share its asset base.
+    await page.route(
+      (url) => url.pathname.startsWith(mount + '/'),
+      async (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        const isDocument = request.resourceType() === 'document'
+        url.pathname = isDocument ? '/' : url.pathname.slice(mount.length)
+        const response = await route.fetch({ url: url.href })
+        if (!isDocument) {
+          await route.fulfill({ response })
+          return
+        }
+        const stamp = JSON.stringify({ version: tag.slice(1), tag, commit })
+        const shell = (await response.text())
+          .replace(
+            /<script type="application\/json" id="nook-release-build">[^<]*<\/script>/,
+            '',
+          )
+          .replace('<head>', '<head><base href="' + mount + '/">')
+          .replace(
+            '</head>',
+            '<script type="application/json" id="nook-release-build">' +
+              stamp +
+              '</script></head>',
+          )
+        await route.fulfill({ response, body: shell })
+      },
+    )
+    await page.goto(mount + '/')
+    await page.getByTestId('header-releases-link').click()
+    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
+    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await expect(page.getByText('Open now')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await page.getByRole('button', { name: 'Back to Nook' }).click()
+    await expect(page.getByTestId('header-releases-link')).toBeVisible()
+    expect(new URL(page.url()).pathname.startsWith(mount + '/')).toBeTruthy()
   },
 )
