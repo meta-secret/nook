@@ -65,11 +65,12 @@ export async function verifySimplePreview(
   }
   const firstForward = entries.find((entry) => entry.tag === 'v3.1.0');
   assert.ok(firstForward, 'Missing the original v3.1.0 archive');
+  assert.ok(firstForward.sourceSha256);
   const expectedReader = historicalReader({
     tag: firstForward.tag,
     commit: firstForward.commit,
     path: firstForward.path,
-    sourceSha256: firstForward.sourceSha256 ?? '',
+    sourceSha256: firstForward.sourceSha256,
   }).vaultCapabilities;
   assert.ok(expectedReader);
   assert.deepEqual(firstForward.vaultCapabilities, expectedReader);

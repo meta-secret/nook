@@ -54,6 +54,11 @@ export function verifyRetention(
       next.path !== published.path ||
       next.sourceSha256 !== published.sourceSha256 ||
       (published.releasedAt && next.releasedAt !== published.releasedAt) ||
+      (published.vaultCapabilityEvidence &&
+        !isDeepStrictEqual(
+          published.vaultCapabilityEvidence,
+          next.vaultCapabilityEvidence,
+        )) ||
       (published.vaultCapabilities &&
         !isDeepStrictEqual(
           published.vaultCapabilities,
