@@ -41,7 +41,7 @@ impl StableArchive {
             if !ambiguous {
                 milestones.insert(
                     first.tag.clone(),
-                    SimpleReleaseMigration { from, to: target },
+                    SimpleReleaseMigration::Boundary { from, to: target },
                 );
             }
         }
