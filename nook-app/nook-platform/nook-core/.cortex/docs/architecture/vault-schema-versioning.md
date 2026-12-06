@@ -33,7 +33,8 @@ This vault-specific contract follows the repository-wide
 Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
 adds checkpoint replacement fields, so schema-2 readers reject those events
 before persistence. Other unsupported versions fail with an actionable error.
-These event readers verify the original signed bytes in their original schema.
+These readers verify each signature over the canonical event body under its
+recorded schema.
 
 ## Storage contract
 
