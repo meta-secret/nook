@@ -5,9 +5,16 @@ edition = "2024"
 publish = false
 
 [dependencies]
+nook-app-common = { path = "../../nook-app/nook-platform/nook-app-common" }
+nook-auth2 = { path = "../../nook-app/nook-platform/nook-auth2" }
+nook-core = { path = "../../nook-app/nook-platform/nook-core" }
+nook-event-log = { path = "../../nook-app/nook-platform/nook-event-log" }
+nook-wasm = { path = "../../nook-app/nook-platform/nook-wasm" }
 clap = { version = "4.6", features = ["derive"] }
 quote = "1.0.47"
 semver = { version = "1.0.28", features = ["serde"] }
+sha2 = "0.11.3"
+hex = "0.4.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_derive_internals = "0.29.1"
 serde_json = "1.0.154"
