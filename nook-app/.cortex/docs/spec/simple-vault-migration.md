@@ -165,8 +165,10 @@ storage layouts in the example. The current compiled layouts are
 - A vault already on v3 starts at v3 → v4. A vault on the target
   layout opens directly. A compatible change to a schema’s semantic
   version can keep the same layout.
-- A missing transition, an invalid input or a failed intermediate check
-  stops the upgrade. The source remains available. Only a verified final
+- A missing, duplicated or nonadjacent transition invalidates the plan.
+  Rust verifies each pair of input and output images before proceeding.
+  An invalid input or a failed intermediate check stops the upgrade before
+  staging the final candidate. The source remains available. Only a verified final
   target may become writable. No intermediate layout becomes the user’s
   active vault.
 - A failed attempt can retry from the original source. The storage

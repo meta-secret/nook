@@ -169,6 +169,41 @@ alone cannot establish an earlier semantic version or its change summary.
   discriminator and stored representation. Opening such a vault requires
   no physical data migration.
 
+### Finding a persisted enum change
+
+The Rust owners retain the full schema histories in their crate’s
+`format-history/` directory. The event log owns `vault-event.json` and
+`identity-event.json`, core owns `vault-projection.json` and
+`browser-vault.json`, and auth2 owns `local-identity-keyring.json`.
+The published manifest projects recent summaries from these records.
+Older enum entries remain available to debug archived data.
+
+1. Add an entry to the affected schema’s source history at its explicit
+   SemVer. For a persisted enum change, name the type and affected variants,
+   record `operation`, `before` and `after` to explain the old and new
+   encoding or interpretation,
+   and comment at the Rust definition. Label an initial observation as
+   baseline when evidence for a prior change is unavailable.
+2. To find changes to the signed `VaultOperation::EpochCheckpoint`
+   variant, run the following from the repository root.
+
+   ```sh
+   jq '.[] | select(any(.enumChanges[]; .enumType == "VaultOperation" and (.variants | index("EpochCheckpoint"))))' \
+     nook-app/nook-platform/nook-event-log/format-history/vault-event.json
+   ```
+
+3. Compare the record with the source diff. The wire-3 checkpoint change
+   is visible in `ce40f9133`: wire 2 could omit `rotated_meta_records`
+   to retain existing metadata, while wire 3 requires an explicit
+   replacement. An empty replacement array clears the prior metadata.
+   The recorded transition supplies no semantic version for older release
+   artifacts that shipped without a declaration.
+
+   ```sh
+   git log -S 'rotated_meta_records' -- nook-app/nook-platform/nook-event-log/src/event.rs
+   git show ce40f9133 -- nook-app/nook-platform/nook-event-log/src/event.rs
+   ```
+
 ### Reading the packaged release manifest
 
 For a new tagged Simple build, packaging adds the exact product tag,
