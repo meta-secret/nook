@@ -6,8 +6,8 @@ The event schema identifies the rules for reading a signed event.
 
 ## Release addresses
 
-The production entry point is `https://simple.nokey.sh/`. The release
-catalog lives at `/releases/`. Each new build has its own
+The production entry point is `https://simple.nokey.sh/`. The in-app
+Releases route is `/releases/`. Each new build has its own
 `/releases/<tag>/` directory, including the patch number. For example,
 `/releases/v3.1.0/` would select exactly the build tagged `v3.1.0`.
 Use the full tag for a prerelease, such as `v3.1.0-rc.1`.
@@ -15,6 +15,34 @@ Use the full tag for a prerelease, such as `v3.1.0-rc.1`.
 For a stable tag, a flat hostname such as `simple-v3-1-0.nokey.sh` redirects
 to the exact release path on `simple.nokey.sh`. The browser executes the vault
 there. The release can open a database on that origin.
+
+### Running build and available releases
+
+Simple serves its application shell at `/releases/` and `/releases/ru`.
+Direct navigation opens the screen without unlocking or migrating a vault.
+An archive-aware pinned build serves its own screen at
+`/releases/<tag>/releases/` with its matching assets. It reads the running build's identity from the
+`nook-release-build` stamp in the loaded document. It reads the
+available releases separately from the same origin's `/releases/index.json`.
+Fetching a newer catalog while a tab remains open cannot change the identity
+of the build already running.
+
+- **Production release.** The stamp gives the exact tag, version, and source
+  commit. An available release is marked as running only when the stamp's
+  tag and commit both match that entry.
+- **Preview or development.** The stamp identifies the deployment channel
+  and source commit. A preview also carries its deployment identifier. A preview can offer v3.0.1 at `/simple/` while running
+  a different build. Sharing a commit with a tag does not turn the preview
+  into a production release.
+- **Unknown build.** Missing or inconsistent provenance leaves the running
+  build unidentified. The presence of a catalog entry cannot supply the
+  missing evidence. A malformed inventory leaves the identity independently
+  available while the release list reports an error.
+
+A unique highest semantic version identifies the latest available release.
+Build metadata alone cannot distinguish two versions of equal precedence.
+An older release can be running while a newer one appears in the catalog.
+Opening a pinned release keeps the current Simple origin.
 
 ### Publication and availability
 
@@ -26,9 +54,8 @@ The publisher refuses a replacement with different bytes.
 The source commit identifies the code. The compressed bundle retains the
 files that shipped.
 
-The catalog starts with Simple v3.0.1. Its preserved application predates
-release-prefixed routing and opens at `/simple/` on the original Simple
-origin. Subsequent releases use their pinned `/releases/<tag>/` paths.
+The catalog starts with Simple v3.0.1. Its original application and UI
+open at `/simple/` on the Simple origin. Subsequent releases use their pinned `/releases/<tag>/` paths.
 The development catalog at `simple.dev.nokey.sh/releases/` serves the
 corresponding preserved development build at `/simple/` on its own origin.
 
