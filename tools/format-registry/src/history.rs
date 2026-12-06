@@ -89,15 +89,14 @@ fn check_changes(id: &str, changes: &[TypeChange]) -> Result<(), Error> {
                 "version does not name its immediate predecessor",
             ));
         }
-        if let Some(digest) = &change.previous_descriptor_sha256 {
-            if prior.is_none()
+        if let Some(digest) = &change.previous_descriptor_sha256
+            && (prior.is_none()
                 || digest.len() != 64
                 || !digest
                     .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            {
-                return Err(invalid(id, "invalid previous descriptor SHA-256"));
-            }
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+        {
+            return Err(invalid(id, "invalid previous descriptor SHA-256"));
         }
         if let Some(old) = prior {
             if matches!(old.operation, ChangeOperation::Retired) {
@@ -120,27 +119,25 @@ fn check_changes(id: &str, changes: &[TypeChange]) -> Result<(), Error> {
                 ));
             }
         }
-        if let Some(source) = &change.renamed_from {
-            if !matches!(change.operation, ChangeOperation::Added)
+        if let Some(source) = &change.renamed_from
+            && (!matches!(change.operation, ChangeOperation::Added)
                 || !text_present(source)
-                || source == id
-            {
-                return Err(invalid(
-                    id,
-                    "renamedFrom belongs on an addition with a different source ID",
-                ));
-            }
+                || source == id)
+        {
+            return Err(invalid(
+                id,
+                "renamedFrom belongs on an addition with a different source ID",
+            ));
         }
-        if let Some(target) = &change.renamed_to {
-            if !matches!(change.operation, ChangeOperation::Retired)
+        if let Some(target) = &change.renamed_to
+            && (!matches!(change.operation, ChangeOperation::Retired)
                 || !text_present(target)
-                || target == id
-            {
-                return Err(invalid(
-                    id,
-                    "renamedTo belongs on a retirement with a different target ID",
-                ));
-            }
+                || target == id)
+        {
+            return Err(invalid(
+                id,
+                "renamedTo belongs on a retirement with a different target ID",
+            ));
         }
         prior = Some(change);
     }
@@ -251,31 +248,29 @@ impl Snapshot {
             };
             let last = &remaining.last().unwrap_or(first).change;
             let first = &first.change;
-            if let Some(source) = &first.renamed_from {
-                if all
+            if let Some(source) = &first.renamed_from
+                && all
                     .get(source.as_str())
                     .and_then(|h| h.last())
                     .and_then(|r| r.change.renamed_to.as_ref())
                     != Some(&obj.id)
-                {
-                    return Err(invalid(
-                        &obj.id,
-                        "rename needs a matching retirement on its source",
-                    ));
-                }
+            {
+                return Err(invalid(
+                    &obj.id,
+                    "rename needs a matching retirement on its source",
+                ));
             }
-            if let Some(target) = &last.renamed_to {
-                if all
+            if let Some(target) = &last.renamed_to
+                && all
                     .get(target.as_str())
                     .and_then(|h| h.first())
                     .and_then(|r| r.change.renamed_from.as_ref())
                     != Some(&obj.id)
-                {
-                    return Err(invalid(
-                        &obj.id,
-                        "retirement needs a matching added rename target",
-                    ));
-                }
+            {
+                return Err(invalid(
+                    &obj.id,
+                    "retirement needs a matching added rename target",
+                ));
             }
         }
         // A rename is a directed chain of permanent IDs, never a cycle.
