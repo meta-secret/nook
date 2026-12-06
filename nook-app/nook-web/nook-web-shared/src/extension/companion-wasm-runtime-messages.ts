@@ -16,6 +16,7 @@ import type {
   BrowserPageInput,
   LoginContextObservation,
   PageInputClassification,
+  AuthenticationUsernameEvidence,
   PageInputsClassification,
   PageInputsObservation,
   PageInputLabel,
@@ -146,6 +147,69 @@ export type CompanionWasmPersonalFillScope = {
 };
 
 export type CompanionWasmLabelRequest = PageInputLabel;
+
+// Check only transport completeness. Rust supplies the strength ordering.
+const usernameEvidenceKinds: Readonly<
+  Record<AuthenticationUsernameEvidence, true>
+> = {
+  absent: true,
+  generic: true,
+  "standards-based-email": true,
+  "mixed-phone-or-email": true,
+  "web-authn-email": true,
+  strong: true,
+  explicit: true,
+};
+
+export function completeUsernameEvidence(
+  response: PageInputsClassification,
+): boolean {
+  const order = response.usernameEvidenceByStrength;
+  return (
+    Array.isArray(order) &&
+    order.length === Object.keys(usernameEvidenceKinds).length &&
+    new Set(order).size === order.length &&
+    order.every(
+      (item) =>
+        typeof item === "string" && Object.hasOwn(usernameEvidenceKinds, item),
+    ) &&
+    response.fields.every((field) =>
+      order.includes(field.authenticationUsernameEvidence),
+    )
+  );
+}
+
+type ClassificationWitness = {
+  readonly fields: readonly HTMLInputElement[];
+  readonly labels: readonly PageInputLabel[];
+  readonly response: PageInputsClassification;
+};
+
+export function completePageInputReply({
+  fields,
+  labels,
+  response,
+}: ClassificationWitness): boolean {
+  for (const [index, field] of response.fields.entries()) {
+    if (
+      field.index !== index ||
+      !fields[index]?.isConnected ||
+      typeof field.loginContext !== "boolean" ||
+      typeof field.looksLikeUsernameField !== "boolean" ||
+      typeof field.looksLikeOneTimeCodeField !== "boolean"
+    )
+      return false;
+  }
+  for (const [index, label] of response.labels.entries()) {
+    if (
+      label.kind !== labels[index]?.kind ||
+      label.value !== labels[index]?.value ||
+      typeof label.matches !== "boolean"
+    )
+      return false;
+  }
+  return true;
+}
 
 export type CompanionWasmSessionMessage =
   | {

@@ -41,6 +41,18 @@ export class ExtensionSessionTransportFailure {
   }
 }
 
+/** The browser accepted the request, but its result is unknown. */
+export class ExtensionSessionReplyFailure extends ExtensionSessionTransportFailure {
+  constructor(
+    kind:
+      | ExtensionSessionTransportFailureKind.Closed
+      | ExtensionSessionTransportFailureKind.DeliveryFailed
+      | ExtensionSessionTransportFailureKind.ResponseMissing,
+  ) {
+    super(kind)
+  }
+}
+
 export type ExtensionSessionTransportResult<
   T = ExtensionSessionResponse,
   DecodeFailure = never,
@@ -110,13 +122,13 @@ class OpenExtensionSessionDocument implements ExtensionSessionTransport {
             const nativeFailure = chrome.runtime.lastError
             if (this.access === SessionDocumentAccess.Revoked) {
               resolve(
-                new ExtensionSessionTransportFailure(
+                new ExtensionSessionReplyFailure(
                   ExtensionSessionTransportFailureKind.Closed,
                 ).toResult<Response, DecodeFailure>(),
               )
             } else if (nativeFailure) {
               resolve(
-                new ExtensionSessionTransportFailure(
+                new ExtensionSessionReplyFailure(
                   ExtensionSessionTransportFailureKind.DeliveryFailed,
                 ).toResult<Response, DecodeFailure>(),
               )
@@ -126,7 +138,7 @@ class OpenExtensionSessionDocument implements ExtensionSessionTransport {
               Array.isArray(response)
             ) {
               resolve(
-                new ExtensionSessionTransportFailure(
+                new ExtensionSessionReplyFailure(
                   ExtensionSessionTransportFailureKind.ResponseMissing,
                 ).toResult<Response, DecodeFailure>(),
               )

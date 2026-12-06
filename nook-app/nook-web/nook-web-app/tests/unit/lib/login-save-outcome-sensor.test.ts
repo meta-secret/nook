@@ -293,3 +293,28 @@ describe('submitted login fresh save evidence', () => {
     expect(sensor.request.baseline).toBe(fixture.baseline)
   })
 })
+
+test('a transiently restored submitted field restarts the full Rust absence interval', async () => {
+  const fixture = new LoginSaveOutcomeFixture()
+  const field = document.createElement('input')
+  field.type = 'password'
+  document.body.append(field)
+  field.style.display = 'none'
+  const sensor = fixture.sensor([field])
+  const state: Record<string, never> = {}
+  history.replaceState(state, '', '/account')
+  expect(await fixture.eligibility(sensor)).toBe('Waiting')
+  vi.setSystemTime(1750)
+  const evidence = await sensor.collect()
+  if (evidence.kind !== 'SubmittedLogin')
+    throw new Error('Expected submitted evidence')
+  expect((await sensor.eligibility(evidence)).eligibility).toBe('Eligible')
+  field.style.display = 'block'
+  expect(sensor.submissionSurfaceChanged(evidence)).toBe(true)
+  field.style.display = 'none'
+  expect(await fixture.eligibility(sensor)).toBe('Waiting')
+  vi.setSystemTime(2499)
+  expect(await fixture.eligibility(sensor)).toBe('Waiting')
+  vi.setSystemTime(2500)
+  expect(await fixture.eligibility(sensor)).toBe('Eligible')
+})

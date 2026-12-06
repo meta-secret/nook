@@ -68,7 +68,7 @@ export abstract class PasswordFormUnownedScopeDiscovery extends AuthenticationIn
   // eslint-disable-next-line max-params -- Declares the label lookup that password-form-fields.ts implements under its max-params exemption.
   protected abstract cachedLabel(
     kind: CompanionWasmLabelKind,
-    copy: string,
+    copy: string | (() => string),
   ): boolean;
   protected abstract hasAutocompleteToken(
     request: AutocompleteTokenMatchRequest,
@@ -496,8 +496,7 @@ export abstract class PasswordFormUnownedScopeDiscovery extends AuthenticationIn
       ).some(this.checkboxHasManualCheckpoint.bind(this))
     )
       return true;
-    return this.cachedLabel(
-      CompanionWasmLabelKind.EmailVerificationBody,
+    return this.cachedLabel(CompanionWasmLabelKind.EmailVerificationBody, () =>
       this.renderedCheckpointText(root),
     );
   }
