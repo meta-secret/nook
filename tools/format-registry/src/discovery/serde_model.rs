@@ -176,3 +176,34 @@ pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn serde_names_include_directional_renames_and_field_names() -> Result<()> {
+        let definition = json!({"kind":"enum","name":"Shape","attrs":["#[serde(tag = \"kind\", rename_all = \"kebab-case\", rename_all_fields = \"camelCase\")]"],
+        "variants":[{"name":"FirstChoice","attrs":[],"body":{"style":"struct","fields":[{"name":"wire_field","attrs":[],"ty":{"primitive":"i32"}}]}},
+                   {"name":"OtherChoice","attrs":["#[serde(rename(serialize = \"out\", deserialize = \"in\"))]"],"body":{"style":"unit","fields":[]}}]});
+        let parsed = super::definition(&definition)?;
+        assert_eq!(parsed["serdeNames"][0]["write"], "first-choice");
+        assert_eq!(parsed["serdeNames"][0]["fields"][0]["read"], "wireField");
+        assert_eq!(parsed["serdeNames"][1]["read"], "in");
+        assert_eq!(parsed["serdeNames"][1]["write"], "out");
+        Ok(())
+    }
+
+    #[test]
+    fn new_custom_field_codec_requires_a_corresponding_adapter() -> Result<()> {
+        let node = json!({"body":{"fields":[{"attrs":["#[serde(with = \"legacy_wire\")]"]}]}});
+        let error = check_hooks("models::Stored", &node)
+            .err()
+            .ok_or_else(|| err("expected an unknown codec error"))?;
+        assert!(
+            error
+                .to_string()
+                .contains("legacy_wire requires an explicit wire adapter")
+        );
+        Ok(())
+    }
+}
