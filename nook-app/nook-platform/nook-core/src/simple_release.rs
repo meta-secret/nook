@@ -2,9 +2,8 @@
 //! supplies same-origin navigation targets and the ordering of available releases.
 mod milestones;
 use crate::{VaultGenerationFormat, VaultGenerationLineage};
-use milestones::StableArchive;
+use milestones::{Publication, StableArchive};
 use std::collections::BTreeMap;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -158,6 +157,8 @@ struct Entry {
     vault_format_lineage: serde_json::Value,
     #[serde(default)]
     released_at: serde_json::Value,
+    #[serde(default)]
+    publication_pending: serde_json::Value,
     tag: String,
     path: String,
     commit: String,
@@ -243,6 +244,13 @@ impl Catalog {
     fn validate(self, build: &SimpleReleaseBuild) -> Option<SimpleReleaseCatalog> {
         let mut rows = BTreeMap::new();
         let mut stable = Vec::new();
+        let single_draft = self
+            .releases
+            .iter()
+            .filter(|entry| entry.publication_pending.as_bool() == Some(true))
+            .take(2)
+            .count()
+            == 1;
         for entry in self.releases {
             let release = Release::parse(&entry.tag)?;
             let path = release.path();
@@ -267,10 +275,11 @@ impl Catalog {
                         target
                     },
                     tag: entry.tag.clone(),
-                    published: entry
-                        .released_at
-                        .as_str()
-                        .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok()),
+                    publication: Publication::from_catalog(
+                        &entry.released_at,
+                        &entry.publication_pending,
+                        single_draft,
+                    ),
                 });
             }
             let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit} if tag == &entry.tag && commit == &entry.commit);
@@ -369,6 +378,62 @@ mod tests {
         fields.insert("vaultFormatLineage".into(), lineage);
         fields.insert("releasedAt".into(), date.into());
         row
+    }
+
+    fn draft(tag: &str) -> Value {
+        json!({"tag":tag,"commit":SHA,"path":format!("/releases/{tag}/"),
+            "vaultFormatLineage":["baseline","isolated"], "publicationPending":true})
+    }
+
+    fn boundaries(entries: &[Value]) -> Vec<String> {
+        let SimpleReleaseCatalog::Available { milestones, .. } =
+            view(&Value::Null, entries, "/").catalog
+        else {
+            panic!("valid exact archives")
+        };
+        milestones
+            .into_iter()
+            .filter(|row| matches!(row.migration, SimpleReleaseMigration::Boundary { .. }))
+            .map(|row| row.tag)
+            .collect()
+    }
+
+    #[test]
+    fn staged_first_release_is_a_boundary_before_and_after_actual_publication() {
+        let baseline = entry("v3.0.1");
+        let published_baseline = published("v4.0.0", json!(["baseline"]), "2027-02-01T00:00:00Z");
+        let staged = draft("v5.0.0");
+        assert_eq!(
+            boundaries(&[staged, baseline.clone(), published_baseline.clone()]),
+            ["v5.0.0"]
+        );
+        let actual = published(
+            "v5.0.0",
+            json!(["baseline", "isolated"]),
+            "2027-02-02T00:00:00Z",
+        );
+        assert_eq!(
+            boundaries(&[published_baseline, actual.clone(), baseline.clone()]),
+            ["v5.0.0"]
+        );
+        // A lower-SemVer backport is the unique current draft; it cannot predate the published milestone.
+        assert_eq!(boundaries(&[draft("v3.1.0"), baseline, actual]), ["v5.0.0"]);
+    }
+
+    #[test]
+    fn uncertain_archive_history_never_confers_the_draft_a_first() {
+        let current = draft("v5.0.0");
+        for historical in [
+            entry("v3.8.0"),
+            published("v3.8.0", json!(["baseline", "isolated"]), ""),
+            published("v3.8.0", json!(["future"]), "2027-02-01T00:00:00Z"),
+            draft("v3.8.0"),
+            json!({"tag":"v3.8.0","path":"/releases/v3.8.0/","commit":SHA,"publicationPending":true,"releasedAt":"2027-02-01T00:00:00Z","vaultFormatLineage":["baseline","isolated"]}),
+        ] {
+            assert!(boundaries(&[entry("v3.0.1"), historical, current.clone()]).is_empty());
+        }
+        // Non-stable drafts are not migration representatives.
+        assert!(boundaries(&[entry("v3.0.1"), draft("v5.0.0-rc.1")]).is_empty());
     }
 
     #[test]
