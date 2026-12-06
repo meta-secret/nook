@@ -384,6 +384,7 @@ WORKDIR /meta-secret/nook
 COPY package.json bun.lock tsconfig.json tsconfig.compile.json ./
 COPY .github .github
 COPY infra infra
+COPY --parents nook-app/nook-platform/nook-core/src/simple_release/historical-readers.json ./
 COPY nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts
 RUN bun install --frozen-lockfile --ignore-scripts \
     && node_modules/.bin/tsc --noEmit -p tsconfig.compile.json \

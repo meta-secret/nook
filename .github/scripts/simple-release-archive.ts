@@ -2,7 +2,9 @@ import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
+  historicalReader,
   publicationEntry,
+  object,
   originalBaseline,
   readObject,
   writeCatalog,
@@ -10,8 +12,10 @@ import {
 } from './simple-release-catalog.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   appendFileSync,
+  existsSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -55,9 +59,9 @@ function checkedMetadata(
   directory: string,
   tag: ReleaseTag,
   requireFormat = false,
+  commit = tag.commit(),
 ): CatalogEntry {
   const metadata = readObject(join(directory, 'release.json'));
-  const commit = tag.commit();
   const shell = readFileSync(join(directory, 'index.html'), 'utf8');
   if (
     metadata.tag !== tag.value ||
@@ -75,7 +79,26 @@ function checkedMetadata(
     commit,
     path: tag.path,
     ...(format ? { vaultFormatLineage: format.vaultFormatLineage } : {}),
+    ...(format && format.vaultCapabilities
+      ? { vaultCapabilities: format.vaultCapabilities }
+      : {}),
   };
+}
+
+/** The format report is bound to the HTML and WASM; the packaged release manifest
+ * independently binds that measured reader to the exact tag and commit. */
+function hasPackagedReader(directory: string, row: CatalogEntry): boolean {
+  const file = join(directory, 'release-manifest.json');
+  if (!row.vaultCapabilities || !existsSync(file)) return false;
+  const manifest = readObject(file);
+  const product = object(manifest.product);
+  const simple = object(manifest.simple);
+  return (
+    product.tag === row.tag &&
+    product.commit === row.commit &&
+    isDeepStrictEqual(row.vaultCapabilities, simple.vaultCapabilities) &&
+    isDeepStrictEqual(row.vaultFormatLineage, simple.vaultFormatLineage)
+  );
 }
 
 const escapedFile = /[^A-Za-z0-9_.,@+=/ -]/;
@@ -117,7 +140,8 @@ export class SimpleReleaseArchive {
   }
 
   pack(tag: ReleaseTag): void {
-    checkedMetadata(this.dist, tag, true);
+    if (!hasPackagedReader(this.dist, checkedMetadata(this.dist, tag, true)))
+      throw new Error('Packaged release manifest and measured reader disagree');
     mkdirSync(this.cache, { recursive: true });
     const file = join(this.cache, `${tag.value}.tar.gz`);
     const staging = mkdtempSync(join(this.cache, '.packing-'));
@@ -145,7 +169,7 @@ export class SimpleReleaseArchive {
     }
   }
 
-  unpack(tag: ReleaseTag): CatalogEntry {
+  unpack(tag: ReleaseTag, commit = tag.commit()): CatalogEntry {
     const file = join(this.cache, `${tag.value}.tar.gz`);
     const names = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' })
       .trimEnd()
@@ -167,12 +191,18 @@ export class SimpleReleaseArchive {
       '-C',
       destination,
     ]);
-    return {
-      ...checkedMetadata(destination, tag),
-      sourceSha256: createHash('sha256')
-        .update(readFileSync(file))
-        .digest('hex'),
-    };
+    const measured = checkedMetadata(destination, tag, false, commit);
+    const sourceSha256 = createHash('sha256')
+      .update(readFileSync(file))
+      .digest('hex');
+    const evidence = { tag: tag.value, commit, path: tag.path, sourceSha256 };
+    return historicalReader({
+      ...measured,
+      sourceSha256,
+      ...(hasPackagedReader(destination, measured)
+        ? { vaultCapabilityEvidence: evidence }
+        : {}),
+    });
   }
 }
 

@@ -18,6 +18,9 @@ import {
 } from "../nook-web-shared/vite-config.ts";
 
 interface CompiledVaultFormatReport {
+  readonly vaultCapabilities: ReturnType<
+    typeof VaultWasm.simple_release_capabilities
+  >;
   readonly vaultSchema: ReturnType<typeof VaultWasm.simple_vault_schema>;
   readonly wasmAsset: string;
   readonly wasmSha256: string;
@@ -64,6 +67,7 @@ function simpleVaultFormat(): Plugin {
         wasmSha256,
         vaultFormatLineage: wasm.simple_vault_format_lineage(),
         vaultSchema: wasm.simple_vault_schema(),
+        vaultCapabilities: wasm.simple_release_capabilities(),
       };
       const document = JSON.stringify(report) + "\n";
       const shell = bundle["index.html"];
