@@ -32,12 +32,15 @@ void test('workspace inheritance, independent project versions and writer change
   put(platform + '/independent/src/lib.rs', '');
   const reporter = platform + '/nook-core/examples/simple_release_schemas.rs';
   function writerReport(version: string) {
-    put(
-      reporter,
-      'fn main() { println!(r#"{{"vaultEvent":{{"wireVersion":3,"version":"' +
-        version +
-        '"}}}}"#); }',
-    );
+    const change = {
+      version,
+      summary: 'Write an independent test format.',
+      enumChanges: [],
+    };
+    const report = JSON.stringify({
+      vaultEvent: { wireVersion: 3, version, changes: [change] },
+    });
+    put(reporter, 'fn main() { print!("{}", r#"' + report + '"#); }');
   }
   writerReport('3.0.0');
   put(web + '/package.json', '{"name":"surfaces"}');
@@ -75,7 +78,17 @@ void test('workspace inheritance, independent project versions and writer change
   assert.throws(() => syncInventory(root, false), /differs from its sources/);
   const bumped = sourceInventory(root);
   assert.deepEqual(bumped.schemas, {
-    vaultEvent: { wireVersion: 3, version: '3.1.0' },
+    vaultEvent: {
+      wireVersion: 3,
+      version: '3.1.0',
+      changes: [
+        {
+          version: '3.1.0',
+          summary: 'Write an independent test format.',
+          enumChanges: [],
+        },
+      ],
+    },
   });
   assert.deepEqual(bumped.product, before.product);
   assert.deepEqual(bumped.packages, after.packages);

@@ -127,14 +127,35 @@ void test('baseline redirects take precedence over an existing Pages fallback an
   }
 });
 
+function fixtureSchema(format: unknown, version: string) {
+  return {
+    format,
+    version,
+    changes: [
+      {
+        version,
+        summary: 'Read the local fixture format.',
+        enumChanges: [
+          {
+            operation: 'observed',
+            enumType: 'Fixture',
+            variants: ['Value'],
+            behavior: 'Read the fixture value.',
+          },
+        ],
+      },
+    ],
+  };
+}
+
 function fixtureFormat(
   directory: string,
   wasm: string,
   vaultFormatLineage: readonly string[],
-  vaultSchema: Record<string, unknown> | false = {
-    format: vaultFormatLineage.at(-1),
-    version: '1.2.3',
-  },
+  vaultSchema: Record<string, unknown> | false = fixtureSchema(
+    vaultFormatLineage.at(-1),
+    '1.2.3',
+  ),
 ): string {
   const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
   mkdirSync(join(directory, 'assets'), { recursive: true });
@@ -163,17 +184,52 @@ void test('schema SemVer is independent of its generation and optional only for 
     () => currentFormat(directory, historical),
     /requires its compiled vault schema/,
   );
+  const olderSchema = { format: 'baseline', version: '1.0.0' };
+  const withoutHistory = read(olderSchema);
+  assert.deepEqual(archivedFormat(directory, withoutHistory), {
+    vaultFormatLineage: lineage,
+    vaultSchema: olderSchema,
+  });
+  assert.throws(
+    () => currentFormat(directory, withoutHistory),
+    /requires its compiled vault schema/,
+  );
   for (const version of ['0.9.0', '1.0.0', '1.1.0-rc.2+test']) {
-    const schema = { format: 'baseline', version };
+    const schema = fixtureSchema('baseline', version);
     assert.deepEqual(currentFormat(directory, read(schema)), {
       vaultFormatLineage: lineage,
       vaultSchema: schema,
     });
   }
+  const notes = ['1.2.0', '1.1.0', '1.0.0'].map((version) => ({
+    version,
+    summary: 'Describe the tested change.',
+    enumChanges: [
+      {
+        operation: 'changed',
+        enumType: 'Format',
+        variants: ['Entry'],
+        before: 'Writes legacy entry.',
+        after: 'Writes current entry.',
+      },
+    ],
+  }));
+  const schema = { format: 'baseline', version: '1.2.0', changes: notes };
+  assert.deepEqual(currentFormat(directory, read(schema)).vaultSchema, schema);
+  for (const changes of [
+    [],
+    notes.slice(1),
+    [...notes, ...notes],
+    [notes[0], notes[0]],
+    [{ ...notes[0], summary: ' ' }],
+    [{ ...notes[0], enumChanges: 'wrong' }],
+  ]) {
+    assert.throws(() => currentFormat(directory, read({ ...schema, changes })));
+  }
   for (const version of ['v1.0.0', '1.0', '01.0.0', '1.0.0-rc.01', '1.0.0\n']) {
     assert.throws(
-      () => currentFormat(directory, read({ format: 'baseline', version })),
-      /Invalid compiled vault schema/,
+      () => currentFormat(directory, read(fixtureSchema('baseline', version))),
+      /semantic version/,
     );
   }
   assert.throws(
@@ -467,7 +523,7 @@ void test('the release asset binds the tagged inventory to the tested WASM indep
     },
     simple: {
       vaultFormatLineage: ['baseline', 'isolated'],
-      vaultSchema: { format: 'isolated', version: '1.2.3' },
+      vaultSchema: fixtureSchema('isolated', '1.2.3'),
     },
   });
   const productMajor = new ReleaseTag('v5.0.0');

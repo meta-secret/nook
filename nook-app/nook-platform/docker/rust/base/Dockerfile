@@ -300,6 +300,17 @@ FROM builder-core-deps AS rust-platform
 WORKDIR /meta-secret/nook
 COPY nook-app/nook-platform/ nook-app/nook-platform/
 
+# Validate package and schema identities in a separate leaf over the exact Rust workspace.
+FROM rust-platform AS release-inventory-check
+COPY --parents nook-app/nook-web/package.json nook-app/nook-web/*/package.json /meta-secret/nook/
+COPY .github/scripts/release-inventory.ts .github/scripts/release-inventory.test.ts .github/scripts/release-schema-history.ts .github/scripts/simple-release-catalog.ts /meta-secret/nook/.github/scripts/
+COPY --parents nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts /meta-secret/nook/
+COPY release-manifest.json /meta-secret/nook/
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cd /meta-secret/nook && node --test .github/scripts/release-inventory.test.ts \
+    && node .github/scripts/release-inventory.ts check
+
 # -----------------------------------------------------------------------------
 
 # Clean dummy workspace coverage before the independent source/test DAG.
@@ -476,15 +487,8 @@ COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 COPY nook-app/nook-platform/nook-wasm nook-wasm
 COPY nook-app/nook-platform/nook-wasm-composition-tests nook-wasm-composition-tests
 
-# Verify the checkout inventory after native source and package-manager inputs are complete.
-# Keep changing web manifest metadata downstream of the native compile/coverage layers.
-COPY --parents nook-app/nook-web/package.json nook-app/nook-web/*/package.json /meta-secret/nook/
-COPY .github/scripts/release-inventory.ts .github/scripts/release-inventory.test.ts .github/scripts/simple-release-catalog.ts /meta-secret/nook/.github/scripts/
-COPY release-manifest.json /meta-secret/nook/
-RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
-    --mount=type=secret,id=sccache_s3_secret_key,required=false \
-    cd /meta-secret/nook && node --test .github/scripts/release-inventory.test.ts \
-    && node .github/scripts/release-inventory.ts check
+# Preserve the exact-source inventory gate without rerunning native coverage.
+COPY --from=release-inventory-check /meta-secret/nook/release-manifest.json /meta-secret/nook/release-manifest.json
 
 # Retain only the small, already-computed coverage payload as a BuildKit target.
 # PR verification uses it cache-only and never materializes a report artifact.
