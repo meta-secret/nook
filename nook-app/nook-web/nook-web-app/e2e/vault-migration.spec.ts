@@ -350,7 +350,7 @@ catalogTest(
     await expect(
       page.getByRole('link', { name: 'Open v3.1.0' }),
     ).toHaveAttribute('href', '/releases/v3.1.0/')
-    await expect(page.getByText('Open now')).toHaveCount(0)
+    await expect(page.getByText('Currently running')).toHaveCount(0)
     const runningSource = page.locator(
       'section[aria-labelledby="running-build"] details',
     )
@@ -430,7 +430,7 @@ catalogTest(
     await page.getByTestId('header-releases-link').click()
     await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
     await expect(page.getByTestId('release-running-build')).toHaveText(tag)
-    await expect(page.getByText('Open now')).toBeVisible()
+    await expect(page.getByText('Currently running')).toBeVisible()
     await page.reload()
     await expect(page.getByTestId('release-running-build')).toHaveText(tag)
     await page.getByRole('button', { name: 'Back to Nook' }).click()

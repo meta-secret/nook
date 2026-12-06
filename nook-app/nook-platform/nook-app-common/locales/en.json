@@ -2928,7 +2928,7 @@
     "unknown": "Unidentified build",
     "unknown_detail": "This copy has no verified build information.",
     "source": "Source commit",
-    "current": "Open now",
+    "current": "Currently running",
     "latest": "Latest",
     "open": "Open",
     "loading": "Loading releases…",
