@@ -13,6 +13,7 @@ use nook_auth2::{
     IdentityId, IdentityInviteId, IsoTimestamp, MemberLabel, PublicKeyringLabel,
     RecoverySealedSecret, RecoveryStrength, S3KeyPrefix, StoreId,
 };
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -26,6 +27,9 @@ use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes}
 pub struct IdentityEventSchemaVersion(u32);
 
 impl IdentityEventSchemaVersion {
+    /// Independently declared semantic version of the current writer contract.
+    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+
     pub const V1: Self = Self(1);
     pub const CURRENT: Self = Self::V1;
 

@@ -1,5 +1,6 @@
 use crate::TypedOutput;
 use crate::storage::generation::SimpleGeneration;
+use nook_core::SimpleVaultSchema;
 use nook_core::simple_release::{SimpleReleaseKinds, SimpleReleaseSwitcher};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
@@ -17,4 +18,10 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_format_lineage() -> Result<tsify::Ts<nook_core::VaultGenerationLineage>, JsError> {
     Ok(SimpleGeneration::native_format().lineage().encode()?)
+}
+
+/// Format identity and independently declared SemVer of this compiled storage writer.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_schema() -> Result<tsify::Ts<SimpleVaultSchema>, JsError> {
+    Ok(SimpleGeneration::native_format().schema().encode()?)
 }
