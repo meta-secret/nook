@@ -2218,6 +2218,7 @@ dependencies = [
  "hex",
  "idb",
  "js-sys",
+ "nook-app-common",
  "nook-auth2",
  "nook-companion-core",
  "nook-core",

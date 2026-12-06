@@ -35,6 +35,11 @@ pub enum VaultGenerationFormat {
     Isolated,
 }
 
+impl nook_app_common::Versioned for VaultGenerationFormat {
+    const ID: &'static str = "vault-generation-format";
+    const VERSION: &'static str = "1.0.0";
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultGenerationOpen {
     Current,
@@ -131,6 +136,11 @@ pub enum VaultGenerationStore {
     Outbox,
 }
 
+impl nook_app_common::Versioned for VaultGenerationStore {
+    const ID: &'static str = "vault-generation-store";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl VaultGenerationStore {
     pub const ALL: [Self; 5] = [
         Self::Vault,
@@ -168,6 +178,11 @@ pub enum VaultGenerationValue {
         Vec<u8>,
     ),
     TextList(Vec<String>),
+}
+
+impl nook_app_common::Versioned for VaultGenerationValue {
+    const ID: &'static str = "vault-generation-value";
+    const VERSION: &'static str = "1.0.0";
 }
 
 impl VaultGenerationValue {

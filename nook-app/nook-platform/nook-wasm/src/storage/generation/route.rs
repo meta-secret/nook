@@ -291,7 +291,7 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
                     return Err(SimpleGeneration::failure());
                 }
                 // Managed locators live in CONTROL and do not change the product image.
-                let retained = format!("retained:{}", original.fingerprint().as_str());
+                let retained = GenerationState::Retained(Some(original.fingerprint()));
                 SimpleGeneration::set_state(&tx, &retained).await?;
             }
             tx.store(self.locator_store())
