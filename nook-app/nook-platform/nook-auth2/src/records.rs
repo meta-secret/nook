@@ -166,11 +166,12 @@ impl nook_app_common::Versioned for RecordTypeDeclaration {
 
 impl RecordTypeDeclaration {
     pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
+        use crate::multi_device_api::VaultMetaRecord;
         use nook_app_common::Versioned;
         vec![
             Self::descriptor(),
             SecretType::descriptor(),
-            crate::multi_device_api::VaultMetaRecord::descriptor(),
+            VaultMetaRecord::descriptor(),
         ]
     }
 

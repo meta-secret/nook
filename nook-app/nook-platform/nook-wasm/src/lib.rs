@@ -33,7 +33,8 @@ impl VersionedTypes {
     #[must_use]
     pub fn all() -> Vec<nook_app_common::VersionedObject> {
         use nook_app_common::Versioned;
-        vec![storage::generation::GenerationState::descriptor()]
+        use storage::generation::GenerationState;
+        vec![GenerationState::descriptor()]
     }
 }
 
