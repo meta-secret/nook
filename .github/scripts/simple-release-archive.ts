@@ -1,3 +1,4 @@
+import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
   originalBaseline,
@@ -17,13 +18,10 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const tagPattern =
-  /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
-
 export class ReleaseTag {
   readonly value: string;
   constructor(value: string) {
-    if (!tagPattern.test(value)) throw new Error('Invalid release tag');
+    requireSimpleRelease(value);
     this.value = value;
   }
 
@@ -69,13 +67,17 @@ const archiveSiteControls = new Set([
   '_worker.js',
   '_routes.json',
   '_redirects',
-  'releases',
   'simple',
 ]);
 
 function checkMember(file: string): void {
   if (
     !file.startsWith('./') ||
+    (file.startsWith('./releases/') &&
+      !['./releases/', './releases/index.html', './releases/ru.html'].includes(
+        file,
+      )) ||
+    file === './releases' ||
     escapedFile.test(file) ||
     file
       .split('/')
@@ -111,7 +113,8 @@ export class SimpleReleaseArchive {
       '--numeric-owner',
       '--mode=u+rwX,go+rX,go-w',
       '--format=gnu',
-      '-czf',
+      '--use-compress-program=gzip -n',
+      '-cf',
       file,
       '-C',
       this.dist,
@@ -152,7 +155,7 @@ export class SimpleReleaseArchive {
 
 export function stage(archive: SimpleReleaseArchive, active: ReleaseTag): void {
   const catalogDir = join(archive.dist, 'releases');
-  mkdirSync(catalogDir);
+  mkdirSync(catalogDir, { recursive: true });
   const entries = readdirSync(archive.cache)
     .filter((file) => file.endsWith('.tar.gz'))
     .map((file) => archive.unpack(new ReleaseTag(file.slice(0, -7))));

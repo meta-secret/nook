@@ -27,6 +27,8 @@ const simpleSpaOptions: VaultSpaOptions = {
   ],
   outputAliases: [
     ...VAULT_WORKSPACE_OUTPUT_ALIASES,
+    "releases/index",
+    "releases/ru",
     "app-logs",
     "extension-connect",
     "logs",
