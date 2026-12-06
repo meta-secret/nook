@@ -49,13 +49,38 @@ export function stageRegistryBase(
   );
 }
 
+function containsRegistry(sha: string) {
+  return (
+    git(['ls-tree', '--name-only', sha, '--', registryFile]).trim() ===
+    registryFile
+  );
+}
+
+export function reviewedPredecessor(anchor: string) {
+  const base = git(['merge-base', 'HEAD^1', 'refs/remotes/origin/main']).trim();
+  if (git(['merge-base', anchor, base]).trim() !== anchor)
+    throw new Error(
+      'Release source does not descend from the registry bootstrap',
+    );
+  if (containsRegistry(base)) return base;
+  if (
+    git([
+      'log',
+      '-1',
+      '--format=%H',
+      anchor + '..' + base,
+      '--',
+      registryFile,
+    ]).trim()
+  )
+    throw new Error('Previously recorded source registry is missing');
+  return anchor;
+}
+
 export function stageGitBase(sha: string, directory = input) {
   if (!/^[a-f0-9]{40}$/.test(sha))
     throw new Error('Expected the exact Git base SHA');
-  const hasRegistry =
-    git(['ls-tree', '--name-only', sha, '--', registryFile]).trim() ===
-    registryFile;
-  if (!hasRegistry) return stageRegistryBase(directory, sha);
+  if (!containsRegistry(sha)) return stageRegistryBase(directory, sha);
   stageRegistryBase(
     directory,
     sha,
@@ -149,7 +174,9 @@ async function stagePublishedBase(requested: string) {
   if (!asset) {
     if (tag !== legacyRelease)
       throw new Error('Missing release manifest on ' + tag);
-    return stageRegistryBase(input, sha);
+    if (sha !== firstRegistryBase)
+      throw new Error('Legacy release commit differs from registry bootstrap');
+    return stageGitBase(reviewedPredecessor(sha));
   }
   if (!Number.isSafeInteger(asset.id))
     throw new Error('Invalid release asset ID');

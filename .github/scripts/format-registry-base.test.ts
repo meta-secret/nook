@@ -17,6 +17,7 @@ import {
   precedingStable,
   publishedRegistry,
   registryFile,
+  reviewedPredecessor,
   stageGitBase,
   stageRegistryBase,
 } from './format-registry-base.ts';
@@ -118,4 +119,50 @@ void test('only the exact prior release attachment supplies a baseline', () => {
     () => publishedRegistry(bytes, digest, tag, 'c'.repeat(40)),
     /identity/,
   );
+});
+
+void test('first publication after two reviewed source revisions selects the immutable preceding commit', (t) => {
+  const original = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'nook-first-registry-'));
+  t.after(() => {
+    process.chdir(original);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  process.chdir(directory);
+  function git(...args: string[]) {
+    return execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        ...args,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+  }
+  git('init', '-q');
+  git('commit', '--allow-empty', '-qm', 'Last legacy release');
+  const anchor = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/main', anchor);
+  mkdirSync(dirname(registryFile), { recursive: true });
+  for (const value of ['initial', 'reviewed', 'candidate']) {
+    writeFileSync(registryFile, JSON.stringify({ value }));
+    git('add', registryFile);
+    git('commit', '-qm', value);
+    if (value === 'initial') assert.equal(reviewedPredecessor(anchor), anchor);
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  }
+  const previous = reviewedPredecessor(anchor);
+  assert.equal(previous, git('rev-parse', 'HEAD^1'));
+  stageGitBase(previous, 'input');
+  assert.deepEqual(JSON.parse(readFileSync('input/previous.json', 'utf8')), {
+    value: 'reviewed',
+  });
+  git('rm', '-q', registryFile);
+  git('commit', '-qm', 'Remove registry');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('commit', '--allow-empty', '-qm', 'Candidate after missing history');
+  assert.throws(() => reviewedPredecessor(anchor), /missing/);
 });
