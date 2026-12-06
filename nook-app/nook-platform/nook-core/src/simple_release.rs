@@ -28,6 +28,59 @@ pub enum SimpleReleaseCatalog {
     Unavailable,
 }
 
+// Singleton types preserve literal narrowing across the runtime WASM boundary.
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleTaggedKind {
+    #[default]
+    Tagged,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleDevelopmentKind {
+    #[default]
+    Development,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimplePreviewKind {
+    #[default]
+    Preview,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleUnknownKind {
+    #[default]
+    Unknown,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleAvailableKind {
+    #[default]
+    Available,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleUnavailableKind {
+    #[default]
+    Unavailable,
+}
+
+#[derive(Default, Serialize, Tsify)]
+pub struct SimpleReleaseKinds {
+    pub tagged: SimpleTaggedKind,
+    pub development: SimpleDevelopmentKind,
+    pub preview: SimplePreviewKind,
+    pub unknown: SimpleUnknownKind,
+    pub available: SimpleAvailableKind,
+    pub unavailable: SimpleUnavailableKind,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
 pub struct SimpleReleaseRow {
     pub tag: String,
@@ -221,6 +274,22 @@ mod tests {
             &json!({"releases":entries}).to_string(),
             path,
         )
+    }
+
+    #[test]
+    fn projections_serialize_as_named_comparable_literals() -> serde_json::Result<()> {
+        let names = serde_json::to_value(SimpleReleaseKinds::default())?;
+        assert_eq!(
+            names,
+            json!({
+                "tagged":"tagged", "development":"development", "preview":"preview",
+                "unknown":"unknown", "available":"available", "unavailable":"unavailable",
+            })
+        );
+        let switcher = serde_json::to_value(view(&stamp("v3.2.0"), &[], "/"))?;
+        assert_eq!(switcher.pointer("/build/kind"), names.get("tagged"));
+        assert_eq!(switcher.pointer("/catalog/kind"), names.get("available"));
+        Ok(())
     }
 
     #[test]
