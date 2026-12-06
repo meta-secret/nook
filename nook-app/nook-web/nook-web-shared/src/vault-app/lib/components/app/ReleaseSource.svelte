@@ -1,18 +1,29 @@
 <script lang="ts">
-  import { ChevronDown, GitCommitHorizontal } from '@lucide/svelte'
-  let { commit, label }: { commit: string; label: string } = $props()
+  import type { Snippet } from 'svelte'
+  import { ChevronDown } from '@lucide/svelte'
+  let {
+    commit,
+    label,
+    name,
+    children,
+  }: { commit: string; label: string; name: string; children: Snippet } =
+    $props()
 </script>
 
-<details class="group min-w-0 max-w-full text-xs text-muted-foreground">
+<details class="group min-w-0">
   <summary
-    class="inline-flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1.5 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+    aria-label={name + ' · ' + label}
+    class="inline-flex min-h-11 max-w-full cursor-pointer list-none flex-wrap items-center gap-x-1.5 rounded-sm hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
   >
-    <GitCommitHorizontal class="size-3.5 shrink-0" aria-hidden="true" />
-    {label} <code>{commit.slice(0, 12)}</code>
+    {@render children()}
     <ChevronDown
-      class="size-3 shrink-0 group-open:rotate-180"
+      class="size-3 shrink-0 text-muted-foreground group-open:rotate-180"
       aria-hidden="true"
     />
   </summary>
-  <code class="mb-2 block select-all break-all text-foreground">{commit}</code>
+  <div class="pb-3 text-xs text-muted-foreground">
+    {label}
+    <code class="mt-1 block select-all break-all text-foreground">{commit}</code
+    >
+  </div>
 </details>

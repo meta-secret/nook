@@ -383,6 +383,83 @@ catalogTest(
 )
 
 catalogTest(
+  'shows format milestones first and finds any exact version in a long archive',
+  async ({ page }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple release catalog',
+    )
+    const historical = {
+      tag: 'v3.0.1',
+      path: '/simple/',
+      commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+      vaultFormatLineage: ['baseline'],
+      releasedAt: '2026-12-05T22:25:32Z',
+    }
+    const release = (
+      tag: string,
+      days: number,
+      vaultFormatLineage: string[],
+    ) => ({
+      tag,
+      path: '/releases/' + tag + '/',
+      commit: days.toString(16).padStart(40, '0'),
+      vaultFormatLineage,
+      releasedAt: new Date(Date.UTC(2027, 0, days)).toISOString(),
+    })
+    const baseline = ['baseline']
+    const next = ['baseline', 'isolated']
+    const releases = [
+      historical,
+      release('v3.0.2', 1, baseline),
+      release('v3.1.0-rc.1', 2, next),
+      ...Array.from({ length: 100 }, (_, patch) =>
+        release('v3.1.' + patch, 3 + patch, next),
+      ),
+    ]
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases } }),
+    )
+    await page.goto('/releases/')
+    const rows = page.getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('v3.1.99')
+    await expect(rows.nth(1)).toContainText('v3.1.0')
+    await expect(rows.nth(1)).toContainText('previous format')
+    await expect(rows.nth(2)).toContainText('Baseline')
+    await page
+      .getByRole('button', { name: 'All versions (103)' })
+      .press('Enter')
+    await expect(rows).toHaveCount(30)
+    await page.getByRole('button', { name: 'Show more versions' }).click()
+    await expect(rows).toHaveCount(60)
+    const search = page.getByRole('searchbox', { name: 'Search by version' })
+    await search.fill('V3.1.0-RC')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.getByRole('link')).toHaveAttribute(
+      'href',
+      '/releases/v3.1.0-rc.1/',
+    )
+    await expect(rows.first()).not.toContainText('previous format')
+    await search.fill('v123.0.0')
+    await expect(page.getByRole('status')).toHaveText(
+      'No versions match your search.',
+    )
+    await page.getByRole('button', { name: 'Key versions' }).click()
+    await expect(rows).toHaveCount(3)
+    await expect(search).toHaveCount(0)
+    await page.route('**/releases/index.json', (route) =>
+      route.fulfill({ json: { releases: [historical] } }),
+    )
+    await page.reload()
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(
+      page.getByRole('button', { name: /All versions/ }),
+    ).toHaveCount(0)
+  },
+)
+
+catalogTest(
   'keeps a pinned prerelease chooser inside its own mount on navigation and reload',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(

@@ -2937,6 +2937,13 @@
     "retry": "Try again",
     "back": "Back to Nook",
     "language": "Release list language",
-    "guide": "Choose a version to open on this device."
+    "guide": "Choose a version to open on this device.",
+    "archive": "All versions",
+    "milestones": "Key versions",
+    "baseline": "Baseline",
+    "migration": "Introduced an upgrade for vaults using the previous format.",
+    "search": "Search by version",
+    "no_matches": "No versions match your search.",
+    "more": "Show more versions"
   }
 }
