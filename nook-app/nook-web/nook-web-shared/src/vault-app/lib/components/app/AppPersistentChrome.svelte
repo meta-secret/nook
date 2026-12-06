@@ -13,7 +13,7 @@
 </script>
 
 {#if showFooter}
-  <SiteFooter {vault} />
+  <SiteFooter />
 {/if}
 
 <VaultDialogs {vault} />

@@ -48,12 +48,9 @@ export const catalogTest = baselineTest.extend({
           cwd: repository,
         },
       )
-      await page.route(/\/releases\/(?:index\.json|ru\.html)?$/, (route) => {
-        const path = new URL(route.request().url()).pathname
-        const file =
-          path === '/releases/' ? 'index.html' : path.slice('/releases/'.length)
-        return route.fulfill({ path: join(directory, file) })
-      })
+      await page.route('**/releases/index.json', (route) =>
+        route.fulfill({ path: join(directory, 'index.json') }),
+      )
       await use(page)
     } finally {
       await rm(directory, { recursive: true, force: true })

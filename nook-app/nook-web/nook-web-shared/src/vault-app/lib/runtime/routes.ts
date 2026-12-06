@@ -1,8 +1,7 @@
+import { isSimpleReleaseTag } from "../../../../config/simple-release-tag";
+
 /** Relative builds can be served at the root, a preview mount, or an exact release. */
 const SPLIT_APP_MOUNT = /^\/(?:simple|sentinel)(?=\/|$)/;
-const RELEASE_MOUNT =
-  /^\/releases\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?=\/|$)/;
-
 export class ApplicationPath {
   constructor(private readonly pathname: string) {}
 
@@ -13,15 +12,22 @@ export class ApplicationPath {
   }
 
   private get mount(): string {
+    const release = this.releaseMount;
+    if (release) return release;
     const base = import.meta.env.BASE_URL;
     if (base.startsWith("/")) return base.replace(/\/$/, "");
     const match = this.pathname.match(SPLIT_APP_MOUNT);
-    return match ? match[0] : this.releaseMount;
+    return match ? match[0] : "";
   }
 
   get releaseMount(): string {
-    const match = this.pathname.match(RELEASE_MOUNT);
-    return match ? match[0] : "";
+    const [leading, root, tag] = this.pathname.split("/", 3);
+    return leading === "" &&
+      root === "releases" &&
+      tag &&
+      isSimpleReleaseTag(tag)
+      ? "/releases/" + tag
+      : "";
   }
 
   /** Build an absolute link so navigating from a nested page never stacks paths. */

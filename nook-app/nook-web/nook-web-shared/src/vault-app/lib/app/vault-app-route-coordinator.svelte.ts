@@ -1,3 +1,4 @@
+import { simpleReleaseArchive } from "$lib/app/release-archive";
 import { AppLogsLocation } from "$lib/app/logs-api";
 import {
   ExtensionConnectIntentKind,
@@ -39,6 +40,7 @@ export class VaultAppRouteCoordinator {
   >({
     kind: LegalRouteKind.Application,
   });
+  releasesPage = $state(false);
   setupRoute = $state(false);
   logsPage = $state(false);
   appLogsPage = $state(false);
@@ -75,6 +77,9 @@ export class VaultAppRouteCoordinator {
 
   // This is an EventListener boundary; browser lifecycle supplies the optional event.
   syncRoute = (event?: Event): void => {
+    this.releasesPage =
+      this.request.isSimpleApplication && simpleReleaseArchive.matches;
+    if (this.releasesPage) return;
     if (!this.request.isSimpleApplication) {
       const invitationRequest =
         sentinelGenesisBrowser.consumeSentinelGenesisRequestFromLocation();
