@@ -174,7 +174,8 @@ alone cannot establish an earlier semantic version or its change summary.
 
 Implement `nook_app_common::Versioned` on the owning struct or enum and
 declare its stable ID and version. Each participating crate explicitly
-lists its versioned types in `VersionedTypes::all()`, calling
+lists its versioned types in `src/versioned_types.rs`. Its
+`VersionedTypes::all()` method calls
 `<T as Versioned>::descriptor()` for each. Listing a nonconforming type
 fails Rust compilation. A workspace aggregation collects those results. An independent check
 compares the crate lists against the implementations found in compiler
@@ -214,10 +215,11 @@ reflect Serde structure or an explicit adapter for a custom encoding.
    Local manifest tasks use the merge base with `origin/main` by default.
    The PR workflow uses its event’s exact base SHA. The release workflow
    reads `formatRegistry` from the preceding stable release’s manifest
-   after verifying the asset digest, tag and commit. A missing prior
-   history permits `--bootstrap` only at the pinned pre-registry boundary,
-   `v3.1.0` at `effde22148c1c329fbb377b0c5155fbf7c0b2a04`. Its
-   observed types are baseline entries.
+   after verifying the asset digest, tag and commit. For missing prior
+   history the workflow passes `--bootstrap` only at the pinned pre-registry
+   boundary, `v3.1.0` at `effde22148c1c329fbb377b0c5155fbf7c0b2a04`.
+   The raw Cargo command trusts its supplied base. Its initial observations
+   describe the first registry-bearing checkout.
 2. From the repository root, run the compiled audit with the previous
    snapshot in a separate file. This example uses `previous-history.json`
    for that file.
@@ -238,11 +240,13 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 
 ### Finding a persisted enum change
 
-To inspect a packaged object’s full revisions offline, supply its stable
-ID to the following query in the unpacked Simple distribution.
+To inspect a packaged object’s full revisions offline, query its stable
+ID in the unpacked Simple distribution. The initial `vault-operation`
+type declaration is `1.0.0`. Its baseline notes cite the earlier checkpoint
+change in the enclosing vault-event schema, whose contract is `3.0.0`.
 
 ```sh
-jq --arg id "$object_id" '.formatRegistry.objects[] | select(.id == $id) | .history' release-manifest.json
+jq --arg id 'vault-operation' '.formatRegistry.objects[] | select(.id == $id) | .history' release-manifest.json
 ```
 
 The Rust owners retain the full schema histories in their crate’s
