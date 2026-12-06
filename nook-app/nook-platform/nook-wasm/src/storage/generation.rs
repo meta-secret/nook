@@ -76,7 +76,7 @@ impl nook_app_common::Versioned for GenerationState {
 }
 
 impl GenerationState {
-    /// Existing IndexedDB values are plain strings; empty is an absent row.
+    /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
     fn stored(&self) -> Option<String> {
         match self {
             Self::Empty => None,
