@@ -3802,6 +3802,74 @@
                   }
                 ]
               },
+              "nook_core::vault::vault_architecture::VaultArchitectureWire": {
+                "attrs": [],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "device_mode",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_core::vault::vault_architecture::device_mode::DeviceMode"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "vault_type",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_core::vault::vault_architecture::VaultType"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "replication_type",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_core::vault::vault_architecture::ReplicationType"
+                      }
+                    },
+                    {
+                      "attrs": [
+                        "#[serde(default)]"
+                      ],
+                      "name": "sentinel",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_core::vault::vault_architecture::SentinelConfiguration"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "VaultArchitectureWire",
+                "serdeNames": [
+                  {
+                    "read": "device_mode",
+                    "write": "device_mode"
+                  },
+                  {
+                    "read": "vault_type",
+                    "write": "vault_type"
+                  },
+                  {
+                    "read": "replication_type",
+                    "write": "replication_type"
+                  },
+                  {
+                    "read": "sentinel",
+                    "write": "sentinel"
+                  }
+                ]
+              },
               "nook_core::vault::vault_architecture::VaultType": {
                 "versioned": "vault-type"
               },
@@ -4109,7 +4177,7 @@
             },
             "root": "nook_core::vault::vault_format::vault_yaml::StoredVaultYaml"
           },
-          "descriptorSha256": "43a837bdc4ee22547b22101cce35db0f177389faac412a63ec97d51e9cdc2766"
+          "descriptorSha256": "c7ef188a6bd691ae9b66e9f67abd6caad8580a0134f58aa73faaae308e5ace33"
         }
       ]
     },
