@@ -1,6 +1,8 @@
 //! Retiring a working generation requires a versionchange transaction. It
 //! closes old open handles and orders their last writes before our inspection.
-use super::{CONTROL, STATE, SimpleGeneration, VaultGenerationImage, VaultGenerationStore};
+use super::{
+    CONTROL, GenerationState, STATE, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
+};
 use crate::NookError;
 use idb::{Event, Factory, Query, Request};
 use js_sys::JsString;
@@ -133,8 +135,14 @@ impl GenerationRetirement {
         for name in VaultGenerationStore::ALL {
             db.delete_object_store(name.as_str()).map_err(Self::error)?;
         }
+        let retired = GenerationState::Retired
+            .stored()
+            .ok_or_else(SimpleGeneration::failure)?;
         control
-            .put(&JsString::from("retired"), Some(&JsString::from(STATE)))
+            .put(
+                &JsString::from(retired.as_str()),
+                Some(&JsString::from(STATE)),
+            )
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;

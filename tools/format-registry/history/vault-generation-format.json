@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Release metadata identifies the baseline or isolated layout. Browser database names select the corresponding storage namespace.",
+    "details": []
+  }
+]

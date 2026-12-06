@@ -14,6 +14,28 @@
     clippy::uninlined_format_args
 )]
 
+/// Native descriptors owned by the projection writer and browser storage model.
+pub struct VersionedTypes;
+
+impl VersionedTypes {
+    #[must_use]
+    pub fn all() -> Vec<nook_app_common::VersionedObject> {
+        use nook_app_common::Versioned;
+        vec![
+            vault::vault_format::StoredVaultYaml::descriptor(),
+            VaultStoreIdentity::descriptor(),
+            VaultName::descriptor(),
+            DeviceMode::descriptor(),
+            VaultType::descriptor(),
+            ReplicationType::descriptor(),
+            SentinelConfiguration::descriptor(),
+            VaultGenerationFormat::descriptor(),
+            VaultGenerationStore::descriptor(),
+            VaultGenerationValue::descriptor(),
+        ]
+    }
+}
+
 mod auth;
 mod crypto;
 mod errors;

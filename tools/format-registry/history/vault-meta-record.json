@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The YAML writer places each classified record into secrets, auth, joins, members, or sentinel_shares. Section membership supplies the discriminator.",
+    "details": []
+  }
+]
