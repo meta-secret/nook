@@ -92,10 +92,12 @@ vault event, identity event and local identity keyring. These values name
 the representation each writer emits. Supported reader ranges and
 migration preconditions belong to the individual format contracts.
 
-- **Package versions** describe the crates and web packages present in the
-  tree. Each entry names its source manifest. `packages.rust` reports the
-  resolved Cargo version, including workspace inheritance. A
-  `packages.web` entry omits `version` when its package manifest omits it.
+- **Package versions** cover the Cargo workspace members in
+  `nook-app/nook-platform` and the `package.json` files at the root of
+  `nook-app/nook-web` and in its immediate child directories. Each entry
+  names its source manifest. `packages.rust` reports the resolved Cargo
+  version, including workspace inheritance. A `packages.web` entry omits
+  `version` when its package manifest omits it.
   A future native or mobile package can join the inventory once it has an
   owning manifest and a mapping for its package format.
 - **Release identity** binds that source inventory to an exact production
