@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { publishManifest } from './release-manifest.ts';
+import { constants } from 'node:buffer';
 import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
 import {
@@ -699,17 +700,25 @@ void test(
     fixture.writeSite(fixture.active, site);
     archive.pack(fixture.active);
     assert.deepEqual(readFileSync(saved), bytes);
-    const bundled = execFileSync('tar', [
-      '-xOzf',
-      saved,
-      './release-manifest.json',
-    ]);
+    const bundled = execFileSync(
+      'tar',
+      ['-xOzf', saved, './release-manifest.json'],
+      {
+        maxBuffer: constants.MAX_LENGTH,
+      },
+    );
     assert.deepEqual(bundled, uploadSource);
     assert.equal(
       createHash('sha256').update(bundled).digest('hex'),
       createHash('sha256').update(uploadSource).digest('hex'),
     );
-    assert.deepEqual(object(JSON.parse(bundled.toString('utf8'))).product, {
+    const released = object(JSON.parse(bundled.toString('utf8')));
+    const sourceRegistry = readObject(
+      join(source, 'tools/format-registry/history.json'),
+    );
+    assert.ok(list(sourceRegistry.objects).length > 0);
+    assert.deepEqual(released.formatRegistry, sourceRegistry);
+    assert.deepEqual(released.product, {
       name: 'Nook',
       versionSource: 'git-tag',
       tag: fixture.active.value,
