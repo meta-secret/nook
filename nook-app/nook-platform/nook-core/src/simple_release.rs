@@ -12,36 +12,64 @@ pub struct SimpleReleaseSwitcher {
     pub catalog: SimpleReleaseCatalog,
 }
 
-// wasm-bindgen string enums export only TypeScript types. Project each domain
-// variant as a single possible literal for runtime comparisons with full TS
-// narrowing. The tagged union and its literal are generated from the same name.
-macro_rules! release_states {
-    ($domain:ident { $($variant:ident $( { $($field:ident: $ty:ty),* } )? => $literal:ident),+ $(,)? }) => {
-        #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-        #[serde(tag = "kind", rename_all = "camelCase")]
-        pub enum $domain {
-            $( $variant $( { $($field: $ty),* } )? ),+
-        }
-
-        $(
-            #[derive(Default, Serialize, Tsify)]
-            #[serde(rename_all = "camelCase")]
-            pub enum $literal { #[default] $variant }
-        )+
-    };
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleReleaseBuild {
+    Tagged { tag: String, commit: String },
+    Development { commit: String },
+    Preview { preview: String, commit: String },
+    Unknown,
 }
 
-release_states!(SimpleReleaseBuild {
-    Tagged { tag: String, commit: String } => SimpleTaggedKind,
-    Development { commit: String } => SimpleDevelopmentKind,
-    Preview { preview: String, commit: String } => SimplePreviewKind,
-    Unknown => SimpleUnknownKind,
-});
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleReleaseCatalog {
+    Available { releases: Vec<SimpleReleaseRow> },
+    Unavailable,
+}
 
-release_states!(SimpleReleaseCatalog {
-    Available { releases: Vec<SimpleReleaseRow> } => SimpleAvailableKind,
-    Unavailable => SimpleUnavailableKind,
-});
+// Singleton types preserve literal narrowing across the runtime WASM boundary.
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleTaggedKind {
+    #[default]
+    Tagged,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleDevelopmentKind {
+    #[default]
+    Development,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimplePreviewKind {
+    #[default]
+    Preview,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleUnknownKind {
+    #[default]
+    Unknown,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleAvailableKind {
+    #[default]
+    Available,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleUnavailableKind {
+    #[default]
+    Unavailable,
+}
 
 #[derive(Default, Serialize, Tsify)]
 pub struct SimpleReleaseKinds {
