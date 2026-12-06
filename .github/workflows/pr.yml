@@ -310,6 +310,13 @@ jobs:
           echo 'GHA_CACHE_ENABLED=' >> "$GITHUB_ENV"
           echo 'GHA_CACHE_WRITE_ENABLED=' >> "$GITHUB_ENV"
           echo 'NOOK_REGISTRY_CACHE_LOCAL_PUBLISH=0' >> "$GITHUB_ENV"
+      - name: Compare format history with the pull request base
+        if: needs.scope.outputs.validation == 'true'
+        env:
+          FORMAT_REGISTRY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node .github/scripts/format-registry-base.ts base
+          task ci:format-registry:audit
       - name: Verify product source and coverage
         if: needs.scope.outputs.validation == 'true'
         run: task --silent ci:pr:verification

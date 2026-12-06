@@ -59,12 +59,16 @@ tasks:
     desc: Regenerate the checkout inventory from package manifests and Rust writers.
     dir: "{{.ROOT_DIR}}"
     cmds:
+      - node .github/scripts/format-registry-base.ts base
+      - node .github/scripts/format-registry-base.ts update
       - node .github/scripts/release-inventory.ts write
 
   release:manifest:check:
     desc: Compare the checkout inventory with the package managers and current Rust writers.
     dir: "{{.ROOT_DIR}}"
     cmds:
+      - node .github/scripts/format-registry-base.ts base
+      - node .github/scripts/format-registry-base.ts check
       - node .github/scripts/release-inventory.ts check
 
   ci:release:write-manifest:

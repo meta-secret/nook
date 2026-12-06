@@ -1,4 +1,5 @@
 import { checkedSchemaHistory } from './release-schema-history.ts';
+import { constants } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
@@ -10,7 +11,11 @@ export const inventoryFile = 'release-manifest.json';
 
 export function sourceInventory(root: string) {
   const cargo = (args: string[]) =>
-    execFileSync('cargo', args, { cwd: root, encoding: 'utf8' });
+    execFileSync('cargo', args, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: constants.MAX_LENGTH,
+    });
   const metadata = object(
     JSON.parse(
       cargo([
@@ -80,6 +85,9 @@ export function sourceInventory(root: string) {
     product: { name: 'Nook', versionSource: 'git-tag' },
     packages: { rust, web: webPackages },
     schemas,
+    formatRegistry: readObject(
+      resolve(root, 'tools/format-registry/history.json'),
+    ),
   };
 }
 

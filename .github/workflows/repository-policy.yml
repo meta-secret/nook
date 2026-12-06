@@ -72,6 +72,10 @@ jobs:
           test "${SCCACHE_S3_RW_MODE:-}" = READ_WRITE &&
           test -s "${SCCACHE_S3_ACCESS_KEY_FILE:-}" &&
           test -s "${SCCACHE_S3_SECRET_KEY_FILE:-}"
+      - name: Compare checked-in formats with the preceding main commit
+        env:
+          FORMAT_REGISTRY_BASE_SHA: ${{ github.event.before }}
+        run: task release:manifest:check
       - run: task tooling:static
 
   verify:
