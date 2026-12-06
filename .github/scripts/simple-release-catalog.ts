@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import historicalReaders from '../../nook-app/nook-platform/nook-core/src/simple_release/historical-readers.json' with { type: 'json' };
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -118,7 +119,7 @@ export function historicalReader(entry: CatalogEntry): CatalogEntry {
   const digest = entry.sourceSha256;
   if (
     !digest ||
-    !originalReaders.some(
+    !historicalReaders.readers.some(
       (reader) =>
         reader.tag === entry.tag &&
         reader.commit === entry.commit &&
@@ -127,36 +128,8 @@ export function historicalReader(entry: CatalogEntry): CatalogEntry {
     )
   )
     return entry;
-  return {
-    ...entry,
-    vaultCapabilities: {
-      schemaVersion: 1,
-      direct: 'baseline',
-      migrationSources: [],
-      readerProfile: 'simple-browser-keyring-v1',
-    },
-  };
+  return { ...entry, vaultCapabilities: historicalReaders.vaultCapabilities };
 }
-
-const originalReaders = [
-  {
-    tag: 'v3.0.1',
-    commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
-    path: '/simple/',
-    sources: [
-      '6d9107e9be5fe8cc4b08e7b5f64d64ff93c7fde7e351ac9c976849ded5910157',
-      '908a290f4c7c16c5c2128eab9ba702c2324097d6c578c3aa444dc8f71af5077d',
-    ],
-  },
-  {
-    tag: 'v3.1.0',
-    commit: 'effde22148c1c329fbb377b0c5155fbf7c0b2a04',
-    path: '/releases/v3.1.0/',
-    sources: [
-      'ee46365d012ad330715472eeb6da479ee3c84a5aa008960ab3dfa59ecee7a0c7',
-    ],
-  },
-];
 
 /** The file inventory covers every original asset, including the separate extension ZIP. */
 export function originalBaseline(
