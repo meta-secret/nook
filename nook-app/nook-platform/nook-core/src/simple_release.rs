@@ -12,20 +12,45 @@ pub struct SimpleReleaseSwitcher {
     pub catalog: SimpleReleaseCatalog,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleReleaseBuild {
-    Tagged { tag: String, commit: String },
-    Development { commit: String },
-    Preview { preview: String, commit: String },
-    Unknown,
+// wasm-bindgen string enums export only TypeScript types. Project each domain
+// variant as a single possible literal for runtime comparisons with full TS
+// narrowing. The tagged union and its literal are generated from the same name.
+macro_rules! release_states {
+    ($domain:ident { $($variant:ident $( { $($field:ident: $ty:ty),* } )? => $literal:ident),+ $(,)? }) => {
+        #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+        #[serde(tag = "kind", rename_all = "camelCase")]
+        pub enum $domain {
+            $( $variant $( { $($field: $ty),* } )? ),+
+        }
+
+        $(
+            #[derive(Default, Serialize, Tsify)]
+            #[serde(rename_all = "camelCase")]
+            pub enum $literal { #[default] $variant }
+        )+
+    };
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleReleaseCatalog {
-    Available { releases: Vec<SimpleReleaseRow> },
-    Unavailable,
+release_states!(SimpleReleaseBuild {
+    Tagged { tag: String, commit: String } => SimpleTaggedKind,
+    Development { commit: String } => SimpleDevelopmentKind,
+    Preview { preview: String, commit: String } => SimplePreviewKind,
+    Unknown => SimpleUnknownKind,
+});
+
+release_states!(SimpleReleaseCatalog {
+    Available { releases: Vec<SimpleReleaseRow> } => SimpleAvailableKind,
+    Unavailable => SimpleUnavailableKind,
+});
+
+#[derive(Default, Serialize, Tsify)]
+pub struct SimpleReleaseKinds {
+    pub tagged: SimpleTaggedKind,
+    pub development: SimpleDevelopmentKind,
+    pub preview: SimplePreviewKind,
+    pub unknown: SimpleUnknownKind,
+    pub available: SimpleAvailableKind,
+    pub unavailable: SimpleUnavailableKind,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
@@ -203,7 +228,7 @@ mod tests {
     const SHA: &str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
 
     fn stamp(tag: &str) -> Value {
-        json!({"tag": tag, "version": &tag[1..], "commit": SHA})
+        json!({"tag": tag, "version": tag.strip_prefix('v'), "commit": SHA})
     }
 
     fn entry(tag: &str) -> Value {
@@ -224,6 +249,22 @@ mod tests {
     }
 
     #[test]
+    fn projections_serialize_as_named_comparable_literals() -> serde_json::Result<()> {
+        let names = serde_json::to_value(SimpleReleaseKinds::default())?;
+        assert_eq!(
+            names,
+            json!({
+                "tagged":"tagged", "development":"development", "preview":"preview",
+                "unknown":"unknown", "available":"available", "unavailable":"unavailable",
+            })
+        );
+        let switcher = serde_json::to_value(view(&stamp("v3.2.0"), &[], "/"))?;
+        assert_eq!(switcher.pointer("/build/kind"), names.get("tagged"));
+        assert_eq!(switcher.pointer("/catalog/kind"), names.get("available"));
+        Ok(())
+    }
+
+    #[test]
     fn loaded_document_alone_identifies_running_release() {
         let real = json!({"version":"3.0.1","tag":"v3.0.1","commit":SHA,"released_at":"2026-12-05T22:25:32Z"});
         let model = view(&real, &[entry("v3.0.1"), entry("v3.1.0")], "/simple/");
@@ -237,15 +278,17 @@ mod tests {
         let SimpleReleaseCatalog::Available { releases } = model.catalog else {
             panic!("valid catalog")
         };
-        assert!(releases[0].latest && !releases[0].active);
-        assert!(releases[1].active && !releases[1].latest);
-        let mut different = entry("v3.0.1");
-        different["commit"] = "1".repeat(40).into();
+        let [newest, baseline] = releases.as_slice() else {
+            panic!("two published releases")
+        };
+        assert!(newest.latest && !newest.active);
+        assert!(baseline.active && !baseline.latest);
+        let different = json!({"tag":"v3.0.1","commit":"1".repeat(40),"path":"/simple/"});
         let SimpleReleaseCatalog::Available { releases } = view(&real, &[different], "/").catalog
         else {
             panic!("valid catalog")
         };
-        assert!(!releases[0].active);
+        assert!(matches!(releases.as_slice(), [row] if !row.active));
         assert_eq!(
             view(&Value::Null, &[entry("v3.0.1")], "/").build,
             SimpleReleaseBuild::Unknown
@@ -320,7 +363,7 @@ mod tests {
             let SimpleReleaseCatalog::Available { releases } = model.catalog else {
                 panic!("valid catalog")
             };
-            assert!(!releases[0].active);
+            assert!(matches!(releases.as_slice(), [row] if !row.active));
             assert_eq!(
                 view(stamp, &[], "/simple/").build,
                 SimpleReleaseBuild::Unknown
@@ -344,10 +387,9 @@ mod tests {
             "/releases/v3.2.0/?s",
             "/releases/v3.2.0/#s",
         ] {
-            let mut bad = release.clone();
-            bad["path"] = dest.into();
+            let bad = json!({"tag":"v3.2.0","commit":SHA,"path":dest});
             assert_eq!(
-                view(&Value::Null, &[release.clone(), bad], "/").catalog,
+                view(&Value::Null, &[bad], "/").catalog,
                 SimpleReleaseCatalog::Unavailable
             );
         }
