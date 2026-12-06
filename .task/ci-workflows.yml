@@ -41,6 +41,7 @@ tasks:
         BASELINE_DIR="{{.ROOT_DIR}}/infra/release-history/development/v3.0.1"
         TARGET_DIR="{{.ROOT_DIR}}/nook-app/nook-web/nook-vault-simple/dist/simple"
         EXTENSION_ASSET=embedded
+      - node .github/scripts/simple-release-build.ts development
       - node .github/scripts/ci-main-release-catalog.ts
 
   ci:main:deploy-development:
@@ -58,6 +59,7 @@ tasks:
     desc: Write release.json metadata into production dist trees.
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-write-metadata.sh"
+      - cd "{{.ROOT_DIR}}" && node .github/scripts/simple-release-build.ts release
 
   ci:release:pack-simple:
     desc: Package the tested Simple application with deterministic tar metadata.

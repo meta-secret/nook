@@ -69,13 +69,17 @@ const archiveSiteControls = new Set([
   '_worker.js',
   '_routes.json',
   '_redirects',
-  'releases',
   'simple',
 ]);
 
 function checkMember(file: string): void {
   if (
     !file.startsWith('./') ||
+    (file.startsWith('./releases/') &&
+      !['./releases/', './releases/index.html', './releases/ru.html'].includes(
+        file,
+      )) ||
+    file === './releases' ||
     escapedFile.test(file) ||
     file
       .split('/')
@@ -152,7 +156,7 @@ export class SimpleReleaseArchive {
 
 export function stage(archive: SimpleReleaseArchive, active: ReleaseTag): void {
   const catalogDir = join(archive.dist, 'releases');
-  mkdirSync(catalogDir);
+  mkdirSync(catalogDir, { recursive: true });
   const entries = readdirSync(archive.cache)
     .filter((file) => file.endsWith('.tar.gz'))
     .map((file) => archive.unpack(new ReleaseTag(file.slice(0, -7))));
