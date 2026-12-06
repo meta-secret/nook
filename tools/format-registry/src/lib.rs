@@ -32,6 +32,7 @@ enum AuthoredHistory {
 
 /// A retired ID keeps its last qualified type and kind after its Rust definition disappears.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Retired {
     rust_type: String,
@@ -230,14 +231,21 @@ mod tests {
             "unused"
         );
 
-        let mut retired = json!({"rustType":"models::Unused","typeKind":"struct","changes":[note]});
+        let mut retired = Retired {
+            rust_type: "models::Unused".to_owned(),
+            type_kind: TypeKind::Struct,
+            changes: vec![serde_json::from_value(note)?],
+        };
         fs::write(&active, serde_json::to_vec(&retired)?)?;
         assert!(read_histories(dir.path(), vec![]).is_err());
-        retired["changes"].as_array_mut().ok_or("expected history array")?.push(json!({"version":"2.0.0","previousVersion":"1.0.0","operation":"retired","summary":"Retire the writer.","details":[]}));
+        retired.changes.push(serde_json::from_value(json!({"version":"2.0.0","previousVersion":"1.0.0","operation":"retired","summary":"Retire the writer.","details":[]}))?);
         fs::write(&active, serde_json::to_vec(&retired)?)?;
         assert!(read_histories(dir.path(), vec![discovered()]).is_err());
         let snapshot = read_histories(dir.path(), vec![])?;
-        assert!(snapshot.types[0].wire.is_null());
+        assert_eq!(
+            snapshot.types[0].changes[1].operation,
+            ChangeOperation::Retired
+        );
         assert_eq!(snapshot.types[0].changes.len(), 2);
 
         fs::write(&active, "invalid JSON")?;
