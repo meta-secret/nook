@@ -250,7 +250,7 @@ catalogTest(
       exact: true,
     })
     await expect(baseline).toHaveAttribute('href', '/simple/')
-    await baseline.click()
+    await baseline.getByText('v3.0.1', { exact: true }).click()
     await expect(page).toHaveURL(new URL('/simple/', latest.origin).href)
     await waitForVaultAppMount(page)
     const metadata = await page.evaluate(async () => {
@@ -425,7 +425,9 @@ catalogTest(
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText('v3.1.99')
     await expect(rows.nth(1)).toContainText('v3.1.0')
-    await expect(rows.nth(1)).toContainText('previous format')
+    await expect(rows.nth(1).getByRole('link')).toHaveAccessibleDescription(
+      /previous format/,
+    )
     await expect(rows.nth(2)).toContainText('Baseline')
     await page
       .getByRole('button', { name: 'All versions (103)' })
@@ -508,6 +510,7 @@ catalogTest(
     await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
     await expect(page.getByTestId('release-running-build')).toHaveText(tag)
     await expect(page.getByText('Currently running')).toBeVisible()
+    await expect(page.getByRole('listitem').getByRole('link')).toHaveCount(0)
     await page.reload()
     await expect(page.getByTestId('release-running-build')).toHaveText(tag)
     await page.getByRole('button', { name: 'Back to Nook' }).click()

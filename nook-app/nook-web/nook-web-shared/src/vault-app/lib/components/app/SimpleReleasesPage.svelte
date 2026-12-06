@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { ArrowRight, ChevronDown, Search } from '@lucide/svelte'
+  import {
+    ArrowRight,
+    Check,
+    ChevronDown,
+    Info,
+    Search,
+    Tag,
+  } from '@lucide/svelte'
   import { translate_key, type NookAppLocale } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
@@ -233,54 +240,106 @@
                 {t(K.ReleaseCatalogNoMatches)}
               </p>
             {:else}
-              <ul class="divide-y divide-border border-y border-border">
+              <ul class="nk-list divide-y divide-border">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
-                  <li
-                    class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-1"
-                  >
-                    <ReleaseSource
-                      name={release.tag}
-                      commit={release.commit}
-                      label={t(K.ReleaseCatalogSource)}
-                    >
-                      <strong
-                        class="break-all text-sm font-semibold tabular-nums"
-                        >{release.tag}</strong
-                      >
-                      {#if release.latest}<span
-                          class="text-xs text-muted-foreground"
-                          >{t(K.ReleaseCatalogLatest)}</span
-                        >{/if}
-                      {#if release.baseline}<span
-                          class="text-xs text-muted-foreground"
-                          >{t(K.ReleaseCatalogBaseline)}</span
-                        >{/if}
-                    </ReleaseSource>
+                  {@const statusId =
+                    release.baseline || release.latest
+                      ? 'status-' + release.tag
+                      : ''}
+                  {@const formatId =
+                    release.migration.kind === kinds.boundary
+                      ? 'format-' + release.tag
+                      : ''}
+                  <li class="relative">
+                    {#snippet releaseLabel()}
+                      <Tag
+                        class="size-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span class="min-w-0 flex-1">
+                        <strong
+                          class="block break-all text-base font-semibold leading-tight tabular-nums"
+                          >{release.tag}</strong
+                        >
+                        {#if release.latest || release.baseline}
+                          <span
+                            id={statusId}
+                            class="mt-0.5 flex flex-wrap gap-x-2 text-xs leading-tight text-muted-foreground"
+                          >
+                            {#if release.latest}<span
+                                >{t(K.ReleaseCatalogLatest)}</span
+                              >{/if}
+                            {#if release.baseline}<span
+                                >{t(K.ReleaseCatalogBaseline)}</span
+                              >{/if}
+                          </span>
+                        {/if}
+                      </span>
+                    {/snippet}
+                    {#snippet migrationNote()}
+                      {#if release.migration.kind === kinds.boundary}
+                        <span
+                          id={formatId}
+                          class="block pb-2.5 pl-11 pr-3 text-xs text-muted-foreground"
+                          >{t(K.ReleaseCatalogMigration)}</span
+                        >
+                      {/if}
+                    {/snippet}
                     {#if release.active}
-                      <span
-                        class="inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground"
-                        >{t(K.ReleaseCatalogCurrent)}</span
-                      >
+                      <div class="mr-11">
+                        <div class="flex min-h-14 items-center gap-2.5 px-3">
+                          {@render releaseLabel()}
+                          <span
+                            class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                            ><Check class="size-3.5" aria-hidden="true" />{t(
+                              K.ReleaseCatalogCurrent,
+                            )}</span
+                          >
+                        </div>
+                        {@render migrationNote()}
+                      </div>
                     {:else}
                       <a
                         href={release.path}
                         referrerpolicy="no-referrer"
+                        aria-describedby={[statusId, formatId]
+                          .filter(Boolean)
+                          .join(' ')}
                         aria-label={t(K.ReleaseCatalogOpen) + ' ' + release.tag}
-                        class="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-medium hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+                        class="group mr-11 block hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
-                        {t(K.ReleaseCatalogOpen)}<ArrowRight
-                          class="size-3.5"
-                          aria-hidden="true"
-                        />
+                        <span class="flex min-h-14 items-center gap-2.5 px-3">
+                          {@render releaseLabel()}
+                          <span
+                            class="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold group-hover:underline group-focus-visible:underline"
+                            >{t(K.ReleaseCatalogOpen)}<ArrowRight
+                              class="size-4"
+                              aria-hidden="true"
+                            /></span
+                          >
+                        </span>
+                        {@render migrationNote()}
                       </a>
                     {/if}
-                    {#if release.migration.kind === kinds.boundary}
-                      <p
-                        class="col-span-2 -mt-1 pb-2.5 text-xs text-muted-foreground"
+                    <details class="group">
+                      <summary
+                        aria-label={release.tag +
+                          ' · ' +
+                          t(K.ReleaseCatalogSource)}
+                        class="absolute right-0 top-0 flex min-h-14 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground before:absolute before:inset-y-3.5 before:left-0 before:border-l before:border-border hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
                       >
-                        {t(K.ReleaseCatalogMigration)}
-                      </p>
-                    {/if}
+                        <Info class="size-4" aria-hidden="true" />
+                      </summary>
+                      <div
+                        class="border-t border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
+                      >
+                        {t(K.ReleaseCatalogSource)}
+                        <code
+                          class="mt-1 block select-all break-all text-foreground"
+                          >{release.commit}</code
+                        >
+                      </div>
+                    </details>
                   </li>
                 {/each}
               </ul>
