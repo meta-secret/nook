@@ -1,4 +1,4 @@
-//! Export the wire discriminator and declared SemVer for each current writer.
+//! Export the wire discriminator and declared semantic version for each current writer.
 //! Browser storage format metadata is reported by the compiled Simple WASM artifact.
 
 use nook_core::{

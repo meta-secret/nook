@@ -40,7 +40,7 @@ pub enum VaultGenerationOpen {
 }
 
 /// Release metadata for the selected browser layout. The version string is
-/// produced from the layout's typed SemVer declaration.
+/// produced from the layout's typed semantic version declaration.
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
 pub struct SimpleVaultSchema {
     format: VaultGenerationFormat,
