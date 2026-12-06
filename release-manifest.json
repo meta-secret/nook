@@ -1,0 +1,102 @@
+{
+  "manifestVersion": 1,
+  "product": {
+    "name": "Nook",
+    "versionSource": "git-tag"
+  },
+  "packages": {
+    "rust": [
+      {
+        "name": "nook-app-common",
+        "manifest": "nook-app/nook-platform/nook-app-common/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-auth2",
+        "manifest": "nook-app/nook-platform/nook-auth2/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-authenticator-domain",
+        "manifest": "nook-app/nook-platform/nook-authenticator-domain/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-companion-core",
+        "manifest": "nook-app/nook-platform/nook-companion-core/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-companion-wasm",
+        "manifest": "nook-app/nook-platform/nook-companion-wasm/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-core",
+        "manifest": "nook-app/nook-platform/nook-core/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-event-log",
+        "manifest": "nook-app/nook-platform/nook-event-log/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-replication",
+        "manifest": "nook-app/nook-platform/nook-replication/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-wasm-composition-tests",
+        "manifest": "nook-app/nook-platform/nook-wasm-composition-tests/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-wasm",
+        "manifest": "nook-app/nook-platform/nook-wasm/Cargo.toml",
+        "version": "1.0.0"
+      }
+    ],
+    "web": [
+      {
+        "name": "nook-vault-sentinel",
+        "manifest": "nook-app/nook-web/nook-vault-sentinel/package.json",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-vault-simple",
+        "manifest": "nook-app/nook-web/nook-vault-simple/package.json",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-web-app",
+        "manifest": "nook-app/nook-web/nook-web-app/package.json",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-web-extension",
+        "manifest": "nook-app/nook-web/nook-web-extension/package.json",
+        "version": "1.0.0"
+      },
+      {
+        "name": "nook-web-research",
+        "manifest": "nook-app/nook-web/nook-web-research/package.json",
+        "version": "0.1.0"
+      },
+      {
+        "name": "nook-web-shared",
+        "manifest": "nook-app/nook-web/nook-web-shared/package.json"
+      },
+      {
+        "name": "@nook/web-surfaces",
+        "manifest": "nook-app/nook-web/package.json"
+      }
+    ]
+  },
+  "schemas": {
+    "vaultProjection": 1,
+    "vaultEvent": 3,
+    "identityEvent": 1,
+    "localIdentityKeyring": 1
+  }
+}

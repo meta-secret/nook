@@ -476,6 +476,16 @@ COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 COPY nook-app/nook-platform/nook-wasm nook-wasm
 COPY nook-app/nook-platform/nook-wasm-composition-tests nook-wasm-composition-tests
 
+# Verify the checkout inventory after native source and package-manager inputs are complete.
+# Keep changing web manifest metadata downstream of the native compile/coverage layers.
+COPY --parents nook-app/nook-web/package.json nook-app/nook-web/*/package.json /meta-secret/nook/
+COPY .github/scripts/release-inventory.ts .github/scripts/release-inventory.test.ts .github/scripts/simple-release-catalog.ts /meta-secret/nook/.github/scripts/
+COPY release-manifest.json /meta-secret/nook/
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cd /meta-secret/nook && node --test .github/scripts/release-inventory.test.ts \
+    && node .github/scripts/release-inventory.ts check
+
 # Retain only the small, already-computed coverage payload as a BuildKit target.
 # PR verification uses it cache-only and never materializes a report artifact.
 FROM scratch AS coverage-export

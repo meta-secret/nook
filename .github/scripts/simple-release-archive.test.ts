@@ -5,6 +5,7 @@ import {
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { publishManifest } from './release-manifest.ts';
 import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
 import {
@@ -380,6 +381,73 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
   assert.doesNotMatch(
     readFileSync(join(fixture.dist, 'releases/404.html'), 'utf8'),
     /<script/i,
+  );
+});
+
+void test('the release asset binds the tagged inventory to the tested WASM independently of package versions', (context) => {
+  const source = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'nook-release-manifest-'));
+  process.chdir(directory);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(directory);
+  fixture.setup(source);
+  cpSync(join(source, 'release-manifest.json'), 'release-manifest.json');
+  const inventory = readObject('release-manifest.json');
+  execFileSync('git', ['add', 'release-manifest.json']);
+  execFileSync('git', [
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    'commit',
+    '-qm',
+    'Inventory',
+  ]);
+  const tag = new ReleaseTag('v4.3.2');
+  execFileSync('git', ['tag', tag.value]);
+  const sha = tag.commit();
+  const dist = 'nook-app/nook-web/nook-vault-simple/dist';
+  fixture.writeSite(tag, dist, ['baseline', 'isolated']);
+  // A changed working copy after tagging cannot change the release inventory.
+  writeFileSync('release-manifest.json', '{}');
+  publishManifest(tag.value, sha);
+  const output = '.nook/nook-release-manifest.json';
+  const bytes = readFileSync(output);
+  assert.deepEqual(readObject(output), {
+    ...inventory,
+    product: {
+      name: 'Nook',
+      versionSource: 'git-tag',
+      tag: tag.value,
+      commit: sha,
+    },
+    simple: { vaultFormatLineage: ['baseline', 'isolated'] },
+  });
+  publishManifest(tag.value, sha);
+  assert.deepEqual(readFileSync(output), bytes);
+  assert.throws(
+    () => publishManifest(tag.value, fixture.older.commit()),
+    /checkout differ/,
+  );
+  assert.throws(
+    () => publishManifest(fixture.older.value, sha),
+    /checkout differ/,
+  );
+  writeFileSync(
+    join(dist, 'assets/nook_wasm_bg-fixture.wasm'),
+    'different WASM',
+  );
+  assert.throws(
+    () => publishManifest(tag.value, sha),
+    /does not match its compiled WASM/,
+  );
+  fixture.writeSite(fixture.older, dist);
+  assert.throws(
+    () => publishManifest(tag.value, sha),
+    /Simple build does not match/,
   );
 });
 
