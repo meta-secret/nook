@@ -148,6 +148,27 @@ and migration preconditions remain part of the owning format contract.
   Use the inventory asset for tags published through the new workflow.
   See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
 
+### Recent schema changes
+
+Each of the four writer schemas and the compiled Simple browser schema
+has its own `changes` list. Each entry records the schema’s semantic
+`version` and a human-readable `summary`. Start with the current version
+and keep up to two preceding entries in descending semantic-version
+order. Each version appears once. When only the initial
+contract is documented, publish its single entry. An earlier wire ID
+alone cannot establish an earlier semantic version or its change summary.
+
+- Describe what changed for a reader or writer. When the change affects a
+  persisted enum, name the enum and affected variant in the summary and
+  comment on the changed definition in the owning Rust source. Explain
+  what an older reader or writer would do with the new representation.
+- Keep the complete supported sequence of Rust migration steps when older
+  notes fall outside the three-entry window. The summary list is for
+  people inspecting a build. Execution uses the compiled migration chain.
+- A compatible semantic change can add a note while keeping the same
+  discriminator and stored representation. Opening such a vault requires
+  no physical data migration.
+
 ### Reading the packaged release manifest
 
 For a new tagged Simple build, packaging adds the exact product tag,

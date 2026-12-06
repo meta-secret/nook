@@ -153,6 +153,26 @@ flowchart LR
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
 ```
 
+### Crossing more than one layout
+
+One consent covers the path from the stored layout to the writer target.
+Rust applies each declared adjacent transition in order and validates the
+intermediate result before advancing. For example, a five-layout chain
+from v1 to v5 runs v1 → v2 → v3 → v4 → v5. These are consecutive
+storage layouts in the example. The current compiled layouts are
+`baseline` and `isolated`.
+
+- A vault already on v3 starts at v3 → v4. A vault on the target
+  layout opens directly. A compatible change to a schema’s semantic
+  version can keep the same layout.
+- A missing transition, an invalid input or a failed intermediate check
+  stops the upgrade. The source remains available. Only a verified final
+  target may become writable. No intermediate layout becomes the user’s
+  active vault.
+- A failed attempt can retry from the original source. The storage
+  adapter’s cutover checks still apply if the source changes before
+  publication or the process stops after recording the target locator.
+
 ### Preservation condition
 
 Model the source as a finite map from a pair of store name and record key to
