@@ -18,6 +18,7 @@ fn compiler_graph(root: &Path, target: &str) -> Result<Graph> {
         Some("nook-wasm"),
         target,
         &mut BTreeSet::new(),
+        Some(&root.join("target")),
     )? {
         document::add_document(&mut graph, &serde_json::from_slice(&fs::read(path)?)?)?;
     }
@@ -48,7 +49,7 @@ fn compiler_finds_private_impls_and_newly_reachable_unregistered_enum() -> Resul
     write(
         root,
         "models/Cargo.toml",
-        "[package]\nname='models'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nnook-app-common={path='../common'}",
+        "[package]\nname='models'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nnook-app-common={path='../common'}\nserde={version='1',features=['derive']}",
     )?;
     write(
         root,
@@ -63,6 +64,11 @@ enum Unused { A }
 impl Versioned for Unused {const ID:&'static str="unused";const VERSION:&'static str="1.0.0";}
 pub enum Unregistered { A }
 pub type Nested = Option<Vec<Unregistered>>;
+#[derive(serde::Deserialize)] enum OnlyOnWire { Tag }
+#[derive(serde::Deserialize)] struct Wire(OnlyOnWire);
+#[derive(serde::Deserialize)] #[serde(try_from="Wire")] pub struct Converted;
+impl TryFrom<Wire> for Converted {type Error=String; fn try_from(_:Wire)->Result<Self,String>{Ok(Self)} }
+
 pub mod unrelated {pub trait Versioned {} impl Versioned for super::Unregistered {}}
 "#,
     )?;
@@ -90,7 +96,7 @@ impl nook_app_common::versioned::Versioned for Root {
     write(root, "app/src/lib.rs", app)?;
     let output = Command::new("cargo")
         .current_dir(root)
-        .arg("generate-lockfile")
+        .args(["generate-lockfile", "--offline"])
         .output()?;
     assert!(
         output.status.success(),
@@ -116,9 +122,19 @@ impl nook_app_common::versioned::Versioned for Root {
             None,
             &compiler::host_target()?,
             &mut BTreeSet::new(),
+            Some(&root.join("target")),
         )?,
     )?;
     assert!(workspace.versions.contains_key("orphan::OtherwiseUnlinked"));
+    let converted = inventory(root, &graph, &[("fixture", "models::Converted")])
+        .err()
+        .ok_or_else(|| err("expected missing converter enum"))?;
+    assert!(
+        converted
+            .to_string()
+            .contains("unregistered durable enum models::OnlyOnWire"),
+        "{converted}"
+    );
     let roots = [("fixture", "nook_wasm::Root")];
     let failure = inventory(root, &graph, &roots)
         .err()
@@ -169,5 +185,19 @@ fn serde_names_include_directional_renames_and_field_names() -> Result<()> {
     assert_eq!(parsed["serdeNames"][0]["fields"][0]["read"], "wireField");
     assert_eq!(parsed["serdeNames"][1]["read"], "in");
     assert_eq!(parsed["serdeNames"][1]["write"], "out");
+    Ok(())
+}
+
+#[test]
+fn new_custom_field_codec_requires_a_corresponding_adapter() -> Result<()> {
+    let node = json!({"body":{"fields":[{"attrs":["#[serde(with = \"legacy_wire\")]"]}]}});
+    let error = serde_model::check_hooks("models::Stored", &node)
+        .err()
+        .ok_or_else(|| err("expected an unknown codec error"))?;
+    assert!(
+        error
+            .to_string()
+            .contains("legacy_wire requires an explicit wire adapter")
+    );
     Ok(())
 }
