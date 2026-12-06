@@ -830,23 +830,39 @@ mod tests {
         let original_bytes = fs::read(&trusted)?;
         fs::write(&destination, &original_bytes)?;
         let v2 = record("event", &["1.0.0", "2.0.0"], &["B"]);
-        for (field, invalid_value) in [
-            ("summary", json!(" ")),
-            ("previousDescriptorSha256", json!("abcd")),
-            ("operation", json!("added")),
-            ("renamedFrom", json!("other-id")),
-            ("renamedTo", json!("event")),
+        let valid = &v2.changes[1];
+        for malformed in [
+            TypeChange {
+                summary: String::new(),
+                ..valid.clone()
+            },
+            TypeChange {
+                previous_descriptor_sha256: Some("abcd".into()),
+                ..valid.clone()
+            },
+            TypeChange {
+                operation: ChangeOperation::Added,
+                ..valid.clone()
+            },
+            TypeChange {
+                renamed_from: Some("other-id".into()),
+                ..valid.clone()
+            },
+            TypeChange {
+                renamed_to: Some("event".into()),
+                ..valid.clone()
+            },
         ] {
-            let mut malformed = serde_json::to_value(&v2)?;
-            malformed["changes"][1][field] = invalid_value;
+            let mut entry = v2.clone();
+            entry.changes[1] = malformed;
             let result = synchronize(
-                registry(vec![serde_json::from_value(malformed)?]),
+                registry(vec![entry]),
                 Anchor::Source,
                 Some(&trusted),
                 &destination,
                 true,
             );
-            assert!(result.is_err(), "accepted malformed {field}");
+            assert!(result.is_err());
             assert_eq!(fs::read(&destination)?, original_bytes);
         }
         Ok(())
@@ -870,11 +886,9 @@ mod tests {
     fn forged_digest_and_wrong_wire_shape_cannot_be_used_as_a_trusted_prefix() -> Test {
         let mut original = record("original", &["1.2.3"], &["A", "B"]);
         let base = initial(vec![original.clone()]);
-        let mut tampered = serde_json::to_value(&base)?;
-        tampered["objects"][0]["history"][0]["wire"]["variants"] = json!(["B", "A"]);
-        assert!(
-            Snapshot::parse(&serde_json::to_vec(&tampered)?, Path::new("history.json")).is_err()
-        );
+        let mut tampered = base.clone();
+        tampered.objects[0].history[0].wire = json!({"variants": ["B", "A"]});
+        assert!(Snapshot::parse(&tampered.canonical_bytes()?, Path::new("history.json")).is_err());
         let mut repeated = base.clone();
         repeated.objects.push(base.objects[0].clone());
         assert!(Snapshot::parse(&repeated.canonical_bytes()?, Path::new("history.json")).is_err());
