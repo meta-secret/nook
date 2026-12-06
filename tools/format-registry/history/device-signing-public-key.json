@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Serializes an unavailable signing key as an empty string and an Ed25519 verifying key as its hexadecimal text.",
+    "details": []
+  }
+]

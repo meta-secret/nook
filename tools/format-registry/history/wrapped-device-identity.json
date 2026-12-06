@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Reads untagged passkey-wrapped local, passkey-derived and PIN-protected device identities in declaration order.",
+    "details": []
+  }
+]
