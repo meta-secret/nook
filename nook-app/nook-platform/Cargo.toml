@@ -14,6 +14,7 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
+semver = { version = "1.0.28", features = ["serde"] }
 age = { version = "0.13.0", default-features = false, features = ["armor"] }
 
 [workspace.package]

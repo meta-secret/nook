@@ -1,5 +1,6 @@
 //! Numeric domains owned by vault storage, policy, paging, and synchronization.
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use tsify::Tsify;
@@ -237,6 +238,9 @@ impl From<VaultSyncIntervalMilliseconds> for u32 {
 pub struct VaultSchemaVersion(u32);
 
 impl VaultSchemaVersion {
+    /// Independently declared semantic version of the current writer contract.
+    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+
     pub const CURRENT: Self = Self(1);
 }
 
