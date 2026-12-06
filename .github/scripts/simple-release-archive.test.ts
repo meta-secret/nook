@@ -27,6 +27,7 @@ import {
 import releaseLink from './simple-release-link-worker.js';
 import {
   catalogEntry,
+  publicationEntry,
   list,
   readObject,
   writeBaselineRedirects,
@@ -217,7 +218,7 @@ class ArchiveFixture {
       JSON.stringify({
         tag: this.baseline.value,
         commit: this.baseline.commit(),
-        releasedAt: '2026-12-05T22:25:32Z',
+        releasedAt: '2026-12-05T22:26:15Z',
         vaultFormatLineage: ['baseline'],
       }),
     );
@@ -292,6 +293,15 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     execFileSync('git', ['tag', patch.value]);
     fixture.pack(patch, ['baseline']);
   }
+  // All fixture tags are lightweight; the patch was published long after its source.
+  const publications = {
+    [fixture.older.value]: '2027-01-20T01:00:00Z',
+    [fixture.active.value]: 'draft',
+  };
+  writeFileSync(
+    join(fixture.cache, 'publications.json'),
+    JSON.stringify(publications),
+  );
   const archive = new SimpleReleaseArchive(fixture.dist, fixture.cache);
   stage(archive, fixture.active);
   const catalog = list(
@@ -313,9 +323,21 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
       ?.vaultFormatLineage,
     ['baseline'],
   );
-  assert.ok(
-    catalog.every((entry) => entry.releasedAt === '2026-12-05T22:25:32Z'),
+  const current = catalog.find((entry) => entry.tag === fixture.active.value);
+  assert.ok(current?.publicationPending);
+  assert.ok(!('releasedAt' in current));
+  assert.equal(
+    catalog.find((entry) => entry.tag === fixture.older.value)?.releasedAt,
+    '2027-01-20T01:00:00Z',
   );
+  assert.equal(
+    catalog.find((entry) => entry.tag === fixture.baseline.value)?.releasedAt,
+    '2026-12-05T22:26:15Z',
+  );
+  for (const patch of patches) {
+    const row = catalog.find((entry) => entry.tag === patch.value);
+    assert.ok(row && !('releasedAt' in row) && !('publicationPending' in row));
+  }
   assert.equal(
     readFileSync(join(fixture.dist, 'releases/index.html'), 'utf8'),
     'native chooser ' + fixture.active.value,
@@ -401,11 +423,40 @@ void test('release pack verifies both the compiled WASM and format report before
     JSON.stringify({
       tag: fixture.older.value,
       commit: fixture.older.commit(),
-      released_at: '2026-12-05T22:25:32Z',
     }),
   );
   fixture.compress(fixture.older, site);
   assert.ok(!('vaultFormatLineage' in archive.unpack(fixture.older)));
+});
+
+void test('a repeat deployment records GitHub publication after draft capture', () => {
+  const release = {
+    tag: 'v3.1.1',
+    commit: 'a'.repeat(40),
+    path: '/releases/v3.1.1/',
+  };
+  const draft = publicationEntry(
+    release,
+    { [release.tag]: 'draft' },
+    release.tag,
+  );
+  assert.equal(draft.publicationPending, true);
+  assert.ok(!('releasedAt' in draft));
+  const observed = { [release.tag]: '2027-01-31T22:00:00Z' };
+  const published = publicationEntry(release, observed, release.tag);
+  assert.equal(published.releasedAt, observed[release.tag]);
+  assert.ok(!('publicationPending' in published));
+  assert.deepEqual(publicationEntry(release, observed, 'v3.2.0'), published);
+  assert.throws(() =>
+    publicationEntry(
+      release,
+      { [release.tag]: '2027-02-30T00:00:00Z' },
+      release.tag,
+    ),
+  );
+  assert.throws(() =>
+    publicationEntry(release, { [release.tag]: 'draft' }, 'v3.2.0'),
+  );
 });
 
 void test('mislabeled releases and links cannot enter the deployed archive', (context) => {

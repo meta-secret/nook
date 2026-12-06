@@ -292,6 +292,10 @@ jobs:
                 draft: true, target_commitish: process.env.RELEASE_SHA,
                 generate_release_notes: true, prerelease: process.env.IS_PRERELEASE === 'true'})).data
             }
+            if (current.tag_name !== tag) throw new Error('GitHub Release tag differs from the active archive')
+            const publications = {}
+            if (current.draft) publications[tag] = 'draft'
+            else if (current.published_at) publications[tag] = current.published_at
             core.setOutput('release_id', current.id)
             const local = fs.readFileSync(path.join(cache, tag + '.tar.gz'))
             const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex')
@@ -308,6 +312,8 @@ jobs:
             for (const priorTag of tags) {
               if (priorTag === tag || priorTag === baseline) continue
               const release = (await github.rest.repos.getReleaseByTag({...repo, tag: priorTag})).data
+              if (release.tag_name !== priorTag) throw new Error('GitHub Release tag differs from ' + priorTag)
+              if (!release.draft && release.published_at) publications[priorTag] = release.published_at
               const asset = release.assets.find(asset => asset.name === name)
               if (!asset) throw new Error('Missing published Simple archive for ' + priorTag)
               const download = await github.request('GET /repos/{owner}/{repo}/releases/assets/{asset_id}',
@@ -316,6 +322,7 @@ jobs:
               if (digest(data) !== asset.digest) throw new Error('Simple archive digest differs for ' + priorTag)
               fs.writeFileSync(path.join(cache, priorTag + '.tar.gz'), data, {flag:'wx'})
             }
+            fs.writeFileSync(path.join(cache, 'publications.json'), JSON.stringify(publications))
 
       - name: Restore verified Simple baseline on its original mount
         run: task --taskfile infra/release-history/Taskfile.yml stage
