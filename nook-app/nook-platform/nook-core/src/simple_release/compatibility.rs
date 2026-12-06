@@ -87,12 +87,16 @@ impl SimpleReleaseCapabilities {
     pub fn compiled(direct: VaultGenerationFormat) -> Self {
         // The supported profile corresponds to the exact version check in LocalIdentityKeyring::validate.
         const { assert!(LOCAL_IDENTITY_KEYRING_VERSION == 1) };
-        let migration_sources = direct
-            .lineage()
-            .formats()
+        // These are the entry points of the actual browser storage adapter. Adding a new
+        // writer requires an explicit decision about its direct reader and migration sources.
+        let declared_sources: &[VaultGenerationFormat] = match direct {
+            VaultGenerationFormat::Baseline => &[],
+            VaultGenerationFormat::Isolated => &[VaultGenerationFormat::Baseline],
+        };
+        let migration_sources = declared_sources
             .iter()
             .copied()
-            .filter(|&source| source != direct && source.migration_to(direct).is_ok())
+            .filter(|source| source.migration_to(direct).is_ok())
             .collect();
         Self {
             schema_version: 1,
@@ -147,6 +151,16 @@ pub struct SimpleCompatibilityReport {
 }
 
 impl SimpleLocalGeneration {
+    fn has_observation(&self) -> bool {
+        match self.state {
+            SimpleLocalState::Staged | SimpleLocalState::Unknown => true,
+            _ => {
+                self.contents != SimpleLocalContents::None
+                    || self.keyring != SimpleKeyringHeader::Absent
+            }
+        }
+    }
+
     fn visibly_empty(&self) -> bool {
         matches!(
             self.state,
@@ -264,14 +278,7 @@ impl SimpleCompatibilityReport {
                     && g.keyring != SimpleKeyringHeader::Unknown
             })
         });
-        for generation in observed.values().filter(|g| {
-            !g.visibly_empty()
-                && !(matches!(
-                    g.state,
-                    SimpleLocalState::Active | SimpleLocalState::Retained
-                ) && g.contents == SimpleLocalContents::None
-                    && g.keyring == SimpleKeyringHeader::Absent)
-        }) {
+        for generation in observed.values().filter(|g| g.has_observation()) {
             let rows = releases
                 .iter()
                 .flatten()
@@ -388,8 +395,22 @@ mod tests {
             SimpleLocalInventory::Observed { generations },
         )
     }
-    fn statuses(group: &SimpleCompatibilityGroup) -> Vec<SimpleCompatibilityStatus> {
-        group.releases.iter().map(|r| r.status).collect()
+    fn rows(
+        report: &SimpleCompatibilityReport,
+        format: VaultGenerationFormat,
+    ) -> impl Iterator<Item = &SimpleCompatibilityRow> {
+        report
+            .groups
+            .iter()
+            .filter(move |g| g.format == format)
+            .flat_map(|g| &g.releases)
+    }
+
+    fn statuses(
+        report: &SimpleCompatibilityReport,
+        format: VaultGenerationFormat,
+    ) -> Vec<SimpleCompatibilityStatus> {
+        rows(report, format).map(|r| r.status).collect()
     }
     #[test]
     fn physical_copies_prevent_recommending_a_release_that_silently_opens_another_vault() {
@@ -401,15 +422,15 @@ mod tests {
         let two = report(&archives, vec![vault(Baseline), vault(Isolated)]);
         assert!(two.inventory_complete && two.catalog_available);
         assert_eq!(two.groups.len(), 2);
-        assert_eq!(statuses(&two.groups[0]), [Direct, Incompatible, Direct]);
-        assert!(two.groups[0].releases[2].baseline_reader);
-        assert!(!two.groups[1].releases[2].baseline_reader);
+        assert_eq!(statuses(&two, Baseline), [Direct, Incompatible, Direct]);
+        assert!(rows(&two, Baseline).any(|r| r.tag == "v3.0.1" && r.baseline_reader));
+        assert!(rows(&two, Isolated).all(|r| !r.baseline_reader));
         assert_eq!(
-            statuses(&two.groups[1]),
+            statuses(&two, Isolated),
             [Incompatible, Direct, Incompatible]
         );
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
-        assert_eq!(statuses(&one.groups[0]), [Direct, Migration, Direct]);
+        assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
     }
     #[test]
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
@@ -417,12 +438,18 @@ mod tests {
         let mut base = vault(Baseline);
         base.keyring = SimpleKeyringHeader::Other;
         assert_eq!(
-            statuses(&report(&archives, vec![base.clone(), absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![base.clone(), absent(Isolated)]),
+                Baseline
+            ),
             [Incompatible, Incompatible]
         );
         base.keyring = SimpleKeyringHeader::Unknown;
         assert_eq!(
-            statuses(&report(&archives, vec![base.clone(), absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![base.clone(), absent(Isolated)]),
+                Baseline
+            ),
             [Unknown, Unknown]
         );
         for state in [SimpleLocalState::Staged, SimpleLocalState::Unknown] {
@@ -433,8 +460,8 @@ mod tests {
                 SimpleKeyringHeader::Absent,
             );
             let result = report(&archives, vec![vault(Baseline), source]);
-            assert_eq!(statuses(&result.groups[0]), [Unknown, Direct]);
-            assert_eq!(statuses(&result.groups[1]), [Unknown, Unknown]);
+            assert_eq!(statuses(&result, Baseline), [Unknown, Direct]);
+            assert_eq!(statuses(&result, Isolated), [Unknown, Unknown]);
         }
         let retained = copy(
             Baseline,
@@ -443,7 +470,10 @@ mod tests {
             SimpleKeyringHeader::V1,
         );
         assert_eq!(
-            statuses(&report(&archives, vec![retained, absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![retained, absent(Isolated)]),
+                Baseline
+            ),
             [Unknown, Direct]
         );
     }
@@ -474,14 +504,14 @@ mod tests {
         }
         let local = vec![vault(Baseline), absent(Isolated)];
         assert_eq!(
-            statuses(&report(&entries, local.clone()).groups[0]),
+            statuses(&report(&entries, local.clone()), Baseline),
             [Unknown; 4]
         );
         let badpath =
             json!({"tag":"v3.1.0","commit":Release::BASELINE_COMMIT,"path":"//elsewhere/"});
         let result = report(&[badpath], local);
         assert!(!result.catalog_available);
-        assert!(result.groups[0].releases.is_empty());
+        assert!(rows(&result, Baseline).next().is_none());
     }
     #[test]
     fn no_known_vault_is_distinct_from_unavailable_or_duplicate_inventory() {
