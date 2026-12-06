@@ -2,7 +2,8 @@
 
 A release identifies an application build. A vault generation identifies a
 browser-local storage layout. Several releases can use the same generation.
-The event schema identifies the rules for reading a signed event.
+The event schema identifies the rules for reading a signed event. See the
+[release version and durable format policy](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#choosing-a-release-version).
 
 ## Release addresses
 

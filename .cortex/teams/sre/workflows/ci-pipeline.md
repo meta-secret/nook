@@ -240,11 +240,12 @@ The release neither attaches nor verifies it, so an alias problem cannot stop a
 Preferred release flow:
 
 1. Open **Actions → Release production → Run workflow** on the default branch.
-2. Enter the new semantic version (`1.2.0`; a leading `v` is optional) and the
-   branch, tag, or commit to release (`main` by default).
+2. Choose the bump using the [release version policy](../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#choosing-a-release-version).
+   Enter the version (for example, `3.1.1`, optionally prefixed with `v`)
+   and the branch, tag, or commit to release (`main` by default).
 3. The requested source passes the main-equivalent production gate. For a new
-   manual release, the workflow creates `v1.2.0` only after that gate succeeds;
-   existing tags are verified against the requested commit and never moved.
+   manual release, the workflow creates `v3.1.1` only after that gate succeeds.
+   It verifies existing tags against the requested commit.
 4. The tagged source is deployed to GitHub Pages and writes its version and
    commit to `nokey.sh/release.json`.
 5. Only after deployment succeeds does the workflow publish the GitHub Release.
