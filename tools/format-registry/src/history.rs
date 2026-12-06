@@ -819,4 +819,67 @@ mod tests {
         assert_eq!(checked.canonical_bytes()?, bytes);
         Ok(())
     }
+
+    #[test]
+    fn malformed_owning_declarations_leave_the_existing_snapshot_intact() -> Test {
+        let directory = TempDir::new()?;
+        let trusted = directory.path().join("trusted.json");
+        let destination = directory.path().join("proposed.json");
+        let v1 = record("event", &["1.0.0"], &["A"]);
+        synchronize(registry(vec![v1]), Anchor::Source, None, &trusted, true)?;
+        let original_bytes = fs::read(&trusted)?;
+        fs::write(&destination, &original_bytes)?;
+        let v2 = record("event", &["1.0.0", "2.0.0"], &["B"]);
+        for (field, invalid_value) in [
+            ("summary", json!(" ")),
+            ("previousDescriptorSha256", json!("abcd")),
+            ("operation", json!("added")),
+            ("renamedFrom", json!("other-id")),
+            ("renamedTo", json!("event")),
+        ] {
+            let mut malformed = serde_json::to_value(&v2)?;
+            malformed["changes"][1][field] = invalid_value;
+            let result = synchronize(
+                registry(vec![serde_json::from_value(malformed)?]),
+                Anchor::Source,
+                Some(&trusted),
+                &destination,
+                true,
+            );
+            assert!(result.is_err(), "accepted malformed {field}");
+            assert_eq!(fs::read(&destination)?, original_bytes);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mismatched_retirement_shape_and_revival_require_a_new_id() {
+        let v1 = record("stable", &["1.0.0"], &["A"]);
+        let base = initial(vec![v1]);
+        let mut retired = record("stable", &["1.0.0", "2.0.0"], &["A"]);
+        retired.changes[1].operation = ChangeOperation::Retired;
+        assert!(compare(vec![retired.clone()], &base, Some(&base)).is_err());
+        retired.wire = Value::Null;
+        let after = compare(vec![retired.clone()], &base, Some(&base)).unwrap();
+        let mut revived = record("stable", &["1.0.0", "2.0.0", "3.0.0"], &["C"]);
+        revived.changes[1] = retired.changes[1].clone();
+        assert!(compare(vec![revived], &after, Some(&after)).is_err());
+    }
+
+    #[test]
+    fn forged_digest_and_wrong_wire_shape_cannot_be_used_as_a_trusted_prefix() -> Test {
+        let mut original = record("original", &["1.2.3"], &["A", "B"]);
+        let base = initial(vec![original.clone()]);
+        let mut tampered = serde_json::to_value(&base)?;
+        tampered["objects"][0]["history"][0]["wire"]["variants"] = json!(["B", "A"]);
+        assert!(
+            Snapshot::parse(&serde_json::to_vec(&tampered)?, Path::new("history.json")).is_err()
+        );
+        let mut repeated = base.clone();
+        repeated.objects.push(base.objects[0].clone());
+        assert!(Snapshot::parse(&repeated.canonical_bytes()?, Path::new("history.json")).is_err());
+        original.wire = Value::Null;
+        assert!(merge(registry(vec![original]), Anchor::Source, None, None).is_err());
+        Ok(())
+    }
 }
