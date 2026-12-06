@@ -276,3 +276,38 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
         .map(str::to_owned)
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_or_unknown_compiler_facts_block_inventory() {
+        let raw = json!({"format_version":61,"includes_private":false});
+        assert!(add_document(&mut Graph::default(), &raw).is_err());
+        let doc = Doc(&raw);
+        let mut links = BTreeSet::new();
+        assert!(
+            doc.fields(
+                &json!({"plain":{"has_stripped_fields":true,"fields":[]}}),
+                &mut links
+            )
+            .is_err()
+        );
+        assert!(
+            doc.fields(&json!({"future_layout":[]}), &mut links)
+                .is_err()
+        );
+        assert!(
+            doc.ty(&json!({"future_ref":{"id":47}}), &mut links)
+                .is_err()
+        );
+        assert!(
+            doc.ty(&json!({"resolved_path":{"id":88}}), &mut links)
+                .is_err()
+        );
+        let en =
+            json!({"attrs":[],"name":"Private","inner":{"enum":{"has_stripped_variants":true}}});
+        assert!(doc.shape(&en, "enum").is_err());
+    }
+}

@@ -213,6 +213,13 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
         compiler::documents(&platform, None, &host, &mut documented, None)?,
     )?;
     let native = inventory(root, &native_graph, ROOTS)?;
+    reconcile_targets(web, native)
+}
+
+fn reconcile_targets(
+    web: Vec<DiscoveredType>,
+    native: Vec<DiscoveredType>,
+) -> Result<Vec<DiscoveredType>> {
     let mut all: BTreeMap<String, DiscoveredType> = BTreeMap::new();
     for item in web.into_iter().chain(native) {
         if let Some(first) = all.get(&item.rust_type) {
@@ -237,6 +244,35 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn shared_models_must_have_the_same_native_and_wasm_contract() -> Result<()> {
+        let model = |rust_type: &str, wire: &str| DiscoveredType {
+            id: rust_type.into(),
+            version: semver::Version::new(1, 0, 0),
+            type_kind: TypeKind::Struct,
+            rust_type: rust_type.into(),
+            formats: vec![],
+            wire: json!(wire),
+        };
+        let all = reconcile_targets(
+            vec![model("shared", "contract")],
+            vec![model("shared", "contract"), model("nativeOnly", "other")],
+        )?;
+        assert_eq!(all.len(), 2);
+        let conflict = reconcile_targets(
+            vec![model("shared", "contract")],
+            vec![model("shared", "other")],
+        )
+        .err()
+        .ok_or_else(|| err("expected mismatched target descriptor error"))?;
+        assert!(
+            conflict
+                .to_string()
+                .contains("native and WebAssembly contracts disagree for shared")
+        );
+        Ok(())
+    }
 
     fn write(root: &Path, path: &str, body: &str) -> Result<()> {
         let path = root.join(path);
@@ -301,7 +337,9 @@ enum Unused { A }
 impl Versioned for Unused {const ID:&'static str="unused";const VERSION:&'static str="1.0.0";}
 pub enum Unregistered { A }
 pub type Nested = Option<Vec<Unregistered>>;
-#[derive(serde::Deserialize)] enum OnlyOnWire { Tag }
+#[derive(serde::Serialize,serde::Deserialize)] enum OnlyOnWire { Tag }
+#[derive(serde::Serialize,serde::Deserialize)] struct Skipped { #[serde(skip)] hidden:Option<OnlyOnWire> }
+#[derive(serde::Serialize,serde::Deserialize)] struct ReadOnly { #[serde(skip_serializing)] hidden:Option<OnlyOnWire> }
 #[derive(serde::Deserialize)] struct Wire(OnlyOnWire);
 #[derive(serde::Deserialize)] #[serde(try_from="Wire")] pub struct Converted;
 impl TryFrom<Wire> for Converted {type Error=String; fn try_from(_:Wire)->Result<Self,String>{Ok(Self)} }
@@ -363,6 +401,16 @@ impl nook_app_common::versioned::Versioned for Root {
             )?,
         )?;
         assert!(workspace.versions.contains_key("orphan::OtherwiseUnlinked"));
+        assert!(
+            !graph
+                .closure("models::Skipped", false)?
+                .contains("models::OnlyOnWire")
+        );
+        assert!(
+            graph
+                .closure("models::ReadOnly", false)?
+                .contains("models::OnlyOnWire")
+        );
         let converted = inventory(root, &graph, &[("fixture", "models::Converted")])
             .err()
             .ok_or_else(|| err("expected missing converter enum"))?;
