@@ -47,7 +47,8 @@ Opening a pinned release keeps the current Simple origin.
 ### Which releases appear first?
 
 The default list includes the v3.0.1 baseline, releases that first introduce
-a supported vault format transition, and the latest available release. A
+a supported vault format transition in a stable build, and the latest
+available release. A
 release can qualify for several reasons and appears once. Expand a version
 to inspect its details. When other releases are available, **All versions**
 opens the searchable archive, including patches that use the same vault
@@ -59,8 +60,11 @@ requires information from the browser.
 - **Which release introduced a migration?** The compiled WASM in each new
   release reports its ordered format lineage through `simple_vault_format_lineage()`.
   The catalog records it in `vaultFormatLineage` alongside `releasedAt`.
-  Rust compares publication times to identify when a transition first appeared.
-  Another patch can use the same lineage without adding a milestone.
+  Rust compares RFC 3339 publication times across stable releases. It marks
+  the first stable release for a transition only when the evidence identifies
+  it uniquely. An earlier archive with unknown lineage, a missing timestamp,
+  or a tie can leave that milestone undetermined. Prereleases remain in the
+  full archive. Another patch can use the same lineage without adding a milestone.
 - **Does this vault need migration now?** The selected build checks the
   local vault against its target format when opening it. A matching vault
   opens directly. When a supported predecessor needs conversion, the app
