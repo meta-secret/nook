@@ -221,7 +221,7 @@ export function runRegistry(mode: string, directory = input) {
     'cargo',
     [
       ...(process.env.NOOK_FORMAT_REGISTRY_COVERAGE === '1'
-        ? ['llvm-cov', 'run', '--no-report', '--no-clean']
+        ? ['llvm-cov', 'run', '--no-report']
         : ['run']),
       '--quiet',
       '--locked',
