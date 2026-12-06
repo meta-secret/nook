@@ -94,9 +94,90 @@
     ]
   },
   "schemas": {
-    "vaultProjection": 1,
-    "vaultEvent": 3,
-    "identityEvent": 1,
-    "localIdentityKeyring": 1
+    "vaultProjection": {
+      "wireVersion": 1,
+      "version": "1.0.0",
+      "changes": [
+        {
+          "version": "1.0.0",
+          "summary": "The YAML projection stores encrypted records and vault architecture settings.",
+          "enumChanges": [
+            {
+              "operation": "observed",
+              "enumType": "VaultType",
+              "variants": [
+                "Simple",
+                "Sentinel"
+              ],
+              "behavior": "Simple uses per-device key envelopes; Sentinel uses threshold shares."
+            }
+          ]
+        }
+      ]
+    },
+    "vaultEvent": {
+      "wireVersion": 3,
+      "version": "3.0.0",
+      "changes": [
+        {
+          "version": "3.0.0",
+          "summary": "Epoch checkpoints require an explicit replacement for rotated metadata.",
+          "enumChanges": [
+            {
+              "operation": "changed",
+              "enumType": "VaultOperation",
+              "variants": [
+                "EpochCheckpoint"
+              ],
+              "before": "Wire schema 2 retained the prior metadata when rotated_meta_records was absent.",
+              "after": "Wire schema 3 requires rotated_meta_records; an empty list clears the metadata (ce40f9133278c428bab773c3e53c861f97788d7d)."
+            }
+          ]
+        }
+      ]
+    },
+    "identityEvent": {
+      "wireVersion": 1,
+      "version": "1.0.0",
+      "changes": [
+        {
+          "version": "1.0.0",
+          "summary": "Signed identity operations record membership and authorize vault access.",
+          "enumChanges": [
+            {
+              "operation": "observed",
+              "enumType": "IdentityControlOperation",
+              "variants": [
+                "MemberJoinRequested",
+                "MemberApproved"
+              ],
+              "behavior": "Approval identifies the joining app and its vault key grants."
+            }
+          ]
+        }
+      ]
+    },
+    "localIdentityKeyring": {
+      "wireVersion": 1,
+      "version": "1.0.0",
+      "changes": [
+        {
+          "version": "1.0.0",
+          "summary": "Each identity and app entry holds a wrapped app key and an encrypted signing seed.",
+          "enumChanges": [
+            {
+              "operation": "observed",
+              "enumType": "WrappedDeviceIdentity",
+              "variants": [
+                "PasskeyWrappedLocal",
+                "PasskeyDerived",
+                "Pin"
+              ],
+              "behavior": "The stored protection variant selects how to recover the app key."
+            }
+          ]
+        }
+      ]
+    }
   }
 }

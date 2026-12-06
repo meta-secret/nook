@@ -17,6 +17,7 @@
 mod auth;
 mod crypto;
 mod errors;
+pub mod format_history;
 mod secrets;
 pub mod simple_release;
 mod sync;
@@ -70,7 +71,7 @@ pub use vault::secret_history::{
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
     VaultGenerationStore, VaultGenerationValue, VaultMigrationPlan, VaultMigrationStep,
 };

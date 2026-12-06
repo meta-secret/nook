@@ -14,6 +14,8 @@ pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
 use std::collections::BTreeMap;
 
+use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tsify::Tsify;
@@ -40,7 +42,33 @@ pub enum VaultGenerationOpen {
     UpdateRequired,
 }
 
+/// Release metadata for the selected browser layout. The version string is
+/// produced from the layout's typed semantic version declaration.
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+pub struct SimpleVaultSchema {
+    format: VaultGenerationFormat,
+    version: String,
+    changes: Vec<FormatChange>,
+}
+
 impl VaultGenerationFormat {
+    pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
+        let version = match self {
+            Self::Baseline => Version::new(1, 0, 0),
+            Self::Isolated => Version::new(2, 0, 0),
+        };
+        let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
+        let changes = match self {
+            Self::Baseline => history.recent_at(&version)?,
+            Self::Isolated => history.recent_current(&version)?,
+        };
+        Ok(SimpleVaultSchema {
+            format: self,
+            changes,
+            version: version.to_string(),
+        })
+    }
+
     /// Complete source-controlled physical history. Software release and semantic
     /// schema versions can change without another entry in this list.
     const ORDERED: &[Self] = &[Self::Baseline, Self::Isolated];

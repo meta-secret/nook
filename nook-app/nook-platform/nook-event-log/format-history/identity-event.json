@@ -1,0 +1,17 @@
+[
+  {
+    "version": "1.0.0",
+    "summary": "Signed identity operations record membership and authorize vault access.",
+    "enumChanges": [
+      {
+        "operation": "observed",
+        "enumType": "IdentityControlOperation",
+        "variants": [
+          "MemberJoinRequested",
+          "MemberApproved"
+        ],
+        "behavior": "Approval identifies the joining app and its vault key grants."
+      }
+    ]
+  }
+]
