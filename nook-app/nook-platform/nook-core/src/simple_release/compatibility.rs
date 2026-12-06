@@ -38,9 +38,19 @@ pub enum SimpleKeyringHeader {
     Unknown,
 }
 
+/// Only checks for explicit, metadata-visible blockers; normal admission always runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleLocalMigration {
+    NoKnownBlocker,
+    Blocked,
+    Unknown,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SimpleLocalGeneration {
+    pub migration: SimpleLocalMigration,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
     pub contents: SimpleLocalContents,
@@ -82,17 +92,85 @@ pub struct SimpleReleaseCapabilities {
     reader_profile: HeaderProfile,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishedEvidence<'a> {
+    tag: &'a str,
+    commit: &'a str,
+    path: &'a str,
+    source_sha256: &'a str,
+}
+
+#[derive(Deserialize)]
+struct HistoricalReader {
+    tag: String,
+    commit: String,
+    path: String,
+    sources: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoricalReaders {
+    vault_capabilities: SimpleReleaseCapabilities,
+    readers: Vec<HistoricalReader>,
+}
+
+impl HistoricalReaders {
+    fn corroborates(&self, entry: &super::Entry, profile: &SimpleReleaseCapabilities) -> bool {
+        let Some(digest) = entry.source_sha256.as_str() else {
+            return false;
+        };
+        if digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return false;
+        }
+        let measured = PublishedEvidence::deserialize(&entry.vault_capability_evidence)
+            .ok()
+            .is_some_and(|proof| {
+                proof.tag == entry.tag
+                    && proof.commit == entry.commit
+                    && proof.path == entry.path
+                    && proof.source_sha256 == digest
+            });
+        if !entry.vault_capability_evidence.is_null() && !measured {
+            return false;
+        }
+        // Original binaries predate the embedded capability report. Their measured identity
+        // is pinned independently of the mutable index. Their digests cannot label new tags.
+        if let Some(original) = self
+            .readers
+            .iter()
+            .find(|record| record.tag == entry.tag || record.sources.iter().any(|s| s == digest))
+        {
+            return original.tag == entry.tag
+                && original.commit == entry.commit
+                && original.path == entry.path
+                && original.sources.iter().any(|s| s == digest)
+                && self.vault_capabilities == *profile;
+        }
+        measured
+    }
+}
+
 impl SimpleReleaseCapabilities {
     #[must_use]
     pub fn compiled(direct: VaultGenerationFormat) -> Self {
         // The supported profile corresponds to the exact version check in LocalIdentityKeyring::validate.
         const { assert!(LOCAL_IDENTITY_KEYRING_VERSION == 1) };
-        let migration_sources = direct
-            .lineage()
-            .formats()
+        // These are the entry points of the actual browser storage adapter. Adding a new
+        // writer requires an explicit decision about its direct reader and migration sources.
+        let declared_sources: &[VaultGenerationFormat] = match direct {
+            VaultGenerationFormat::Baseline => &[],
+            VaultGenerationFormat::Isolated => &[VaultGenerationFormat::Baseline],
+        };
+        let migration_sources = declared_sources
             .iter()
             .copied()
-            .filter(|&source| source != direct && source.migration_to(direct).is_ok())
+            .filter(|source| source.migration_to(direct).is_ok())
             .collect();
         Self {
             schema_version: 1,
@@ -102,11 +180,18 @@ impl SimpleReleaseCapabilities {
         }
     }
 
-    fn read(entry: &super::Entry, row: &SimpleReleaseRow) -> Option<Self> {
+    fn read(
+        entry: &super::Entry,
+        row: &SimpleReleaseRow,
+        historical: &HistoricalReaders,
+    ) -> Option<Self> {
         if row.tag == "v3.0.1" && (row.commit != Release::BASELINE_COMMIT || !row.baseline) {
             return None;
         }
         let profile: Self = serde_json::from_value(entry.vault_capabilities.clone()).ok()?;
+        if !historical.corroborates(entry, &profile) {
+            return None;
+        }
         let target = if row.baseline && entry.vault_format_lineage.is_null() {
             VaultGenerationFormat::Baseline
         } else {
@@ -147,6 +232,16 @@ pub struct SimpleCompatibilityReport {
 }
 
 impl SimpleLocalGeneration {
+    fn has_observation(&self) -> bool {
+        match self.state {
+            SimpleLocalState::Staged | SimpleLocalState::Unknown => true,
+            _ => {
+                self.contents != SimpleLocalContents::None
+                    || self.keyring != SimpleKeyringHeader::Absent
+            }
+        }
+    }
+
     fn visibly_empty(&self) -> bool {
         matches!(
             self.state,
@@ -190,7 +285,9 @@ impl SimpleLocalGeneration {
         }
         // The reader opens its native destination first. Migration selects the newest live
         // predecessor, so every intervening namespace must also be demonstrably unused.
-        if self.state == SimpleLocalState::Retained {
+        if self.state == SimpleLocalState::Retained
+            || self.migration != SimpleLocalMigration::NoKnownBlocker
+        {
             return Status::Unknown;
         }
         let lineage = reader.direct.lineage();
@@ -221,6 +318,8 @@ impl SimpleCompatibilityReport {
     pub fn read(catalog_json: &str, inventory: SimpleLocalInventory) -> Self {
         let catalog = serde_json::from_str::<Catalog>(catalog_json).ok();
         let releases = catalog.as_ref().and_then(|c| {
+            let historical: HistoricalReaders =
+                serde_json::from_str(include_str!("historical-readers.json")).ok()?;
             let SimpleReleaseCatalog::Available { releases, .. } =
                 c.validate(&SimpleReleaseBuild::Unknown)?
             else {
@@ -237,7 +336,7 @@ impl SimpleCompatibilityReport {
                     .map(|row| {
                         let reader = entries
                             .get(row.tag.as_str())
-                            .and_then(|e| SimpleReleaseCapabilities::read(e, &row));
+                            .and_then(|e| SimpleReleaseCapabilities::read(e, &row, &historical));
                         (row, reader)
                     })
                     .collect::<Vec<_>>(),
@@ -264,14 +363,7 @@ impl SimpleCompatibilityReport {
                     && g.keyring != SimpleKeyringHeader::Unknown
             })
         });
-        for generation in observed.values().filter(|g| {
-            !g.visibly_empty()
-                && !(matches!(
-                    g.state,
-                    SimpleLocalState::Active | SimpleLocalState::Retained
-                ) && g.contents == SimpleLocalContents::None
-                    && g.keyring == SimpleKeyringHeader::Absent)
-        }) {
+        for generation in observed.values().filter(|g| g.has_observation()) {
             let rows = releases
                 .iter()
                 .flatten()
@@ -351,6 +443,7 @@ mod tests {
         keyring: SimpleKeyringHeader,
     ) -> SimpleLocalGeneration {
         SimpleLocalGeneration {
+            migration: SimpleLocalMigration::NoKnownBlocker,
             format,
             state,
             contents,
@@ -375,8 +468,23 @@ mod tests {
     }
     fn entry(tag: &str, format: VaultGenerationFormat) -> Value {
         let original = tag == "v3.0.1";
-        json!({"tag":tag,"commit":if original{Release::BASELINE_COMMIT}else{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-        "path": if original{"/simple/".to_owned()}else{format!("/releases/{tag}/")},
+        let commit = if original {
+            Release::BASELINE_COMMIT
+        } else {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        };
+        let path = if original {
+            "/simple/".to_owned()
+        } else {
+            format!("/releases/{tag}/")
+        };
+        let digest = if original {
+            "6d9107e9be5fe8cc4b08e7b5f64d64ff93c7fde7e351ac9c976849ded5910157".to_owned()
+        } else {
+            "aa".repeat(32)
+        };
+        let proof = json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest});
+        json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest, "vaultCapabilityEvidence":if original{Value::Null}else{proof},
         "vaultFormatLineage":format.lineage(),"vaultCapabilities":SimpleReleaseCapabilities::compiled(format)})
     }
     fn report(
@@ -388,8 +496,22 @@ mod tests {
             SimpleLocalInventory::Observed { generations },
         )
     }
-    fn statuses(group: &SimpleCompatibilityGroup) -> Vec<SimpleCompatibilityStatus> {
-        group.releases.iter().map(|r| r.status).collect()
+    fn rows(
+        report: &SimpleCompatibilityReport,
+        format: VaultGenerationFormat,
+    ) -> impl Iterator<Item = &SimpleCompatibilityRow> {
+        report
+            .groups
+            .iter()
+            .filter(move |g| g.format == format)
+            .flat_map(|g| &g.releases)
+    }
+
+    fn statuses(
+        report: &SimpleCompatibilityReport,
+        format: VaultGenerationFormat,
+    ) -> Vec<SimpleCompatibilityStatus> {
+        rows(report, format).map(|r| r.status).collect()
     }
     #[test]
     fn physical_copies_prevent_recommending_a_release_that_silently_opens_another_vault() {
@@ -401,15 +523,15 @@ mod tests {
         let two = report(&archives, vec![vault(Baseline), vault(Isolated)]);
         assert!(two.inventory_complete && two.catalog_available);
         assert_eq!(two.groups.len(), 2);
-        assert_eq!(statuses(&two.groups[0]), [Direct, Incompatible, Direct]);
-        assert!(two.groups[0].releases[2].baseline_reader);
-        assert!(!two.groups[1].releases[2].baseline_reader);
+        assert_eq!(statuses(&two, Baseline), [Direct, Incompatible, Direct]);
+        assert!(rows(&two, Baseline).any(|r| r.tag == "v3.0.1" && r.baseline_reader));
+        assert!(rows(&two, Isolated).all(|r| !r.baseline_reader));
         assert_eq!(
-            statuses(&two.groups[1]),
+            statuses(&two, Isolated),
             [Incompatible, Direct, Incompatible]
         );
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
-        assert_eq!(statuses(&one.groups[0]), [Direct, Migration, Direct]);
+        assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
     }
     #[test]
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
@@ -417,12 +539,18 @@ mod tests {
         let mut base = vault(Baseline);
         base.keyring = SimpleKeyringHeader::Other;
         assert_eq!(
-            statuses(&report(&archives, vec![base.clone(), absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![base.clone(), absent(Isolated)]),
+                Baseline
+            ),
             [Incompatible, Incompatible]
         );
         base.keyring = SimpleKeyringHeader::Unknown;
         assert_eq!(
-            statuses(&report(&archives, vec![base.clone(), absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![base.clone(), absent(Isolated)]),
+                Baseline
+            ),
             [Unknown, Unknown]
         );
         for state in [SimpleLocalState::Staged, SimpleLocalState::Unknown] {
@@ -433,8 +561,8 @@ mod tests {
                 SimpleKeyringHeader::Absent,
             );
             let result = report(&archives, vec![vault(Baseline), source]);
-            assert_eq!(statuses(&result.groups[0]), [Unknown, Direct]);
-            assert_eq!(statuses(&result.groups[1]), [Unknown, Unknown]);
+            assert_eq!(statuses(&result, Baseline), [Unknown, Direct]);
+            assert_eq!(statuses(&result, Isolated), [Unknown, Unknown]);
         }
         let retained = copy(
             Baseline,
@@ -443,7 +571,10 @@ mod tests {
             SimpleKeyringHeader::V1,
         );
         assert_eq!(
-            statuses(&report(&archives, vec![retained, absent(Isolated)]).groups[0]),
+            statuses(
+                &report(&archives, vec![retained, absent(Isolated)]),
+                Baseline
+            ),
             [Unknown, Direct]
         );
     }
@@ -474,14 +605,14 @@ mod tests {
         }
         let local = vec![vault(Baseline), absent(Isolated)];
         assert_eq!(
-            statuses(&report(&entries, local.clone()).groups[0]),
+            statuses(&report(&entries, local.clone()), Baseline),
             [Unknown; 4]
         );
         let badpath =
             json!({"tag":"v3.1.0","commit":Release::BASELINE_COMMIT,"path":"//elsewhere/"});
         let result = report(&[badpath], local);
         assert!(!result.catalog_available);
-        assert!(result.groups[0].releases.is_empty());
+        assert!(rows(&result, Baseline).next().is_none());
     }
     #[test]
     fn no_known_vault_is_distinct_from_unavailable_or_duplicate_inventory() {
@@ -494,5 +625,46 @@ mod tests {
         assert!(!duplicate.inventory_complete && duplicate.groups.is_empty());
         let denied = SimpleCompatibilityReport::read("{}", SimpleLocalInventory::Unavailable);
         assert!(!denied.inventory_complete && !denied.catalog_available);
+    }
+    #[test]
+    fn archive_revision_and_artifact_evidence_must_agree_before_recommending_a_reader() {
+        let cases = [
+            ("v3.0.1", "commit", json!("bb".repeat(20))),
+            ("v3.0.1", "sourceSha256", json!("bb".repeat(32))),
+            ("v3.0.1", "sourceSha256", Value::Null),
+            (
+                "v3.1.0",
+                "sourceSha256",
+                json!("ee46365d012ad330715472eeb6da479ee3c84a5aa008960ab3dfa59ecee7a0c7"),
+            ),
+            ("v4.0.0", "vaultCapabilityEvidence", Value::Null),
+            ("v4.0.0", "sourceSha256", json!("BB".repeat(32))),
+            ("v4.0.0", "sourceSha256", json!("bb".repeat(32))),
+        ];
+        for (tag, field, replacement) in cases {
+            let mut item = entry(tag, Baseline);
+            if let Some(row) = item.as_object_mut() {
+                row.insert(field.to_owned(), replacement);
+            }
+            assert_eq!(
+                statuses(
+                    &report(&[item], vec![vault(Baseline), absent(Isolated)]),
+                    Baseline
+                ),
+                [Unknown]
+            );
+        }
+    }
+    #[test]
+    fn known_blockers_and_unexamined_migration_state_preserve_direct_access_only() {
+        let releases = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
+        for indicator in [SimpleLocalMigration::Blocked, SimpleLocalMigration::Unknown] {
+            let mut base = vault(Baseline);
+            base.migration = indicator;
+            assert_eq!(
+                statuses(&report(&releases, vec![base, absent(Isolated)]), Baseline),
+                [Unknown, Direct]
+            );
+        }
     }
 }

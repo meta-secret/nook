@@ -159,6 +159,10 @@ struct Entry {
     #[serde(default)]
     vault_capabilities: serde_json::Value,
     #[serde(default)]
+    source_sha256: serde_json::Value,
+    #[serde(default)]
+    vault_capability_evidence: serde_json::Value,
+    #[serde(default)]
     released_at: serde_json::Value,
     #[serde(default)]
     publication_pending: serde_json::Value,
