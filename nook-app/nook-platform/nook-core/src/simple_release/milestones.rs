@@ -28,7 +28,7 @@ impl StableArchive {
         }
         let mut milestones = BTreeMap::new();
         for (target, first) in earliest {
-            let Some(from) = target.lineage().predecessor() else {
+            let Some(from) = target.predecessor() else {
                 continue;
             };
             let ambiguous = archives.iter().any(|other| {
@@ -41,7 +41,7 @@ impl StableArchive {
             if !ambiguous {
                 milestones.insert(
                     first.tag.clone(),
-                    SimpleReleaseMigration { from, to: target },
+                    SimpleReleaseMigration::Boundary { from, to: target },
                 );
             }
         }

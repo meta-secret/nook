@@ -79,6 +79,20 @@ pub enum SimpleUnavailableKind {
 }
 
 #[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleBoundaryKind {
+    #[default]
+    Boundary,
+}
+
+#[derive(Default, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum SimpleOrdinaryKind {
+    #[default]
+    Ordinary,
+}
+
+#[derive(Default, Serialize, Tsify)]
 pub struct SimpleReleaseKinds {
     pub tagged: SimpleTaggedKind,
     pub development: SimpleDevelopmentKind,
@@ -86,6 +100,8 @@ pub struct SimpleReleaseKinds {
     pub unknown: SimpleUnknownKind,
     pub available: SimpleAvailableKind,
     pub unavailable: SimpleUnavailableKind,
+    pub boundary: SimpleBoundaryKind,
+    pub ordinary: SimpleOrdinaryKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
@@ -96,14 +112,18 @@ pub struct SimpleReleaseRow {
     pub active: bool,
     pub latest: bool,
     pub baseline: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub migration: Option<SimpleReleaseMigration>,
+    pub migration: SimpleReleaseMigration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
-pub struct SimpleReleaseMigration {
-    pub from: VaultGenerationFormat,
-    pub to: VaultGenerationFormat,
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleReleaseMigration {
+    /// No migration milestone can be attributed to this exact release.
+    Ordinary,
+    Boundary {
+        from: VaultGenerationFormat,
+        to: VaultGenerationFormat,
+    },
 }
 
 #[derive(Deserialize)]
@@ -261,7 +281,7 @@ impl Catalog {
                 active,
                 latest: false,
                 baseline,
-                migration: None,
+                migration: SimpleReleaseMigration::Ordinary,
             };
             if rows.insert(release, row).is_some() {
                 return None;
@@ -280,8 +300,13 @@ impl Catalog {
         let mut releases = Vec::with_capacity(ordered.len());
         let mut milestones = Vec::new();
         for (_, mut row) in ordered {
-            row.migration = migrations.remove(&row.tag);
-            if row.baseline || row.latest || row.migration.is_some() {
+            row.migration = migrations
+                .remove(&row.tag)
+                .unwrap_or(SimpleReleaseMigration::Ordinary);
+            if row.baseline
+                || row.latest
+                || matches!(row.migration, SimpleReleaseMigration::Boundary { .. })
+            {
                 milestones.push(row.clone());
             }
             releases.push(row);
@@ -379,10 +404,10 @@ mod tests {
         assert_eq!(intro.tag, "v5.0.0");
         assert_eq!(
             intro.migration,
-            Some(SimpleReleaseMigration {
+            SimpleReleaseMigration::Boundary {
                 from: VaultGenerationFormat::Baseline,
                 to: VaultGenerationFormat::Isolated
-            })
+            }
         );
         assert!(
             releases
@@ -421,13 +446,15 @@ mod tests {
         let [latest, intro, baseline] = milestones.as_slice() else {
             panic!("three proven milestones")
         };
-        assert!(latest.latest && latest.migration.is_none());
+        assert!(latest.latest && latest.migration == SimpleReleaseMigration::Ordinary);
         assert_eq!(intro.tag, "v3.1.0");
-        assert!(intro.migration.is_some() && baseline.baseline);
+        assert!(
+            matches!(intro.migration, SimpleReleaseMigration::Boundary { .. }) && baseline.baseline
+        );
         assert!(
             releases
                 .iter()
-                .any(|row| row.tag == "v4.0.0" && row.migration.is_none())
+                .any(|row| row.tag == "v4.0.0" && row.migration == SimpleReleaseMigration::Ordinary)
         );
     }
 
@@ -467,7 +494,11 @@ mod tests {
             };
             assert_eq!(releases.len(), 3);
             assert_eq!(milestones.len(), 2);
-            assert!(releases.iter().all(|row| row.migration.is_none()));
+            assert!(
+                releases
+                    .iter()
+                    .all(|row| row.migration == SimpleReleaseMigration::Ordinary)
+            );
         }
     }
 
@@ -479,7 +510,7 @@ mod tests {
             panic!("valid")
         };
         assert!(
-            matches!(milestones.as_slice(),[row] if row.baseline && row.latest && row.migration.is_none())
+            matches!(milestones.as_slice(),[row] if row.baseline && row.latest && row.migration == SimpleReleaseMigration::Ordinary)
         );
         for row in [
             json!({"tag":"v3.0.1","commit":"f".repeat(40),"path":"/simple/"}),
@@ -495,7 +526,7 @@ mod tests {
                 panic!("valid archive")
             };
             assert!(
-                matches!(releases.as_slice(),[row] if !row.baseline && row.latest && row.migration.is_none())
+                matches!(releases.as_slice(),[row] if !row.baseline && row.latest && row.migration == SimpleReleaseMigration::Ordinary)
             );
         }
     }
@@ -508,6 +539,7 @@ mod tests {
             json!({
                 "tagged":"tagged", "development":"development", "preview":"preview",
                 "unknown":"unknown", "available":"available", "unavailable":"unavailable",
+                "boundary":"boundary", "ordinary":"ordinary",
             })
         );
         let switcher = serde_json::to_value(view(&stamp("v3.2.0"), &[], "/"))?;
