@@ -72,7 +72,7 @@ pub use vault::secret_history::{
 pub use vault::vault_generation::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
-    VaultGenerationStore, VaultGenerationValue,
+    VaultGenerationStore, VaultGenerationValue, VaultMigrationPlan, VaultMigrationStep,
 };
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,

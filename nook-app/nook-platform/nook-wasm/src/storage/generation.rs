@@ -4,19 +4,21 @@ use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_core::{
-    VaultGenerationImage, VaultGenerationMigrationError, VaultGenerationStore, VaultGenerationValue,
+    VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
 };
 use rexie::{Transaction, TransactionMode};
 use std::collections::BTreeMap;
-use std::iter;
 use wasm_bindgen::JsCast;
 
 mod lock;
 mod retirement;
+mod route;
 use lock::GenerationLock;
+use route::GenerationRoute;
 
 pub(super) const CONTROL: &str = "generation";
 const STATE: &str = "state";
+const SOURCE_DATABASE: &str = "source_database";
 // Reserved projection metadata. Historical readers address their own named projection keys.
 const COMMITTED_LOCATOR: &str = "simple_generation_2_committed_image_sha256";
 const ACTIVE: &str = "active";
@@ -39,10 +41,20 @@ pub(super) enum GenerationDatabase {
 }
 
 impl GenerationDatabase {
-    /// Oldest first. Never change a released format's database name. The
-    /// original independently writable `nook_db` is outside managed retention.
-    const MANAGED: &[Self] = &[Self::IsolatedV2];
-    pub(super) const CURRENT: Self = Self::IsolatedV2;
+    pub(super) fn for_format(format: VaultGenerationFormat) -> Self {
+        match format {
+            VaultGenerationFormat::Baseline => Self::BaselineInspection,
+            VaultGenerationFormat::Isolated => Self::IsolatedV2,
+        }
+    }
+
+    fn locator_key(self) -> Result<&'static str, NookError> {
+        match self {
+            Self::Baseline | Self::BaselineInspection => Err(SimpleGeneration::failure()),
+            Self::IsolatedV2 => Ok(COMMITTED_LOCATOR),
+        }
+    }
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Baseline | Self::BaselineInspection => "nook_db",
@@ -79,10 +91,7 @@ impl SimpleGeneration {
     }
 
     pub(super) const fn uses_isolated_layout() -> bool {
-        matches!(
-            nook_core::VaultGenerationFormat::Baseline.open_with(Self::native_format()),
-            nook_core::VaultGenerationOpen::UpgradeRequired
-        )
+        !matches!(Self::native_format(), VaultGenerationFormat::Baseline)
     }
 
     fn failure() -> NookError {
@@ -141,7 +150,10 @@ impl SimpleGeneration {
     }
 
     pub(super) async fn open_active() -> Result<NookDatabase, NookError> {
-        let database = NookDatabase::open_named_database(GenerationDatabase::CURRENT).await?;
+        let database = NookDatabase::open_named_database(GenerationDatabase::for_format(
+            Self::native_format(),
+        ))
+        .await?;
         if !matches!(
             Self::durable_state(&database).await?,
             GenerationState::Active | GenerationState::Retained(_)
@@ -187,126 +199,27 @@ impl SimpleGeneration {
     async fn open_or_migrate(
         choice: MigrationChoice,
     ) -> Result<SimpleVaultMigrationStatus, NookError> {
-        let target = NookDatabase::open_named_database(GenerationDatabase::CURRENT).await?;
+        let target = NookDatabase::open_named_database(GenerationDatabase::for_format(
+            Self::native_format(),
+        ))
+        .await?;
         let state = Self::durable_state(&target).await?;
         match state {
             GenerationState::Active | GenerationState::Retained(_) => {
                 return Ok(SimpleVaultMigrationStatus::Ready);
             }
             GenerationState::Retired => return Ok(SimpleVaultMigrationStatus::Retired),
+            GenerationState::Staged
+                if GenerationRoute::recover_staged(Self::native_format(), &target).await? =>
+            {
+                return Ok(SimpleVaultMigrationStatus::Ready);
+            }
             GenerationState::Empty | GenerationState::Staged => {}
         }
-        let source = Self::baseline_reader().await?;
-        Self::decide(&source, &target, state, choice).await
-    }
-
-    async fn decide(
-        source: &NookDatabase,
-        target: &NookDatabase,
-        target_state: GenerationState,
-        choice: MigrationChoice,
-    ) -> Result<SimpleVaultMigrationStatus, NookError> {
-        if let Some(locator) = Self::locator(source).await? {
-            Self::activate(target, &locator).await?;
-            return Ok(SimpleVaultMigrationStatus::Ready);
-        }
-        let original = Self::snapshot(source).await?;
-        if original.is_empty() && target_state == GenerationState::Staged {
-            // An explicit erase in the old release can remove the source after
-            // staging. Never replace this surviving candidate with an empty copy.
-            return Err(Self::failure());
-        }
-        match original.validate_migration() {
-            Ok(()) => {}
-            Err(VaultGenerationMigrationError::ProtectionRequired) => {
-                return Ok(SimpleVaultMigrationStatus::DeviceProtectionRequired);
-            }
-            Err(VaultGenerationMigrationError::PendingOutbox) => {
-                return Ok(SimpleVaultMigrationStatus::PendingOutbox);
-            }
-            Err(_) => return Err(Self::failure()),
-        }
-        if !original.is_empty() && matches!(choice, MigrationChoice::Inspect) {
-            return Ok(SimpleVaultMigrationStatus::MigrationRequired);
-        }
-        Self::transfer(source, target, &original).await?;
-        Ok(SimpleVaultMigrationStatus::Ready)
-    }
-
-    async fn locator(database: &NookDatabase) -> Result<Option<nook_core::Sha256Hex>, NookError> {
-        let tx = database
-            .transaction(&["projections"], TransactionMode::ReadOnly)
-            .map_err(Self::database_error)?;
-        let value = tx
-            .store("projections")
-            .map_err(Self::database_error)?
-            .get(JsString::from(COMMITTED_LOCATOR).into())
+        let (format, source) = GenerationRoute::source_for(Self::native_format()).await?;
+        GenerationRoute::between(format, Self::native_format())?
+            .decide(&source, &target, state, choice)
             .await
-            .map_err(Self::database_error)?;
-        let locator = value
-            .map(|value| {
-                let text = value.dyn_into::<JsString>().map_err(|_| Self::failure())?;
-                nook_core::Sha256Hex::parse(&Self::text(&text)?).map_err(|_| Self::failure())
-            })
-            .transpose()?;
-        Self::finish(tx).await?;
-        Ok(locator)
-    }
-
-    async fn transfer(
-        source: &NookDatabase,
-        target: &NookDatabase,
-        original: &VaultGenerationImage,
-    ) -> Result<(), NookError> {
-        // The native lock prevents two new releases from replacing each
-        // other's stages. Old writers are fenced separately by publish_source.
-        let locator = Self::seal(target, original).await?;
-        Self::publish_source(source, original, &locator).await?;
-        // Loss of power after publish_source is recovered from this exact
-        // committed locator. No normal writer may open a merely staged target.
-        Self::activate(target, &locator).await
-    }
-
-    async fn seal(
-        target: &NookDatabase,
-        original: &VaultGenerationImage,
-    ) -> Result<nook_core::Sha256Hex, NookError> {
-        let candidate = original.migrate().map_err(|_| Self::failure())?;
-        Self::stage(target, candidate).await?;
-        let reopened = Self::snapshot(target).await?;
-        candidate.verify(&reopened).map_err(|_| Self::failure())?;
-        Ok(reopened.fingerprint())
-    }
-
-    async fn publish_source(
-        source: &NookDatabase,
-        original: &VaultGenerationImage,
-        locator: &nook_core::Sha256Hex,
-    ) -> Result<(), NookError> {
-        // All reads and the single publication write are native requests in
-        // one transaction over the entire source. No cross-database await.
-        let tx = source
-            .transaction(
-                &VaultGenerationStore::ALL.map(VaultGenerationStore::as_str),
-                TransactionMode::ReadWrite,
-            )
-            .map_err(Self::database_error)?;
-        let result = async {
-            original
-                .verify(&Self::read(&tx).await?)
-                .map_err(|_| Self::failure())?;
-            tx.store("projections")
-                .map_err(Self::database_error)?
-                .add(
-                    &JsString::from(locator.as_str()),
-                    Some(&JsString::from(COMMITTED_LOCATOR)),
-                )
-                .await
-                .map_err(Self::database_error)?;
-            Ok(())
-        }
-        .await;
-        Self::finish_write(tx, result).await
     }
 
     async fn require_empty(tx: &Transaction) -> Result<(), NookError> {
@@ -400,17 +313,22 @@ impl SimpleGeneration {
         Ok(text)
     }
 
-    async fn stage(database: &NookDatabase, image: &VaultGenerationImage) -> Result<(), NookError> {
+    async fn stage(
+        database: &NookDatabase,
+        image: &VaultGenerationImage,
+        source_database: &str,
+    ) -> Result<(), NookError> {
         let tx = database
             .transaction(&ALL_STORES, TransactionMode::ReadWrite)
             .map_err(Self::database_error)?;
-        let result = Self::write_candidate(&tx, image).await;
+        let result = Self::write_candidate(&tx, image, source_database).await;
         Self::finish_write(tx, result).await
     }
 
     async fn write_candidate(
         tx: &Transaction,
         image: &VaultGenerationImage,
+        source_database: &str,
     ) -> Result<(), NookError> {
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
@@ -438,6 +356,14 @@ impl SimpleGeneration {
                     .map_err(Self::database_error)?;
             }
         }
+        tx.store(CONTROL)
+            .map_err(Self::database_error)?
+            .put(
+                &JsString::from(source_database),
+                Some(&JsString::from(SOURCE_DATABASE)),
+            )
+            .await
+            .map_err(Self::database_error)?;
         Self::set_state(tx, STAGED).await
     }
 
@@ -506,11 +432,14 @@ impl SimpleGeneration {
             return Ok(Vec::new());
         }
         let mut older = Vec::new();
-        for &generation in GenerationDatabase::MANAGED {
-            if generation.name() == GenerationDatabase::CURRENT.name() {
-                break;
+        let history = Self::native_format().lineage();
+        for &format in history.formats() {
+            if format != VaultGenerationFormat::Baseline && format != Self::native_format() {
+                older.push(
+                    NookDatabase::open_named_database(GenerationDatabase::for_format(format))
+                        .await?,
+                );
             }
-            older.push(NookDatabase::open_named_database(generation).await?);
         }
         Self::expired_from(&older).await
     }
@@ -558,11 +487,11 @@ impl SimpleGeneration {
     }
 
     async fn wipe_under_lock() -> Result<(), NookError> {
-        let names = iter::once(GenerationDatabase::Baseline.name()).chain(
-            GenerationDatabase::MANAGED
-                .iter()
-                .map(|database| database.name()),
-        );
+        let history = Self::native_format().lineage();
+        let names = history
+            .formats()
+            .iter()
+            .map(|format| GenerationDatabase::for_format(*format).name());
         Self::delete_all(names).await
     }
 
@@ -585,7 +514,7 @@ impl SimpleGeneration {
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-mod browser_tests {
+pub(super) mod browser_tests {
     //! Actual browser transactions are required to exercise IDB snapshot lifetime.
     use super::*;
     use nook_core::CompactToken;
@@ -593,10 +522,17 @@ mod browser_tests {
     use std::rc::Rc;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    struct BrowserFixture;
+    pub(super) struct BrowserFixture;
 
     impl BrowserFixture {
-        async fn database() -> anyhow::Result<NookDatabase> {
+        fn route() -> Result<GenerationRoute<'static, VaultGenerationFormat>, NookError> {
+            GenerationRoute::between(
+                VaultGenerationFormat::Baseline,
+                VaultGenerationFormat::Isolated,
+            )
+        }
+
+        pub(super) async fn database() -> anyhow::Result<NookDatabase> {
             let name = format!("nook-generation-test-{}", CompactToken::generate()?);
             let mut builder = Rexie::builder(&name).version(1);
             for name in ALL_STORES {
@@ -607,7 +543,7 @@ mod browser_tests {
             })
         }
 
-        async fn put(db: &NookDatabase, key: &str, value: &str) -> anyhow::Result<()> {
+        pub(super) async fn put(db: &NookDatabase, key: &str, value: &str) -> anyhow::Result<()> {
             let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
             tx.store("vault")?
                 .put(&JsString::from(value), Some(&JsString::from(key)))
@@ -623,12 +559,14 @@ mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "vault_registry", r#"{"vaults":[]}"#).await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        SimpleGeneration::transfer(&source, &candidate, &original).await?;
+        BrowserFixture::route()?
+            .transfer(&source, &candidate, &original)
+            .await?;
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Active);
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         let committed_source = SimpleGeneration::snapshot(&source).await?;
         assert_eq!(
-            SimpleGeneration::locator(&source).await?,
+            BrowserFixture::route()?.locator(&source).await?,
             Some(original.fingerprint())
         );
         let legacy_records: Vec<_> = committed_source.rows(VaultGenerationStore::Vault).collect();
@@ -648,27 +586,31 @@ mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "before").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = SimpleGeneration::seal(&candidate, &original).await?;
+        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
         BrowserFixture::put(&source, "active_vault_id", "after").await?;
         assert!(
-            SimpleGeneration::publish_source(&source, &original, &locator)
+            BrowserFixture::route()?
+                .publish_source(&source, &original, &locator)
                 .await
                 .is_err()
         );
-        assert!(SimpleGeneration::locator(&source).await?.is_none());
+        assert!(BrowserFixture::route()?.locator(&source).await?.is_none());
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Staged);
         let latest = SimpleGeneration::snapshot(&source).await?;
         assert!(
-            SimpleGeneration::decide(
-                &source,
-                &candidate,
-                GenerationState::Staged,
-                MigrationChoice::Inspect
-            )
-            .await?
+            BrowserFixture::route()?
+                .decide(
+                    &source,
+                    &candidate,
+                    GenerationState::Staged,
+                    MigrationChoice::Inspect
+                )
+                .await?
                 == SimpleVaultMigrationStatus::MigrationRequired
         );
-        SimpleGeneration::transfer(&source, &candidate, &latest).await?;
+        BrowserFixture::route()?
+            .transfer(&source, &candidate, &latest)
+            .await?;
         latest.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         Ok(())
     }
@@ -680,20 +622,23 @@ mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "first").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = SimpleGeneration::seal(&candidate, &original).await?;
-        SimpleGeneration::publish_source(&source, &original, &locator).await?;
+        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
+        BrowserFixture::route()?
+            .publish_source(&source, &original, &locator)
+            .await?;
         // Simulate process loss before target activation, followed by an old
         // release saving a new edit after the commit point.
         BrowserFixture::put(&source, "active_vault_id", "later").await?;
         let saved = SimpleGeneration::snapshot(&source).await?;
         assert!(
-            SimpleGeneration::decide(
-                &source,
-                &candidate,
-                GenerationState::Staged,
-                MigrationChoice::Inspect
-            )
-            .await?
+            BrowserFixture::route()?
+                .decide(
+                    &source,
+                    &candidate,
+                    GenerationState::Staged,
+                    MigrationChoice::Inspect
+                )
+                .await?
                 == SimpleVaultMigrationStatus::Ready
         );
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
@@ -706,18 +651,21 @@ mod browser_tests {
         let source = BrowserFixture::database().await?;
         let candidate = BrowserFixture::database().await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = SimpleGeneration::seal(&candidate, &original).await?;
-        SimpleGeneration::publish_source(&source, &original, &locator).await?;
+        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
+        BrowserFixture::route()?
+            .publish_source(&source, &original, &locator)
+            .await?;
         BrowserFixture::put(&candidate, "changed", "value").await?;
         assert!(
-            SimpleGeneration::decide(
-                &source,
-                &candidate,
-                GenerationState::Staged,
-                MigrationChoice::Inspect
-            )
-            .await
-            .is_err()
+            BrowserFixture::route()?
+                .decide(
+                    &source,
+                    &candidate,
+                    GenerationState::Staged,
+                    MigrationChoice::Inspect
+                )
+                .await
+                .is_err()
         );
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Staged);
         Ok(())
@@ -730,19 +678,20 @@ mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "survives").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        SimpleGeneration::seal(&candidate, &original).await?;
+        BrowserFixture::route()?.seal(&candidate, &original).await?;
         let tx = source.transaction(&["vault"], TransactionMode::ReadWrite)?;
         tx.store("vault")?.clear().await?;
         SimpleGeneration::finish(tx).await?;
         assert!(
-            SimpleGeneration::decide(
-                &source,
-                &candidate,
-                GenerationState::Staged,
-                MigrationChoice::Inspect
-            )
-            .await
-            .is_err()
+            BrowserFixture::route()?
+                .decide(
+                    &source,
+                    &candidate,
+                    GenerationState::Staged,
+                    MigrationChoice::Inspect
+                )
+                .await
+                .is_err()
         );
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         Ok(())
