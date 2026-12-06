@@ -166,9 +166,9 @@
         >
       {/if}
       {#if configured_vault_application_is_simple()}
-        <a class="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-sm font-medium leading-tight text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
-          {vault.t(I18N_KEYS.ReleaseCatalogNavigation)}
-          <ChevronDown class="size-3.5 shrink-0 max-[400px]:hidden" aria-hidden="true" />
+        <a class="nk-cut-foot inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 text-sm font-medium leading-tight text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground max-[400px]:gap-1 max-[400px]:px-1.5 max-[360px]:gap-0.5 max-[360px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+          <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
+          <ChevronDown class="size-3.5 shrink-0 max-[400px]:size-3 max-[360px]:size-2.5" aria-hidden="true" />
         </a>
       {/if}
       {#if setupVaultName}
@@ -179,7 +179,7 @@
       {/if}
     </div>
 
-    <div class="flex shrink-0 items-center gap-2">
+    <div class="flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
       {#if authenticatedSessionControlsVisible}
         {#if !guidedSetup}
           <Button
