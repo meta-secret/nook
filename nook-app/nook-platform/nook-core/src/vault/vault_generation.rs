@@ -78,6 +78,12 @@ impl VaultGenerationFormat {
     /// schema versions can change without another entry in this list.
     const ORDERED: &[Self] = &[Self::Baseline, Self::Isolated];
 
+    /// Known physical database formats inspected by the compatibility observer.
+    #[must_use]
+    pub const fn known_formats() -> &'static [Self] {
+        Self::ORDERED
+    }
+
     pub(crate) fn predecessor(self) -> Option<Self> {
         Self::ORDERED
             .iter()
