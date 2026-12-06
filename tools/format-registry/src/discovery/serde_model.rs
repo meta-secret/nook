@@ -111,3 +111,68 @@ pub(super) fn definition(value: &Value) -> Result<Value> {
     };
     Ok(out)
 }
+
+/// Field-level custom serializers bypass the field type's normal Serde implementation.
+/// The epoch field adapters describe the two paths used by today's format; new hooks
+/// must be bound explicitly to an adapter which validates their implementation.
+pub(super) fn check_hooks(owner: &str, node: &Value) -> Result<()> {
+    match node {
+        Value::Object(fields) => {
+            if let Some(attrs) = fields.get("attrs") {
+                for attr in array(attrs)? {
+                    let meta = syn::Attribute::parse_outer
+                        .parse_str(string(attr)?)
+                        .map_err(|e| err(e.to_string()))?;
+                    for item in meta {
+                        for option in item
+                            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                            .map_err(|e| err(e.to_string()))?
+                        {
+                            let Meta::NameValue(pair) = option else {
+                                continue;
+                            };
+                            let Some(option) = pair.path.get_ident() else {
+                                continue;
+                            };
+                            if !matches!(
+                                option.to_string().as_str(),
+                                "with" | "serialize_with" | "deserialize_with"
+                            ) {
+                                continue;
+                            }
+                            let syn::Expr::Lit(expr) = pair.value else {
+                                return Err(err("expected a literal Serde codec path"));
+                            };
+                            let syn::Lit::Str(hook) = expr.lit else {
+                                return Err(err("expected a string Serde codec path"));
+                            };
+                            let known = owner == "nook_event_log::event::VaultOperation"
+                                && option == "serialize_with"
+                                && matches!(
+                                    hook.value().as_str(),
+                                    "EpochMetadataState::serialize_epoch_metadata_state"
+                                        | "crate::EpochVaultName::serialize_epoch_vault_name"
+                                );
+                            if !known {
+                                return Err(err(format!(
+                                    "custom Serde field codec {owner} {} requires an explicit wire adapter",
+                                    hook.value()
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
+            for child in fields.values() {
+                check_hooks(owner, child)?;
+            }
+        }
+        Value::Array(children) => {
+            for child in children {
+                check_hooks(owner, child)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
