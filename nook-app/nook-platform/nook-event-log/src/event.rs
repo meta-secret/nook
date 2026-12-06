@@ -29,6 +29,8 @@ use serde_json::json;
 pub struct VaultEventSchemaVersion(u32);
 
 impl VaultEventSchemaVersion {
+    pub const CHANGE_HISTORY: &'static str = include_str!("../format-history/vault-event.json");
+
     /// Independently declared semantic version of the current writer contract.
     pub const SCHEMA_SEMVER: Version = Version::new(3, 0, 0);
 

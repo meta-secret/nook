@@ -157,6 +157,9 @@ pub struct LocalIdentityKeyring {
 }
 
 impl LocalIdentityKeyring {
+    pub const CHANGE_HISTORY: &'static str =
+        include_str!("../../format-history/local-identity-keyring.json");
+
     /// Independently declared semantic version of the current writer contract.
     pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
 
