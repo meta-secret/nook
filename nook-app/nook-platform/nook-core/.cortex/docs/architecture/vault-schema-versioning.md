@@ -15,6 +15,12 @@ This vault-specific contract follows the repository-wide
 
 ## Version axes
 
+The Nook product and its versioned packages use independent SemVer numbers.
+Vault formats keep the identifiers defined by their Rust owners. A stored
+integer selects a particular schema. A named browser layout such as
+`baseline` identifies a storage generation. Neither identifier has SemVer
+major, minor or patch components.
+
 - **App semver**
   - **Current value:** Release tag
   - **Owned by:** CI and deployment workflows
@@ -85,12 +91,13 @@ new release tag.
 
 ## Reading a release inventory
 
-The repository’s `release-manifest.json` inventories versions for its source
-tree. Its `manifestVersion` identifies the JSON layout. Rust supplies the
-current writer versions for the vault projection,
-vault event, identity event and local identity keyring. These values name
-the representation each writer emits. Supported reader ranges and
-migration preconditions belong to the individual format contracts.
+The checked-in [release-manifest.json](../../../../../../release-manifest.json)
+inventories versions for its source tree. Its integer `manifestVersion`
+(currently `1`) identifies the JSON envelope. Under `schemas`, Rust reports
+writer versions for `vaultProjection`, `vaultEvent`, `identityEvent` and
+`localIdentityKeyring`. Each value identifies what that writer emits.
+Supported reader versions and migration preconditions come from the
+individual format contracts.
 
 - **Package versions** cover the Cargo workspace members in
   `nook-app/nook-platform` and the `package.json` files at the root of
@@ -101,7 +108,7 @@ migration preconditions belong to the individual format contracts.
   A future native or mobile package can join the inventory once it has an
   owning manifest and a mapping for its package format.
 - **Release identity** binds that source inventory to an exact production
-  `product.tag` and source `product.commit` in the published
+  `product.tag` and the full source Git commit SHA in `product.commit` in the published
   `nook-release-manifest.json` asset. Package versions may stay fixed
   across several builds. The asset’s `simple.vaultFormatLineage` records
   the browser format reported by the shipped WASM. The release catalog’s
@@ -109,6 +116,27 @@ migration preconditions belong to the individual format contracts.
 - **Historical releases** retain the artifacts they originally published.
   Use the inventory asset for tags published through the new workflow.
   See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
+
+### Reading the packaged release manifest
+
+For a new tagged Simple build, packaging adds the exact product tag,
+source commit and compiled vault format lineage to the source inventory.
+It writes the result to `release-manifest.json` in the root of the Simple
+distribution before creating `nook-simple-site.tar.gz`. The GitHub Release
+asset `nook-release-manifest.json` contains those same bytes.
+
+- **Inspect an unpacked build.** Read `./release-manifest.json` alongside
+  the application files. Decode the JSON and check `manifestVersion`
+  before reading `product.tag`, `product.commit`, or the package and
+  schema versions. This works offline.
+- **Integrate a native client.** Package that file as a local resource
+  with the application whose release it describes. Read the bundled bytes
+  using the same JSON parser. If the file is missing or unsupported, report
+  release metadata as unavailable. The version lookup uses the installed
+  package as its only source.
+- **Inspect an older archive.** Simple `v3.0.1` and `v3.1.0` shipped
+  before the bundled release manifest. Use their original release metadata
+  when inspecting them.
 
 ## Changing a durable contract
 
