@@ -345,6 +345,7 @@ void test(
     archive.pack(fixture.active);
     const saved = join(fixture.cache, fixture.active.value + '.tar.gz');
     const bytes = readFileSync(saved);
+    assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the packaging time');
     fixture.writeSite(fixture.active, site);
     archive.pack(fixture.active);
     assert.deepEqual(readFileSync(saved), bytes);
