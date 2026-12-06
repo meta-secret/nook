@@ -50,7 +50,6 @@ pub struct SimpleVaultSchema {
 }
 
 impl VaultGenerationFormat {
-    #[must_use]
     pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
         let version = match self {
             Self::Baseline => Version::new(1, 0, 0),

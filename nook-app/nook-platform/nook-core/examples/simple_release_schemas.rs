@@ -38,7 +38,15 @@ struct WriterSchemas {
     local_identity_keyring: WriterSchema<u32>,
 }
 
-fn main() -> anyhow::Result<()> {
+#[derive(Debug, thiserror::Error)]
+enum ReportError {
+    #[error(transparent)]
+    History(#[from] FormatHistoryError),
+    #[error("Cannot write schema inventory: {0}")]
+    Output(#[from] serde_json::Error),
+}
+
+fn main() -> Result<(), ReportError> {
     let schemas = WriterSchemas {
         vault_projection: WriterSchema::read(
             VaultFormatDocument::current_schema_version().into(),

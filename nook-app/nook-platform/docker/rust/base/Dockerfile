@@ -798,11 +798,11 @@ RUN case "$WASM_BUILD_MODE" in \
            nook-wasm/Cargo.toml nook-wasm/src \
            nook-companion-core/Cargo.toml nook-companion-core/src \
            nook-app-common/Cargo.toml nook-app-common/src nook-app-common/locales \
-           nook-core/Cargo.toml nook-core/src \
+           nook-core/Cargo.toml nook-core/src nook-core/format-history \
            nook-authenticator-domain/Cargo.toml nook-authenticator-domain/src \
-           nook-auth2/Cargo.toml nook-auth2/src \
+           nook-auth2/Cargo.toml nook-auth2/src nook-auth2/format-history \
            nook-replication/Cargo.toml nook-replication/src \
-           nook-event-log/Cargo.toml nook-event-log/src \
+           nook-event-log/Cargo.toml nook-event-log/src nook-event-log/format-history \
            \( -name '*.rs' -o -name '*.json' -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -path '.cargo/config.toml' \) -print0 \
          | LC_ALL=C sort -z \
          | xargs -0 sha256sum \
