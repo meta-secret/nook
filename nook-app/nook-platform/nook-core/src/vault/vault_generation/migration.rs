@@ -132,6 +132,7 @@ impl Image {
 mod tests {
     use super::*;
     use crate::{VaultGenerationStore, VaultGenerationValue};
+    use std::collections::BTreeMap;
 
     #[derive(Copy, Clone, PartialEq, Eq)]
     enum Format {
@@ -182,7 +183,7 @@ mod tests {
             let mut stores = VaultGenerationStore::ALL
                 .into_iter()
                 .map(|store| (store, Vec::new()))
-                .collect::<std::collections::BTreeMap<_, _>>();
+                .collect::<BTreeMap<_, _>>();
             stores
                 .get_mut(&VaultGenerationStore::Projections)
                 .ok_or(Error::MissingStore)?
