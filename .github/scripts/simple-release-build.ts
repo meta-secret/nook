@@ -1,4 +1,4 @@
-import { archivedFormat } from './simple-vault-format.ts';
+import { currentFormat } from './simple-vault-format.ts';
 import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readObject, text } from './simple-release-catalog.ts';
@@ -17,7 +17,7 @@ function commit(value: unknown): string {
 function embed(directory: string, identity: Record<string, string>): void {
   const build = JSON.stringify(identity).replaceAll('<', '\\u003c');
   const root = readFileSync(join(directory, 'index.html'), 'utf8');
-  archivedFormat(directory, root, true);
+  currentFormat(directory, root);
   if (!stamp.test(root))
     throw new Error('Missing Simple build identity placeholder');
 

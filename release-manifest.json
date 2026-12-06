@@ -94,9 +94,21 @@
     ]
   },
   "schemas": {
-    "vaultProjection": 1,
-    "vaultEvent": 3,
-    "identityEvent": 1,
-    "localIdentityKeyring": 1
+    "vaultProjection": {
+      "wireVersion": 1,
+      "version": "1.0.0"
+    },
+    "vaultEvent": {
+      "wireVersion": 3,
+      "version": "3.0.0"
+    },
+    "identityEvent": {
+      "wireVersion": 1,
+      "version": "1.0.0"
+    },
+    "localIdentityKeyring": {
+      "wireVersion": 1,
+      "version": "1.0.0"
+    }
   }
 }

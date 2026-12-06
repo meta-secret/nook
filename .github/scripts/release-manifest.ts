@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ReleaseTag } from './simple-release-archive.ts';
 import { object, readObject } from './simple-release-catalog.ts';
-import { archivedFormat } from './simple-vault-format.ts';
+import { currentFormat } from './simple-vault-format.ts';
 import { inventoryFile } from './release-inventory.ts';
 
 export function publishManifest(tagName: string, sha: string): void {
@@ -24,15 +24,14 @@ export function publishManifest(tagName: string, sha: string): void {
   const metadata = readObject(join(directory, 'release.json'));
   if (metadata.tag !== tagName || metadata.commit !== head)
     throw new Error('Simple build does not match the release manifest');
-  const vaultFormatLineage = archivedFormat(
+  const simple = currentFormat(
     directory,
     readFileSync(join(directory, 'index.html'), 'utf8'),
-    true,
   );
   const published = {
     ...inventory,
     product: { ...object(inventory.product), tag: tagName, commit: head },
-    simple: { vaultFormatLineage },
+    simple,
   };
   // This packaged resource is also the upload source for the GitHub Release attachment.
   writeFileSync(

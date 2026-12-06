@@ -5,6 +5,7 @@ import {
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { publishManifest } from './release-manifest.ts';
 import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
@@ -130,6 +131,10 @@ function fixtureFormat(
   directory: string,
   wasm: string,
   vaultFormatLineage: readonly string[],
+  vaultSchema: Record<string, unknown> | false = {
+    format: vaultFormatLineage.at(-1),
+    version: '1.2.3',
+  },
 ): string {
   const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
   mkdirSync(join(directory, 'assets'), { recursive: true });
@@ -138,10 +143,45 @@ function fixtureFormat(
     wasmAsset,
     wasmSha256: createHash('sha256').update(wasm).digest('hex'),
     vaultFormatLineage,
+    ...(vaultSchema ? { vaultSchema } : {}),
   });
   writeFileSync(join(directory, 'simple-vault-format.json'), report);
   return `<meta name="nook-vault-format" content="${createHash('sha256').update(report).digest('hex')}">`;
 }
+
+void test('schema SemVer is independent of its generation and optional only for historical input', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'nook-schema-report-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const lineage = ['baseline'];
+  const read = (vaultSchema: Record<string, unknown> | false) =>
+    fixtureFormat(directory, 'built wasm', lineage, vaultSchema);
+  const historical = read(false);
+  assert.deepEqual(archivedFormat(directory, historical), {
+    vaultFormatLineage: lineage,
+  });
+  assert.throws(
+    () => currentFormat(directory, historical),
+    /requires its compiled vault schema/,
+  );
+  for (const version of ['0.9.0', '1.0.0', '1.1.0-rc.2+test']) {
+    const schema = { format: 'baseline', version };
+    assert.deepEqual(currentFormat(directory, read(schema)), {
+      vaultFormatLineage: lineage,
+      vaultSchema: schema,
+    });
+  }
+  for (const version of ['v1.0.0', '1.0', '01.0.0', '1.0.0-rc.01', '1.0.0\n']) {
+    assert.throws(
+      () => currentFormat(directory, read({ format: 'baseline', version })),
+      /Invalid compiled vault schema/,
+    );
+  }
+  assert.throws(
+    () =>
+      currentFormat(directory, read({ format: 'isolated', version: '1.0.0' })),
+    /Invalid compiled vault schema/,
+  );
+});
 
 void test('preview stamps the running shell and native chooser without changing archived applications', () => {
   const directory = mkdtempSync(join(tmpdir(), 'simple-build-label-'));
@@ -425,8 +465,23 @@ void test('the release asset binds the tagged inventory to the tested WASM indep
       tag: tag.value,
       commit: sha,
     },
-    simple: { vaultFormatLineage: ['baseline', 'isolated'] },
+    simple: {
+      vaultFormatLineage: ['baseline', 'isolated'],
+      vaultSchema: { format: 'isolated', version: '1.2.3' },
+    },
   });
+  const productMajor = new ReleaseTag('v5.0.0');
+  execFileSync('git', ['tag', productMajor.value]);
+  fixture.writeSite(productMajor, dist, ['baseline', 'isolated']);
+  publishManifest(productMajor.value, sha);
+  const otherProduct = readObject(output);
+  assert.deepEqual(otherProduct.schemas, inventory.schemas);
+  assert.deepEqual(
+    otherProduct.simple,
+    object(JSON.parse(bytes.toString('utf8'))).simple,
+  );
+  assert.equal(object(otherProduct.product).tag, productMajor.value);
+  fixture.writeSite(tag, dist, ['baseline', 'isolated']);
   publishManifest(tag.value, sha);
   assert.deepEqual(readFileSync(output), bytes);
   assert.throws(
