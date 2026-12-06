@@ -2,14 +2,14 @@
 //! wrapped keys or existing browser vault rows. The v3.0.1 build reads its native layout.
 use super::NookDatabase;
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
-use js_sys::{Array, Uint8Array};
+use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_core::{
     VaultGenerationImage, VaultGenerationMigrationError, VaultGenerationStore, VaultGenerationValue,
 };
 use rexie::{Transaction, TransactionMode};
 use std::collections::BTreeMap;
 use std::iter;
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsCast;
 
 mod lock;
 mod retirement;
@@ -101,7 +101,7 @@ impl SimpleGeneration {
         let value = transaction
             .store(CONTROL)
             .map_err(Self::database_error)?
-            .get(JsValue::from_str(STATE))
+            .get(JsString::from(STATE).into())
             .await
             .map_err(Self::database_error)?;
         match value {
@@ -236,12 +236,13 @@ impl SimpleGeneration {
         let value = tx
             .store("projections")
             .map_err(Self::database_error)?
-            .get(JsValue::from_str(COMMITTED_LOCATOR))
+            .get(JsString::from(COMMITTED_LOCATOR).into())
             .await
             .map_err(Self::database_error)?;
         let locator = value
             .map(|value| {
-                nook_core::Sha256Hex::parse(&Self::text(&value)?).map_err(|_| Self::failure())
+                let text = value.dyn_into::<JsString>().map_err(|_| Self::failure())?;
+                nook_core::Sha256Hex::parse(&Self::text(&text)?).map_err(|_| Self::failure())
             })
             .transpose()?;
         Self::finish(tx).await?;
@@ -293,8 +294,8 @@ impl SimpleGeneration {
             tx.store("projections")
                 .map_err(Self::database_error)?
                 .add(
-                    &JsValue::from_str(locator.as_str()),
-                    Some(&JsValue::from_str(COMMITTED_LOCATOR)),
+                    &JsString::from(locator.as_str()),
+                    Some(&JsString::from(COMMITTED_LOCATOR)),
                 )
                 .await
                 .map_err(Self::database_error)?;
@@ -346,44 +347,50 @@ impl SimpleGeneration {
                 .get_all(None, None)
                 .await
                 .map_err(Self::database_error)?;
-            if keys.len() != values.len() {
-                return Err(Self::failure());
-            }
-            let rows = Self::decode_rows(keys.into_iter().zip(values).collect())?;
+            let rows =
+                Self::decode_rows(&keys.into_iter().collect(), &values.into_iter().collect())?;
             stores.insert(store, rows);
         }
         VaultGenerationImage::from_stores(stores).map_err(|_| Self::failure())
     }
 
     fn decode_rows(
-        entries: Vec<(JsValue, JsValue)>,
+        keys: &Array,
+        values: &Array,
     ) -> Result<Vec<(String, VaultGenerationValue)>, NookError> {
-        let mut rows = Vec::with_capacity(entries.len());
-        for (key, value) in entries {
+        if keys.length() != values.length() {
+            return Err(Self::failure());
+        }
+        let mut rows = Vec::with_capacity(keys.length() as usize);
+        for (key, value) in keys.iter().zip(values.iter()) {
+            let key = key.dyn_into::<JsString>().map_err(|_| Self::failure())?;
             let key = Self::text(&key)?;
-            let value = if value.is_string() {
-                VaultGenerationValue::Text(Self::text(&value)?)
-            } else if value.is_instance_of::<Uint8Array>() {
-                VaultGenerationValue::Bytes(value.unchecked_into::<Uint8Array>().to_vec())
-            } else if Array::is_array(&value) {
-                let strings = Array::from(&value)
+            let row = if let Some(text) = value.dyn_ref::<JsString>() {
+                VaultGenerationValue::Text(Self::text(text)?)
+            } else if let Some(bytes) = value.dyn_ref::<Uint8Array>() {
+                VaultGenerationValue::Bytes(bytes.to_vec())
+            } else if let Some(list) = value.dyn_ref::<Array>() {
+                let strings = list
                     .iter()
-                    .map(|item| Self::text(&item))
+                    .map(|item| {
+                        let string = item.dyn_into::<JsString>().map_err(|_| Self::failure())?;
+                        Self::text(&string)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 VaultGenerationValue::TextList(strings)
             } else {
                 return Err(Self::failure());
             };
-            rows.push((key, value));
+            rows.push((key, row));
         }
         Ok(rows)
     }
 
     /// JS strings may contain lone UTF-16 surrogates. A lossy UTF-8
     /// conversion would make two distinct persisted values compare equal.
-    fn text(value: &JsValue) -> Result<String, NookError> {
-        let text = value.as_string().ok_or_else(Self::failure)?;
-        if JsValue::from_str(&text) != *value {
+    fn text(value: &JsString) -> Result<String, NookError> {
+        let text = String::from(value);
+        if !Object::is(value, &JsString::from(text.as_str())) {
             return Err(Self::failure());
         }
         Ok(text)
@@ -413,16 +420,16 @@ impl SimpleGeneration {
             store.clear().await.map_err(Self::database_error)?;
             for (key, row) in image.rows(name) {
                 let value = match row {
-                    VaultGenerationValue::Text(text) => JsValue::from_str(text),
+                    VaultGenerationValue::Text(text) => JsString::from(text.as_str()).into(),
                     VaultGenerationValue::Bytes(bytes) => Uint8Array::from(bytes.as_slice()).into(),
                     VaultGenerationValue::TextList(strings) => strings
                         .iter()
-                        .map(|s| JsValue::from_str(s))
+                        .map(|s| JsString::from(s.as_str()))
                         .collect::<Array>()
                         .into(),
                 };
                 store
-                    .add(&value, Some(&JsValue::from_str(key)))
+                    .add(&value, Some(&JsString::from(key)))
                     .await
                     .map_err(Self::database_error)?;
             }
@@ -455,7 +462,7 @@ impl SimpleGeneration {
         transaction
             .store(CONTROL)
             .map_err(Self::database_error)?
-            .put(&JsValue::from_str(state), Some(&JsValue::from_str(STATE)))
+            .put(&JsString::from(state), Some(&JsString::from(STATE)))
             .await
             .map_err(Self::database_error)?;
         Ok(())
@@ -599,7 +606,7 @@ mod browser_tests {
         async fn put(db: &NookDatabase, key: &str, value: &str) -> anyhow::Result<()> {
             let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
             tx.store("vault")?
-                .put(&JsValue::from_str(value), Some(&JsValue::from_str(key)))
+                .put(&JsString::from(value), Some(&JsString::from(key)))
                 .await?;
             SimpleGeneration::finish(tx).await?;
             Ok(())
@@ -820,8 +827,8 @@ mod browser_tests {
         let tx = db.transaction(&["outbox"], TransactionMode::ReadWrite)?;
         tx.store("outbox")?
             .put(
-                &JsValue::from_str("event"),
-                Some(&JsValue::from_str("outbox:provider:event")),
+                &JsString::from("event"),
+                Some(&JsString::from("outbox:provider:event")),
             )
             .await?;
         SimpleGeneration::finish(tx).await?;
@@ -876,16 +883,16 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn rejects_nonroundtripping_dom_strings_in_keys_values_and_lists() {
-        let lone: JsValue = js_sys::JsString::from_char_code(&[0xD800]).into();
-        let ordinary = JsValue::from_str("text");
-        let list = Array::new();
-        list.push(&lone);
-        for (key, value) in [
-            (lone.clone(), ordinary.clone()),
-            (ordinary.clone(), lone),
-            (ordinary, list.into()),
+        let lone = JsString::from_char_code(&[0xD800]);
+        let ordinary = Array::of1(&JsString::from("text"));
+        let invalid = Array::of1(&lone);
+        let invalid_list = Array::of1(&invalid);
+        for (keys, values) in [
+            (&invalid, &ordinary),
+            (&ordinary, &invalid),
+            (&ordinary, &invalid_list),
         ] {
-            assert!(SimpleGeneration::decode_rows(vec![(key, value)]).is_err());
+            assert!(SimpleGeneration::decode_rows(keys, values).is_err());
         }
     }
 

@@ -2,9 +2,9 @@
 //! closes old open handles and orders their last writes before our inspection.
 use super::{CONTROL, STATE, SimpleGeneration, VaultGenerationImage, VaultGenerationStore};
 use crate::NookError;
-use idb::{Event, Factory, Request};
+use idb::{Event, Factory, Query, Request};
+use js_sys::JsString;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
-use wasm_bindgen::JsValue;
 
 pub(super) struct GenerationRetirement;
 
@@ -76,7 +76,7 @@ impl GenerationRetirement {
         let state = tx
             .object_store(CONTROL)
             .map_err(Self::error)?
-            .get(JsValue::from_str(STATE))
+            .get(Query::Key(JsString::from(STATE).into()))
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
@@ -90,7 +90,7 @@ impl GenerationRetirement {
     async fn clear_retained(tx: &idb::Transaction) -> Result<(), NookError> {
         let control = tx.object_store(CONTROL).map_err(Self::error)?;
         let state = control
-            .get(JsValue::from_str(STATE))
+            .get(Query::Key(JsString::from(STATE).into()))
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
@@ -111,10 +111,10 @@ impl GenerationRetirement {
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
-            if keys.len() != values.len() {
-                return Err(SimpleGeneration::failure());
-            }
-            let rows = SimpleGeneration::decode_rows(keys.into_iter().zip(values).collect())?;
+            let rows = SimpleGeneration::decode_rows(
+                &keys.into_iter().collect(),
+                &values.into_iter().collect(),
+            )?;
             stores.insert(name, rows);
         }
         let image =
@@ -134,10 +134,7 @@ impl GenerationRetirement {
             db.delete_object_store(name.as_str()).map_err(Self::error)?;
         }
         control
-            .put(
-                &JsValue::from_str("retired"),
-                Some(&JsValue::from_str(STATE)),
-            )
+            .put(&JsString::from("retired"), Some(&JsString::from(STATE)))
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
