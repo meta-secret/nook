@@ -148,6 +148,62 @@ and migration preconditions remain part of the owning format contract.
   Use the inventory asset for tags published through the new workflow.
   See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
 
+### Recent schema changes
+
+Each of the four writer schemas and the compiled Simple browser schema
+has its own `changes` list. Each entry records the schema’s semantic
+`version` and a human-readable `summary`. Start with the current version
+and keep up to two preceding entries in descending semantic-version
+order. Each version appears once. When only the initial
+contract is documented, publish its single entry. An earlier wire ID
+alone cannot establish an earlier semantic version or its change summary.
+
+- Describe what changed for a reader or writer. When the change affects a
+  persisted enum, name the enum and affected variant in the summary and
+  comment on the changed definition in the owning Rust source. Explain
+  what an older reader or writer would do with the new representation.
+- Keep the complete supported sequence of Rust migration steps when older
+  notes fall outside the three-entry window. The summary list is for
+  people inspecting a build. Execution uses the compiled migration chain.
+- A compatible semantic change can add a note while keeping the same
+  discriminator and stored representation. Opening such a vault requires
+  no physical data migration.
+
+### Finding a persisted enum change
+
+The Rust owners retain the full schema histories in their crate’s
+`format-history/` directory. The event log owns `vault-event.json` and
+`identity-event.json`, core owns `vault-projection.json` and
+`browser-vault.json`, and auth2 owns `local-identity-keyring.json`.
+The published manifest projects recent summaries from these records.
+Older enum entries remain available to debug archived data.
+
+1. Add an entry to the affected schema’s source history at its explicit
+   SemVer. For a persisted enum change, name the type and affected variants,
+   record `operation`, `before` and `after` to explain the old and new
+   encoding or interpretation,
+   and comment at the Rust definition. Label an initial observation as
+   baseline when evidence for a prior change is unavailable.
+2. To find changes to the signed `VaultOperation::EpochCheckpoint`
+   variant, run the following from the repository root.
+
+   ```sh
+   jq '.[] | select(any(.enumChanges[]; .enumType == "VaultOperation" and (.variants | index("EpochCheckpoint"))))' \
+     nook-app/nook-platform/nook-event-log/format-history/vault-event.json
+   ```
+
+3. Compare the record with the source diff. The wire-3 checkpoint change
+   is visible in `ce40f9133`: wire 2 could omit `rotated_meta_records`
+   to retain existing metadata, while wire 3 requires an explicit
+   replacement. An empty replacement array clears the prior metadata.
+   The recorded transition supplies no semantic version for older release
+   artifacts that shipped without a declaration.
+
+   ```sh
+   git log -S 'rotated_meta_records' -- nook-app/nook-platform/nook-event-log/src/event.rs
+   git show ce40f9133 -- nook-app/nook-platform/nook-event-log/src/event.rs
+   ```
+
 ### Reading the packaged release manifest
 
 For a new tagged Simple build, packaging adds the exact product tag,
