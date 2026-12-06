@@ -110,6 +110,27 @@ migration preconditions belong to the individual format contracts.
   Use the inventory asset for tags published through the new workflow.
   See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
 
+### Reading the packaged release manifest
+
+For a new tagged Simple build, packaging adds the exact product tag,
+source commit and compiled vault format lineage to the source inventory.
+It writes the result to `release-manifest.json` in the root of the Simple
+distribution before creating `nook-simple-site.tar.gz`. The GitHub Release
+asset `nook-release-manifest.json` contains those same bytes.
+
+- **Inspect an unpacked build.** Read `./release-manifest.json` alongside
+  the application files. Decode the JSON and check `manifestVersion`
+  before reading `product.tag`, `product.commit`, or the package and
+  schema versions. This works offline.
+- **Integrate a native client.** Package that file as a local resource
+  with the application whose release it describes. Read the bundled bytes
+  using the same JSON parser. If the file is missing or unsupported, report
+  release metadata as unavailable. The version lookup uses the installed
+  package as its only source.
+- **Inspect an older archive.** Simple `v3.0.1` and `v3.1.0` shipped
+  before the bundled release manifest. Use their original release metadata
+  when inspecting them.
+
 ## Changing a durable contract
 
 Version an independently persisted or transmitted representation at its

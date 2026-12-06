@@ -253,9 +253,10 @@ Preferred release flow:
 - **Version inventory.** Run `task release:manifest:write` when a package
   or writer schema changes. Commit the generated `release-manifest.json`.
   Run `task release:manifest:check` to compare it to the source manifests
-  and Rust writer versions. For a new tag, the release publishes
-  `nook-release-manifest.json` with the exact tag, source commit, and
-  compiled Simple vault lineage. See the [inventory fields](../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-a-release-inventory).
+  and Rust writer versions. For a new tag, packaging writes
+  `release-manifest.json` at the root of the Simple distribution before
+  archiving it. The release attaches the same bytes as
+  `nook-release-manifest.json`. See the [inventory fields](../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-a-release-inventory).
 - **Archive retention.** Before deployment, the publisher stages the verified
   Simple distribution as `nook-simple-site.tar.gz` on the GitHub Release.
   Each deployment restores every required archive alongside the v3.0.1 build.
