@@ -122,13 +122,13 @@ fn vault_apps_keep_rust_owned_runtime_boundaries() {
             < shared_entry.find("import(\"./App.svelte\")").unwrap_or(0),
         "the vault WASM must initialize before application modules can call its exports"
     );
-    assert!(
-        shared_entry
-            .find("mount(App, mountOptions)")
-            .unwrap_or(usize::MAX)
-            < shared_entry.find("startupShell.remove()").unwrap_or(0),
-        "the startup shell must remain connected until Svelte mounts"
-    );
+    let remove_shell = shared_entry.find("startupShell.remove()").unwrap_or(0);
+    for mount in ["mount(App, mountOptions)", "mount(Gate, options)"] {
+        assert!(
+            shared_entry.find(mount).unwrap_or(usize::MAX) < remove_shell,
+            "the startup shell must remain connected until {mount}"
+        );
+    }
     let unified_entry = root.read("nook-app/nook-web/nook-web-app/src/main.ts");
     assert!(
         unified_entry

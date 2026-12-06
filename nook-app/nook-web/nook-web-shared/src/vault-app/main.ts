@@ -45,6 +45,7 @@ class VaultAppMount {
         startupShell.showUnavailable();
         return err(VaultMountFailure.ApplicationMismatch);
       }
+      let status = SimpleVaultMigrationStatus.Ready;
       if (this.application === VaultApplication.Simple) {
         const check = Effect.tryPromise(() => simple_vault_migration_status());
         const format = await Effect.runPromise(Effect.result(check));
@@ -52,28 +53,31 @@ class VaultAppMount {
           startupShell.showStorageFormatUnavailable();
           return err(VaultMountFailure.StorageFormatUnavailable);
         }
-        if (format.success !== SimpleVaultMigrationStatus.Ready) {
-          const { default: Gate } =
-            await import("./lib/components/VaultMigrationGate.svelte");
-          if (!target.isConnected || document.getElementById("app") !== target)
-            return err(VaultMountFailure.DetachedTarget);
-          const props: ComponentProps<typeof Gate> = {
-            messages: startupShell.messages,
-            status: format.success,
-          };
-          const options: MountOptions<typeof props> = { target, props };
-          mount(Gate, options);
-          startupShell.remove();
-          return ok(VaultMountOutcome.MigrationOffered);
-        }
+        status = format.success;
       }
-      const { default: App } = await import("./App.svelte");
-      if (!target.isConnected || document.getElementById("app") !== target)
-        return err(VaultMountFailure.DetachedTarget);
-      const mountOptions: MountOptions<ComponentProps<typeof App>> = { target };
-      mount(App, mountOptions);
+      let outcome: VaultMountOutcome;
+      if (status === SimpleVaultMigrationStatus.Ready) {
+        const { default: App } = await import("./App.svelte");
+        if (!target.isConnected || document.getElementById("app") !== target)
+          return err(VaultMountFailure.DetachedTarget);
+        const mountOptions: MountOptions<ComponentProps<typeof App>> = { target };
+        mount(App, mountOptions);
+        outcome = VaultMountOutcome.Mounted;
+      } else {
+        const { default: Gate } =
+          await import("./lib/components/VaultMigrationGate.svelte");
+        if (!target.isConnected || document.getElementById("app") !== target)
+          return err(VaultMountFailure.DetachedTarget);
+        const props: ComponentProps<typeof Gate> = {
+          messages: startupShell.messages,
+          status,
+        };
+        const options: MountOptions<typeof props> = { target, props };
+        mount(Gate, options);
+        outcome = VaultMountOutcome.MigrationOffered;
+      }
       startupShell.remove();
-      return ok(VaultMountOutcome.Mounted);
+      return ok(outcome);
     } catch {
       startupShell.showUnavailable();
       return err(VaultMountFailure.RenderUnavailable);
