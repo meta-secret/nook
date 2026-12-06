@@ -1,5 +1,8 @@
 import { createAuthenticator } from './helpers/native-passkey'
-import { baselineTest as nativeTest } from './helpers/historical-simple-release'
+import {
+  baselineTest as nativeTest,
+  catalogTest,
+} from './helpers/historical-simple-release'
 import { expect, test, type Page } from './fixtures'
 import {
   createLocalVaultOnLogin,
@@ -220,5 +223,53 @@ nativeTest(
     expect(credentials).toHaveLength(1)
     expect(credentials[0]?.rpId).toBe('localhost')
     expect(authenticator.registrations()).toBe(1)
+  },
+)
+
+catalogTest(
+  'opens the published v3.0.1 from the Simple release list before and after vault setup',
+  async ({ page, baseURL }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple release navigation',
+    )
+    const latest = new URL('/', baseURL)
+    latest.hostname = 'localhost'
+    await page.goto(latest.href)
+    const releases = page.getByRole('link', { name: 'Nook Simple releases' })
+    await expect(releases).toBeVisible()
+    await releases.click()
+    await expect(
+      page.getByRole('heading', { name: 'Nook Simple releases' }),
+    ).toBeVisible()
+    const baseline = page.getByRole('link', { name: 'v3.0.1', exact: true })
+    await expect(baseline).toHaveAttribute('href', '/simple/')
+    await baseline.click()
+    await expect(page).toHaveURL(new URL('/simple/', latest.origin).href)
+    await waitForVaultAppMount(page)
+    const metadata = await page.evaluate(async () => {
+      const response = await fetch('/simple/release.json')
+      const document: unknown = await response.json()
+      return document
+    })
+    expect(metadata).toMatchObject({
+      version: '3.0.1',
+      tag: 'v3.0.1',
+      commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+    })
+    await page.goto(latest.href)
+    await createAuthenticator(page)
+    await createLocalVaultOnLogin(page, 'Release navigation vault')
+    await page.getByTestId('header-language-select').click()
+    await page.getByTestId('header-language-option-ru').click()
+    const localized = page.getByRole('link', { name: 'Версии Nook Simple' })
+    await expect(localized).toBeVisible()
+    await page.getByTestId('header-lock-vault-btn').click()
+    await expect(page.getByTestId('login-gate')).toBeVisible()
+    await localized.click()
+    await expect(
+      page.getByRole('heading', { name: 'Версии Nook Simple' }),
+    ).toBeVisible()
+    await expect(baseline).toHaveAttribute('href', '/simple/')
   },
 )

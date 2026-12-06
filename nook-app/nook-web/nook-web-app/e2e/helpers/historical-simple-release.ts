@@ -32,3 +32,31 @@ export const baselineTest = test.extend({
     }
   },
 })
+
+/** Use the deployment generator and the archived Simple artifact together. */
+export const catalogTest = baselineTest.extend({
+  page: async ({ page }, use) => {
+    const repository = fileURLToPath(
+      new URL('../../../../../', import.meta.url),
+    )
+    const directory = await mkdtemp(join(tmpdir(), 'nook-release-list-'))
+    try {
+      execFileSync(
+        'bun',
+        ['.github/scripts/ci-main-release-catalog.ts', directory],
+        {
+          cwd: repository,
+        },
+      )
+      await page.route(/\/releases\/(?:index\.json|ru\.html)?$/, (route) => {
+        const path = new URL(route.request().url()).pathname
+        const file =
+          path === '/releases/' ? 'index.html' : path.slice('/releases/'.length)
+        return route.fulfill({ path: join(directory, file) })
+      })
+      await use(page)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+})
