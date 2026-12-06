@@ -203,7 +203,7 @@ mod tests {
     const SHA: &str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
 
     fn stamp(tag: &str) -> Value {
-        json!({"tag": tag, "version": &tag[1..], "commit": SHA})
+        json!({"tag": tag, "version": tag.strip_prefix('v'), "commit": SHA})
     }
 
     fn entry(tag: &str) -> Value {
@@ -237,15 +237,17 @@ mod tests {
         let SimpleReleaseCatalog::Available { releases } = model.catalog else {
             panic!("valid catalog")
         };
-        assert!(releases[0].latest && !releases[0].active);
-        assert!(releases[1].active && !releases[1].latest);
-        let mut different = entry("v3.0.1");
-        different["commit"] = "1".repeat(40).into();
+        let [newest, baseline] = releases.as_slice() else {
+            panic!("two published releases")
+        };
+        assert!(newest.latest && !newest.active);
+        assert!(baseline.active && !baseline.latest);
+        let different = json!({"tag":"v3.0.1","commit":"1".repeat(40),"path":"/simple/"});
         let SimpleReleaseCatalog::Available { releases } = view(&real, &[different], "/").catalog
         else {
             panic!("valid catalog")
         };
-        assert!(!releases[0].active);
+        assert!(matches!(releases.as_slice(), [row] if !row.active));
         assert_eq!(
             view(&Value::Null, &[entry("v3.0.1")], "/").build,
             SimpleReleaseBuild::Unknown
@@ -320,7 +322,7 @@ mod tests {
             let SimpleReleaseCatalog::Available { releases } = model.catalog else {
                 panic!("valid catalog")
             };
-            assert!(!releases[0].active);
+            assert!(matches!(releases.as_slice(), [row] if !row.active));
             assert_eq!(
                 view(stamp, &[], "/simple/").build,
                 SimpleReleaseBuild::Unknown
@@ -344,10 +346,9 @@ mod tests {
             "/releases/v3.2.0/?s",
             "/releases/v3.2.0/#s",
         ] {
-            let mut bad = release.clone();
-            bad["path"] = dest.into();
+            let bad = json!({"tag":"v3.2.0","commit":SHA,"path":dest});
             assert_eq!(
-                view(&Value::Null, &[release.clone(), bad], "/").catalog,
+                view(&Value::Null, &[bad], "/").catalog,
                 SimpleReleaseCatalog::Unavailable
             );
         }
