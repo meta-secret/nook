@@ -2,7 +2,7 @@ import { archivedFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
-  releaseTime,
+  publicationEntry,
   originalBaseline,
   readObject,
   writeCatalog,
@@ -72,7 +72,6 @@ function checkedMetadata(
     tag: tag.value,
     commit,
     path: tag.path,
-    releasedAt: releaseTime(metadata.released_at),
     ...(lineage ? { vaultFormatLineage: lineage } : {}),
   };
 }
@@ -178,9 +177,13 @@ export class SimpleReleaseArchive {
 export function stage(archive: SimpleReleaseArchive, active: ReleaseTag): void {
   const catalogDir = join(archive.dist, 'releases');
   mkdirSync(catalogDir, { recursive: true });
-  const entries = readdirSync(archive.cache)
+  // GitHub published_at is observed outside immutable archives. A confirmed active draft
+  // can follow already-published releases without guessing its future publication time.
+  const publications = readObject(join(archive.cache, 'publications.json'));
+  const entries: CatalogEntry[] = readdirSync(archive.cache)
     .filter((file) => file.endsWith('.tar.gz'))
-    .map((file) => archive.unpack(new ReleaseTag(file.slice(0, -7))));
+    .map((file) => archive.unpack(new ReleaseTag(file.slice(0, -7))))
+    .map((entry) => publicationEntry(entry, publications, active.value));
   if (!entries.some((entry) => entry.tag === active.value))
     throw new Error(
       'The active Simple release is missing from the archive set',

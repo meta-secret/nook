@@ -7,6 +7,7 @@ export interface CatalogEntry {
   readonly commit: string;
   readonly path: string;
   readonly releasedAt?: string;
+  readonly publicationPending?: true;
   readonly vaultFormatLineage?: readonly string[];
   /** SHA-256 of the production archive, or the original baseline's complete file manifest. */
   readonly sourceSha256?: string;
@@ -54,22 +55,46 @@ export function formatLineage(value: unknown): readonly string[] {
 
 export function releaseTime(value: unknown): string {
   const time = text(value);
+  // GitHub REST returns UTC ISO 8601. The round trip rejects calendar overflow
+  // (for example February 30), which Date.parse alone silently normalizes.
   if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
-      time,
-    ) ||
-    !Number.isFinite(Date.parse(time))
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(time) ||
+    !Number.isFinite(Date.parse(time)) ||
+    new Date(time).toISOString() !== time.replace('Z', '.000Z')
   )
-    throw new Error('Invalid Simple release timestamp');
+    throw new Error('Invalid Simple release publication time');
   return time;
+}
+
+export function publicationEntry(
+  entry: CatalogEntry,
+  publications: Record<string, unknown>,
+  activeTag: string,
+): CatalogEntry {
+  if (!(entry.tag in publications)) return entry;
+  const observation = publications[entry.tag];
+  if (observation === 'draft') {
+    if (entry.tag !== activeTag)
+      throw new Error('Unexpected historical draft marker');
+    return { ...entry, publicationPending: true };
+  }
+  return { ...entry, releasedAt: releaseTime(observation) };
 }
 
 export function catalogEntry(value: unknown): CatalogEntry {
   const entry = object(value);
+  if (
+    'publicationPending' in entry &&
+    (entry.publicationPending !== true || 'releasedAt' in entry)
+  )
+    throw new Error('Conflicting Simple release publication evidence');
   return {
     tag: text(entry.tag),
     path: text(entry.path),
     commit: text(entry.commit),
+    ...(entry.publicationPending === true
+      ? { publicationPending: true as const }
+      : {}),
     ...('releasedAt' in entry
       ? { releasedAt: releaseTime(entry.releasedAt) }
       : {}),
@@ -89,12 +114,7 @@ export function originalBaseline(
 ): CatalogEntry {
   const pinned = readObject('infra/release-history/v3.0.1/format.json');
   const original = object(source);
-  if (
-    pinned.tag !== original.tag ||
-    pinned.commit !== original.commit ||
-    ('releasedAt' in original && original.releasedAt !== pinned.releasedAt) ||
-    ('released_at' in original && original.released_at !== pinned.releasedAt)
-  )
+  if (pinned.tag !== original.tag || pinned.commit !== original.commit)
     throw new Error('Unexpected original Simple release identity');
   return catalogEntry({
     ...original,
