@@ -4,7 +4,7 @@ import {
   type CatalogEntry,
   historicalReader,
   publicationEntry,
-  object,
+  record,
   originalBaseline,
   readObject,
   writeCatalog,
@@ -91,8 +91,8 @@ function hasPackagedReader(directory: string, row: CatalogEntry): boolean {
   const file = join(directory, 'release-manifest.json');
   if (!row.vaultCapabilities || !existsSync(file)) return false;
   const manifest = readObject(file);
-  const product = object(manifest.product);
-  const simple = object(manifest.simple);
+  const { product, simple } = manifest;
+  if (!record(product) || !record(simple)) return false;
   return (
     product.tag === row.tag &&
     product.commit === row.commit &&

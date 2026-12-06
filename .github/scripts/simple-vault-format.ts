@@ -3,7 +3,12 @@ import { checkedSchemaHistory } from './release-schema-history.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formatLineage, object, text } from './simple-release-catalog.ts';
+import {
+  formatLineage,
+  object,
+  record,
+  text,
+} from './simple-release-catalog.ts';
 
 interface SimpleFormat {
   readonly vaultCapabilities?: Record<string, unknown>;
@@ -43,8 +48,8 @@ export function archivedFormat(
   const vaultFormatLineage = formatLineage(report.vaultFormatLineage);
   const measured = {
     vaultFormatLineage,
-    ...('vaultCapabilities' in report
-      ? { vaultCapabilities: object(report.vaultCapabilities) }
+    ...(record(report.vaultCapabilities)
+      ? { vaultCapabilities: report.vaultCapabilities }
       : {}),
   };
   if (!('vaultSchema' in report)) return measured;
