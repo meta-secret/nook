@@ -143,6 +143,16 @@ impl SimpleGeneration {
             .map_err(Self::database_error)?;
         let state = Self::state(&tx).await?;
         Self::finish(tx).await?;
+        // Missing control metadata is not evidence of a fresh database. Fail
+        // closed if a supposedly empty generation still owns product rows or
+        // publication metadata, before choosing an older source or restaging.
+        if state == GenerationState::Empty {
+            let tx = database
+                .transaction(&ALL_STORES, TransactionMode::ReadOnly)
+                .map_err(Self::database_error)?;
+            Self::require_empty(&tx).await?;
+            Self::finish(tx).await?;
+        }
         match (database.version().map_err(Self::database_error)?, &state) {
             (1, _) | (2, GenerationState::Retired) => Ok(state),
             _ => Err(Self::failure()),
@@ -223,9 +233,9 @@ impl SimpleGeneration {
     }
 
     async fn require_empty(tx: &Transaction) -> Result<(), NookError> {
-        for store in VaultGenerationStore::ALL {
+        for store in ALL_STORES {
             if tx
-                .store(store.as_str())
+                .store(store)
                 .map_err(Self::database_error)?
                 .count(None)
                 .await

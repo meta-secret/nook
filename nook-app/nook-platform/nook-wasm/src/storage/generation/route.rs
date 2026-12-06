@@ -577,6 +577,20 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    async fn unmarked_managed_predecessor_with_surviving_rows_refuses_fallback()
+    -> anyhow::Result<()> {
+        let db = BrowserFixture::database().await?;
+        assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
+        BrowserFixture::put(&db, "order", "recent-edits").await?;
+        assert!(SimpleGeneration::durable_state(&db).await.is_err());
+        assert_eq!(
+            Fixture::text(&SimpleGeneration::snapshot(&db).await?)?,
+            "recent-edits"
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     async fn interrupted_empty_first_open_can_resume() -> anyhow::Result<()> {
         let source = BrowserFixture::database().await?;
         let target = BrowserFixture::database().await?;
