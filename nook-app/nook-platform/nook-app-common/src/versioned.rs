@@ -3,6 +3,14 @@
 use std::any::type_name;
 
 /// An independently versioned persisted object. Its identifier survives Rust renames.
+///
+/// A crate's list cannot include an ordinary type without a declaration.
+///
+/// ```compile_fail
+/// use nook_app_common::Versioned;
+/// struct Transient;
+/// let _ = Transient::descriptor();
+/// ```
 pub trait Versioned: Sized + 'static {
     const ID: &'static str;
     const VERSION: &'static str;
