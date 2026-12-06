@@ -60,7 +60,9 @@ class VaultAppMount {
         const { default: App } = await import("./App.svelte");
         if (!target.isConnected || document.getElementById("app") !== target)
           return err(VaultMountFailure.DetachedTarget);
-        const mountOptions: MountOptions<ComponentProps<typeof App>> = { target };
+        const mountOptions: MountOptions<ComponentProps<typeof App>> = {
+          target,
+        };
         mount(App, mountOptions);
         outcome = VaultMountOutcome.Mounted;
       } else {
