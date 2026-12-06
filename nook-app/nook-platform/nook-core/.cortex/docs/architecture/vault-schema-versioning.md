@@ -15,11 +15,11 @@ This vault-specific contract follows the repository-wide
 
 ## Version axes
 
-The Nook product and its versioned packages use independent SemVer numbers.
-Vault formats keep the identifiers defined by their Rust owners. A stored
-integer selects a particular schema. A named browser layout such as
-`baseline` identifies a storage generation. Neither identifier has SemVer
-major, minor or patch components.
+The Nook product, each versioned package and each independently persisted
+or transmitted schema have separate SemVer numbers. The Rust owner of a
+schema declares its semantic version alongside the identifier used by
+readers to select the correct decoding rules. Existing records keep their
+stored identifiers and signed bytes.
 
 - **App semver**
   - **Current value:** Release tag
@@ -49,6 +49,26 @@ adds checkpoint replacement fields, so schema-2 readers reject those events
 before persistence. Other unsupported versions fail with an actionable error.
 These readers verify each signature over the canonical event body under its
 recorded schema.
+
+## Choosing a schema version
+
+Apply SemVer to the supported reader and writer contract for this one
+durable representation. Use the highest bump required by that change.
+
+- **Major** breaks a supported reader or writer. A migration can preserve
+  the user’s data while the target format still requires a major schema
+  bump. A changed field meaning that causes old clients to overwrite valid
+  data is a breaking change.
+- **Minor** adds information while preserving supported reads and writes.
+  For an optional field, verify new readers accept its absence and old
+  writers preserve its meaning when saving a record.
+- **Patch** clarifies the contract or corrects a compatible inconsistency
+  while preserving supported behavior.
+
+The owner declares each association explicitly. An integer discriminator
+or named browser layout may stay fixed while its semantic version advances.
+Never calculate a semantic version from the discriminator, generation
+order, product tag, package version or manifest envelope version.
 
 ## Storage contract
 
@@ -93,12 +113,23 @@ new release tag.
 
 The checked-in [release-manifest.json](../../../../../../release-manifest.json)
 inventories versions for its source tree. Its integer `manifestVersion`
-(currently `1`) identifies the JSON envelope. Under `schemas`, Rust reports
-writer versions for `vaultProjection`, `vaultEvent`, `identityEvent` and
-`localIdentityKeyring`. Each value identifies what that writer emits.
-Supported reader versions and migration preconditions come from the
-individual format contracts.
+(currently `1`) identifies the JSON envelope. Each object under `schemas` pairs the emitted integer
+`wireVersion` with the contract’s SemVer string `version`. Reader support
+and migration preconditions remain part of the owning format contract.
 
+- **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
+  `3` with contract version `3.0.0`. The current reader also accepts wire
+  discriminator `2`.
+- **Other writer schemas.** `schemas.vaultProjection`,
+  `schemas.identityEvent` and `schemas.localIdentityKeyring` each
+  initially pair discriminator `1` with contract version `1.0.0`.
+  Each contract can advance independently.
+- **Browser layout.** The tagged build reports its compiled target in
+  `simple.vaultSchema`. Its initial declared associations are format
+  `baseline` with version `1.0.0` and format `isolated` with version
+  `2.0.0`. The ordered IDs in `simple.vaultFormatLineage` still identify
+  the predecessor chain. An older artifact without a semantic version
+  declaration supplies no evidence of that version.
 - **Package versions** cover the Cargo workspace members in
   `nook-app/nook-platform` and the `package.json` files at the root of
   `nook-app/nook-web` and in its immediate child directories. Each entry
