@@ -58,7 +58,7 @@
 }
 .device-setup-layout button.device-setup-primary:hover,
 .device-setup-layout button.device-setup-primary:focus-visible {
-  outline: 2px solid var(--setup-signal);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -155,7 +155,7 @@
     .device-setup-secondary,
     .device-setup-input
   ):focus-visible {
-  outline: 2px solid var(--setup-signal);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .device-setup-layout .device-setup-input {
