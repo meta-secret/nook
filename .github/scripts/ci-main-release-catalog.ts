@@ -6,7 +6,8 @@ import {
   writeCatalog,
 } from './simple-release-catalog.ts';
 
-const directory = join('nook-app/nook-web/nook-vault-simple/dist', 'releases');
+const directory =
+  process.argv[2] || join('nook-app/nook-web/nook-vault-simple/dist', 'releases');
 const source = readObject(
   'infra/release-history/development/v3.0.1/source.json',
 );

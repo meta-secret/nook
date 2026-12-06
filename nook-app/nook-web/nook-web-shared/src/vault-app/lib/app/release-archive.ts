@@ -1,8 +1,13 @@
+import type { NookAppLocale } from "$app-wasm";
 import { Effect } from "effect";
 
 /** Archive-capable deployments publish the picker alongside its JSON index. */
 class SimpleReleaseArchive {
   readonly href = "/releases/";
+
+  localizedHref(locale: NookAppLocale): string {
+    return locale === "ru" ? this.href + "ru.html" : this.href;
+  }
 
   async available(): Promise<boolean> {
     const options: RequestInit = {
@@ -11,6 +16,7 @@ class SimpleReleaseArchive {
       redirect: "error",
       credentials: "same-origin",
       cache: "no-cache",
+      referrerPolicy: "no-referrer",
     };
     const probe = Effect.tryPromise(() =>
       fetch("/releases/index.json", options),
