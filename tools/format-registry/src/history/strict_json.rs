@@ -65,3 +65,25 @@ impl<'de> Visitor<'de> for UniqueVisitor {
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     serde_json::from_slice(bytes).map(|Unique(value)| value)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptor_scalars_round_trip_without_changing_their_json_types()
+    -> Result<(), serde_json::Error> {
+        let source =
+            br#"{"default":[true,false,-12,18446744073709551615,0.125,null,"a\\b"],"fields":[]}"#;
+        assert_eq!(parse(source)?, serde_json::from_slice::<Value>(source)?);
+        assert!(parse(br#"{"default":1e999}"#).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn escaped_and_literal_names_cannot_designate_the_same_nested_field_twice() {
+        let source = br#"{"wire":[{"x":true,"\u0078":false}]}"#;
+        let error = parse(source).expect_err("ambiguous persisted field name");
+        assert!(error.to_string().contains("duplicate JSON key"));
+    }
+}
