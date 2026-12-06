@@ -20,7 +20,7 @@ export interface ReleaseCatalog {
   readonly releases: readonly CatalogEntry[];
 }
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && Boolean(value) && !Array.isArray(value);
 }
 

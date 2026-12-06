@@ -168,9 +168,7 @@ function fixtureFormat(
     vaultFormatLineage.at(-1),
     '1.2.3',
   ),
-  vaultCapabilities: Record<string, unknown> | false = fixtureCapabilities(
-    vaultFormatLineage,
-  ),
+  vaultCapabilities: unknown = fixtureCapabilities(vaultFormatLineage),
 ): string {
   const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
   mkdirSync(join(directory, 'assets'), { recursive: true });
@@ -226,6 +224,20 @@ void test('schema SemVer is independent of its generation and optional only for 
       vaultCapabilities: fixtureCapabilities(lineage),
     });
   }
+  // An old archive can expose opaque capability metadata outside this publisher's vocabulary.
+  const measuredSchema = fixtureSchema('baseline', '1.0.0');
+  const opaque = fixtureFormat(
+    directory,
+    'built wasm',
+    lineage,
+    measuredSchema,
+    'unknown-capability',
+  );
+  assert.deepEqual(archivedFormat(directory, opaque), {
+    vaultFormatLineage: lineage,
+    vaultSchema: measuredSchema,
+  });
+  assert.throws(() => currentFormat(directory, opaque), /reader capabilities/);
   const notes = ['1.2.0', '1.1.0', '1.0.0', '0.9.0'].map((version) => ({
     version,
     summary: 'Describe the tested change.',
