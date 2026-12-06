@@ -314,6 +314,7 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
 
 # CI supplies a previous canonical registry from Git or the preceding published release.
 FROM release-inventory-check AS format-registry-audit
+RUN rustup toolchain install nightly-2026-08-20 --profile minimal --target wasm32-unknown-unknown
 COPY tools/format-registry /meta-secret/nook/tools/format-registry/
 COPY .github/scripts/format-registry-base.ts .github/scripts/format-registry-base.test.ts .github/scripts/simple-release-version.ts /meta-secret/nook/.github/scripts/
 COPY --from=registry-predecessor / /meta-secret/nook/.nook/format-registry-input/
