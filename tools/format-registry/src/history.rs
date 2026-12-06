@@ -201,10 +201,10 @@ impl Revision {
                     "a retired type needs a tombstone with a null wire descriptor",
                 ));
             }
-        } else if !self.wire.is_object() || self.formats.is_empty() {
+        } else if !self.wire.is_object() {
             return Err(invalid(
                 id,
-                "an active type requires formats and its compiled wire descriptor",
+                "an active type requires its compiled wire descriptor",
             ));
         }
         Ok(())

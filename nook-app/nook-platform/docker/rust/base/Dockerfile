@@ -306,10 +306,22 @@ COPY --parents nook-app/nook-web/package.json nook-app/nook-web/*/package.json /
 COPY .github/scripts/release-inventory.ts .github/scripts/release-inventory.test.ts .github/scripts/release-schema-history.ts .github/scripts/simple-release-catalog.ts /meta-secret/nook/.github/scripts/
 COPY --parents nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts /meta-secret/nook/
 COPY release-manifest.json /meta-secret/nook/
+COPY tools/format-registry/history.json /meta-secret/nook/tools/format-registry/history.json
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cd /meta-secret/nook && node --test .github/scripts/release-inventory.test.ts \
     && node .github/scripts/release-inventory.ts check
+
+# CI supplies a previous canonical registry from Git or the preceding published release.
+FROM release-inventory-check AS format-registry-audit
+RUN rustup toolchain install nightly-2026-08-20 --profile minimal --target wasm32-unknown-unknown
+COPY tools/format-registry /meta-secret/nook/tools/format-registry/
+COPY .github/scripts/format-registry-base.ts .github/scripts/format-registry-base.test.ts .github/scripts/simple-release-version.ts /meta-secret/nook/.github/scripts/
+COPY --from=registry-predecessor / /meta-secret/nook/.nook/format-registry-input/
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    node --test .github/scripts/format-registry-base.test.ts \
+    && node .github/scripts/format-registry-base.ts check
 
 # -----------------------------------------------------------------------------
 

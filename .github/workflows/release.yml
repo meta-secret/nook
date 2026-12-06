@@ -84,6 +84,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Compare compiled formats with the preceding published stable release
+        env:
+          RELEASE_TAG: v${{ steps.release.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/format-registry-base.ts release
+          task ci:format-registry:audit
+
       - name: Run repository invariant preflight
         run: >-
           REPO_ROOT="$GITHUB_WORKSPACE/.nook/release-workflow"

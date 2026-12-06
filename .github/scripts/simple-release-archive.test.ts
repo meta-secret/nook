@@ -201,7 +201,7 @@ void test('schema SemVer is independent of its generation and optional only for 
       vaultSchema: schema,
     });
   }
-  const notes = ['1.2.0', '1.1.0', '1.0.0'].map((version) => ({
+  const notes = ['1.2.0', '1.1.0', '1.0.0', '0.9.0'].map((version) => ({
     version,
     summary: 'Describe the tested change.',
     enumChanges: [
