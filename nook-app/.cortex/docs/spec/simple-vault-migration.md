@@ -119,25 +119,31 @@ New builds report their reader capabilities from the shipped WASM. For
 the pinned originals, the catalog binds a reviewed reader profile to the
 exact tag, source commit, path and verified archive or file-inventory
 digest. The profile identifies which layout the build opens directly and
-which predecessors it can migrate.
+which predecessors it can migrate. The verified v3.0.1 and v3.1.0
+originals open the baseline `nook_db` v2 layout with keyring envelope
+v1. Both profiles have an empty list of migration sources.
 
 The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates identities
 nor provides a separate verdict for each vault item.
 
-- **Direct.** The exact build can route to this generation and recognizes
+- **Opens without migration.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.
-- **Migration.** A verified conversion path exists and its target is
+- **Migration available.** A verified conversion path exists and its target is
   available. The source must be active and the target visibly missing or
   empty. Normal migration separately asks for consent and checks the source.
-- **Incompatible.** Verified reader capabilities rule out this copy’s
+- **Cannot open this copy.** Verified reader capabilities rule out this copy’s
   namespace or envelope. A separately occupied or retired target also
   prevents migration into that target.
-- **Unknown.** The browser cannot inspect enough metadata, the archived
+- **Compatibility unknown.** The browser cannot inspect enough metadata, the archived
   reader lacks sufficient evidence, or the storage state is ambiguous.
   Recovering a staged copy requires the normal cutover path.
 
 ### Opening a retained original
+
+The **Copy → Verify → Activate** diagram shows when the writable target
+changes. **Open original Simple release** selects the pinned original
+only when Rust reports a direct match for the selected copy.
 
 - **Before cutover.** A staged target is still a candidate. If migration
   fails before activation, the source remains usable with its reader.
