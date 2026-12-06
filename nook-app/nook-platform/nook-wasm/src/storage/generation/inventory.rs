@@ -14,6 +14,7 @@ use nook_core::simple_release::compatibility::{
     SimpleLocalMigration, SimpleLocalState,
 };
 use nook_core::{Sha256Hex, VaultGenerationFormat, VaultGenerationStore};
+use std::future::Future;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
@@ -140,7 +141,7 @@ impl DeviceInventory {
 
     async fn inspect_existing(format: VaultGenerationFormat, name: &str) -> Result<Observed, ()> {
         let db = Self::open_existing(name).await?;
-        let result = Self::read(&db, format).await;
+        let result = Self::read(&db, format, 3000).await;
         db.close();
         result
     }
@@ -180,23 +181,16 @@ impl DeviceInventory {
         }
     }
 
-    async fn read(db: &Database, format: VaultGenerationFormat) -> Result<Observed, ()> {
+    async fn read(
+        db: &Database,
+        format: VaultGenerationFormat,
+        timeout_ms: u32,
+    ) -> Result<Observed, ()> {
         let mut names = db.store_names();
         names.sort();
         let managed = format != VaultGenerationFormat::Baseline;
         let version = db.version().map_err(|_| ())?;
-        if managed && version == 2 && names.as_slice() == [CONTROL] {
-            let tx = db
-                .transaction(&[CONTROL], TransactionMode::ReadOnly)
-                .map_err(|_| ())?;
-            let retired = Self::marker(&tx, CONTROL, STATE).await?.as_deref() == Some("retired");
-            Self::finish(tx).await?;
-            return if retired {
-                Ok(Self::absent(format, SimpleLocalState::Retired))
-            } else {
-                Err(())
-            };
-        }
+        let tombstone = managed && version == 2 && names.as_slice() == [CONTROL];
         let mut expected = VaultGenerationStore::ALL
             .map(VaultGenerationStore::as_str)
             .to_vec();
@@ -204,7 +198,10 @@ impl DeviceInventory {
             expected.push(CONTROL);
         }
         expected.sort_unstable();
-        if (managed && version != 1)
+        if tombstone {
+            expected = vec![CONTROL];
+        }
+        if (managed && version != 1 && !tombstone)
             || (!managed && !(1..=2).contains(&version))
             || names != expected
         {
@@ -222,7 +219,44 @@ impl DeviceInventory {
                 return Err(());
             }
         }
-        Self::read_contents(tx, format).await
+        let abort = tx
+            .object_store(expected.first().ok_or(())?)
+            .map_err(|_| ())?
+            .transaction();
+        Self::bounded_read(abort, timeout_ms, async move {
+            if tombstone {
+                let retired =
+                    Self::marker(&tx, CONTROL, STATE).await?.as_deref() == Some("retired");
+                Self::finish(tx).await?;
+                if !retired {
+                    return Err(());
+                }
+                return Ok(Self::absent(format, SimpleLocalState::Retired));
+            }
+            Self::read_contents(tx, format).await
+        })
+        .await
+    }
+
+    /// If another tab holds the writer transaction, abort only this read. Its
+    /// pending native request callbacks stay alive until the browser settles them.
+    async fn bounded_read(
+        abort: Transaction,
+        timeout_ms: u32,
+        read: impl Future<Output = Result<Observed, ()>> + 'static,
+    ) -> Result<Observed, ()> {
+        let (sender, receiver) = flume::bounded(1);
+        wasm_bindgen_futures::spawn_local(async move {
+            let _result = sender.try_send(read.await);
+        });
+        let wait = receiver.recv_async();
+        pin_mut!(wait);
+        if let Either::Left((Ok(result), _)) = select(wait, TimeoutFuture::new(timeout_ms)).await {
+            result
+        } else {
+            drop(abort.abort());
+            Err(())
+        }
     }
 
     async fn read_contents(tx: Transaction, format: VaultGenerationFormat) -> Result<Observed, ()> {
@@ -452,7 +486,7 @@ mod tests {
         assert!(empty.iter().all(|g| g.state == SimpleLocalState::Missing));
         assert!(!Fixture::has(&base).await? && !Fixture::has(&later).await?);
         let db = Fixture::db(&base, false).await?;
-        drop(db);
+        db.close();
         let stale = DeviceInventory::names().await;
         Rexie::delete(&base).await?;
         let result = DeviceInventory::inspect_names([&base, &later], stale).await;
@@ -542,6 +576,98 @@ mod tests {
             );
             assert!(tx.done().await?.is_committed());
         }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn busy_writer_survives_timeout_of_readonly_inspection() -> anyhow::Result<()> {
+        use std::{cell::Cell, rc::Rc};
+        let name = Fixture::name()?;
+        let schema = Fixture::db(&name, false).await?;
+        let db = DeviceInventory::open_existing(&name)
+            .await
+            .map_err(|()| anyhow::anyhow!("existing DB unavailable"))?;
+        let writer = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
+        let vault = writer.object_store("vault")?;
+        let first = vault.count(None)?;
+        let release = Rc::new(Cell::new(false));
+        let running = Rc::clone(&release);
+        let (completed, result) = flume::bounded(1);
+        wasm_bindgen_futures::spawn_local(async move {
+            let write = async {
+                first.await?;
+                while !running.get() {
+                    vault.count(None)?.await?;
+                }
+                vault
+                    .put(&JsString::from("saved"), Some(&JsString::from("editor")))?
+                    .await?;
+                writer.await
+            }
+            .await;
+            let _sent = completed.try_send(write);
+        });
+        let inspection = DeviceInventory::read(&db, VaultGenerationFormat::Baseline, 25).await;
+        release.set(true);
+        assert!(inspection.is_err());
+        assert!(result.recv_async().await??.is_committed());
+        let tx = schema.transaction(&["vault"], rexie::TransactionMode::ReadOnly)?;
+        assert_eq!(
+            tx.store("vault")?
+                .get(JsString::from("editor").into())
+                .await?
+                .and_then(|v| v.as_string())
+                .as_deref(),
+            Some("saved")
+        );
+        assert!(tx.done().await?.is_committed());
+        db.close();
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn interrupted_real_upgrade_preserves_archived_origin_and_staged_destination()
+    -> anyhow::Result<()> {
+        use crate::storage::NookDatabase;
+        use crate::storage::generation::{SimpleGeneration, route::GenerationRoute};
+        use std::rc::Rc;
+        const YAML: &str =
+            include_str!("../../../../nook-core/fixtures/nook-projection.example.yaml");
+        let base = Fixture::name()?;
+        let later = Fixture::name()?;
+        let source = NookDatabase {
+            connection: Rc::new(Fixture::db(&base, false).await?),
+        };
+        let target = NookDatabase {
+            connection: Rc::new(Fixture::db(&later, true).await?),
+        };
+        Fixture::put(&source, "vault", "vault:store_SMypl8K0w9Y", YAML).await?;
+        let image = SimpleGeneration::snapshot(&source).await?;
+        let route = GenerationRoute::between(
+            VaultGenerationFormat::Baseline,
+            VaultGenerationFormat::Isolated,
+        )?;
+        let sealed = route.seal(&target, &image).await?;
+        Fixture::put(&source, "vault", "active_vault_id", "concurrent edit").await?;
+        assert!(
+            route
+                .publish_source(&source, &image, &sealed)
+                .await
+                .is_err()
+        );
+        let before = SimpleGeneration::snapshot(&source).await?;
+        let stage = SimpleGeneration::snapshot(&target).await?;
+        let observed = Fixture::observe(&base, &later).await?;
+        let [old, new] = observed.as_slice() else {
+            anyhow::bail!("missing observed formats");
+        };
+        assert_eq!(
+            (old.state, new.state),
+            (SimpleLocalState::Active, SimpleLocalState::Staged)
+        );
+        before.verify(&SimpleGeneration::snapshot(&source).await?)?;
+        stage.verify(&SimpleGeneration::snapshot(&target).await?)?;
+        assert!(route.locator(&source).await?.is_none());
         Ok(())
     }
 
