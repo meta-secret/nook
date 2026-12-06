@@ -1,4 +1,4 @@
-import { archivedFormat } from './simple-vault-format.ts';
+import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
@@ -67,12 +67,14 @@ function checkedMetadata(
     throw new Error(
       `Simple archive identity does not match ${tag.value} at ${commit}`,
     );
-  const lineage = archivedFormat(directory, shell, requireFormat);
+  const format = requireFormat
+    ? currentFormat(directory, shell)
+    : archivedFormat(directory, shell);
   return {
     tag: tag.value,
     commit,
     path: tag.path,
-    ...(lineage ? { vaultFormatLineage: lineage } : {}),
+    ...(format ? { vaultFormatLineage: format.vaultFormatLineage } : {}),
   };
 }
 

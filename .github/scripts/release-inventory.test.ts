@@ -31,7 +31,15 @@ void test('workspace inheritance, independent project versions and writer change
   );
   put(platform + '/independent/src/lib.rs', '');
   const reporter = platform + '/nook-core/examples/simple_release_schemas.rs';
-  put(reporter, 'fn main() { println!(r#"{{"vaultEvent":3}}"#); }');
+  function writerReport(version: string) {
+    put(
+      reporter,
+      'fn main() { println!(r#"{{"vaultEvent":{{"wireVersion":3,"version":"' +
+        version +
+        '"}}}}"#); }',
+    );
+  }
+  writerReport('3.0.0');
   put(web + '/package.json', '{"name":"surfaces"}');
   put(web + '/simple/package.json', '{"name":"simple","version":"1.2.0"}');
   execFileSync('cargo', ['generate-lockfile', '--manifest-path', workspace], {
@@ -63,9 +71,12 @@ void test('workspace inheritance, independent project versions and writer change
     ['surfaces', 'research', 'simple'],
   );
   syncInventory(root, true);
-  put(reporter, 'fn main() { println!(r#"{{"vaultEvent":4}}"#); }');
+  writerReport('3.1.0');
   assert.throws(() => syncInventory(root, false), /differs from its sources/);
   const bumped = sourceInventory(root);
-  assert.deepEqual(bumped.schemas, { vaultEvent: 4 });
+  assert.deepEqual(bumped.schemas, {
+    vaultEvent: { wireVersion: 3, version: '3.1.0' },
+  });
+  assert.deepEqual(bumped.product, before.product);
   assert.deepEqual(bumped.packages, after.packages);
 });
