@@ -55,7 +55,7 @@ tasks:
   ci:release:test-simple:
     desc: Verify release retention, archive integrity and vanity-domain redirects.
     cmds:
-      - cd "{{.ROOT_DIR}}" && node --test .github/scripts/simple-release-archive.test.ts
+      - cd "{{.ROOT_DIR}}" && node --experimental-transform-types --test .github/scripts/simple-release-archive.test.ts
 
   ci:release:stage-simple:
     desc: Restore every retained Simple application and publish the release catalog.

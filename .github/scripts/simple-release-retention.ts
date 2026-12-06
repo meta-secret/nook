@@ -6,8 +6,17 @@ import {
   type CatalogEntry,
 } from './simple-release-catalog.ts';
 
+export enum PreviousDeploymentKind {
+  Original = 'original',
+  Catalog = 'catalog',
+}
 type PreviousCatalog =
-  { kind: 'original' } | { kind: 'catalog'; releases: readonly CatalogEntry[] };
+  | { kind: PreviousDeploymentKind.Original }
+  | { kind: PreviousDeploymentKind.Catalog; releases: readonly CatalogEntry[] };
+
+function validDigest(value: unknown): boolean {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
 
 function entries(file: string): readonly CatalogEntry[] {
   return list(readObject(file).releases).map(catalogEntry);
@@ -21,9 +30,9 @@ export function verifyRetention(
   const baseline = candidate.find(
     (entry) => entry.tag === 'v3.0.1' && entry.path === '/simple/',
   );
-  if (!baseline || !/^[0-9a-f]{64}$/.test(baseline.sourceSha256 ?? ''))
+  if (!baseline || !validDigest(baseline.sourceSha256))
     throw new Error('Missing production baseline digest');
-  if (previous.kind === 'original') {
+  if (previous.kind === PreviousDeploymentKind.Original) {
     if (active.tag !== baseline.tag || active.commit !== baseline.commit)
       throw new Error(
         'Deployed release catalog is missing after the first cutover',
@@ -47,7 +56,7 @@ export function verifyRetention(
       throw new Error(
         `Candidate omits or changes published Simple release ${published.tag}`,
       );
-    if (!/^[0-9a-f]{64}$/.test(published.sourceSha256 ?? ''))
+    if (!validDigest(published.sourceSha256))
       throw new Error(
         `Missing source digest for published Simple release ${published.tag}`,
       );
@@ -67,8 +76,11 @@ if (import.meta.main) {
   const metadata = readObject(metadataFile);
   const prior: PreviousCatalog =
     status === '404'
-      ? { kind: 'original' }
-      : { kind: 'catalog', releases: entries(previousFile) };
+      ? { kind: PreviousDeploymentKind.Original }
+      : {
+          kind: PreviousDeploymentKind.Catalog,
+          releases: entries(previousFile),
+        };
   verifyRetention(
     { tag: text(metadata.tag), commit: text(metadata.commit) },
     prior,

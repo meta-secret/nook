@@ -78,8 +78,12 @@ function checkMember(file: string): void {
     file
       .split('/')
       .slice(1)
-      .some((segment) => segment === '.' || segment === '..') ||
-    archiveSiteControls.has(file.split('/')[1] ?? '')
+      .some(
+        (segment, depth) =>
+          segment === '.' ||
+          segment === '..' ||
+          (depth === 0 && archiveSiteControls.has(segment)),
+      )
   )
     throw new Error(`Unsupported Simple archive member: ${file}`);
 }
@@ -206,15 +210,11 @@ if (import.meta.main) {
     resolve('nook-app/nook-web/nook-vault-simple/dist'),
     resolve('.nook/simple-archives'),
   );
-  const tag = new ReleaseTag(process.env.RELEASE_TAG ?? '');
-  switch (process.argv[2] ?? '') {
-    case 'pack':
-      archive.pack(tag);
-      break;
-    case 'stage':
-      stage(archive, tag);
-      break;
-    default:
-      throw new Error('Expected pack or stage');
-  }
+  const requestedTag = process.env.RELEASE_TAG;
+  if (!requestedTag) throw new Error('Invalid release tag');
+  const tag = new ReleaseTag(requestedTag);
+  const operation = process.argv[2];
+  if (operation === 'pack') archive.pack(tag);
+  else if (operation === 'stage') stage(archive, tag);
+  else throw new Error('Expected pack or stage');
 }

@@ -1,4 +1,7 @@
-import { verifyRetention } from './simple-release-retention.ts';
+import {
+  PreviousDeploymentKind,
+  verifyRetention,
+} from './simple-release-retention.ts';
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -260,7 +263,10 @@ void test('activation preserves all published release identities and bytes when 
     path: '/releases/v3.0.3/',
     sourceSha256: 'b'.repeat(64),
   };
-  const previous = { kind: 'catalog' as const, releases: [baseline, pinned] };
+  const previous = {
+    kind: PreviousDeploymentKind.Catalog as const,
+    releases: [baseline, pinned],
+  };
   verifyRetention(pinned, previous, [...previous.releases, next]);
   assert.throws(
     () =>
@@ -288,9 +294,16 @@ void test('activation preserves all published release identities and bytes when 
     () => verifyRetention(next, previous, [baseline, pinned, next]),
     /active release/,
   );
-  verifyRetention(baseline, { kind: 'original' }, [baseline, pinned]);
+  verifyRetention(baseline, { kind: PreviousDeploymentKind.Original }, [
+    baseline,
+    pinned,
+  ]);
   assert.throws(
-    () => verifyRetention(pinned, { kind: 'original' }, [baseline, pinned]),
+    () =>
+      verifyRetention(pinned, { kind: PreviousDeploymentKind.Original }, [
+        baseline,
+        pinned,
+      ]),
     /after the first cutover/,
   );
 });
