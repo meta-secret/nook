@@ -18,6 +18,11 @@ This vault-specific contract follows the repository-wide
 - **App semver**
   - **Current value:** Release tag
   - **Owned by:** CI and deployment workflows
+- **Crate or web package version**
+  - **Current value:** The version declared by that package or inherited
+    from its Cargo workspace. A package can omit a version where its
+    package format permits it.
+  - **Owned by:** The package manifest or the workspace declaration it uses.
 - **Simple browser storage generation**
   - **Writer target:** The compiled Simple WASM selects a named format.
     Its lineage lists supported predecessors through that target.
@@ -26,9 +31,12 @@ This vault-specific contract follows the repository-wide
 - **Projection `schema_version`**
   - **Current value:** `1`
   - **Owned by:** `nook-core` `vault_format.rs`
-- **Event `schema_version`**
+- **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
+- **Identity event and local identity keyring**
+  - Each has its own writer version and its own Rust owner. The current
+    writers both report version `1`. Changing one does not change the other.
 
 Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
 adds checkpoint replacement fields, so schema-2 readers reject those events
@@ -54,12 +62,17 @@ A prerelease suffix qualifies a candidate for a three-part release.
 
 - **Patch** fixes behavior within the existing contract. A rendering fix or
   a compatible internal refactor can ship as a patch.
-- **Minor** adds compatible functionality. A change that requires a user to
-  migrate a supported vault before using the release requires at least a
-  minor bump. A verified migration that preserves the supported data,
-  unlock, and recovery promises can ship as a minor release.
-- **Major** breaks a supported promise. Dropping a supported vault reader
-  without a supported migration path requires a major bump.
+- **Minor** adds compatible user-facing functionality.
+- **Major** breaks a supported promise. For example, removing a supported
+  public integration endpoint can justify a major release while every
+  persisted schema and browser generation stays the same.
+
+Choose the product bump, each package version and each durable format
+independently. A change to any one of these calls for a change to another
+only when that other contract changes. For a migration, assess its
+user-visible effect under the same patch, minor and major rules. Decide
+whether local data needs conversion by comparing its format to the target
+supported by the selected build.
 
 Simple `v3.0.1` and `v3.1.0` both target the original browser vault
 format. Their catalog entries both report `["baseline"]`. A populated
@@ -69,6 +82,33 @@ to identify format transitions. See [Simple Vault release compatibility](../../.
 
 Release tags are immutable. A rollback deploys the chosen commit under a
 new release tag.
+
+## Reading a release inventory
+
+The repository’s `release-manifest.json` inventories versions for its source
+tree. Its `manifestVersion` identifies the JSON layout. Rust supplies the
+current writer versions for the vault projection,
+vault event, identity event and local identity keyring. These values name
+the representation each writer emits. Supported reader ranges and
+migration preconditions belong to the individual format contracts.
+
+- **Package versions** cover the Cargo workspace members in
+  `nook-app/nook-platform` and the `package.json` files at the root of
+  `nook-app/nook-web` and in its immediate child directories. Each entry
+  names its source manifest. `packages.rust` reports the resolved Cargo
+  version, including workspace inheritance. A `packages.web` entry omits
+  `version` when its package manifest omits it.
+  A future native or mobile package can join the inventory once it has an
+  owning manifest and a mapping for its package format.
+- **Release identity** binds that source inventory to an exact production
+  `product.tag` and source `product.commit` in the published
+  `nook-release-manifest.json` asset. Package versions may stay fixed
+  across several builds. The asset’s `simple.vaultFormatLineage` records
+  the browser format reported by the shipped WASM. The release catalog’s
+  archive digest identifies the retained bytes.
+- **Historical releases** retain the artifacts they originally published.
+  Use the inventory asset for tags published through the new workflow.
+  See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
 
 ## Changing a durable contract
 
