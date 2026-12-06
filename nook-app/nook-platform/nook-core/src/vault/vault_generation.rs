@@ -10,7 +10,7 @@
 
 mod fingerprint;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -51,7 +51,7 @@ impl VaultGenerationFormat {
     #[must_use]
     pub fn lineage(self) -> VaultGenerationLineage {
         let mut formats: Vec<_> =
-            std::iter::successors(Some(self), |format| format.predecessor()).collect();
+            iter::successors(Some(self), |format| format.predecessor()).collect();
         formats.reverse();
         VaultGenerationLineage(formats)
     }
