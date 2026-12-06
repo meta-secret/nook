@@ -12,20 +12,45 @@ pub struct SimpleReleaseSwitcher {
     pub catalog: SimpleReleaseCatalog,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleReleaseBuild {
-    Tagged { tag: String, commit: String },
-    Development { commit: String },
-    Preview { preview: String, commit: String },
-    Unknown,
+// wasm-bindgen string enums export only TypeScript types. Project each domain
+// variant as a single possible literal for runtime comparisons with full TS
+// narrowing. The tagged union and its literal are generated from the same name.
+macro_rules! release_states {
+    ($domain:ident { $($variant:ident $( { $($field:ident: $ty:ty),* } )? => $literal:ident),+ $(,)? }) => {
+        #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+        #[serde(tag = "kind", rename_all = "camelCase")]
+        pub enum $domain {
+            $( $variant $( { $($field: $ty),* } )? ),+
+        }
+
+        $(
+            #[derive(Default, Serialize, Tsify)]
+            #[serde(rename_all = "camelCase")]
+            pub enum $literal { #[default] $variant }
+        )+
+    };
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleReleaseCatalog {
-    Available { releases: Vec<SimpleReleaseRow> },
-    Unavailable,
+release_states!(SimpleReleaseBuild {
+    Tagged { tag: String, commit: String } => SimpleTaggedKind,
+    Development { commit: String } => SimpleDevelopmentKind,
+    Preview { preview: String, commit: String } => SimplePreviewKind,
+    Unknown => SimpleUnknownKind,
+});
+
+release_states!(SimpleReleaseCatalog {
+    Available { releases: Vec<SimpleReleaseRow> } => SimpleAvailableKind,
+    Unavailable => SimpleUnavailableKind,
+});
+
+#[derive(Default, Serialize, Tsify)]
+pub struct SimpleReleaseKinds {
+    pub tagged: SimpleTaggedKind,
+    pub development: SimpleDevelopmentKind,
+    pub preview: SimplePreviewKind,
+    pub unknown: SimpleUnknownKind,
+    pub available: SimpleAvailableKind,
+    pub unavailable: SimpleUnavailableKind,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
@@ -221,6 +246,22 @@ mod tests {
             &json!({"releases":entries}).to_string(),
             path,
         )
+    }
+
+    #[test]
+    fn projections_serialize_as_named_comparable_literals() -> serde_json::Result<()> {
+        let names = serde_json::to_value(SimpleReleaseKinds::default())?;
+        assert_eq!(
+            names,
+            json!({
+                "tagged":"tagged", "development":"development", "preview":"preview",
+                "unknown":"unknown", "available":"available", "unavailable":"unavailable",
+            })
+        );
+        let switcher = serde_json::to_value(view(&stamp("v3.2.0"), &[], "/"))?;
+        assert_eq!(switcher.pointer("/build/kind"), names.get("tagged"));
+        assert_eq!(switcher.pointer("/catalog/kind"), names.get("available"));
+        Ok(())
     }
 
     #[test]
