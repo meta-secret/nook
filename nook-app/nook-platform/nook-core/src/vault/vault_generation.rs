@@ -39,32 +39,38 @@ pub enum VaultGenerationOpen {
 }
 
 impl VaultGenerationFormat {
-    // Keep released formats in migration order. Admission of each predecessor
-    // comes from the same decision used when the storage adapter opens a vault.
-    const REGISTERED: &[Self] = &[Self::Baseline, Self::Isolated];
+    /// Each persisted target names the immediately preceding migration format.
+    /// Adding a format requires extending this match before its build can compile.
+    pub(crate) const fn predecessor(self) -> Option<Self> {
+        match self {
+            Self::Baseline => None,
+            Self::Isolated => Some(Self::Baseline),
+        }
+    }
 
     #[must_use]
     pub fn lineage(self) -> VaultGenerationLineage {
-        VaultGenerationLineage(
-            Self::REGISTERED
-                .iter()
-                .copied()
-                .filter(|source| {
-                    !matches!(source.open_with(self), VaultGenerationOpen::UpdateRequired)
-                })
-                .collect(),
-        )
+        let mut formats: Vec<_> =
+            std::iter::successors(Some(self), |format| format.predecessor()).collect();
+        formats.reverse();
+        VaultGenerationLineage(formats)
     }
 
     #[must_use]
     pub const fn open_with(self, writer_target: Self) -> VaultGenerationOpen {
-        match (self, writer_target) {
-            (Self::Baseline, Self::Baseline) | (Self::Isolated, Self::Isolated) => {
-                VaultGenerationOpen::Current
-            }
-            (Self::Baseline, Self::Isolated) => VaultGenerationOpen::UpgradeRequired,
-            (Self::Isolated, Self::Baseline) => VaultGenerationOpen::UpdateRequired,
+        // Derived PartialEq is not callable in a const fn. These discriminants
+        // serve only for in-process equality; the wire uses the named formats.
+        if self as usize == writer_target as usize {
+            return VaultGenerationOpen::Current;
         }
+        let mut ancestor = writer_target.predecessor();
+        while let Some(format) = ancestor {
+            if self as usize == format as usize {
+                return VaultGenerationOpen::UpgradeRequired;
+            }
+            ancestor = format.predecessor();
+        }
+        VaultGenerationOpen::UpdateRequired
     }
 }
 
@@ -78,13 +84,6 @@ impl VaultGenerationLineage {
     pub(crate) fn verified_target(&self) -> Option<VaultGenerationFormat> {
         let target = *self.0.last()?;
         (target.lineage() == *self).then_some(target)
-    }
-
-    pub(crate) fn predecessor(&self) -> Option<VaultGenerationFormat> {
-        let [.., predecessor, _] = self.0.as_slice() else {
-            return None;
-        };
-        Some(*predecessor)
     }
 }
 
