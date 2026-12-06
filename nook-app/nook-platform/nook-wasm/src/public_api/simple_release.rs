@@ -1,0 +1,8 @@
+use crate::TypedOutput;
+use nook_core::simple_release::SimpleReleaseSwitcher;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_release_switcher(build_json: &str, catalog_json: &str, mount: &str) -> Result<tsify::Ts<SimpleReleaseSwitcher>, JsError> {
+    Ok(SimpleReleaseSwitcher::read(build_json, catalog_json, mount).encode()?)
+}
