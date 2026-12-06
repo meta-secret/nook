@@ -40,7 +40,8 @@
   onMount(() => {
     const previousTitle = document.title
     const previousLanguage = document.documentElement.lang
-    heading.focus({ preventScroll: true })
+    const focusOptions: FocusOptions = { preventScroll: true }
+    heading.focus(focusOptions)
     return () => {
       document.title = previousTitle
       document.documentElement.lang = previousLanguage
