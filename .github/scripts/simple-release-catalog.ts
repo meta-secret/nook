@@ -6,6 +6,8 @@ export interface CatalogEntry {
   readonly tag: string;
   readonly commit: string;
   readonly path: string;
+  readonly releasedAt?: string;
+  readonly vaultFormatLineage?: readonly string[];
   /** SHA-256 of the production archive, or the original baseline's complete file manifest. */
   readonly sourceSha256?: string;
 }
@@ -39,12 +41,41 @@ export function list(value: unknown): readonly unknown[] {
   return value;
 }
 
+export function formatLineage(value: unknown): readonly string[] {
+  const ids = list(value).map(text);
+  if (
+    !ids.length ||
+    ids.some((id) => !/^[a-z][a-z0-9_]*$/.test(id)) ||
+    new Set(ids).size !== ids.length
+  )
+    throw new Error('Invalid Simple vault format lineage');
+  return ids;
+}
+
+export function releaseTime(value: unknown): string {
+  const time = text(value);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+      time,
+    ) ||
+    !Number.isFinite(Date.parse(time))
+  )
+    throw new Error('Invalid Simple release timestamp');
+  return time;
+}
+
 export function catalogEntry(value: unknown): CatalogEntry {
   const entry = object(value);
   return {
     tag: text(entry.tag),
     path: text(entry.path),
     commit: text(entry.commit),
+    ...('releasedAt' in entry
+      ? { releasedAt: releaseTime(entry.releasedAt) }
+      : {}),
+    ...('vaultFormatLineage' in entry
+      ? { vaultFormatLineage: formatLineage(entry.vaultFormatLineage) }
+      : {}),
     ...('sourceSha256' in entry
       ? { sourceSha256: text(entry.sourceSha256) }
       : {}),
@@ -52,12 +83,26 @@ export function catalogEntry(value: unknown): CatalogEntry {
 }
 
 /** The file inventory covers every original asset, including the separate extension ZIP. */
-export function originalBaseline(source: unknown): CatalogEntry {
+export function originalBaseline(
+  source: unknown,
+  inventory = 'infra/release-history/v3.0.1/site.sha256',
+): CatalogEntry {
+  const pinned = readObject('infra/release-history/v3.0.1/format.json');
+  const original = object(source);
+  if (
+    pinned.tag !== original.tag ||
+    pinned.commit !== original.commit ||
+    ('releasedAt' in original && original.releasedAt !== pinned.releasedAt) ||
+    ('released_at' in original && original.released_at !== pinned.releasedAt)
+  )
+    throw new Error('Unexpected original Simple release identity');
   return catalogEntry({
-    ...object(source),
+    ...original,
+    releasedAt: releaseTime(pinned.releasedAt),
+    vaultFormatLineage: formatLineage(pinned.vaultFormatLineage),
     path: '/simple/',
     sourceSha256: createHash('sha256')
-      .update(readFileSync('infra/release-history/v3.0.1/site.sha256'))
+      .update(readFileSync(inventory))
       .digest('hex'),
   });
 }

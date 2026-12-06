@@ -51,7 +51,11 @@ export function verifyRetention(
       !next ||
       next.commit !== published.commit ||
       next.path !== published.path ||
-      next.sourceSha256 !== published.sourceSha256
+      next.sourceSha256 !== published.sourceSha256 ||
+      (published.releasedAt && next.releasedAt !== published.releasedAt) ||
+      (published.vaultFormatLineage &&
+        JSON.stringify(next.vaultFormatLineage) !==
+          JSON.stringify(published.vaultFormatLineage))
     )
       throw new Error(
         `Candidate omits or changes published Simple release ${published.tag}`,
