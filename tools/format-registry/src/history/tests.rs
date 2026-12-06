@@ -270,3 +270,12 @@ fn invalid_update_never_changes_destination_and_repeated_updates_are_byte_identi
     assert_eq!(fs::read(&destination)?, malformed);
     Ok(())
 }
+
+#[test]
+fn explicitly_registered_unused_types_are_reported_without_inventing_a_format() -> Test {
+    let mut standalone = record("unused-state", &["1.0.0"], &["Unreferenced"]);
+    standalone.formats.clear();
+    let expected = merge(registry(vec![standalone]), Anchor::Source, None, None)?;
+    assert!(expected.objects[0].history[0].formats.is_empty());
+    Ok(())
+}
