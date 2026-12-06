@@ -83,10 +83,20 @@ archived build without format evidence remains selectable.
 
 Only the matching published GitHub Release’s `published_at` supplies the
 catalog’s `releasedAt`. For v3.0.1 that instant is `2026-12-05T22:26:15Z`.
-A draft at staging time has no publication date. Its exact link remains
-available. A subsequent catalog build, including a release rerun, can record
-the date after publication. Tag creation, commit and asset upload dates do
-not establish when a release became public.
+Publishing the current build can establish an order before it establishes
+a date.
+
+- At staging, a single confirmed current draft has `publicationPending: true`
+  and no `releasedAt`. It follows the already published releases. If this
+  stable build uniquely introduces a recognized transition, it appears among
+  the key versions immediately. A patch using a previously published format
+  leaves that format’s original milestone in place.
+- A historical entry missing its date has unknown publication order. It can
+  prevent attribution when it could have introduced the same transition.
+  Its exact link remains available.
+- A subsequent catalog build can record the current release’s date after
+  publication. Tag creation, commit and asset upload dates do not establish
+  when a release became public.
 
 ### Publication and availability
 
