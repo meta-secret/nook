@@ -321,7 +321,10 @@ COPY --from=registry-predecessor / /meta-secret/nook/.nook/format-registry-input
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     node --test .github/scripts/format-registry-base.test.ts \
-    && node .github/scripts/format-registry-base.ts check
+    && cargo llvm-cov test --locked -p nook-format-registry --manifest-path tools/format-registry/Cargo.toml --no-report \
+    && NOOK_FORMAT_REGISTRY_COVERAGE=1 node .github/scripts/format-registry-base.ts check \
+    && floor="$(jq -er '.package_lines_percent["nook-format-registry"] | numbers' nook-app/nook-platform/nook-core/coverage-floor.json)" \
+    && cargo llvm-cov report -p nook-format-registry --manifest-path tools/format-registry/Cargo.toml --fail-under-lines "$floor"
 
 # -----------------------------------------------------------------------------
 

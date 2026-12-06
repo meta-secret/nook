@@ -45,7 +45,13 @@ pub fn inventory(root: &Path) -> Result<Registry, RegistryError> {
     linked.extend(nook_core::VersionedTypes::all());
     linked.extend(nook_wasm::VersionedTypes::all());
     let declared = check_membership(linked, discovery::discover(root)?)?;
-    let directory = root.join("tools/format-registry/history");
+    read_histories(&root.join("tools/format-registry/history"), declared)
+}
+
+fn read_histories(
+    directory: &Path,
+    declared: Vec<DiscoveredType>,
+) -> Result<Registry, RegistryError> {
     let mut records = BTreeMap::new();
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();
@@ -205,5 +211,39 @@ mod tests {
         let mut wrong = discovered();
         wrong.version = Version::new(1, 1, 0);
         assert!(check_membership(vec![descriptor], vec![wrong]).is_err());
+    }
+
+    #[test]
+    fn history_files_must_belong_to_a_live_type_or_record_its_retirement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let active = dir.path().join("unused.json");
+        let note = json!({"version":"1.0.0","operation":"baseline","summary":"First observed shape.","details":[]});
+        assert!(read_histories(dir.path(), vec![discovered()]).is_err());
+        fs::write(&active, serde_json::to_vec(&json!([note]))?)?;
+        assert!(read_histories(dir.path(), vec![]).is_err());
+        let mut changed = discovered();
+        changed.version = Version::new(1, 1, 0);
+        assert!(read_histories(dir.path(), vec![changed]).is_err());
+        assert_eq!(
+            read_histories(dir.path(), vec![discovered()])?.types[0].id,
+            "unused"
+        );
+
+        let mut retired = json!({"rustType":"models::Unused","typeKind":"struct","changes":[note]});
+        fs::write(&active, serde_json::to_vec(&retired)?)?;
+        assert!(read_histories(dir.path(), vec![]).is_err());
+        retired["changes"].as_array_mut().ok_or("expected history array")?.push(json!({"version":"2.0.0","previousVersion":"1.0.0","operation":"retired","summary":"Retire the writer.","details":[]}));
+        fs::write(&active, serde_json::to_vec(&retired)?)?;
+        assert!(read_histories(dir.path(), vec![discovered()]).is_err());
+        let snapshot = read_histories(dir.path(), vec![])?;
+        assert!(snapshot.types[0].wire.is_null());
+        assert_eq!(snapshot.types[0].changes.len(), 2);
+
+        fs::write(&active, "invalid JSON")?;
+        assert!(read_histories(dir.path(), vec![]).is_err());
+        fs::rename(active, dir.path().join("Unknown.json"))?;
+        assert!(read_histories(dir.path(), vec![]).is_err());
+        Ok(())
     }
 }
