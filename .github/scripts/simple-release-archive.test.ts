@@ -23,7 +23,12 @@ import {
   stage,
 } from './simple-release-archive.ts';
 import releaseLink from './simple-release-link-worker.js';
-import { catalogEntry, list, readObject } from './simple-release-catalog.ts';
+import {
+  catalogEntry,
+  list,
+  readObject,
+  writeBaselineRedirects,
+} from './simple-release-catalog.ts';
 
 void test('stable releases use readable names; prerelease and build labels preserve exact identity', () => {
   assert.equal(new ReleaseTag('v3.1.2').vanityHost, 'simple-v3-1-2.nokey.sh');
@@ -71,6 +76,22 @@ void test('the release host only redirects to its pinned path on the enrolled or
     ).status,
     405,
   );
+});
+
+void test('baseline redirects take precedence over an existing Pages fallback and survive restaging', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'simple-preview-redirects-'));
+  try {
+    const file = join(dist, '_redirects');
+    writeFileSync(file, '/* /index.html 200\n');
+    writeBaselineRedirects(dist);
+    writeBaselineRedirects(dist);
+    assert.equal(
+      readFileSync(file, 'utf8'),
+      '/releases/v3.0.1 /simple/ 302\n/releases/v3.0.1/* /simple/:splat 302\n/* /index.html 200\n',
+    );
+  } finally {
+    rmSync(dist, { recursive: true });
+  }
 });
 
 class ArchiveFixture {

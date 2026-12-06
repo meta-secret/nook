@@ -11,27 +11,7 @@ tasks:
       HISTORY_TARGET: "{{.TARGET_DIR}}"
       HISTORY_EXTENSION: "{{.EXTENSION_ASSET}}"
     cmds:
-      - |
-        set -eu
-        verify_site() {
-          (cd "$1" && sha256sum -c "$HISTORY_BASELINE/site.sha256" &&
-            test -z "$(find . -type l)" &&
-            test "$(find . -type f | wc -l)" -eq "$(wc -l < "$HISTORY_BASELINE/site.sha256")")
-        }
-        if [ -d "$HISTORY_TARGET" ]; then
-          verify_site "$HISTORY_TARGET"
-        else
-          staging="$(mktemp -d "$(dirname "$HISTORY_TARGET")/.history.XXXXXX")"
-          trap 'rm -rf "$staging"' EXIT
-          (cd "$HISTORY_BASELINE" && sha256sum -c archive.sha256)
-          tar -xzf "$HISTORY_BASELINE/simple-site.tar.gz" -C "$staging"
-          if [ "$HISTORY_EXTENSION" != embedded ]; then
-            curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' \
-              "$HISTORY_EXTENSION" --output "$staging/downloads/${HISTORY_EXTENSION##*/}"
-          fi
-          verify_site "$staging"
-          mv "$staging" "$HISTORY_TARGET"
-        fi
+      - bash infra/release-history/restore.sh
 
   stage:
     desc: Restore the original production Simple application that opens the pre-migration browser database
@@ -39,8 +19,4 @@ tasks:
     preconditions:
       - test -f nook-app/nook-web/nook-vault-simple/dist/index.html
     cmds:
-      - task: restore
-        vars:
-          BASELINE_DIR: "{{.TASKFILE_DIR}}/v3.0.1"
-          TARGET_DIR: "{{.TASKFILE_DIR}}/../../nook-app/nook-web/nook-vault-simple/dist/simple"
-          EXTENSION_ASSET: https://github.com/meta-secret/nook/releases/download/v3.0.1/nook-passwords-meta-secret-3.0.1.zip
+      - bash infra/release-history/restore.sh

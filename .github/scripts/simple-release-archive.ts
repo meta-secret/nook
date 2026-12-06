@@ -1,7 +1,9 @@
 import {
   type CatalogEntry,
+  originalBaseline,
   readObject,
   writeCatalog,
+  writeBaselineRedirects,
 } from './simple-release-catalog.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -166,15 +168,7 @@ export function stage(archive: SimpleReleaseArchive, active: ReleaseTag): void {
     throw new Error(
       'The first Simple release is reserved for its original mount',
     );
-  // The baseline's verified file inventory also covers its separately restored
-  // extension ZIP. Later versions package every file in a single archive.
-  entries.push({
-    ...baseline,
-    path: '/simple/',
-    sourceSha256: createHash('sha256')
-      .update(readFileSync('infra/release-history/v3.0.1/site.sha256'))
-      .digest('hex'),
-  });
+  entries.push(originalBaseline(baseline));
   entries.sort((a, b) => b.tag.localeCompare(a.tag, 'en', { numeric: true }));
   writeCatalog(catalogDir, { releases: entries });
   writeFileSync(
@@ -199,10 +193,7 @@ export function stage(archive: SimpleReleaseArchive, active: ReleaseTag): void {
     join(archive.dist, '_headers'),
     '\n/releases/*\n  Cache-Control: no-cache\n',
   );
-  appendFileSync(
-    join(archive.dist, '_redirects'),
-    '/releases/v3.0.1 /simple/ 302\n/releases/v3.0.1/* /simple/:splat 302\n',
-  );
+  writeBaselineRedirects(archive.dist);
 }
 
 if (import.meta.main) {

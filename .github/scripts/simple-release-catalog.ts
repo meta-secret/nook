@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface CatalogEntry {
@@ -50,6 +51,17 @@ export function catalogEntry(value: unknown): CatalogEntry {
   };
 }
 
+/** The file inventory covers every original asset, including the separate extension ZIP. */
+export function originalBaseline(source: unknown): CatalogEntry {
+  return catalogEntry({
+    ...object(source),
+    path: '/simple/',
+    sourceSha256: createHash('sha256')
+      .update(readFileSync('infra/release-history/v3.0.1/site.sha256'))
+      .digest('hex'),
+  });
+}
+
 function html(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -85,4 +97,13 @@ export function writeCatalog(directory: string, catalog: ReleaseCatalog): void {
       document,
     );
   }
+}
+
+/** The original v3.0.1 router understands only its /simple/ mount. */
+export function writeBaselineRedirects(dist: string): void {
+  const file = join(dist, '_redirects');
+  const prior = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const rules =
+    '/releases/v3.0.1 /simple/ 302\n/releases/v3.0.1/* /simple/:splat 302\n';
+  if (!prior.includes(rules)) writeFileSync(file, rules + prior);
 }
