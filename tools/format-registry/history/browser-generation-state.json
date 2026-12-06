@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The generation control row is absent for an empty database and stores staged, active, retained, or retired text. A sealed retained row includes its cutover digest.",
+    "details": []
+  }
+]
