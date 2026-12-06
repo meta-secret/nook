@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   catalogEntry,
   list,
@@ -53,6 +54,11 @@ export function verifyRetention(
       next.path !== published.path ||
       next.sourceSha256 !== published.sourceSha256 ||
       (published.releasedAt && next.releasedAt !== published.releasedAt) ||
+      (published.vaultCapabilities &&
+        !isDeepStrictEqual(
+          published.vaultCapabilities,
+          next.vaultCapabilities,
+        )) ||
       (published.vaultFormatLineage &&
         JSON.stringify(next.vaultFormatLineage) !==
           JSON.stringify(published.vaultFormatLineage))

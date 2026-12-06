@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { publishManifest } from './release-manifest.ts';
+import { stagePublishedReaders } from './simple-release-nonproduction.ts';
 import { constants } from 'node:buffer';
 import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
@@ -30,6 +31,7 @@ import {
 import releaseLink from './simple-release-link-worker.js';
 import {
   catalogEntry,
+  historicalReader,
   publicationEntry,
   list,
   object,
@@ -149,6 +151,15 @@ function fixtureSchema(format: unknown, version: string) {
   };
 }
 
+function fixtureCapabilities(lineage: readonly string[]) {
+  return {
+    schemaVersion: 1,
+    direct: lineage.at(-1),
+    migrationSources: lineage.slice(0, -1),
+    readerProfile: 'fixture-reader-v1',
+  };
+}
+
 function fixtureFormat(
   directory: string,
   wasm: string,
@@ -156,6 +167,9 @@ function fixtureFormat(
   vaultSchema: Record<string, unknown> | false = fixtureSchema(
     vaultFormatLineage.at(-1),
     '1.2.3',
+  ),
+  vaultCapabilities: Record<string, unknown> | false = fixtureCapabilities(
+    vaultFormatLineage,
   ),
 ): string {
   const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
@@ -166,6 +180,7 @@ function fixtureFormat(
     wasmSha256: createHash('sha256').update(wasm).digest('hex'),
     vaultFormatLineage,
     ...(vaultSchema ? { vaultSchema } : {}),
+    ...(vaultCapabilities ? { vaultCapabilities } : {}),
   });
   writeFileSync(join(directory, 'simple-vault-format.json'), report);
   return `<meta name="nook-vault-format" content="${createHash('sha256').update(report).digest('hex')}">`;
@@ -176,7 +191,15 @@ void test('schema SemVer is independent of its generation and optional only for 
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const lineage = ['baseline'];
   const read = (vaultSchema: Record<string, unknown> | false) =>
-    fixtureFormat(directory, 'built wasm', lineage, vaultSchema);
+    fixtureFormat(
+      directory,
+      'built wasm',
+      lineage,
+      vaultSchema,
+      vaultSchema && 'changes' in vaultSchema
+        ? fixtureCapabilities(lineage)
+        : false,
+    );
   const historical = read(false);
   assert.deepEqual(archivedFormat(directory, historical), {
     vaultFormatLineage: lineage,
@@ -200,6 +223,7 @@ void test('schema SemVer is independent of its generation and optional only for 
     assert.deepEqual(currentFormat(directory, read(schema)), {
       vaultFormatLineage: lineage,
       vaultSchema: schema,
+      vaultCapabilities: fixtureCapabilities(lineage),
     });
   }
   const notes = ['1.2.0', '1.1.0', '1.0.0', '0.9.0'].map((version) => ({
@@ -424,6 +448,15 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     ['baseline'],
   );
   const current = catalog.find((entry) => entry.tag === fixture.active.value);
+  assert.deepEqual(
+    current?.vaultCapabilities,
+    fixtureCapabilities(['baseline', 'isolated']),
+  );
+  assert.deepEqual(
+    catalog.find((entry) => entry.tag === fixture.older.value)
+      ?.vaultCapabilities,
+    fixtureCapabilities(['baseline']),
+  );
   assert.ok(current?.publicationPending);
   assert.ok(!('releasedAt' in current));
   assert.equal(
@@ -525,6 +558,7 @@ void test('the release asset binds the tagged inventory to the tested WASM indep
     simple: {
       vaultFormatLineage: ['baseline', 'isolated'],
       vaultSchema: fixtureSchema('isolated', '1.2.3'),
+      vaultCapabilities: fixtureCapabilities(['baseline', 'isolated']),
     },
   });
   const productMajor = new ReleaseTag('v5.0.0');
@@ -731,6 +765,107 @@ void test(
   },
 );
 
+void test('only exact archived identities provide a legacy keyring reader profile', () => {
+  const row = {
+    tag: 'v3.1.0',
+    commit: 'effde22148c1c329fbb377b0c5155fbf7c0b2a04',
+    path: '/releases/v3.1.0/',
+    sourceSha256:
+      'ee46365d012ad330715472eeb6da479ee3c84a5aa008960ab3dfa59ecee7a0c7',
+  };
+  const capability = {
+    schemaVersion: 1,
+    direct: 'baseline',
+    migrationSources: [],
+    readerProfile: 'simple-browser-keyring-v1',
+  };
+  assert.deepEqual(historicalReader(row).vaultCapabilities, capability);
+  for (const changed of [
+    { ...row, tag: 'v3.1.1' },
+    { ...row, path: '/simple/' },
+    { ...row, commit: '0'.repeat(40) },
+    { ...row, sourceSha256: '0'.repeat(64) },
+  ])
+    assert.ok(!('vaultCapabilities' in historicalReader(changed)));
+  for (const directory of ['v3.0.1', 'development/v3.0.1']) {
+    const sourceSha256 = createHash('sha256')
+      .update(
+        readFileSync('infra/release-history/' + directory + '/site.sha256'),
+      )
+      .digest('hex');
+    assert.deepEqual(
+      historicalReader({
+        tag: 'v3.0.1',
+        commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+        path: '/simple/',
+        sourceSha256,
+      }).vaultCapabilities,
+      capability,
+    );
+  }
+});
+
+void test('non-production installs verified release bytes before advertising their measured capabilities', async (context) => {
+  const source = process.cwd();
+  const temp = mkdtempSync(join(tmpdir(), 'nook-reader-archives-'));
+  process.chdir(temp);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(temp);
+  fixture.setup(source);
+  const tag = fixture.older;
+  fixture.pack(tag, ['baseline', 'isolated']);
+  const archive = readFileSync(join(fixture.cache, tag.value + '.tar.gz'));
+  const baseline = {
+    tag: fixture.baseline.value,
+    commit: fixture.baseline.commit(),
+    path: '/simple/',
+  };
+  const row = {
+    tag: tag.value,
+    commit: tag.commit(),
+    path: tag.path,
+    sourceSha256: createHash('sha256').update(archive).digest('hex'),
+    vaultCapabilities: { readerProfile: 'not-from-the-build' },
+  };
+  let receipt = row;
+  const fetchRelease = async (url: string) =>
+    url.endsWith('/index.json')
+      ? Response.json({ releases: [baseline, receipt] })
+      : new Response(archive);
+  await stagePublishedReaders(fixture.dist, baseline, fetchRelease);
+  const index = join(fixture.dist, 'releases/index.json');
+  const previous = readFileSync(index);
+  const rows = list(readObject(index).releases).map(catalogEntry);
+  assert.deepEqual(
+    rows.find((release) => release.tag === tag.value)?.vaultCapabilities,
+    fixtureCapabilities(['baseline', 'isolated']),
+  );
+  assert.equal(
+    readObject(join(fixture.dist, 'releases', tag.value, 'release.json'))
+      .commit,
+    tag.commit(),
+  );
+  receipt = { ...row, sourceSha256: '0'.repeat(64) };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /digest mismatch/,
+  );
+  receipt = { ...row, path: '/outside/' };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /identity/,
+  );
+  receipt = { ...row, commit: '0'.repeat(40) };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /identity/,
+  );
+  assert.deepEqual(readFileSync(index), previous);
+});
+
 void test('activation preserves all published release identities and bytes when tags disappear or move', () => {
   const baseline = {
     tag: 'v3.0.1',
@@ -743,6 +878,7 @@ void test('activation preserves all published release identities and bytes when 
     commit: 'second',
     path: '/releases/v3.0.2/',
     sourceSha256: 'a'.repeat(64),
+    vaultCapabilities: fixtureCapabilities(['baseline']),
     releasedAt: '2026-12-06T00:00:00Z',
     vaultFormatLineage: ['baseline'],
   };
@@ -772,6 +908,10 @@ void test('activation preserves all published release identities and bytes when 
   );
   for (const modified of [
     { ...pinned, commit: 'moved' },
+    {
+      ...pinned,
+      vaultCapabilities: fixtureCapabilities(['baseline', 'isolated']),
+    },
     { ...pinned, vaultFormatLineage: ['baseline', 'isolated'] },
     { ...pinned, releasedAt: '2026-12-04T00:00:00Z' },
     { ...pinned, path: '/somewhere/' },

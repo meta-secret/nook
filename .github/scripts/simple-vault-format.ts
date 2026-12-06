@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { formatLineage, object, text } from './simple-release-catalog.ts';
 
 interface SimpleFormat {
+  readonly vaultCapabilities?: Record<string, unknown>;
   readonly vaultFormatLineage: readonly string[];
   readonly vaultSchema?: {
     readonly format: string;
@@ -40,7 +41,13 @@ export function archivedFormat(
       'Simple vault format report does not match its compiled WASM',
     );
   const vaultFormatLineage = formatLineage(report.vaultFormatLineage);
-  if (!('vaultSchema' in report)) return { vaultFormatLineage };
+  const measured = {
+    vaultFormatLineage,
+    ...('vaultCapabilities' in report
+      ? { vaultCapabilities: object(report.vaultCapabilities) }
+      : {}),
+  };
+  if (!('vaultSchema' in report)) return measured;
   const schema = object(report.vaultSchema);
   const format = text(schema.format);
   const version = text(schema.version);
@@ -49,9 +56,9 @@ export function archivedFormat(
   if (format !== vaultFormatLineage.at(-1))
     throw new Error('Invalid compiled vault schema identity');
   if (!('changes' in schema))
-    return { vaultFormatLineage, vaultSchema: { format, version } };
+    return { ...measured, vaultSchema: { format, version } };
   return {
-    vaultFormatLineage,
+    ...measured,
     vaultSchema: { format, ...checkedSchemaHistory(schema) },
   };
 }
@@ -62,7 +69,12 @@ export function currentFormat(directory: string, shell: string) {
     throw new Error(
       'Current Simple build requires its compiled vault schema version and recent changes',
     );
+  if (!report.vaultCapabilities)
+    throw new Error(
+      'Current Simple build requires its compiled reader capabilities',
+    );
   return {
+    vaultCapabilities: report.vaultCapabilities,
     vaultFormatLineage: report.vaultFormatLineage,
     vaultSchema: report.vaultSchema,
   };

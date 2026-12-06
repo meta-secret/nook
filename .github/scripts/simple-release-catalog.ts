@@ -8,6 +8,7 @@ export interface CatalogEntry {
   readonly path: string;
   readonly releasedAt?: string;
   readonly publicationPending?: true;
+  readonly vaultCapabilities?: Record<string, unknown>;
   readonly vaultFormatLineage?: readonly string[];
   /** SHA-256 of the production archive, or the original baseline's complete file manifest. */
   readonly sourceSha256?: string;
@@ -101,11 +102,61 @@ export function catalogEntry(value: unknown): CatalogEntry {
     ...('vaultFormatLineage' in entry
       ? { vaultFormatLineage: formatLineage(entry.vaultFormatLineage) }
       : {}),
+    ...('vaultCapabilities' in entry
+      ? { vaultCapabilities: object(entry.vaultCapabilities) }
+      : {}),
     ...('sourceSha256' in entry
       ? { sourceSha256: text(entry.sourceSha256) }
       : {}),
   };
 }
+
+/** Both original production readers open nook_db at version 2 and require keyring
+ * header version 1. The v3.0.1 development build has its own full file inventory.
+ * Neither the tag nor the writer lineage alone identifies any reader behavior. */
+export function historicalReader(entry: CatalogEntry): CatalogEntry {
+  const digest = entry.sourceSha256;
+  if (
+    !digest ||
+    !originalReaders.some(
+      (reader) =>
+        reader.tag === entry.tag &&
+        reader.commit === entry.commit &&
+        reader.path === entry.path &&
+        reader.sources.includes(digest),
+    )
+  )
+    return entry;
+  return {
+    ...entry,
+    vaultCapabilities: {
+      schemaVersion: 1,
+      direct: 'baseline',
+      migrationSources: [],
+      readerProfile: 'simple-browser-keyring-v1',
+    },
+  };
+}
+
+const originalReaders = [
+  {
+    tag: 'v3.0.1',
+    commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+    path: '/simple/',
+    sources: [
+      '6d9107e9be5fe8cc4b08e7b5f64d64ff93c7fde7e351ac9c976849ded5910157',
+      '908a290f4c7c16c5c2128eab9ba702c2324097d6c578c3aa444dc8f71af5077d',
+    ],
+  },
+  {
+    tag: 'v3.1.0',
+    commit: 'effde22148c1c329fbb377b0c5155fbf7c0b2a04',
+    path: '/releases/v3.1.0/',
+    sources: [
+      'ee46365d012ad330715472eeb6da479ee3c84a5aa008960ab3dfa59ecee7a0c7',
+    ],
+  },
+];
 
 /** The file inventory covers every original asset, including the separate extension ZIP. */
 export function originalBaseline(
@@ -116,15 +167,17 @@ export function originalBaseline(
   const original = object(source);
   if (pinned.tag !== original.tag || pinned.commit !== original.commit)
     throw new Error('Unexpected original Simple release identity');
-  return catalogEntry({
-    ...original,
-    releasedAt: releaseTime(pinned.releasedAt),
-    vaultFormatLineage: formatLineage(pinned.vaultFormatLineage),
-    path: '/simple/',
-    sourceSha256: createHash('sha256')
-      .update(readFileSync(inventory))
-      .digest('hex'),
-  });
+  return historicalReader(
+    catalogEntry({
+      ...original,
+      releasedAt: releaseTime(pinned.releasedAt),
+      vaultFormatLineage: formatLineage(pinned.vaultFormatLineage),
+      path: '/simple/',
+      sourceSha256: createHash('sha256')
+        .update(readFileSync(inventory))
+        .digest('hex'),
+    }),
+  );
 }
 
 export function writeCatalog(directory: string, catalog: ReleaseCatalog): void {
