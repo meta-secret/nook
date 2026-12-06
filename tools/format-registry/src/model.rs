@@ -1,0 +1,73 @@
+use semver::Version;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Registry {
+    pub manifest_version: u32,
+    pub types: Vec<TypeRecord>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TypeKind {
+    Struct,
+    Enum,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TypeRecord {
+    pub id: String,
+    pub rust_type: String,
+    pub type_kind: TypeKind,
+    pub formats: Vec<String>,
+    pub version: Version,
+    pub wire: Value,
+    pub changes: Vec<TypeChange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeOperation {
+    Baseline,
+    Added,
+    Changed,
+    Retired,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TypeChange {
+    pub version: Version,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<Version>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_descriptor_sha256: Option<String>,
+    pub operation: ChangeOperation,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_to: Option<String>,
+    pub details: Vec<VariantChange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VariantChange {
+    pub variants: Vec<String>,
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiscoveredType {
+    pub id: String,
+    pub rust_type: String,
+    pub type_kind: TypeKind,
+    pub formats: Vec<String>,
+    pub version: Version,
+    pub wire: Value,
+}
