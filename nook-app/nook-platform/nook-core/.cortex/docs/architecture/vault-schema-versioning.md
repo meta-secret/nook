@@ -148,13 +148,13 @@ and migration preconditions remain part of the owning format contract.
   Use the inventory asset for tags published through the new workflow.
   See the [production release workflow](../../../../../../.cortex/teams/sre/workflows/ci-pipeline.md#production-release-strategy).
 
-### Recent schema changes
+### Schema change history
 
 Each of the four writer schemas and the compiled Simple browser schema
-has its own `changes` list. Each entry records the schema’s semantic
-`version` and a human-readable `summary`. Start with the current version
-and keep up to two preceding entries in descending semantic-version
-order. Each version appears once. When only the initial
+has its own complete `changes` list. Each entry records the schema’s
+semantic `version` and a human-readable `summary`. Keep earlier entries
+when adding a new version. A compact display may select the latest three
+entries from the complete list. When only the initial
 contract is documented, publish its single entry. An earlier wire ID
 alone cannot establish an earlier semantic version or its change summary.
 
@@ -163,20 +163,83 @@ alone cannot establish an earlier semantic version or its change summary.
   comment on the changed definition in the owning Rust source. Explain
   what an older reader or writer would do with the new representation.
 - Keep the complete supported sequence of Rust migration steps when older
-  notes fall outside the three-entry window. The summary list is for
-  people inspecting a build. Execution uses the compiled migration chain.
+  notes fall outside a compact display. The summary list is for
+  people inspecting a build. Execution uses the compiled migration chain,
+  independently of the length of the change history.
 - A compatible semantic change can add a note while keeping the same
   discriminator and stored representation. Opening such a vault requires
   no physical data migration.
 
+### Auditing versioned structs and enums
+
+Implement `nook_app_common::Versioned` on the owning struct or enum and
+declare its stable ID and version. The Cargo tool uses compiler-generated
+Rustdoc JSON, including private items, to discover trait implementations in
+the participating crates. An implemented type is included even when ordinary
+application code never constructs it. The separate coverage check follows
+durable types reachable from the four writer schemas and the browser
+layout. It requires registration for persisted enums in that scope.
+Ordinary transient structs acquire no automatic version. Wire descriptors
+reflect Serde structure or an explicit adapter for a custom encoding.
+
+- Supply the authored chronological change history at
+  `tools/format-registry/history/<id>.json`. Pair its current entry with
+  the owner’s `Versioned::VERSION`. The aggregate
+  `tools/format-registry/history.json` contains `schemaVersion: 1` and
+  `objects` sorted by stable ID. An object’s revisions run oldest first.
+  They record the kind, Rust type, affected formats, semantic version,
+  wire descriptor, predecessor and reason for the change. The release
+  manifest embeds the complete snapshot under `formatRegistry`.
+- For a new ID, append an addition. For a retired ID, retain its history
+  and append a retirement tombstone. An ID rename needs linked retirement
+  and addition records. A persisted enum variant rename changes its
+  owner’s wire descriptor and version. A Rust spelling change can retain
+  the stable ID, but changes to recorded type metadata must be declared.
+- Compare compiled descriptions against a trusted snapshot from an earlier
+  revision. Unchanged objects keep the same histories, and the previous
+  history must remain an exact prefix. A change in interpretation may
+  leave the wire shape unchanged. The author must describe the changed
+  meaning and choose its compatibility bump.
+
+### Comparing against a previous snapshot
+
+1. Obtain `tools/format-registry/history.json` from the trusted base revision.
+   The PR workflow uses its event’s exact base SHA. The release workflow
+   uses the prior published stable release as its authority. The initial
+   baseline may be bootstrapped only against the verified pre-registry
+   release. Its observed types are baseline entries.
+2. From the repository root, run the compiled audit with the previous
+   snapshot in a separate file. This example uses `previous-history.json`
+   for that file.
+
+   ```sh
+   cargo run --locked --manifest-path tools/format-registry/Cargo.toml \
+     --bin nook-format-registry -- check --previous previous-history.json \
+     --snapshot tools/format-registry/history.json
+   ```
+
+3. After editing a declaration and explaining its change at the owner,
+   use `update` in place of `check`. Review the resulting JSON diff and
+   run `check` before committing. The deterministic update carries the
+   unmodified history forward. Use `task release:manifest:write` and
+   `task release:manifest:check` to rebuild and verify the release inventory.
+
 ### Finding a persisted enum change
+
+To inspect a packaged object’s full revisions offline, supply its stable
+ID to the following query in the unpacked Simple distribution.
+
+```sh
+jq --arg id "$object_id" '.formatRegistry.objects[] | select(.id == $id) | .history' release-manifest.json
+```
 
 The Rust owners retain the full schema histories in their crate’s
 `format-history/` directory. The event log owns `vault-event.json` and
 `identity-event.json`, core owns `vault-projection.json` and
 `browser-vault.json`, and auth2 owns `local-identity-keyring.json`.
-The published manifest projects recent summaries from these records.
-Older enum entries remain available to debug archived data.
+A release includes the complete recorded enum history. A reader may show
+the latest three changes in a compact view. Older entries remain available
+in the packaged history for offline debugging.
 
 1. Add an entry to the affected schema’s source history at its explicit
    SemVer. For a persisted enum change, name the type and affected variants,

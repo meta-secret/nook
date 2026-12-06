@@ -253,7 +253,10 @@ Preferred release flow:
 - **Version inventory.** Run `task release:manifest:write` when a package
   or writer schema changes. Commit the generated `release-manifest.json`.
   Run `task release:manifest:check` to compare it to the source manifests
-  and Rust writer versions. For a new tag, packaging writes
+  and Rust writer versions. Compare the compiled `Versioned` registrations
+  with the trusted prior snapshot as described in the [registry audit](../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#comparing-against-a-previous-snapshot).
+  The offline manifest includes the complete `formatRegistry` history.
+  For a new tag, packaging writes
   `release-manifest.json` at the root of the Simple distribution before
   archiving it. The release attaches the same bytes as
   `nook-release-manifest.json`. See the [inventory fields](../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-a-release-inventory).
