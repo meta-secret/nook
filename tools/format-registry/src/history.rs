@@ -297,13 +297,20 @@ impl Snapshot {
     fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
         let value = strict_json::parse(bytes)
             .map_err(|error| invalid(&path.display().to_string(), &error.to_string()))?;
-        let history: Self = serde_json::from_value(value.clone())?;
+        let mut history: Self = serde_json::from_value(value.clone())?;
         // Flattened authored change records must not discard unknown fields.
         if serde_json::to_value(&history)? != value {
             return Err(invalid(
                 &path.display().to_string(),
                 "unknown or noncanonical fields in history",
             ));
+        }
+        // Product dependencies enable serde_json's preserve_order. Canonicalize
+        // every archived wire map as well as the newly compiled descriptor.
+        for object in &mut history.objects {
+            for revision in &mut object.history {
+                revision.wire.sort_all_objects();
+            }
         }
         history.validate()?;
         Ok(history)
@@ -793,6 +800,23 @@ mod tests {
         standalone.formats.clear();
         let expected = merge(registry(vec![standalone]), Anchor::Source, None, None)?;
         assert!(expected.objects[0].history[0].formats.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn reordered_source_wire_object_keys_do_not_change_canonical_history_bytes() -> Test {
+        let mut model = record("id", &["1.0.0"], &["A"]);
+        model.wire = json!({"tags": {"a": 1,"z": 2}});
+        let snapshot = initial(vec![model]);
+        let bytes = snapshot.canonical_bytes()?;
+        let canonical = serde_json::to_string(&snapshot)?;
+        let reordered = canonical.replace(r#"{"a":1,"z":2}"#, r#"{"z":2,"a":1}"#);
+        assert_ne!(
+            reordered, canonical,
+            "fixture should reorder nested map keys"
+        );
+        let checked = Snapshot::parse(reordered.as_bytes(), Path::new("history.json"))?;
+        assert_eq!(checked.canonical_bytes()?, bytes);
         Ok(())
     }
 }
