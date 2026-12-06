@@ -296,6 +296,10 @@ jobs:
           INPUT_SCCACHE-ENDPOINT: ${{ secrets.NOOK_SCCACHE_ENDPOINT }}
           INPUT_SCCACHE-BUCKET: ${{ secrets.NOOK_SCCACHE_BUCKET }}
         run: node .github/actions/nook-cache-connect/main.js
+      - name: Install Task to stage the verified Simple baseline
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.52.0
       - name: Setup Bun for host Pages build
         uses: oven-sh/setup-bun@v2
         with:
