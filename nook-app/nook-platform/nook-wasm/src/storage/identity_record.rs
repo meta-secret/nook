@@ -32,6 +32,7 @@ pub(crate) use lookup::{
 pub(crate) use transition_context::PreviousLocalSelection;
 mod genesis_cleanup;
 mod keyring;
+pub(crate) use keyring::LOCAL_IDENTITY_KEYRING_KEY;
 mod reconciliation;
 pub(crate) use reconciliation::VerifiedPreviousEpoch;
 mod recovery;

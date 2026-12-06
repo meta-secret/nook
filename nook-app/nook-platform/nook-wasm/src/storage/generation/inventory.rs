@@ -1,0 +1,600 @@
+//! Explicit, read-only inspection. The normal vault opener initializes storage
+//! and is intentionally never called here.
+use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, STATE};
+use crate::storage::identity_record::LOCAL_IDENTITY_KEYRING_KEY;
+use futures_util::{
+    future::{Either, select},
+    pin_mut,
+};
+use gloo_timers::future::TimeoutFuture;
+use idb::{Database, Event, Factory, KeyRange, Query, Request, Transaction, TransactionMode};
+use js_sys::{Array, Error, JsString, Promise};
+use nook_core::simple_release::compatibility::{
+    SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalInventory,
+    SimpleLocalMigration, SimpleLocalState,
+};
+use nook_core::{Sha256Hex, VaultGenerationFormat, VaultGenerationStore};
+use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
+use wasm_bindgen_futures::JsFuture;
+
+mod keyring;
+use keyring::KeyringReader;
+
+#[wasm_bindgen]
+extern "C" {
+    type DatabaseInfo;
+    #[wasm_bindgen(method, getter, catch)]
+    fn name(this: &DatabaseInfo) -> Result<Option<JsString>, Error>;
+    #[wasm_bindgen(catch, js_namespace = indexedDB, js_name = databases)]
+    fn list_databases() -> Result<Promise<Array<DatabaseInfo>>, Error>;
+}
+
+struct Observed {
+    group: SimpleLocalGeneration,
+    source_locator: bool,
+}
+
+pub(crate) struct DeviceInventory;
+
+impl DeviceInventory {
+    const FORMATS: [VaultGenerationFormat; 2] = [
+        VaultGenerationFormat::Baseline,
+        VaultGenerationFormat::Isolated,
+    ];
+
+    pub(crate) async fn inspect() -> SimpleLocalInventory {
+        if !crate::ConfiguredVaultApplication::simple_configured() {
+            return SimpleLocalInventory::Unavailable;
+        }
+        Self::inspect_names(
+            Self::FORMATS.map(|format| GenerationDatabase::for_format(format).name()),
+            Self::names().await,
+        )
+        .await
+    }
+
+    async fn inspect_names(
+        known: [&str; 2],
+        listed: Result<Vec<JsString>, ()>,
+    ) -> SimpleLocalInventory {
+        let Ok(list) = listed else {
+            return SimpleLocalInventory::Unavailable;
+        };
+        // This build cannot assess an unrecognized Nook-owned generation.
+        if list.iter().any(|item| {
+            item.starts_with("nook_simple_generation_", 0)
+                && !known.iter().any(|name| item == &JsString::from(*name))
+        }) {
+            return SimpleLocalInventory::Unavailable;
+        }
+        let mut observed = Vec::new();
+        for (format, name) in Self::FORMATS.into_iter().zip(known) {
+            let group = if list.iter().any(|item| item == &JsString::from(name)) {
+                Self::inspect_existing(format, name)
+                    .await
+                    .unwrap_or_else(|()| Self::unknown(format))
+            } else {
+                Self::absent(format, SimpleLocalState::Missing)
+            };
+            observed.push(group);
+        }
+        if let [baseline, isolated] = observed.as_mut_slice()
+            && baseline.source_locator
+        {
+            if baseline.group.state == SimpleLocalState::Active
+                && isolated.group.state == SimpleLocalState::Active
+            {
+                baseline.group.state = SimpleLocalState::Retained;
+            } else if matches!(
+                isolated.group.state,
+                SimpleLocalState::Missing | SimpleLocalState::Empty
+            ) {
+                baseline.group.migration = SimpleLocalMigration::Blocked;
+            }
+        }
+        SimpleLocalInventory::Observed {
+            generations: observed.into_iter().map(|item| item.group).collect(),
+        }
+    }
+
+    async fn names() -> Result<Vec<JsString>, ()> {
+        let list = JsFuture::from(list_databases().map_err(|_| ())?);
+        pin_mut!(list);
+        let Either::Left((Ok(list), _)) = select(list, TimeoutFuture::new(3000)).await else {
+            return Err(());
+        };
+        if !Array::is_array(&list) {
+            return Err(());
+        }
+        // Never export or log database names, including other same-origin apps.
+        list.iter()
+            .map(|info| info.name().map_err(|_| ())?.ok_or(()))
+            .collect()
+    }
+
+    fn absent(format: VaultGenerationFormat, state: SimpleLocalState) -> Observed {
+        Observed {
+            group: SimpleLocalGeneration {
+                format,
+                state,
+                contents: SimpleLocalContents::None,
+                keyring: SimpleKeyringHeader::Absent,
+                migration: SimpleLocalMigration::Unknown,
+            },
+            source_locator: false,
+        }
+    }
+
+    fn unknown(format: VaultGenerationFormat) -> Observed {
+        Observed {
+            group: SimpleLocalGeneration {
+                format,
+                state: SimpleLocalState::Unknown,
+                contents: SimpleLocalContents::Unknown,
+                keyring: SimpleKeyringHeader::Unknown,
+                migration: SimpleLocalMigration::Unknown,
+            },
+            source_locator: false,
+        }
+    }
+
+    async fn inspect_existing(format: VaultGenerationFormat, name: &str) -> Result<Observed, ()> {
+        let db = Self::open_existing(name).await?;
+        let result = Self::read(&db, format).await;
+        db.close();
+        result
+    }
+
+    async fn open_existing(name: &str) -> Result<Database, ()> {
+        let mut request = Factory::new()
+            .map_err(|_| ())?
+            .open(name, None)
+            .map_err(|_| ())?;
+        request.on_upgrade_needed(|event| {
+            // Enumeration is a snapshot. If another tab deleted this database,
+            // abort the native creation transaction synchronously, including on timeout.
+            let aborted = event
+                .target()
+                .ok()
+                .and_then(|r| r.transaction())
+                .is_some_and(|tx| tx.abort().is_ok());
+            if !aborted {
+                wasm_bindgen::throw_str("Cannot inspect missing database");
+            }
+        });
+        let (sender, receiver) = flume::bounded(1);
+        // Native IDB opens cannot be cancelled. Drain a delayed success and
+        // immediately close it if the waiting inspection has timed out.
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(flume::TrySendError::Disconnected(Ok(db))) =
+                sender.try_send(request.await.map_err(|_| ()))
+            {
+                db.close();
+            }
+        });
+        let wait = receiver.recv_async();
+        pin_mut!(wait);
+        match select(wait, TimeoutFuture::new(3000)).await {
+            Either::Left((Ok(result), _)) => result,
+            _ => Err(()),
+        }
+    }
+
+    async fn read(db: &Database, format: VaultGenerationFormat) -> Result<Observed, ()> {
+        let mut names = db.store_names();
+        names.sort();
+        let managed = format != VaultGenerationFormat::Baseline;
+        let version = db.version().map_err(|_| ())?;
+        if managed && version == 2 && names.as_slice() == [CONTROL] {
+            let tx = db
+                .transaction(&[CONTROL], TransactionMode::ReadOnly)
+                .map_err(|_| ())?;
+            let retired = Self::marker(&tx, CONTROL, STATE).await?.as_deref() == Some("retired");
+            Self::finish(tx).await?;
+            return if retired {
+                Ok(Self::absent(format, SimpleLocalState::Retired))
+            } else {
+                Err(())
+            };
+        }
+        let mut expected = VaultGenerationStore::ALL
+            .map(VaultGenerationStore::as_str)
+            .to_vec();
+        if managed {
+            expected.push(CONTROL);
+        }
+        expected.sort_unstable();
+        if (managed && version != 1)
+            || (!managed && !(1..=2).contains(&version))
+            || names != expected
+        {
+            return Err(());
+        }
+        let tx = db
+            .transaction(&expected, TransactionMode::ReadOnly)
+            .map_err(|_| ())?;
+        for &name in &expected {
+            let store = tx.object_store(name).map_err(|_| ())?;
+            if store.key_path().map_err(|_| ())?.is_some()
+                || store.auto_increment()
+                || !store.index_names().is_empty()
+            {
+                return Err(());
+            }
+        }
+        Self::read_contents(tx, format).await
+    }
+
+    async fn read_contents(tx: Transaction, format: VaultGenerationFormat) -> Result<Observed, ()> {
+        let managed = format != VaultGenerationFormat::Baseline;
+        let mut state = SimpleLocalState::Active;
+        if managed {
+            state = match Self::marker(&tx, CONTROL, STATE).await?.as_deref() {
+                None if Self::count(&tx, CONTROL, None).await? == 0 => SimpleLocalState::Empty,
+                Some("active") => SimpleLocalState::Active,
+                Some("staged") => SimpleLocalState::Staged,
+                Some(stored)
+                    if stored
+                        .strip_prefix("retained:")
+                        .is_some_and(|hash| Sha256Hex::parse(hash).is_ok()) =>
+                {
+                    SimpleLocalState::Retained
+                }
+                _ => return Err(()),
+            };
+        }
+        if state == SimpleLocalState::Staged {
+            let mut result = Self::unknown(format);
+            result.group.state = state;
+            Self::finish(tx).await?;
+            return Ok(result);
+        }
+        let mut rows = 0_u64;
+        for store in VaultGenerationStore::ALL {
+            rows += u64::from(Self::count(&tx, store.as_str(), None).await?);
+        }
+        let baseline_locator = if managed {
+            false
+        } else {
+            Self::marker(&tx, "projections", COMMITTED_LOCATOR)
+                .await?
+                .map(|hash| Sha256Hex::parse(&hash).map_err(|_| ()))
+                .transpose()?
+                .is_some()
+        };
+        if !managed && baseline_locator {
+            rows = rows.saturating_sub(1);
+        }
+        if state == SimpleLocalState::Empty && rows != 0 {
+            return Err(());
+        }
+        if !managed && rows == 0 {
+            state = SimpleLocalState::Empty;
+        }
+        // Count matching keys without ever materializing store IDs or vault YAML.
+        let vault = Self::has_prefix(&tx, "vault", "vault:", "vault;", true).await?;
+        let keyring = Self::keyring(&tx).await?;
+        let contents = match (vault, keyring != SimpleKeyringHeader::Absent, rows) {
+            (true, true, _) => SimpleLocalContents::VaultAndKeyring,
+            (true, false, _) => SimpleLocalContents::Vault,
+            (false, true, _) => SimpleLocalContents::Keyring,
+            (false, false, 0) => SimpleLocalContents::None,
+            (false, false, _) => SimpleLocalContents::Other,
+        };
+        let blocked = Self::count(
+            &tx,
+            "vault",
+            Some(Query::Key(JsString::from("signing_seed").into())),
+        )
+        .await?
+            != 0
+            || Self::has_prefix(&tx, "vault", "secret_search:", "secret_search;", false).await?
+            || Self::has_prefix(&tx, "outbox", "outbox:", "outbox;", false).await?;
+        let migration = if blocked {
+            SimpleLocalMigration::Blocked
+        } else {
+            SimpleLocalMigration::NoKnownBlocker
+        };
+        Self::finish(tx).await?;
+        Ok(Observed {
+            group: SimpleLocalGeneration {
+                format,
+                state,
+                contents,
+                keyring,
+                migration,
+            },
+            source_locator: baseline_locator,
+        })
+    }
+
+    async fn keyring(tx: &Transaction) -> Result<SimpleKeyringHeader, ()> {
+        let store = tx.object_store("vault").map_err(|_| ())?;
+        if store
+            .count(Some(Query::Key(
+                JsString::from(LOCAL_IDENTITY_KEYRING_KEY).into(),
+            )))
+            .map_err(|_| ())?
+            .await
+            .map_err(|_| ())?
+            == 0
+        {
+            return Ok(SimpleKeyringHeader::Absent);
+        }
+        let value = store
+            .get(Query::Key(
+                JsString::from(LOCAL_IDENTITY_KEYRING_KEY).into(),
+            ))
+            .map_err(|_| ())?
+            .await
+            .map_err(|_| ())?;
+        Ok(match value {
+            None => SimpleKeyringHeader::Unknown,
+            Some(value) => value
+                .dyn_ref::<JsString>()
+                .map_or(SimpleKeyringHeader::Unknown, KeyringReader::inspect),
+        })
+    }
+
+    async fn marker(tx: &Transaction, store: &str, key: &str) -> Result<Option<String>, ()> {
+        if Self::count(tx, store, Some(Query::Key(JsString::from(key).into()))).await? == 0 {
+            return Ok(None);
+        }
+        let value = tx
+            .object_store(store)
+            .map_err(|_| ())?
+            .get(Query::Key(JsString::from(key).into()))
+            .map_err(|_| ())?
+            .await
+            .map_err(|_| ())?;
+        let text = value.ok_or(())?.dyn_into::<JsString>().map_err(|_| ())?;
+        if text.length() > 128 {
+            return Err(());
+        }
+        Ok(Some(String::from(&text)))
+    }
+
+    async fn has_prefix(
+        tx: &Transaction,
+        store: &str,
+        start: &str,
+        end: &str,
+        require_suffix: bool,
+    ) -> Result<bool, ()> {
+        let range = KeyRange::bound(
+            &JsString::from(start),
+            &JsString::from(end),
+            Some(require_suffix),
+            Some(true),
+        )
+        .map_err(|_| ())?;
+        Ok(Self::count(tx, store, Some(range.into())).await? != 0)
+    }
+
+    async fn count(tx: &Transaction, store: &str, query: Option<Query>) -> Result<u32, ()> {
+        tx.object_store(store)
+            .map_err(|_| ())?
+            .count(query)
+            .map_err(|_| ())?
+            .await
+            .map_err(|_| ())
+    }
+
+    async fn finish(tx: Transaction) -> Result<(), ()> {
+        if tx.await.map_err(|_| ())?.is_committed() {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use nook_core::CompactToken;
+    use rexie::{ObjectStore, Rexie};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Fixture;
+
+    impl Fixture {
+        fn name() -> anyhow::Result<String> {
+            Ok(format!("inventory-test-{}", CompactToken::generate()?))
+        }
+        async fn db(name: &str, managed: bool) -> anyhow::Result<Rexie> {
+            let mut builder = Rexie::builder(name).version(if managed { 1 } else { 2 });
+            for store in VaultGenerationStore::ALL {
+                builder = builder.add_object_store(ObjectStore::new(store.as_str()));
+            }
+            if managed {
+                builder = builder.add_object_store(ObjectStore::new(CONTROL));
+            }
+            Ok(builder.build().await?)
+        }
+        async fn put(db: &Rexie, store: &str, key: &str, text: &str) -> anyhow::Result<()> {
+            let tx = db.transaction(&[store], rexie::TransactionMode::ReadWrite)?;
+            tx.store(store)?
+                .put(&JsString::from(text), Some(&JsString::from(key)))
+                .await?;
+            assert!(tx.done().await?.is_committed());
+            Ok(())
+        }
+        async fn observe(
+            baseline: &str,
+            isolated: &str,
+        ) -> anyhow::Result<Vec<SimpleLocalGeneration>> {
+            let result = DeviceInventory::inspect_names(
+                [baseline, isolated],
+                DeviceInventory::names().await,
+            )
+            .await;
+            match result {
+                SimpleLocalInventory::Observed { generations } => Ok(generations),
+                SimpleLocalInventory::Unavailable => anyhow::bail!("inspector was unavailable"),
+            }
+        }
+        async fn has(name: &str) -> anyhow::Result<bool> {
+            Ok(DeviceInventory::names()
+                .await
+                .map_err(|()| anyhow::anyhow!("enumeration unavailable"))?
+                .iter()
+                .any(|known| known == &JsString::from(name)))
+        }
+    }
+
+    #[wasm_bindgen_test]
+    async fn missing_databases_are_not_created_even_if_deleted_after_enumeration()
+    -> anyhow::Result<()> {
+        let base = Fixture::name()?;
+        let later = Fixture::name()?;
+        let empty = Fixture::observe(&base, &later).await?;
+        assert!(empty.iter().all(|g| g.state == SimpleLocalState::Missing));
+        assert!(!Fixture::has(&base).await? && !Fixture::has(&later).await?);
+        let db = Fixture::db(&base, false).await?;
+        drop(db);
+        let stale = DeviceInventory::names().await;
+        Rexie::delete(&base).await?;
+        let result = DeviceInventory::inspect_names([&base, &later], stale).await;
+        let SimpleLocalInventory::Observed { generations } = result else {
+            anyhow::bail!("expected per-database result");
+        };
+        assert_eq!(
+            generations.first().map(|g| g.state),
+            Some(SimpleLocalState::Unknown)
+        );
+        assert!(!Fixture::has(&base).await?);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn locked_original_stage_and_activated_copy_report_only_formats() -> anyhow::Result<()> {
+        const KEYRING: &str =
+            include_str!("../../../../nook-core/fixtures/generation/v3.0.1-protected-keyring.json");
+        let base = Fixture::name()?;
+        let later = Fixture::name()?;
+        let original = Fixture::db(&base, false).await?;
+        let target = Fixture::db(&later, true).await?;
+        Fixture::put(
+            &original,
+            "vault",
+            "vault:PRIVATE-STORE-ID",
+            "PRIVATE VAULT YAML",
+        )
+        .await?;
+        Fixture::put(&original, "vault", "signing_seed", "PRIVATE NEVER READ").await?;
+        Fixture::put(&original, "vault", LOCAL_IDENTITY_KEYRING_KEY, KEYRING).await?;
+        Fixture::put(&target, CONTROL, STATE, "staged").await?;
+        let observed = Fixture::observe(&base, &later).await?;
+        let [active, stage] = observed.as_slice() else {
+            anyhow::bail!("expected both formats");
+        };
+        assert_eq!(
+            (active.state, active.contents, active.keyring),
+            (
+                SimpleLocalState::Active,
+                SimpleLocalContents::VaultAndKeyring,
+                SimpleKeyringHeader::V1
+            )
+        );
+        assert_eq!(stage.state, SimpleLocalState::Staged);
+        let public = serde_json::to_string(&observed)?;
+        assert!(
+            !public.contains("PRIVATE")
+                && !public.contains("identityId")
+                && !public.contains("signingSeed")
+        );
+        Fixture::put(
+            &original,
+            "projections",
+            COMMITTED_LOCATOR,
+            &"11".repeat(32),
+        )
+        .await?;
+        Fixture::put(&target, CONTROL, STATE, "active").await?;
+        Fixture::put(
+            &target,
+            "vault",
+            "vault:PRIVATE-STORE-ID",
+            "independent edit",
+        )
+        .await?;
+        let observed = Fixture::observe(&base, &later).await?;
+        let [old, new] = observed.as_slice() else {
+            anyhow::bail!("expected both formats");
+        };
+        assert_eq!(
+            (old.state, new.state),
+            (SimpleLocalState::Retained, SimpleLocalState::Active)
+        );
+        for (db, value) in [
+            (&original, "PRIVATE VAULT YAML"),
+            (&target, "independent edit"),
+        ] {
+            let tx = db.transaction(&["vault"], rexie::TransactionMode::ReadOnly)?;
+            assert_eq!(
+                tx.store("vault")?
+                    .get(JsString::from("vault:PRIVATE-STORE-ID").into())
+                    .await?
+                    .and_then(|s| s.as_string())
+                    .as_deref(),
+                Some(value)
+            );
+            assert!(tx.done().await?.is_committed());
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn unknown_namespaces_and_malformed_markers_never_prove_a_known_format()
+    -> anyhow::Result<()> {
+        let base = Fixture::name()?;
+        let later = Fixture::name()?;
+        let result = DeviceInventory::inspect_names([&base, &later], Err(())).await;
+        assert!(matches!(result, SimpleLocalInventory::Unavailable));
+        let result = DeviceInventory::inspect_names(
+            [&base, &later],
+            Ok(vec![JsString::from("nook_simple_generation_205")]),
+        )
+        .await;
+        assert!(matches!(result, SimpleLocalInventory::Unavailable));
+        let db = Fixture::db(&base, false).await?;
+        let target = Fixture::db(&later, true).await?;
+        Fixture::put(&db, "projections", COMMITTED_LOCATOR, "bogus").await?;
+        Fixture::put(&target, "vault", "vault:lost-state", "private").await?;
+        let observed = Fixture::observe(&base, &later).await?;
+        assert!(
+            observed
+                .iter()
+                .all(|g| g.state == SimpleLocalState::Unknown)
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries() {
+        for (data, expected) in [
+            (r#"{"version":2,"entries":[]}"#, SimpleKeyringHeader::Other),
+            (
+                r#"{"entries":[{"version":3}],"version":1}"#,
+                SimpleKeyringHeader::V1,
+            ),
+            (
+                r#"{"version":1,"entries":{}}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":1,"version":2,"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (r#"{"entries":[]}"#, SimpleKeyringHeader::Unknown),
+        ] {
+            assert_eq!(KeyringReader::inspect(&JsString::from(data)), expected);
+        }
+        let text = "x".repeat(4 * 1024 * 1024 + 1);
+        assert_eq!(
+            KeyringReader::inspect(&JsString::from(text.as_str())),
+            SimpleKeyringHeader::Unknown
+        );
+    }
+}
