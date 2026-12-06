@@ -57,8 +57,8 @@ impl VaultGenerationFormat {
         };
         let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
         let changes = match self {
-            Self::Baseline => history.recent_at(&version)?,
-            Self::Isolated => history.recent_current(&version)?,
+            Self::Baseline => history.through(&version)?,
+            Self::Isolated => history.for_current(&version)?,
         };
         Ok(SimpleVaultSchema {
             format: self,

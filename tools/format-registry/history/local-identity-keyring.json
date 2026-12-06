@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Stores the local identity key entries and the selected key under the keyring wire version.",
+    "details": []
+  }
+]

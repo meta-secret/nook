@@ -219,3 +219,6 @@ mod test_support {
         }
     }
 }
+
+mod versioned_types;
+pub use versioned_types::VersionedTypes;

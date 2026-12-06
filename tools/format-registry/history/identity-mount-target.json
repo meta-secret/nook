@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Identifies a replication destination without persisting provider credentials.",
+    "details": []
+  }
+]

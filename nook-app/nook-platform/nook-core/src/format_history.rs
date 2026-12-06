@@ -1,4 +1,4 @@
-//! Validate the complete, authored format history before projecting recent release notes.
+//! Validate the complete, authored format history before publishing release notes.
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -78,8 +78,6 @@ pub enum FormatHistoryError {
 pub struct FormatHistory(Vec<FormatChange>);
 
 impl FormatHistory {
-    const RECENT: usize = 3;
-
     pub fn read(source: &str) -> Result<Self, FormatHistoryError> {
         let entries: Vec<FormatChange> = serde_json::from_str(source)?;
         if entries.is_empty() {
@@ -104,17 +102,14 @@ impl FormatHistory {
         Ok(Self(entries))
     }
 
-    /// All recorded changes in the tracked source. Truncation applies only to release output.
+    /// All recorded changes in the tracked source.
     #[must_use]
     pub fn entries(&self) -> &[FormatChange] {
         &self.0
     }
 
     /// Writers with one declared current format must match the head of their history.
-    pub fn recent_current(
-        &self,
-        version: &Version,
-    ) -> Result<Vec<FormatChange>, FormatHistoryError> {
+    pub fn for_current(&self, version: &Version) -> Result<Vec<FormatChange>, FormatHistoryError> {
         if self
             .0
             .first()
@@ -122,11 +117,11 @@ impl FormatHistory {
         {
             return Err(FormatHistoryError::Current(version.clone()));
         }
-        self.recent_at(version)
+        self.through(version)
     }
 
     /// A compiled layout can target an older entry of the same browser schema history.
-    pub fn recent_at(&self, version: &Version) -> Result<Vec<FormatChange>, FormatHistoryError> {
+    pub fn through(&self, version: &Version) -> Result<Vec<FormatChange>, FormatHistoryError> {
         let version_text = version.to_string();
         let mut entries = self
             .0
@@ -136,7 +131,7 @@ impl FormatHistory {
         if entries.peek().is_none() {
             return Err(FormatHistoryError::Current(version.clone()));
         }
-        Ok(entries.take(Self::RECENT).cloned().collect())
+        Ok(entries.cloned().collect())
     }
 }
 
@@ -152,26 +147,26 @@ mod tests {
     }
 
     #[test]
-    fn older_records_remain_in_full_history_but_only_three_reach_a_report() -> anyhow::Result<()> {
+    fn reports_include_every_entry_through_the_compiled_version() -> anyhow::Result<()> {
         let source = ["3.1.0", "3.0.1", "3.0.0", "2.0.0"].map(note);
         let history = FormatHistory::read(&serde_json::to_string(&source)?)?;
         assert_eq!(history.entries().len(), 4);
         let current = Version::new(3, 1, 0);
         assert_eq!(
-            serde_json::to_value(history.recent_current(&current)?)?,
-            serde_json::to_value(source.iter().take(3).collect::<Vec<_>>())?
+            serde_json::to_value(history.for_current(&current)?)?,
+            serde_json::to_value(source)?
         );
         let prior = Version::new(3, 0, 0);
-        assert!(history.recent_current(&prior).is_err());
+        assert!(history.for_current(&prior).is_err());
         assert_eq!(
-            serde_json::to_value(history.recent_at(&prior)?)?,
+            serde_json::to_value(history.through(&prior)?)?,
             serde_json::to_value(source.iter().skip(2).collect::<Vec<_>>())?
         );
         Ok(())
     }
 
     #[test]
-    fn invalid_semver_order_and_incomplete_enum_transitions_fail_even_beyond_the_display_window()
+    fn invalid_semver_order_and_incomplete_transitions_fail_anywhere_in_history()
     -> anyhow::Result<()> {
         for versions in [
             vec![],

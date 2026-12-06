@@ -20,7 +20,7 @@ struct WriterSchema<T> {
 
 impl<T> WriterSchema<T> {
     fn read(wire_version: T, version: Version, source: &str) -> Result<Self, FormatHistoryError> {
-        let changes = FormatHistory::read(source)?.recent_current(&version)?;
+        let changes = FormatHistory::read(source)?.for_current(&version)?;
         Ok(Self {
             wire_version,
             version,
