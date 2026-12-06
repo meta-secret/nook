@@ -14,6 +14,7 @@ pub(super) struct Graph {
     pub shapes: BTreeMap<String, Result<Shape>>,
     pub versions: BTreeMap<String, (String, semver::Version)>,
     pub handwritten: BTreeSet<String>,
+    pub conversions: super::conversions::Conversions,
 }
 
 struct Doc<'a>(&'a Value);
@@ -120,6 +121,55 @@ impl Doc<'_> {
         let Ok(path) = self.path(&imp["trait"]["id"]) else {
             return Ok(());
         };
+        if imp["blanket_impl"].is_null()
+            && matches!(
+                path.as_str(),
+                "core::convert::From" | "core::convert::TryFrom" | "core::convert::Into"
+            )
+        {
+            let input = &imp["trait"]["args"]["angle_bracketed"]["args"][0]["type"];
+            let receiver = &imp["for"];
+            let mut receiver_links = BTreeSet::new();
+            let mut input_links = BTreeSet::new();
+            if let (Ok(canon_receiver), Ok(canon_input)) = (
+                self.ty(receiver, &mut receiver_links),
+                self.ty(input, &mut input_links),
+            ) {
+                match path.as_str() {
+                    "core::convert::From" => {
+                        graph.conversions.record(
+                            &canon_receiver,
+                            "from",
+                            input,
+                            &canon_input,
+                            input_links,
+                        );
+                        graph.conversions.record(
+                            &canon_input,
+                            "into",
+                            receiver,
+                            &canon_receiver,
+                            receiver_links,
+                        );
+                    }
+                    "core::convert::TryFrom" => graph.conversions.record(
+                        &canon_receiver,
+                        "try_from",
+                        input,
+                        &canon_input,
+                        input_links,
+                    ),
+                    _ => graph.conversions.record(
+                        &canon_receiver,
+                        "into",
+                        input,
+                        &canon_input,
+                        input_links,
+                    ),
+                }
+            }
+            return Ok(());
+        }
         if matches!(
             path.as_str(),
             "serde_core::ser::Serialize" | "serde_core::de::Deserialize"

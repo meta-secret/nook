@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use super::{DiscoveryError, Result};
 
@@ -65,6 +66,7 @@ pub(super) fn documents(
     root_package: Option<&str>,
     target: &str,
     documented: &mut BTreeSet<String>,
+    cache_root: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
     let directory = manifest
         .parent()
@@ -157,7 +159,15 @@ pub(super) fn documents(
     if libs.is_empty() {
         return Ok(Vec::new());
     }
-    let target_dir = metadata.target_directory.join("format-registry-rustdoc");
+    // Rustdoc writes <crate>.json under target/<triple>/doc. Isolate checkouts
+    // and distinct manifests even when CI gives all processes one CARGO_TARGET_DIR.
+    let identity = hex::encode(Sha256::digest(
+        manifest.canonicalize()?.as_os_str().as_encoded_bytes(),
+    ));
+    let target_dir = cache_root
+        .unwrap_or(&metadata.target_directory)
+        .join("format-registry-rustdoc")
+        .join(identity);
     let mut docs = Command::new("cargo");
     docs.current_dir(directory).args([TOOLCHAIN, "doc", "--locked", "--no-deps", "--target", target, "--manifest-path"]).arg(manifest)
         .arg("--target-dir").arg(&target_dir)

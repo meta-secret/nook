@@ -1,6 +1,7 @@
 //! Compile the application dependency graph and inventory all concrete Versioned implementations.
 //! The durable-root traversal is independent of both per-crate registries and Rust imports.
 mod compiler;
+mod conversions;
 mod document;
 mod serde_model;
 
@@ -76,23 +77,24 @@ impl Graph {
     }
     fn closure(&self, start: &str, stop_at_versioned: bool) -> Result<BTreeSet<String>> {
         let mut seen = BTreeSet::new();
-        let mut queue = vec![start];
+        let mut queue = vec![start.to_owned()];
         while let Some(path) = queue.pop() {
             if !seen.insert(path.to_string()) {
                 continue;
             }
-            if stop_at_versioned && path != start && self.versions.contains_key(path) {
+            if stop_at_versioned && path != start && self.versions.contains_key(&path) {
                 continue;
             }
-            let shape = self.shape(path)?;
-            for dependency in &shape.links {
+            let shape = self.shape(&path)?;
+            let conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
+            for dependency in shape.links.iter().chain(&conversions) {
                 // Rustdoc reports generic arguments separately. These wrappers have no local
                 // implementations of their own and are the only opaque types in today's formats.
                 if !matches!(
                     dependency.as_str(),
                     "alloc::string::String" | "alloc::vec::Vec" | "core::option::Option"
                 ) {
-                    queue.push(dependency);
+                    queue.push(dependency.clone());
                 }
             }
         }
@@ -140,6 +142,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                         "handwritten Serde implementation for {dependency} requires an explicit wire adapter"
                     )));
                 }
+                serde_model::check_hooks(&dependency, &sh.definition)?;
                 let mut value = serde_model::definition(&sh.definition)?;
                 if let Some(custom) = custom {
                     value["custom"] = custom;
@@ -185,6 +188,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
             Some("nook-wasm"),
             compiler::WEB_TARGET,
             &mut BTreeSet::new(),
+            None,
         )?,
     )?;
     let web = inventory(root, &web_graph, ROOTS)?;
@@ -201,11 +205,12 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
             Some("nook-format-registry"),
             &host,
             &mut documented,
+            None,
         )?,
     )?;
     extend_graph(
         &mut native_graph,
-        compiler::documents(&platform, None, &host, &mut documented)?,
+        compiler::documents(&platform, None, &host, &mut documented, None)?,
     )?;
     let native = inventory(root, &native_graph, ROOTS)?;
     let mut all: BTreeMap<String, DiscoveredType> = BTreeMap::new();
