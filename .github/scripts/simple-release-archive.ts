@@ -12,6 +12,9 @@ import {
   appendFileSync,
   copyFileSync,
   mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
   readFileSync,
   readdirSync,
   writeFileSync,
@@ -104,22 +107,29 @@ export class SimpleReleaseArchive {
     checkedMetadata(this.dist, tag);
     mkdirSync(this.cache, { recursive: true });
     const file = join(this.cache, `${tag.value}.tar.gz`);
-    // The release Pod supplies GNU tar. Normalize build-tree ownership and mtimes.
-    execFileSync('tar', [
-      '--sort=name',
-      '--mtime=@0',
-      '--owner=0',
-      '--group=0',
-      '--numeric-owner',
-      '--mode=u+rwX,go+rX,go-w',
-      '--format=gnu',
-      '--use-compress-program=gzip -n',
-      '-cf',
-      file,
-      '-C',
-      this.dist,
-      '.',
-    ]);
+    const staging = mkdtempSync(join(this.cache, '.packing-'));
+    const tar = join(staging, 'simple.tar');
+    try {
+      // GNU tar normalizes the file metadata. gzip omits its timestamp and filename.
+      execFileSync('tar', [
+        '--sort=name',
+        '--mtime=@0',
+        '--owner=0',
+        '--group=0',
+        '--numeric-owner',
+        '--mode=u+rwX,go+rX,go-w',
+        '--format=gnu',
+        '-cf',
+        tar,
+        '-C',
+        this.dist,
+        '.',
+      ]);
+      execFileSync('gzip', ['-n', '--', tar]);
+      renameSync(tar + '.gz', file);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   }
 
   unpack(tag: ReleaseTag): CatalogEntry {
