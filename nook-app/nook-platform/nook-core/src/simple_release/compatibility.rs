@@ -128,9 +128,8 @@ impl HistoricalReaders {
         {
             return false;
         }
-        let measured = PublishedEvidence::deserialize(&entry.vault_capability_evidence)
-            .ok()
-            .is_some_and(|proof| {
+        let measured =
+            PublishedEvidence::deserialize(&entry.vault_capability_evidence).is_ok_and(|proof| {
                 proof.tag == entry.tag
                     && proof.commit == entry.commit
                     && proof.path == entry.path
@@ -285,11 +284,6 @@ impl SimpleLocalGeneration {
         }
         // The reader opens its native destination first. Migration selects the newest live
         // predecessor, so every intervening namespace must also be demonstrably unused.
-        if self.state == SimpleLocalState::Retained
-            || self.migration != SimpleLocalMigration::NoKnownBlocker
-        {
-            return Status::Unknown;
-        }
         let lineage = reader.direct.lineage();
         for format in lineage
             .formats()
@@ -308,6 +302,11 @@ impl SimpleLocalGeneration {
                 SimpleLocalState::Missing | SimpleLocalState::Empty if peer.visibly_empty() => {}
                 _ => return Status::Unknown,
             }
+        }
+        if self.state == SimpleLocalState::Retained
+            || self.migration != SimpleLocalMigration::NoKnownBlocker
+        {
+            return Status::Unknown;
         }
         Status::Migration
     }
