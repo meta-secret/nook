@@ -23,5 +23,5 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 /// Format identity and independently declared semantic version of this compiled storage writer.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_schema() -> Result<tsify::Ts<SimpleVaultSchema>, JsError> {
-    Ok(SimpleGeneration::native_format().schema().encode()?)
+    Ok(SimpleGeneration::native_format().schema()?.encode()?)
 }

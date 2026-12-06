@@ -1,0 +1,17 @@
+[
+  {
+    "version": "3.0.0",
+    "summary": "Epoch checkpoints require an explicit replacement for rotated metadata.",
+    "enumChanges": [
+      {
+        "operation": "changed",
+        "enumType": "VaultOperation",
+        "variants": [
+          "EpochCheckpoint"
+        ],
+        "before": "Wire schema 2 retained the prior metadata when rotated_meta_records was absent.",
+        "after": "Wire schema 3 requires rotated_meta_records; an empty list clears the metadata (ce40f9133278c428bab773c3e53c861f97788d7d)."
+      }
+    ]
+  }
+]

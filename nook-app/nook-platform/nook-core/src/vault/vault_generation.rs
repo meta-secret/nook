@@ -12,6 +12,7 @@ mod fingerprint;
 
 use std::{collections::BTreeMap, iter};
 
+use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -45,19 +46,26 @@ pub enum VaultGenerationOpen {
 pub struct SimpleVaultSchema {
     format: VaultGenerationFormat,
     version: String,
+    changes: Vec<FormatChange>,
 }
 
 impl VaultGenerationFormat {
     #[must_use]
-    pub fn schema(self) -> SimpleVaultSchema {
+    pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
         let version = match self {
             Self::Baseline => Version::new(1, 0, 0),
             Self::Isolated => Version::new(2, 0, 0),
         };
-        SimpleVaultSchema {
+        let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
+        let changes = match self {
+            Self::Baseline => history.recent_at(&version)?,
+            Self::Isolated => history.recent_current(&version)?,
+        };
+        Ok(SimpleVaultSchema {
             format: self,
+            changes,
             version: version.to_string(),
-        }
+        })
     }
 
     /// Each persisted target names the immediately preceding migration format.

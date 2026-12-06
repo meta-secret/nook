@@ -17,6 +17,7 @@
 mod auth;
 mod crypto;
 mod errors;
+pub mod format_history;
 mod secrets;
 pub mod simple_release;
 mod sync;
