@@ -274,7 +274,7 @@
                         />
                       </a>
                     {/if}
-                    {#if release.migration}
+                    {#if release.migration.kind === kinds.boundary}
                       <p
                         class="col-span-2 -mt-1 pb-2.5 text-xs text-muted-foreground"
                       >
