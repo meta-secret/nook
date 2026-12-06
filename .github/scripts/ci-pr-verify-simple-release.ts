@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { catalogEntry, list, object } from './simple-release-catalog.ts';
+import {
+  catalogEntry,
+  formatLineage,
+  list,
+  object,
+  readObject,
+} from './simple-release-catalog.ts';
 
 async function get(
   origin: string,
@@ -43,6 +49,9 @@ export async function verifySimplePreview(
     .find((entry) => entry.tag === 'v3.0.1');
   assert.ok(baseline, 'Missing v3.0.1 in preview catalog');
   assert.equal(baseline.path, '/simple/');
+  const original = readObject('infra/release-history/v3.0.1/format.json');
+  assert.deepEqual(baseline.vaultFormatLineage, original.vaultFormatLineage);
+  assert.equal(baseline.releasedAt, original.releasedAt);
   assert.equal(
     baseline.sourceSha256,
     createHash('sha256').update(manifest).digest('hex'),
@@ -50,6 +59,16 @@ export async function verifySimplePreview(
   const build = { channel: 'preview', commit: sha, preview };
   assert.deepEqual(await (await get(origin, '/release.json')).json(), build);
   const home = await (await get(origin, '/')).text();
+  const formatBytes = Buffer.from(
+    await (await get(origin, '/simple-vault-format.json')).arrayBuffer(),
+  );
+  const formatDigest = createHash('sha256').update(formatBytes).digest('hex');
+  assert.ok(
+    home.includes(`<meta name="nook-vault-format" content="${formatDigest}">`),
+    'Wrong running application format report',
+  );
+  const format = object(JSON.parse(formatBytes.toString('utf8')));
+  formatLineage(format.vaultFormatLineage);
   assert.ok(
     home.includes(
       '<script type="application/json" id="nook-release-build">' +

@@ -1,6 +1,8 @@
+import { archivedFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
+  releaseTime,
   originalBaseline,
   readObject,
   writeCatalog,
@@ -49,20 +51,30 @@ export class ReleaseTag {
   }
 }
 
-function checkedMetadata(directory: string, tag: ReleaseTag): CatalogEntry {
+function checkedMetadata(
+  directory: string,
+  tag: ReleaseTag,
+  requireFormat = false,
+): CatalogEntry {
   const metadata = readObject(join(directory, 'release.json'));
   const commit = tag.commit();
+  const shell = readFileSync(join(directory, 'index.html'), 'utf8');
   if (
     metadata.tag !== tag.value ||
     metadata.commit !== commit ||
-    !readFileSync(join(directory, 'index.html'), 'utf8').includes(
-      'name="nook-app-kind" content="simple"',
-    )
+    !shell.includes('name="nook-app-kind" content="simple"')
   )
     throw new Error(
       `Simple archive identity does not match ${tag.value} at ${commit}`,
     );
-  return { tag: tag.value, commit, path: tag.path };
+  const lineage = archivedFormat(directory, shell, requireFormat);
+  return {
+    tag: tag.value,
+    commit,
+    path: tag.path,
+    releasedAt: releaseTime(metadata.released_at),
+    ...(lineage ? { vaultFormatLineage: lineage } : {}),
+  };
 }
 
 const escapedFile = /[^A-Za-z0-9_.,@+=/ -]/;
@@ -104,7 +116,7 @@ export class SimpleReleaseArchive {
   }
 
   pack(tag: ReleaseTag): void {
-    checkedMetadata(this.dist, tag);
+    checkedMetadata(this.dist, tag, true);
     mkdirSync(this.cache, { recursive: true });
     const file = join(this.cache, `${tag.value}.tar.gz`);
     const staging = mkdtempSync(join(this.cache, '.packing-'));

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  catalogEntry,
+  originalBaseline,
   readObject,
   writeCatalog,
   writeBaselineRedirects,
@@ -14,5 +14,12 @@ const source = readObject(
   'infra/release-history/development/v3.0.1/source.json',
 );
 mkdirSync(directory, { recursive: true });
-writeCatalog(directory, { releases: [catalogEntry(source)] });
+writeCatalog(directory, {
+  releases: [
+    originalBaseline(
+      source,
+      'infra/release-history/development/v3.0.1/site.sha256',
+    ),
+  ],
+});
 if (!process.argv[2]) writeBaselineRedirects(join(directory, '..'));
