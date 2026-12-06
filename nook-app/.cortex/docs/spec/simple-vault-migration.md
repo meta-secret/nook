@@ -1,0 +1,164 @@
+# Simple Vault release compatibility
+
+A release identifies an application build. A vault generation identifies a
+browser-local storage layout. Several releases can use the same generation.
+The event schema identifies the rules for reading a signed event.
+
+## Release addresses
+
+The production entry point is `https://simple.nokey.sh/`. The release
+catalog lives at `/releases/`. Each new build has its own
+`/releases/<tag>/` directory, including the patch number. For example,
+`/releases/v3.1.0/` would select exactly the build tagged `v3.1.0`.
+Use the full tag for a prerelease, such as `v3.1.0-rc.1`.
+
+For a stable tag, a flat hostname such as `simple-v3-1-0.nokey.sh` redirects
+to the exact release path on `simple.nokey.sh`. The browser executes the vault
+there. The release can open a database on that origin.
+
+### Publication and availability
+
+The release publisher records the original Simple distribution in a compressed
+GitHub Release asset. It checks each site's release tag, commit, and Simple app
+identity before staging the archived files on the current Pages deployment.
+When a GitHub Release already contains an archive, its digest must agree.
+The publisher refuses a replacement with different bytes.
+The source commit identifies the code. The compressed bundle retains the
+files that shipped.
+
+The catalog starts with Simple v3.0.1. Its preserved application predates
+release-prefixed routing and opens at `/simple/` on the original Simple
+origin. Subsequent releases use their pinned `/releases/<tag>/` paths.
+The development catalog at `simple.dev.nokey.sh/releases/` serves the
+corresponding preserved development build at `/simple/` on its own origin.
+
+### Credential scope
+
+Simple supplies the current hostname as the WebAuthn relying-party ID during
+device setup and unlock. A passkey created at `simple.nokey.sh` can
+unlock from a release path on the same origin. Executing the same code at
+`v3.simple.nokey.sh` changes the requested identifier. That hostname also has
+its own IndexedDB. The production alias `simple.meta-secret.io` retains its
+own credential scope. See [application isolation](vault-app-isolation.md).
+
+Every same-origin archive runs with the browser permissions of the current
+Simple origin. Archived JavaScript can access origin storage, including
+databases from other generations. A release path and a database name provide
+application routing. Only trusted release artifacts belong on that origin.
+The stable host applies its current HTTP security policy to the pinned
+frontend.
+
+## Storage format selection
+
+Simple v3.0.1 establishes the baseline format in the IndexedDB database
+`nook_db`. A release targeting that format opens the database in place.
+The release tag can change without prompting for migration. The first
+implemented transition applies when a later writer explicitly targets the
+isolated database `nook_simple_generation_2`. Its WASM build selects the
+`next-vault-generation` feature. The source contains device identity
+records, local vault records, signed events, encrypted projections, provider
+receipts, and the outbox. A YAML projection by itself cannot reconstruct
+these stores. A writer targeting the isolated format can initialize an empty
+profile directly. It needs consent to migrate a populated baseline. See the
+[IndexedDB layout](../../../nook-platform/nook-wasm/src/storage/indexed_db.rs).
+
+```mermaid
+flowchart LR
+    Old["Baseline-targeting release"] --> Source[("Original nook_db")]
+    Source -->|"Read five stores"| Migration["Rust migration"]
+    Migration -->|"Stage eligible records"| Candidate[("Generation 2")]
+    Candidate -->|"Read back"| Verify["Compare against source"]
+    Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
+```
+
+### Preservation condition
+
+Model the source as a finite map from a pair of store name and record key to
+the stored value. Rust preserves each value's storage type, including a text
+list or a byte array. A target passes the preservation check exactly when its
+key set equals the source key set and each corresponding value compares
+equal. An empty value is a present record. Moving a value to another key or
+store changes the map. A plaintext search catalog fails admission because
+the baseline storage contract forbids copying it.
+
+For a signed event, equality preserves the original encoded event bytes.
+Its event ID, parents, signature, and encrypted payload retain their values.
+Readers apply the event's original schema and signature checks.
+The same equality preserves the wrapped device identity used by the unlock
+path. Passkey availability still depends on the browser and authenticator.
+
+### Publication
+
+1. The isolated writer acquires an exclusive, same-origin Web Lock for
+   migration. Baseline releases can continue using their database.
+2. Read all five baseline stores in one IndexedDB transaction. Validate
+   keyring relationships, supported vault documents, and stored event
+   envelopes. Stage the candidate, seal it, and read it back from storage.
+3. Compare the sealed candidate with the expected complete image. Record
+   its fingerprint so publication identifies the exact candidate checked.
+4. In one baseline write transaction, compare the source rows with the
+   original snapshot. Any change aborts the commit. On equality, publish
+   the sealed candidate's locator in the baseline projections store.
+5. In a target write transaction, recheck the fingerprint and mark the
+   candidate active before ordinary writes. If publication completed before an interruption, the next open
+   may activate only the candidate matching the recorded locator.
+
+An interruption leaves the baseline database usable. A staged candidate
+without a cutover locator remains separate from ordinary writes. Once
+active, generation 2 receives the isolated release's local writes.
+Both generations remain after the first transition.
+
+### Local cleanup
+
+Settings offers manual cleanup for a managed predecessor only when all of
+the following hold.
+
+- Its retention marker records the SHA-256 fingerprint of its complete
+  cutover image. At least two newer sealed predecessors remain available
+  alongside the current generation.
+- Its current image matches that fingerprint. A later independent edit keeps
+  the copy outside cleanup, even when the provider outbox is empty.
+- The candidate passes validation inside an exclusive IndexedDB version
+  change. A pending provider write blocks retirement.
+
+Empty or staged candidates consume no retention slots. A missing seal
+makes a predecessor ineligible. Ordinary cleanup leaves the original
+`nook_db` alone because v3.0.1 can still write to it independently. The
+first upgrade has no eligible managed predecessor.
+
+After confirmation, cleanup acquires the migration Web Lock. If another
+tab blocks the version change, close that release before trying again.
+The exclusive transaction compares the image against the seal again before
+dropping the five data stores. It also writes a retired marker that prevents
+the generation from reopening as fresh.
+
+A full local-data wipe from the baseline-targeting release clears the
+baseline vault stores. That release has no authority over future generations.
+An isolated-targeting release can erase the baseline and every managed vault
+database it knows, including active data, staged candidates, and retirement
+markers. The wipe on either build affects this browser origin. Provider
+replicas remain on their provider.
+
+### Verification boundary
+
+The transformation preserves the stored inputs to existing readers. Its
+correctness argument assumes the same credentials, readers, and external
+inputs. A readback tests the candidate against the expected map. Equality checks
+scan all copied rows. Publication depends on browser transaction ordering
+and SHA-256 collision resistance. Remote availability
+depends on the provider.
+
+### Identity and provider scope
+
+A plaintext signing seed makes the source ineligible for migration. Pending
+outbox entries also block cutover because two writers could otherwise deliver
+the same queued provider work independently. Use the original release to
+enable device protection or sync pending edits before trying again.
+
+Browser provider credentials live in `nook_auth`. Local-folder grants
+live in `nook_file_sync`. Both are separate origin-scoped databases.
+The original and migrated apps can still reach the same provider. A local
+migration does not isolate writes to that provider. An archived release can
+change its legacy database independently of later local edits. Opening it
+after migration shows the legacy database's current contents. It cannot
+restore a secret that was first created in generation 2.

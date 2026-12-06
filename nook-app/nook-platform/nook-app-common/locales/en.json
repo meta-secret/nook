@@ -1,4 +1,28 @@
 {
+  "vault_migration": {
+    "title": "Upgrade local vault storage",
+    "retired_title": "This local copy was removed",
+    "retired": "Open the current release to use your vault. You can also use a copy you exported before cleanup.",
+    "current_release": "Open current release",
+    "cleanup_title": "Older vault copies",
+    "cleanup_description": "Keep the current local copy and its two most recent predecessors. The original copy from before versioned storage is kept separately.",
+    "cleanup_action": "Remove older copies",
+    "cleanup_confirm": "Removing older copies also erases edits made in those copies after upgrading, including local-only edits. Export the copies you want to keep before continuing.",
+    "cleanup_complete": "Older local vault copies removed.",
+    "cleanup_failed": "Nook could not finish removing the older copies. Reopen settings to check which copies remain.",
+    "cleanup_unavailable": "Nook could not check which older vault copies are eligible for removal.",
+    "archive_unavailable": "The release archive could not be reached. Ask the site operator to make the earlier release available at this same origin. Your original local data stays in this browser.",
+    "earlier_title": "Open your earlier release",
+    "description": "This browser has data from an earlier version of Simple. To use it here, create an upgraded copy of your local vaults and keyring.",
+    "retained": "The earlier release keeps the original local copy. Connected sync providers and browser credentials are still shared.",
+    "upgrade": "Create upgraded copy",
+    "working": "Copying and verifying…",
+    "releases": "Choose an earlier release",
+    "failed": "Nook could not finish the upgrade. Your original local data is still available.",
+    "protect_device": "Protect this browser’s device key in an earlier release, then return here to upgrade.",
+    "sync_pending": "Open the earlier release and finish syncing pending changes, then return here to upgrade.",
+    "check_failed": "Nook could not check the format of this browser’s vault storage. Reload to try again."
+  },
   "common": {
     "back": "Back",
     "cancel": "Cancel",
@@ -2891,5 +2915,8 @@
     "join_denied": "A device of this keyring denied the request. You can ask again.",
     "finish_join_failed": "The keyring could not be added to this browser.",
     "failed_because": "{failure} Reason: {reason}"
+  },
+  "release_catalog": {
+    "title": "Nook Simple releases"
   }
 }

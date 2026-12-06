@@ -230,6 +230,35 @@ describe('workspace routes', () => {
 
     expect(window.location.pathname).toBe('/vault')
   })
+
+  test.each(['v3.0.1', 'v12.3.47-rc.1+build.5'])(
+    'keeps deep links and setup navigation on the exact release %s',
+    (tag) => {
+      vi.stubEnv('BASE_URL', './')
+      const base = `/releases/${tag}`
+      window.history.replaceState({}, '', `${base}/identity/devices`)
+      expect(new WorkspacePath(window.location.pathname).route).toEqual({
+        kind: WorkspaceRouteLookupKind.Workspace,
+        route: WorkspaceRoute.Devices,
+      })
+      expect(WorkspaceLocation.keyringCloudSetup.navigate().isOk()).toBe(true)
+      expect(window.location.pathname).toBe(`${base}/setup`)
+      expect(window.location.search).toBe('?step=cloud&from=keyring')
+      expect(new WorkspaceLocation(WorkspaceRoute.Keys).path).toBe(
+        `${base}/identity/keys`,
+      )
+    },
+  )
+
+  test.each(['/releases/v3', '/releases/v3.0.1other', '/foo/releases/v3.0.1'])(
+    'does not recognize %s as a release mount',
+    (prefix) => {
+      vi.stubEnv('BASE_URL', './')
+      expect(new WorkspacePath(`${prefix}/setup`).route.kind).toBe(
+        WorkspaceRouteLookupKind.Unknown,
+      )
+    },
+  )
 })
 
 describe('workspace route application', () => {

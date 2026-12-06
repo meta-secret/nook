@@ -76,6 +76,10 @@ jobs:
         run: |
           set -euo pipefail
           version="${REQUESTED_VERSION#v}"
+          if ! git merge-base --is-ancestor 'v3.0.1^{commit}' HEAD; then
+            echo "Simple releases must descend from the v3.0.1 production baseline" >&2
+            exit 1
+          fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
             echo "Expected a semantic version; received: $REQUESTED_VERSION" >&2
             exit 1
@@ -254,6 +258,90 @@ jobs:
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
         run: task ci:release:write-metadata
 
+      - name: Package verified Simple release before activation
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          task ci:release:test-simple
+          task ci:release:pack-simple
+
+      - name: Preserve exact Simple releases from the production baseline
+        id: archives
+        uses: actions/github-script@v9
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          IS_PRERELEASE: ${{ steps.release.outputs.prerelease }}
+        with:
+          script: |
+            const fs = require('node:fs')
+            const crypto = require('node:crypto')
+            const {execFileSync} = require('node:child_process')
+            const path = require('node:path')
+            const repo = context.repo
+            const tag = process.env.RELEASE_TAG
+            const cache = '.nook/simple-archives'
+            const name = 'nook-simple-site.tar.gz'
+            const baseline = 'v3.0.1'
+            const tags = execFileSync('git', ['tag','--contains',baseline,'--list','v*.*.*'], {encoding:'utf8'}).trim().split('\n')
+            if (tag === baseline || !tags.includes(tag)) throw new Error('Expected a new release after the production baseline')
+            const lookup = await github.graphql(
+              'query($owner:String!,$repo:String!,$tag:String!){ repository(owner:$owner,name:$repo){ release(tagName:$tag){databaseId} } }',
+              {...repo, tag},
+            )
+            let current
+            if (lookup.repository.release) {
+              current = (await github.rest.repos.getRelease({...repo, release_id: lookup.repository.release.databaseId})).data
+            } else {
+              current = (await github.rest.repos.createRelease({...repo, tag_name: tag, name: tag,
+                draft: true, target_commitish: process.env.RELEASE_SHA,
+                generate_release_notes: true, prerelease: process.env.IS_PRERELEASE === 'true'})).data
+            }
+            core.setOutput('release_id', current.id)
+            const local = fs.readFileSync(path.join(cache, tag + '.tar.gz'))
+            const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex')
+            const existing = current.assets.find(asset => asset.name === name)
+            if (existing && existing.digest !== digest(local))
+              throw new Error('The retained Simple release differs from the verified build: ' + tag)
+            if (!existing) {
+              const uploaded = (await github.rest.repos.uploadReleaseAsset({...repo, release_id: current.id,
+                name, data: local, headers: {'content-type':'application/gzip', 'content-length':local.length}})).data
+              if (uploaded.digest !== digest(local)) throw new Error('Uploaded Simple archive digest differs')
+            }
+            // The first supported build is checked in. Retain each release
+            // cut from the baseline forward, including skipped app versions.
+            for (const priorTag of tags) {
+              if (priorTag === tag || priorTag === baseline) continue
+              if (!/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(priorTag))
+                throw new Error('Unsupported published release tag: ' + priorTag)
+              const release = (await github.rest.repos.getReleaseByTag({...repo, tag: priorTag})).data
+              const asset = release.assets.find(asset => asset.name === name)
+              if (!asset) throw new Error('Missing published Simple archive for ' + priorTag)
+              const download = await github.request('GET /repos/{owner}/{repo}/releases/assets/{asset_id}',
+                {...repo, asset_id: asset.id, headers:{accept:'application/octet-stream'}})
+              const data = Buffer.from(download.data)
+              if (digest(data) !== asset.digest) throw new Error('Simple archive digest differs for ' + priorTag)
+              fs.writeFileSync(path.join(cache, priorTag + '.tar.gz'), data, {flag:'wx'})
+            }
+
+      - name: Restore verified Simple baseline on its original mount
+        run: task --taskfile infra/release-history/Taskfile.yml stage
+
+      - name: Stage retained Simple releases on their original origin
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: task ci:release:stage-simple
+
+      - name: Verify pinned release domains before changing the stable application
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUD_FLARE_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUD_FLARE_ACCOUNT_ID }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          task ci:release:verify-retention
+          task ci:release:prepare-links
+
       - name: Deploy isolated Simple and Sentinel applications
         id: vaults
         env:
@@ -266,6 +354,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUD_FLARE_PAGES_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUD_FLARE_ACCOUNT_ID }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: task ci:release:attach-prod-domains
 
       - name: Upload Pages artifact
@@ -290,6 +379,7 @@ jobs:
       - name: Publish GitHub Release
         uses: actions/github-script@v9
         env:
+          RELEASE_ID: ${{ steps.archives.outputs.release_id }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
           IS_PRERELEASE: ${{ steps.release.outputs.prerelease }}
@@ -300,27 +390,12 @@ jobs:
             const path = require('node:path')
             const crypto = require('node:crypto')
             const tag = process.env.RELEASE_TAG
-            const sha = process.env.RELEASE_SHA
             const prerelease = process.env.IS_PRERELEASE === 'true'
 
-            let release
-            try {
-              release = (await github.rest.repos.getReleaseByTag({ ...context.repo, tag })).data
-              core.info(`GitHub Release ${tag} already exists; verifying immutable assets.`)
-            } catch (error) {
-              if (error.status !== 404) throw error
-              // Fail instead of silently creating a release from a missing/movable tag.
-              await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` })
-              release = (await github.rest.repos.createRelease({
-                ...context.repo,
-                tag_name: tag,
-                target_commitish: sha,
-                name: tag,
-                generate_release_notes: true,
-                prerelease,
-                make_latest: prerelease ? 'false' : 'true',
-              })).data
-            }
+            const release = (await github.rest.repos.getRelease({
+              ...context.repo, release_id: Number(process.env.RELEASE_ID),
+            })).data
+            if (release.tag_name !== tag) throw new Error('Prepared GitHub Release tag differs')
 
             // One verified package per vault target: the nokey package on
             // the public site, the meta-secret package in the Simple vault.
@@ -385,3 +460,7 @@ jobs:
               })
               core.info(`Uploaded release asset ${name}.`)
             }
+            if (release.draft) await github.rest.repos.updateRelease({
+              ...context.repo, release_id: release.id, draft: false,
+              make_latest: prerelease ? 'false' : 'true',
+            })

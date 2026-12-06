@@ -47,10 +47,47 @@ tasks:
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-write-metadata.sh"
 
+  ci:release:pack-simple:
+    desc: Package the tested Simple application with deterministic tar metadata.
+    cmds:
+      - cd "{{.ROOT_DIR}}" && bun .github/scripts/simple-release-archive.ts pack
+
+  ci:release:test-simple:
+    desc: Verify release retention, archive integrity and vanity-domain redirects.
+    cmds:
+      - cd "{{.ROOT_DIR}}" && node --test .github/scripts/simple-release-archive.test.ts
+
+  ci:release:stage-simple:
+    desc: Restore every retained Simple application and publish the release catalog.
+    cmds:
+      - cd "{{.ROOT_DIR}}" && bun .github/scripts/simple-release-archive.ts stage
+
+  ci:release:verify-retention:
+    desc: Check every published Simple release against the staged catalog before cutover.
+    cmds:
+      - |
+        set -eu
+        cd "{{.ROOT_DIR}}"
+        scratch="$(mktemp -d)"
+        trap 'rm -rf "$scratch"' EXIT
+        project="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/nokey-simple"
+        curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$project" -o "$scratch/project.json"
+        deployment="$(jq -er 'select(.success) | .result.canonical_deployment | select(.environment == "production") | .short_id | select(test("^[a-f0-9]{8}$"))' "$scratch/project.json")"
+        origin="https://$deployment.nokey-simple.pages.dev"
+        curl -fsS "$origin/release.json" -o "$scratch/release.json"
+        status="$(curl -sS -w '%{http_code}' "$origin/releases/index.json" -o "$scratch/catalog.json")"
+        bun .github/scripts/simple-release-retention.ts "$status" "$scratch/release.json" "$scratch/catalog.json" nook-app/nook-web/nook-vault-simple/dist/releases/index.json
+
   ci:release:deploy-vaults:
     desc: Deploy isolated Simple and Sentinel applications for release.
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-deploy-vaults.sh"
+
+  ci:release:prepare-links:
+    desc: Provision and verify pinned-release domains before changing the stable application.
+    cmds:
+      - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-deploy-vaults.sh" release-links
+      - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-attach-prod-domains.sh" release-links
 
   ci:release:attach-prod-domains:
     desc: Attach and verify isolated production vault domains.

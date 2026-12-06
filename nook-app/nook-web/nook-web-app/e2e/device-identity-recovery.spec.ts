@@ -1,3 +1,4 @@
+import { createAuthenticator } from './helpers/native-passkey'
 import { test as nativeTest, type Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
@@ -349,28 +350,6 @@ nativeTest.describe('native device passkey ceremonies', () => {
     await page.goto(url.href)
     await startFirstRun(page)
     await expect(page.getByTestId('first-run-protect-step')).toBeVisible()
-  }
-
-  async function createAuthenticator(page: Page) {
-    const session = await page.context().newCDPSession(page)
-    await session.send('WebAuthn.enable')
-    let registrations = 0
-    session.on('WebAuthn.credentialAdded', () => {
-      registrations += 1
-    })
-    await session.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        ctap2Version: 'ctap2_1',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        hasPrf: true,
-        automaticPresenceSimulation: true,
-      },
-    })
-    return { session, registrations: () => registrations }
   }
 
   nativeTest(

@@ -68,6 +68,10 @@ pub use vault::secret_history::{
     SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryLocalSigner,
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
+pub use vault::vault_generation::{
+    VaultGenerationFormat, VaultGenerationImage, VaultGenerationMigrationError,
+    VaultGenerationOpen, VaultGenerationRetention, VaultGenerationStore, VaultGenerationValue,
+};
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,
     vault_client_policy, vault_connect, vault_event_session, vault_format, vault_ids,

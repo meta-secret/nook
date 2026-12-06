@@ -1,0 +1,219 @@
+import { createAuthenticator } from './helpers/native-passkey'
+import { baselineTest as nativeTest } from './helpers/historical-simple-release'
+import { expect, test, type Page } from './fixtures'
+import {
+  createLocalVaultOnLogin,
+  disableLoginAutoUnlock,
+  revealSecretValue,
+  saveApiKeyInVault,
+  unlockVaultOnLogin,
+  waitForVaultAppMount,
+} from './helpers'
+
+type HistoricalRow = {
+  readonly store: 'vault' | 'outbox'
+  readonly key: string
+  readonly value: string
+}
+
+/** Install a row at the original release's schema before any application JS runs. */
+async function openHistoricalStorage(page: Page, row: HistoricalRow) {
+  await page.route('**/migration-fixture', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  )
+  await page.route('**/releases/index.json', (route) =>
+    route.fulfill({ contentType: 'application/json', body: '{"releases":[]}' }),
+  )
+  await page.goto('/migration-fixture')
+  await page.evaluate(
+    (input) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onupgradeneeded = () => {
+          for (const name of [
+            'vault',
+            'events',
+            'projections',
+            'provider_receipts',
+            'outbox',
+          ]) {
+            request.result.createObjectStore(name)
+          }
+        }
+        request.onerror = () =>
+          reject(new Error('Cannot create historical database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(input.store, 'readwrite')
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot install historical row'))
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.objectStore(input.store).put(input.value, input.key)
+        }
+      }),
+    row,
+  )
+  await page.goto('/')
+}
+
+test('opens Simple storage only after explicit migration and retains the historical rows', async ({
+  page,
+}, testInfo) => {
+  const row: HistoricalRow = {
+    store: 'vault',
+    key: 'vault_registry',
+    value: '{"vaults":[]}',
+  }
+  await openHistoricalStorage(page, row)
+  if (testInfo.project.name !== 'simple-next-format') {
+    await waitForVaultAppMount(page)
+    await expect(page.getByTestId('vault-migration-gate')).toHaveCount(0)
+    const databases = await page.evaluate(() => indexedDB.databases())
+    expect(databases.map(({ name }) => name)).not.toContain(
+      'nook_simple_generation_2',
+    )
+    const locatorCount = await page.evaluate(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const request = indexedDB.open('nook_db', 2)
+          request.onerror = () =>
+            reject(new Error('Cannot read baseline database'))
+          request.onsuccess = () => {
+            const db = request.result
+            const tx = db.transaction('projections', 'readonly')
+            const count = tx
+              .objectStore('projections')
+              .count('simple_generation_2_committed_image_sha256')
+            tx.oncomplete = () => {
+              db.close()
+              resolve(count.result)
+            }
+            tx.onabort = () => {
+              db.close()
+              reject(new Error('Cannot inspect baseline projections'))
+            }
+          }
+        }),
+    )
+    expect(locatorCount).toBe(0)
+    return
+  }
+  const gate = page.getByTestId('vault-migration-gate')
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
+  await expect(page.getByTestId('app-shell-content')).toHaveCount(0)
+  await page.route('**/releases/index.json', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  )
+  await page.reload()
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate).toContainText('The release archive could not be reached')
+  await expect(gate.getByRole('link')).toHaveCount(0)
+  await gate.getByRole('button', { name: 'Create upgraded copy' }).click()
+  await waitForVaultAppMount(page)
+  await expect(gate).toHaveCount(0)
+  const retained = await page.evaluate(
+    (input) =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open('nook_db', 2)
+        request.onerror = () =>
+          reject(new Error('Cannot reopen historical database'))
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(input.store, 'readonly')
+          const loaded = tx.objectStore(input.store).get(input.key)
+          loaded.onsuccess = () => resolve(String(loaded.result))
+          tx.onabort = () => {
+            db.close()
+            reject(new Error('Cannot read historical row'))
+          }
+          tx.oncomplete = () => db.close()
+        }
+      }),
+    row,
+  )
+  expect(retained).toBe(row.value)
+})
+
+test('keeps pending provider edits in the earlier Simple release', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'simple-next-format',
+    'Next-format Simple migration only',
+  )
+  const pending: HistoricalRow = {
+    store: 'outbox',
+    key: 'outbox_index:local',
+    value: '["event"]',
+  }
+  await openHistoricalStorage(page, pending)
+  const gate = page.getByTestId('vault-migration-gate')
+  await expect(gate).toBeVisible({ timeout: 75_000 })
+  await expect(gate).toContainText('finish syncing pending changes')
+  await expect(gate.getByRole('button')).toHaveCount(0)
+  await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
+})
+
+nativeTest(
+  'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
+  async ({ page, baseURL }, testInfo) => {
+    nativeTest.skip(
+      testInfo.project.name === 'sentinel-isolation',
+      'Simple vault baseline',
+    )
+    const nextFormat = testInfo.project.name === 'simple-next-format'
+    // Three cold app mounts, two releases and real browser WebAuthn ceremonies.
+    nativeTest.slow()
+    const old = new URL('/simple/', baseURL)
+    old.hostname = 'localhost'
+    const latest = new URL('/', old.origin)
+    const authenticator = await createAuthenticator(page)
+    await page.goto(old.href)
+    await createLocalVaultOnLogin(page, 'Historical Simple vault')
+    expect(authenticator.registrations()).toBe(1)
+    const label = 'Before upgrade'
+    const originalValue = 'fixture-only-before-upgrade'
+    await saveApiKeyInVault(page, label, originalValue)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    await disableLoginAutoUnlock(page)
+    await page.goto(latest.href)
+    const upgrade = page.getByRole('button', { name: 'Create upgraded copy' })
+    if (nextFormat) {
+      await expect(upgrade).toBeVisible({ timeout: 75_000 })
+      await upgrade.click()
+    }
+    await waitForVaultAppMount(page)
+    await expect(upgrade).toHaveCount(0)
+    await unlockVaultOnLogin(page)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    const newLabel = 'Created after upgrade'
+    const newValue = 'fixture-only-after-upgrade'
+    await saveApiKeyInVault(page, newLabel, newValue)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: newLabel }),
+    ).toBeVisible()
+    await disableLoginAutoUnlock(page)
+    await page.goto(old.href)
+    await unlockVaultOnLogin(page)
+    expect(await revealSecretValue(page, label)).toBe(originalValue)
+    await expect(
+      page.getByTestId('secret-row').filter({ hasText: newLabel }),
+    ).toHaveCount(nextFormat ? 0 : 1)
+    if (!nextFormat) {
+      expect(await revealSecretValue(page, newLabel)).toBe(newValue)
+    }
+    const { credentials } = await authenticator.session.send(
+      'WebAuthn.getCredentials',
+      { authenticatorId: authenticator.authenticatorId },
+    )
+    expect(credentials).toHaveLength(1)
+    expect(credentials[0]?.rpId).toBe('localhost')
+    expect(authenticator.registrations()).toBe(1)
+  },
+)

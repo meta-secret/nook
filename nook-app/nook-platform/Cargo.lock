@@ -2212,6 +2212,7 @@ dependencies = [
  "gloo-timers",
  "gloo-utils",
  "hex",
+ "idb",
  "js-sys",
  "nook-auth2",
  "nook-companion-core",

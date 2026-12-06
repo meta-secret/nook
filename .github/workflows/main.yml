@@ -533,6 +533,11 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Setup Task for the preserved development release
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.52.0
+
       - name: Deploy isolated development applications to Cloudflare Pages
         id: deploy-dev
         env:

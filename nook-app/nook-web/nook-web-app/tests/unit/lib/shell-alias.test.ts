@@ -17,6 +17,28 @@ describe('route shell aliases', () => {
     )
   })
 
+  test('a reloaded deep link loads every shell asset from the same release', () => {
+    const release = 'https://simple.nokey.sh/releases/v3.0.1/'
+    const alias = 'identity/devices/add'
+    const shellWithWasm =
+      shell + '<link rel="preload" href="./assets/nook.wasm" />'
+    const page = new DOMParser().parseFromString(
+      shellForAlias(shellWithWasm, alias),
+      'text/html',
+    )
+    const requested = [...page.querySelectorAll('script, link')].map((tag) =>
+      new URL(
+        tag.getAttribute('src') || tag.getAttribute('href') || '',
+        release + alias,
+      ).toString(),
+    )
+    expect(requested).toEqual([
+      release + 'favicon.png',
+      release + 'assets/index.js',
+      release + 'assets/nook.wasm',
+    ])
+  })
+
   test('leaves an absolute-base shell unchanged', () => {
     const absolute =
       '<script type="module" src="/app/assets/index.js"></script>'

@@ -1,0 +1,18 @@
+import { mergeConfig, type UserConfig } from "vite";
+import simple from "./vite.config.ts";
+import { vaultAppAliases } from "../nook-web-shared/vite-config.ts";
+
+/** The future release fixture differs from Simple only in its compiled Rust format. */
+const futureFormatFixture: UserConfig = {
+  resolve: {
+    alias: vaultAppAliases(
+      new URL(
+        "../nook-web-shared/src/vault-app/lib/nook-wasm-next/nook_wasm",
+        import.meta.url,
+      ).pathname,
+    ),
+  },
+  cacheDir: new URL("./node_modules/.vite-simple-next-format", import.meta.url)
+    .pathname,
+};
+export default mergeConfig(simple, futureFormatFixture);

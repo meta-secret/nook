@@ -16,7 +16,7 @@ metadata="$(jq --null-input \
   --arg version "$RELEASE_VERSION" \
   --arg tag "$RELEASE_TAG" \
   --arg commit "$RELEASE_SHA" \
-  --arg released_at "$(date --utc +%Y-%m-%dT%H:%M:%SZ)" \
+  --arg released_at "$(git for-each-ref --format='%(creatordate:iso-strict)' "refs/tags/$RELEASE_TAG")" \
   '{version: $version, tag: $tag, commit: $commit, released_at: $released_at}')"
 printf '%s\n' "$metadata" > nook-app/nook-web/nook-web-app/dist/site/release.json
 printf '%s\n' "$metadata" > nook-app/nook-web/nook-vault-simple/dist/release.json

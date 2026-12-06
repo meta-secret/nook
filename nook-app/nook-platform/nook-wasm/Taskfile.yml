@@ -38,6 +38,15 @@ tasks:
     cmds:
       - task: _wasm:build:run
 
+  _wasm:build:next-generation:
+    desc: Build the future-format WASM package for vault migration browser tests.
+    cmds:
+      - >-
+        cd "{{.PLATFORM_ROOT}}" &&
+        wasm-pack build nook-wasm --target web --no-opt --out-name nook_wasm
+        --out-dir "../../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next"
+        -- --locked --features next-vault-generation
+
   _wasm:build:fast:
     desc: Alias for _wasm:build (default dev mode skips wasm-opt).
     cmds:

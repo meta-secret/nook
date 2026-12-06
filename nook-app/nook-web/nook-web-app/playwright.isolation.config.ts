@@ -45,11 +45,24 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       env: commonEnvironment,
     },
+    {
+      command:
+        'bun run dev -- --config vite.next-format-test.config.ts --host 127.0.0.1 --port 5176',
+      cwd: '../nook-vault-simple',
+      url: 'http://127.0.0.1:5176',
+      reuseExistingServer: !process.env.CI,
+      env: commonEnvironment,
+    },
   ],
   projects: [
     {
       name: 'simple-isolation',
       use: { baseURL: 'http://127.0.0.1:5174' },
+    },
+    {
+      name: 'simple-next-format',
+      testMatch: '**/vault-migration.spec.ts',
+      use: { baseURL: 'http://127.0.0.1:5176' },
     },
     {
       name: 'sentinel-isolation',

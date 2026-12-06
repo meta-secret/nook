@@ -1,13 +1,26 @@
-/** Relative builds run at the domain root or under a split-app preview mount. */
+/** Relative builds can be served at the root, a preview mount, or an exact release. */
 const SPLIT_APP_MOUNT = /^\/(?:simple|sentinel)(?=\/|$)/;
+const RELEASE_MOUNT =
+  /^\/releases\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?=\/|$)/;
 
 export class ApplicationPath {
   constructor(private readonly pathname: string) {}
+
+  static get current(): ApplicationPath {
+    return new ApplicationPath(
+      "window" in globalThis ? window.location.pathname : "/",
+    );
+  }
 
   private get mount(): string {
     const base = import.meta.env.BASE_URL;
     if (base.startsWith("/")) return base.replace(/\/$/, "");
     const match = this.pathname.match(SPLIT_APP_MOUNT);
+    return match ? match[0] : this.releaseMount;
+  }
+
+  get releaseMount(): string {
+    const match = this.pathname.match(RELEASE_MOUNT);
     return match ? match[0] : "";
   }
 

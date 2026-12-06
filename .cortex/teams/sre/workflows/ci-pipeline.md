@@ -249,6 +249,18 @@ Preferred release flow:
    commit to `nokey.sh/release.json`.
 5. Only after deployment succeeds does the workflow publish the GitHub Release.
 
+The publisher stages the verified Simple distribution in the GitHub Release
+asset `nook-simple-site.tar.gz` before deploying the new production site.
+Subsequent releases restore these assets. The release fails when a required
+archive is missing or its digest differs. The Simple deployment carries the
+complete archive set plus the preserved v3.0.1 build. See the
+[Simple release contract](../../../../nook-app/.cortex/docs/spec/simple-vault-migration.md).
+
+The release-links Pages project uses a custom domain per exact release.
+The Simple project consumes the file count of every bundled archive on
+each deployment. Capacity depends on the Cloudflare plan.
+See [Cloudflare Pages limits](https://developers.cloudflare.com/pages/platform/limits/).
+
 Pushing a `v*.*.*` tag manually is also supported and enters the same validation
 and deployment path. A rerun is idempotent when the version and source commit are
 unchanged. If a deployment fails, keep the tag and rerun it after fixing the

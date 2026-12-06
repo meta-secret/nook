@@ -7,6 +7,7 @@ const LEGACY_IMPECCABLE_INSTALL: &str = ".agents/skills/impeccable";
 
 pub(super) struct AuthoredSourceFiles<'a> {
     pub(super) directory: &'a Path,
+    pub(super) next_wasm_package: &'a Path,
 }
 impl AuthoredSourceFiles<'_> {
     pub(super) fn collect(self) -> io::Result<Vec<PathBuf>> {
@@ -18,8 +19,14 @@ impl AuthoredSourceFiles<'_> {
         for entry in fs::read_dir(directory)? {
             let path = entry?.path();
             if path.is_dir() {
-                if !Self::is_excluded_directory(&path) {
-                    files.extend(AuthoredSourceFiles { directory: &path }.collect()?);
+                if path != self.next_wasm_package && !Self::is_excluded_directory(&path) {
+                    files.extend(
+                        AuthoredSourceFiles {
+                            directory: &path,
+                            ..self
+                        }
+                        .collect()?,
+                    );
                 }
                 continue;
             }
@@ -119,6 +126,9 @@ pub mod tests {
 
         let files = AuthoredSourceFiles {
             directory: fixture.path(),
+            next_wasm_package: &fixture
+                .path()
+                .join(crate::wasm_web_sources::NEXT_WASM_PACKAGE),
         }
         .collect()?;
 

@@ -798,6 +798,19 @@ RUN case "$WASM_BUILD_MODE" in \
          && echo "$stamp_mode" > ../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm/nook-wasm-build-mode \
          && mkdir -p /opt/nook/wasm-handoff \
          && cp -a ../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm/. /opt/nook/wasm-handoff/ )
+
+# The browser migration test runs a second release target against the same
+# origin. Keep its compiler output separate from the production package.
+FROM builder-nook-wasm-source AS builder-next-generation-fixture
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo build --locked --lib --release --target wasm32-unknown-unknown \
+      -p nook-wasm --features next-vault-generation \
+    && nook-sccache-report wasm-build-next-generation
+RUN RUSTC_WRAPPER= wasm-pack build nook-wasm --target web --no-opt \
+      --out-dir /opt/nook/next-generation-fixture --out-name nook_wasm \
+      -- --locked --features next-vault-generation
+
 FROM builder-companion-wasm-source AS builder-companion-wasm-build
 
 ARG WASM_BUILD_MODE=dev
@@ -896,6 +909,7 @@ FROM scratch AS wasm-export
 # Nest the companion package under the vault WASM handoff so the existing CI artifact path still
 # carries both packages without changing upload destinations.
 COPY --from=builder-wasm-build /opt/nook/wasm-handoff /nook-wasm
+COPY --from=builder-next-generation-fixture /opt/nook/next-generation-fixture /nook-wasm/nook-wasm-next
 
 # Focused web/type-check tasks need the generated WASM packages, but not wasm clippy, wasm-pack
 # tests, native coverage, or a production web build. Preserve the normal web-artifact shape with
@@ -907,6 +921,7 @@ RUN mkdir -p /opt/nook/empty-coverage
 FROM scratch AS focused-web-artifacts
 
 COPY --from=focused-web-artifacts-source /opt/nook/wasm-handoff /nook-wasm
+COPY --from=builder-next-generation-fixture /opt/nook/next-generation-fixture /nook-wasm/nook-wasm-next
 COPY --from=focused-web-artifacts-source /opt/nook/empty-coverage /coverage
 
 # Formatting is an independent validation leaf so `task format` can still load nook-rust and fix
@@ -925,6 +940,7 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     && nook-sccache-report pr-rust-verification
 FROM scratch AS pr-wasm-artifacts
 COPY --from=builder-wasm-build /opt/nook/wasm-handoff /nook-wasm
+COPY --from=builder-next-generation-fixture /opt/nook/next-generation-fixture /nook-wasm/nook-wasm-next
 COPY --from=builder-wasm-clippy /opt/nook/wasm-clippy-passed /coverage/wasm-clippy-passed
 
 # Tiny host-export boundary for the web phase. `task setup` exports this scratch target to a
@@ -933,6 +949,7 @@ COPY --from=builder-wasm-clippy /opt/nook/wasm-clippy-passed /coverage/wasm-clip
 FROM scratch AS web-artifacts
 
 COPY --from=builder-wasm-handoff /opt/nook/wasm-handoff /nook-wasm
+COPY --from=builder-next-generation-fixture /opt/nook/next-generation-fixture /nook-wasm/nook-wasm-next
 COPY --from=builder-debug /opt/nook/coverage /coverage
 COPY --from=builder-wasm /opt/nook/wasm-coverage-passed /coverage/wasm-coverage-passed
 

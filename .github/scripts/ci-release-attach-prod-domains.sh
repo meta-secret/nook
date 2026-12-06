@@ -11,6 +11,7 @@ cd "$ROOT"
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
 : "${RELEASE_SHA:?RELEASE_SHA is required}"
+: "${RELEASE_TAG:?RELEASE_TAG is required}"
 
 api() {
   curl -fsS \
@@ -24,13 +25,27 @@ api_json() {
   printf '%s' "$response"
 }
 zone_id="$(api_json 'https://api.cloudflare.com/client/v4/zones?name=nokey.sh' | jq -er '.result[0].id')"
-for spec in "simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel"; do
+alias_manifest=".nook/simple-release-links/hosts.json"
+specs=("simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel")
+release_hosts="$(jq -er 'keys[]' "$alias_manifest")"
+if [[ "${1:-}" == release-links ]]; then
+  specs=()
+  while IFS= read -r host; do
+    specs+=("$host:nokey-simple-release-links")
+  done <<< "$release_hosts"
+fi
+previous_project=""
+for spec in "${specs[@]}"; do
   domain="${spec%%:*}"
   project="${spec#*:}"
   app_kind="${domain%%.*}"
   pages_host="$project.pages.dev"
-  domains="$(api_json "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project/domains")"
-  if [ "$(printf '%s' "$domains" | jq -r --arg domain "$domain" '[.result[]? | select(.name == $domain)] | length')" = 0 ]; then
+  if [ "$project" != "$previous_project" ]; then
+    project_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
+    domains="$(api_json "$project_url" | jq -ce '.result.domains | arrays')"
+    previous_project="$project"
+  fi
+  if ! jq -e --arg domain "$domain" 'index($domain) != null' <<< "$domains" >/dev/null; then
     api_json -X POST \
       --data "$(jq -nc --arg name "$domain" '{name: $name}')" \
       "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project/domains" >/dev/null
@@ -41,7 +56,20 @@ for spec in "simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel"; d
   if [ -z "$record_id" ]; then
     api_json -X POST --data "$payload" "https://api.cloudflare.com/client/v4/zones/$zone_id/dns_records" >/dev/null
   elif [ "$(printf '%s' "$records" | jq -r --arg content "$pages_host" '.result[0].type == "CNAME" and .result[0].content == $content and .result[0].proxied == true')" != true ]; then
+    if [ "$project" = nokey-simple-release-links ]; then
+      echo "Existing DNS record for $domain conflicts with the release link project" >&2
+      exit 1
+    fi
     api_json -X PUT --data "$payload" "https://api.cloudflare.com/client/v4/zones/$zone_id/dns_records/$record_id" >/dev/null
+  fi
+  if [ "$project" = nokey-simple-release-links ]; then
+    reached="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "https://$domain/")"
+    target_path="$(jq -er --arg domain "$domain" '.[$domain]' "$alias_manifest")"
+    if [ "$reached" != "302 https://simple.nokey.sh$target_path" ]; then
+      echo "Release domain $domain returned an unexpected redirect: $reached" >&2
+      exit 1
+    fi
+    continue
   fi
   headers="$(mktemp)"
   body="$(mktemp)"
@@ -57,6 +85,12 @@ for spec in "simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel"; d
     rm -f "$headers" "$body" "$body.release"
     echo "$domain failed release verification (root=$root_status, release=$release_status, commit=${release_commit:-missing}, expected=$RELEASE_SHA)" >&2
     exit 1
+  fi
+  if [ "$app_kind" = simple ]; then
+    pinned="https://$domain/releases/$RELEASE_TAG"
+    curl -fsS "$pinned/release.json" | jq -e --arg sha "$RELEASE_SHA" --arg tag "$RELEASE_TAG" '.tag == $tag and .commit == $sha' >/dev/null
+    curl -fsS "$pinned/identity/devices" -o "$body"
+    grep -Fq 'name="nook-app-kind" content="simple"' "$body"
   fi
   rm -f "$headers" "$body" "$body.release"
   extension_status="$(curl -sS -o /dev/null -w '%{http_code}' "https://$domain/extension-connect")"
