@@ -30,6 +30,7 @@ import {
   catalogEntry,
   publicationEntry,
   list,
+  object,
   readObject,
   writeBaselineRedirects,
 } from './simple-release-catalog.ts';
@@ -192,12 +193,14 @@ class ArchiveFixture {
     mkdirSync(this.cache, { recursive: true });
     mkdirSync(this.dist);
     for (const file of [
+      'release-manifest.json',
       '.github/scripts/simple-release-link-worker.js',
       'nook-app/nook-platform/nook-app-common/locales/en.json',
       'nook-app/nook-platform/nook-app-common/locales/ru.json',
     ])
       cpSync(join(source, file), file);
     execFileSync('git', ['init', '--quiet']);
+    execFileSync('git', ['add', 'release-manifest.json']);
     execFileSync('git', [
       '-c',
       'user.name=Fixture',
@@ -205,7 +208,6 @@ class ArchiveFixture {
       'user.email=fixture@example.invalid',
       'commit',
       '--quiet',
-      '--allow-empty',
       '-m',
       'Fixture',
     ]);
@@ -394,17 +396,16 @@ void test('the release asset binds the tagged inventory to the tested WASM indep
   });
   const fixture = new ArchiveFixture(directory);
   fixture.setup(source);
-  cpSync(join(source, 'release-manifest.json'), 'release-manifest.json');
   const inventory = readObject('release-manifest.json');
-  execFileSync('git', ['add', 'release-manifest.json']);
   execFileSync('git', [
     '-c',
     'user.name=Fixture',
     '-c',
     'user.email=fixture@example.invalid',
     'commit',
+    '--allow-empty',
     '-qm',
-    'Inventory',
+    'Release',
   ]);
   const tag = new ReleaseTag('v4.3.2');
   execFileSync('git', ['tag', tag.value]);
@@ -414,7 +415,7 @@ void test('the release asset binds the tagged inventory to the tested WASM indep
   // A changed working copy after tagging cannot change the release inventory.
   writeFileSync('release-manifest.json', '{}');
   publishManifest(tag.value, sha);
-  const output = '.nook/nook-release-manifest.json';
+  const output = join(dist, 'release-manifest.json');
   const bytes = readFileSync(output);
   assert.deepEqual(readObject(output), {
     ...inventory,
@@ -575,8 +576,10 @@ void test(
     });
     const fixture = new ArchiveFixture(directory);
     fixture.setup(source);
-    const site = join(directory, 'verified');
+    const site = join(directory, 'nook-app/nook-web/nook-vault-simple/dist');
     fixture.writeSite(fixture.active, site);
+    publishManifest(fixture.active.value, fixture.active.commit());
+    const uploadSource = readFileSync(join(site, 'release-manifest.json'));
     const archive = new SimpleReleaseArchive(site, fixture.cache);
     archive.pack(fixture.active);
     const saved = join(fixture.cache, fixture.active.value + '.tar.gz');
@@ -585,6 +588,22 @@ void test(
     fixture.writeSite(fixture.active, site);
     archive.pack(fixture.active);
     assert.deepEqual(readFileSync(saved), bytes);
+    const bundled = execFileSync('tar', [
+      '-xOzf',
+      saved,
+      './release-manifest.json',
+    ]);
+    assert.deepEqual(bundled, uploadSource);
+    assert.equal(
+      createHash('sha256').update(bundled).digest('hex'),
+      createHash('sha256').update(uploadSource).digest('hex'),
+    );
+    assert.deepEqual(object(JSON.parse(bundled.toString('utf8'))).product, {
+      name: 'Nook',
+      versionSource: 'git-tag',
+      tag: fixture.active.value,
+      commit: fixture.active.commit(),
+    });
     assert.equal(
       archive.unpack(fixture.active).commit,
       fixture.active.commit(),

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ReleaseTag } from './simple-release-archive.ts';
 import { object, readObject } from './simple-release-catalog.ts';
@@ -34,9 +34,9 @@ export function publishManifest(tagName: string, sha: string): void {
     product: { ...object(inventory.product), tag: tagName, commit: head },
     simple: { vaultFormatLineage },
   };
-  mkdirSync('.nook', { recursive: true });
+  // This packaged resource is also the upload source for the GitHub Release attachment.
   writeFileSync(
-    '.nook/nook-release-manifest.json',
+    join(directory, inventoryFile),
     JSON.stringify(published, (_key, value: unknown) => value, 2) + '\n',
   );
 }

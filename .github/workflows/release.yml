@@ -302,7 +302,7 @@ jobs:
             const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex')
             const releaseAssets = [
               [name, path.join(cache, tag + '.tar.gz'), 'application/gzip'],
-              ['nook-release-manifest.json', '.nook/nook-release-manifest.json', 'application/json'],
+              ['nook-release-manifest.json', 'nook-app/nook-web/nook-vault-simple/dist/release-manifest.json', 'application/json'],
             ]
             for (const [assetName, file, contentType] of releaseAssets) {
               const bytes = fs.readFileSync(file)
