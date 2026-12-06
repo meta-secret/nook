@@ -44,6 +44,33 @@ void test('stable releases use readable names; prerelease and build labels prese
   assert.throws(() => new ReleaseTag('../main'));
 });
 
+void test('publishable tags match the vault reader’s SemVer grammar and baseline', () => {
+  for (const invalid of [
+    'v3.01.0',
+    'v03.1.0',
+    'v3.1.00',
+    'v3.1.0-rc.01',
+    'v3.1.0-00',
+    'v3.1.0-rc..1',
+    'v3.0.1-rc.1',
+    'v2.9.9',
+    'v18446744073709551616.1.0',
+    'v3.2.1+',
+  ]) {
+    assert.throws(() => new ReleaseTag(invalid), invalid);
+  }
+  for (const valid of [
+    'v3.1.0-rc.0',
+    'v3.1.0-01a',
+    'v3.1.0-rc--01.-',
+    'v3.1.0--',
+    'v3.0.1+01.build-7',
+    'v18446744073709551615.1.0',
+  ]) {
+    assert.equal(new ReleaseTag(valid).value, valid);
+  }
+});
+
 void test('the release host only redirects to its pinned path on the enrolled origin', async () => {
   const host = 'simple-v3-1-0.nokey.sh';
   const catalog = { [host]: '/releases/v3.1.0/' };

@@ -1,3 +1,4 @@
+import { requireSimpleRelease } from './simple-release-version.ts';
 import {
   type CatalogEntry,
   originalBaseline,
@@ -17,13 +18,10 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const tagPattern =
-  /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
-
 export class ReleaseTag {
   readonly value: string;
   constructor(value: string) {
-    if (!tagPattern.test(value)) throw new Error('Invalid release tag');
+    requireSimpleRelease(value);
     this.value = value;
   }
 

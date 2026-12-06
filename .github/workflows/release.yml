@@ -80,10 +80,7 @@ jobs:
             echo "Simple releases must descend from the v3.0.1 production baseline" >&2
             exit 1
           fi
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "Expected a semantic version; received: $REQUESTED_VERSION" >&2
-            exit 1
-          fi
+          node .github/scripts/simple-release-version.ts "v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -154,10 +151,7 @@ jobs:
           set -euo pipefail
 
           version="${REQUESTED_VERSION#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "Expected a semantic version such as 1.2.0 or 1.2.0-rc.1; received: $REQUESTED_VERSION" >&2
-            exit 1
-          fi
+          node .github/scripts/simple-release-version.ts "v$version"
 
           tag="v$version"
           sha="$(git rev-parse HEAD)"
@@ -181,7 +175,7 @@ jobs:
           fi
 
           prerelease=false
-          if [[ "$version" == *-* ]]; then
+          if [[ "${version%%+*}" == *-* ]]; then
             prerelease=true
           fi
 
@@ -284,6 +278,7 @@ jobs:
             const name = 'nook-simple-site.tar.gz'
             const baseline = 'v3.0.1'
             const tags = execFileSync('git', ['tag','--contains',baseline,'--list','v*.*.*'], {encoding:'utf8'}).trim().split('\n')
+            execFileSync('node', ['.github/scripts/simple-release-version.ts', ...tags], {stdio:'inherit'})
             if (tag === baseline || !tags.includes(tag)) throw new Error('Expected a new release after the production baseline')
             const lookup = await github.graphql(
               'query($owner:String!,$repo:String!,$tag:String!){ repository(owner:$owner,name:$repo){ release(tagName:$tag){databaseId} } }',
@@ -312,8 +307,6 @@ jobs:
             // cut from the baseline forward, including skipped app versions.
             for (const priorTag of tags) {
               if (priorTag === tag || priorTag === baseline) continue
-              if (!/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(priorTag))
-                throw new Error('Unsupported published release tag: ' + priorTag)
               const release = (await github.rest.repos.getReleaseByTag({...repo, tag: priorTag})).data
               const asset = release.assets.find(asset => asset.name === name)
               if (!asset) throw new Error('Missing published Simple archive for ' + priorTag)
