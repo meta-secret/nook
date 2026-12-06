@@ -11,3 +11,9 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_release_kinds() -> Result<tsify::Ts<SimpleReleaseKinds>, JsError> {
     Ok(SimpleReleaseKinds::default().encode()?)
 }
+
+/// Persisted format lineage of this exact compiled storage adapter.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_format_lineage() -> Result<tsify::Ts<nook_core::VaultGenerationLineage>, JsError> {
+    Ok(crate::storage::generation::SimpleGeneration::native_format().lineage().encode()?)
+}

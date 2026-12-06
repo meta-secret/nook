@@ -68,15 +68,19 @@ enum MigrationChoice {
 pub(crate) struct SimpleGeneration;
 
 impl SimpleGeneration {
-    pub(super) const fn uses_isolated_layout() -> bool {
+    pub(crate) const fn native_format() -> nook_core::VaultGenerationFormat {
         #[cfg(feature = "next-vault-generation")]
         const NATIVE_FORMAT: nook_core::VaultGenerationFormat =
             nook_core::VaultGenerationFormat::Isolated;
         #[cfg(not(feature = "next-vault-generation"))]
         const NATIVE_FORMAT: nook_core::VaultGenerationFormat =
             nook_core::VaultGenerationFormat::Baseline;
+        NATIVE_FORMAT
+    }
+
+    pub(super) const fn uses_isolated_layout() -> bool {
         matches!(
-            nook_core::VaultGenerationFormat::Baseline.open_with(NATIVE_FORMAT),
+            nook_core::VaultGenerationFormat::Baseline.open_with(Self::native_format()),
             nook_core::VaultGenerationOpen::UpgradeRequired
         )
     }

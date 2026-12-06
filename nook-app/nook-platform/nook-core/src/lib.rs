@@ -70,8 +70,9 @@ pub use vault::secret_history::{
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    VaultGenerationFormat, VaultGenerationImage, VaultGenerationMigrationError,
-    VaultGenerationOpen, VaultGenerationRetention, VaultGenerationStore, VaultGenerationValue,
+    VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
+    VaultGenerationStore, VaultGenerationValue,
 };
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,

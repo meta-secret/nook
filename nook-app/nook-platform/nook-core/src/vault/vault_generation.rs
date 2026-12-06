@@ -12,7 +12,9 @@ mod fingerprint;
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tsify::Tsify;
 
 use crate::{
     EventStorageBytes, IdentityDirectory, IdentityEvent, IdentityId, LocalIdentityKeyring, StoreId,
@@ -22,7 +24,8 @@ use crate::{
 /// Format identity is independent of release and save revision. The normal
 /// v3.0.1 release opens the baseline in place. Only a writer explicitly
 /// targeting the isolated layout needs a new generation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
 pub enum VaultGenerationFormat {
     Baseline,
     Isolated,
@@ -36,6 +39,23 @@ pub enum VaultGenerationOpen {
 }
 
 impl VaultGenerationFormat {
+    // Keep released formats in migration order. Admission of each predecessor
+    // comes from the same decision used when the storage adapter opens a vault.
+    const REGISTERED: &[Self] = &[Self::Baseline, Self::Isolated];
+
+    #[must_use]
+    pub fn lineage(self) -> VaultGenerationLineage {
+        VaultGenerationLineage(
+            Self::REGISTERED
+                .iter()
+                .copied()
+                .filter(|source| {
+                    !matches!(source.open_with(self), VaultGenerationOpen::UpdateRequired)
+                })
+                .collect(),
+        )
+    }
+
     #[must_use]
     pub const fn open_with(self, writer_target: Self) -> VaultGenerationOpen {
         match (self, writer_target) {
@@ -45,6 +65,26 @@ impl VaultGenerationFormat {
             (Self::Baseline, Self::Isolated) => VaultGenerationOpen::UpgradeRequired,
             (Self::Isolated, Self::Baseline) => VaultGenerationOpen::UpdateRequired,
         }
+    }
+}
+
+/// Oldest through native writer target, inclusive. Serialized as an array so
+/// old consumers can safely skip unfamiliar or incomplete migration histories.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct VaultGenerationLineage(Vec<VaultGenerationFormat>);
+
+impl VaultGenerationLineage {
+    pub(crate) fn verified_target(&self) -> Option<VaultGenerationFormat> {
+        let target = *self.0.last()?;
+        (target.lineage() == *self).then_some(target)
+    }
+
+    pub(crate) fn predecessor(&self) -> Option<VaultGenerationFormat> {
+        let [.., predecessor, _] = self.0.as_slice() else {
+            return None;
+        };
+        Some(*predecessor)
     }
 }
 

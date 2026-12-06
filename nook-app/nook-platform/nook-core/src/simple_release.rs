@@ -1,6 +1,10 @@
 //! The document identifies the running build. The independently published catalog
 //! supplies same-origin navigation targets and the ordering of available releases.
+mod milestones;
+use crate::{VaultGenerationFormat, VaultGenerationLineage};
+use milestones::StableArchive;
 use std::collections::BTreeMap;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -24,7 +28,10 @@ pub enum SimpleReleaseBuild {
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SimpleReleaseCatalog {
-    Available { releases: Vec<SimpleReleaseRow> },
+    Available {
+        releases: Vec<SimpleReleaseRow>,
+        milestones: Vec<SimpleReleaseRow>,
+    },
     Unavailable,
 }
 
@@ -81,13 +88,22 @@ pub struct SimpleReleaseKinds {
     pub unavailable: SimpleUnavailableKind,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
 pub struct SimpleReleaseRow {
     pub tag: String,
     pub commit: String,
     pub path: String,
     pub active: bool,
     pub latest: bool,
+    pub baseline: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migration: Option<SimpleReleaseMigration>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
+pub struct SimpleReleaseMigration {
+    pub from: VaultGenerationFormat,
+    pub to: VaultGenerationFormat,
 }
 
 #[derive(Deserialize)]
@@ -116,7 +132,12 @@ struct Catalog {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Entry {
+    #[serde(default)]
+    vault_format_lineage: serde_json::Value,
+    #[serde(default)]
+    released_at: serde_json::Value,
     tag: String,
     path: String,
     commit: String,
@@ -126,6 +147,8 @@ struct Entry {
 struct Release(Version);
 
 impl Release {
+    const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
+
     fn parse(tag: &str) -> Option<Self> {
         let version = Version::parse(tag.strip_prefix('v')?).ok()?;
         (version.cmp_precedence(&Version::new(3, 0, 1)).is_ge()).then_some(Self(version))
@@ -197,13 +220,38 @@ impl Stamp {
 }
 
 impl Catalog {
-    fn validate(self, build: &SimpleReleaseBuild) -> Option<Vec<SimpleReleaseRow>> {
+    fn validate(self, build: &SimpleReleaseBuild) -> Option<SimpleReleaseCatalog> {
         let mut rows = BTreeMap::new();
+        let mut stable = Vec::new();
         for entry in self.releases {
             let release = Release::parse(&entry.tag)?;
             let path = release.path();
             if path != entry.path || !Stamp::valid_commit(&entry.commit) {
                 return None;
+            }
+            let baseline_tag = release.0 == Version::new(3, 0, 1);
+            let original = baseline_tag && entry.commit == Release::BASELINE_COMMIT;
+            let target = if original && entry.vault_format_lineage.is_null() {
+                Some(VaultGenerationFormat::Baseline)
+            } else {
+                serde_json::from_value::<VaultGenerationLineage>(entry.vault_format_lineage)
+                    .ok()
+                    .and_then(|lineage| lineage.verified_target())
+            };
+            let baseline = original && target == Some(VaultGenerationFormat::Baseline);
+            if release.0.pre.is_empty() {
+                stable.push(StableArchive {
+                    target: if baseline_tag && !baseline {
+                        None
+                    } else {
+                        target
+                    },
+                    tag: entry.tag.clone(),
+                    published: entry
+                        .released_at
+                        .as_str()
+                        .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok()),
+                });
             }
             let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit} if tag == &entry.tag && commit == &entry.commit);
             let row = SimpleReleaseRow {
@@ -212,13 +260,15 @@ impl Catalog {
                 path,
                 active,
                 latest: false,
+                baseline,
+                migration: None,
             };
             if rows.insert(release, row).is_some() {
                 return None;
             }
         }
-        // Version::Ord already breaks precedence ties using build metadata. This
-        // gives stable presentation order, but a tied maximum has no unique latest.
+        let mut migrations = StableArchive::first_migrations(&stable);
+        // SemVer orders the archive; publication time determines each format's first stable release.
         let mut ordered: Vec<_> = rows.into_iter().rev().collect();
         let unique_max = match ordered.as_slice() {
             [(first, _), (second, _), ..] => first.0.cmp_precedence(&second.0).is_gt(),
@@ -227,7 +277,19 @@ impl Catalog {
         if let Some((_, row)) = ordered.first_mut() {
             row.latest = unique_max;
         }
-        Some(ordered.into_iter().map(|(_, row)| row).collect())
+        let mut releases = Vec::with_capacity(ordered.len());
+        let mut milestones = Vec::new();
+        for (_, mut row) in ordered {
+            row.migration = migrations.remove(&row.tag);
+            if row.baseline || row.latest || row.migration.is_some() {
+                milestones.push(row.clone());
+            }
+            releases.push(row);
+        }
+        Some(SimpleReleaseCatalog::Available {
+            releases,
+            milestones,
+        })
     }
 }
 
@@ -241,9 +303,7 @@ impl SimpleReleaseSwitcher {
         let catalog = serde_json::from_str::<Catalog>(catalog_json)
             .ok()
             .and_then(|catalog| catalog.validate(&build))
-            .map_or(SimpleReleaseCatalog::Unavailable, |releases| {
-                SimpleReleaseCatalog::Available { releases }
-            });
+            .unwrap_or(SimpleReleaseCatalog::Unavailable);
         Self { build, catalog }
     }
 }
@@ -276,6 +336,170 @@ mod tests {
         )
     }
 
+    fn published(tag: &str, lineage: Value, date: &str) -> Value {
+        let mut row = entry(tag);
+        let Some(fields) = row.as_object_mut() else {
+            unreachable!("fixed entry fixture")
+        };
+        fields.insert("vaultFormatLineage".into(), lineage);
+        fields.insert("releasedAt".into(), date.into());
+        row
+    }
+
+    #[test]
+    fn a_thousand_patch_archives_keep_one_stable_introduction_despite_backports_and_rcs() {
+        let isolated = json!(["baseline", "isolated"]);
+        let mut entries = vec![
+            entry("v3.0.1"), // Original released before format metadata existed.
+            published("v5.0.0-rc.1", isolated.clone(), "2027-02-01T00:00:00Z"),
+            published("v5.0.0", isolated.clone(), "2027-02-02T00:00:00Z"),
+            published("v4.0.0", isolated.clone(), "2027-02-03T00:00:00Z"),
+        ];
+        for patch in 1..=1000 {
+            entries.push(published(
+                &format!("v5.0.{patch}"),
+                isolated.clone(),
+                "2027-02-04T10:00:00+01:00",
+            ));
+        }
+        entries.reverse();
+        let SimpleReleaseCatalog::Available {
+            releases,
+            milestones,
+        } = view(&stamp("v5.0.35"), &entries, "/").catalog
+        else {
+            panic!("valid archive")
+        };
+        assert_eq!(releases.len(), 1004);
+        let [latest, intro, baseline] = milestones.as_slice() else {
+            panic!("three milestones")
+        };
+        assert!(latest.latest && latest.tag == "v5.0.1000");
+        assert!(baseline.baseline && baseline.tag == "v3.0.1");
+        assert_eq!(intro.tag, "v5.0.0");
+        assert_eq!(
+            intro.migration,
+            Some(SimpleReleaseMigration {
+                from: VaultGenerationFormat::Baseline,
+                to: VaultGenerationFormat::Isolated
+            })
+        );
+        assert!(
+            releases
+                .iter()
+                .any(|row| row.tag == "v5.0.35" && row.active)
+        );
+    }
+
+    #[test]
+    fn unsupported_future_format_preserves_stable_milestones_and_exact_archive() {
+        let entries = [
+            entry("v3.0.1"),
+            published(
+                "v3.1.0",
+                json!(["baseline", "isolated"]),
+                "2027-01-01T00:00:00Z",
+            ),
+            published(
+                "v4.0.0",
+                json!(["baseline", "isolated", "unknown-future"]),
+                "2027-02-01T00:00:00Z",
+            ),
+            published(
+                "v4.0.1",
+                json!(["baseline", "isolated", "unknown-future"]),
+                "2027-03-01T00:00:00Z",
+            ),
+        ];
+        let SimpleReleaseCatalog::Available {
+            releases,
+            milestones,
+        } = view(&Value::Null, &entries, "/").catalog
+        else {
+            panic!("valid archive")
+        };
+        let [latest, intro, baseline] = milestones.as_slice() else {
+            panic!("three proven milestones")
+        };
+        assert!(latest.latest && latest.migration.is_none());
+        assert_eq!(intro.tag, "v3.1.0");
+        assert!(intro.migration.is_some() && baseline.baseline);
+        assert!(
+            releases
+                .iter()
+                .any(|row| row.tag == "v4.0.0" && row.migration.is_none())
+        );
+    }
+
+    #[test]
+    fn unproven_or_tied_earlier_releases_do_not_acquire_a_migration_claim() {
+        let candidate = published(
+            "v3.2.0",
+            json!(["baseline", "isolated"]),
+            "2027-01-02T00:00:00Z",
+        );
+        for earlier in [
+            entry("v3.1.0"),
+            published("v3.1.0", json!(["isolated"]), "2027-01-01T00:00:00Z"),
+            published(
+                "v3.1.0",
+                json!(["baseline", "isolated"]),
+                "2027-01-02T01:00:00+01:00",
+            ),
+            published("v3.1.0", json!(["baseline", "isolated"]), "bad-time"),
+            published(
+                "v3.1.0",
+                json!(["isolated", "baseline"]),
+                "2027-01-01T00:00:00Z",
+            ),
+        ] {
+            let SimpleReleaseCatalog::Available {
+                releases,
+                milestones,
+            } = view(
+                &Value::Null,
+                &[entry("v3.0.1"), earlier, candidate.clone()],
+                "/",
+            )
+            .catalog
+            else {
+                panic!("valid archive")
+            };
+            assert_eq!(releases.len(), 3);
+            assert_eq!(milestones.len(), 2);
+            assert!(releases.iter().all(|row| row.migration.is_none()));
+        }
+    }
+
+    #[test]
+    fn singleton_baseline_is_latest_once_and_only_exact_original_proves_legacy_format() {
+        let SimpleReleaseCatalog::Available { milestones, .. } =
+            view(&Value::Null, &[entry("v3.0.1")], "/").catalog
+        else {
+            panic!("valid")
+        };
+        assert!(
+            matches!(milestones.as_slice(),[row] if row.baseline && row.latest && row.migration.is_none())
+        );
+        for row in [
+            json!({"tag":"v3.0.1","commit":"f".repeat(40),"path":"/simple/"}),
+            published(
+                "v3.0.1",
+                json!(["baseline", "isolated"]),
+                "2026-12-05T00:00:00Z",
+            ),
+        ] {
+            let SimpleReleaseCatalog::Available { releases, .. } =
+                view(&Value::Null, &[row], "/").catalog
+            else {
+                panic!("valid archive")
+            };
+            assert!(
+                matches!(releases.as_slice(),[row] if !row.baseline && row.latest && row.migration.is_none())
+            );
+        }
+    }
+
     #[test]
     fn projections_serialize_as_named_comparable_literals() -> serde_json::Result<()> {
         let names = serde_json::to_value(SimpleReleaseKinds::default())?;
@@ -303,7 +527,7 @@ mod tests {
                 commit: SHA.into()
             }
         );
-        let SimpleReleaseCatalog::Available { releases } = model.catalog else {
+        let SimpleReleaseCatalog::Available { releases, .. } = model.catalog else {
             panic!("valid catalog")
         };
         let [newest, baseline] = releases.as_slice() else {
@@ -312,7 +536,8 @@ mod tests {
         assert!(newest.latest && !newest.active);
         assert!(baseline.active && !baseline.latest);
         let different = json!({"tag":"v3.0.1","commit":"1".repeat(40),"path":"/simple/"});
-        let SimpleReleaseCatalog::Available { releases } = view(&real, &[different], "/").catalog
+        let SimpleReleaseCatalog::Available { releases, .. } =
+            view(&real, &[different], "/").catalog
         else {
             panic!("valid catalog")
         };
@@ -331,7 +556,10 @@ mod tests {
         );
         assert_eq!(
             view(&real, &[], "/").catalog,
-            SimpleReleaseCatalog::Available { releases: vec![] }
+            SimpleReleaseCatalog::Available {
+                releases: vec![],
+                milestones: vec![]
+            }
         );
     }
 
@@ -388,7 +616,7 @@ mod tests {
                 assert_eq!(view(stamp, &[], path).build, expected);
             }
             assert_eq!(model.build, expected);
-            let SimpleReleaseCatalog::Available { releases } = model.catalog else {
+            let SimpleReleaseCatalog::Available { releases, .. } = model.catalog else {
                 panic!("valid catalog")
             };
             assert!(matches!(releases.as_slice(), [row] if !row.active));
@@ -436,7 +664,7 @@ mod tests {
     #[test]
     fn latest_uses_semver_precedence_including_numeric_prereleases_and_ambiguous_builds() {
         let entries = ["v3.9.0", "v3.10.0-alpha.10", "v3.10.0", "v3.10.0-alpha.2"].map(entry);
-        let SimpleReleaseCatalog::Available { releases } =
+        let SimpleReleaseCatalog::Available { releases, .. } =
             view(&Value::Null, &entries, "/").catalog
         else {
             panic!("valid catalog")
@@ -454,7 +682,8 @@ mod tests {
             ]
         );
         let tied = ["v3.10.0+dev.1", "v3.9.0", "v3.10.0+dev.2"].map(entry);
-        let SimpleReleaseCatalog::Available { releases } = view(&Value::Null, &tied, "/").catalog
+        let SimpleReleaseCatalog::Available { releases, .. } =
+            view(&Value::Null, &tied, "/").catalog
         else {
             panic!("valid catalog")
         };
