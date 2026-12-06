@@ -173,10 +173,16 @@ alone cannot establish an earlier semantic version or its change summary.
 ### Auditing versioned structs and enums
 
 Implement `nook_app_common::Versioned` on the owning struct or enum and
-declare its stable ID and version. The Cargo tool uses compiler-generated
-Rustdoc JSON, including private items, to discover trait implementations in
-the participating crates. An implemented type is included even when ordinary
-application code never constructs it. The separate coverage check follows
+declare its stable ID and version. Each participating crate explicitly
+lists its versioned types in `VersionedTypes::all()`, calling
+`<T as Versioned>::descriptor()` for each. Listing a nonconforming type
+fails Rust compilation. A workspace aggregation collects those results. An independent check
+compares the crate lists against the implementations found in compiler
+Rustdoc JSON, including private items, in both directions. This includes
+versioned types that ordinary application code never constructs.
+An omitted implementation, an extra registration or a duplicate ID
+fails the registry check.
+The separate coverage check follows
 durable types reachable from the four writer schemas and the browser
 layout. It requires registration for persisted enums in that scope.
 Ordinary transient structs acquire no automatic version. Wire descriptors
@@ -191,8 +197,9 @@ reflect Serde structure or an explicit adapter for a custom encoding.
   wire descriptor, predecessor and reason for the change. The release
   manifest embeds the complete snapshot under `formatRegistry`.
 - For a new ID, append an addition. For a retired ID, retain its history
-  and append a retirement tombstone. An ID rename needs linked retirement
-  and addition records. A persisted enum variant rename changes its
+  and append a retirement tombstone with a null `wire` descriptor. For an
+  ID rename, link the retirement’s `renamedTo` to the addition’s ID and
+  the addition’s `renamedFrom` back to the retired ID. A persisted enum variant rename changes its
   owner’s wire descriptor and version. A Rust spelling change can retain
   the stable ID, but changes to recorded type metadata must be declared.
 - Compare compiled descriptions against a trusted snapshot from an earlier
@@ -204,10 +211,13 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 ### Comparing against a previous snapshot
 
 1. Obtain `tools/format-registry/history.json` from the trusted base revision.
+   Local manifest tasks use the merge base with `origin/main` by default.
    The PR workflow uses its event’s exact base SHA. The release workflow
-   uses the prior published stable release as its authority. The initial
-   baseline may be bootstrapped only against the verified pre-registry
-   release. Its observed types are baseline entries.
+   reads `formatRegistry` from the preceding stable release’s manifest
+   after verifying the asset digest, tag and commit. A missing prior
+   history permits `--bootstrap` only at the pinned pre-registry boundary,
+   `v3.1.0` at `effde22148c1c329fbb377b0c5155fbf7c0b2a04`. Its
+   observed types are baseline entries.
 2. From the repository root, run the compiled audit with the previous
    snapshot in a separate file. This example uses `previous-history.json`
    for that file.
@@ -221,7 +231,9 @@ reflect Serde structure or an explicit adapter for a custom encoding.
 3. After editing a declaration and explaining its change at the owner,
    use `update` in place of `check`. Review the resulting JSON diff and
    run `check` before committing. The deterministic update carries the
-   unmodified history forward. Use `task release:manifest:write` and
+   unmodified history forward. Capture each changed descriptor while that
+   revision is compiled. The tool rejects missing intermediate descriptors.
+   Use `task release:manifest:write` and
    `task release:manifest:check` to rebuild and verify the release inventory.
 
 ### Finding a persisted enum change
