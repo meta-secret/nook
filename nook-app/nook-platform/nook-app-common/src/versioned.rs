@@ -20,7 +20,24 @@ pub trait Versioned: Sized + 'static {
 /// The compiler supplies the qualified type name when the per-crate registry invokes the trait.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VersionedObject {
-    pub id: &'static str,
-    pub version: &'static str,
-    pub rust_type: &'static str,
+    id: &'static str,
+    version: &'static str,
+    rust_type: &'static str,
+}
+
+impl VersionedObject {
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn version(self) -> &'static str {
+        self.version
+    }
+
+    #[must_use]
+    pub const fn rust_type(self) -> &'static str {
+        self.rust_type
+    }
 }

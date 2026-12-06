@@ -135,13 +135,16 @@ fn check_membership(
     let mut listed = BTreeMap::new();
     let mut ids = BTreeMap::new();
     for descriptor in linked {
-        if !valid_id(descriptor.id)
-            || listed.insert(descriptor.rust_type, descriptor).is_some()
-            || ids.insert(descriptor.id, descriptor.rust_type).is_some()
+        if !valid_id(descriptor.id())
+            || listed.insert(descriptor.rust_type(), descriptor).is_some()
+            || ids
+                .insert(descriptor.id(), descriptor.rust_type())
+                .is_some()
         {
             return Err(RegistryError::Invalid(format!(
                 "invalid or duplicate registration {} ({})",
-                descriptor.id, descriptor.rust_type
+                descriptor.id(),
+                descriptor.rust_type()
             )));
         }
     }
@@ -152,7 +155,7 @@ fn check_membership(
                 object.rust_type
             )));
         };
-        if entry.id != object.id || entry.version != object.version.to_string() {
+        if entry.id() != object.id || entry.version() != object.version.to_string() {
             return Err(RegistryError::Invalid(format!(
                 "{}: invoked identity/version differs from its Rust declaration",
                 object.rust_type
@@ -183,8 +186,8 @@ mod tests {
     fn discovered() -> DiscoveredType {
         let d = Unused::descriptor();
         DiscoveredType {
-            id: d.id.into(),
-            rust_type: d.rust_type.into(),
+            id: d.id().into(),
+            rust_type: d.rust_type().into(),
             type_kind: TypeKind::Struct,
             formats: vec![],
             version: Version::new(1, 0, 0),
