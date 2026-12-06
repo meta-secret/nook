@@ -9,9 +9,13 @@ import {
 } from './simple-release-catalog.ts';
 
 const dist = 'nook-app/nook-web/nook-vault-simple/dist';
-execFileSync('bash', ['infra/release-history/restore.sh'], {
-  stdio: 'inherit',
-});
+execFileSync(
+  'task',
+  ['--taskfile', 'infra/release-history/Taskfile.yml', 'stage'],
+  {
+    stdio: 'inherit',
+  },
+);
 const metadata = readObject(join(dist, 'simple/release.json'));
 const directory = join(dist, 'releases');
 mkdirSync(directory, { recursive: true });
