@@ -1,4 +1,5 @@
 import { isSemanticVersion } from '../../nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts';
+import { checkedSchemaHistory } from './release-schema-history.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,7 +7,11 @@ import { formatLineage, object, text } from './simple-release-catalog.ts';
 
 interface SimpleFormat {
   readonly vaultFormatLineage: readonly string[];
-  readonly vaultSchema?: { readonly format: string; readonly version: string };
+  readonly vaultSchema?: {
+    readonly format: string;
+    readonly version: string;
+    readonly changes?: ReturnType<typeof checkedSchemaHistory>['changes'];
+  };
 }
 
 /** Historical releases may predate the format report. Never run their JS during staging. */
@@ -39,19 +44,23 @@ export function archivedFormat(
   const schema = object(report.vaultSchema);
   const format = text(schema.format);
   const version = text(schema.version);
-  if (format !== vaultFormatLineage.at(-1) || !isSemanticVersion(version))
+  if (!isSemanticVersion(version))
+    throw new Error('Invalid compiled vault schema semantic version');
+  if (format !== vaultFormatLineage.at(-1))
     throw new Error('Invalid compiled vault schema identity');
-  return { vaultFormatLineage, vaultSchema: { format, version } };
+  if (!('changes' in schema))
+    return { vaultFormatLineage, vaultSchema: { format, version } };
+  return {
+    vaultFormatLineage,
+    vaultSchema: { format, ...checkedSchemaHistory(schema) },
+  };
 }
 
-export function currentFormat(
-  directory: string,
-  shell: string,
-): Required<SimpleFormat> {
+export function currentFormat(directory: string, shell: string) {
   const report = archivedFormat(directory, shell);
-  if (!report || !report.vaultSchema)
+  if (!report || !report.vaultSchema?.changes)
     throw new Error(
-      'Current Simple build requires its compiled vault schema version',
+      'Current Simple build requires its compiled vault schema version and recent changes',
     );
   return {
     vaultFormatLineage: report.vaultFormatLineage,

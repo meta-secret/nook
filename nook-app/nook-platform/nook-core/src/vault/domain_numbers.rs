@@ -238,6 +238,9 @@ impl From<VaultSyncIntervalMilliseconds> for u32 {
 pub struct VaultSchemaVersion(u32);
 
 impl VaultSchemaVersion {
+    pub const CHANGE_HISTORY: &'static str =
+        include_str!("../../format-history/vault-projection.json");
+
     /// Independently declared semantic version of the current writer contract.
     pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
 

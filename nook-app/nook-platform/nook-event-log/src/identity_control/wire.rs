@@ -27,6 +27,9 @@ use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes}
 pub struct IdentityEventSchemaVersion(u32);
 
 impl IdentityEventSchemaVersion {
+    pub const CHANGE_HISTORY: &'static str =
+        include_str!("../../format-history/identity-event.json");
+
     /// Independently declared semantic version of the current writer contract.
     pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
 

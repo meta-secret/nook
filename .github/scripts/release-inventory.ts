@@ -1,3 +1,4 @@
+import { checkedSchemaHistory } from './release-schema-history.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
@@ -65,6 +66,15 @@ export function sourceInventory(root: string) {
       ]),
     ),
   );
+  for (const value of Object.values(schemas)) {
+    const writer = object(value);
+    if (
+      !Number.isSafeInteger(writer.wireVersion) ||
+      Number(writer.wireVersion) < 0
+    )
+      throw new Error('Expected an unsigned writer wire version');
+    checkedSchemaHistory(writer);
+  }
   return {
     manifestVersion: 1,
     product: { name: 'Nook', versionSource: 'git-tag' },
