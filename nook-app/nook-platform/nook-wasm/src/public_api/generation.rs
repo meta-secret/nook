@@ -1,5 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 use crate::storage::generation::SimpleGeneration;
+use crate::{TypedOutput, storage::generation::inventory::DeviceInventory};
+use nook_core::simple_release::compatibility::SimpleLocalInventory;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
@@ -30,4 +32,9 @@ pub enum SimpleVaultMigrationStatus {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn clean_simple_vault_generations() -> Result<(), JsError> {
     SimpleGeneration::clean().await.map_err(Into::into)
+}
+
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn inspect_simple_local_formats() -> Result<tsify::Ts<SimpleLocalInventory>,JsError> {
+    Ok(DeviceInventory::inspect().await.encode()?)
 }

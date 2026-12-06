@@ -10,6 +10,7 @@ use rexie::{Transaction, TransactionMode};
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
+pub(crate) mod inventory;
 mod lock;
 mod retirement;
 mod route;
