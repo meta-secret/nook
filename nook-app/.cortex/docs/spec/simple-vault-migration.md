@@ -40,6 +40,12 @@ of the build already running.
   missing evidence. A malformed inventory leaves the identity independently
   available while the release list reports an error.
 
+**Versions on this device** shows the running app version. The vault storage
+schema and keyring envelope version show **Not checked** until the user selects
+**Check this device**. The results identify each observed copy. **Build details**
+shows the build type, the vault schema this build writes, its keyring reader
+profile, and available provenance.
+
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
 An older release can be running while a newer one appears in the catalog.
@@ -53,7 +59,7 @@ available release. A
 release can qualify for several reasons and appears once. Expand a version
 to inspect its details. When other releases are available, **All versions**
 opens the searchable archive, including patches that use the same vault
-format. **Key versions** restores the initial list.
+format. **Release highlights** restores the initial list.
 
 The release catalog describes the published software. Opening a vault also
 requires information from the browser.
@@ -90,7 +96,7 @@ a date.
 - At staging, a single confirmed current draft has `publicationPending: true`
   and no `releasedAt`. It follows the already published releases. If this
   stable build uniquely introduces a recognized transition, it appears among
-  the key versions immediately. A patch using a previously published format
+  the release highlights immediately. A patch using a previously published format
   leaves that format’s original milestone in place.
 - A historical entry missing its date has unknown publication order. It can
   prevent attribution when it could have introduced the same transition.
@@ -127,15 +133,19 @@ The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates identities
 nor provides a separate verdict for each vault item.
 
-- **Opens without migration.** The exact build can route to this generation and recognizes
+The row names the selected local data and shows its observed versions where
+available. **Open Nook** opens the release named in that row.
+
+- **Direct reader.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.
-- **Migration available.** A verified conversion path exists and its target is
+- **Upgrade after confirmation.** The row identifies the destination vault
+  storage schema. A verified conversion path exists and its target is
   available. The source must be active and the target visibly missing or
   empty. Normal migration separately asks for consent and checks the source.
-- **Cannot open this copy.** Verified reader capabilities rule out this copy’s
+- **Cannot open the selected local copy.** Verified reader capabilities rule out this copy’s
   namespace or envelope. A separately occupied or retired target also
   prevents migration into that target.
-- **Compatibility unknown.** The browser cannot inspect enough metadata, the archived
+- **Unverified compatibility.** The browser cannot inspect enough metadata, the archived
   reader lacks sufficient evidence, or the storage state is ambiguous.
   Recovering a staged copy requires the normal cutover path.
 
