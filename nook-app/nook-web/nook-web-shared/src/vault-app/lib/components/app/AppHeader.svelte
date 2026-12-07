@@ -194,7 +194,7 @@
       {/if}
     </div>
 
-    <div class="flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
+    <div class="app-header-tools flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
       {#if authenticatedSessionControlsVisible}
         {#if !guidedSetup}
           <Button

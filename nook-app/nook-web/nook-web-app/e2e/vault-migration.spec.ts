@@ -413,6 +413,28 @@ catalogTest(
       name: 'Choose version',
       exact: true,
     })
+    const panel = page.getByTestId('first-vault-start')
+    const header = page.locator('.app-header:visible')
+    const left = await panel.evaluate(
+      (element) => element.getBoundingClientRect().left,
+    )
+    const right = await panel.evaluate(
+      (element) => element.getBoundingClientRect().right,
+    )
+    await expect
+      .poll(() =>
+        header
+          .locator('.app-header-inner > :first-child')
+          .evaluate((element) => element.getBoundingClientRect().left),
+      )
+      .toBe(left)
+    await expect
+      .poll(() =>
+        header
+          .locator('.app-header-tools')
+          .evaluate((element) => element.getBoundingClientRect().right),
+      )
+      .toBe(right)
     await expect(releases).toBeVisible()
     await releases.click()
     await expect(
