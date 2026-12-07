@@ -450,6 +450,7 @@ export const I18N_KEYS = {
   CompatibilityRecovery: 'compatibility.recovery',
   CompatibilityRetained: 'compatibility.retained',
   CompatibilityStaged: 'compatibility.staged',
+  CompatibilityStagedRecovery: 'compatibility.staged_recovery',
   CompatibilityTitle: 'compatibility.title',
   CompatibilityUnavailable: 'compatibility.unavailable',
   CompatibilityUnconfirmed: 'compatibility.unconfirmed',
