@@ -55,6 +55,7 @@ import type {
   OpenLoginPickerArgs,
   ProposePasskeyWithNookArgs,
 } from './login-passkey-action-types'
+import { companionWasmReadiness } from './companion-wasm-readiness'
 import { SiteSidePanel } from './site-side-panel'
 
 export {
@@ -98,6 +99,33 @@ class LoginPasskeyInteraction {
   }: OpenLoginPickerArgs): Promise<void> {
     if (pickerState.login.kind === LoginPickerKind.Open) return
 
+    const reportFailure = (): void => {
+      const progress: Parameters<typeof workflowUi.setFlightProgress>[0] = {
+        step,
+        title,
+        ...authentication_workflow_activity_progress(
+          AuthenticationWorkflowActivity.ReadyLogin,
+        ),
+        titleKey: BROWSER_MESSAGE_KEYS.WidgetLoginTitle,
+      }
+      workflowUi.setFlightProgress(progress)
+      const failure: Parameters<typeof authenticationWorkflowUi.setStatus>[0] =
+        {
+          description,
+          continueButton,
+          text: workflowUi.translatedMessage(
+            BROWSER_MESSAGE_KEYS.WidgetFillFailed,
+          ),
+          enableContinue: true,
+        }
+      authenticationWorkflowUi.setStatus(failure)
+    }
+    if (!(await companionWasmReadiness.preparePicker())) return reportFailure()
+    if (
+      widgetState.controlDisposition(continueButton) !==
+      WidgetControlDisposition.Active
+    )
+      return
     const loginPickerMessage1: Parameters<
       typeof authenticationRuntimeTransport.sendLoginPickerOpenRuntimeMessage
     >[0] = {
@@ -112,29 +140,7 @@ class LoginPasskeyInteraction {
       delivery.kind === RuntimeMessageDeliveryKind.Unavailable ||
       delivery.response.kind === LoginPickerOpenResponseKind.Failed
     ) {
-      const flightProgressRequest5: Parameters<
-        typeof workflowUi.setFlightProgress
-      >[0] = {
-        step,
-        title,
-        ...authentication_workflow_activity_progress(
-          AuthenticationWorkflowActivity.ReadyLogin,
-        ),
-        titleKey: BROWSER_MESSAGE_KEYS.WidgetLoginTitle,
-      }
-      workflowUi.setFlightProgress(flightProgressRequest5)
-      const authenticationStatusRequest3: Parameters<
-        typeof authenticationWorkflowUi.setStatus
-      >[0] = {
-        description,
-        continueButton,
-        text: workflowUi.translatedMessage(
-          BROWSER_MESSAGE_KEYS.WidgetFillFailed,
-        ),
-        enableContinue: true,
-      }
-      authenticationWorkflowUi.setStatus(authenticationStatusRequest3)
-      return
+      return reportFailure()
     }
     const { response } = delivery
     if (response.kind === LoginPickerOpenResponseKind.Locked) {
@@ -189,31 +195,7 @@ class LoginPasskeyInteraction {
       return
     }
     if (!('expiresAt' in response) || !('requestId' in response)) return
-    if (response.expiresAt <= Date.now()) {
-      const flightProgressRequest8: Parameters<
-        typeof workflowUi.setFlightProgress
-      >[0] = {
-        step,
-        title,
-        ...authentication_workflow_activity_progress(
-          AuthenticationWorkflowActivity.ReadyLogin,
-        ),
-        titleKey: BROWSER_MESSAGE_KEYS.WidgetLoginTitle,
-      }
-      workflowUi.setFlightProgress(flightProgressRequest8)
-      const authenticationStatusRequest6: Parameters<
-        typeof authenticationWorkflowUi.setStatus
-      >[0] = {
-        description,
-        continueButton,
-        text: workflowUi.translatedMessage(
-          BROWSER_MESSAGE_KEYS.WidgetFillFailed,
-        ),
-        enableContinue: true,
-      }
-      authenticationWorkflowUi.setStatus(authenticationStatusRequest6)
-      return
-    }
+    if (response.expiresAt <= Date.now()) return reportFailure()
     const requestId = response.requestId
     if (
       widgetState.controlDisposition(continueButton) !==

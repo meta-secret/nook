@@ -31,6 +31,8 @@ import {
 } from "./nook-companion-wasm/nook_companion_wasm.js";
 import {
   CompanionWasmLabelKind,
+  completeUsernameEvidence,
+  completePageInputReply,
   CompanionWasmSessionMessageType,
   type CompanionWasmLabelRequest,
   type CompanionWasmPageInputFieldObservation,
@@ -159,7 +161,31 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     HTMLInputElement,
     CachedFieldClassification
   >();
-  private readonly companionLabels = new Map<string, boolean>();
+  private readonly companionLabels = new Map<
+    CompanionWasmLabelRequest["kind"],
+    Set<string>
+  >();
+  private requestedClassification = 0;
+  private appliedClassification = 0;
+  private completeClassification = 0;
+
+  get nextClassification(): number {
+    return this.requestedClassification + 1;
+  }
+
+  classificationIsCurrent(sequence: number): boolean {
+    return (
+      this.requestedClassification === sequence &&
+      this.completeClassification === sequence
+    );
+  }
+
+  isLoginAdvanceControl(control: HTMLElement): boolean {
+    return this.cachedLabel(
+      CompanionWasmLabelKind.LoginAdvance,
+      this.localActivationControlLabel(control),
+    );
+  }
   /** Rust's username evidence order, strongest first, once classified. */
   private companionUsernameEvidenceOrder: readonly AuthenticationUsernameEvidence[] =
     [];
@@ -198,6 +224,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     // The offscreen runtime derives both page contexts from the login-context observation.
     const fieldRequests = fields.map(this.pageInputRequest.bind(this));
     const labels = this.companionLabelRequests(root);
+    const sequence = ++this.requestedClassification;
     const delivery = await sendCompanionWasmRuntimeMessage(this.browser, {
       type: CompanionWasmSessionMessageType.ClassifyPageInputs,
       payload: { fields: fieldRequests, labels },
@@ -209,10 +236,32 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       !response ||
       typeof response !== "object" ||
       !("fields" in response) ||
-      !("labels" in response)
+      !("labels" in response) ||
+      !Array.isArray(response.fields) ||
+      !Array.isArray(response.labels) ||
+      response.fields.length !== fields.length ||
+      response.labels.length !== labels.length
     ) {
       return;
     }
+    // A missing label is already negative in the extension. Keep positive
+    // matches so a restored checkpoint can interrupt a live action at once.
+    for (const label of response.labels) {
+      if (label.matches !== true) continue;
+      const matches = this.companionLabels.get(label.kind);
+      if (matches) matches.add(label.value);
+      else this.companionLabels.set(label.kind, new Set([label.value]));
+    }
+    // Label matches depend only on their text and kind. Field observations
+    // depend on the live DOM, so an older response cannot replace newer ones.
+    if (
+      sequence < this.appliedClassification ||
+      !("usernameEvidenceByStrength" in response) ||
+      !completeUsernameEvidence(response)
+    )
+      return;
+    this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
+    this.appliedClassification = sequence;
     for (const field of response.fields) {
       const element = fields[field.index];
       if (!element) continue;
@@ -223,12 +272,8 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
         looksLikeOneTimeCodeField: field.looksLikeOneTimeCodeField,
       });
     }
-    if ("usernameEvidenceByStrength" in response) {
-      this.companionUsernameEvidenceOrder = response.usernameEvidenceByStrength;
-    }
-    for (const label of response.labels) {
-      this.companionLabels.set(`${label.kind}:${label.value}`, label.matches);
-    }
+    const witness = { fields, labels, response };
+    if (completePageInputReply(witness)) this.completeClassification = sequence;
   }
 
   private loginContextObservation(field: HTMLInputElement) {
@@ -362,10 +407,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
 
   protected cachedLabel(
     kind: CompanionWasmLabelRequest["kind"],
-    value: string,
+    copy: string | (() => string),
   ): boolean {
-    const cached = this.companionLabels.get(`${kind}:${value}`);
-    if (typeof cached === "boolean") return cached;
+    const matches = this.companionLabels.get(kind);
+    // A live classification still reads the whole page. An exact lookup
+    // cannot match until Rust has confirmed a label of this kind.
+    if (!matches && !this.directClassificationAvailable()) return false;
+    const value = typeof copy === "string" ? copy : copy();
+    if (matches?.has(value)) return true;
     const labelRequest: CompanionWasmLabelRequest = { kind, value };
     return !this.directClassificationAvailable()
       ? false
@@ -418,18 +467,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       AuthenticationFieldCandidateDiagnosticBuilder["build"]
     >[0],
   ): void {
+    if (
+      this.fieldCandidateDiagnosticSink.constructor ===
+      DisabledAuthenticationFieldCandidateDiagnosticSink
+    )
+      return;
     this.fieldCandidateDiagnosticSink.recordFieldCandidateDiagnostic(
       this.fieldCandidateDiagnosticBuilder.build(request),
-    );
-  }
-
-  private recordSelectorEntryDiagnostic(
-    request: Parameters<
-      AuthenticationSelectorEntryDiagnosticBuilder["build"]
-    >[0],
-  ): void {
-    this.selectorEntryDiagnosticSink.recordSelectorEntryDiagnostic(
-      this.selectorEntryDiagnosticBuilder.build(request),
     );
   }
 
@@ -438,6 +482,11 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       AuthenticationWorkflowScopeDiagnosticBuilder["build"]
     >[0],
   ): void {
+    if (
+      this.workflowScopeDiagnosticSink.constructor ===
+      DisabledAuthenticationWorkflowScopeDiagnosticSink
+    )
+      return;
     this.workflowScopeDiagnosticSink.recordWorkflowScopeDiagnostic(
       this.workflowScopeDiagnosticBuilder.build(request),
     );
@@ -671,6 +720,13 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
     ].join(" ");
   }
 
+  get usernameEvidenceAvailable(): boolean {
+    return (
+      this.companionUsernameEvidenceOrder.length > 0 ||
+      this.directClassificationAvailable()
+    );
+  }
+
   usernameEvidence(
     observation: PasswordFieldQuery,
   ): AuthenticationUsernameEvidence {
@@ -687,9 +743,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       );
       return strongest;
     }
-    if (!this.directClassificationAvailable()) {
-      throw new Error();
-    }
+    if (!this.directClassificationAvailable()) throw new Error();
     return strongest_authentication_username_evidence(scoped);
   }
 
@@ -721,10 +775,14 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
   }: PasswordFieldQuery): HTMLInputElement[] {
     const seen = new Set<HTMLInputElement>();
     const fields: HTMLInputElement[] = [];
-    const selectorEntryInputCount = root.querySelectorAll("input").length;
-    const selectorEntryIdentifierIdPresent = Boolean(
-      root.querySelector("#identifierId"),
-    );
+    const selectorEntry =
+      this.selectorEntryDiagnosticSink.constructor ===
+      DisabledAuthenticationSelectorEntryDiagnosticSink
+        ? false
+        : {
+            inputCount: root.querySelectorAll("input").length,
+            identifierIdPresent: Boolean(root.querySelector("#identifierId")),
+          };
     const semanticQuery: ScopedInputFieldQuery = {
       root,
       selector: usernameFieldSelectors.join(","),
@@ -768,6 +826,7 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
       seen.add(candidate.field);
       fields.push(candidate.field);
     }
+    if (!selectorEntry) return fields;
     const selectorEntryDiagnosticRequest: Parameters<
       AuthenticationSelectorEntryDiagnosticBuilder["build"]
     >[0] = {
@@ -777,11 +836,12 @@ class PasswordFieldDiscovery extends PasswordFormUnownedScopeDiscovery {
           : root.ownerDocument?.defaultView?.location.origin,
       ),
       root,
-      inputCount: selectorEntryInputCount,
-      identifierIdPresent: selectorEntryIdentifierIdPresent,
+      ...selectorEntry,
       usernameFieldCount: fields.length,
     };
-    this.recordSelectorEntryDiagnostic(selectorEntryDiagnosticRequest);
+    this.selectorEntryDiagnosticSink.recordSelectorEntryDiagnostic(
+      this.selectorEntryDiagnosticBuilder.build(selectorEntryDiagnosticRequest),
+    );
     return fields;
   }
 

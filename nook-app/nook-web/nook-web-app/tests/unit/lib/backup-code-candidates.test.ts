@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { AuthenticationObservationPurpose } from '../../../../nook-web-extension/src/lib/authentication-observation-purpose'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { recoveryCopyObservation } from '../../../../nook-web-extension/src/lib/backup-code-candidates'
 import { handleCompanionWasmMessage } from '../../../../nook-web-extension/src/offscreen/session-companion-wasm-operations'
 import {
@@ -7,14 +8,80 @@ import {
   type CompanionWasmSessionResponse,
 } from '../../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 
+type RecoveryCopyTexts = readonly string[]
+type RecoveryMessage = Extract<
+  CompanionWasmRuntimeMessage,
+  { type: CompanionWasmSessionMessageType.AuthenticationRecoveryCopyEvidence }
+>
+
 type RecoveryRuntimeResponse =
   { ok: true; result: CompanionWasmSessionResponse } | { ok: false }
 
 afterEach(() => {
   document.body.replaceChildren()
+  vi.unstubAllGlobals()
 })
 
 describe('backup-code presentation evidence', () => {
+  test('reuses only a successful empty instruction scan and refreshes after DOM changes', async () => {
+    const messages: RecoveryCopyTexts[] = []
+    const runtime = {
+      id: 'recovery-copy-test',
+      sendMessage(
+        message: RecoveryMessage,
+        callback: (response: RecoveryRuntimeResponse) => void,
+      ) {
+        expect(message.type).toBe(
+          CompanionWasmSessionMessageType.AuthenticationRecoveryCopyEvidence,
+        )
+        messages.push(message.payload.texts)
+        switch (messages.length) {
+          case 1:
+            callback({ ok: false })
+            return
+          case 2:
+            callback({ ok: true, result: { codes: [] } })
+            return
+        }
+        void handleCompanionWasmMessage(message).then((result) =>
+          result.match(
+            (value) => callback({ ok: true, result: value }),
+            () => callback({ ok: false }),
+          ),
+        )
+      },
+    }
+    vi.stubGlobal('chrome', { runtime })
+    const prepare = () =>
+      recoveryCopyObservation.prepareAuthenticationRecoveryEvidence(
+        AuthenticationObservationPurpose.PassiveScan,
+      )
+    await expect(prepare()).rejects.toThrow('unavailable')
+    await expect(prepare()).rejects.toThrow('unavailable')
+    await prepare()
+    await prepare()
+    expect(messages).toEqual([[], [], []])
+    await recoveryCopyObservation.prepareAuthenticationRecoveryEvidence()
+    expect(messages).toHaveLength(4)
+    document.body.innerHTML = '<h1>Save your recovery codes</h1>'
+    await prepare()
+    expect(recoveryCopyObservation.pageHasDocumentBackupCodeHint()).toBe(true)
+    await prepare()
+    document.body.innerHTML = '<h1>One-time code</h1>'
+    await prepare()
+    expect(recoveryCopyObservation.pageHasDocumentBackupCodeHint()).toBe(false)
+    document.body.replaceChildren()
+    await prepare()
+    await prepare()
+    expect(recoveryCopyObservation.authenticationRecoveryCopy()).toBe('')
+    expect(messages.slice(4)).toEqual([
+      ['Save your recovery codes'],
+      ['Save your recovery codes'],
+      ['One-time code'],
+      [],
+    ])
+  })
+
   test('omits secret-bearing DOM from initial transport and extracts the bounded excerpt only on request', async () => {
     const previousChrome = Object.getOwnPropertyDescriptor(globalThis, 'chrome')
     const instructions: (readonly string[])[] = []

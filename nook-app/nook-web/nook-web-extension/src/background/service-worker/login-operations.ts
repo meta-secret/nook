@@ -2,6 +2,8 @@ import type {
   LoginSubmissionCapture,
   LoginSaveCommitEvidence,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { ExtensionRuntimeRequestType } from '../../lib/extension-runtime-request-type'
+import { ExtensionSessionReplyFailure } from './session-document'
 import { LoginSaveBrowserSender } from './login-save-browser-sender'
 import {
   NookWebsiteLoginSaveDecision,
@@ -51,6 +53,24 @@ type WebsiteLoginSaveOfferArgs = {
     }
   }
   sender: chrome.runtime.MessageSender
+}
+
+// The submitting document may already have navigated. Address its frame,
+// never its old document, and send no offer, origin or credential metadata.
+async function notifyLoginSaveStaged(
+  sender: ReturnType<LoginSaveBrowserSender['read']>,
+): Promise<void> {
+  const notice: Parameters<typeof chrome.tabs.sendMessage>[1] = {
+    type: ExtensionRuntimeRequestType.LoginSaveStaged,
+  }
+  const target: chrome.tabs.MessageSendOptions = { frameId: sender.frame_id }
+  try {
+    await chrome.tabs.sendMessage(sender.tab_id, notice, target)
+  } catch {
+    // A frame between documents has no receiver. Its first scan reads the
+    // store after installing the listener, so there is no delivery timer.
+    return
+  }
 }
 
 export async function websiteLoginSaveOffer({
@@ -126,6 +146,11 @@ export async function websiteLoginSaveOffer({
       })
     if (delivery0_7.isErr()) {
       pendingPassword.value = ''
+      // The offscreen operation may have staged the offer after the next
+      // document's first lookup. Only signal it to check its own scope again.
+      if (delivery0_7.error instanceof ExtensionSessionReplyFailure) {
+        void notifyLoginSaveStaged(browserSender)
+      }
       return { kind: 'rejected', reason: delivery0_7.error.kind }
     }
     const response = delivery0_7.value
@@ -183,7 +208,10 @@ export async function websiteLoginSaveOffer({
       kind: 'offer-available',
       offer,
     }
-    return decode_website_login_save_offer_response(envelope)
+    const decoded = decode_website_login_save_offer_response(envelope)
+    if (decoded.kind === 'offer-available')
+      void notifyLoginSaveStaged(browserSender)
+    return decoded
   } finally {
     pendingPassword.value = ''
     capturedValues.fill('')
@@ -212,7 +240,9 @@ export async function websiteLoginSavePending({
   const browserSender = new LoginSaveBrowserSender(sender).read()
   const grants = await extensionPairingIdentity.passwordPairingGrants()
   if (grants.length === 0) {
-    return { ok: true, state: 'unavailable' }
+    // Only an authorized submission can be staged across navigation.
+    // An empty grant set ends this lookup without starting a polling window.
+    return { ok: false, reason: 'login-vault-not-granted' }
   }
 
   const nookTypedArgs0_9: Parameters<

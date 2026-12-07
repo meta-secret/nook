@@ -117,8 +117,7 @@ export class LoginSaveOutcomeSensor extends AuthenticationInputSurface {
     const observation =
       authenticationOutcomeObservation.collectOutcomeObservation(context)
     observation.authFieldsPresent ||=
-      currentFieldsPresent ||
-      this.request.submittedNodes.some((field) => this.rendered(field))
+      currentFieldsPresent || this.submittedFieldPresent()
     const now = Date.now()
     switch (observation.authFieldsPresent) {
       case true:
@@ -143,11 +142,7 @@ export class LoginSaveOutcomeSensor extends AuthenticationInputSurface {
       case 'SubmittedLogin':
         break
     }
-    observation.errorMarkerPresent = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[data-nook-auth-outcome="error"], [role="alert"], .error[role="alert"]',
-      ),
-    ).some((marker) => this.isRenderedElement(marker))
+    observation.errorMarkerPresent = this.renderedErrorPresent()
     let noAuthElapsed = 0
     switch (this.absence.kind) {
       case LoginSaveAuthenticationAbsenceKind.Absent:
@@ -340,6 +335,50 @@ export class LoginSaveOutcomeSensor extends AuthenticationInputSurface {
       },
     }
     return Effect.try(attempt)
+  }
+
+  private renderedErrorPresent(): boolean {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-nook-auth-outcome="error"], [role="alert"], .error[role="alert"]',
+      ),
+    ).some((marker) => this.isRenderedElement(marker))
+  }
+
+  private submittedFieldPresent(): boolean {
+    return this.request.submittedNodes.some((field) => this.rendered(field))
+  }
+
+  /** A visible submitted field breaks a continuous absence, even between reads. */
+  observeSubmittedRestoration(): boolean {
+    if (
+      this.absence.kind !== LoginSaveAuthenticationAbsenceKind.Absent ||
+      !this.submittedFieldPresent()
+    )
+      return false
+    this.absence = { kind: LoginSaveAuthenticationAbsenceKind.Present }
+    return true
+  }
+
+  /** CSS changes can restore the original form or an error without a mutation. */
+  submissionSurfaceChanged(evidence: SubmittedLoginSaveEvidence): boolean {
+    this.observeSubmittedRestoration()
+    const { authFieldsPresent, errorMarkerPresent } =
+      evidence.observation.observation
+    return (
+      (!authFieldsPresent && this.submittedFieldPresent()) ||
+      errorMarkerPresent !== this.renderedErrorPresent()
+    )
+  }
+
+  /** Only retained submission nodes can establish unchanged form presence. */
+  submittedFormStillVisible(): boolean {
+    const { submittedNodes } = this.request
+    return (
+      submittedNodes.length > 0 &&
+      submittedNodes.every((field) => this.rendered(field)) &&
+      !this.renderedErrorPresent()
+    )
   }
 
   private rendered(field: HTMLElement): boolean {

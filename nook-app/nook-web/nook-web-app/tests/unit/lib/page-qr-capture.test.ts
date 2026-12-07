@@ -1,3 +1,4 @@
+import { AuthenticationObservationPurpose } from '../../../../nook-web-extension/src/lib/authentication-observation-purpose'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   DecodeVisibleOtpauthCandidatesResultStatus,
@@ -254,6 +255,32 @@ describe('page QR otpauth capture', () => {
       'absent',
     )
     expect(document.querySelector('button')?.textContent).toBe('Sign in')
+  })
+
+  test('only reuses consecutive empty observations and rechecks when a QR appears', async () => {
+    const fixture = new DialogQrObservationFixture(
+      '<section><p>Scan this QR code with your authenticator app</p><img/></section>',
+    )
+    const sections = Array.from(document.body.children)
+    const scan = () =>
+      pageQrCapture.prepareAuthenticationAuthenticatorSetupObservation(
+        AuthenticationObservationPurpose.PassiveScan,
+      )
+    expect((await scan()).observation).toBe('present')
+    expect((await scan()).observation).toBe('present')
+    document.body.replaceChildren()
+    expect((await scan()).observation).toBe('absent')
+    const empty = await scan()
+    expect(Object.isFrozen(empty)).toBe(true)
+    expect(fixture.payloads).toHaveLength(3)
+    expect(await fixture.observation()).toBe('absent')
+    expect(fixture.payloads).toHaveLength(4)
+    document.body.append(...sections)
+    expect(
+      pageQrCapture.authenticationAuthenticatorSetupSnapshotIsCurrent(empty),
+    ).toBe(false)
+    expect((await scan()).observation).toBe('present')
+    expect(fixture.payloads).toHaveLength(5)
   })
 
   test('rejects stale setup metadata until a fresh runtime projection is prepared', async () => {

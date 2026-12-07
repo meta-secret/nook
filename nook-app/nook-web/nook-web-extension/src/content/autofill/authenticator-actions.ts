@@ -53,6 +53,7 @@ import {
   authenticationActivityProgress,
   authentication_workflow_activity_progress,
 } from './authentication-activity-progress'
+import { companionWasmReadiness } from './companion-wasm-readiness'
 import { SiteSidePanel } from './site-side-panel'
 
 type FillAuthenticatorCodeArgs = {
@@ -309,6 +310,21 @@ class AuthenticatorInteraction {
     authenticationWorkflowUi.setStatus(nookTypedArgs0_9)
 
     try {
+      if (!(await companionWasmReadiness.preparePicker())) {
+        const failure: AuthenticatorFillFailureArgs = {
+          step,
+          title,
+          description,
+          continueButton,
+        }
+        this.reportAuthenticatorFillFailure(failure)
+        return
+      }
+      if (
+        this.ui.widgetState.controlDisposition(continueButton) !==
+        WidgetControlDisposition.Active
+      )
+        return
       // Finish the asynchronous approval check before the side panel can
       // select this request. Registration below must not yield after Ready.
       switch (

@@ -22,7 +22,10 @@ import {
   AuthenticationOutcomeReadKind,
   type AuthenticationOutcomeObservationContext,
 } from './authentication-outcome-observation'
-import { OUTCOME_EVIDENCE_POLL_MS } from './workflow-ui'
+import {
+  OUTCOME_EVIDENCE_POLL_MS,
+  OUTCOME_EVIDENCE_TIMEOUT_MS,
+} from './workflow-ui'
 import {
   PilotAttemptLoadKind,
   PilotAttemptMessageType,
@@ -67,6 +70,7 @@ type ChecklistWatch =
       kind: ChecklistWatchKind.Watching
       timer: number
       observer: MutationObserver
+      expiresAt: number
     }
 enum ChecklistMountLifecycle {
   Mounted = 'mounted',
@@ -111,7 +115,31 @@ class LoginChecklistAction {
     return new LoginChecklistAction(context)
   }
 
+  get watchLifecycle(): ChecklistActionLifecycle {
+    switch (
+      this.resources.kind === ChecklistWatchKind.Watching &&
+      Date.now() >= this.resources.expiresAt
+    ) {
+      case true:
+        return ChecklistActionLifecycle.Cancelled
+      case false:
+        return this.lifecycle
+    }
+  }
   watch(evaluate: () => void): void {
+    switch (this.resources.kind) {
+      case ChecklistWatchKind.Watching:
+        return
+      case ChecklistWatchKind.Stopped:
+        break
+    }
+    // Rust owns the outcome at the evidence deadline. Allow one more window
+    // for delayed ticks and transport, including on resumed submissions.
+    const now = Date.now()
+    const evidenceDeadline =
+      Math.min(now, this.context.startedAt) + OUTCOME_EVIDENCE_TIMEOUT_MS
+    const expiresAt =
+      Math.max(now, evidenceDeadline) + OUTCOME_EVIDENCE_TIMEOUT_MS
     const observer = new MutationObserver(() => {
       this.context.sawMutation = true
       evaluate()
@@ -123,7 +151,12 @@ class LoginChecklistAction {
     }
     observer.observe(document.documentElement, options)
     const timer = window.setInterval(evaluate, OUTCOME_EVIDENCE_POLL_MS)
-    this.resources = { kind: ChecklistWatchKind.Watching, timer, observer }
+    this.resources = {
+      kind: ChecklistWatchKind.Watching,
+      timer,
+      observer,
+      expiresAt,
+    }
     evaluate()
   }
   stop(): void {
@@ -168,12 +201,21 @@ export class LoginChecklistProgress {
   private lifecycle = ChecklistMountLifecycle.Mounted
   // The last state sent to the service worker, so polling does not resend it.
   private remembered = ''
+  private initialReady = false
+
+  get canRetainPassiveSurface(): boolean {
+    return (
+      this.initialReady &&
+      this.ownership(this.action) === ChecklistOwnership.Current
+    )
+  }
 
   constructor(private readonly mount: LoginChecklistMount) {
     this.rendering = new LoginChecklistRendering(mount.surface)
   }
 
   async initialize(): Promise<void> {
+    this.initialReady = false
     const load: PilotAttemptMessage = { type: PilotAttemptMessageType.Load }
     const saved = await sendPilotAttempt(load)
     const ready: ChecklistPresentationRequest = {
@@ -232,6 +274,7 @@ export class LoginChecklistProgress {
   }
 
   activity(activity: AuthenticationLoginChecklistActivity): Promise<void> {
+    this.initialReady = false
     switch (this.ownership(this.action)) {
       case ChecklistOwnership.Replaced:
         return Promise.resolve()
@@ -285,6 +328,12 @@ export class LoginChecklistProgress {
   }
 
   private invalidated(action: LoginChecklistAction): void {
+    switch (action.lifecycle) {
+      case ChecklistActionLifecycle.Cancelled:
+        return
+      case ChecklistActionLifecycle.Active:
+        break
+    }
     switch (this.action === action) {
       case false:
         action.cancel()
@@ -309,7 +358,7 @@ export class LoginChecklistProgress {
       case ChecklistMountLifecycle.Mounted:
         break
     }
-    switch (action.lifecycle) {
+    switch (action.watchLifecycle) {
       case ChecklistActionLifecycle.Cancelled:
         return ChecklistOwnership.Disposed
       case ChecklistActionLifecycle.Active:
@@ -341,6 +390,11 @@ export class LoginChecklistProgress {
         break
     }
     this.state = presentation.state
+    this.initialReady =
+      mode === ChecklistPresentationMode.Initial &&
+      presentation.outcome_polling === 'Stop' &&
+      this.state.kind === 'Activity' &&
+      this.state.activity === 'Ready'
     this.remember(action)
     switch (mode) {
       case ChecklistPresentationMode.Initial:

@@ -70,12 +70,12 @@ export type AuthenticationFactMutation = {
 type LabelledAuthenticationControlDependency = {
   element: Element;
   previousId: string | false;
-  referencedIdsByDocument?: Map<Document, Set<string>>;
+  batch?: AuthenticationLabelBatch;
 };
 
-type AuthenticationLabelMutation = {
-  mutation: MutationRecord;
+type AuthenticationLabelBatch = {
   referencedIdsByDocument: Map<Document, Set<string>>;
+  inspected: Set<Element>;
 };
 
 export const AUTHENTICATION_SUBMIT_VALUE_SOURCE =
@@ -127,38 +127,29 @@ class AuthenticationFactObserver {
   private elementLabelsAuthenticationControl({
     element,
     previousId,
-    referencedIdsByDocument,
+    batch,
   }: LabelledAuthenticationControlDependency): boolean {
-    const changedIds = new Set<string>();
-    if (previousId) changedIds.add(previousId);
+    const document = element.ownerDocument;
+    let referencedIds = batch?.referencedIdsByDocument.get(document);
+    if (!referencedIds) {
+      referencedIds = this.labelledAuthenticationControlIds(document);
+      batch?.referencedIdsByDocument.set(document, referencedIds);
+    }
+    if (referencedIds.size === 0) return false;
+    // The subtree is stable during this delivery, but each record can carry
+    // a different previous ID, including one no longer present in the DOM.
+    if (previousId && referencedIds.has(previousId)) return true;
+    if (batch?.inspected.has(element)) return false;
+    batch?.inspected.add(element);
     let labelElement: Element | false = element;
     while (labelElement) {
-      if (labelElement.id) changedIds.add(labelElement.id);
+      if (labelElement.id && referencedIds.has(labelElement.id)) return true;
       labelElement = ((v) => (v ? v : false))(labelElement.parentElement);
     }
-    for (const labelledDescendant of element.querySelectorAll<HTMLElement>(
-      "[id]",
-    )) {
-      changedIds.add(labelledDescendant.id);
+    for (const descendant of element.querySelectorAll("[id]")) {
+      if (referencedIds.has(descendant.id)) return true;
     }
-    switch (changedIds.size) {
-      case 0:
-        return false;
-      default:
-        break;
-    }
-    const document = element.ownerDocument;
-    const indexedIds = referencedIdsByDocument?.get(document);
-    switch (true) {
-      case indexedIds instanceof Set:
-        return [...changedIds].some((id) => indexedIds.has(id));
-      case true:
-      default:
-        break;
-    }
-    const referencedIds = this.labelledAuthenticationControlIds(document);
-    referencedIdsByDocument?.set(document, referencedIds);
-    return [...changedIds].some((id) => referencedIds.has(id));
+    return false;
   }
 
   private labelledAuthenticationControlIds(document: Document): Set<string> {
@@ -182,44 +173,37 @@ class AuthenticationFactObserver {
   authenticationFactMutationsTouchLabelDependency(
     mutations: AuthenticationMutationBatch,
   ): boolean {
-    const referencedIdsByDocument = new Map<Document, Set<string>>();
-    return mutations.some((mutation) => {
-      const request: AuthenticationLabelMutation = {
-        mutation,
-        referencedIdsByDocument,
-      };
-      return this.authenticationFactMutationTouchesLabelDependency(request);
-    });
-  }
-
-  private authenticationFactMutationTouchesLabelDependency({
-    mutation,
-    referencedIdsByDocument,
-  }: AuthenticationLabelMutation): boolean {
-    const elements = new Set<Element>();
-    const includeNode = (node: Node): void => {
-      if (node instanceof Element) elements.add(node);
-      if (node.parentElement) elements.add(node.parentElement);
+    const batch: AuthenticationLabelBatch = {
+      referencedIdsByDocument: new Map(),
+      inspected: new Set(),
     };
-    includeNode(mutation.target);
-    if (mutation.type === "childList") {
-      for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
-        includeNode(node);
-      }
-    }
-    const previousId =
-      mutation.type === "attributes" &&
-      mutation.attributeName === "id" &&
-      mutation.oldValue
-        ? mutation.oldValue
-        : false;
-    return [...elements].some((element) => {
-      const dependency: LabelledAuthenticationControlDependency = {
-        element,
-        previousId,
-        referencedIdsByDocument,
+    return mutations.some((mutation) => {
+      const previousId =
+        mutation.type === "attributes" &&
+        mutation.attributeName === "id" &&
+        mutation.oldValue
+          ? mutation.oldValue
+          : false;
+      const touchesLabel = (node: Node): boolean => {
+        // A parent search includes the target itself. Detached subtrees
+        // must still be searched when their former labels are removed.
+        const element =
+          node.parentElement || (node instanceof Element ? node : false);
+        if (!element) return false;
+        const dependency: LabelledAuthenticationControlDependency = {
+          element,
+          previousId,
+          batch,
+        };
+        return this.elementLabelsAuthenticationControl(dependency);
       };
-      return this.elementLabelsAuthenticationControl(dependency);
+      if (touchesLabel(mutation.target)) return true;
+      if (mutation.type !== "childList") return false;
+      for (const node of mutation.addedNodes)
+        if (touchesLabel(node)) return true;
+      for (const node of mutation.removedNodes)
+        if (touchesLabel(node)) return true;
+      return false;
     });
   }
 

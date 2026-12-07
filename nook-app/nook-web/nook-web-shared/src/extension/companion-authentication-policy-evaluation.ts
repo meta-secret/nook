@@ -7,7 +7,10 @@ import type {
   AuthenticationImplicitSubmitActuationObservation,
   AuthenticationPageObservationFacts,
 } from "./nook-companion-wasm/nook_companion_wasm.js";
-import { CompanionWasmSessionMessageType } from "./companion-wasm-runtime-messages";
+import {
+  CompanionWasmSessionMessageType,
+  type CompanionWasmSessionResponse,
+} from "./companion-wasm-runtime-messages";
 import {
   CompanionWasmRuntimeDeliveryKind,
   sendCompanionWasmRuntimeMessage,
@@ -25,7 +28,7 @@ export type CompanionAuthenticationPolicyEvaluationRequest = {
   readonly implicitSubmissions: readonly AuthenticationImplicitSubmitActuationObservation[];
 };
 
-type MutablePolicyPayload = {
+export type AuthenticationPolicyInputs = {
   transportability: AuthenticationControlTransportability[];
   advanceControls: AuthenticationAdvanceControlObservation[];
   passwordDisclosureControls: AuthenticationAdvanceControlObservation[];
@@ -35,7 +38,7 @@ type MutablePolicyPayload = {
 };
 
 type PolicyPayloadBatch = {
-  payload: MutablePolicyPayload;
+  payload: AuthenticationPolicyInputs;
   transportabilityIndices: number[];
   advanceControlIndices: number[];
   passwordDisclosureControlIndices: number[];
@@ -85,16 +88,20 @@ type PolicyPayloadEntry =
       value: AuthenticationImplicitSubmitActuationObservation;
     };
 
+export function createAuthenticationPolicyInputs(): AuthenticationPolicyInputs {
+  return {
+    transportability: [],
+    advanceControls: [],
+    passwordDisclosureControls: [],
+    passkeyCandidates: [],
+    pageFacts: [],
+    implicitSubmissions: [],
+  };
+}
+
 function emptyPolicyPayloadBatch(): PolicyPayloadBatch {
   return {
-    payload: {
-      transportability: [],
-      advanceControls: [],
-      passwordDisclosureControls: [],
-      passkeyCandidates: [],
-      pageFacts: [],
-      implicitSubmissions: [],
-    },
+    payload: createAuthenticationPolicyInputs(),
     transportabilityIndices: [],
     advanceControlIndices: [],
     passwordDisclosureControlIndices: [],
@@ -104,8 +111,9 @@ function emptyPolicyPayloadBatch(): PolicyPayloadBatch {
   };
 }
 
-function policyPayloadBatchIsEmpty(batch: PolicyPayloadBatch): boolean {
-  const payload = batch.payload;
+export function authenticationPolicyInputsAreEmpty(
+  payload: CompanionAuthenticationPolicyEvaluationRequest,
+): boolean {
   return (
     payload.transportability.length === 0 &&
     payload.advanceControls.length === 0 &&
@@ -116,7 +124,37 @@ function policyPayloadBatchIsEmpty(batch: PolicyPayloadBatch): boolean {
   );
 }
 
-function policyPayloadBytes(payload: MutablePolicyPayload): number {
+type PageFactComparison = {
+  readonly initial: readonly AuthenticationPageObservationFacts[];
+  readonly settled: readonly AuthenticationPageObservationFacts[];
+  readonly response: {
+    readonly pageFactsPriorities: readonly number[];
+    readonly pageFactsAdmissibility: readonly boolean[];
+  };
+};
+
+// Both projections are from one preparation. Zero and false are also the
+// transport defaults for omitted entries, so those always require a retry.
+export function settledFactsAlreadyAdmitted({
+  initial,
+  settled,
+  response,
+}: PageFactComparison): boolean {
+  return (
+    initial.length === settled.length &&
+    settled.every((facts, index) => {
+      const priority = response.pageFactsPriorities[index];
+      return (
+        response.pageFactsAdmissibility[index] === true &&
+        typeof priority === "number" &&
+        priority > 0 &&
+        JSON.stringify(facts) === JSON.stringify(initial[index])
+      );
+    })
+  );
+}
+
+function policyPayloadBytes(payload: AuthenticationPolicyInputs): number {
   return new TextEncoder().encode(JSON.stringify(payload)).byteLength;
 }
 
@@ -229,21 +267,63 @@ function policyPayloadBatches(
   let batch = emptyPolicyPayloadBatch();
   for (const entry of policyPayloadEntries(request)) {
     if (appendPolicyPayloadEntry(batch, entry)) continue;
-    if (!policyPayloadBatchIsEmpty(batch)) batches.push(batch);
+    if (!authenticationPolicyInputsAreEmpty(batch.payload)) batches.push(batch);
     batch = emptyPolicyPayloadBatch();
     // An individually oversized untrusted entry is omitted and fails closed.
     void appendPolicyPayloadEntry(batch, entry);
   }
-  if (!policyPayloadBatchIsEmpty(batch) || batches.length === 0) {
+  if (
+    !authenticationPolicyInputsAreEmpty(batch.payload) ||
+    batches.length === 0
+  ) {
     batches.push(batch);
   }
   return batches;
 }
 
+type PolicyDelivery = CompanionWasmRuntimeDelivery & {
+  readonly complete: boolean;
+};
+type PolicyReply = Extract<
+  CompanionWasmSessionResponse,
+  { readonly pageFactsPriorities: readonly number[] }
+>;
+
+function policyReplyComplete(
+  request: CompanionAuthenticationPolicyEvaluationRequest,
+  response: PolicyReply,
+): boolean {
+  for (const kind of [
+    "transportability",
+    "advanceControls",
+    "passwordDisclosureControls",
+    "passkeyCandidates",
+    "implicitSubmissions",
+    "pageFactsAdmissibility",
+  ] as const) {
+    const expected =
+      kind === "pageFactsAdmissibility" ? request.pageFacts : request[kind];
+    const values = response[kind];
+    if (
+      !Array.isArray(values) ||
+      values.length !== expected.length ||
+      !expected.every((_, index) => typeof values[index] === "boolean")
+    )
+      return false;
+  }
+  return (
+    Array.isArray(response.pageFactsPriorities) &&
+    response.pageFactsPriorities.length === request.pageFacts.length &&
+    request.pageFacts.every((_, index) =>
+      Number.isFinite(response.pageFactsPriorities[index]),
+    )
+  );
+}
+
 export async function evaluateCompanionAuthenticationPolicies(
   browser: typeof globalThis,
   request: CompanionAuthenticationPolicyEvaluationRequest,
-): Promise<CompanionWasmRuntimeDelivery> {
+): Promise<PolicyDelivery> {
   const transportability = request.transportability.map(() => false);
   const advanceControls = request.advanceControls.map(() => false);
   const passwordDisclosureControls = request.passwordDisclosureControls.map(
@@ -255,7 +335,9 @@ export async function evaluateCompanionAuthenticationPolicies(
   const implicitSubmissions = request.implicitSubmissions.map(() => false);
   let activityProgress: readonly AuthenticationDisplayProgress[] = [];
   let delivered = false;
-  for (const batch of policyPayloadBatches(request)) {
+  const batches = policyPayloadBatches(request);
+  let complete = false;
+  for (const batch of batches) {
     const delivery = await sendCompanionWasmRuntimeMessage(browser, {
       type: CompanionWasmSessionMessageType.EvaluateAuthenticationPolicies,
       payload: batch.payload,
@@ -278,6 +360,9 @@ export async function evaluateCompanionAuthenticationPolicies(
     }
     delivered = true;
     const response = delivery.response;
+    // Preserve conservative defaults for split, omitted or failed entries.
+    // Only an intact single reply can witness unchanged passive presentation.
+    complete = batches.length === 1 && policyReplyComplete(request, response);
     if (activityProgress.length === 0)
       activityProgress = response.activityProgress;
     batch.transportabilityIndices.forEach((target, index) => {
@@ -307,6 +392,7 @@ export async function evaluateCompanionAuthenticationPolicies(
   return delivered
     ? {
         kind: CompanionWasmRuntimeDeliveryKind.Delivered,
+        complete,
         response: {
           transportability,
           advanceControls,
@@ -318,5 +404,5 @@ export async function evaluateCompanionAuthenticationPolicies(
           implicitSubmissions,
         },
       }
-    : { kind: CompanionWasmRuntimeDeliveryKind.Unavailable };
+    : { kind: CompanionWasmRuntimeDeliveryKind.Unavailable, complete: false };
 }

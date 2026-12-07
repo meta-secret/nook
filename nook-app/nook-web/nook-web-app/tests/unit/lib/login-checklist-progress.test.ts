@@ -16,6 +16,10 @@ import {
   AuthenticationOutcomeClassifyMessageType,
   type AuthenticationOutcomeClassifyMessage,
 } from '../../../../nook-web-extension/src/lib/outcome-evidence-messages'
+import {
+  OUTCOME_EVIDENCE_POLL_MS,
+  OUTCOME_EVIDENCE_TIMEOUT_MS,
+} from '../../../../nook-web-extension/src/content/autofill/workflow-ui'
 import { LoginChecklistProgress } from '../../../../nook-web-extension/src/content/autofill/login-checklist-progress'
 import { authenticationOutcomeObservation } from '../../../../nook-web-extension/src/content/autofill/authentication-outcome-observation'
 import { PasswordFormScopeKind } from '../../../../nook-web-shared/src/extension/password-form-fields'
@@ -89,6 +93,7 @@ class ChecklistBrowserReply {
 /** Delays only Chrome delivery; all policy/decoding/presentations use shipping Rust. */
 class ChecklistBrowserFixture {
   readonly delivered: DeliveryOperation[] = []
+  readonly observedAt: number[] = []
   private mode: DeliveryMode = { kind: DeliveryModeKind.Live }
   private pending: BrowserReply[] = []
   get pendingCount(): number {
@@ -156,6 +161,7 @@ class ChecklistBrowserFixture {
     const reply = new ChecklistBrowserReply(request)
     switch (message.type) {
       case AuthenticationOutcomeClassifyMessageType.NookAuthenticationOutcomeClassify: {
+        this.observedAt.push(message.payload.observation.elapsedMs)
         const classification: AuthenticationOutcomeClassification = {
           observation: message.payload.observation,
           timeoutMs: message.payload.timeoutMs,
@@ -376,6 +382,8 @@ class ChecklistLifecycleTests {
         break
     }
     this.preparation = { kind: ChecklistFixturePreparationKind.Unprepared }
+    vi.restoreAllMocks()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     const state: Parameters<typeof history.replaceState>[0] = {}
     history.replaceState(state, '', '/')
@@ -385,8 +393,12 @@ class ChecklistLifecycleTests {
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
   }
   async manualAndRejected(): Promise<void> {
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
     await this.mounted.progress.initialize()
-    await this.mounted.progress.activity('Filling')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(true)
+    const filling = this.mounted.progress.activity('Filling')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
+    await filling
     await this.mounted.progress.activity('SubmissionUnobserved')
     expect(this.mounted.currentRows[0]?.getAttribute('data-step')).toBe(
       'SubmitForm',
@@ -438,6 +450,7 @@ class ChecklistLifecycleTests {
   async attributableError(): Promise<void> {
     this.mounted.addError(this.mounted.form)
     await this.mounted.progress.activity('Submitted')
+    expect(this.mounted.progress.canRetainPassiveSurface).toBe(false)
     await vi.waitFor(this.mounted.assertAttention.bind(this.mounted))
     expect(this.mounted.currentRows).toHaveLength(0)
     expect(
@@ -516,7 +529,7 @@ class ChecklistLifecycleTests {
     }
     progress.cancel()
   }
-  async pendingTakeover(stage: PendingStage): Promise<void> {
+  private async holdSuccess(stage: PendingStage): Promise<void> {
     this.mounted.addSuccess()
     switch (stage) {
       case PendingStage.Classification:
@@ -538,12 +551,92 @@ class ChecklistLifecycleTests {
         break
     }
     await vi.waitFor(this.browser.assertPending.bind(this.browser))
+  }
+  async pendingTakeover(stage: PendingStage): Promise<void> {
+    await this.holdSuccess(stage)
     this.mounted.progress.cancel()
     const before = this.mounted.body.innerHTML
     this.browser.release()
     await this.settle()
     expect(this.mounted.body.innerHTML).toBe(before)
     expect(this.mounted.list?.dataset.status).not.toBe('Complete')
+  }
+  private watchClock(): void {
+    const timers: Parameters<typeof vi.useFakeTimers>[0] = {
+      toFake: ['Date', 'setInterval', 'clearInterval'],
+    }
+    vi.useFakeTimers(timers)
+  }
+  async stalledWatch(stage: PendingStage): Promise<void> {
+    this.watchClock()
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+    const stopAt = Date.now() + OUTCOME_EVIDENCE_TIMEOUT_MS * 2
+    await this.holdSuccess(stage)
+    expect(vi.getTimerCount()).toBe(1)
+    const delivered = this.browser.delivered.length
+    await vi.advanceTimersByTimeAsync(stopAt - Date.now() - 1)
+    expect(this.browser.pendingCount).toBe(1)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    this.mounted.assertUnavailable()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(disconnect).toHaveBeenCalledOnce()
+    this.mounted.description.textContent = 'replacement'
+    this.browser.release()
+    await this.settle()
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+    expect(this.mounted.description.textContent).toBe('replacement')
+    const lateMessages = this.browser.delivered.slice(delivered)
+    switch (stage) {
+      case PendingStage.Classification:
+        // Finish decoding the held reply, without starting a projection.
+        expect(lateMessages).toEqual([
+          CompanionWasmSessionMessageType.DecodeContentRuntimeResponse,
+        ])
+        break
+      case PendingStage.Projection:
+        expect(lateMessages).toEqual([])
+        break
+    }
+    expect(this.mounted.list?.dataset.status).not.toBe('Complete')
+  }
+  async lateBeforeTick(stage: PendingStage): Promise<void> {
+    this.watchClock()
+    await this.holdSuccess(stage)
+    vi.setSystemTime(Date.now() + OUTCOME_EVIDENCE_TIMEOUT_MS * 2)
+    this.browser.release()
+    await this.settle()
+    this.mounted.assertUnavailable()
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  async throttledWatch(): Promise<void> {
+    this.watchClock()
+    await this.mounted.progress.activity('Submitted')
+    await this.settle()
+    vi.setSystemTime(Date.now() + OUTCOME_EVIDENCE_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_POLL_MS)
+    await this.settle()
+    this.mounted.assertAttention()
+    expect(this.browser.observedAt.at(-1)).toBe(
+      OUTCOME_EVIDENCE_TIMEOUT_MS + OUTCOME_EVIDENCE_POLL_MS,
+    )
+    expect(vi.getTimerCount()).toBe(0)
+  }
+  async exactDeadline(): Promise<void> {
+    this.watchClock()
+    await this.mounted.progress.activity('Submitted')
+    await this.settle()
+    await vi.advanceTimersByTimeAsync(OUTCOME_EVIDENCE_TIMEOUT_MS - 1)
+    expect(this.mounted.list?.dataset.status).toBe('Waiting')
+    await vi.advanceTimersByTimeAsync(1)
+    await this.settle()
+    this.mounted.assertAttention()
+    expect(
+      this.browser.observedAt.filter(
+        (elapsed) => elapsed >= OUTCOME_EVIDENCE_TIMEOUT_MS,
+      ),
+    ).toEqual([OUTCOME_EVIDENCE_TIMEOUT_MS])
+    expect(vi.getTimerCount()).toBe(0)
   }
   async retainedHudSuccess(transition: SpaTransition): Promise<void> {
     this.browser.hold(
@@ -692,6 +785,22 @@ class ChecklistLifecycleTests {
     test.each(Object.values(OutcomeScopeCase))(
       'real Rust outcome for scope %s',
       this.scopeOutcome.bind(this),
+    )
+    test.each(Object.values(PendingStage))(
+      'hung %s releases the observer and timer and ignores late success',
+      this.stalledWatch.bind(this),
+    )
+    test.each(Object.values(PendingStage))(
+      'expired %s cannot publish even before the next throttled tick',
+      this.lateBeforeTick.bind(this),
+    )
+    test(
+      'a throttled tick still reaches Rust within the transport grace window',
+      this.throttledWatch.bind(this),
+    )
+    test(
+      'a quiet watch reaches Rust at the exact deadline once',
+      this.exactDeadline.bind(this),
     )
     test.each(Object.values(PendingStage))(
       'takeover ignores pending %s success',

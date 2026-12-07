@@ -12,6 +12,7 @@ import {
   sendCompanionWasmRuntimeMessage,
 } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-transport'
 import { Effect, Exit, Schema } from 'effect'
+import { AuthenticationObservationPurpose } from './authentication-observation-purpose'
 import type { AuthenticationMutationBatch } from '../../../nook-web-shared/src/extension/authentication-fact-attributes'
 import {
   QrPictureCaptureKind,
@@ -51,8 +52,7 @@ type SetupObservationPreparation =
   | { readonly kind: SetupObservationPreparationKind.Unprepared }
   | {
       readonly kind: SetupObservationPreparationKind.Prepared
-      readonly metadataKey: string
-      readonly observation: AuthenticationAuthenticatorSetupObservation
+      readonly snapshot: AuthenticationAuthenticatorSetupSnapshot
     }
 
 const MAX_QR_CANDIDATES = AuthenticatorEnrollmentSourceBound.MaxPictures
@@ -348,14 +348,29 @@ class PageQrCapture {
     return scopes.slice(0, 1)
   }
 
-  prepareAuthenticationAuthenticatorSetupObservation(): Promise<AuthenticationAuthenticatorSetupSnapshot> {
+  prepareAuthenticationAuthenticatorSetupObservation(
+    purpose = AuthenticationObservationPurpose.Fresh,
+  ): Promise<AuthenticationAuthenticatorSetupSnapshot> {
     return Effect.runPromise(
       Effect.gen(
         function* prepareSetupObservation(this: PageQrCapture) {
+          const previous = this.setupObservation
           this.setupObservation = {
             kind: SetupObservationPreparationKind.Unprepared,
           }
           const metadata = this.authenticatorSetupMetadata()
+          const metadataKey = JSON.stringify(metadata)
+          switch (true) {
+            case purpose === AuthenticationObservationPurpose.PassiveScan &&
+              previous.kind === SetupObservationPreparationKind.Prepared &&
+              metadata.qrMedia === 'absent' &&
+              metadata.visibleInstructionCopies.length === 0 &&
+              previous.snapshot.metadataKey === metadataKey:
+              this.setupObservation = previous
+              return previous.snapshot
+            case true:
+              break
+          }
           const message: CompanionWasmRuntimeMessage = {
             type: CompanionWasmSessionMessageType.AuthenticationAuthenticatorSetupObservation,
             payload: metadata,
@@ -382,14 +397,14 @@ class PageQrCapture {
                   ),
                 )
               const snapshot: AuthenticationAuthenticatorSetupSnapshot = {
-                metadataKey: JSON.stringify(metadata),
+                metadataKey,
                 observation,
               }
               this.setupObservation = {
                 kind: SetupObservationPreparationKind.Prepared,
-                ...snapshot,
+                snapshot: Object.freeze(snapshot),
               }
-              return Object.freeze(snapshot)
+              return snapshot
             }
           }
         }.bind(this),
@@ -411,11 +426,11 @@ class PageQrCapture {
         throw new Error('Authenticator setup observation is not prepared.')
       case SetupObservationPreparationKind.Prepared:
         switch (
-          this.setupObservation.metadataKey ===
+          this.setupObservation.snapshot.metadataKey ===
           JSON.stringify(this.authenticatorSetupMetadata())
         ) {
           case true:
-            return this.setupObservation.observation
+            return this.setupObservation.snapshot.observation
           case false:
             throw new Error('Authenticator setup observation is stale.')
         }

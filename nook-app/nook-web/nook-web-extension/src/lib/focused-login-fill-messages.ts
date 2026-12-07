@@ -5,7 +5,6 @@ import {
   type ExtensionSessionRequest,
   type MessageDefaultQueueDisposition,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
-import { companionWasmReady } from '../../../nook-web-shared/src/extension/companion-ready'
 import { Effect, Schema, SchemaIssue } from 'effect'
 import { ExtensionSessionMessageType } from './extension-session-message-type'
 import type { NookFocusedLoginFillRequest } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
@@ -74,7 +73,13 @@ export class WebsiteFocusedLoginRevealMessage {
   }
   static decode = Effect.fnUntraced(function* (message: unknown) {
     const decoded = yield* Schema.decodeUnknownEffect(messageSchema)(message)
-    yield* Effect.promise(() => companionWasmReady)
+    // Content scripts share the response codec. Only request admission needs
+    // the local Rust decoder, so importing the codec must not start it.
+    yield* Effect.promise(async () => {
+      const { companionWasmReady } =
+        await import('../../../nook-web-shared/src/extension/companion-ready')
+      await companionWasmReady
+    })
     // This unsent envelope admits only wire shape. Real grant authority remains
     // the service worker's prerequisite for the subsequent disclosure request.
     const admission: ExtensionSessionRequestAdmission = {

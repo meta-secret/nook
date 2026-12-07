@@ -592,6 +592,11 @@ class InconclusiveScanFixture {
     ).mockReturnValue(false)
     vi.spyOn(
       passwordFieldDiscovery,
+      'usernameEvidenceAvailable',
+      'get',
+    ).mockReturnValue(true)
+    vi.spyOn(
+      passwordFieldDiscovery,
       'prepareCompanionClassification',
     ).mockImplementation(() => Effect.runPromise(Effect.void))
     vi.spyOn(
