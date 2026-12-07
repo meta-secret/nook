@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { requireSimpleRelease } from './simple-release-version.ts';
 import { currentFormat } from './simple-vault-format.ts';
 import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +14,24 @@ function commit(value: unknown): string {
   if (!/^[a-f0-9]{40}$/.test(sha))
     throw new Error('Expected exact Simple build commit');
   return sha;
+}
+
+export function releaseBaseTag(sha: string): string {
+  const tag = execFileSync(
+    'git',
+    [
+      'describe',
+      '--first-parent',
+      '--tags',
+      '--abbrev=0',
+      '--match',
+      'v[0-9]*.[0-9]*.[0-9]*',
+      commit(sha),
+    ],
+    { encoding: 'utf8' },
+  ).trim();
+  requireSimpleRelease(tag);
+  return tag;
 }
 
 function embed(directory: string, identity: Record<string, string>): void {
@@ -42,20 +62,24 @@ export function stampPreview(
   directory: string,
   sha: unknown,
   deployment: unknown,
+  baseTag: string,
 ): void {
   const preview = text(deployment);
   if (!/^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$/.test(preview))
     throw new Error('Invalid Simple preview name');
-  const build = { channel: 'preview', commit: commit(sha), preview };
+  requireSimpleRelease(baseTag);
+  const build = { channel: 'preview', commit: commit(sha), preview, baseTag };
   embed(directory, build);
   writeFileSync(join(directory, 'release.json'), JSON.stringify(build) + '\n');
 }
 
 if (import.meta.main) {
   if (process.argv[2] === 'development') {
+    const sha = commit(process.env.GITHUB_SHA);
     const build = {
       channel: 'development',
-      commit: commit(process.env.GITHUB_SHA),
+      commit: sha,
+      baseTag: releaseBaseTag(sha),
     };
     embed(dist, build);
     writeFileSync(join(dist, 'release.json'), JSON.stringify(build) + '\n');

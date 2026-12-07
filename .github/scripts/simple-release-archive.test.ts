@@ -290,8 +290,13 @@ void test('preview stamps the running shell and native chooser without changing 
       join(directory, 'index.html'),
       shell + fixtureFormat(directory, 'preview wasm', ['baseline']),
     );
-    stampPreview(directory, sha, '1867');
-    const metadata = { channel: 'preview', commit: sha, preview: '1867' };
+    stampPreview(directory, sha, '1867', 'v3.2.0');
+    const metadata = {
+      channel: 'preview',
+      commit: sha,
+      preview: '1867',
+      baseTag: 'v3.2.0',
+    };
     assert.deepEqual(readObject(join(directory, 'release.json')), metadata);
     for (const route of ['', 'releases'])
       assert.ok(
@@ -304,8 +309,8 @@ void test('preview stamps the running shell and native chooser without changing 
         readFileSync(join(directory, route, 'index.html'), 'utf8'),
         shell,
       );
-    assert.throws(() => stampPreview(directory, 'main', '1867'));
-    assert.throws(() => stampPreview(directory, sha, '<script>'));
+    assert.throws(() => stampPreview(directory, 'main', '1867', 'v3.2.0'));
+    assert.throws(() => stampPreview(directory, sha, '<script>', 'v3.2.0'));
   } finally {
     rmSync(directory, { recursive: true });
   }

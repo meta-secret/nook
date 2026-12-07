@@ -1,3 +1,4 @@
+import { releaseBaseTag } from './simple-release-build.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -85,7 +86,12 @@ export async function verifySimplePreview(
       .digest('hex'),
     'd346054d339d248e575032517e94144394875ad870e9dd9243c8162c427d9b0c',
   );
-  const build = { channel: 'preview', commit: sha, preview };
+  const build = {
+    channel: 'preview',
+    commit: sha,
+    preview,
+    baseTag: releaseBaseTag(sha),
+  };
   assert.deepEqual(await (await get(origin, '/release.json')).json(), build);
   const home = await (await get(origin, '/')).text();
   const formatBytes = Buffer.from(

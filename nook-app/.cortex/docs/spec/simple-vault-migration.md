@@ -32,7 +32,7 @@ of the build already running.
   commit. An available release is marked as running only when the stamp's
   tag and commit both match that entry.
 - **Preview or development.** The stamp identifies the deployment channel
-  and source commit. A preview also carries its deployment identifier. A preview can offer v3.0.1 at `/simple/` while running
+  and source commit. New channel stamps include the nearest Simple release tag on the source commit’s first-parent history. The app displays that semantic version with Git build metadata identifying its source revision. Older channel stamps leave the version unknown. A preview also carries its deployment identifier. A preview can offer v3.0.1 at `/simple/` while running
   a different build. Sharing a commit with a tag does not turn the preview
   into a production release.
 - **Unknown build.** Missing or inconsistent provenance leaves the running
