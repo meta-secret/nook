@@ -89,10 +89,7 @@
     color: var(--muted-foreground);
   }
 
-  /* Points at the one action that resolves a failed step: a titanium cue
-   * above it and a titanium edge beside it, answering the banner's red edge.
-   * Both pulse a few times on arrival, then hold. After the label rules so
-   * the cue's colour wins over nk-label. */
+  /* The guide names the next action after a failed step. */
   .nk-guide {
     position: relative;
   }
@@ -102,9 +99,7 @@
     animation: nk-guide-nudge 1.4s ease-in-out 3;
   }
 
-  /* A card that turns locked folds its unlocked-only panels away: a slab of
-   * card face with a titanium leading edge retracts into the right side
-   * once, leaving the header and vaults. */
+  /* Fold the unlocked controls away when a keyring locks. */
   .nk-card-fold {
     position: absolute;
     top: 0;
@@ -169,8 +164,6 @@
     padding: clamp(1.25rem, 4vw, 2.25rem) clamp(1.125rem, 4vw, 2.25rem);
     overflow: hidden;
   }
-  /* Hero foot: the stepped band, its hairline polished like the edge. */
-
   .nk-hero-cipher {
     position: absolute;
     inset: 0;
