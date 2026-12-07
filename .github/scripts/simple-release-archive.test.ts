@@ -871,10 +871,12 @@ void test('non-production installs verified release bytes before advertising the
     vaultCapabilities: { readerProfile: 'not-from-the-build' },
   };
   let receipt = row;
-  const fetchRelease = async (url: string) =>
-    url.endsWith('/index.json')
-      ? Response.json({ releases: [baseline, receipt] })
-      : new Response(archive);
+  const fetchRelease = (url: string) =>
+    Promise.resolve(
+      url.endsWith('/index.json')
+        ? Response.json({ releases: [baseline, receipt] })
+        : new Response(archive),
+    );
   await stagePublishedReaders(fixture.dist, baseline, fetchRelease);
   const index = join(fixture.dist, 'releases/index.json');
   const previous = readFileSync(index);
