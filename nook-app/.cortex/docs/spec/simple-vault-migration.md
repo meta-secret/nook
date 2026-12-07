@@ -42,12 +42,12 @@ of the build already running.
   available while the release list reports an error.
 
 **Running app** shows the app version and the vault schema this app writes.
-**Build details** includes the release tag or build channel, storage layout,
-keyring reader profile, and available provenance.
+**Build details** includes the release tag or build channel, keyring reader
+profile, and available provenance.
 
 **Vault and keyring on this device** shows **Not checked** until the user
 selects **Check this device**. The results identify the observed vault storage
-schema and keyring envelope version for each local copy.
+schema and available keyring format information for each local copy.
 
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
@@ -119,6 +119,26 @@ IndexedDB supplies the fixed keyring record to read its top-level version.
 The result omits entries, identifiers and keys. It reads no ordinary vault
 or event payloads. Normal opening must still validate the data and use
 the required credentials.
+
+The inspector distinguishes the records that establish each observation.
+
+- A snapshot key of the form `vault:<store_id>` in the `vault` object store
+  establishes vault presence. The observed database layout selects the storage
+  generation’s declared semantic version. The YAML projection and signed events
+  have independent schema versions that this check does not read.
+- The protected local keyring occupies the fixed `local_identity_keyring_v1`
+  record in the same object store. Its top-level `version` is the envelope’s
+  integer discriminator. For the supported value `1`, the keyring owner
+  declares storage format `1.0.0`. A readable future discriminator can be
+  reported even when its semantic version is unknown. An unreadable envelope
+  leaves its version undetermined.
+- Keyring control records use `identity_event:` keys in the `events` store.
+  Their presence supplies evidence of local keyring data even when the
+  protected envelope is absent. In that case the check has no envelope version
+  to report. It does not read control-event payloads.
+
+The Rust/WASM report lasts for the device check. This presentation change
+requires no migration of IndexedDB records, signed events, or network messages.
 
 A release tag identifies an immutable reader build. The vault it may open
 is a mutable local working copy. Compare what that release can read with
