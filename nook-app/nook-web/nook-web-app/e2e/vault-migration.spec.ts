@@ -563,7 +563,7 @@ catalogTest(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),
     ).toBeVisible()
     await expect(
-      page.getByRole('link', { name: 'Открыть v3.0.1' }),
+      page.getByRole('link', { name: 'Открыть Nook v3.0.1', exact: true }),
     ).toHaveAttribute('href', '/simple/')
     await page.reload()
     await expect(
@@ -891,6 +891,6 @@ catalogTest(
     await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
     await expect(page.getByTestId('header-releases-link')).toBeVisible()
-    await expect(page).toHaveURL(new URL('/', baseURL).href)
+    await expect(page).toHaveURL(new URL('/vault', baseURL).href)
   },
 )
