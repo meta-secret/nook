@@ -22,6 +22,7 @@
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import ReleaseSource from './ReleaseSource.svelte'
+  import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
 
   let {
@@ -83,19 +84,19 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
-  const language: NookAppLocale = $derived(locale === 'ru' ? 'en' : 'ru')
   const returnHref = ApplicationPath.current.link('/')
   function close() {
     if (embedded) window.history.back()
     else window.location.assign(returnHref)
   }
-  function switchLanguage() {
-    locale = language
+  function switchLanguage(value: NookAppLocale) {
+    locale = value
     window.history.replaceState(
       window.history.state,
       '',
       simpleReleaseArchive.localizedHref(locale),
     )
+    return true
   }
   onMount(() => {
     const previousTitle = document.title
@@ -144,13 +145,11 @@
     >
       <NookLogo {colorMode} /> Nook
     </a>
-    <button
-      type="button"
-      class="nk-cut-foot min-h-11 rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={t(K.ReleaseCatalogLanguage)}
-      onclick={switchLanguage}
-      >{language === 'ru' ? 'Русский' : 'English'}</button
-    >
+    <HeaderLanguageSelect
+      {locale}
+      label={t(K.SettingsSelectLanguage)}
+      onselect={switchLanguage}
+    />
   </AppHeaderFrame>
   <main class="mx-auto w-full max-w-xl px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
     <div class="mb-4 flex items-center gap-3">

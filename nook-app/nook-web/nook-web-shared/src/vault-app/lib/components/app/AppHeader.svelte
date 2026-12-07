@@ -10,6 +10,8 @@
     VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
+  import { LocaleCatalogSource } from '$lib/vault/locale'
+  import type { NookAppLocale } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
@@ -45,6 +47,18 @@
     onNavigateHome: () => void
     onToggleColorMode: () => void
   } = $props()
+
+  async function selectLocale(newLocale: NookAppLocale) {
+    const updated = await vault.updateLocale({
+      newLocale,
+      catalogSource: vault.hasManager ? LocaleCatalogSource.Engine : LocaleCatalogSource.Bundled,
+    })
+    if (updated.isErr()) {
+      vault.errorMsg = vault.t(updated.error.translationKey)
+      return false
+    }
+    return true
+  }
 
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
@@ -232,7 +246,7 @@
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
               >
                 <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
-                <HeaderLanguageSelect {vault} />
+                <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
               </div>
               <button
                 type="button"
@@ -288,7 +302,7 @@
           ? 'hidden sm:block'
           : 'block'}
       >
-        <HeaderLanguageSelect {vault} />
+        <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
       </div>
 
       {#if IS_SENTINEL_APP}

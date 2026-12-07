@@ -1,90 +1,142 @@
 <script lang="ts">
-  import { LocaleCatalogSource } from '$lib/vault/locale'
-  import { I18N_KEYS } from '../../../generated/i18n-keys'
+  import { tick } from 'svelte'
   import type { NookAppLocale } from '$app-wasm'
-  import type { VaultState } from '$lib/vault.svelte'
 
   const LOCALES = [
     { value: 'en' as const, label: 'English' },
     { value: 'ru' as const, label: 'Русский' },
   ]
 
-  let { vault }: { vault: VaultState } = $props()
+  let {
+    locale,
+    label,
+    onselect,
+  }: {
+    locale: NookAppLocale
+    label: string
+    onselect: (value: NookAppLocale) => boolean | Promise<boolean>
+  } = $props()
 
   let open = $state(false)
-  let root = $state<HTMLDivElement>()
+  let root: HTMLDivElement
+  let trigger: HTMLButtonElement
 
-  async function selectLocale(locale: NookAppLocale) {
-    const localeRequest: Parameters<typeof vault.updateLocale>[0] = {
-      newLocale: locale,
-      catalogSource: vault.hasManager
-        ? LocaleCatalogSource.Engine
-        : LocaleCatalogSource.Bundled,
-    }
-    const updated = await vault.updateLocale(localeRequest)
-    if (updated.isErr()) {
-      vault.errorMsg = vault.t(updated.error.translationKey)
+  async function showOptions() {
+    open = true
+    await tick()
+    root.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
+  }
+
+  function dismiss() {
+    open = false
+    trigger.focus()
+  }
+
+  async function selectLocale(value: NookAppLocale) {
+    if ((await onselect(value)) && open) dismiss()
+  }
+
+  function navigateOptions(event: KeyboardEvent, index: number) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      dismiss()
       return
     }
-    open = false
+    const options = Array.from(
+      root.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    )
+    let next: number
+    switch (event.key) {
+      case 'ArrowDown':
+        next = (index + 1) % options.length
+        break
+      case 'ArrowUp':
+        next = (index + options.length - 1) % options.length
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = options.length - 1
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    options[next]?.focus()
   }
 
   function handleDocumentClick(event: MouseEvent) {
-    if (!open || !root) return
+    if (!open) return
     const target = event.target
     if (target instanceof Node && !root.contains(target)) open = false
-  }
-
-  function handleDocumentKeydown(event: KeyboardEvent) {
-    if (open && event.key === 'Escape') open = false
   }
 
   $effect(() => {
     if (!open) return
     document.addEventListener('click', handleDocumentClick)
-    document.addEventListener('keydown', handleDocumentKeydown)
     return () => {
       document.removeEventListener('click', handleDocumentClick)
-      document.removeEventListener('keydown', handleDocumentKeydown)
     }
   })
 </script>
 
-<div bind:this={root} class="relative" id="header-language-container">
+<div
+  bind:this={root}
+  class="relative"
+  onfocusout={(event) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      !root.contains(event.relatedTarget)
+    )
+      open = false
+  }}
+>
   <button
     type="button"
-    aria-label={vault.t(I18N_KEYS.SettingsSelectLanguage)}
+    aria-label={label}
+    bind:this={trigger}
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"
     class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-xs font-bold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background/70"
     onclick={() => {
-      open = !open
+      if (open) dismiss()
+      else void showOptions()
+    }}
+    onkeydown={(event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        void showOptions()
+      }
     }}
   >
-    {vault.locale.toUpperCase()}
+    {locale.toUpperCase()}
   </button>
 
   {#if open}
     <ul
       role="listbox"
-      aria-label={vault.t(I18N_KEYS.SettingsSelectLanguage)}
+      aria-label={label}
       class="absolute right-0 top-full z-50 mt-1.5 min-w-[6.75rem] overflow-hidden rounded-lg border border-border/60 bg-popover p-1 shadow-md"
     >
-      {#each LOCALES as locale (locale.value)}
+      {#each LOCALES as option, index (option.value)}
         <li role="presentation">
           <button
             type="button"
             role="option"
-            aria-selected={vault.locale === locale.value}
-            data-testid="header-language-option-{locale.value}"
-            class="flex w-full items-center rounded-md px-3 py-1.5 text-left text-xs font-medium transition-colors {vault.locale ===
-            locale.value
+            tabindex="-1"
+            onkeydown={(event) => navigateOptions(event, index)}
+            aria-selected={locale === option.value}
+            data-testid="header-language-option-{option.value}"
+            class="flex w-full items-center rounded-md px-3 py-1.5 text-left text-xs font-medium transition-colors {locale ===
+            option.value
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'}"
-            onclick={() => selectLocale(locale.value)}
+            onclick={() => selectLocale(option.value)}
           >
-            {locale.label}
+            {option.label}
           </button>
         </li>
       {/each}
