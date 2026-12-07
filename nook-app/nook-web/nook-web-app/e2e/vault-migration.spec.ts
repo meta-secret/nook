@@ -387,9 +387,10 @@ catalogTest(
         const heading = await condition.evaluate(
           (element) => element.getBoundingClientRect().bottom,
         )
-        const bounds = await outcome.evaluate((element) =>
-          element.getBoundingClientRect().toJSON(),
-        )
+        const bounds = await outcome.evaluate((element) => {
+          const { top, right } = element.getBoundingClientRect()
+          return { top, right }
+        })
         expect(bounds.top).toBeGreaterThanOrEqual(heading)
         expect(bounds.right).toBeLessThanOrEqual(view.width)
       }
