@@ -260,6 +260,11 @@ test('enrollment focuses confirmation and keeps advanced protection choices avai
   expect(options.hasAttribute('open')).toBe(false)
   await fireEvent.click(summary)
   expect(options.hasAttribute('open')).toBe(true)
+  expect(
+    view
+      .getByTestId('device-protection-setup-btn')
+      .hasAttribute('aria-describedby'),
+  ).toBe(false)
   expect(create).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('radio', {

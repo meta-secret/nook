@@ -41,7 +41,7 @@
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
-          {headingTitle ?? vault.t(I18N_KEYS.FirstRunReturning)}
+          {typeof headingTitle === 'string' ? headingTitle : vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>

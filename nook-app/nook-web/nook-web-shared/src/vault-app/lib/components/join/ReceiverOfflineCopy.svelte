@@ -22,12 +22,10 @@
     received,
   }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
   let receiverSection: HTMLElement
-  let heading: HTMLHeadingElement | null = null
   let openButton = $state<HTMLButtonElement>()
   let syncButton = $state<HTMLButtonElement>()
   onMount(() => {
-    heading = receiverSection.querySelector('h1')
-    heading?.focus()
+    receiverSection.querySelector('h1')?.focus()
   })
   let picked = $state('')
   let editedName = $state<string | false>(false)
@@ -171,7 +169,7 @@
     await tick()
     if (
       document.activeElement === document.body ||
-      document.activeElement === heading
+      document.activeElement === receiverSection.querySelector('h1')
     ) {
       const options: FocusOptions = { preventScroll: true }
       const target =

@@ -81,6 +81,9 @@
   const showModeWarning = $derived(
     vault.draftDeviceMode === DeviceMode.AntiHacker && !advancedOpen,
   )
+  const modeDescription = $derived(
+    showModeWarning ? { 'aria-describedby': enrollmentId + '-mode-note' } : {},
+  )
   let passkeyLabel = $state('')
   let setupWorkflow = $state(
     untrack(() =>
@@ -403,7 +406,7 @@
           class={onboarding ? 'grid gap-2' : 'space-y-4'}
           data-testid="device-protection-create-workflow"
         >
-          {#snippet reusePasskey()}
+          {#snippet reusePasskey(descriptionId?: string)}
             <button
               type="button"
               bind:this={existingChoice}
@@ -412,11 +415,7 @@
                 : 'device-setup-secondary'}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
-              aria-describedby={invited
-                ? enrollmentId + '-restore'
-                : authenticateFirst
-                  ? enrollmentId + '-passkey-hint'
-                  : undefined}
+              {...(descriptionId ? { 'aria-describedby': descriptionId } : {})}
               onclick={useExisting}
               >{vault.t(
                 invited
@@ -498,7 +497,7 @@
                   {vault.t(I18N_KEYS.ReceiverAddNewDeviceHint)}
                 </p>
                 <OptionDivider {vault} />
-                {@render reusePasskey()}
+                {@render reusePasskey(enrollmentId + '-restore')}
                 <p
                   id={enrollmentId + '-restore'}
                   class="text-sm text-muted-foreground"
@@ -509,7 +508,7 @@
                 <div class:setup-dock-row={!!firstRunContext}>
                   {@render firstRunContext?.()}
                   <div class="grid gap-2">
-                    {@render reusePasskey()}
+                    {@render reusePasskey(enrollmentId + '-passkey-hint')}
                     <p
                       class="text-xs leading-5 text-muted-foreground"
                       id={enrollmentId + '-passkey-hint'}
@@ -552,7 +551,7 @@
                 <button
                   type="submit"
                   class={primaryClass}
-                  aria-describedby={showModeWarning ? enrollmentId + '-mode-note' : undefined}
+                  {...modeDescription}
                   disabled={vault.isVerifying}
                   data-testid="device-protection-setup-btn"
                   >{vault.t(
@@ -595,7 +594,7 @@
             {@render modeWarning()}
             <Button
               class={primaryClass}
-              aria-describedby={showModeWarning ? enrollmentId + '-mode-note' : undefined}
+              {...modeDescription}
               disabled={vault.isVerifying}
               data-testid="device-protection-setup-btn"
               onclick={() => void createPasskey()}

@@ -126,10 +126,10 @@
           new WorkspaceSectionRoute(item.section).route,
         ).path}
         class:management-start={item.section === WorkspaceSection.Overview}
-        aria-current={section === item.section ? 'page' : undefined}
-        aria-label={item.section === WorkspaceSection.Vault
-          ? `${item.label} (${vault.t(I18N_KEYS.WorkspaceVaultEyebrow)})`
-          : undefined}
+        {...(section === item.section ? { 'aria-current': 'page' as const } : {})}
+        {...(item.section === WorkspaceSection.Vault
+          ? { 'aria-label': `${item.label} (${vault.t(I18N_KEYS.WorkspaceVaultEyebrow)})` }
+          : {})}
         title={item.label}
         onclick={followLink(item.section)}
       >

@@ -287,7 +287,7 @@
                 : "text-muted-foreground",
           ]}
           data-current={index === onboardingStep ? "step" : false}
-          aria-current={index === onboardingStep ? "step" : undefined}
+          {...(index === onboardingStep ? { "aria-current": "step" as const } : {})}
         >
           <span
             class={[
