@@ -1,13 +1,26 @@
-// Apply the public site's remembered appearance before the first paint.
+// The public site and both vaults share this prepaint script on their own origins.
 ;(() => {
-  let theme = matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
+  const root = document.documentElement
+  function paint(theme) {
+    root.dataset.theme = theme
+    root.classList.toggle('dark', theme === 'dark')
+  }
+  let theme = 'dark'
   try {
     const saved = localStorage.getItem('nook_color_mode')
-    if (saved === 'light' || saved === 'dark') theme = saved
+    if (saved === 'light') theme = 'light'
+    if (saved === 'system') {
+      const system = matchMedia('(prefers-color-scheme: dark)')
+      theme = system.matches ? 'dark' : 'light'
+      // The static legal documents have no application theme listener.
+      if (document.currentScript?.hasAttribute('data-follow-system')) {
+        system.addEventListener('change', (event) =>
+          paint(event.matches ? 'dark' : 'light'),
+        )
+      }
+    }
   } catch {
-    // System appearance is still available when browser storage is disabled.
+    // A fresh or storage-restricted browser starts in dark mode.
   }
-  document.documentElement.dataset.theme = theme
+  paint(theme)
 })()

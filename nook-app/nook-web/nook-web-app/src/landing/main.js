@@ -111,7 +111,7 @@ const landingColorScheme = matchMedia('(prefers-color-scheme: dark)')
 /** @type {import('./extension-metadata-state').ExtensionMetadataState<ExtensionMetadata>} */
 let extensionMetadataState = loadingExtensionMetadata()
 let githubStarsState = githubStarsNotLoaded()
-let followsSystemTheme = true
+let followsSystemTheme = false
 
 /** @param {HTMLElement} term */
 function selectCryptoTerm(term) {
@@ -449,6 +449,7 @@ function updateThemeToggleLabel(locale = LandingDocument.locale()) {
  */
 function applyLandingTheme(theme, persist = false) {
   document.documentElement.dataset.theme = theme
+  document.documentElement.classList.toggle('dark', theme === 'dark')
   updateThemeToggleLabel()
   if (persist) {
     followsSystemTheme = false
@@ -462,9 +463,9 @@ function applyLandingTheme(theme, persist = false) {
 
 try {
   const savedTheme = localStorage.getItem('nook_color_mode')
-  followsSystemTheme = savedTheme !== 'light' && savedTheme !== 'dark'
+  followsSystemTheme = savedTheme === 'system'
 } catch {
-  followsSystemTheme = true
+  // Keep the default when this origin cannot read browser storage.
 }
 
 applyLandingLocale(resolveLandingLocale())

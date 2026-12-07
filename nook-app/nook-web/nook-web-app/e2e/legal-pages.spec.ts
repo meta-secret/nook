@@ -247,7 +247,7 @@ test.describe('legal pages', () => {
     await expect(page.locator('#browser-extension')).toBeInViewport()
   })
 
-  test('uses the system theme until the visitor chooses one', async ({
+  test('starts dark and respects saved system and manual themes', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -260,6 +260,11 @@ test.describe('legal pages', () => {
 
     const root = page.locator('html')
     const toggle = page.getByTestId('landing-theme-toggle')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect(toggle).toHaveAttribute('aria-label', /light/i)
+
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.reload()
     await expect(root).toHaveAttribute('data-theme', 'light')
     await expect(toggle).toHaveAttribute('aria-label', /dark/i)
 
@@ -273,6 +278,13 @@ test.describe('legal pages', () => {
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveAttribute('data-theme', 'light')
     await page.reload()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.goto(`${PUBLIC_SITE_PATH}/privacy.html`)
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.goto(`${PUBLIC_SITE_PATH}/terms.html`)
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await page.emulateMedia({ colorScheme: 'light' })
     await expect(root).toHaveAttribute('data-theme', 'light')
   })
 

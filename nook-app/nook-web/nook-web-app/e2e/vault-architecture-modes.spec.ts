@@ -133,7 +133,7 @@ test.describe('vault architecture modes', () => {
     })
   })
 
-  test('follows the system theme until the user chooses one', async ({
+  test('starts dark and follows a saved system or manual theme', async ({
     page,
   }) => {
     await page.evaluate(() => localStorage.removeItem('nook_color_mode'))
@@ -141,6 +141,13 @@ test.describe('vault architecture modes', () => {
     await page.reload()
 
     const app = page.locator('main')
+    await expect(app).toHaveClass(/dark/)
+    await expect(page.getByTestId('theme-toggle-btn')).toHaveAttribute(
+      'aria-label',
+      /light/i,
+    )
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.reload()
     await expect(app).not.toHaveClass(/dark/)
     await expect(page.getByTestId('theme-toggle-btn')).toHaveAttribute(
       'aria-label',

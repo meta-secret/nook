@@ -23,13 +23,10 @@ import { LegalPageSelection } from "$lib/content/legal";
 
 import type { VaultState } from "$lib/vault.svelte";
 
-export const THEME_STORAGE_KEY = "nook_color_mode";
-
 type BrowserLifecycleOptions = {
   vault: VaultState;
   followsSystemColorMode(): boolean;
   setColorMode(mode: ColorMode): void;
-  stopFollowingSystemColorMode(): void;
   syncRoute(): void;
 };
 
@@ -78,19 +75,11 @@ class VaultBrowserLifecycle {
     vault,
     followsSystemColorMode,
     setColorMode,
-    stopFollowingSystemColorMode,
     syncRoute,
   }: BrowserLifecycleOptions): () => void {
     const colorScheme = this.browser.window.matchMedia(
       "(prefers-color-scheme: dark)",
     );
-    const savedMode = this.browser.localStorage.getItem(THEME_STORAGE_KEY);
-    if (savedMode === ColorMode.Light || savedMode === ColorMode.Dark) {
-      setColorMode(savedMode);
-      stopFollowingSystemColorMode();
-    } else {
-      setColorMode(colorScheme.matches ? ColorMode.Dark : ColorMode.Light);
-    }
     const handleColorSchemeChange = (event: MediaQueryListEvent) => {
       if (followsSystemColorMode()) {
         setColorMode(event.matches ? ColorMode.Dark : ColorMode.Light);
@@ -174,6 +163,7 @@ class VaultBrowserLifecycle {
     extensionConnectRoute,
     sentinelApplication,
   }: ApplicationDocumentUpdate): void {
+    this.browser.document.documentElement.dataset.theme = colorMode;
     this.browser.document.documentElement.classList.toggle(
       "dark",
       colorMode === ColorMode.Dark,
