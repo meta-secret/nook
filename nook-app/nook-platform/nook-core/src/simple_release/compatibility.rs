@@ -34,7 +34,7 @@ pub enum SimpleLocalContents {
 pub enum SimpleKeyringHeader {
     Absent,
     V1,
-    Other,
+    Other(u32),
     Unknown,
 }
 
@@ -214,7 +214,12 @@ pub struct SimpleCompatibilityRow {
 }
 
 #[derive(Debug, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault_schema_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keyring_schema_version: Option<u32>,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
     pub contents: SimpleLocalContents,
@@ -272,7 +277,7 @@ impl SimpleLocalGeneration {
             ) => {}
             (
                 SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring,
-                SimpleKeyringHeader::Other,
+                SimpleKeyringHeader::Other(_),
             ) => return Status::Incompatible,
             _ => return Status::Unknown,
         }
@@ -379,6 +384,16 @@ impl SimpleCompatibilityReport {
                 })
                 .collect();
             report.groups.push(SimpleCompatibilityGroup {
+                vault_schema_version: matches!(
+                    generation.contents,
+                    SimpleLocalContents::Vault | SimpleLocalContents::VaultAndKeyring
+                )
+                .then(|| generation.format.schema_version().to_string()),
+                keyring_schema_version: match generation.keyring {
+                    SimpleKeyringHeader::V1 => Some(LOCAL_IDENTITY_KEYRING_VERSION),
+                    SimpleKeyringHeader::Other(version) => Some(version),
+                    SimpleKeyringHeader::Absent | SimpleKeyringHeader::Unknown => None,
+                },
                 format: generation.format,
                 state: generation.state,
                 contents: generation.contents,
@@ -518,6 +533,23 @@ mod tests {
         rows(report, format).map(|r| r.status).collect()
     }
     #[test]
+    fn observed_schema_versions_belong_to_the_local_copy() {
+        let keyring_only = copy(
+            Baseline,
+            SimpleLocalState::Retained,
+            SimpleLocalContents::Keyring,
+            SimpleKeyringHeader::Other(7),
+        );
+        let report = report(&[], vec![keyring_only, vault(Isolated)]);
+        let active = &report.groups[0];
+        assert_eq!(active.vault_schema_version.as_deref(), Some("2.0.0"));
+        assert_eq!(active.keyring_schema_version, Some(1));
+        let retained = &report.groups[1];
+        assert_eq!(retained.vault_schema_version, None);
+        assert_eq!(retained.keyring_schema_version, Some(7));
+    }
+
+    #[test]
     fn physical_copies_prevent_recommending_a_release_that_silently_opens_another_vault() {
         let archives = [
             entry("v3.0.1", Baseline),
@@ -561,7 +593,7 @@ mod tests {
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
         let mut base = vault(Baseline);
-        base.keyring = SimpleKeyringHeader::Other;
+        base.keyring = SimpleKeyringHeader::Other(3);
         assert_eq!(
             statuses(
                 &report(&archives, vec![base.clone(), absent(Isolated)]),

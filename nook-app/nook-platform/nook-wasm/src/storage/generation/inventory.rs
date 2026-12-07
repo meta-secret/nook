@@ -700,7 +700,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries() {
         for (data, expected) in [
-            (r#"{"version":2,"entries":[]}"#, SimpleKeyringHeader::Other),
+            (
+                r#"{"version":2,"entries":[]}"#,
+                SimpleKeyringHeader::Other(2),
+            ),
             (
                 r#"{"entries":[{"version":3}],"version":1}"#,
                 SimpleKeyringHeader::V1,
