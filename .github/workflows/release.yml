@@ -350,6 +350,14 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: task ci:release:stage-simple
 
+      # Use current verification tooling with the immutable release artifacts.
+      - name: Checkout release verification tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .nook/release-workflow
+          persist-credentials: false
+
       - name: Verify pinned release domains before changing the stable application
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUD_FLARE_PAGES_TOKEN }}
@@ -358,7 +366,7 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           task ci:release:verify-retention
-          task ci:release:prepare-links
+          REPO_ROOT="$GITHUB_WORKSPACE" task ci:release:prepare-links --taskfile "$GITHUB_WORKSPACE/.nook/release-workflow/Taskfile.yml"
 
       - name: Deploy isolated Simple and Sentinel applications
         id: vaults
@@ -373,7 +381,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUD_FLARE_ACCOUNT_ID }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: task ci:release:attach-prod-domains
+        run: >-
+          REPO_ROOT="$GITHUB_WORKSPACE" task ci:release:attach-prod-domains
+          --taskfile "$GITHUB_WORKSPACE/.nook/release-workflow/Taskfile.yml"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

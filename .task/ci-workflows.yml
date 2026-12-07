@@ -123,12 +123,12 @@ tasks:
     desc: Provision and verify pinned-release domains before changing the stable application.
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-deploy-vaults.sh" release-links
-      - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-attach-prod-domains.sh" release-links
+      - bash "{{.ROOT_DIR}}/.github/scripts/ci-release-attach-prod-domains.sh" release-links
 
   ci:release:attach-prod-domains:
     desc: Attach and verify isolated production vault domains.
     cmds:
-      - bash "{{.REPO_ROOT}}/.github/scripts/ci-release-attach-prod-domains.sh"
+      - bash "{{.ROOT_DIR}}/.github/scripts/ci-release-attach-prod-domains.sh"
 
   ci:release:package-extension:
     desc: Build, isolation-check, and package the production extension for NOOK_EXTENSION_VAULT beside the default package.
