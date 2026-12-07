@@ -283,7 +283,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
           await surface.evaluate(
             () => getComputedStyle(document.documentElement).colorScheme,
           ),
-        ).toBe(layout.colorScheme)
+        ).toBe('dark')
         await testInfo.attach(
           `inline-login-${layout.width}-${layout.colorScheme}`,
           {

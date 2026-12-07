@@ -28,12 +28,6 @@
   font: 400 14px/1.5 var(--workspace-ui-font);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-  }
-}
-
 * {
   box-sizing: border-box;
 }

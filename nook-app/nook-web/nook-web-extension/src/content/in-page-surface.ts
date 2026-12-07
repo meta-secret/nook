@@ -21,9 +21,6 @@ export const IN_PAGE_SURFACE_THEME = `
       --nk-warning: var(--workspace-warning);
       --nk-mono: var(--workspace-code-font);
     }
-    @media (prefers-color-scheme: light) {
-      :host { color-scheme: light; }
-    }
 `
 
 /**
