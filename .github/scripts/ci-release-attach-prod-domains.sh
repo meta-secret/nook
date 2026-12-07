@@ -6,7 +6,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "${REPO_ROOT:-$ROOT}"
 
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
@@ -25,7 +24,7 @@ api_json() {
   printf '%s' "$response"
 }
 zone_id="$(api_json 'https://api.cloudflare.com/client/v4/zones?name=nokey.sh' | jq -er '.result[0].id')"
-alias_manifest=".nook/simple-release-links/hosts.json"
+alias_manifest="${REPO_ROOT:-$ROOT}/.nook/simple-release-links/hosts.json"
 specs=("simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel")
 release_hosts="$(jq -er 'keys[]' "$alias_manifest")"
 if [[ "${1:-}" == release-links ]]; then
