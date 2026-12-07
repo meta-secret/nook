@@ -555,6 +555,21 @@ input::placeholder {
   outline: none;
 }
 
+@media (forced-colors: active) {
+  .mode-choice input {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+
+  .mode-choice input:checked {
+    background: CanvasText;
+  }
+
+  .mode-choice input:checked::before {
+    background: Canvas;
+  }
+}
+
 .field-hint {
   margin: 0;
   color: var(--muted-foreground);

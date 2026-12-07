@@ -164,6 +164,13 @@ test('a passkey lookup without result offers creating one or looking elsewhere',
     await expect(option).not.toHaveCSS('background-color', focusedFill)
     await highSecurity.press('ArrowLeft')
     await expect(standard).toBeChecked()
+    await panel.emulateMedia({ forcedColors: 'active' })
+    await standard.press('Tab')
+    const chosenMark = await standard.evaluate((radio) => ({
+      fill: getComputedStyle(radio).backgroundColor,
+      mark: getComputedStyle(radio, '::before').backgroundColor,
+    }))
+    expect(chosenMark.mark).not.toBe(chosenMark.fill)
     await expect(title).toHaveText("Didn't find your passkey?")
   } finally {
     await context.close()

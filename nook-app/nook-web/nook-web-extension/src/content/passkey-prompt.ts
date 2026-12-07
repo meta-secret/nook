@@ -371,6 +371,11 @@ const PASSKEY_PROMPT_STYLES = `
     }
     .status[data-tone='success'] .status-mark { color: var(--nk-success); }
     .status[data-tone='warning'] .status-mark { color: var(--nk-warning); }
+    @media (forced-colors: active) {
+      .vault-option input { forced-color-adjust: none; background: GrayText; }
+      .vault-option input:checked { background: CanvasText; }
+      .vault-option input:checked::before { background: Canvas; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .panel, .status[data-tone='working'] .status-mark { animation: none; }
     }
