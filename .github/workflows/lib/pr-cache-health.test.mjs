@@ -765,7 +765,7 @@ void test("PR browser fanout preserves read-only cache boundaries", () => {
   assert.match(validation, /needs: \[scope, prepare, verify, browser\]\n {4}if: \$\{\{ always\(\) \}\}/);
   assert.match(
     validation,
-    / {4}steps:\n {6}- uses: actions\/checkout@v7\n {8}with:\n {10}ref: \$\{\{ inputs\.source_sha \|\| github\.event\.pull_request\.head\.sha \}\}\n {10}persist-credentials: false\n {6}- name: Require every selected validation branch\n/,
+    / {4}steps:\n {6}- uses: actions\/checkout@v7\n {8}with:\n {10}ref: \$\{\{ inputs\.source_sha \|\| github\.event\.pull_request\.head\.sha \}\}\n {10}fetch-depth: 0\n {10}persist-credentials: false\n {6}- name: Require every selected validation branch\n/,
   );
   const guardStart = validation.indexOf("      - name: Require every selected validation branch\n");
   const restoreStart = validation.indexOf("      - name: Import production artifacts after all validation succeeds\n");

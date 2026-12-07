@@ -7,22 +7,17 @@
   } from '$lib/app/release-archive'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
-  import VaultUpgradeDiagram from './VaultUpgradeDiagram.svelte'
-
   let {
     check,
-    oncheck,
     onbrowse,
     onselect,
     t,
   }: {
     check: DeviceCheck
-    oncheck: () => void
     onbrowse: () => void
     onselect: (selection: number) => void
     t: (key: I18nKey) => string
   } = $props()
-  let checkButton: HTMLButtonElement
   const kinds = simpleReleaseArchive.compatibilityKinds
   const selectedGroup = $derived(
     check.phase === DeviceCheckPhase.Complete &&
@@ -45,7 +40,9 @@
   const stateLabel = (group: CompatibilityGroup) =>
     stateLabels.get(group.state) || K.CompatibilityUnconfirmed
   const contentsLabel = (group: CompatibilityGroup) =>
-    contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
+    group.keyringStorage.status === 'unversioned'
+      ? K.ReleaseCatalogKeyringUnversioned
+      : contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
 </script>
 
 <section
@@ -60,39 +57,15 @@
         )}.
       {/if}
     </span>
-    <div
-      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-4"
-    >
-      <div class="min-w-[12rem] flex-1">
-        <h2
-          id="compatibility-heading"
-          class="text-lg font-semibold leading-tight"
-        >
-          {t(K.CompatibilityTitle)}
-        </h2>
+    <div class="py-3">
+      <h2 id="compatibility-heading" class="text-base font-semibold">
+        {t(K.CompatibilityTitle)}
+      </h2>
+      {#if check.phase === DeviceCheckPhase.Idle || check.phase === DeviceCheckPhase.Checking || selectedGroup}
         <p class="mt-1 text-sm text-muted-foreground">
-          {t(K.CompatibilityLocal)}
+          {t(K.CompatibilityGuide)}
         </p>
-      </div>
-      <button
-        type="button"
-        data-testid="check-device-formats"
-        bind:this={checkButton}
-        class="min-h-11 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {check.phase ===
-        DeviceCheckPhase.Complete
-          ? 'border border-border hover:bg-accent'
-          : 'bg-primary text-primary-foreground hover:opacity-90'}"
-        disabled={check.phase === DeviceCheckPhase.Checking}
-        onclick={oncheck}
-      >
-        {t(
-          check.phase === DeviceCheckPhase.Idle
-            ? K.CompatibilityCheck
-            : check.phase === DeviceCheckPhase.Checking
-              ? K.CompatibilityChecking
-              : K.CompatibilityRecheck,
-        )}
-      </button>
+      {/if}
     </div>
     {#if check.phase === DeviceCheckPhase.Unavailable}
       <p role="status" class="pb-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
@@ -169,10 +142,7 @@
           <button
             type="button"
             class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            onclick={() => {
-              onbrowse()
-              checkButton.focus()
-            }}>{t(K.CompatibilityBrowse)}</button
+            onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
           >
         {:else}
           <p role="status">
@@ -185,6 +155,5 @@
         {/if}
       </div>
     {/if}
-    <VaultUpgradeDiagram {t} />
   </div>
 </section>

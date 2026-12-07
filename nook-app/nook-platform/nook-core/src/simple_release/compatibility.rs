@@ -1,5 +1,11 @@
 //! Match a verified archive to structural evidence from one physical local copy.
 //! The observer never authenticates a vault or opens a wrapped key.
+mod storage;
+pub use storage::{
+    KeyringEnvelopeVersion, SimpleIdentityEvidence, SimpleKeyringSchema, SimpleKeyringStorage,
+    SimpleVaultStorage,
+};
+
 use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, VaultGenerationFormat, VaultGenerationLineage};
 use serde::{Deserialize, Serialize};
@@ -34,7 +40,7 @@ pub enum SimpleLocalContents {
 pub enum SimpleKeyringHeader {
     Absent,
     V1,
-    Other,
+    Other(KeyringEnvelopeVersion),
     Unknown,
 }
 
@@ -50,6 +56,8 @@ pub enum SimpleLocalMigration {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SimpleLocalGeneration {
+    #[serde(default, rename = "identityEvidence")]
+    pub identity_evidence: SimpleIdentityEvidence,
     pub migration: SimpleLocalMigration,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
@@ -203,6 +211,13 @@ impl SimpleReleaseCapabilities {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleMigrationTarget {
+    Available { version: String },
+    Unavailable,
+}
+
 #[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityRow {
@@ -210,11 +225,15 @@ pub struct SimpleCompatibilityRow {
     pub commit: String,
     pub path: String,
     pub status: SimpleCompatibilityStatus,
+    pub migration_target: SimpleMigrationTarget,
     pub baseline_reader: bool,
 }
 
 #[derive(Debug, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityGroup {
+    pub vault_storage: SimpleVaultStorage,
+    pub keyring_storage: SimpleKeyringStorage,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
     pub contents: SimpleLocalContents,
@@ -272,7 +291,7 @@ impl SimpleLocalGeneration {
             ) => {}
             (
                 SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring,
-                SimpleKeyringHeader::Other,
+                SimpleKeyringHeader::Other(_),
             ) => return Status::Incompatible,
             _ => return Status::Unknown,
         }
@@ -372,13 +391,25 @@ impl SimpleCompatibilityReport {
                         tag: row.tag.clone(),
                         commit: row.commit.clone(),
                         path: row.path.clone(),
+                        migration_target: match (status, reader) {
+                            (SimpleCompatibilityStatus::Migration, Some(reader)) => {
+                                SimpleMigrationTarget::Available {
+                                    version: reader.direct.schema_version().to_string(),
+                                }
+                            }
+                            _ => SimpleMigrationTarget::Unavailable,
+                        },
                         baseline_reader: row.baseline
                             && status == SimpleCompatibilityStatus::Direct,
                         status,
                     }
                 })
                 .collect();
+            let vault_storage = generation.contents.vault_storage(generation.format);
+            let keyring_storage = generation.keyring.storage(generation.identity_evidence);
             report.groups.push(SimpleCompatibilityGroup {
+                vault_storage,
+                keyring_storage,
                 format: generation.format,
                 state: generation.state,
                 contents: generation.contents,
@@ -447,6 +478,7 @@ mod tests {
         keyring: SimpleKeyringHeader,
     ) -> SimpleLocalGeneration {
         SimpleLocalGeneration {
+            identity_evidence: SimpleIdentityEvidence::Absent,
             migration: SimpleLocalMigration::NoKnownBlocker,
             format,
             state,
@@ -518,6 +550,115 @@ mod tests {
         rows(report, format).map(|r| r.status).collect()
     }
     #[test]
+    fn observed_schema_versions_belong_to_the_local_copy() {
+        let keyring_only = copy(
+            Baseline,
+            SimpleLocalState::Retained,
+            SimpleLocalContents::Keyring,
+            SimpleKeyringHeader::Other(7.into()),
+        );
+        let report = report(&[], vec![keyring_only, vault(Isolated)]);
+        let [active, retained] = report.groups.as_slice() else {
+            panic!("expected one active and one retained copy");
+        };
+        assert_eq!(
+            active.vault_storage,
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            active.keyring_storage,
+            SimpleKeyringStorage::Observed {
+                version: "1.0.0".into(),
+                envelope_version: 1.into()
+            }
+        );
+        assert_eq!(retained.vault_storage, SimpleVaultStorage::Absent);
+        assert_eq!(
+            retained.keyring_storage,
+            SimpleKeyringStorage::Unsupported {
+                envelope_version: 7.into()
+            }
+        );
+    }
+
+    #[test]
+    fn vault_storage_and_keyring_schema_are_observed_independently() {
+        let mut vault_only = copy(
+            Isolated,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Vault,
+            SimpleKeyringHeader::Absent,
+        );
+        assert_eq!(
+            vault_only.contents.vault_storage(vault_only.format),
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            vault_only.keyring.storage(vault_only.identity_evidence),
+            SimpleKeyringStorage::Absent
+        );
+        vault_only.keyring = SimpleKeyringHeader::Unknown;
+        assert_eq!(
+            vault_only.keyring.storage(vault_only.identity_evidence),
+            SimpleKeyringStorage::Unknown
+        );
+        assert_eq!(
+            vault_only.contents.vault_storage(vault_only.format),
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        let mut keyring_only = copy(
+            Baseline,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Keyring,
+            SimpleKeyringHeader::V1,
+        );
+        assert_eq!(
+            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            SimpleKeyringStorage::Observed {
+                version: "1.0.0".into(),
+                envelope_version: 1.into()
+            }
+        );
+        assert_eq!(
+            keyring_only.contents.vault_storage(keyring_only.format),
+            SimpleVaultStorage::Absent
+        );
+        keyring_only.keyring = SimpleKeyringHeader::Other(9.into());
+        assert_eq!(
+            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            SimpleKeyringStorage::Unsupported {
+                envelope_version: 9.into()
+            }
+        );
+        let mut metadata = copy(
+            Baseline,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Other,
+            SimpleKeyringHeader::Absent,
+        );
+        metadata.identity_evidence = SimpleIdentityEvidence::Directory;
+        assert_eq!(
+            metadata.keyring.storage(metadata.identity_evidence),
+            SimpleKeyringStorage::Unknown
+        );
+        metadata.identity_evidence = SimpleIdentityEvidence::ControlLog;
+        assert_eq!(
+            metadata.keyring.storage(metadata.identity_evidence),
+            SimpleKeyringStorage::Unversioned
+        );
+        assert_eq!(
+            metadata.contents.vault_storage(metadata.format),
+            SimpleVaultStorage::Absent
+        );
+    }
+
+    #[test]
     fn physical_copies_prevent_recommending_a_release_that_silently_opens_another_vault() {
         let archives = [
             entry("v3.0.1", Baseline),
@@ -537,6 +678,30 @@ mod tests {
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
         assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
     }
+    #[test]
+    fn migration_target_version_is_reported_only_for_a_supported_migration() {
+        let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
+        let available = report(&archives, vec![vault(Baseline), absent(Isolated)]);
+        let targets: BTreeMap<_, _> = rows(&available, Baseline)
+            .map(|row| (row.tag.as_str(), &row.migration_target))
+            .collect();
+        assert_eq!(
+            targets.get("v3.0.1").copied(),
+            Some(&SimpleMigrationTarget::Unavailable)
+        );
+        assert_eq!(
+            targets.get("v4.0.0").copied(),
+            Some(&SimpleMigrationTarget::Available {
+                version: "2.0.0".into()
+            })
+        );
+        let occupied = report(&archives, vec![vault(Baseline), vault(Isolated)]);
+        assert!(
+            rows(&occupied, Baseline)
+                .all(|row| row.migration_target == SimpleMigrationTarget::Unavailable)
+        );
+    }
+
     #[test]
     fn default_selection_prefers_an_active_copy_to_its_retained_predecessor() {
         let mut retained = vault(Baseline);
@@ -561,7 +726,7 @@ mod tests {
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
         let mut base = vault(Baseline);
-        base.keyring = SimpleKeyringHeader::Other;
+        base.keyring = SimpleKeyringHeader::Other(3.into());
         assert_eq!(
             statuses(
                 &report(&archives, vec![base.clone(), absent(Isolated)]),

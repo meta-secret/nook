@@ -290,8 +290,13 @@ void test('preview stamps the running shell and native chooser without changing 
       join(directory, 'index.html'),
       shell + fixtureFormat(directory, 'preview wasm', ['baseline']),
     );
-    stampPreview(directory, sha, '1867');
-    const metadata = { channel: 'preview', commit: sha, preview: '1867' };
+    stampPreview(directory, sha, '1867', 'v3.2.0');
+    const metadata = {
+      channel: 'preview',
+      commit: sha,
+      preview: '1867',
+      baseTag: 'v3.2.0',
+    };
     assert.deepEqual(readObject(join(directory, 'release.json')), metadata);
     for (const route of ['', 'releases'])
       assert.ok(
@@ -304,8 +309,8 @@ void test('preview stamps the running shell and native chooser without changing 
         readFileSync(join(directory, route, 'index.html'), 'utf8'),
         shell,
       );
-    assert.throws(() => stampPreview(directory, 'main', '1867'));
-    assert.throws(() => stampPreview(directory, sha, '<script>'));
+    assert.throws(() => stampPreview(directory, 'main', '1867', 'v3.2.0'));
+    assert.throws(() => stampPreview(directory, sha, '<script>', 'v3.2.0'));
   } finally {
     rmSync(directory, { recursive: true });
   }
@@ -488,20 +493,29 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     'native chooser ' + fixture.active.value,
   );
   for (const tag of [fixture.active, fixture.older]) {
-    for (const alias of ['index', 'ru'])
-      assert.equal(
-        readFileSync(
-          join(
-            fixture.dist,
-            'releases',
-            tag.value,
-            'releases',
-            alias + '.html',
-          ),
-          'utf8',
-        ),
-        'native chooser ' + tag.value,
+    for (const [file, target] of [
+      ['index', '/releases/'],
+      ['ru', '/releases/ru'],
+    ]) {
+      const alias = readFileSync(
+        join(fixture.dist, 'releases', tag.value, 'releases', file + '.html'),
+        'utf8',
       );
+      assert.ok(alias.includes('content="0;url=' + target + '"'));
+      assert.ok(!alias.includes('<script'));
+    }
+    const mountedShell = readFileSync(
+      join(fixture.dist, 'releases', tag.value, 'index.html'),
+      'utf8',
+    );
+    assert.ok(
+      mountedShell.includes(
+        'src="' + tag.path + 'archived-chooser-navigation.js"',
+      ),
+    );
+    assert.ok(
+      mountedShell.includes('data-nook-archive-tag="' + tag.value + '"'),
+    );
     assert.equal(
       readFileSync(
         join(

@@ -18,10 +18,28 @@ pub struct SimpleReleaseSwitcher {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleBuildVersion {
+    Known { display: String, full: String },
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SimpleReleaseBuild {
-    Tagged { tag: String, commit: String },
-    Development { commit: String },
-    Preview { preview: String, commit: String },
+    Tagged {
+        tag: String,
+        version: SimpleBuildVersion,
+        commit: String,
+    },
+    Development {
+        commit: String,
+        version: SimpleBuildVersion,
+    },
+    Preview {
+        preview: String,
+        commit: String,
+        version: SimpleBuildVersion,
+    },
     Unknown,
 }
 
@@ -142,8 +160,17 @@ enum Stamp {
 #[derive(Deserialize)]
 #[serde(tag = "channel", rename_all = "lowercase", deny_unknown_fields)]
 enum ChannelStamp {
-    Development { commit: String },
-    Preview { commit: String, preview: String },
+    Development {
+        commit: String,
+        #[serde(rename = "baseTag")]
+        base_tag: Option<Release>,
+    },
+    Preview {
+        commit: String,
+        preview: String,
+        #[serde(rename = "baseTag")]
+        base_tag: Option<Release>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -171,8 +198,17 @@ struct Entry {
     commit: String,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 struct Release(Version);
+
+impl TryFrom<String> for Release {
+    type Error = &'static str;
+
+    fn try_from(tag: String) -> Result<Self, Self::Error> {
+        Self::parse(&tag).ok_or("invalid Simple release tag")
+    }
+}
 
 impl Release {
     const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
@@ -180,6 +216,15 @@ impl Release {
     fn parse(tag: &str) -> Option<Self> {
         let version = Version::parse(tag.strip_prefix('v')?).ok()?;
         (version.cmp_precedence(&Version::new(3, 0, 1)).is_ge()).then_some(Self(version))
+    }
+
+    fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
+        let version = &self.0;
+        let separator = if version.build.is_empty() { "+" } else { "." };
+        SimpleBuildVersion::Known {
+            display: version.to_string(),
+            full: format!("{version}{separator}git.{commit:.12}"),
+        }
     }
 
     fn path(&self) -> String {
@@ -230,17 +275,37 @@ impl Stamp {
                 }
                 let path = release.path();
                 (!pinned || mount.starts_with(&path) || mount == path.trim_end_matches('/'))
-                    .then_some(SimpleReleaseBuild::Tagged { tag, commit })
+                    .then_some(SimpleReleaseBuild::Tagged {
+                        tag,
+                        version: SimpleBuildVersion::Known {
+                            display: version.clone(),
+                            full: version,
+                        },
+                        commit,
+                    })
             }
-            Self::Channel(ChannelStamp::Development { commit })
+            Self::Channel(ChannelStamp::Development { commit, base_tag })
                 if !pinned && Self::valid_commit(&commit) =>
             {
-                Some(SimpleReleaseBuild::Development { commit })
+                Some(SimpleReleaseBuild::Development {
+                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
+                        base.channel_version(&commit)
+                    }),
+                    commit,
+                })
             }
-            Self::Channel(ChannelStamp::Preview { preview, commit })
-                if !pinned && Self::valid_commit(&commit) && Self::valid_preview(&preview) =>
-            {
-                Some(SimpleReleaseBuild::Preview { preview, commit })
+            Self::Channel(ChannelStamp::Preview {
+                preview,
+                commit,
+                base_tag,
+            }) if !pinned && Self::valid_commit(&commit) && Self::valid_preview(&preview) => {
+                Some(SimpleReleaseBuild::Preview {
+                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
+                        base.channel_version(&commit)
+                    }),
+                    preview,
+                    commit,
+                })
             }
             _ => None,
         }
@@ -289,7 +354,7 @@ impl Catalog {
                     ),
                 });
             }
-            let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit} if tag == &entry.tag && commit == &entry.commit);
+            let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit,..} if tag == &entry.tag && commit == &entry.commit);
             let row = SimpleReleaseRow {
                 tag: entry.tag.clone(),
                 commit: entry.commit.clone(),
@@ -628,6 +693,10 @@ mod tests {
             model.build,
             SimpleReleaseBuild::Tagged {
                 tag: "v3.0.1".into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.0.1".into(),
+                    full: "3.0.1".into()
+                },
                 commit: SHA.into()
             }
         );
@@ -700,12 +769,19 @@ mod tests {
         let dev = json!({"channel":"development","commit":SHA});
         let preview = json!({"channel":"preview","preview":"1867","commit":SHA});
         for (stamp, expected) in [
-            (&dev, SimpleReleaseBuild::Development { commit: SHA.into() }),
+            (
+                &dev,
+                SimpleReleaseBuild::Development {
+                    commit: SHA.into(),
+                    version: SimpleBuildVersion::Unknown,
+                },
+            ),
             (
                 &preview,
                 SimpleReleaseBuild::Preview {
                     preview: "1867".into(),
                     commit: SHA.into(),
+                    version: SimpleBuildVersion::Unknown,
                 },
             ),
         ] {
@@ -732,6 +808,34 @@ mod tests {
         for name in ["UPPER", "-leading", "ends-", "a/b", "", &"a".repeat(61)] {
             let bad = json!({"channel":"preview","preview":name,"commit":SHA});
             assert_eq!(view(&bad, &[], "/").build, SimpleReleaseBuild::Unknown);
+        }
+    }
+
+    #[test]
+    fn channel_versions_report_the_release_base_and_exact_source_revision() {
+        for tag in ["v3.2.0-rc.1+vendor", "not-a-tag"] {
+            for stamp in [
+                json!({"channel":"preview","preview":"pr-1","commit":SHA,"baseTag":tag}),
+                json!({"channel":"development","commit":SHA,"baseTag":tag}),
+            ] {
+                let build = view(&stamp, &[], "/").build;
+                if tag == "not-a-tag" {
+                    assert_eq!(build, SimpleReleaseBuild::Unknown);
+                } else {
+                    let (SimpleReleaseBuild::Preview { version, .. }
+                    | SimpleReleaseBuild::Development { version, .. }) = build
+                    else {
+                        panic!("expected a channel build");
+                    };
+                    assert_eq!(
+                        version,
+                        SimpleBuildVersion::Known {
+                            display: "3.2.0-rc.1+vendor".into(),
+                            full: format!("3.2.0-rc.1+vendor.git.{SHA:.12}"),
+                        }
+                    );
+                }
+            }
         }
     }
 

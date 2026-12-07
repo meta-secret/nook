@@ -57,11 +57,15 @@ pub struct SimpleVaultSchema {
 }
 
 impl VaultGenerationFormat {
-    pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
-        let version = match self {
+    pub(crate) fn schema_version(self) -> Version {
+        match self {
             Self::Baseline => Version::new(1, 0, 0),
             Self::Isolated => Version::new(2, 0, 0),
-        };
+        }
+    }
+
+    pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
+        let version = self.schema_version();
         let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
         let changes = match self {
             Self::Baseline => history.through(&version)?,

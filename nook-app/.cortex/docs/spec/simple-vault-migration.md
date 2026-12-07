@@ -21,9 +21,10 @@ there. The release can open a database on that origin.
 
 Simple serves its application shell at `/releases/` and `/releases/ru`.
 Direct navigation opens the screen without unlocking or migrating a vault.
-An archive-aware pinned build serves its own screen at
-`/releases/<tag>/releases/` with its matching assets. It reads the running build's identity from the
-`nook-release-build` stamp in the loaded document. It reads the
+Opening the chooser from a pinned release navigates to the current chooser
+on the same origin. The archived vault app continues to use its own assets
+at its release address. The chooser reads its running build’s identity from
+the `nook-release-build` stamp in the loaded document. It reads the
 available releases separately from the same origin's `/releases/index.json`.
 Fetching a newer catalog while a tab remains open cannot change the identity
 of the build already running.
@@ -32,13 +33,21 @@ of the build already running.
   commit. An available release is marked as running only when the stamp's
   tag and commit both match that entry.
 - **Preview or development.** The stamp identifies the deployment channel
-  and source commit. A preview also carries its deployment identifier. A preview can offer v3.0.1 at `/simple/` while running
+  and source commit. New channel stamps include the nearest Simple release tag on the source commit’s first-parent history. The app displays that semantic version with Git build metadata identifying its source revision. Older channel stamps leave the version unknown. A preview also carries its deployment identifier. A preview can offer v3.0.1 at `/simple/` while running
   a different build. Sharing a commit with a tag does not turn the preview
   into a production release.
 - **Unknown build.** Missing or inconsistent provenance leaves the running
   build unidentified. The presence of a catalog entry cannot supply the
   missing evidence. A malformed inventory leaves the identity independently
   available while the release list reports an error.
+
+**Running app** shows the app version and the vault schema this app writes.
+**Build details** includes the release tag or build channel, keyring reader
+profile, and available provenance.
+
+**Vault and keyring on this device** shows **Not checked** until the user
+selects **Check this device**. The results identify the observed vault storage
+schema and available keyring format information for each local copy.
 
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
@@ -53,7 +62,7 @@ available release. A
 release can qualify for several reasons and appears once. Expand a version
 to inspect its details. When other releases are available, **All versions**
 opens the searchable archive, including patches that use the same vault
-format. **Key versions** restores the initial list.
+format. **Release highlights** restores the initial list.
 
 The release catalog describes the published software. Opening a vault also
 requires information from the browser.
@@ -90,7 +99,7 @@ a date.
 - At staging, a single confirmed current draft has `publicationPending: true`
   and no `releasedAt`. It follows the already published releases. If this
   stable build uniquely introduces a recognized transition, it appears among
-  the key versions immediately. A patch using a previously published format
+  the release highlights immediately. A patch using a previously published format
   leaves that format’s original milestone in place.
 - A historical entry missing its date has unknown publication order. It can
   prevent attribution when it could have introduced the same transition.
@@ -111,6 +120,29 @@ The result omits entries, identifiers and keys. It reads no ordinary vault
 or event payloads. Normal opening must still validate the data and use
 the required credentials.
 
+The inspector distinguishes the records that establish each observation.
+
+- A snapshot key of the form `vault:<store_id>` in the `vault` object store
+  establishes vault presence. The observed database layout selects the storage
+  generation’s declared semantic version. The YAML projection and signed events
+  have independent schema versions that this check does not read.
+- The protected local keyring occupies the fixed `local_identity_keyring_v1`
+  record in the same object store. Its top-level `version` is the envelope’s
+  integer discriminator. For the supported value `1`, the keyring owner
+  declares storage format `1.0.0`. A readable future discriminator can be
+  reported even when its semantic version is unknown. An unreadable envelope
+  leaves its version undetermined.
+- Keyring control records use `identity_event:` keys in the `events` store.
+  Their presence supplies evidence of local keyring data even when the
+  protected envelope is absent. In that case the check has no envelope version
+  to report. It does not read control-event payloads.
+
+The Rust/WASM report lasts for the device check. This presentation change
+requires no migration of IndexedDB records, signed events, or network messages.
+
+#### How releases match the local copy
+
+
 A release tag identifies an immutable reader build. The vault it may open
 is a mutable local working copy. Compare what that release can read with
 the storage generation actually present. A tag, a newer product version or
@@ -127,15 +159,19 @@ The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates identities
 nor provides a separate verdict for each vault item.
 
-- **Opens without migration.** The exact build can route to this generation and recognizes
+The row names the selected local data and shows its observed versions where
+available. **Open Nook** opens the release named in that row.
+
+- **Direct reader.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.
-- **Migration available.** A verified conversion path exists and its target is
+- **Upgrade after confirmation.** The row identifies the destination vault
+  storage schema. A verified conversion path exists and its target is
   available. The source must be active and the target visibly missing or
   empty. Normal migration separately asks for consent and checks the source.
-- **Cannot open this copy.** Verified reader capabilities rule out this copy’s
+- **Cannot open the selected local copy.** Verified reader capabilities rule out this copy’s
   namespace or envelope. A separately occupied or retired target also
   prevents migration into that target.
-- **Compatibility unknown.** The browser cannot inspect enough metadata, the archived
+- **Unverified compatibility.** The browser cannot inspect enough metadata, the archived
   reader lacks sufficient evidence, or the storage state is ambiguous.
   Recovering a staged copy requires the normal cutover path.
 

@@ -160,8 +160,11 @@ impl LocalIdentityKeyring {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/local-identity-keyring.json");
 
+    /// Storage schema recognized from a version-one protected envelope.
+    pub const V1_SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+
     /// Independently declared semantic version of the current writer contract.
-    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+    pub const SCHEMA_SEMVER: Version = Self::V1_SCHEMA_SEMVER;
 
     #[must_use]
     pub const fn empty() -> Self {

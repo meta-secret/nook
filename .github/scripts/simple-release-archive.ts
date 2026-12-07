@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   appendFileSync,
   existsSync,
+  globSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -131,6 +132,45 @@ function checkMember(file: string): void {
     throw new Error(`Unsupported Simple archive member: ${file}`);
 }
 
+/** Mount the deployment's chooser beside an otherwise pinned application. */
+function mountChooser(directory: string, tag: ReleaseTag): void {
+  const aliases = join(directory, 'releases');
+  if (!existsSync(join(aliases, 'index.html'))) return;
+  const adapter = 'archived-chooser-navigation.js';
+  copyFileSync(
+    new URL('./' + adapter, import.meta.url),
+    join(directory, adapter),
+  );
+  const marker = '<meta name="nook-app-kind" content="simple"';
+  for (const file of globSync('**/*.html', {
+    cwd: directory,
+    exclude: ['assets', 'releases'],
+  })) {
+    const path = join(directory, file);
+    const html = readFileSync(path, 'utf8');
+    if (html.includes(marker)) {
+      writeFileSync(
+        path,
+        html.replace(
+          marker,
+          `<script type="module" data-nook-archive-tag="${tag.value}" src="${tag.path}${adapter}"></script>\n    ${marker}`,
+        ),
+      );
+    }
+  }
+  // Bookmarks, copied links and middle clicks can reach either archived alias
+  // without executing its workspace. These documents do not boot archived JS.
+  for (const [file, destination] of [
+    ['index.html', '/releases/'],
+    ['ru.html', '/releases/ru'],
+  ] as const) {
+    writeFileSync(
+      join(aliases, file),
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${destination}">\n`,
+    );
+  }
+}
+
 export class SimpleReleaseArchive {
   readonly dist: string;
   readonly cache: string;
@@ -196,13 +236,15 @@ export class SimpleReleaseArchive {
       .update(readFileSync(file))
       .digest('hex');
     const evidence = { tag: tag.value, commit, path: tag.path, sourceSha256 };
-    return historicalReader({
+    const entry = historicalReader({
       ...measured,
       sourceSha256,
       ...(hasPackagedReader(destination, measured)
         ? { vaultCapabilityEvidence: evidence }
         : {}),
     });
+    mountChooser(destination, tag);
+    return entry;
   }
 }
 

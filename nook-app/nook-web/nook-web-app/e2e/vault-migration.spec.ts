@@ -13,6 +13,7 @@ import {
 enum HistoricalStore {
   Vault = 'vault',
   Outbox = 'outbox',
+  Events = 'events',
 }
 
 type HistoricalRow = {
@@ -22,7 +23,11 @@ type HistoricalRow = {
 }
 
 /** Install a row at the original release's schema before any application JS runs. */
-async function openHistoricalStorage(page: Page, row: HistoricalRow) {
+async function openHistoricalStorage(
+  page: Page,
+  row: HistoricalRow,
+  destination = '/',
+) {
   await page.route('**/migration-fixture', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
   )
@@ -63,7 +68,7 @@ async function openHistoricalStorage(page: Page, row: HistoricalRow) {
       }),
     row,
   )
-  await page.goto('/')
+  await page.goto(destination)
 }
 
 test('opens Simple storage only after explicit migration and retains the historical rows', async ({
@@ -165,6 +170,71 @@ test('keeps pending provider edits in the earlier Simple release', async ({
   await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
 })
 
+for (const sample of [
+  {
+    name: 'vault only',
+    store: HistoricalStore.Vault,
+    key: 'vault:local',
+    value: 'fixture',
+    vault: '1.0.0',
+    keyring: 'No local keyring found',
+  },
+  {
+    name: 'keyring only',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":1,"entries":[]}',
+    vault: 'No local vault found',
+    keyring: '1.0.0',
+  },
+  {
+    name: 'unknown keyring envelope',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":7,"entries":[]}',
+    vault: 'No local vault found',
+    keyring: 'Unknown storage version · Envelope version 7',
+  },
+  {
+    name: 'keyring history without an envelope',
+    store: HistoricalStore.Events,
+    key: 'identity_event:fixture',
+    value: 'fixture',
+    vault: 'No local vault found',
+    keyring: 'Keyring history found, no local envelope',
+  },
+  {
+    name: 'unreadable keyring envelope',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{}',
+    vault: 'No local vault found',
+    keyring: 'Keyring found, version unreadable',
+  },
+]) {
+  test(
+    'reports independent local storage versions for ' + sample.name,
+    async ({ page }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'simple-isolation',
+        'Public Simple release chooser',
+      )
+      await openHistoricalStorage(
+        page,
+        { store: sample.store, key: sample.key, value: sample.value },
+        '/releases/',
+      )
+      await page.getByTestId('check-device-formats').click()
+      await expect(page.getByTestId('release-vault-schema')).toHaveText(
+        sample.vault,
+      )
+      await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+        sample.keyring,
+      )
+    },
+  )
+}
+
 catalogTest(
   'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
   async ({ page, baseURL }, testInfo) => {
@@ -209,12 +279,18 @@ catalogTest(
       name: 'Open original Simple release v3.0.1',
     })
     const archiveReader = page.getByRole('link', {
-      name: 'Open v3.0.1',
+      name: 'Open Nook v3.0.1',
       exact: true,
     })
     await expect(originalReader).toHaveCount(0)
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await page.getByRole('button', { name: 'Check this device' }).click()
+    await expect(page.getByTestId('release-vault-schema').first()).toHaveText(
+      nextFormat ? '2.0.0' : '1.0.0',
+    )
+    await expect(page.getByTestId('release-keyring-schema').first()).toHaveText(
+      '1.0.0',
+    )
     if (nextFormat) {
       await expect(
         page.getByRole('radio', { name: /Upgraded format/ }),
@@ -224,7 +300,7 @@ catalogTest(
           .locator('#release-index')
           .getByRole('listitem')
           .filter({ hasText: 'v3.0.1' }),
-      ).toContainText('Cannot open this copy')
+      ).toContainText('This release cannot open the selected local copy.')
       await expect(originalReader).toHaveCount(0)
       await expect(archiveReader).toHaveCount(0)
       await page
@@ -255,7 +331,14 @@ catalogTest(
         .locator('#release-index')
         .getByRole('listitem')
         .filter({ hasText: 'v3.0.1' }),
-    ).toContainText('Opens without migration')
+    ).toContainText('Reads your vault and keyring in their current formats.')
+    const originalRow = page
+      .locator('#release-index')
+      .getByRole('listitem')
+      .filter({ hasText: 'v3.0.1' })
+    await expect(originalRow).toContainText('Vault storage version 1.0.0')
+    await expect(originalRow).toContainText('Keyring storage version 1.0.0')
+    await expect(originalRow).not.toContainText('→')
     await originalReader.click()
     await expect(page).toHaveURL(old.href)
     await unlockVaultOnLogin(page)
@@ -314,34 +397,24 @@ catalogTest(
           .map((entry) => entry.name)
           .filter((name) => name.startsWith('compatibility-')),
       )
-    await expect(
-      page.getByRole('heading', { name: 'Which version opens my vault?' }),
-    ).toBeVisible()
-    const migration = page.getByRole('figure', {
-      name: 'Migration',
-      exact: true,
-    })
-    const matching = page.getByRole('figure', {
-      name: 'Version matching',
-      exact: true,
-    })
-    await expect(page.getByRole('figure')).toHaveCount(2)
-    await expect(migration.getByRole('listitem')).toHaveText([
-      'Older vault + keyring',
-      'Newer Nook migrates and verifies a copy',
-      'Upgraded vault + keyring',
-    ])
-    await expect(matching.getByRole('listitem')).toHaveText([
-      'Original vault + keyring',
-      'Select a matching Nook release',
-      'Open the original vault',
-    ])
+    await expect(page.getByTestId('release-vault-schema')).toHaveText(
+      'Not checked',
+    )
+    await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+      'Not checked',
+    )
     expect(await observedOperations()).toEqual([])
     await context.setOffline(true)
     try {
       await check.press('Enter')
       await expect(page.getByTestId('device-format-result')).toContainText(
         'No local vault or keyring data was found for this site.',
+      )
+      await expect(page.getByTestId('release-vault-schema')).toHaveText(
+        'No local vault found',
+      )
+      await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+        'No local keyring found',
       )
       const operations = await observedOperations()
       expect(operations).toContain('compatibility-list')
@@ -355,7 +428,7 @@ catalogTest(
 )
 
 catalogTest(
-  'keeps the two release workflows independent and stacks their steps on phones',
+  'explains the existing vault and upgrade choices on phones in both languages',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -365,33 +438,26 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        migration: 'Перенос данных',
-        matching: 'Подбор версии',
+        title: 'Выбор версии для хранилища',
+        text: 'Выберите версию, которая читает текущий формат хранилища. Если вы подтвердите обновление, Nook создаст отдельную копию и сохранит исходное хранилище.',
       },
       {
         width: 430,
         path: '/releases/',
-        migration: 'Migration',
-        matching: 'Version matching',
+        title: 'Choosing a release for your vault',
+        text: 'Choose a release that reads your vault as stored. If you confirm an upgrade, Nook creates a separate copy and keeps the original.',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
-      let previousBottom = 0
-      for (const name of [view.migration, view.matching]) {
-        const process = page.getByRole('figure', { name, exact: true })
-        const steps = process.getByRole('listitem')
-        await expect(steps).toHaveCount(3)
-        for (const step of await steps.all()) {
-          const bounds = await step.evaluate((element) => {
-            const { top, bottom, right } = element.getBoundingClientRect()
-            return { top, bottom, right }
-          })
-          expect(bounds.top).toBeGreaterThan(previousBottom)
-          expect(bounds.right).toBeLessThanOrEqual(view.width)
-          previousBottom = bounds.bottom
-        }
-      }
+      const guide = page.getByRole('region', { name: view.title })
+      await expect(guide.getByText(view.text)).toBeVisible()
+      const appVersion = page.getByTestId('release-running-build')
+      const appSchema = page.getByTestId('release-running-schema')
+      await expect(appVersion).toBeVisible()
+      await expect(appSchema).toBeVisible()
+      const top = (element: Element) => element.getBoundingClientRect().top
+      expect(await appVersion.evaluate(top)).toBe(await appSchema.evaluate(top))
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(view.width)
@@ -435,13 +501,26 @@ catalogTest(
           .evaluate((element) => element.getBoundingClientRect().right),
       )
       .toBe(right)
+    const source = header.getByRole('link', {
+      name: 'Nook is open source on GitHub',
+    })
+    await expect(source).toHaveText('')
+    await expect(source).toHaveAttribute(
+      'href',
+      'https://github.com/meta-secret/nook',
+    )
+    await source.focus()
+    await expect(source).toBeFocused()
+    const sourceTarget = await source.boundingBox()
+    expect(sourceTarget?.width).toBeGreaterThanOrEqual(44)
+    expect(sourceTarget?.height).toBeGreaterThanOrEqual(44)
     await expect(releases).toBeVisible()
     await releases.click()
     await expect(
       page.getByRole('heading', { name: 'Choose a version', exact: true }),
     ).toBeVisible()
     const baseline = page.getByRole('link', {
-      name: 'Open v3.0.1',
+      name: 'Open Nook v3.0.1',
       exact: true,
     })
     await expect(baseline).toHaveAttribute('href', '/simple/')
@@ -484,7 +563,7 @@ catalogTest(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),
     ).toBeVisible()
     await expect(
-      page.getByRole('link', { name: 'Открыть v3.0.1' }),
+      page.getByRole('link', { name: 'Открыть Nook v3.0.1', exact: true }),
     ).toHaveAttribute('href', '/simple/')
     await page.reload()
     await expect(
@@ -506,6 +585,7 @@ catalogTest(
       const stamp = JSON.stringify({
         channel: 'preview',
         preview: 'pr-1867',
+        baseTag: 'v3.2.0-rc.1+vendor',
         commit,
       })
       const body = (await document.text())
@@ -536,10 +616,28 @@ catalogTest(
       }),
     )
     await page.goto('/releases/')
-    await expect(page.getByTestId('release-running-build')).toHaveText(
-      'Preview build',
+    const versions = page.locator('section[aria-labelledby="running-build"]')
+    await expect(versions).toHaveAccessibleName('Running app')
+    const local = page.getByRole('region', {
+      name: 'Local vault and keyring',
+    })
+    await expect(versions.getByTestId('release-running-build')).toHaveText(
+      '3.2.0-rc.1+vendor',
     )
-    await expect(page.getByRole('link', { name: 'Open v3.0.1' })).toBeVisible()
+    await expect(versions.getByTestId('release-running-schema')).toHaveText(
+      '1.0.0',
+    )
+    await expect(versions.getByTestId('release-running-schema')).toBeVisible()
+    await expect(versions.getByRole('button')).toHaveCount(0)
+    await expect(
+      local.getByRole('button', { name: 'Check this device' }),
+    ).toBeVisible()
+    await expect(local.getByTestId('release-vault-schema')).toHaveText(
+      'Not checked',
+    )
+    await expect(
+      page.getByRole('link', { name: 'Open Nook v3.0.1' }),
+    ).toBeVisible()
     await expect(
       page.locator('#release-index').getByRole('listitem').first(),
     ).toContainText('v3.1.0')
@@ -547,16 +645,48 @@ catalogTest(
       page.locator('#release-index').getByRole('listitem').first(),
     ).toContainText('Latest')
     await expect(
-      page.getByRole('link', { name: 'Open v3.1.0' }),
+      page.getByRole('link', { name: 'Open Nook v3.1.0' }),
     ).toHaveAttribute('href', '/releases/v3.1.0/')
     await expect(page.getByText('Currently running')).toHaveCount(0)
     const runningSource = page.locator(
       'section[aria-labelledby="running-build"] details',
     )
+    const buildVersion = runningSource.getByText(
+      '3.2.0-rc.1+vendor.git.26cd6aac9ffd',
+      { exact: true },
+    )
+    await expect(buildVersion).toBeHidden()
     await runningSource.locator('summary').focus()
     await page.keyboard.press('Enter')
+    await expect(buildVersion).toBeVisible()
+    await expect(
+      runningSource.getByText('Git commit', { exact: true }),
+    ).toBeVisible()
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
+    await expect(runningSource).toContainText('simple-browser-keyring-v1')
+    await expect(
+      runningSource.getByText('Keyring storage version this app writes', {
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(
+      versions.getByText('Preview build', { exact: true }),
+    ).toHaveCount(1)
+    await expect(versions).not.toContainText('release_catalog.')
+    const languages = page.getByTestId('header-language-select')
+    await languages.click()
+    await page.getByRole('option', { name: 'Русский' }).click()
+    await expect(
+      versions.getByText('Предварительная сборка', { exact: true }),
+    ).toHaveCount(1)
+    await expect(
+      page.getByRole('region', { name: 'Запущенное приложение' }),
+    ).toContainText('Схема записи хранилища')
+    await expect(versions).not.toContainText('release_catalog.')
+    await languages.click()
+    await page.getByRole('option', { name: 'English' }).click()
+    await runningSource.locator('summary').focus()
     await page.keyboard.press('Space')
     await expect(runningSource.locator('code').last()).toBeHidden()
     const rowSource = page
@@ -629,9 +759,9 @@ catalogTest(
     await expect(rows.nth(0)).toContainText('v3.1.99')
     await expect(rows.nth(1)).toContainText('v3.1.0')
     await expect(rows.nth(1).getByRole('link')).toHaveAccessibleDescription(
-      /previous format/,
+      /Original format → Upgraded format/,
     )
-    await expect(rows.nth(2)).toContainText('Baseline')
+    await expect(rows.nth(2)).toContainText('Original Simple release')
     await page
       .getByRole('button', { name: 'All versions (103)' })
       .press('Enter')
@@ -645,12 +775,14 @@ catalogTest(
       'href',
       '/releases/v3.1.0-rc.1/',
     )
-    await expect(rows.first()).not.toContainText('previous format')
+    await expect(rows.first()).not.toContainText(
+      'Introduced a vault storage upgrade',
+    )
     await search.fill('v123.0.0')
     await expect(page.getByRole('status')).toHaveText(
       'No versions match your search.',
     )
-    await page.getByRole('button', { name: 'Key versions' }).click()
+    await page.getByRole('button', { name: 'Release highlights' }).click()
     await expect(rows).toHaveCount(3)
     await expect(search).toHaveCount(0)
     await page.route('**/releases/index.json', (route) =>
@@ -667,7 +799,7 @@ catalogTest(
 )
 
 catalogTest(
-  'keeps a pinned prerelease chooser inside its own mount on navigation and reload',
+  'loads the current release chooser from a pinned prerelease and keeps it current on reload',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -711,13 +843,21 @@ catalogTest(
       },
     )
     await page.goto(mount + '/')
-    await page.getByTestId('header-releases-link').click()
-    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
-    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
-    await expect(page.getByText('Currently running')).toBeVisible()
-    await expect(
-      page.locator('#release-index').getByRole('listitem').getByRole('link'),
-    ).toHaveCount(0)
+    await expect(page.getByTestId('header-build-version')).toHaveText(tag)
+    const archivedStart = await page.evaluate(() => performance.timeOrigin)
+    const entry = page.getByTestId('header-releases-link')
+    await expect(entry).toHaveAttribute('href', '/releases/')
+    await entry.click()
+    await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
+    await expect(page.getByTestId('release-running-build')).not.toHaveText(
+      tag.slice(1),
+    )
+    await expect(page.getByText('Currently running')).toHaveCount(0)
+    expect(await page.evaluate(() => performance.timeOrigin)).not.toBe(
+      archivedStart,
+    )
+    const archivedLink = page.getByRole('link', { name: 'Open Nook ' + tag })
+    await expect(archivedLink).toHaveAttribute('href', mount + '/')
     const chooser = page.getByTestId('simple-releases')
     const language = chooser.getByTestId('header-language-select')
     const english = chooser.getByRole('option', { name: 'English' })
@@ -737,18 +877,20 @@ catalogTest(
     await language.press('ArrowDown')
     await english.press('End')
     await russian.press('Enter')
-    await expect(page).toHaveURL(new URL(mount + '/releases/ru', baseURL).href)
+    await expect(page).toHaveURL(new URL('/releases/ru', baseURL).href)
     await expect(language).toBeFocused()
     await expect(language).toHaveText('RU')
     await page.reload()
-    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await expect(page.getByTestId('release-running-build')).not.toHaveText(
+      tag.slice(1),
+    )
     await language.click()
     await expect(russian).toHaveAttribute('aria-selected', 'true')
     await russian.press('Home')
     await english.press('Enter')
-    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
+    await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
     await expect(page.getByTestId('header-releases-link')).toBeVisible()
-    expect(new URL(page.url()).pathname.startsWith(mount + '/')).toBeTruthy()
+    await expect(page).toHaveURL(new URL('/vault', baseURL).href)
   },
 )

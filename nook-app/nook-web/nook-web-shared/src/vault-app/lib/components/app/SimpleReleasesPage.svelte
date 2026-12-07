@@ -12,6 +12,7 @@
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import {
     DeviceCheckPhase,
+    StorageObservationStatus,
     simpleReleaseArchive,
     type DeviceCheck,
     type CompatibilityGroup,
@@ -21,7 +22,8 @@
   import { ApplicationPath } from '$lib/runtime/routes'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import ReleaseSource from './ReleaseSource.svelte'
+  import RunningBuild from './RunningBuild.svelte'
+  import LocalStorageVersions from './LocalStorageVersions.svelte'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
 
@@ -35,6 +37,7 @@
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
   const build = simpleReleaseArchive.model().build
+  const brandVersion = simpleReleaseArchive.displayVersion(build)
   const compatibilityKinds = simpleReleaseArchive.compatibilityKinds
   let check = $state.raw<DeviceCheck>({ phase: DeviceCheckPhase.Idle })
   const selectedGroup = $derived(
@@ -46,11 +49,19 @@
       selectedGroup ? selectedGroup.releases.map((row) => [row.tag, row]) : [],
     ),
   )
+  const directLabels = new Map<CompatibilityGroup['contents'], I18nKey>([
+    [compatibilityKinds.vault, K.CompatibilityDirectVault],
+    [compatibilityKinds.keyring, K.CompatibilityDirectKeyring],
+    [compatibilityKinds.vaultAndKeyring, K.CompatibilityDirectBoth],
+  ])
+  const formatLabel = (format: CompatibilityGroup['format']) =>
+    format === compatibilityKinds.baseline
+      ? K.CompatibilityBaseline
+      : K.CompatibilityIsolated
   const compatibilityLabels = new Map<
     CompatibilityGroup['releases'][number]['status'],
     I18nKey
   >([
-    [compatibilityKinds.direct, K.CompatibilityDirect],
     [compatibilityKinds.migration, K.CompatibilityMigration],
     [compatibilityKinds.incompatible, K.CompatibilityIncompatible],
     [compatibilityKinds.unknown, K.CompatibilityUnknown],
@@ -144,6 +155,9 @@
       }}
     >
       <NookLogo {colorMode} /> Nook
+      {#if brandVersion}
+        <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
+      {/if}
     </a>
     <HeaderLanguageSelect
       {locale}
@@ -166,49 +180,14 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
-    <section
-      aria-labelledby="running-build"
-      class="mb-5 flex flex-wrap items-baseline gap-x-3 border-y border-border bg-card px-3"
-    >
-      <h2 id="running-build" class="py-3 text-sm text-muted-foreground">
-        {t(K.ReleaseCatalogRunning)}
-      </h2>
-      <div class="min-w-0 flex-1">
-        {#if build.kind === kinds.unknown}
-          <span
-            data-testid="release-running-build"
-            class="text-sm font-semibold">{t(K.ReleaseCatalogUnknown)}</span
-          >
-        {:else}
-          {@const name =
-            build.kind === kinds.tagged
-              ? build.tag
-              : t(
-                  build.kind === kinds.preview
-                    ? K.ReleaseCatalogPreview
-                    : K.ReleaseCatalogDevelopment,
-                )}
-          <ReleaseSource
-            commit={build.commit}
-            label={t(K.ReleaseCatalogSource)}
-            {name}
-          >
-            <span
-              class="break-words text-sm font-semibold"
-              data-testid="release-running-build">{name}</span
-            >
-            {#if build.kind === kinds.preview}<span
-                class="break-all font-mono text-xs text-muted-foreground"
-                >{build.preview}</span
-              >{/if}
-          </ReleaseSource>
-        {/if}
-      </div>
-    </section>
+    <RunningBuild {build} {t} />
+    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
     <ReleaseCompatibility
       {check}
-      oncheck={checkDevice}
-      onbrowse={() => (check = { phase: DeviceCheckPhase.Idle })}
+      onbrowse={() => {
+        check = { phase: DeviceCheckPhase.Idle }
+        document.getElementById('check-device-formats')?.focus()
+      }}
       onselect={selectCopy}
       {t}
     />
@@ -305,7 +284,7 @@
                       ? 'status-' + release.tag
                       : ''}
                   {@const formatId =
-                    release.migration.kind === kinds.boundary
+                    release.migration.kind === kinds.boundary && !compatibility
                       ? 'format-' + release.tag
                       : ''}
                   <li class="relative">
@@ -335,22 +314,61 @@
                       </span>
                     {/snippet}
                     {#snippet migrationNote()}
-                      {#if compatibility}
+                      {#if compatibility && selectedGroup}
                         <span
                           id={compatibilityId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs font-semibold"
-                          >{t(
-                            compatibilityLabels.get(compatibility.status) ||
-                              K.CompatibilityUnknown,
-                          )}</span
+                          class="block pb-2.5 pl-11 pr-3 text-xs"
                         >
+                          <span class="block font-semibold">
+                            {t(
+                              compatibility.status === compatibilityKinds.direct
+                                ? (directLabels.get(selectedGroup.contents) ||
+                                    K.CompatibilityDirect)
+                                : (compatibilityLabels.get(
+                                    compatibility.status,
+                                  ) || K.CompatibilityUnknown),
+                            )}
+                          </span>
+                          <span
+                            class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
+                          >
+                            {#if selectedGroup.vaultStorage.status === StorageObservationStatus.Observed}
+                              <span
+                                >{t(K.ReleaseCatalogVaultSchema)}
+                                {selectedGroup.vaultStorage
+                                  .version}{#if 'version' in compatibility.migrationTarget}
+                                  → {compatibility.migrationTarget.version}{/if}</span
+                              >
+                            {:else if 'version' in compatibility.migrationTarget}
+                              <span
+                                >{t(K.CompatibilityTargetVaultSchema)}
+                                {compatibility.migrationTarget.version}</span
+                              >
+                            {/if}
+                            {#if selectedGroup.keyringStorage.status === StorageObservationStatus.Observed}
+                              <span
+                                >{t(K.ReleaseCatalogKeyringSchema)}
+                                {selectedGroup.keyringStorage.version}</span
+                              >
+                            {:else if selectedGroup.keyringStorage.status === StorageObservationStatus.Unsupported}
+                              <span
+                                >{t(K.ReleaseCatalogEnvelopeVersion)}
+                                {selectedGroup.keyringStorage
+                                  .envelopeVersion}</span
+                              >
+                            {/if}
+                          </span>
+                        </span>
                       {/if}
-                      {#if release.migration.kind === kinds.boundary}
+                      {#if release.migration.kind === kinds.boundary && !compatibility}
                         <span
                           id={formatId}
                           class="block pb-2.5 pl-11 pr-3 text-xs text-muted-foreground"
-                          >{t(K.ReleaseCatalogMigration)}</span
                         >
+                          {t(K.ReleaseCatalogMigration)} · {t(
+                            formatLabel(release.migration.from),
+                          )} → {t(formatLabel(release.migration.to))}
+                        </span>
                       {/if}
                     {/snippet}
                     {#if release.active || compatibility?.status === compatibilityKinds.incompatible || (selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
@@ -403,6 +421,13 @@
                       <div
                         class="border-t border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
                       >
+                        {#if release.migration.kind === kinds.boundary && compatibility}
+                          <p class="mb-2">
+                            {t(K.ReleaseCatalogMigration)} · {t(
+                              formatLabel(release.migration.from),
+                            )} → {t(formatLabel(release.migration.to))}
+                          </p>
+                        {/if}
                         {t(K.ReleaseCatalogSource)}
                         <code
                           class="mt-1 block select-all break-all text-foreground"

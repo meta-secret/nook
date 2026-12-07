@@ -10,10 +10,12 @@
   let {
     locale,
     label,
+    quiet = false,
     onselect,
   }: {
     locale: NookAppLocale
     label: string
+    quiet?: boolean
     onselect: (value: NookAppLocale) => boolean | Promise<boolean>
   } = $props()
 
@@ -101,7 +103,9 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     data-testid="header-language-select"
-    class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-xs font-bold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background/70"
+    class="inline-flex items-center justify-center text-xs font-bold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {quiet
+      ? 'size-11 rounded-md'
+      : 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70'}"
     onclick={() => {
       if (open) dismiss()
       else void showOptions()

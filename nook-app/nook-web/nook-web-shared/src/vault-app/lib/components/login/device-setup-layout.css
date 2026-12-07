@@ -13,12 +13,6 @@ body[data-nook-app="simple"]
 
   @media (max-width: 360px) {
     column-gap: 2px;
-
-    /* Match the language and theme controls while the release label wraps. */
-    & > .app-header-tools > :is(button, a) {
-      width: 2.5rem;
-      padding-inline: 0;
-    }
   }
 }
 .nk-stage:has(.device-setup-layout) > .app-shell-content {

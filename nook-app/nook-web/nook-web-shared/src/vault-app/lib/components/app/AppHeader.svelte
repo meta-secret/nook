@@ -3,7 +3,7 @@
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, ChevronRight, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
@@ -21,6 +21,9 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
+  const brandVersion = configured_vault_application_is_simple()
+    ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+    : ''
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
     import.meta.env.VITE_SIMPLE_APP_URL || '',
@@ -149,41 +152,34 @@
 </script>
 
 <AppHeaderFrame {shellWidth}>
-    <div class="flex min-w-0 flex-1 items-center gap-3 max-[400px]:gap-1">
+    <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
+      {#snippet brand()}
+        <NookLogo {colorMode} size={LogoSize.Small} class="overflow-hidden rounded-lg" />
+        <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
+        {#if brandVersion}
+          <span data-testid="header-build-version" class="max-w-28 break-all text-xs font-medium leading-tight text-muted-foreground max-sm:max-w-12 max-sm:text-[0.625rem]">v{brandVersion}</span>
+        {/if}
+      {/snippet}
       {#if identitiesLinkVisible}
         <button
           type="button"
-          class="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-identities-btn"
           aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           onclick={() => vault.openSection(WorkspaceSection.Identities)}
         >
-          <NookLogo
-            {colorMode}
-            size={LogoSize.Small}
-            class="overflow-hidden rounded-lg"
-          />
-          <span
-            class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
-            >Nook</span
-          >
+          {@render brand()}
         </button>
       {:else}
-        <NookLogo
-          {colorMode}
-          size={LogoSize.Small}
-          class="overflow-hidden rounded-lg"
-        />
-        <span
-          class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
-          >Nook</span
-        >
+        <div class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0">
+          {@render brand()}
+        </div>
       {/if}
       {#if configured_vault_application_is_simple()}
-        <a class="nk-cut-foot inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 text-sm font-medium leading-tight text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground max-[400px]:gap-1 max-[400px]:px-1.5 max-[360px]:gap-0.5 max-[360px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+        <a class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md border border-foreground/55 bg-secondary px-3 text-sm font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[400px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
           <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
-          <ChevronDown class="size-3.5 shrink-0 max-[400px]:size-3 max-[360px]:size-2.5" aria-hidden="true" />
+          <ChevronRight class="size-3.5 shrink-0 text-muted-foreground max-[400px]:hidden" aria-hidden="true" />
         </a>
       {/if}
       {#if setupVaultName}
@@ -194,14 +190,14 @@
       {/if}
     </div>
 
-    <div class="app-header-tools flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
+    <div class="app-header-tools flex shrink-0 items-center gap-0 sm:gap-0.5">
       {#if authenticatedSessionControlsVisible}
         {#if !guidedSetup}
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
+            class="hidden h-11 px-2.5 text-muted-foreground sm:inline-flex"
             data-testid="header-lock-vault-btn"
             title={vault.t(I18N_KEYS.WorkspaceLock)}
             disabled={vault.isVerifying || vault.isInitializing}
@@ -221,7 +217,7 @@
           <button
             bind:this={mobileToolsTrigger}
             type="button"
-            class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            class="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             data-help-return
             data-testid="header-mobile-tools-btn"
             aria-label={vault.t(I18N_KEYS.SettingsTitle)}
@@ -303,7 +299,7 @@
           ? 'hidden sm:block'
           : 'block'}
       >
-        <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
+        <HeaderLanguageSelect quiet locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
       </div>
 
       {#if IS_SENTINEL_APP}
@@ -319,7 +315,7 @@
 
       <button
         type="button"
-        class="nk-cut-foot size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background/70 {authenticatedSessionControlsVisible
+        class="size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {authenticatedSessionControlsVisible
           ? 'hidden sm:inline-flex'
           : 'inline-flex'}"
         aria-label={colorMode === ColorMode.Dark
@@ -338,19 +334,20 @@
         {/if}
       </button>
 
+      <span class="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true"></span>
       <a
         href="https://github.com/meta-secret/nook"
         target="_blank"
         rel="noreferrer"
-        class="nk-cut-foot h-10 items-center justify-center gap-2 rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background {vault.isAuthenticated
-          ? 'hidden w-10 sm:inline-flex'
-          : 'inline-flex px-3.5'}"
+        class="size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring {vault.isAuthenticated
+          ? 'hidden sm:inline-flex'
+          : 'inline-flex'}"
         aria-label={vault.t(I18N_KEYS.AppGithubAria)}
         title={vault.t(I18N_KEYS.AppGithubTitle)}
         data-testid="github-source-link"
       >
         <svg
-          class="size-4"
+          class="size-5"
           viewBox="0 0 24 24"
           fill="currentColor"
           aria-hidden="true"
@@ -359,9 +356,6 @@
             d="M12 2C6.48 2 2 6.59 2 12.25c0 4.52 2.86 8.36 6.84 9.72.5.09.68-.22.68-.49 0-.24-.01-.89-.01-1.75-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.36 1.12 2.93.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.32 9.32 0 0 1 12 6.98c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.13 10.13 0 0 0 22 12.25C22 6.59 17.52 2 12 2Z"
           />
         </svg>
-        <span class={vault.isAuthenticated ? 'sr-only' : 'hidden sm:inline'}
-          >GitHub</span
-        >
       </a>
 
       {#if legalPageOpen || logsPage || extensionConnectRoute}
@@ -379,9 +373,9 @@
       {:else if !vault.helpOpen}
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
-          class="h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:bg-background [&_svg]:size-4 {vault.isAuthenticated
+          class="h-11 min-w-11 px-2.5 text-muted-foreground {vault.isAuthenticated
             ? 'hidden sm:inline-flex'
             : ''}"
           aria-label={vault.t(I18N_KEYS.AppHelp)}
