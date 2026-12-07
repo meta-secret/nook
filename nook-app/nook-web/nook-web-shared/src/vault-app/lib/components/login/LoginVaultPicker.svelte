@@ -30,7 +30,7 @@ lists them (for example while the identity directory cannot be read).
   <h3 class="nk-label nk-lockup">{vault.t(I18N_KEYS.LoginVaultPickerOnDevice)}</h3>
   <ul class="nk-list">
     {#each vaults as entry (entry.storeId)}
-      <li class="[&+&]:border-t [&+&]:border-border">
+      <li class="">
         <button
           type="button"
           class="nk-vault-row px-3.5 py-3 disabled:opacity-60"

@@ -99,7 +99,6 @@
     min-width: 0;
     min-height: 44px;
     padding: 0.55rem 0.65rem;
-    border: 1px solid var(--input);
     text-align: start;
     color: var(--setup-ink);
     font-size: 0.9375rem;
@@ -112,10 +111,6 @@
   }
   .route:hover {
     background: var(--setup-action);
-  }
-  .route:focus-visible {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
   }
   .route:disabled {
     opacity: 0.55;

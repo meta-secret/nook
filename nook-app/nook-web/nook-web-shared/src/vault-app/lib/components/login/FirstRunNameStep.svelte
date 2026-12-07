@@ -97,7 +97,7 @@ A keyring kept on this browser asks next whether to create a first vault.
     <input
       id="first-vault-name"
       type="text"
-      class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring sm:h-10 sm:flex-1"
+      class="h-11 min-w-0 bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground sm:h-10 sm:flex-1"
       placeholder={vault.t(I18N_KEYS.FirstRunNamePlaceholder)}
       maxlength="64"
       autocomplete="off"

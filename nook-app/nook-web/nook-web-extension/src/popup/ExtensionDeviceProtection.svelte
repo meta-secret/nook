@@ -100,7 +100,7 @@ controls, messages and Rust/WASM calls live here once.
   let setupWorkflow = $state<DeviceProtectionSetupWorkflow>(initialWorkflow())
   let passkeyLabel = $state('')
   let deviceMode = $state<DeviceMode>(DeviceMode.Standard)
-  /** Both device modes, shown at once rather than behind a dropdown. */
+  /** Device modes shown together within advanced settings. */
   const deviceModeChoices = [
     {
       mode: DeviceMode.Standard,
@@ -545,20 +545,21 @@ controls, messages and Rust/WASM calls live here once.
         data-testid="device-mode-select"
       >
         {#each deviceModeChoices as choice (choice.mode)}
-          <button
-            type="button"
-            role="radio"
-            class="mode-choice"
-            aria-checked={deviceMode === choice.mode}
-            disabled={pending}
-            data-testid="device-mode-{choice.mode}"
-            onclick={() => (deviceMode = choice.mode)}
-          >
+          <label class="mode-choice">
+            <input
+              type="radio"
+              name="extension-device-mode"
+              value={choice.mode}
+              bind:group={deviceMode}
+              disabled={pending}
+              aria-describedby="extension-device-mode-hint"
+              data-testid="device-mode-{choice.mode}"
+            />
             {translatePlain(choice.titleKey)}
-          </button>
+          </label>
         {/each}
       </div>
-      <p class="field-hint">
+      <p class="field-hint" id="extension-device-mode-hint">
         {#if deviceMode === DeviceMode.Standard}
           {translatePlain(I18N_KEYS.DeviceProtectionModeStandardDescription)}
         {:else}

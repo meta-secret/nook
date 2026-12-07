@@ -133,7 +133,7 @@ test.describe('vault architecture modes', () => {
     })
   })
 
-  test('follows the system theme until the user chooses one', async ({
+  test('starts dark and follows a saved system or manual theme', async ({
     page,
   }) => {
     await page.evaluate(() => localStorage.removeItem('nook_color_mode'))
@@ -141,6 +141,13 @@ test.describe('vault architecture modes', () => {
     await page.reload()
 
     const app = page.locator('main')
+    await expect(app).toHaveClass(/dark/)
+    await expect(page.getByTestId('theme-toggle-btn')).toHaveAttribute(
+      'aria-label',
+      /light/i,
+    )
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.reload()
     await expect(app).not.toHaveClass(/dark/)
     await expect(page.getByTestId('theme-toggle-btn')).toHaveAttribute(
       'aria-label',
@@ -458,6 +465,20 @@ test.describe('vault architecture modes', () => {
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
+    await expect(diagram.locator('[data-art="device"]')).toBeVisible()
+    await expect(diagram.locator('[data-art="cloud"]')).toBeVisible()
+    await expect(diagram.locator('[data-art="approved-devices"]')).toBeVisible()
+    const setupAction = start.getByTestId('first-run-create-identity-btn')
+    await expect(setupAction).toHaveCSS('border-top-width', '0px')
+    const restingFill = await setupAction.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    )
+    await start.getByRole('button', { name: 'How Nook works' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(setupAction).toBeFocused()
+    await expect(setupAction).not.toHaveCSS('background-color', restingFill)
+    await expect(setupAction).toHaveCSS('outline-style', 'none')
+
     const devices = diagram.getByRole('img')
     await expect(devices).toHaveCount(2)
     await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
@@ -611,17 +632,21 @@ test.describe('vault architecture modes', () => {
   }) => {
     await createLocalVaultOnLogin(page)
     const ownerRequest = await signedSentinelInvitation()
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    async function openOwnerInvitation() {
+      await page.evaluate((request) => {
+        history.pushState(
+          {},
+          '',
+          `/vault#sentinel-request=${encodeURIComponent(request)}`,
+        )
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }, ownerRequest)
+      await expect(
+        page.getByTestId('sentinel-genesis-participant-step'),
+      ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    }
+
+    await openOwnerInvitation()
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(
       page.getByTestId('sentinel-genesis-share-request-input'),
@@ -636,17 +661,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       page.getByTestId('sentinel-genesis-participant-step'),
     ).toHaveCount(0)
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await openOwnerInvitation()
     await page.getByTestId('create-vault-wizard-back').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
@@ -654,17 +669,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       page.getByTestId('sentinel-genesis-participant-step'),
     ).toHaveCount(0)
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await openOwnerInvitation()
     await page.getByTestId('sentinel-genesis-connect-device').click()
     await expect(
       page.getByTestId('sentinel-genesis-generated-response'),

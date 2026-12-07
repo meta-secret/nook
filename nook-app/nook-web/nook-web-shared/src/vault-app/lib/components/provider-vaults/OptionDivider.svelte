@@ -9,10 +9,8 @@ create a new one.
   let { vault }: { vault: VaultState } = $props()
 </script>
 
-<div class="flex items-center gap-3" aria-hidden="true">
-  <span class="h-px flex-1 bg-border"></span>
-  <span class="nk-spec tracking-[0.2em] uppercase">
+<div class="flex items-center justify-center py-1" aria-hidden="true">
+  <span class="text-xs font-medium text-muted-foreground">
     {vault.t(I18N_KEYS.FirstRunOr)}
   </span>
-  <span class="h-px flex-1 bg-border"></span>
 </div>

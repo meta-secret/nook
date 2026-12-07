@@ -27,6 +27,8 @@
   import { Button } from "$lib/components/ui/button";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
   import LoginExistingKeyringPaths from "$lib/components/login/LoginExistingKeyringPaths.svelte";
+  import VaultPictogram from "./VaultPictogram.svelte";
+  import { PictogramKind } from "./pictogram-kind";
   import FirstVaultStart from "$lib/components/login/FirstVaultStart.svelte";
   import SentinelUnlockParticipantHelper from "$lib/components/login/SentinelUnlockParticipantHelper.svelte";
   import SentinelGenesisJoinFlow from "$lib/components/login/SentinelGenesisJoinFlow.svelte";
@@ -455,9 +457,6 @@
     dashboardIs(SentinelDashboard.Terminal) && sentinelDashboardActive
       ? "sentinel-terminal bg-background font-mono text-terminal"
       : "",
-    dashboardIs(SentinelDashboard.CardStack) && sentinelDashboardActive
-      ? "sentinel-card-stack"
-      : "",
   ]}
   {...sentinelDashboardActive &&
   sentinelDashboardState.kind === SentinelDashboardChoiceKind.Chosen
@@ -538,15 +537,15 @@
           class={[
             "relative",
             sentinelDashboardActive && dashboardIs(SentinelDashboard.CardStack)
-              ? "sentinel-card-stack-panel rounded-none border border-border border-l-4 border-l-primary bg-card p-6 sm:p-10"
+              ? "rounded-lg bg-card p-6 sm:p-10"
               : sentinelDashboardActive
-                ? "rounded-none border border-border bg-card p-5 shadow-[0_0_80px_color-mix(in_srgb,var(--terminal)_5%,transparent)] sm:p-8"
+                ? "rounded-lg bg-card p-5 sm:p-8"
                 : "",
           ]}
         >
           {#if sentinelDashboardActive}
             <header
-              class="mb-8 flex flex-col gap-6 border-b border-current/15 pb-7 sm:flex-row sm:items-end sm:justify-between"
+              class="mb-8 flex flex-col gap-6 pb-7 sm:flex-row sm:items-end sm:justify-between"
               data-testid="sentinel-dashboard-header"
             >
               <div>
@@ -578,7 +577,7 @@
                 <Button
                   type="button"
                   variant="outline"
-                  class="shrink-0 border-current/25 bg-transparent text-current hover:bg-current/10 hover:text-current"
+                  class="shrink-0 bg-transparent text-current hover:bg-current/10 hover:text-current"
                   data-testid="sentinel-dashboard-back"
                   disabled={isBusy || sentinelActionBusy}
                   onclick={goBack}
@@ -593,7 +592,7 @@
                 <li class="flex items-start gap-4">
                   <span
                     class={[
-                      "mt-0.5 grid size-7 shrink-0 place-items-center font-mono text-xs font-bold",
+                      "mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold",
                       index < stepIndex
                         ? "bg-success text-background"
                         : index === stepIndex
@@ -628,6 +627,18 @@
                           class="space-y-3"
                           data-testid="get-started-path-chooser"
                         >
+                          {#if appKind === VaultApplication.Sentinel}
+                            <figure class="sentinel-map" aria-label={vault.t(I18N_KEYS.LoginSentinelCardStackTabPolicy)}>
+                              <div class="sentinel-map-nodes">
+                                <span><VaultPictogram kind={PictogramKind.Device} />{vault.t(I18N_KEYS.LoginSentinelCardStackThisDevice)}</span>
+                                <ArrowRight class="connector" aria-hidden="true" />
+                                <span><VaultPictogram kind={PictogramKind.Participants} />{vault.t(I18N_KEYS.LoginSentinelGenesisParticipantCount)}</span>
+                                <ArrowRight class="connector" aria-hidden="true" />
+                                <span><VaultPictogram kind={PictogramKind.Vault} />{vault.t(I18N_KEYS.LoginSentinelCardStackTabVault)}</span>
+                              </div>
+                              <figcaption>{vault.t(I18N_KEYS.LoginSentinelGenesisIntroDescription)}</figcaption>
+                            </figure>
+                          {/if}
                           <div
                             class="grid gap-2"
                             data-testid="get-started-path-list"
@@ -635,13 +646,13 @@
                             {#if appKind !== VaultApplication.Simple}
                               <button
                                 type="button"
-                                class="grid grid-cols-[auto_1fr_auto] items-center gap-3 nk-frame-nick nk-frame-interactive px-4 py-3 text-left text-foreground disabled:opacity-60"
+                                class="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg bg-primary px-4 py-3 text-left text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
                                 data-testid="get-started-path-sentinel"
                                 disabled={isBusy}
                                 onclick={chooseSentinelCreatePath}
                               >
                                 <span
-                                  class="nk-tile border-foreground bg-foreground text-background"
+                                  class="grid size-9 place-items-center rounded-lg bg-primary-foreground/10"
                                 >
                                   <Users class="size-4" />
                                 </span>
@@ -652,7 +663,7 @@
                                     )}
                                   </span>
                                   <span
-                                    class="mt-1 block text-xs leading-snug text-muted-foreground"
+                                    class="mt-1 block text-xs leading-snug text-current/80"
                                   >
                                     {vault.t(
                                       I18N_KEYS.LoginGetStartedPathSentinelDescription,
@@ -660,7 +671,7 @@
                                   </span>
                                 </span>
                                 <ArrowRight
-                                  class="nk-action-arrow size-4"
+                                  class="size-4"
                                   aria-hidden="true"
                                 />
                               </button>
@@ -690,7 +701,7 @@
                         <div class="grid gap-3 sm:grid-cols-2">
                           <button
                             type="button"
-                            class="group rounded-xl border border-border bg-background p-4 text-left transition hover:border-foreground/40 hover:shadow-md disabled:opacity-60"
+                            class="group rounded-lg bg-primary p-4 text-left text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
                             data-testid="sentinel-dashboard-card-stack"
                             disabled={isBusy}
                             onclick={() =>
@@ -699,19 +710,19 @@
                               )}
                           >
                             <span
-                              class="mb-4 grid size-10 place-items-center rounded-lg bg-foreground text-background"
+                              class="mb-3 grid size-9 place-items-center rounded-lg bg-primary-foreground/10"
                             >
                               <Layers3 class="size-5" />
                             </span>
                             <span
-                              class="block text-sm font-semibold text-foreground"
+                              class="block text-sm font-semibold"
                             >
                               {vault.t(
                                 I18N_KEYS.LoginSentinelDashboardCardStackTitle,
                               )}
                             </span>
                             <span
-                              class="mt-1 block text-xs leading-5 text-muted-foreground"
+                              class="mt-1 block text-xs leading-5 text-current/80"
                             >
                               {vault.t(
                                 I18N_KEYS.LoginSentinelDashboardCardStackDescription,
@@ -720,7 +731,7 @@
                           </button>
                           <button
                             type="button"
-                            class="group rounded-xl border border-border bg-background p-4 text-left text-terminal transition hover:border-terminal/60 hover:shadow-md disabled:opacity-60"
+                            class="group rounded-lg bg-card p-4 text-left text-foreground transition hover:bg-muted disabled:opacity-60"
                             data-testid="sentinel-dashboard-terminal"
                             disabled={isBusy}
                             onclick={() =>
@@ -729,7 +740,7 @@
                               )}
                           >
                             <span
-                              class="mb-4 grid size-10 place-items-center rounded-lg border border-terminal/30 bg-terminal/10"
+                              class="mb-3 grid size-9 place-items-center rounded-lg bg-muted"
                             >
                               <Terminal class="size-5" />
                             </span>
@@ -802,16 +813,36 @@
 </div>
 
 <style>
-  .sentinel-card-stack {
-    background-image: var(--stack-light);
+  .sentinel-map {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding-block: 1rem;
+    --pictogram-width: clamp(3.75rem, 8vw, 6rem);
+  }
+  .sentinel-map-nodes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .sentinel-map-nodes span {
+    display: grid;
+    justify-items: center;
+    gap: 0.375rem;
+    text-align: center;
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+    font-weight: 500;
   }
 
-  .sentinel-card-stack-panel {
-    box-shadow:
-      12px 12px 0 -1px var(--background),
-      12px 12px 0 0 var(--border),
-      24px 24px 0 -1px var(--secondary),
-      24px 24px 0 0 color-mix(in srgb, var(--border) 60%, transparent),
-      0 35px 80px var(--pocket-shade);
+  .sentinel-map :global(.connector) {
+    width: clamp(0.75rem, 3vw, 1.125rem);
+    color: var(--workspace-muted);
+  }
+  .sentinel-map figcaption {
+    color: var(--workspace-secondary);
+    font-size: 0.8125rem;
+    line-height: 1.5;
   }
 </style>

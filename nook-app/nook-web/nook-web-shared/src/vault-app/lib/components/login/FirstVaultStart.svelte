@@ -98,40 +98,24 @@
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
     <DeviceSetupArchitecture {vault} />
     <div class="paths" data-testid="setup-actions">
-      <button
-        type="button"
-        id="first-run-create-identity-btn"
-        data-testid="first-run-create-identity-btn"
-        aria-labelledby="create-vault-label"
-        aria-describedby="create-vault-hint"
-        disabled={isBusy}
-        onclick={() => void create()}
-      >
-        <strong id="create-vault-label"
-          >{vault.t(I18N_KEYS.FirstRunCreate)}</strong
-        >
-        <span id="create-vault-hint"
-          >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
-        >
-        <ArrowRight size={18} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        id="welcome-returning"
-        data-testid="welcome-returning"
-        aria-labelledby="open-vault-label"
-        aria-describedby="open-vault-hint"
-        disabled={isBusy}
-        onclick={showReturning}
-      >
-        <strong id="open-vault-label"
-          >{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong
-        >
-        <span id="open-vault-hint"
-          >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
-        >
-        <ArrowRight size={18} aria-hidden="true" />
-      </button>
+      <div class="path">
+        <button type="button" class="primary-path" id="first-run-create-identity-btn"
+          data-testid="first-run-create-identity-btn" aria-labelledby="create-vault-label"
+          aria-describedby="create-vault-hint" disabled={isBusy} onclick={() => void create()}>
+          <strong id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</strong>
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+        <span id="create-vault-hint">{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span>
+      </div>
+      <div class="path">
+        <button type="button" class="returning-path" id="welcome-returning"
+          data-testid="welcome-returning" aria-labelledby="open-vault-label"
+          aria-describedby="open-vault-hint" disabled={isBusy} onclick={showReturning}>
+          <strong id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong>
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+        <span id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
+      </div>
     </div>
   </section>
 {/if}
@@ -145,51 +129,35 @@
   .paths {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: 1fr;
-    gap: 0.75rem;
-    width: min(100%, var(--setup-max-width));
-    margin: var(--setup-row-gap) auto 0;
+    gap: clamp(1rem, 3vw, 2rem);
+    margin-top: clamp(1.25rem, 3vw, 2rem);
+  }
+  .path {
+    display: grid;
+    justify-items: start;
+    align-content: start;
+    gap: 0.5rem;
   }
   .paths button {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-content: center;
+    display: inline-flex;
     align-items: center;
-    gap: 0.25rem 0.5rem;
+    justify-content: space-between;
+    gap: 0.875rem;
     min-height: 44px;
-    padding: 1rem;
-    border: 1px solid var(--input);
-    background: var(--setup-action);
-    color: var(--setup-ink);
+    max-width: 100%;
+    padding: 0.6rem 1rem;
+    border-radius: var(--radius);
+    color: var(--foreground);
+    font-size: 0.9375rem;
     text-align: start;
-    line-height: 1.35;
   }
-  .paths strong {
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .paths span {
-    grid-column: 1;
-    color: var(--setup-quiet);
-    font-size: 0.8125rem;
-  }
-  .paths :global(svg) {
-    grid-area: 1 / 2 / span 2;
-  }
-  .paths button:hover {
-    border-color: var(--setup-ink);
-  }
-  .paths button:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-  .paths button:disabled {
-    opacity: 0.55;
-  }
-  @media (max-width: 540px) {
-    .paths {
-      grid-template-columns: 1fr;
-      gap: 0.5rem;
-    }
+  .paths .primary-path { background: var(--primary); color: var(--primary-foreground); }
+  .paths .primary-path:hover { background: color-mix(in srgb, var(--primary) 88%, var(--background)); }
+  .paths .returning-path { margin-inline-start: -0.625rem; padding-inline: 0.625rem; }
+  .paths .returning-path:hover { background: var(--workspace-hover); }
+  .path > span { color: var(--muted-foreground); font-size: 0.8125rem; line-height: 1.5; }
+  .paths button:disabled { opacity: 0.55; }
+  @media (width < 34rem) {
+    .paths { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

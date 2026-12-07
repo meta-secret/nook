@@ -26,12 +26,12 @@
 <section
   class="overflow-hidden transition-colors {open
     ? 'nk-panel'
-    : 'border border-border/60 bg-muted/15'}"
+    : 'bg-muted/15'}"
   data-testid={testId}
 >
   <button
     type="button"
-    class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {open
+    class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors {open
       ? ''
       : 'hover:bg-muted/25'}"
     aria-expanded={open}
@@ -62,7 +62,7 @@
 
   {#if open}
     <div
-      class="border-t border-border/60 px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4"
+      class="px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4"
     >
       {@render children?.()}
     </div>

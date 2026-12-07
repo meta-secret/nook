@@ -258,7 +258,7 @@ passphrases follow as keys of their own, kept on paper.
 
     <!-- How many keys, and whether that is enough. -->
     <section
-      class="flex gap-4 border border-border bg-card p-4 sm:p-5"
+      class="flex gap-4 bg-card p-4 sm:p-5"
       data-testid="identity-keys-summary"
       data-key-count={keys.length}
     >
@@ -311,7 +311,7 @@ passphrases follow as keys of their own, kept on paper.
         {@const credential = facts.credential}
         {@const created = facts.created}
         <li
-          class="grid gap-3 border border-border p-4"
+          class="grid gap-3 p-4"
           data-testid="identity-key"
           data-key={row.key}
         >
@@ -335,7 +335,7 @@ passphrases follow as keys of their own, kept on paper.
                   }}
                 >
                   <input
-                    class="h-9 min-w-0 flex-[1_1_10rem] border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="h-9 min-w-0 flex-[1_1_10rem] bg-card px-3 text-sm text-foreground"
                     aria-label={vault.t(I18N_KEYS.CommonRename)}
                     bind:value={draft}
                     data-testid="identity-key-name-input"

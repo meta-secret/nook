@@ -228,7 +228,7 @@
   </ol>
 
   {#if extension || onImport}
-    <section class="grid gap-3 border-t border-border pt-4" aria-labelledby={`${panelId}-anytime`}>
+    <section class="grid gap-3 pt-4" aria-labelledby={`${panelId}-anytime`}>
       <div>
         <h3 class="text-sm font-semibold" id={`${panelId}-anytime`}>
           {vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle)}
@@ -249,7 +249,7 @@
                 <span class="detail">{taskDetail(extension)}</span>
               </div>
             {:else}
-              <div class="col-span-full grid min-w-0 gap-3 rounded-lg border border-border bg-muted/20 p-3">
+              <div class="col-span-full grid min-w-0 gap-3 rounded-lg bg-muted/20 p-3">
                 <div class="grid gap-1">
                   <h4 class="step-title">
                     <Puzzle class="size-4 shrink-0" aria-hidden="true" />
@@ -341,9 +341,8 @@
     cursor: pointer;
   }
   .row-action:enabled:is(:hover, :focus-visible) {
-    background:
-      radial-gradient(circle 1rem at calc(100% - 1rem) 50%, var(--accent), transparent),
-      radial-gradient(ellipse 46% 50% at 46% center, var(--accent) 30%, transparent);
+    border-radius: var(--radius);
+    background: var(--workspace-hover);
   }
   .row-action:enabled:is(:hover, :focus-visible) .marker {
     background: var(--accent);
@@ -355,11 +354,6 @@
   .row-action:enabled:is(:hover, :focus-visible) .marker,
   .row-action:enabled:is(:hover, :focus-visible) :global(.row-chevron) {
     color: var(--foreground);
-    border-color: currentColor;
-  }
-  .row-action:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   .row-action:disabled {
     opacity: 0.5;
@@ -385,37 +379,23 @@
     font-size: 0.8125rem;
     text-wrap: pretty;
   }
-  ol > .step:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    top: 2.25rem;
-    bottom: -1.5rem;
-    left: 1rem;
-    pointer-events: none;
-    border-left: 1px dashed var(--border);
-  }
-  .step[data-state='done']::before {
-    border-left-style: solid;
-    border-color: var(--muted-foreground);
-  }
+
   .marker {
     display: grid;
     place-items: center;
     width: 2rem;
     height: 2rem;
     margin-top: 0.25rem;
-    border: 1px solid var(--border);
     border-radius: 50%;
-    font: 500 0.8125rem var(--font-mono);
+    background: var(--workspace-bubble);
+    font: 550 0.8125rem var(--font-sans);
   }
   .step[aria-current] .marker {
     background: var(--primary);
     color: var(--primary-foreground);
-    border-color: var(--primary);
   }
   .step[data-state='done'] .marker {
     color: var(--success);
-    border-color: currentColor;
   }
   .step[data-state='blocked'] {
     color: var(--muted-foreground);

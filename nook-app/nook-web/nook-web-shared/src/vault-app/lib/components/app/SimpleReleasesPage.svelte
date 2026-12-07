@@ -128,7 +128,7 @@
   <AppHeaderFrame shellWidth="max-w-6xl">
     <a
       href={returnHref}
-      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight"
       aria-label={t(K.ReleaseCatalogBack)}
       onclick={(event) => {
         if (
@@ -161,14 +161,14 @@
       <h1
         bind:this={heading}
         tabindex="-1"
-        class="text-2xl font-semibold tracking-tight outline-none"
+        class="text-2xl font-semibold tracking-tight"
       >
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
     <section
       aria-labelledby="running-build"
-      class="mb-5 flex flex-wrap items-baseline gap-x-3 border-y border-border bg-card px-3"
+      class="mb-5 flex flex-wrap items-baseline gap-x-3 bg-card px-3"
     >
       <h2 id="running-build" class="py-3 text-sm text-muted-foreground">
         {t(K.ReleaseCatalogRunning)}
@@ -219,12 +219,12 @@
         {#if model.catalog.kind === kinds.unavailable}
           <div
             role="status"
-            class="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2"
+            class="flex flex-wrap items-center justify-between gap-2 py-2"
           >
             <p class="text-sm">{t(K.ReleaseCatalogUnavailable)}</p>
             <button
               type="button"
-              class="min-h-11 px-2 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+              class="min-h-11 px-2 text-sm font-medium underline underline-offset-4"
               onclick={retryCatalog}>{t(K.ReleaseCatalogRetry)}</button
             >
           </div>
@@ -253,7 +253,7 @@
                 type="button"
                 aria-expanded={allVersions}
                 aria-controls="release-index"
-                class="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                class="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
                 onclick={() => {
                   allVersions = !allVersions
                   query = ''
@@ -273,28 +273,25 @@
           <div id="release-index">
             {#if allVersions}
               <label
-                class="mb-2 flex min-h-11 items-center gap-2 border border-border bg-card px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring"
+                class="mb-2 flex min-h-11 items-center gap-2 bg-card px-3 text-muted-foreground"
               >
                 <Search class="size-4 shrink-0" aria-hidden="true" />
                 <input
                   type="search"
                   aria-label={t(K.ReleaseCatalogSearch)}
                   placeholder={t(K.ReleaseCatalogSearch)}
-                  class="min-h-11 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
+                  class="min-h-11 min-w-0 flex-1 bg-transparent text-sm text-foreground"
                   bind:value={query}
                   oninput={() => (limit = pageSize)}
                 />
               </label>
             {/if}
             {#if matching.length === 0}
-              <p
-                role="status"
-                class="border-t border-border py-3 text-sm text-muted-foreground"
-              >
+              <p role="status" class="py-3 text-sm text-muted-foreground">
                 {t(K.ReleaseCatalogNoMatches)}
               </p>
             {:else}
-              <ul class="nk-list divide-y divide-border">
+              <ul class="nk-list">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
                   {@const compatibility = compatibilityRows.get(release.tag)}
                   {@const compatibilityId = compatibility
@@ -376,7 +373,7 @@
                           .filter(Boolean)
                           .join(' ')}
                         aria-label={t(K.ReleaseCatalogOpen) + ' ' + release.tag}
-                        class="group mr-11 block hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        class="group mr-11 block hover:bg-accent focus-visible:bg-accent"
                       >
                         <span class="flex min-h-14 items-center gap-2.5 px-3">
                           {@render releaseLabel()}
@@ -396,12 +393,12 @@
                         aria-label={release.tag +
                           ' · ' +
                           t(K.ReleaseCatalogSource)}
-                        class="absolute right-0 top-0 flex min-h-14 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground before:absolute before:inset-y-3.5 before:left-0 before:border-l before:border-border hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+                        class="absolute right-0 top-0 flex min-h-14 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground before:absolute before:inset-y-3.5 before:left-0 hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden"
                       >
                         <Info class="size-4" aria-hidden="true" />
                       </summary>
                       <div
-                        class="border-t border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
+                        class="bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
                       >
                         {t(K.ReleaseCatalogSource)}
                         <code
@@ -416,7 +413,7 @@
               {#if allVersions && matching.length > limit}
                 <button
                   type="button"
-                  class="min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+                  class="min-h-11 text-sm font-medium underline underline-offset-4"
                   onclick={() => (limit += pageSize)}
                   >{t(K.ReleaseCatalogMore)}</button
                 >

@@ -531,7 +531,8 @@
       </button>
       <button
         type="button"
-        class="secondary-button"
+        class:secondary-button={groups.length === 0 ||
+          launcherIntent === OpenCompanionLauncherIntent.Pair}
         data-testid="open-simple-vault-btn"
         onclick={openSimpleVault}
       >

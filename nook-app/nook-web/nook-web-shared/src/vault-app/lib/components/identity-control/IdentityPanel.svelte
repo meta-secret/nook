@@ -322,7 +322,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         {/if}
       </div>
       {#if vault.syncProviders.length > 0}
-        <ul class="divide-y divide-border/60">
+        <ul class="">
           {#each vault.syncProviders as provider (provider.id)}
             <li
               class="flex min-h-11 min-w-0 items-center gap-3 px-2.5 py-2"
@@ -374,7 +374,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       {/if}
     </div>
 
-    <div class="border-t border-border/60"></div>
+    <div class=""></div>
 
     <div
       class="grid gap-2"
@@ -405,7 +405,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
           {vault.t(I18N_KEYS.WorkspaceManage)}
         </Button>
       </div>
-      <ul class="divide-y divide-border/60">
+      <ul class="">
         {#each devices as device, index (index)}
           <li
             class="grid min-w-0 gap-1.5 px-2.5 py-2"
@@ -434,7 +434,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             {#if device.apps.length > 1}
               <!-- Several apps on one device: each is a key of its own. -->
               <ul
-                class="grid min-w-0 gap-1 border-l border-border pl-3 ml-4"
+                class="grid min-w-0 gap-1 pl-3 ml-4"
                 data-testid="identity-panel-device-apps"
               >
                 {#each device.apps as app, appIndex (appIndex)}
@@ -534,7 +534,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     <h3 class="nk-subpanel-head">
       {vault.t(I18N_KEYS.IdentityOverviewDetailsHeading)}
     </h3>
-    <ul class="divide-y divide-border/60">
+    <ul class="">
       {@render detailRow(
         "overview-keys",
         vault.t(I18N_KEYS.IdentityOverviewKeysLink),

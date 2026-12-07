@@ -47,9 +47,9 @@
   {#if result}
     {@const labels = reportLabels(result)}
     <div
-      class="space-y-1 rounded-lg border p-3 text-sm text-foreground {result.skippedUnsupported
-        ? 'border-warning/40 bg-warning/10'
-        : 'border-success/30 bg-success/10'}"
+      class="space-y-1 rounded-lg p-3 text-sm text-foreground {result.skippedUnsupported
+        ? 'bg-warning/10'
+        : 'bg-success/10'}"
       data-testid={testId}
     >
       <p class="font-medium">{labels.imported}</p>

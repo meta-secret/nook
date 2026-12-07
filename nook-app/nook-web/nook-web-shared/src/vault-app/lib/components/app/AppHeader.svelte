@@ -153,7 +153,7 @@
       {#if identitiesLinkVisible}
         <button
           type="button"
-          class="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex min-w-0 items-center gap-2.5 rounded-sm"
           data-testid="header-identities-btn"
           aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
@@ -181,14 +181,14 @@
         >
       {/if}
       {#if configured_vault_application_is_simple()}
-        <a class="nk-cut-foot inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 text-sm font-medium leading-tight text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground max-[400px]:gap-1 max-[400px]:px-1.5 max-[360px]:gap-0.5 max-[360px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+        <a class="nk-cut-foot inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-background/60 px-3 text-sm font-medium leading-tight text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground max-[400px]:gap-1 max-[400px]:px-1.5 max-[360px]:gap-0.5 max-[360px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
           <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
           <ChevronDown class="size-3.5 shrink-0 max-[400px]:size-3 max-[360px]:size-2.5" aria-hidden="true" />
         </a>
       {/if}
       {#if setupVaultName}
         <span
-          class="min-w-0 truncate border-l border-border pl-3 text-sm font-semibold"
+          class="min-w-0 truncate pl-3 text-sm font-semibold"
           data-testid="setup-header-vault">{setupVaultName}</span
         >
       {/if}
@@ -201,7 +201,7 @@
             type="button"
             variant="outline"
             size="sm"
-            class="hidden h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
+            class="hidden h-10 rounded-lg bg-background/60 px-3.5 text-sm text-muted-foreground sm:inline-flex sm:bg-background [&_svg]:size-4"
             data-testid="header-lock-vault-btn"
             title={vault.t(I18N_KEYS.WorkspaceLock)}
             disabled={vault.isVerifying || vault.isInitializing}
@@ -212,16 +212,12 @@
               >{vault.t(I18N_KEYS.WorkspaceLock)}</span
             >
           </Button>
-          <div
-            class="mx-0.5 hidden h-6 w-px shrink-0 bg-border/60 sm:block"
-            aria-hidden="true"
-          ></div>
         {/if}
         <div bind:this={mobileToolsRoot} class="relative sm:hidden">
           <button
             bind:this={mobileToolsTrigger}
             type="button"
-            class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            class="nk-cut-foot inline-flex size-10 items-center justify-center rounded-lg bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             data-help-return
             data-testid="header-mobile-tools-btn"
             aria-label={vault.t(I18N_KEYS.SettingsTitle)}
@@ -241,7 +237,7 @@
               role="group"
               aria-label={vault.t(I18N_KEYS.SettingsTitle)}
               data-testid="header-mobile-tools"
-              class="absolute right-0 top-full z-50 mt-1.5 w-56 space-y-1 rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
+              class="absolute right-0 top-full z-50 mt-1.5 w-56 space-y-1 rounded-lg bg-popover p-1.5 shadow-md"
             >
               <div
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
@@ -309,7 +305,7 @@
       {#if IS_SENTINEL_APP}
         <a
           href={SIMPLE_VAULT_APP_URL}
-          class="nk-cut-foot hidden h-10 items-center rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
+          class="nk-cut-foot hidden h-10 items-center rounded-lg bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
           data-testid="sibling-vault-app-link"
           onclick={navigateToSiblingApp}
         >
@@ -319,7 +315,7 @@
 
       <button
         type="button"
-        class="nk-cut-foot size-10 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background/70 {authenticatedSessionControlsVisible
+        class="nk-cut-foot size-10 items-center justify-center rounded-lg bg-background/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background/70 {authenticatedSessionControlsVisible
           ? 'hidden sm:inline-flex'
           : 'inline-flex'}"
         aria-label={colorMode === ColorMode.Dark
@@ -342,7 +338,7 @@
         href="https://github.com/meta-secret/nook"
         target="_blank"
         rel="noreferrer"
-        class="nk-cut-foot h-10 items-center justify-center gap-2 rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background {vault.isAuthenticated
+        class="nk-cut-foot h-10 items-center justify-center gap-2 rounded-lg bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:bg-background {vault.isAuthenticated
           ? 'hidden w-10 sm:inline-flex'
           : 'inline-flex px-3.5'}"
         aria-label={vault.t(I18N_KEYS.AppGithubAria)}
@@ -381,7 +377,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="h-10 rounded-lg border-border/40 bg-background/60 px-3.5 text-sm text-muted-foreground sm:bg-background [&_svg]:size-4 {vault.isAuthenticated
+          class="h-10 rounded-lg bg-background/60 px-3.5 text-sm text-muted-foreground sm:bg-background [&_svg]:size-4 {vault.isAuthenticated
             ? 'hidden sm:inline-flex'
             : ''}"
           aria-label={vault.t(I18N_KEYS.AppHelp)}

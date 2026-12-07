@@ -142,11 +142,35 @@ test('a passkey lookup without result offers creating one or looking elsewhere',
     )
     await expect(title).toHaveText("Didn't find your passkey?")
 
-    // The passkey's options sit beside the button on the same step.
-    await panel.locator('summary', { hasText: 'Options' }).click()
-    await expect(
-      panel.getByTestId('device-mode-select').locator('[aria-checked="true"]'),
-    ).toHaveText('Standard')
+    await expect(panel.getByTestId('device-mode-select')).toBeHidden()
+    await panel.locator('summary', { hasText: 'Advanced settings' }).click()
+    const standard = panel.getByRole('radio', { name: 'Standard', exact: true })
+    const highSecurity = panel.getByRole('radio', {
+      name: 'High security',
+      exact: true,
+    })
+    await expect(standard).toBeChecked()
+    await standard.press('ArrowRight')
+    await expect(highSecurity).toBeChecked()
+    await expect(highSecurity).toBeFocused()
+    const option = panel.locator('.mode-choice').filter({ has: highSecurity })
+    const focusedFill = await option.evaluate(
+      (label) => getComputedStyle(label).backgroundColor,
+    )
+    await expect(option).toHaveCSS('border-top-width', '0px')
+    await expect(highSecurity).toHaveCSS('outline-style', 'none')
+    await highSecurity.press('Tab')
+    await expect(highSecurity).toBeChecked()
+    await expect(option).not.toHaveCSS('background-color', focusedFill)
+    await highSecurity.press('ArrowLeft')
+    await expect(standard).toBeChecked()
+    await panel.emulateMedia({ forcedColors: 'active' })
+    await standard.press('Tab')
+    const chosenMark = await standard.evaluate((radio) => ({
+      fill: getComputedStyle(radio).backgroundColor,
+      mark: getComputedStyle(radio, '::before').backgroundColor,
+    }))
+    expect(chosenMark.mark).not.toBe(chosenMark.fill)
     await expect(title).toHaveText("Didn't find your passkey?")
   } finally {
     await context.close()

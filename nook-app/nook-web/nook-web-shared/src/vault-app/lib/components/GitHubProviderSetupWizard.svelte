@@ -149,7 +149,7 @@
             autocomplete="off"
             spellcheck="false"
             data-testid="github-repo-input"
-            class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            class="device-setup-input flex h-9 w-full rounded-md bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50"
           />
           {#if !cloudSetup}<p
               class="text-[11px] text-muted-foreground text-pretty"
@@ -176,7 +176,7 @@
             placeholder="ghp_xxxxxxxxxxxx"
             autocomplete="off"
             data-testid="github-pat-input"
-            class="device-setup-input flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+            class="device-setup-input flex h-9 w-full rounded-md bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50"
           />
           <p class="text-[11px] text-muted-foreground text-pretty">
             {(() => {

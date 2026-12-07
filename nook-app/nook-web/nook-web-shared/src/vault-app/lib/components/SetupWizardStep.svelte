@@ -37,15 +37,15 @@ edge (nk-panel); closed and unavailable steps stay flat.
 {:else}
   <section
     class="provider-setup-section overflow-hidden transition-colors {disabled
-      ? 'border border-border/40 bg-muted/10'
+      ? 'bg-muted/10'
       : open
         ? 'nk-panel'
-        : 'border border-border/60 bg-muted/15'}"
+        : 'bg-muted/15'}"
     data-testid={testId}
   >
     <button
       type="button"
-      class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {disabled
+      class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors {disabled
         ? 'cursor-default'
         : open
           ? ''
@@ -87,9 +87,7 @@ edge (nk-panel); closed and unavailable steps stay flat.
     </button>
 
     {#if open && !disabled}
-      <div
-        class="provider-setup-fields space-y-4 border-t border-border/60 px-4 py-4"
-      >
+      <div class="provider-setup-fields space-y-4 px-4 py-4">
         {@render children?.()}
       </div>
     {/if}

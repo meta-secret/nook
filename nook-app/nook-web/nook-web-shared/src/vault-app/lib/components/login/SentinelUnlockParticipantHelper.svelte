@@ -173,7 +173,7 @@
   <div class="space-y-3" data-testid="sentinel-unlock-participant-helper">
     <button
       type="button"
-      class="flex w-full items-center justify-between gap-3 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex w-full items-center justify-between gap-3 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground"
       data-testid="sentinel-unlock-participant-toggle"
       aria-expanded={open}
       {disabled}
@@ -191,7 +191,7 @@
 
     {#if open}
       <div
-        class="space-y-4 rounded-md border border-border/60 bg-background/40 p-3"
+        class="space-y-4 rounded-md bg-background/40 p-3"
       >
         <p class="text-sm leading-snug text-pretty text-muted-foreground">
           {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockHelpDescription)}
@@ -207,7 +207,7 @@
           </div>
         {:else if vault.sentinelStoredDeliveries.length === 0}
           <p
-            class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-sm text-muted-foreground"
+            class="rounded-md bg-muted/20 px-3 py-2 text-sm text-muted-foreground"
             data-testid="sentinel-unlock-no-deliveries"
           >
             {vault.t(I18N_KEYS.ArchitectureModesSentinelUnlockNoDeliveries)}
@@ -263,7 +263,7 @@
             </label>
             <textarea
               id="sentinel-participant-request"
-              class="min-h-24 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="min-h-24 w-full rounded-lg bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
               data-testid="sentinel-unlock-participant-request-input"
               placeholder={vault.t(
                 I18N_KEYS.ArchitectureModesSentinelUnlockPasteRequestPlaceholder,
@@ -292,7 +292,7 @@
 
           {#if response}
             <div
-              class="grid gap-4 border-t border-border/60 pt-4 md:grid-cols-[minmax(180px,240px)_1fr]"
+              class="grid gap-4 pt-4 md:grid-cols-[minmax(180px,240px)_1fr]"
               data-testid="sentinel-unlock-generated-response"
             >
               <EnrollmentQrCode
@@ -313,7 +313,7 @@
                 </label>
                 <textarea
                   id="sentinel-participant-response"
-                  class="min-h-28 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
+                  class="min-h-28 w-full rounded-lg bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
                   readonly
                   data-testid="sentinel-unlock-generated-response-output"
                   value={response}></textarea>

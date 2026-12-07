@@ -102,7 +102,7 @@
       </Button>
       {#if localFolderUnavailable}
         <p
-          class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
+          class="rounded-md bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
           data-testid="{idPrefix}-local-folder-unsupported"
         >
           {vault.t(I18N_KEYS.ProviderSetupLocalFolderUnsupportedBrowser)}
@@ -110,7 +110,7 @@
       {/if}
       {#if folder.state === 'selected'}
         <p
-          class="truncate rounded-md border border-border/60 bg-muted/20 px-3 py-2 font-mono text-xs text-muted-foreground"
+          class="truncate rounded-md bg-muted/20 px-3 py-2 font-mono text-xs text-muted-foreground"
           data-testid="{idPrefix}-local-folder-selected"
         >
           {folder.directoryName}
@@ -118,7 +118,7 @@
       {/if}
       {#if folderError}
         <p
-          class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          class="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive"
           data-testid="{idPrefix}-local-folder-error"
         >
           {folderError}

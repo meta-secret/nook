@@ -7,8 +7,6 @@ import { ColorMode, browserColorMode } from "$lib/app/theme";
 
 const LOCALE_STORAGE_KEY = "nook_locale";
 
-const COLOR_MODE_STORAGE_KEY = "nook_color_mode";
-
 enum VaultStartupShellState {
   Loading = "loading",
   Unavailable = "unavailable",
@@ -42,14 +40,11 @@ export class VaultStartupShell {
   }
 
   private applyStartupColorMode(): void {
-    const storedMode = this.storedValue(COLOR_MODE_STORAGE_KEY);
-    const colorMode =
-      storedMode === ColorMode.Light || storedMode === ColorMode.Dark
-        ? storedMode
-        : browserColorMode.systemColorMode();
+    const { mode } = browserColorMode.initial();
+    document.documentElement.dataset.theme = mode;
     document.documentElement.classList.toggle(
       ColorMode.Dark,
-      colorMode === ColorMode.Dark,
+      mode === ColorMode.Dark,
     );
   }
 

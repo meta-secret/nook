@@ -19,6 +19,38 @@ test.describe('authenticated shell height', () => {
     })
   })
 
+  test('draws the vault toolbar, filters and status without border lines', async ({
+    page,
+  }) => {
+    for (const id of [
+      'vault-section-switch',
+      'search-secrets',
+      'add-secret-btn',
+      'secret-type-filter',
+      'secret-type-filter-login',
+      'vault-status-bar',
+    ]) {
+      const element = page.getByTestId(id)
+      await expect(element).toBeVisible()
+      const paintedSides = await element.evaluate((node) => {
+        const style = getComputedStyle(node)
+        return ['top', 'right', 'bottom', 'left'].filter((side) => {
+          const property = `border-${side}-`
+          const color = style.getPropertyValue(`${property}color`)
+          return (
+            parseFloat(style.getPropertyValue(`${property}width`)) > 0 &&
+            !['none', 'hidden'].includes(
+              style.getPropertyValue(`${property}style`),
+            ) &&
+            color !== 'transparent' &&
+            !/(?:,|\/)\s*0(?:\.0+)?%?\s*\)$/.test(color)
+          )
+        })
+      })
+      expect(paintedSides, id).toEqual([])
+    }
+  })
+
   test('keeps consistent height between the vault page and its import page', async ({
     page,
   }) => {

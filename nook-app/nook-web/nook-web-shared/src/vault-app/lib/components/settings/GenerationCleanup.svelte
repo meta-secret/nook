@@ -57,7 +57,7 @@
           >{vault.t(I18N_KEYS.VaultMigrationCleanupAction)}</Button
         >
       {:else}
-        <div class="nk-banner grid gap-3 border-l-destructive p-4">
+        <div class="nk-banner grid gap-3 p-4">
           <p class="text-sm">
             {vault.t(I18N_KEYS.VaultMigrationCleanupConfirm)}
           </p>

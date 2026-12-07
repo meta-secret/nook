@@ -23,7 +23,7 @@ is expected, so a busy page does not read as a frozen one.
 
 {#if step}
   <div
-    class="grid gap-3 border border-border/60 bg-muted/10 px-4 py-4"
+    class="grid gap-3 bg-muted/10 px-4 py-4"
     role="status"
     aria-live="polite"
     aria-busy="true"

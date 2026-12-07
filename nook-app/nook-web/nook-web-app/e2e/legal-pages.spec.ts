@@ -28,6 +28,10 @@ test.describe('legal pages', () => {
     await expect(page.locator('body')).toContainText('zero-knowledge')
     await expect(page.locator('#app')).toHaveCount(0)
     await expect(page).toHaveTitle(/Nook Privacy Policy/)
+    await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveCSS(
+      'border-bottom-width',
+      '0px',
+    )
   })
 
   test('serves static terms at /terms.html and links between documents', async ({
@@ -247,7 +251,7 @@ test.describe('legal pages', () => {
     await expect(page.locator('#browser-extension')).toBeInViewport()
   })
 
-  test('uses the system theme until the visitor chooses one', async ({
+  test('starts dark and respects saved system and manual themes', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -260,8 +264,16 @@ test.describe('legal pages', () => {
 
     const root = page.locator('html')
     const toggle = page.getByTestId('landing-theme-toggle')
+    const loginIcon = page.locator('#view-browser [data-tone="jade"]')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect(toggle).toHaveAttribute('aria-label', /light/i)
+    await expect(loginIcon).toHaveCSS('background-color', 'rgb(32, 58, 53)')
+
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.reload()
     await expect(root).toHaveAttribute('data-theme', 'light')
     await expect(toggle).toHaveAttribute('aria-label', /dark/i)
+    await expect(loginIcon).toHaveCSS('background-color', 'rgb(216, 237, 230)')
 
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveAttribute('data-theme', 'dark')
@@ -273,6 +285,13 @@ test.describe('legal pages', () => {
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveAttribute('data-theme', 'light')
     await page.reload()
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.goto(`${PUBLIC_SITE_PATH}/privacy.html`)
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
+    await page.goto(`${PUBLIC_SITE_PATH}/terms.html`)
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await page.emulateMedia({ colorScheme: 'light' })
     await expect(root).toHaveAttribute('data-theme', 'light')
   })
 
@@ -296,7 +315,7 @@ test.describe('legal pages', () => {
     await expect(page.locator('h1')).toHaveText('Ключи,не аккаунты.')
     await expect(page).toHaveTitle('Nook — Ключи, не аккаунты')
     await expect(page.locator('.lead')).toContainText(
-      'Nook — passwordless, local-first',
+      'Храните пароли и секреты',
     )
     await expect(page.getByTestId('hero-extension-link')).toHaveText(
       'Установить расширение для браузера',
@@ -335,24 +354,90 @@ test.describe('legal pages', () => {
       .toBe('en')
   })
 
-  test('keeps the mobile capsule clear of the hero actions', async ({
+  test('keeps the vault map and site navigation usable at mobile widths', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 575, height: 760 })
+    await page.setViewportSize({ width: 320, height: 800 })
     await page.goto(`${PUBLIC_SITE_PATH}/`)
+    const menu = page.getByRole('button', { name: 'Navigation menu' })
+    await menu.click()
+    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await expect(
+      page.getByRole('navigation').getByRole('link', { name: 'Privacy' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeFocused()
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
 
+    const browser = page.getByRole('radio', {
+      name: 'Your browser',
+      exact: true,
+    })
+    const browserChoice = page.locator('label').filter({ has: browser })
+    const selectedFill = await browserChoice.evaluate(
+      (label) => getComputedStyle(label).backgroundColor,
+    )
+    await page.getByTestId('hero-cta-sentinel').focus()
+    await page.keyboard.press('Tab')
+    await expect(browser).toBeFocused()
+    await expect(browserChoice).not.toHaveCSS('background-color', selectedFill)
+    await expect(browserChoice).not.toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    )
+    await expect(browserChoice).toHaveCSS('outline-style', 'none')
+    await expect(browserChoice).toHaveCSS('border-top-width', '0px')
+    await expect(page.locator('.vault-map')).toHaveCSS(
+      'border-top-width',
+      '0px',
+    )
+    await expect(
+      page.getByRole('heading', { name: 'Vault items' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('mail.example.com', { exact: true }).first(),
+    ).toBeVisible()
+
+    const storage = page.getByRole('radio', {
+      name: 'Your storage',
+      exact: true,
+    })
+    await page.keyboard.press('ArrowRight')
+    await expect(storage).toBeFocused()
+    await expect(storage).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Storage locations' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Vault items' }),
+    ).toBeHidden()
+    await expect(
+      page.getByText('Sync is optional.', { exact: false }),
+    ).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await expect(
+      page.getByRole('radio', { name: 'Approved devices' }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Device access' }),
+    ).toBeVisible()
+    const diagramBox = await page.locator('.vault-map').boundingBox()
     const actionsBox = await page.locator('.actions').boundingBox()
-    const stageBox = await page.locator('.capsule-stage').boundingBox()
-    const orbitBox = await page.locator('.orbit').boundingBox()
-    if (!actionsBox || !stageBox || !orbitBox) {
-      throw new Error('Expected the hero actions, capsule stage, and orbit')
-    }
+    if (!diagramBox || !actionsBox)
+      throw new Error('Expected actions and vault map')
+    expect(diagramBox.y - actionsBox.y - actionsBox.height).toBeGreaterThan(0)
+    expect(diagramBox.x + diagramBox.width).toBeLessThanOrEqual(320)
 
-    const actionBottom = actionsBox.y + actionsBox.height
-    const orbitBottom = orbitBox.y + orbitBox.height
-    const stageBottom = stageBox.y + stageBox.height
-    expect(orbitBox.y - actionBottom).toBeGreaterThanOrEqual(16)
-    expect(stageBottom - orbitBottom).toBeGreaterThanOrEqual(0)
+    await page.getByRole('button', { name: 'Русский' }).click()
+    await expect(
+      page.getByRole('radio', { name: 'Одобренные устройства' }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Доступ устройств' }),
+    ).toBeVisible()
+    await expect(page.locator('#detail-devices')).toContainText(
+      'Каждому новому устройству',
+    )
   })
 
   test('serves static public about page without the app bundle', async ({
@@ -361,17 +446,16 @@ test.describe('legal pages', () => {
     await page.goto(`${PUBLIC_SITE_PATH}/about.html`)
     await expect(page.locator('h1')).toHaveText('Keys,not accounts.')
     await expect(page.locator('body')).toContainText(
-      'passwordless, local first, decentralized secrets manager',
+      'Keep passwords and secrets in an encrypted vault on this device.',
     )
     await expect(page.locator('body')).toContainText(
       'SLIP-0039 mnemonic shares',
     )
-    await expect(page.locator('body')).toContainText('ENCRYPTED_MESH')
     await expect(
-      page.getByText('Encrypted storage', { exact: true }),
-    ).toBeVisible()
+      page.getByRole('radio', { name: 'Your browser', exact: true }),
+    ).toBeChecked()
     await expect(
-      page.getByText('Distributed authority', { exact: true }),
+      page.getByRole('radio', { name: 'Your storage', exact: true }),
     ).toBeVisible()
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       'href',
@@ -401,82 +485,12 @@ test.describe('legal pages', () => {
     )
     await expect(hkdf).toHaveAttribute('aria-pressed', 'true')
 
-    const diagramLabels = page.locator('.system-label')
-    await expect(diagramLabels).toHaveCount(3)
-    const labelCodes = (await diagramLabels.allTextContents()).map((code) =>
-      code.trim(),
+    await page
+      .getByRole('button', { name: 'Shamir Secret Sharing', exact: true })
+      .focus()
+    await expect(page.locator('.readout-title')).toHaveText(
+      'Shamir Secret Sharing',
     )
-    expect(new Set(labelCodes).size).toBe(3)
-    const labelPositions = await diagramLabels.evaluateAll((labels) =>
-      labels.map((label) => [
-        label.style.getPropertyValue('--signal-x'),
-        label.style.getPropertyValue('--signal-y'),
-      ]),
-    )
-    expect(
-      new Set(labelPositions.map((position) => position.join(':'))).size,
-    ).toBe(3)
-    const sectorAssignments = await diagramLabels.evaluateAll((labels) =>
-      labels.map((label) => ({
-        sector: Number(label.getAttribute('data-sector-index')),
-        slot: Number(label.getAttribute('data-slot-index')),
-      })),
-    )
-    const allowedSlots = [
-      [0, 3],
-      [1, 2, 4],
-      [5, 6, 7, 8, 9],
-    ]
-    for (const { sector, slot } of sectorAssignments) {
-      expect(allowedSlots[sector]).toContain(slot)
-    }
-    for (const detail of await diagramLabels.evaluateAll((labels) =>
-      labels.map((label) => label.getAttribute('data-detail')),
-    )) {
-      expect(detail).toBeTruthy()
-    }
-    const tooltipWrapping = await diagramLabels.first().evaluate((label) => {
-      const style = getComputedStyle(label, '::after')
-      return {
-        overflowWrap: style.overflowWrap,
-        whiteSpace: style.whiteSpace,
-      }
-    })
-    expect(tooltipWrapping).toEqual({
-      overflowWrap: 'anywhere',
-      whiteSpace: 'normal',
-    })
-
-    const principles = page.locator('.capsule-principles li')
-    await expect(principles).toHaveCount(2)
-    const principlePositions = await principles.evaluateAll((items) =>
-      items.map((item): [string, string] => [
-        item.style.getPropertyValue('--principle-x'),
-        item.style.getPropertyValue('--principle-y'),
-      ]),
-    )
-    expect(
-      new Set(principlePositions.map((position) => position.join(':'))).size,
-    ).toBe(2)
-    expect(principlePositions.some(([, y]) => Number.parseFloat(y) < 50)).toBe(
-      true,
-    )
-
-    await expect
-      .poll(async () => (await diagramLabels.allTextContents()).join('|'), {
-        timeout: 6_000,
-      })
-      .not.toBe(labelCodes.join('|'))
-    await expect
-      .poll(() =>
-        principles.evaluateAll((items) =>
-          items.map((item) => [
-            item.style.getPropertyValue('--principle-x'),
-            item.style.getPropertyValue('--principle-y'),
-          ]),
-        ),
-      )
-      .toEqual(principlePositions)
   })
 
   test('publishes the canonical crawl configuration', async ({ request }) => {

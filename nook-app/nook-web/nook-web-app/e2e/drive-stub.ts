@@ -490,16 +490,16 @@ export function createLocalE2eGoogleDriveVaultStub(
           const event = parseEventMultipart(bodyText)
           if (event.kind === DriveEventUploadParseKind.Valid) {
             eventFilesFor(event.parentId).set(event.digest, event.content)
-            changes.upload(
-              eventFileId(event.digest),
-              event.parentId,
-              event.digest,
-              event.content,
-            )
+            const created = changes.upload({
+              url: new URL(fullUrl),
+              id: eventFileId(event.digest),
+              parent: event.parentId,
+              digest: event.digest,
+              content: event.content,
+            })
             await route.fulfill({
               status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({ id: eventFileId(event.digest) }),
+              json: created,
             })
             return
           }

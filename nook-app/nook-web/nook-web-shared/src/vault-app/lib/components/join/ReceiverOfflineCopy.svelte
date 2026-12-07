@@ -21,10 +21,12 @@
     vault,
     received,
   }: { vault: VaultState; received: ReceivedVaultAccess } = $props()
-  let heading: HTMLElement
+  let receiverSection: HTMLElement
   let openButton = $state<HTMLButtonElement>()
   let syncButton = $state<HTMLButtonElement>()
-  onMount(() => heading.focus())
+  onMount(() => {
+    receiverSection.querySelector('h1')?.focus()
+  })
   let picked = $state('')
   let editedName = $state<string | false>(false)
   type Transfer = {
@@ -167,7 +169,7 @@
     await tick()
     if (
       document.activeElement === document.body ||
-      document.activeElement === heading
+      document.activeElement === receiverSection.querySelector('h1')
     ) {
       const options: FocusOptions = { preventScroll: true }
       const target =
@@ -325,17 +327,18 @@
   />
 {/snippet}
 
-<section data-testid="receiver-offline-copy">
-  <ReceiverSetupGuide {vault} {stage} {fromInvite} navigation={backControl}>
-    <h2 class="sr-only" tabindex="-1" bind:this={heading}>
-      {vault.t(
-        stage === ReceiverStage.Saved
-          ? I18N_KEYS.ReceiverSaved
-          : stage === ReceiverStage.SaveOffline
-            ? I18N_KEYS.ReceiverSaveOffline
-            : I18N_KEYS.ReceiverConnectDevice,
-      )}
-    </h2>
+<section
+  bind:this={receiverSection}
+  aria-labelledby="returning-user-heading"
+  data-testid="receiver-offline-copy"
+>
+  <ReceiverSetupGuide
+    {vault}
+    {stage}
+    {fromInvite}
+    showStageTitle
+    navigation={backControl}
+  >
     {#if !receiving && !transfer && (grants.length > 1 || (picked && !target && grants.length))}
       <fieldset
         class="grid w-full gap-2"

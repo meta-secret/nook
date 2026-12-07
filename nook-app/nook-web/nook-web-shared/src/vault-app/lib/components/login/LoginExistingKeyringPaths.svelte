@@ -34,7 +34,7 @@ sync provider that keeps it is the path when no other app is at hand.
 
 <div class="pt-5 pl-11" data-testid="login-path-cloud">
   <div
-    class="mb-3 flex items-center gap-3 text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+    class="mb-3 flex items-center gap-3 text-muted-foreground justify-center"
   >
     <span class="text-center text-xs">
       {vault.t(I18N_KEYS.LoginExistingKeyringAlternative)}

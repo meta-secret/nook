@@ -39,6 +39,7 @@ test.each([enLocale, ruLocale])(
     })
     const guide = locale.first_run.guide
     const diagram = within(dataPath)
+    expect(diagram.getByText(labels.diagram_description)).toBeTruthy()
     expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
     ).toBeTruthy()

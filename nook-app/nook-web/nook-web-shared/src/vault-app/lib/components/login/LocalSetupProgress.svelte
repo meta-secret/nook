@@ -44,7 +44,6 @@
     <li aria-current={active ? 'step' : 'false'} class:complete>
       <span class="segment" aria-hidden="true">
         <span class="number">{number}</span>
-        <span class="line"></span>
         {#if complete}
           <Check size={13} strokeWidth={2.5} />
         {:else if active && pending}
@@ -90,17 +89,9 @@
     place-items: center;
     width: 1.2rem;
     height: 1.2rem;
-    border: 1px solid var(--setup-rule);
+    background: var(--workspace-bubble);
     border-radius: 50%;
     font: 0.6875rem/1 var(--font-mono);
-  }
-  .line {
-    flex: 1;
-    border-top: 1px dashed var(--setup-rule);
-  }
-  .complete .line,
-  li[aria-current='step'] .line {
-    border-top: 2px solid currentColor;
   }
   .complete {
     color: var(--setup-ink);
@@ -111,7 +102,6 @@
   }
   li[aria-current='step'] .number {
     color: var(--setup-canvas);
-    border-color: var(--setup-emphasis, var(--setup-ink));
     background: var(--setup-emphasis, var(--setup-ink));
   }
 </style>

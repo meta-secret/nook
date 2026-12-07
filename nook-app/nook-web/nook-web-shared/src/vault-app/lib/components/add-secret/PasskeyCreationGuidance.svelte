@@ -18,7 +18,7 @@
 
 <div class="space-y-4" data-testid="passkey-creation-guidance">
   <div
-    class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/40 pb-3"
+    class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 pb-3"
   >
     <div class="flex min-w-0 items-center gap-3">
       <BackButton

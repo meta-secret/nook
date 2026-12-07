@@ -32,7 +32,7 @@
   <h2
     id={heading}
     tabindex="-1"
-    class="scroll-mt-8 text-xl font-semibold tracking-tight outline-none sm:text-2xl"
+    class="scroll-mt-8 text-xl font-semibold tracking-tight sm:text-2xl"
   >
     {article.title}
   </h2>
@@ -46,7 +46,7 @@
     {#each article.steps as step, index (index)}
       <li class="flex items-start gap-3 sm:gap-4">
         <span
-          class="grid size-7 shrink-0 place-items-center rounded-full border border-input font-mono text-sm font-medium text-primary"
+          class="grid size-7 shrink-0 place-items-center rounded-full font-mono text-sm font-medium text-primary"
           aria-hidden="true"
         >
           {index + 1}
@@ -57,7 +57,7 @@
   </ol>
   {#if article.tip}
     <aside
-      class="flex items-start gap-3 border-l-2 border-primary bg-background px-4 py-3 text-sm leading-relaxed"
+      class="flex items-start gap-3 bg-background px-4 py-3 text-sm leading-relaxed"
     >
       <Lightbulb
         class="mt-0.5 size-4 shrink-0 text-primary"
@@ -87,16 +87,13 @@
     </nav>
   {/if}
   {#if related.length}
-    <nav
-      class="mt-6 border-t border-border pt-5"
-      aria-label={vault.t(I18N_KEYS.HelpRelated)}
-    >
+    <nav class="mt-6 pt-5" aria-label={vault.t(I18N_KEYS.HelpRelated)}>
       <h3 class="nk-label mb-2">{vault.t(I18N_KEYS.HelpRelated)}</h3>
       <div class="flex flex-wrap gap-x-5">
         {#each related as topic (topic.id)}
           <button
             type="button"
-            class="inline-flex min-h-11 items-center gap-2 text-left text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            class="inline-flex min-h-11 items-center gap-2 text-left text-sm font-medium text-primary underline-offset-4 hover:underline"
             data-testid="help-related-{topic.id}"
             onclick={() => onSelect(topic.id)}
           >

@@ -2,7 +2,6 @@
 One of the identity's pages, opened from Manage on its card: one row with
 Back, the identity it belongs to and the page's name, then its content in
 one sheet.
-No navigation of its own: the card's menu is the way between pages.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

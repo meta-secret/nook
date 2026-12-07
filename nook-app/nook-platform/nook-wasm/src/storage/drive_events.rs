@@ -10,6 +10,7 @@ mod changes;
 mod publication;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
 pub(crate) use publication::DrivePublication;
+use publication::{DriveEventLookup, VerifiedDriveWrite};
 
 use crate::DriveStorageClient;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -22,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str;
 
 use super::checked_event_write::{CheckedEventWrite, ParsedLogEvent};
-use super::drive::wire::{CreatedTime, DriveFileId, DrivePageRequest, PageAfter, PageCompletion};
+use super::drive::wire::{CreatedTime, DrivePageRequest, PageAfter, PageCompletion};
 use super::event_store::{EventStore, StoredEventRead};
 use super::omittable_list::OmittableList;
 use super::remote_event::RemoteEventRead;
@@ -411,32 +412,33 @@ impl DriveEventStore<'_> {
         })
     }
 
-    async fn read_drive_event(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
+    async fn read_drive_event(&self, event_id: &EventId) -> Result<DriveEventLookup, NookError> {
         let query = format!(
             "name = '{}.yaml' and {} and trashed=false",
             event_id.encoded_digest(),
             Self::parent_query_fragment(&self.parent)
         );
         let listing = self.list_query(&query).await?;
-        let mut files = BTreeSet::new();
+        let mut files = BTreeMap::new();
         for event in listing {
             if event.event_id != *event_id
                 || event.file_id.trim().is_empty()
-                || !files.insert(event.file_id)
+                || files.insert(event.file_id, event.checksum).is_some()
             {
                 return Err(NookError::Drive(
                     "Invalid Drive duplicate identity".to_owned(),
                 ));
             }
         }
-        Ok(self
+        let read = self
             .read_listed_event(ListedEventRead {
                 client: &Client::new(),
                 event_id: event_id.clone(),
-                file_ids: files.into_iter().collect(),
+                file_ids: files.keys().cloned().collect(),
             })
             .await?
-            .read)
+            .read;
+        Ok(DriveEventLookup { read, files })
     }
 
     async fn download_drive_event_file(
@@ -470,7 +472,7 @@ impl DriveEventStore<'_> {
     async fn put_drive_event(
         &self,
         checked: &CheckedEventWrite<'_>,
-    ) -> Result<nook_core::Sha256Hex, NookError> {
+    ) -> Result<VerifiedDriveWrite, NookError> {
         if checked.location() != self.location {
             return Err(NookError::Drive(
                 "Drive write targets another log".to_owned(),
@@ -480,9 +482,13 @@ impl DriveEventStore<'_> {
         let parent = &self.parent;
         let event_id = checked.event_id();
         let bytes = checked.bytes();
-        match self.read_drive_event(event_id).await? {
+        let lookup = self.read_drive_event(event_id).await?;
+        match lookup.read {
             RemoteEventRead::Retrieved(existing) if checked.matches(existing.as_ref()) => {
-                return Ok(nook_core::Sha256Hex::from_bytes(existing.as_ref()));
+                return Ok(VerifiedDriveWrite {
+                    files: lookup.files,
+                    digest: nook_core::Sha256Hex::from_bytes(existing.as_ref()),
+                });
             }
             RemoteEventRead::Retrieved(_) => {
                 return Err(NookError::Drive(
@@ -500,6 +506,10 @@ impl DriveEventStore<'_> {
         let client = Client::new();
         let response = client
             .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+            .query(&[(
+                "fields",
+                "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
+            )])
             .bearer_auth(token)
             .header(
                 "Content-Type",
@@ -515,18 +525,25 @@ impl DriveEventStore<'_> {
                 response.status()
             )));
         }
-        // The answer must name the created file.
-        let created: DriveFileId = response.json().await.map_err(|_| {
-            NookError::Drive("Drive event create response missing file id".to_owned())
-        })?;
-        if created.id.trim().is_empty()
-            || Self::download_drive_event_file(&client, token, &created.id).await? != bytes
-        {
+        let created: publication::CreatedDriveEvent = response
+            .json()
+            .await
+            .map_err(|_| NookError::Drive("Invalid Drive event create response".to_owned()))?;
+        let digest = nook_core::Sha256Hex::from_bytes(bytes);
+        let file_id = created.confirm(&self.parent, event_id, &digest)?;
+        if Self::download_drive_event_file(&client, token, &file_id).await? != bytes {
             return Err(NookError::Drive(
                 "Drive event read-back does not match the upload".to_owned(),
             ));
         }
-        Ok(nook_core::Sha256Hex::from_bytes(bytes))
+        let mut files = lookup.files;
+        if files
+            .insert(file_id, DriveChecksum::Known(digest.clone()))
+            .is_some()
+        {
+            return Err(NookError::Drive("Drive reused a listed file ID".to_owned()));
+        }
+        Ok(VerifiedDriveWrite { files, digest })
     }
 
     fn event_upload_body(
@@ -572,7 +589,7 @@ impl EventStore for DriveEventStore<'_> {
     /// No file of the event's name in the namespace folder reads as an
     /// event the namespace does not hold.
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
-        self.read_drive_event(event_id).await
+        Ok(self.read_drive_event(event_id).await?.read)
     }
 
     /// Delete the namespace folder, which is this store's parent.

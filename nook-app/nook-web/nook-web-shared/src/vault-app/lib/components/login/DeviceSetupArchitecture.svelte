@@ -14,27 +14,34 @@
     vault,
     receiving = false,
     fromInvite = false,
-  }: { vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
+    headingTitle,
+  }: {
+    vault: VaultState
+    receiving?: boolean
+    fromInvite?: boolean
+    headingTitle?: string
+  } = $props()
   const explanationId = $props.id()
   let expanded = $state(false)
-</script>
-
-<figure
-  class="device-setup-layout"
-  class:receiving
-  aria-label={vault.t(
+  const caption = $derived(vault.t(
     receiving
       ? fromInvite
         ? I18N_KEYS.ReceiverDiagram
         : I18N_KEYS.ReceiverNeutralDiagram
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
-  )}
+  ))
+</script>
+
+<figure
+  class="device-setup-layout"
+  class:receiving
+  aria-label={caption}
 >
   <figcaption>
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
-          {vault.t(I18N_KEYS.FirstRunReturning)}
+          {typeof headingTitle === 'string' ? headingTitle : vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
@@ -51,6 +58,7 @@
         <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
       </button>
     </div>
+    <p class="caption">{caption}</p>
     <div class="explanation" id={explanationId} hidden={!expanded}>
       <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
       <p class="principles">
@@ -81,35 +89,33 @@
     margin: 0 auto;
   }
   figcaption {
-    width: fit-content;
-    max-width: 100%;
-    margin-inline: auto;
+    width: 100%;
   }
   .receiving h1 {
     font-size: clamp(1.18rem, 3vw, 1.88rem);
     line-height: 1.18;
   }
-  h1:focus-visible {
-    outline: 1px solid var(--setup-rule);
-    outline-offset: 3px;
-  }
   .caption-header {
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
-    gap: 2px;
+    gap: 1rem;
   }
-  .caption-header::before {
-    content: '';
-    flex: 0 0 44px;
-  }
+
   h1 {
     text-wrap: balance;
-    text-align: center;
-    font-size: clamp(1.6rem, 4.1vw, 2.7rem);
-    font-weight: 440;
-    letter-spacing: -0.052em;
+    text-align: start;
+    font-size: clamp(1.6rem, 3vw, 2.125rem);
+    font-weight: 600;
+    letter-spacing: -0.035em;
     line-height: 1.08;
+  }
+  .caption {
+    max-width: 60ch;
+    margin-top: 0.375rem;
+    color: var(--setup-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.5;
   }
   .help {
     display: grid;
@@ -118,6 +124,8 @@
     width: 44px;
     height: 44px;
     color: var(--setup-dim);
+    border-radius: var(--radius);
+    background: var(--workspace-sidebar);
   }
   .help:hover,
   .help:focus-visible,
@@ -141,7 +149,6 @@
     gap: 9px;
     margin-top: 14px;
     padding-top: 14px;
-    border-top: 1px solid var(--setup-rule);
     font-size: 0.875rem;
     line-height: 1.5;
   }

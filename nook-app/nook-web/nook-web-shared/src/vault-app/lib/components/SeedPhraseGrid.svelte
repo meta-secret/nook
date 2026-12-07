@@ -335,7 +335,7 @@
         </span>
         {#if readonly}
           <div
-            class="flex h-11 items-center border border-border bg-muted/20 px-2 pt-3 font-mono text-xs text-foreground"
+            class="flex h-11 items-center bg-muted/20 px-2 pt-3 font-mono text-xs text-foreground"
           >
             {#if revealed}
               <span class="truncate" data-testid="seed-word-{index + 1}"
@@ -371,11 +371,11 @@
               {...cellInvalid(index)
                 ? { 'aria-describedby': `seed-word-error-${index + 1}` }
                 : {}}
-              class="flex h-11 w-full rounded-none border bg-card px-2 pt-3 font-mono text-xs focus:border-foreground/40 focus:outline-hidden focus:ring-2 focus:ring-ring {cellInvalid(
+              class="flex h-11 w-full rounded-none bg-card px-2 pt-3 font-mono text-xs {cellInvalid(
                 index,
               )
-                ? 'border-destructive focus:ring-destructive/40'
-                : 'border-border/45'}"
+                ? ''
+                : ''}"
               oninput={(event) =>
                 (() => {
                   const onCellInputArgs: Parameters<typeof onCellInput>[0] = {
@@ -427,7 +427,7 @@
                 id="seed-word-suggestions-{index + 1}"
                 role="listbox"
                 data-testid="seed-word-suggestions"
-                class="absolute left-0 right-0 top-full z-30 mt-px max-h-48 overflow-y-auto border border-foreground/30 bg-popover py-1 shadow-lg"
+                class="absolute left-0 right-0 top-full z-30 mt-px max-h-48 overflow-y-auto bg-popover py-1 shadow-lg"
               >
                 {#each suggestions as suggestion, suggestionIdx (suggestion)}
                   <li role="presentation">

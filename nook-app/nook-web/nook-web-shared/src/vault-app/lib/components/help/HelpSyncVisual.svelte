@@ -1,5 +1,7 @@
 <script lang="ts">
   import {
+    ArrowRight,
+    ArrowDown,
     Check,
     ChevronRight,
     FileCheck2,
@@ -16,7 +18,7 @@
 </script>
 
 {#snippet arrow(back = false)}
-  <span class="arrow" class:back aria-hidden="true"></span>
+  <span class="arrow" class:back aria-hidden="true"><ArrowRight size={15} /></span>
 {/snippet}
 
 {#if article.visual.id === HelpArticleId.Sync}
@@ -24,7 +26,7 @@
 {:else if article.visual.id === HelpArticleId.Invite}
   <div class="diagram channels">
     <span>{article.visual.labels.separateChannels}</span>
-    <div class="fork" aria-hidden="true"></div>
+    <div class="fork" aria-hidden="true"><ArrowDown size={15} /></div>
     <div class="split">
       <div class="channel">
         <svg
@@ -61,7 +63,6 @@
           <path
             d="M5 14H25M5 24H37M5 34H20M5 44H30"
             stroke-width="4"
-            stroke-dasharray="0 6"
           />
           <path d="M43 44L59 28M48 39L53 44M53 34L57 38" stroke-width="3" />
           <circle cx="66" cy="21" r="10" stroke-width="3" />
@@ -122,10 +123,10 @@
         <path
           d="M98 48C115 48 115 74 132 74H161"
           opacity=".52"
-          stroke-dasharray="1 5"
+
         />
       </g>
-      <g stroke-width="3.4" stroke-dasharray="0 5">
+      <g fill="var(--workspace-selected)" stroke="none">
         <rect x="44" y="27" width="32" height="42" rx="4" />
         <rect x="166" y="4" width="28" height="36" rx="4" />
         <rect x="166" y="56" width="28" height="36" rx="4" opacity=".52" />
@@ -167,7 +168,6 @@
 
 <style>
   .diagram {
-    --dot-pitch: clamp(2.2px, 0.7cqi, 3px);
     max-width: 28rem;
     margin-inline: auto;
     color: var(--primary);
@@ -182,21 +182,10 @@
     color: var(--foreground);
   }
   .diagram .arrow {
-    display: block;
-    position: relative;
+    display: grid;
+    place-items: center;
     width: 100%;
     color: var(--muted-foreground);
-    border-block-start: 2px dotted;
-  }
-  .arrow::after {
-    content: '';
-    position: absolute;
-    width: 7px;
-    aspect-ratio: 1;
-    inset: -4.5px 0 auto auto;
-    border-block-start: 1.5px solid;
-    border-inline-end: 1.5px solid;
-    transform: rotate(45deg);
   }
   .arrow.back {
     transform: rotate(180deg);
@@ -216,20 +205,9 @@
     max-width: 22rem;
   }
   .fork {
-    position: relative;
-    width: 50%;
-    height: 12px;
-    border: 2px dotted var(--muted-foreground);
-    border-bottom: none;
-    margin: 17px auto 7px;
-  }
-  .fork::before {
-    content: '';
-    position: absolute;
-    border-left: 2px dotted var(--muted-foreground);
-    height: 12px;
-    left: calc(50% - 1px);
-    bottom: 100%;
+    display: grid;
+    place-content: center;
+    margin-block: 0.55rem;
   }
   .split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -289,8 +267,8 @@
     flex: none;
     width: 36px;
     aspect-ratio: 1;
+    background: var(--workspace-input);
     border-radius: 50%;
-    border: 1px solid var(--primary);
     font-family: var(--font-mono);
     color: var(--primary);
   }
@@ -305,8 +283,7 @@
     width: 100%;
   }
   .boundary {
-    --dot-pitch: clamp(3px, 0.87cqi, 4px);
-    --cloud-width: calc(17 * var(--dot-pitch));
+    --cloud-width: clamp(3.2rem, 15cqi, 4.25rem);
     display: grid;
     grid-template-columns: 34px 1fr var(--cloud-width) 1fr 34px;
     align-items: center;
@@ -314,18 +291,6 @@
     margin-inline: calc(16.6667% - 17px);
     min-height: 3.5rem;
     position: relative;
-  }
-  .boundary::before,
-  .boundary::after {
-    content: '';
-    position: absolute;
-    height: 100%;
-    border-left: 1px dashed var(--border);
-    left: calc(25% + 8.5px);
-  }
-  .boundary::after {
-    left: auto;
-    right: calc(25% + 8.5px);
   }
   .encrypted {
     display: grid;
@@ -410,10 +375,6 @@
     }
     .boundary {
       justify-items: center;
-    }
-    .boundary::before,
-    .boundary::after {
-      display: none;
     }
     .transfer .labels {
       text-align: left;

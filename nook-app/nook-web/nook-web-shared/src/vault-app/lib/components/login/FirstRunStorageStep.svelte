@@ -78,10 +78,6 @@
   .device-setup-secondary.local-only {
     width: 100%;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--setup-dim);
     text-decoration: none;
-  }
-  .local-only:hover {
-    border-color: var(--setup-ink);
   }
 </style>

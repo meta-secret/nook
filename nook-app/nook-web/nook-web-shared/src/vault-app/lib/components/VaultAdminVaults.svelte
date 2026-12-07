@@ -217,7 +217,7 @@ belong to another identity stored here stay on that identity's card.
 
   <div class="space-y-4" data-testid="vault-admin-vaults-panel">
     {#if newVaultOpen}
-      <div class="border border-border p-4 sm:p-5">
+      <div class="p-4 sm:p-5">
         <LoginNewVaultPanel
           {vault}
           {isVerifying}
@@ -255,12 +255,12 @@ belong to another identity stored here stay on that identity's card.
             editingStoreId.kind === VaultLabelEditorKind.Editing &&
             editingStoreId.storeId === entry.storeId}
           <li
-            class="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-3 border-b border-border/60 p-3 last:border-b-0 md:grid-cols-[2.5rem_minmax(0,1fr)_auto] md:items-start"
+            class="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-3 p-3 md:grid-cols-[2.5rem_minmax(0,1fr)_auto] md:items-start"
             data-testid="vault-admin-entry"
             data-store-id={entry.storeId}
           >
             <div
-              class="flex size-10 items-center justify-center rounded-md border border-border/50 bg-muted/20 text-muted-foreground md:mt-0.5"
+              class="flex size-10 items-center justify-center rounded-md bg-muted/20 text-muted-foreground md:mt-0.5"
               aria-hidden="true"
             >
               <FolderKey
@@ -273,7 +273,7 @@ belong to another identity stored here stay on that identity's card.
             <div class="min-w-0 space-y-2">
               {#if isEditing}
                 <input
-                  class="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+                  class="h-10 w-full rounded-md bg-background px-3 text-sm text-foreground transition-colors placeholder:text-muted-foreground"
                   aria-label={vault.t(I18N_KEYS.VaultManagerNameLabel)}
                   data-testid="vault-admin-name-input"
                   data-store-id={entry.storeId}
@@ -370,7 +370,7 @@ belong to another identity stored here stay on that identity's card.
                   type="button"
                   variant="outline"
                   size="sm"
-                  class="h-10 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  class="h-10 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   data-testid="vault-admin-remove-btn"
                   data-store-id={entry.storeId}
                   title={isActive
@@ -408,7 +408,7 @@ belong to another identity stored here stay on that identity's card.
             </div>
             {#if deletingStoreId === entry.storeId && !isActive}
               <div
-                class="nk-banner col-span-full grid gap-3 border-l-destructive bg-destructive/5 p-4 md:col-span-3"
+                class="nk-banner col-span-full grid gap-3 bg-destructive/5 p-4 md:col-span-3"
                 data-testid="vault-admin-delete-confirmation"
                 data-store-id={entry.storeId}
               >
@@ -424,7 +424,7 @@ belong to another identity stored here stay on that identity's card.
                   })()}
                 </p>
                 <input
-                  class="h-10 w-full max-w-sm border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-foreground/50"
+                  class="h-10 w-full max-w-sm bg-background px-3 text-sm text-foreground"
                   aria-label={vault.t(I18N_KEYS.VaultAdminDeleteName)}
                   placeholder={entry.display_label(unnamedVaultLabel)}
                   data-testid="vault-admin-delete-name"
@@ -459,7 +459,7 @@ belong to another identity stored here stay on that identity's card.
             {/if}
             {#if removingStoreId === entry.storeId && !isActive}
               <div
-                class="nk-banner col-span-full grid gap-3 border-l-destructive bg-destructive/5 p-4 md:col-span-3"
+                class="nk-banner col-span-full grid gap-3 bg-destructive/5 p-4 md:col-span-3"
                 data-testid="vault-admin-remove-confirmation"
                 data-store-id={entry.storeId}
               >

@@ -57,7 +57,7 @@ PIN and this browser's PIN recovery show here too.
     <input
       id="card-pin-input"
       type="password"
-      class="h-9 min-w-0 flex-1 border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+      class="h-9 min-w-0 flex-1 bg-card px-3 text-sm text-foreground"
       autocomplete="current-password"
       bind:value={pin}
       disabled={isVerifying}

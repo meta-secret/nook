@@ -45,7 +45,7 @@ speaks here, and wiping everything Nook keeps in this browser.
   } = $props();
 </script>
 
-<div class="grid min-w-0 divide-y divide-border" data-testid="browser-settings-panel">
+<div class="grid min-w-0" data-testid="browser-settings-panel">
   <section
     class="flex flex-col gap-4 pb-6 sm:flex-row sm:items-center sm:justify-between"
     data-testid="vault-language-section"
@@ -64,7 +64,7 @@ speaks here, and wiping everything Nook keeps in this browser.
       </div>
     </div>
     <div
-      class="inline-flex shrink-0 self-start border border-border sm:self-center"
+      class="inline-flex shrink-0 self-start sm:self-center"
       role="radiogroup"
       aria-label={vault.t(I18N_KEYS.SettingsLanguage)}
       data-testid="language-choice"
@@ -110,7 +110,7 @@ speaks here, and wiping everything Nook keeps in this browser.
     </div>
     {#if deleteConfirmationOpen}
       <div
-        class="nk-banner grid gap-3 border-l-destructive bg-destructive/5 p-4"
+        class="nk-banner grid gap-3 bg-destructive/5 p-4"
         data-testid="delete-local-vault-confirmation"
       >
         <p class="text-sm font-medium text-foreground">
@@ -147,7 +147,7 @@ speaks here, and wiping everything Nook keeps in this browser.
         type="button"
         variant="outline"
         size="sm"
-        class="justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        class="justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive"
         data-testid="delete-local-vault-button"
         onclick={() => (deleteConfirmationOpen = true)}
       >

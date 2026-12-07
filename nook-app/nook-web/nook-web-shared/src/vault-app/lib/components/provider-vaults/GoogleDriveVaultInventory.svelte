@@ -441,7 +441,7 @@ Checking which passkey opens an identity decrypts in memory.
     {#if choice.passkey_check === 'Available'}
       <button
         type="button"
-        class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-left text-sm text-muted-foreground hover:text-foreground disabled:opacity-60"
         data-testid="provider-identity-find-passkey"
         disabled={disabled || workingOn !== ''}
         onclick={() => void checkPasskey(choice)}

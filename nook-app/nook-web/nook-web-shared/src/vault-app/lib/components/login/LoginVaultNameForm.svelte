@@ -67,7 +67,7 @@
       type="text"
       class="{onboarding
         ? 'device-setup-input'
-        : ''} h-10 w-full rounded-none border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
+        : ''} h-10 w-full rounded-none bg-background px-3 text-sm text-foreground transition-colors placeholder:text-muted-foreground"
       placeholder={vault.t(I18N_KEYS.LoginVaultNamePlaceholder)}
       maxlength={VAULT_NAME_MAX_LENGTH}
       autocomplete="off"

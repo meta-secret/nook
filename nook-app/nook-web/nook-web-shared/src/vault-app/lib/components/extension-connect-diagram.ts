@@ -1,3 +1,4 @@
+import { PictogramKind } from "./login/pictogram-kind";
 import { KeyRound, Puzzle, Vault } from "@lucide/svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import type { VaultState } from "$lib/vault.svelte";
@@ -24,6 +25,7 @@ export function extensionConnectDiagram({
     nodes: [
       {
         icons: [Puzzle],
+        artwork: PictogramKind.Extension,
         label: vault.t(I18N_KEYS.ExtensionConsentDiagramExtension),
         testId: "extension-connect-diagram-extension",
         current: true,
@@ -41,6 +43,7 @@ export function extensionConnectDiagram({
       },
       {
         icons: [Vault],
+        artwork: PictogramKind.Vault,
         label: vault.t(I18N_KEYS.ExtensionConsentDiagramVaults),
         testId: "extension-connect-diagram-vaults",
         current: false,

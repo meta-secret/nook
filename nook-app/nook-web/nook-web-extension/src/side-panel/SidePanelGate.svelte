@@ -1,6 +1,6 @@
 <!--
 The panel's gate views (setup, locked, a new identity's key, failure) as one
-companion keytag card centred in the page: the key chain or a square icon
+companion card centred in the page: the key chain or an icon
 tile, then the view's own heading and controls.
 -->
 <script lang="ts">

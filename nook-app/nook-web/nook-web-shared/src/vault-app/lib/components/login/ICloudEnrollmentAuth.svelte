@@ -33,7 +33,7 @@ the person signs in with it, then joins again.
 </script>
 
 <div
-  class="space-y-2 border border-border bg-card p-3"
+  class="space-y-2 bg-card p-3"
   data-testid="enrollment-icloud-auth"
 >
   <p class="text-xs text-pretty text-muted-foreground">

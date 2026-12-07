@@ -107,10 +107,8 @@ is saved sealed like every provider row.
     return found ? found.errorKey : ''
   }
 
-  function inputClass(field: S3DraftField): string {
-    const border = errorOf(field) ? 'border-destructive' : 'border-input'
-    return `flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
-  }
+  const inputClass =
+    'flex h-11 w-full rounded-lg bg-secondary px-3 font-mono text-sm sm:h-10 disabled:opacity-60'
 
   function closeForm(): void {
     formOpen = false
@@ -188,10 +186,7 @@ is saved sealed like every provider row.
   {/if}
 {/snippet}
 
-<div
-  class="mt-3 grid gap-2 border-t border-border pt-3"
-  data-testid="s3-keys-{provider.id}"
->
+<div class="mt-3 grid gap-2 pt-3" data-testid="s3-keys-{provider.id}">
   <p class="nk-label">{vault.t(I18N_KEYS.AuthStorageS3Keys)}</p>
   <ul class="grid gap-1" data-testid="s3-keys-list">
     <li class="flex items-center gap-2 text-xs" data-testid="s3-key-row">
@@ -233,7 +228,7 @@ is saved sealed like every provider row.
   {#if formOpen}
     <form
       novalidate
-      class="grid gap-3 border border-dashed border-border p-3"
+      class="grid gap-3 p-3"
       aria-busy={busy}
       data-testid="s3-add-key-form"
       onsubmit={addKey}
@@ -268,7 +263,7 @@ is saved sealed like every provider row.
           disabled={busy}
           aria-invalid={Boolean(errorOf('accessKeyId'))}
           data-testid="s3-add-key-access-key-id-input"
-          class={inputClass('accessKeyId')}
+          class={inputClass}
           bind:value={draft.accessKeyId}
         />
         {@render fieldError('accessKeyId', 's3-add-key-access-key-id-error')}
@@ -289,7 +284,7 @@ is saved sealed like every provider row.
           disabled={busy}
           aria-invalid={Boolean(errorOf('secretAccessKey'))}
           data-testid="s3-add-key-secret-access-key-input"
-          class={inputClass('secretAccessKey')}
+          class={inputClass}
           bind:value={draft.secretAccessKey}
         />
         {@render fieldError(
@@ -323,7 +318,7 @@ is saved sealed like every provider row.
   {:else}
     <button
       type="button"
-      class="inline-flex w-fit items-center gap-1.5 border border-dashed border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+      class="inline-flex w-fit items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
       disabled={busy}
       data-testid="s3-add-key-btn"
       onclick={() => (formOpen = true)}

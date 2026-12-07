@@ -95,7 +95,7 @@
       bind:value={state.websiteUrl}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderWebsite)}
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
 {:else if selectedType === SecretType.ApiKey}
@@ -109,7 +109,7 @@
       data-testid="secret-label"
       bind:value={state.websiteUrl}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderWebsite)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
     <p class="text-xs text-muted-foreground text-pretty">
       {vault.t(I18N_KEYS.AddSecretApiKeyWebsiteHint)}
@@ -129,7 +129,7 @@
         bind:value={state.username}
         autocomplete="username"
         required
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+        class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
       />
     </div>
     <div class="space-y-1.5">
@@ -144,7 +144,7 @@
           bind:value={state.password}
           autocomplete="new-password"
           required
-          class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          class="flex h-10 w-full rounded-none bg-background py-2 pl-3 pr-10 text-sm"
         />
         <button
           type="button"
@@ -173,7 +173,7 @@
       data-testid="login-notes"
       bind:value={state.notes}
       rows="3"
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex w-full rounded-none bg-background px-3 py-2 text-sm"
     ></textarea>
   </div>
 
@@ -196,9 +196,7 @@
       />
     </button>
     {#if state.showPasswordOptions}
-      <div
-        class="space-y-3 border-t border-border/35 px-4 py-3 sm:border-border"
-      >
+      <div class="space-y-3 px-4 py-3">
         <div class="flex items-center gap-3">
           <label class="text-xs text-muted-foreground" for="password-length"
             >{vault.t(I18N_KEYS.AddSecretLength)}</label
@@ -255,7 +253,7 @@
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderKey)}
       required
       spellcheck="false"
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex w-full rounded-none bg-background px-3 py-2 font-mono text-sm"
     ></textarea>
   </div>
   <div class="space-y-1.5">
@@ -267,7 +265,7 @@
       type="date"
       data-testid="api-key-expiration"
       bind:value={state.expiresAt}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
 {:else if selectedType === SecretType.SeedPhrase}
@@ -281,7 +279,7 @@
       bind:value={state.accountName}
       placeholder="Main wallet"
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
   <div class="space-y-1.5">
@@ -304,7 +302,7 @@
         data-testid="authenticator-issuer"
         bind:value={state.authenticatorIssuer}
         placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderIssuer)}
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+        class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
       />
     </div>
     <div class="space-y-1.5">
@@ -318,7 +316,7 @@
         placeholder={vault.t(
           I18N_KEYS.AddSecretPlaceholderAuthenticatorAccount,
         )}
-        class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+        class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
       />
     </div>
   </div>
@@ -332,7 +330,7 @@
       data-testid="authenticator-website"
       bind:value={state.websiteUrl}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderAuthenticatorWebsite)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
     <p class="text-xs text-muted-foreground text-pretty">
       {vault.t(I18N_KEYS.AddSecretAuthenticatorWebsiteHint)}
@@ -350,7 +348,7 @@
       required
       spellcheck="false"
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderAuthenticatorSecret)}
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex w-full rounded-none bg-background px-3 py-2 font-mono text-sm"
     ></textarea>
     <p class="text-xs text-muted-foreground text-pretty">
       {vault.t(I18N_KEYS.AddSecretAuthenticatorSecretHint)}
@@ -368,7 +366,7 @@
       bind:value={state.cardTitle}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderTitle)}
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
   <div class="space-y-1.5">
@@ -382,7 +380,7 @@
       bind:value={state.cardholderName}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderCardholder)}
       autocomplete="cc-name"
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
   <div class="space-y-1.5">
@@ -400,7 +398,7 @@
         inputmode="numeric"
         required
         spellcheck="false"
-        class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+        class="flex h-10 w-full rounded-none bg-background py-2 pl-3 pr-10 font-mono text-sm"
       />
       <button
         type="button"
@@ -435,7 +433,7 @@
           autocomplete="cc-exp-month"
           inputmode="numeric"
           maxlength="2"
-          class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
         />
         <input
           id="credit-card-exp-year"
@@ -447,7 +445,7 @@
           autocomplete="cc-exp-year"
           inputmode="numeric"
           maxlength="4"
-          class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
         />
       </div>
     </div>
@@ -465,7 +463,7 @@
           autocomplete="cc-csc"
           inputmode="numeric"
           spellcheck="false"
-          class="flex h-10 w-full rounded-none border border-input bg-background py-2 pl-3 pr-10 font-mono text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+          class="flex h-10 w-full rounded-none bg-background py-2 pl-3 pr-10 font-mono text-sm"
         />
         <button
           type="button"
@@ -495,7 +493,7 @@
       bind:value={state.cardNotes}
       rows="3"
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderNotes)}
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex w-full rounded-none bg-background px-3 py-2 text-sm"
     ></textarea>
   </div>
 {:else if selectedType === SecretType.FileAttachment}
@@ -508,7 +506,7 @@
       data-testid="file-attachment-title"
       bind:value={state.fileTitle}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderFileTitle)}
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
   <div class="space-y-1.5">
@@ -520,7 +518,7 @@
       type="file"
       data-testid="file-attachment-input"
       onchange={(event) => void handleFileSelected(event)}
-      class="flex w-full rounded-none border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-none file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex w-full rounded-none bg-background px-3 py-2 text-sm file:mr-3 file:rounded-none file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium"
     />
     <p class="text-xs text-muted-foreground text-pretty">
       {(() => {
@@ -568,7 +566,7 @@
       bind:value={state.noteTitle}
       placeholder="Recovery instructions"
       required
-      class="flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring"
+      class="flex h-10 w-full rounded-none bg-background px-3 text-sm"
     />
   </div>
   <div class="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1.5">

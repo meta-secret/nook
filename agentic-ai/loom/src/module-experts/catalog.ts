@@ -358,6 +358,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/join/JoinThisDevice.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/join/ReceiverOfflineCopy.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/join/enrollment-presentation.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/DeviceLocations.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/FirstRunSyncStep.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/LoginCreateVaultChooser.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/first-run-recover-state.ts',

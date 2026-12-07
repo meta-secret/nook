@@ -1,4 +1,5 @@
 import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import type { UserConfig } from "vite";
 import { defineConfig } from "vitest/config";
@@ -33,7 +34,7 @@ const sentinelViteConfig: UserConfig = {
   define: {
     "import.meta.env.VITE_SIMPLE_APP_URL": JSON.stringify(simpleAppUrl),
   },
-  publicDir: new URL("../nook-web-app/public", import.meta.url).pathname,
+  publicDir: fileURLToPath(new URL("../nook-web-app/public", import.meta.url)),
   plugins: [privateOpenPgp, tailwindcss(), svelte(), sentinelSpa],
   resolve: {
     alias: {

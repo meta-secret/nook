@@ -107,7 +107,7 @@ and one unlocked without any.
           autocomplete="off"
           aria-describedby="identity-rename-visibility"
           disabled={control.busy}
-          class="h-9 min-w-0 flex-1 border border-border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+          class="h-9 min-w-0 flex-1 bg-card px-3 text-sm"
           bind:value={draft}
           data-testid="identity-rename-input"
         />

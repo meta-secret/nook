@@ -350,10 +350,10 @@
     : 'justify-start gap-3 px-3 py-2 text-left'}
   <div
     class={[
-      'grid w-full min-w-0 divide-border border border-border bg-background',
+      'grid w-full min-w-0 bg-background',
       displayed
-        ? 'grid-cols-[1fr_1fr_1.28fr] divide-x @md:grid-cols-3'
-        : 'max-w-[22rem] grid-cols-1 divide-y',
+        ? 'grid-cols-[1fr_1fr_1.28fr] @md:grid-cols-3'
+        : 'max-w-[22rem] grid-cols-1',
     ]}
     data-testid="keyring-actions"
   >
@@ -361,7 +361,7 @@
       type="button"
       size="sm"
       variant="ghost"
-      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal {alignment}"
       data-testid="identity-new"
       aria-label={vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
       title={vault.t(I18N_KEYS.WorkspaceNewIdentityDescription)}
@@ -378,7 +378,7 @@
       type="button"
       size="sm"
       variant="ghost"
-      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal {alignment}"
       data-testid="identity-recover"
       aria-label={vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
       title={vault.t(I18N_KEYS.WorkspaceRecoverIdentityDescription)}
@@ -395,7 +395,7 @@
       type="button"
       size="sm"
       variant="ghost"
-      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal text-muted-foreground focus-visible:ring-inset focus-visible:ring-offset-0 {alignment}"
+      class="h-auto min-h-11 min-w-0 rounded-none whitespace-normal text-muted-foreground {alignment}"
       data-testid="access-check-open-btn"
       aria-label={vault.t(I18N_KEYS.AccessCheckOpen)}
       disabled={busy}
@@ -449,7 +449,7 @@
     >
       {@render unlockPanel()}
       {#if canAddVault && !currentCardShown}
-        <div class="mt-5 border-t border-border pt-3">
+        <div class="mt-5 pt-3">
           <button
             type="button"
             class="nk-vault-row nk-vault-row-add text-muted-foreground hover:text-foreground"

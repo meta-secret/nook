@@ -121,11 +121,11 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     ).toBeHidden()
 
     await popupPage.getByTestId('device-protection-create-new-choice').click()
+    await expect(popupPage.getByTestId('device-mode-select')).toBeHidden()
+    await popupPage.locator('summary', { hasText: 'Advanced settings' }).click()
     await expect(
-      popupPage
-        .getByTestId('device-mode-select')
-        .locator('[aria-checked="true"]'),
-    ).toHaveText('Standard')
+      popupPage.getByRole('radio', { name: 'Standard', exact: true }),
+    ).toBeChecked()
     await expect(
       popupPage.getByTestId('device-protection-setup-btn'),
     ).toHaveText('Create passkey')

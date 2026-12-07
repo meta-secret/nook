@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { Check, FileKey2, KeyRound, QrCode, Vault, X } from '@lucide/svelte'
+  import {
+    ArrowDown,
+    ArrowRight,
+    Check,
+    FileKey2,
+    KeyRound,
+    QrCode,
+    Vault,
+    X,
+  } from '@lucide/svelte'
   import { HelpArticleId, type HelpArticle } from '$lib/content/help'
 
   let { article }: { article: HelpArticle } = $props()
@@ -41,7 +50,7 @@
         <small>{visual.labels.qrSet}</small>
       </span>
     </div>
-    <span class="merge" aria-hidden="true"></span>
+    <span class="merge" aria-hidden="true"><ArrowRight /></span>
     <div class="destination">
       <Vault aria-hidden="true" />
       {visual.labels.destination}
@@ -56,7 +65,7 @@
         ></span
       >
     </div>
-    <div class="fork" aria-hidden="true"></div>
+    <div class="fork" aria-hidden="true"><ArrowDown /></div>
     <div class="site">
       <small>{visual.labels.matchingSite}</small>
       <code>{visual.labels.exampleSite}</code>
@@ -109,11 +118,6 @@
 
   thead {
     color: var(--muted-foreground);
-    border-bottom: 1px solid var(--border);
-  }
-
-  tbody tr + tr {
-    border-top: 1px dotted var(--border);
   }
 
   th span,
@@ -171,33 +175,7 @@
 
   .merge {
     grid-column: 2;
-    align-self: stretch;
-    position: relative;
-    background: linear-gradient(var(--primary), var(--primary)) 100% 50% / 50%
-      1px no-repeat;
-  }
-
-  .merge::before,
-  .merge::after,
-  .fork::before {
-    content: '';
-    position: absolute;
-  }
-
-  .merge::before {
-    inset: calc(25% - 0.38rem) 50% calc(25% - 0.38rem) 0;
-    border: 1px dotted var(--muted-foreground);
-    border-inline-start: 0;
-  }
-
-  .merge::after {
-    top: 50%;
-    right: 0;
-    width: 0.45rem;
-    height: 0.45rem;
-    border-top: 1.5px solid var(--primary);
-    border-right: 1.5px solid var(--primary);
-    transform: translateY(-50%) rotate(45deg);
+    justify-self: center;
   }
 
   .destination {
@@ -231,19 +209,9 @@
   }
 
   .fork {
-    width: 50%;
-    height: 0.8rem;
-    margin-top: 0.8rem;
-    position: relative;
-    border: 1px dotted var(--muted-foreground);
-    border-bottom: 0;
-  }
-
-  .fork::before {
-    inset-inline-start: 50%;
-    bottom: 100%;
-    height: 0.8rem;
-    border-inline-start: 1px solid var(--muted-foreground);
+    display: grid;
+    place-content: center;
+    margin-block: 0.15rem;
   }
 
   code {

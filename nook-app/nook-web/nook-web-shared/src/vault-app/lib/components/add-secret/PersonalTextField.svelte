@@ -21,7 +21,7 @@
   } = $props()
 
   const inputClass =
-    'flex h-10 w-full rounded-none border border-input bg-background px-3 text-sm focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring'
+    'flex h-10 w-full rounded-none bg-secondary px-3 text-sm'
 
   const hintId = $derived(`${field.testId}-hint`)
 

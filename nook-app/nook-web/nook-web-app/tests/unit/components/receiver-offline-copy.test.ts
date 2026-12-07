@@ -201,9 +201,17 @@ test('keeps an already-held copy in Step 04 until the signed invitation finishes
       view.getByTestId('receiver-connection-status').textContent,
     ).toContain(en.receiver.connecting),
   )
+  const heading = view.getByRole('heading', {
+    level: 1,
+    name: en.receiver.connect_device,
+  })
   expect(
-    view.getByRole('heading', { name: en.receiver.connect_device }),
-  ).toBeTruthy()
+    view.getAllByRole('heading', { name: en.receiver.connect_device }),
+  ).toEqual([heading])
+  expect(view.getByRole('region', { name: en.receiver.connect_device })).toBe(
+    view.getByTestId('receiver-offline-copy'),
+  )
+  expect(document.activeElement).toBe(heading)
   expect(view.queryByTestId('receiver-device-count')).toBeFalsy()
   expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
   vault.isInviteBusy = false

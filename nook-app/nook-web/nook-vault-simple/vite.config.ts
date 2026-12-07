@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import type * as VaultWasm from "../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js";
 import tailwindcss from "@tailwindcss/vite";
@@ -123,7 +124,7 @@ const simpleViteConfig: UserConfig = {
     "import.meta.env.VITE_SIMPLE_APP_URL": JSON.stringify(simpleAppUrl),
     "import.meta.env.VITE_SITE_URL": JSON.stringify(siteUrl.replace(/\/$/, "")),
   },
-  publicDir: new URL("../nook-web-app/public", import.meta.url).pathname,
+  publicDir: fileURLToPath(new URL("../nook-web-app/public", import.meta.url)),
   plugins: [
     privateOpenPgp,
     tailwindcss(),

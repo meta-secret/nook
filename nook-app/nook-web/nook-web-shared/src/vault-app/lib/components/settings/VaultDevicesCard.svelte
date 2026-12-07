@@ -144,7 +144,7 @@ adding a device live on the Devices page around this list.
 
     {#if sortedMembers.length === 0}
       <div
-        class="border border-border px-3 py-4 text-center text-sm text-muted-foreground"
+        class="px-3 py-4 text-center text-sm text-muted-foreground"
         data-testid="vault-devices-empty"
       >
         {vault.t(I18N_KEYS.DevicesCardNoDevices)}
@@ -162,7 +162,7 @@ adding a device live on the Devices page around this list.
           {@const canRevoke = members.length > 1}
           {@const approval = memberApprovalTag(member.approvedBy)}
           <li
-            class="border border-border bg-card p-3"
+            class="bg-card p-3"
             data-testid="vault-member-row"
             data-app-id={member.appId}
           >
@@ -184,7 +184,7 @@ adding a device live on the Devices page around this list.
                       id={`rename-${member.appId}`}
                       bind:value={renameLabel}
                       maxlength="80"
-                      class="h-9 w-full rounded-md border border-border/45 bg-background/80 px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      class="h-9 w-full rounded-md bg-background/80 px-3 text-sm text-foreground"
                       data-testid="device-rename-input"
                     />
                   {:else}
@@ -248,7 +248,7 @@ adding a device live on the Devices page around this list.
                     type="button"
                     size="sm"
                     variant="outline"
-                    class="border-border/50 px-2"
+                    class="px-2"
                     disabled={isBusy}
                     aria-label={vault.t(I18N_KEYS.DevicesCardCancelRename)}
                     onclick={() => {
@@ -323,7 +323,7 @@ adding a device live on the Devices page around this list.
 
             {#if isConfirmingRevoke}
               <div
-                class="mt-3 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                class="mt-3 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive"
                 data-testid="device-revoke-confirm"
               >
                 <div
@@ -345,7 +345,7 @@ adding a device live on the Devices page around this list.
                       type="button"
                       size="sm"
                       variant="outline"
-                      class="h-8 border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      class="h-8 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={isBusy}
                       data-testid="device-revoke-cancel"
                       onclick={() =>
@@ -376,7 +376,7 @@ adding a device live on the Devices page around this list.
 
             {#if detailsAppId.kind === MemberDetailsKind.Expanded && detailsAppId.appId === member.appId}
               <dl
-                class="mt-3 space-y-2 border-t border-border/30 pt-3 text-xs"
+                class="mt-3 space-y-2 pt-3 text-xs"
                 data-testid="device-technical-details"
               >
                 <div class="flex items-center justify-between gap-3">

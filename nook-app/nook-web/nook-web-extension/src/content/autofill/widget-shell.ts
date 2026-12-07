@@ -37,7 +37,7 @@ import {
 
 import { workflowUi } from './workflow-ui'
 import {
-  IN_PAGE_SURFACE_TOKENS,
+  IN_PAGE_SURFACE_THEME,
   WIDGET_HOST_ID,
   inPageSurfaceMount,
 } from '../in-page-surface'
@@ -50,9 +50,9 @@ const WIDGET_PANEL_STYLES = `
       z-index: 2147483647;
       top: 18px;
       right: 18px;
-      ${IN_PAGE_SURFACE_TOKENS}
-      filter: drop-shadow(0 18px 36px rgb(0 0 0 / 45%));
+      filter: drop-shadow(0 12px 24px rgb(0 0 0 / 22%));
     }
+    ${IN_PAGE_SURFACE_THEME}
     :host(.dragging) {
       cursor: grabbing;
       user-select: none;
@@ -69,37 +69,27 @@ const WIDGET_PANEL_STYLES = `
       overflow-y: auto;
       display: grid;
       gap: 14px;
-      padding: 12px 14px 16px;
-      background: var(--nk-border);
-      color: var(--nk-fg);
-      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-      clip-path: polygon(0 0, calc(100% - var(--nk-cut)) 0, 100% var(--nk-cut), 100% 100%, 0 100%);
-    }
-    .panel::before {
-      content: '';
-      position: absolute;
-      inset: 1px;
-      z-index: -1;
+      padding: 14px 16px 18px;
+      border-radius: 14px;
       background: var(--nk-card);
-      clip-path: polygon(0 0, calc(100% - var(--nk-cut) + 0.41px) 0, 100% calc(var(--nk-cut) - 0.41px), 100% 100%, 0 100%);
+      color: var(--nk-fg);
+      font-family: var(--workspace-ui-font);
     }
     .panel.is-collapsed {
       width: auto;
       gap: 0;
       padding: 0;
       overflow: visible;
+      border: 0;
       background: transparent;
-      clip-path: none;
     }
-    .panel.is-collapsed::before { display: none; }
     .toolbar {
       display: grid;
       grid-template-columns: auto 1fr auto auto;
       align-items: center;
       gap: 8px;
       margin: 0 -2px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--nk-border);
+      padding-bottom: 2px;
       cursor: grab;
       touch-action: none;
       user-select: none;
@@ -121,7 +111,7 @@ const WIDGET_PANEL_STYLES = `
       height: 28px;
       padding: 0;
       border: 0;
-      border-radius: 3px;
+      border-radius: 8px;
       background: transparent;
       color: var(--nk-muted);
       cursor: pointer;
@@ -131,12 +121,9 @@ const WIDGET_PANEL_STYLES = `
     .step-label {
       margin: 0;
       color: var(--nk-muted);
-      font-family: var(--nk-mono);
-      font-size: 10.5px;
+      font-size: 12px;
       font-weight: 500;
-      letter-spacing: 0.14em;
       text-align: left;
-      text-transform: uppercase;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -153,8 +140,8 @@ const WIDGET_PANEL_STYLES = `
       justify-content: space-between;
       gap: 6px 10px;
       padding: 8px 10px;
-      border: 1px solid var(--nk-border);
       background: var(--nk-bg);
+      border-radius: 8px;
     }
     .site-context {
       display: flex;
@@ -163,35 +150,33 @@ const WIDGET_PANEL_STYLES = `
       min-width: 0;
       max-width: 100%;
       margin: 0;
-      overflow: hidden;
+      overflow-wrap: anywhere;
       color: var(--nk-fg);
       font-family: var(--nk-mono);
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 500;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
     .site-context::before {
       content: '';
       flex: none;
       width: 6px;
       height: 6px;
+      border-radius: 50%;
       background: var(--nk-muted);
     }
     .vault-status {
       margin: 0;
       padding: 2px 7px;
-      border: 1px solid var(--nk-border);
+      background: var(--workspace-bubble);
       color: var(--nk-muted);
-      font-family: var(--nk-mono);
-      font-size: 10.5px;
+      border-radius: 6px;
+      font-size: 12px;
       font-weight: 500;
-      letter-spacing: 0.04em;
       white-space: nowrap;
     }
     .vault-status[data-state='vault-connected'],
     .vault-status[data-state='credential-available'] {
-      border-color: color-mix(in oklab, var(--nk-success) 45%, transparent);
+      background: color-mix(in srgb, var(--nk-success) 12%, var(--nk-bg));
       color: var(--nk-success);
     }
     .vault-status[data-state='vault-not-connected'],
@@ -199,7 +184,7 @@ const WIDGET_PANEL_STYLES = `
     .vault-status[data-state='vault-locked'],
     .vault-status[data-state='no-matching-credential'],
     .vault-status[data-state='unavailable'] {
-      border-color: color-mix(in oklab, var(--nk-warning) 45%, transparent);
+      background: color-mix(in srgb, var(--nk-warning) 12%, var(--nk-bg));
       color: var(--nk-warning);
     }
     .vault-status[data-state='vault-locked'],
@@ -222,36 +207,40 @@ const WIDGET_PANEL_STYLES = `
       line-height: 1.45;
       text-align: left;
     }
-    /* The three steps as a stepper: square marks joined by a rail; the
-     * current one lit, finished ones green. */
-    .pilot-site-message { margin:0; padding:9px 11px; border-left:2px solid var(--nk-warning); background:var(--nk-bg); color:var(--nk-fg); font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
-    .pilot-site-message-label { display:block; margin-bottom:3px; color:var(--nk-muted); font-family:var(--nk-mono); font-size:10.5px; letter-spacing:0.12em; text-transform:uppercase; }
-    .pilot-checklist { list-style:none; margin:0; padding:2px 0; display:grid; gap:0; min-width:0; }
-    .pilot-checklist-step { position:relative; display:flex; gap:11px; align-items:flex-start; min-width:0; padding-bottom:12px; color:var(--nk-muted); font-size:13px; line-height:1.35; }
-    .pilot-checklist-step:last-child { padding-bottom:0; }
-    .pilot-checklist-step:not(:last-child)::after { content:''; position:absolute; left:10px; top:24px; bottom:2px; width:1px; background:var(--nk-border); }
-    .pilot-checklist-mark { display:grid; place-items:center; flex:0 0 21px; width:21px; height:21px; border:1px solid var(--nk-input); background:var(--nk-bg); color:inherit; font-family:var(--nk-mono); font-size:10.5px; font-weight:600; }
-    .pilot-checklist-copy { min-width:0; overflow-wrap:anywhere; padding-top:1px; }
-    .pilot-checklist-label { display:block; }
-    .pilot-checklist-detail { display:block; margin-top:2px; font-size:12px; line-height:1.45; font-weight:400; color:var(--nk-muted); }
-    .pilot-checklist-step[data-state='Current'] { color:var(--nk-fg); font-weight:600; }
-    .pilot-checklist-step[data-state='Current'] .pilot-checklist-mark { border-color:var(--nk-primary); background:var(--nk-primary); color:var(--nk-primary-fg); }
-    .pilot-checklist-step[data-state='Done'] .pilot-checklist-mark { border-color:color-mix(in oklab, var(--nk-success) 60%, transparent); color:var(--nk-success); }
-    .pilot-checklist-step[data-state='Done']:not(:last-child)::after { background:color-mix(in oklab, var(--nk-success) 45%, transparent); }
-    .pilot-checklist-step[data-state='Attention'] .pilot-checklist-mark { border-color:color-mix(in oklab, var(--nk-warning) 60%, transparent); color:var(--nk-warning); }
+    .pilot-site-message {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--nk-warning) 10%, var(--nk-card));
+      color: var(--nk-fg);
+      font-size: 13px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+    .pilot-site-message-label { display: block; margin-bottom: 3px; color: var(--nk-warning); font-size: 12px; font-weight: 600; }
+    .pilot-checklist { list-style: none; margin: 0; padding: 2px 0; display: grid; gap: 12px; min-width: 0; }
+    .pilot-checklist-step { display: flex; gap: 11px; align-items: flex-start; min-width: 0; color: var(--nk-muted); font-size: 13px; line-height: 1.35; }
+    .pilot-checklist-mark { display: grid; place-items: center; flex: 0 0 21px; width: 21px; height: 21px; border-radius: 50%; background: var(--workspace-bubble); color: inherit; font-size: 11px; font-weight: 600; }
+    .pilot-checklist-copy { min-width: 0; overflow-wrap: anywhere; padding-top: 1px; }
+    .pilot-checklist-label { display: block; }
+    .pilot-checklist-detail { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; font-weight: 400; color: var(--nk-muted); }
+    .pilot-checklist-step[data-state='Current'] { color: var(--nk-fg); font-weight: 600; }
+    .pilot-checklist-step[data-state='Current'] .pilot-checklist-mark { background: var(--nk-primary); color: var(--nk-primary-fg); }
+    .pilot-checklist-step[data-state='Done'] .pilot-checklist-mark { background: color-mix(in srgb, var(--nk-success) 12%, var(--nk-card)); color: var(--nk-success); }
+    .pilot-checklist-step[data-state='Attention'] .pilot-checklist-mark { background: color-mix(in srgb, var(--nk-warning) 12%, var(--nk-card)); color: var(--nk-warning); }
     .inline-login-picker {
       width: 100%;
       height: max(80px, min(420px, calc(100dvh - 360px)));
       min-width: 0;
-      border: 1px solid var(--nk-border);
-      color-scheme: dark;
+      border: 0;
+      color-scheme: inherit;
+      border-radius: 8px;
     }
     .inline-login-picker-cancel {
       min-height: 44px;
       margin: 0 auto;
     }
-    /* Folded, Pilot is one keytag-cut chip: the mark and the step count
-     * side by side, nothing overlapping or spilling outside it. */
+    /* Folded, Pilot shows the mark and current step together. */
     .collapsed-launch {
       appearance: none;
       position: relative;
@@ -262,21 +251,13 @@ const WIDGET_PANEL_STYLES = `
       height: 40px;
       padding: 0 14px 0 9px;
       border: 0;
-      background: var(--nk-border);
+      border-radius: 10px;
+      background: var(--nk-card);
       color: var(--nk-fg);
       cursor: grab;
       touch-action: none;
-      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
     }
-    .collapsed-launch::before {
-      content: '';
-      position: absolute;
-      inset: 1px;
-      z-index: -1;
-      background: var(--nk-card);
-      clip-path: polygon(0 0, calc(100% - 10px + 0.41px) 0, 100% calc(10px - 0.41px), 100% 100%, 0 100%);
-    }
-    .collapsed-launch:hover::before {
+    .collapsed-launch:hover {
       background: var(--nk-raised);
     }
     .collapsed-mark {
@@ -289,8 +270,7 @@ const WIDGET_PANEL_STYLES = `
     }
     .collapsed-progress {
       color: var(--nk-muted);
-      font: 600 11px/1 var(--nk-mono);
-      letter-spacing: 0.06em;
+      font: 600 12px/1 var(--workspace-ui-font);
       pointer-events: none;
     }
     .account-list {
@@ -301,7 +281,7 @@ const WIDGET_PANEL_STYLES = `
     button.secondary-button {
       appearance: none;
       min-height: 40px;
-      border-radius: 3px;
+      border-radius: 8px;
       cursor: pointer;
       font: inherit;
       font-size: 13px;
@@ -313,16 +293,16 @@ const WIDGET_PANEL_STYLES = `
       opacity: 0.68;
     }
     .primary-button {
-      border: 1px solid transparent;
+      border: 0;
       background: var(--nk-primary);
       color: var(--nk-primary-fg);
     }
-    .primary-button:hover:not(:disabled) {
-      background: color-mix(in oklab, var(--nk-primary) 90%, black);
+    .primary-button:hover:not(:disabled, :focus-visible) {
+      background: color-mix(in oklab, var(--nk-primary) 88%, var(--nk-primary-fg));
     }
     .secondary-button {
-      border: 1px solid var(--nk-border);
-      background: transparent;
+      border: 0;
+      background: var(--workspace-bubble);
       color: var(--nk-fg);
     }
     .secondary-button:hover:not(:disabled) {
@@ -337,16 +317,13 @@ const WIDGET_PANEL_STYLES = `
       background: transparent;
       color: var(--nk-muted);
       cursor: pointer;
-      font: 500 12px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+      font: 500 12px/1.2 var(--workspace-ui-font);
       text-decoration: underline;
-      text-decoration-color: var(--nk-input);
+      text-decoration-color: var(--nk-muted);
       text-underline-offset: 3px;
     }
     .text-button:hover { color: var(--nk-fg); text-decoration-color: var(--nk-fg); }
-    button:focus-visible {
-      outline: 2px solid oklch(0.66 0.1 275 / 60%);
-      outline-offset: 2px;
-    }
+    .collapsed-launch:focus-visible .collapsed-progress { color: inherit; }
   `
 
 type BuildEnrollmentFlowHostArgs = {

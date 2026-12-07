@@ -20,7 +20,7 @@
   const field = $derived(
     onboarding
       ? 'device-setup-input w-full'
-      : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30',
+      : 'w-full rounded-md bg-secondary px-3 py-2 text-sm',
   )
 
   async function submit(event: SubmitEvent): Promise<void> {

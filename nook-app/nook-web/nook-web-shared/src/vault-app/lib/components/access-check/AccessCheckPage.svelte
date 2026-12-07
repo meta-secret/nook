@@ -175,11 +175,9 @@ keeps one live action button: preparing a source comes first, then Check.
   data-testid="access-check-page"
 >
   <Card
-    class="gap-0 overflow-hidden border-border bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm"
+    class="gap-0 overflow-hidden bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm"
   >
-    <CardHeader
-      class="gap-0 space-y-0 border-b border-border/60 px-4 pb-3 pt-3 sm:px-5"
-    >
+    <CardHeader class="gap-0 space-y-0 px-4 pb-3 pt-3 sm:px-5">
       <div class="flex items-center gap-3">
         <BackButton
           label={vault.t(I18N_KEYS.CommonBack)}

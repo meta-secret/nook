@@ -210,7 +210,9 @@
   data-testid="secret-detail"
 >
   <header class="flex flex-wrap items-start gap-3.5">
-    <span class="nk-tile nk-tile-lg"><Icon class="size-[18px]" /></span>
+    <span class="nk-tile nk-tile-lg" data-secret-type={item.typeName}>
+      <Icon class="size-[18px]" />
+    </span>
     <div class="min-w-0 flex-1">
       <h3
         class="text-lg font-semibold [overflow-wrap:anywhere] sm:text-xl"
@@ -456,7 +458,7 @@
                 {#each reveal.record.backupCodes as backupCode, backupIndex (`${backupCode}-${backupIndex}`)}
                   {@const backupCopy = copies.backup(backupIndex)}
                   <li
-                    class="flex items-center justify-between gap-2 border-b border-dotted border-border py-0.5"
+                    class="flex items-center justify-between gap-2 py-0.5"
                   >
                     <code class="break-all">{backupCode}</code>
                     {#if backupCopy.kind === SlotCopyKind.Available}

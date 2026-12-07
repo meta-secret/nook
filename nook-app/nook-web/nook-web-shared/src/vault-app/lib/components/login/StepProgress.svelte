@@ -26,12 +26,12 @@ once done. A `current` past the last step shows every step done.
   {#each steps as label, index (label)}
     <li
       class={[
-        "flex items-center gap-1.5 border-t-2 pt-2",
+        "flex items-center gap-1.5 pt-2",
         index < current
-          ? "border-success text-success"
+          ? "text-success"
           : index === current
-            ? "border-foreground text-foreground"
-            : "border-border text-muted-foreground",
+            ? "text-foreground"
+            : "text-muted-foreground",
       ]}
       {...index === current ? { "aria-current": "step" } : {}}
     >

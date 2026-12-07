@@ -60,7 +60,6 @@
   .invite-row {
     --marker-size: 1.375rem;
     --invite-inset: calc(var(--marker-size) + 0.75rem);
-    --rule: var(--setup-rule, var(--border));
     --ink: var(--setup-ink, var(--foreground));
     --quiet: var(--setup-quiet, var(--muted-foreground));
     position: relative;
@@ -74,16 +73,6 @@
   .invite-row:not(:last-child) {
     padding-block-end: 1.25rem;
   }
-  .invite-row:not(:last-child, .handoff)::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: calc(var(--marker-size) / 2 - 0.5px);
-    inset-block: calc(var(--marker-size) + 0.25rem) 0.25rem;
-    border-inline-start: 1px dashed var(--rule);
-  }
-  .invite-row[data-state='complete']::before {
-    border-inline-start: 1px solid var(--quiet);
-  }
   .marker {
     position: absolute;
     inset-inline-start: 0;
@@ -92,19 +81,18 @@
     place-items: center;
     width: var(--marker-size);
     height: var(--marker-size);
-    border: 1px solid var(--rule);
     border-radius: 50%;
+    background: var(--workspace-input);
     font: 0.75rem var(--font-mono, monospace);
     color: var(--quiet);
   }
   [data-state='active'] .marker {
     color: var(--setup-canvas, var(--background));
-    border-color: var(--ink);
     background: var(--ink);
   }
   [data-state='complete'] .marker {
-    color: var(--ink);
-    border-color: var(--quiet);
+    background: color-mix(in srgb, var(--success) 15%, var(--setup-canvas, var(--background)));
+    color: var(--success);
   }
   h3 {
     min-height: var(--marker-size);
@@ -112,13 +100,6 @@
     font-size: 0.9375rem;
     font-weight: 600;
     color: var(--ink);
-  }
-  h3:focus {
-    outline: none;
-  }
-  .invite-row:has(> h3:focus-visible) .marker {
-    outline: 1px solid var(--quiet);
-    outline-offset: 2px;
   }
   [data-state='pending'] h3 {
     color: var(--quiet);

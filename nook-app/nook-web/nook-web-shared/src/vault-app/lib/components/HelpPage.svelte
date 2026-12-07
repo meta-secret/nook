@@ -88,13 +88,13 @@
       <h1
         bind:this={title}
         tabindex="-1"
-        class="text-2xl font-semibold tracking-tight outline-none sm:text-3xl"
+        class="text-2xl font-semibold tracking-tight sm:text-3xl"
       >
         {vault.t(I18N_KEYS.HelpTitle)}
       </h1>
     </div>
     <div
-      class="flex min-h-11 w-full items-center gap-2 border border-input bg-card pl-3 focus-within:ring-2 focus-within:ring-ring md:max-w-sm"
+      class="flex min-h-11 w-full items-center gap-2 bg-card pl-3 md:max-w-sm"
     >
       <Search
         class="size-4 shrink-0 text-muted-foreground"
@@ -102,7 +102,7 @@
       />
       <input
         type="search"
-        class="min-w-0 flex-1 bg-transparent py-2 pr-2 outline-none placeholder:text-muted-foreground md:text-sm [&::-webkit-search-cancel-button]:hidden"
+        class="min-w-0 flex-1 bg-transparent py-2 pr-2 placeholder:text-muted-foreground md:text-sm [&::-webkit-search-cancel-button]:hidden"
         aria-label={vault.t(I18N_KEYS.HelpSearch)}
         placeholder={vault.t(I18N_KEYS.HelpSearch)}
         data-testid="help-search"
@@ -115,7 +115,7 @@
       />
       {#if query}
         <button
-          class="grid size-11 shrink-0 place-items-center text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          class="grid size-11 shrink-0 place-items-center text-muted-foreground hover:bg-accent"
           type="button"
           data-testid="help-search-clear"
           aria-label={vault.t(I18N_KEYS.HelpClearSearch)}

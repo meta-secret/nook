@@ -124,7 +124,7 @@
               class="symbol"
               viewBox="0 0 86 62"
               fill="none"
-              stroke="currentColor"
+              stroke="none"
               stroke-width="1.65"
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -149,7 +149,6 @@
   }
   figure {
     margin: 0;
-    border: 1px solid var(--border);
     background: var(--background);
     padding: 12px;
   }
@@ -176,38 +175,29 @@
     overflow: visible;
   }
   .symbol :global(.metal) {
-    fill: var(--secondary);
+    fill: light-dark(#8d9da9, #9fadb6);
   }
   .symbol :global(.face),
   .symbol :global(.seal) {
-    fill: var(--card);
+    fill: light-dark(#607687, #607487);
   }
   .symbol :global(.detail) {
+    stroke: light-dark(#334a5a, #c1d1db);
     stroke-width: 1.2;
   }
   .symbol :global(.accent-line) {
-    stroke: var(--ring);
+    stroke: light-dark(#3e5663, #d9e7eb);
     stroke-width: 2.2;
-  }
-  li:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    top: 31px;
-    left: 87px;
-    right: 0;
-    height: 1px;
-    background: var(--muted-foreground);
   }
   li:not(:last-child)::after {
     content: '';
     position: absolute;
-    top: 29px;
+    top: 28px;
     right: 0;
-    width: 5px;
-    height: 5px;
-    border-right: 1px solid var(--muted-foreground);
-    border-top: 1px solid var(--muted-foreground);
-    transform: rotate(45deg);
+    width: 0.625rem;
+    height: 0.75rem;
+    background: var(--muted-foreground);
+    clip-path: polygon(0 0, 72% 50%, 0 100%, 28% 50%);
   }
   .step-label {
     font-size: 0.8125rem;
@@ -233,13 +223,6 @@
     .step-label {
       font-size: 0.875rem;
       line-height: 1.4;
-    }
-    li:not(:last-child)::before {
-      top: calc(50% + 23px);
-      bottom: -9px;
-      left: 35px;
-      width: 1px;
-      height: auto;
     }
     li:not(:last-child)::after {
       display: none;

@@ -13,7 +13,7 @@
 <details class="group min-w-0">
   <summary
     aria-label={name + ' · ' + label}
-    class="inline-flex min-h-11 max-w-full cursor-pointer list-none flex-wrap items-center gap-x-1.5 rounded-sm hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+    class="inline-flex min-h-11 max-w-full cursor-pointer list-none flex-wrap items-center gap-x-1.5 rounded-sm hover:underline hover:underline-offset-4 [&::-webkit-details-marker]:hidden"
   >
     {@render children()}
     <ChevronDown

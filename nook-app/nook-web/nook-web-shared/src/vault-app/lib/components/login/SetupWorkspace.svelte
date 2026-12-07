@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { ArrowDown, Check } from '@lucide/svelte'
+  import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
@@ -13,6 +13,7 @@
     localReady = false,
     receiving = false,
     fromInvite = false,
+    headingTitle,
     membership = '',
     vaultActions,
     navigation,
@@ -26,6 +27,7 @@
     localReady?: boolean
     receiving?: boolean
     fromInvite?: boolean
+    headingTitle?: string
     membership?: string
     vaultActions?: Snippet
     navigation?: Snippet
@@ -34,16 +36,19 @@
   } = $props()
   const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
-  const axis = $derived(receiving ? (step === 4 ? 1 : 3) : step)
 </script>
 
 <div
   class="guide device-setup-layout"
   class:receiving
-  style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
+  <DeviceSetupArchitecture
+    {vault}
+    {receiving}
+    {fromInvite}
+    {...headingTitle ? { headingTitle } : {}}
+  />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
@@ -55,7 +60,6 @@
       start={first}
       aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
       {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
-      style:--tick-focus={(axis - 1) * 50 + '%'}
     >
       {#each labels as label, index (index)}
         {@const number = first + index}
@@ -63,11 +67,6 @@
         {@const done =
           complete || number < step || (number === 1 && localReady)}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          {#if current}<ArrowDown
-              class="step-pointer"
-              size={20}
-              aria-hidden="true"
-            />{/if}
           <span class="marker" aria-hidden="true">
             0{number}{#if done}<Check size={13} class="badge" />{/if}
           </span>
@@ -87,7 +86,6 @@
   {#if children || membership || vaultActions}
     <div
       class="actions"
-      class:anchored={!complete}
       data-testid={receiving ? 'receiver-actions' : 'setup-actions'}
     >
       {@render children?.()}
@@ -140,24 +138,20 @@
   .step-navigation :global(.setup-skip) {
     margin-inline-start: auto;
     padding-inline: 0.875rem;
-    border: 1px solid var(--setup-dim);
     text-decoration: none;
   }
   .step-navigation :global(.setup-skip:enabled:hover) {
     background: var(--setup-action);
-    border-color: var(--setup-ink);
     color: var(--setup-ink);
   }
   .step-navigation :global(.setup-skip:disabled) {
     opacity: 0.55;
   }
   .step-navigation :global(.setup-dock-back) {
-    border: 1px dashed var(--setup-dim);
     padding-inline: 0.875rem;
   }
   .step-navigation :global(.setup-dock-back:enabled:hover) {
     background: var(--setup-action);
-    border-color: var(--setup-ink);
   }
   .step-navigation :global(.setup-dock-back:disabled) {
     opacity: 0.55;
@@ -193,28 +187,8 @@
     display: grid;
     grid-template-columns: var(--sender-columns);
   }
-  .receiving .steps {
-    grid-template-columns: var(--receiver-columns);
-  }
-  .receiving .steps li:last-child {
-    grid-column: 3;
-  }
-  .step-label {
-    width: max-content;
-    max-width: calc(100% - 0.25rem);
-    text-wrap: balance;
-  }
-  .receiving .step-label {
-    max-width: min(42vw, 20ch);
-  }
-  .steps li:first-child .step-label {
-    align-self: start;
-    text-align: start;
-  }
-  .steps li:last-child .step-label {
-    align-self: end;
-    text-align: end;
-  }
+  .receiving .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step-label { max-width: 100%; text-wrap: balance; }
   .marker :global(.badge) {
     color: var(--setup-ink);
     position: absolute;
@@ -222,44 +196,6 @@
     bottom: -2px;
     background: var(--setup-canvas);
     border-radius: 50%;
-  }
-  .steps::before {
-    content: '';
-    position: absolute;
-    pointer-events: none;
-    inset-inline: var(--source-axis) var(--destination-inset);
-    top: calc(var(--marker) / 2 - 7px);
-    height: 14px;
-    --tick-spacing: 8px;
-    background:
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-ink) 0 1px,
-          transparent 1px calc(6 * var(--tick-spacing))
-        )
-        center / 100% 14px no-repeat,
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-signal) 0 1px,
-          transparent 1px var(--tick-spacing)
-        )
-        center / 100% 7px no-repeat;
-    opacity: 0.4;
-  }
-  .receiving .steps::before {
-    inset-inline: calc(var(--receiver-device) / 2)
-      calc(var(--receiver-cloud) / 2);
-  }
-  .steps:has([aria-current='step'])::before {
-    opacity: 1;
-    mask-image: linear-gradient(
-      90deg,
-      #0002 calc(var(--tick-focus) - 85%),
-      #0004 calc(var(--tick-focus) - 45%),
-      #000 var(--tick-focus),
-      #0004 calc(var(--tick-focus) + 45%),
-      #0002 calc(var(--tick-focus) + 85%)
-    );
   }
   .steps li {
     position: relative;
@@ -274,45 +210,27 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .guide:not(.receiving) .steps li:first-child {
-    --step-axis: var(--source-axis);
-  }
-  .guide:not(.receiving) .steps li:last-child {
-    --step-axis: calc(100% - var(--destination-inset));
-  }
-  .steps li :global(.step-pointer) {
-    position: absolute;
-    left: var(--step-axis, 50%);
-    bottom: calc(100% + 6px);
-    transform: translateX(-50%);
-    color: var(--setup-quiet);
-    pointer-events: none;
-  }
   .marker {
-    align-self: start;
-    margin-left: calc(var(--step-axis, 50%) - var(--marker) / 2);
-    box-shadow: 0 0 0 6px var(--setup-canvas);
+    align-self: center;
     position: relative;
     display: grid;
     place-items: center;
     width: var(--marker);
     height: var(--marker);
     border-radius: 50%;
-    border: 1px solid var(--setup-rule);
-    background: var(--setup-canvas);
-    font: 400 0.82rem var(--font-mono);
+    background: var(--workspace-bubble);
+    font: 550 0.82rem var(--font-sans);
   }
   .steps [aria-current] {
     color: var(--setup-ink);
     font-weight: 560;
   }
   .steps [aria-current='step'] .marker {
-    border: 2px solid var(--setup-emphasis, #fc6701);
     background: var(--setup-signal);
     color: var(--setup-canvas);
   }
   .done .marker {
-    border-color: var(--setup-quiet);
+    background: var(--workspace-selected);
     color: var(--setup-ink);
   }
   .vault-footer {
@@ -322,7 +240,6 @@
     gap: 0.75rem;
   }
   .vault-footer.divided {
-    border-top: 1px solid var(--setup-rule);
     padding-top: 0.75rem;
   }
   .vault-footer p {
@@ -339,20 +256,13 @@
   .vault-actions :global(.setup-vault-action) {
     min-height: 44px;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--setup-dim);
+    border-radius: var(--radius);
     background: var(--setup-action);
     color: var(--setup-ink);
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.3;
     overflow-wrap: anywhere;
-  }
-  .vault-actions :global(.setup-vault-action:hover) {
-    border-color: var(--setup-ink);
-  }
-  .vault-actions :global(.setup-vault-action:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   .membership {
     margin-top: 16px;
@@ -372,7 +282,6 @@
     text-underline-offset: 0.2em;
   }
   .actions {
-    --anchor: 50%;
     position: relative;
     display: flex;
     flex-wrap: wrap;
@@ -380,42 +289,13 @@
     align-items: center;
     gap: 1rem;
     margin-block: var(--setup-row-gap) 0;
-    border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
-  }
-  .guide:not(.receiving):has(.steps li:first-child[aria-current]) .actions {
-    --anchor: var(--source-axis);
-  }
-  .guide:not(.receiving):has(.steps li:last-child[aria-current]) .actions {
-    --anchor: calc(100% - var(--destination-inset));
-  }
-  .receiving .actions {
-    --anchor: calc(var(--receiver-device) / 2);
-  }
-  .receiving:has(.steps li:last-child[aria-current]) .actions {
-    --anchor: calc(100% - var(--receiver-cloud) / 2);
   }
   .actions > :global(:only-child) {
     width: 100%;
   }
   .actions:has(> :global(.local-progress)) {
-    border-top: 0;
     padding-top: 0.5rem;
-  }
-  .actions.anchored:not(:has(> :global(.local-progress)))::before {
-    content: '';
-    position: absolute;
-    --underline-width: min(40px, var(--marker));
-    left: clamp(
-      var(--underline-width) / 2,
-      var(--anchor),
-      100% - var(--underline-width) / 2
-    );
-    top: -1px;
-    transform: translateX(-50%);
-    width: var(--underline-width);
-    height: 2px;
-    background: var(--setup-signal);
   }
   @media (max-width: 540px) {
     .vault-actions :global(.setup-vault-action) {

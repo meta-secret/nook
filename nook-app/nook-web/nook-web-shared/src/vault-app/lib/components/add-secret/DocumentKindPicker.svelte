@@ -109,12 +109,12 @@ and focus; only the chosen plate is in the tab order.
       tabindex={entry === kind ? 0 : -1}
       data-kind={entry}
       data-testid={`identity-document-kind-${entry}`}
-      class="nk-frame-nick nk-frame-interactive nk-choice-tile group flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      class="nk-frame-nick nk-frame-interactive nk-choice-tile group flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left"
       onclick={() => (kind = entry)}
       onkeydown={moveWithKeys}
     >
       <span
-        class="nk-choice-icon flex size-8 shrink-0 items-center justify-center border border-border text-muted-foreground"
+        class="nk-choice-icon flex size-8 shrink-0 items-center justify-center text-muted-foreground"
       >
         <Icon class="size-4" />
       </span>

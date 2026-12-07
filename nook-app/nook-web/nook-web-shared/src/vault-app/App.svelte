@@ -48,10 +48,7 @@
   import * as sentinelGenesisActions from '$lib/vault/sentinel-genesis'
   import { FirstRunStage } from '$lib/vault/state/ui.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
-  import {
-    THEME_STORAGE_KEY,
-    vaultBrowserLifecycle,
-  } from '$lib/app/browser-lifecycle'
+  import { vaultBrowserLifecycle } from '$lib/app/browser-lifecycle'
   import { LoginSetupKind } from '$lib/vault/state/provider.svelte'
   import {
     WorkspaceRouteLookupKind,
@@ -71,8 +68,9 @@
   function setSecretsAddOpen(open: boolean): void {
     secretsAddOpen = open
   }
-  let colorMode = $state<ColorMode>(browserColorMode.systemColorMode())
-  let followsSystemColorMode = $state(true)
+  const initialColorMode = browserColorMode.initial()
+  let colorMode = $state<ColorMode>(initialColorMode.mode)
+  let followsSystemColorMode = $state(initialColorMode.followsSystem)
   let pendingVaultCreationState = $state<VaultCreationQueue>({
     kind: VaultCreationQueueKind.Idle,
   })
@@ -146,9 +144,6 @@
       followsSystemColorMode: () => followsSystemColorMode,
       setColorMode: (mode) => {
         colorMode = mode
-      },
-      stopFollowingSystemColorMode: () => {
-        followsSystemColorMode = false
       },
       syncRoute: routeCoordinator.syncRoute,
     }
@@ -241,13 +236,7 @@
   }
   function toggleColorMode() {
     followsSystemColorMode = false
-    const manualColorModeRequest: Parameters<
-      typeof browserColorMode.manualColorMode
-    >[0] = {
-      current: colorMode,
-      storageKey: THEME_STORAGE_KEY,
-    }
-    colorMode = browserColorMode.manualColorMode(manualColorModeRequest)
+    colorMode = browserColorMode.manualColorMode(colorMode)
   }
   const appVersion = APP_VERSION
   const shellWidth = APP_SHELL_WIDTH

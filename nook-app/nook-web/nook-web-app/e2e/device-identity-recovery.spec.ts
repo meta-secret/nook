@@ -213,7 +213,7 @@ test('waits for peer storage work before destructive identity recovery', async (
   await openDeviceSetup(page)
   await expect(
     page.getByTestId('device-protection-use-existing-choice'),
-  ).toHaveText('Authenticate')
+  ).toHaveText('Use a saved passkey')
   await peer.evaluate(async () => {
     const peerVault = window.__nookVault
     if (!peerVault) throw new Error('Vault runtime is not exposed')
@@ -270,7 +270,7 @@ test('keeps recovery reachable when the identity directory is corrupt', async ({
   await openDeviceSetup(page)
   await expect(
     page.getByTestId('device-protection-use-existing-choice'),
-  ).toHaveText('Authenticate')
+  ).toHaveText('Use a saved passkey')
   const persisted = await readRecoveryStorage(page)
   expect(persisted.wrappedIdentityStored).toBe(false)
   expect(persisted.registryStored).toBe(true)
@@ -310,7 +310,7 @@ test('uses a safe full reset when the identity directory is missing', async ({
   await openDeviceSetup(page)
   await expect(
     page.getByTestId('device-protection-use-existing-choice'),
-  ).toHaveText('Authenticate')
+  ).toHaveText('Use a saved passkey')
   const persisted = await readRecoveryStorage(page)
   expect(persisted.wrappedIdentityStored).toBe(false)
   expect(persisted.registryStored).toBe(true)

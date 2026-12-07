@@ -1,0 +1,139 @@
+.shell {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px 48px;
+}
+
+header,
+footer,
+nav,
+footer div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+header,
+footer {
+  justify-content: space-between;
+}
+
+header {
+  min-height: 61px;
+  padding-block: 12px;
+}
+
+nav,
+footer {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+nav a,
+footer a {
+  padding: 5px 8px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+nav a:hover,
+footer a:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+
+main {
+  max-width: 72ch;
+  margin-inline: auto;
+  padding: clamp(40px, 7vw, 96px) 0;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2 {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(38px, 6vw, 62px);
+  line-height: 1.08;
+}
+
+h2 {
+  margin: 36px 0 12px;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+p,
+li,
+td {
+  color: var(--muted);
+}
+
+main a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+main a:hover {
+  background: var(--hover);
+}
+
+ul {
+  padding-inline-start: 24px;
+}
+
+table {
+  width: 100%;
+  border-spacing: 0;
+  border-radius: var(--card-radius);
+  overflow: hidden;
+  background: var(--soft);
+}
+
+td,
+th {
+  padding: 12px;
+  text-align: start;
+  vertical-align: top;
+}
+
+th {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--panel);
+}
+
+code {
+  font: 0.9em var(--mono);
+}
+
+.updated {
+  font-size: 14px;
+}
+
+footer {
+  padding-block: 16px;
+}
+
+@media (max-width: 600px) {
+  .shell {
+    padding-inline: 16px;
+  }
+
+  td,
+  th {
+    padding: 8px;
+    font-size: 14px;
+  }
+}

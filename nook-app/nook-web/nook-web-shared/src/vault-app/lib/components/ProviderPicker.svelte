@@ -76,7 +76,7 @@
       <li class="min-w-0 max-w-full">
         <button
           type="button"
-          class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent disabled:cursor-not-allowed disabled:border-border disabled:bg-muted/10 disabled:opacity-60 disabled:hover:bg-muted/10"
+          class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:bg-muted/10 disabled:opacity-60 disabled:hover:bg-muted/10"
           data-testid="provider-option-local-folder"
           disabled={localFolderUnavailable ||
             blocked(ProviderSetupKinds.LOCAL_FOLDER)}
@@ -116,7 +116,7 @@
     <li class="min-w-0 max-w-full">
       <button
         type="button"
-        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent"
+        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-accent"
         data-testid="provider-option-oauth-file"
         disabled={blocked(ProviderSetupKinds.GOOGLE_DRIVE)}
         onclick={() => {
@@ -145,7 +145,7 @@
     <li class="min-w-0 max-w-full">
       <button
         type="button"
-        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent"
+        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-accent"
         data-testid="provider-option-icloud"
         disabled={blocked(ProviderSetupKinds.ICLOUD)}
         onclick={() => {
@@ -173,7 +173,7 @@
     <li class="min-w-0 max-w-full">
       <button
         type="button"
-        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent"
+        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-accent"
         data-testid="provider-option-github"
         disabled={blocked(ProviderSetupKinds.GITHUB)}
         onclick={() => {
@@ -200,7 +200,7 @@
     <li class="min-w-0 max-w-full">
       <button
         type="button"
-        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent"
+        class="flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg bg-muted/30 px-3 py-2.5 text-left transition-colors hover:bg-accent"
         data-testid="provider-option-s3"
         disabled={blocked(ProviderSetupKinds.S3)}
         onclick={() => {

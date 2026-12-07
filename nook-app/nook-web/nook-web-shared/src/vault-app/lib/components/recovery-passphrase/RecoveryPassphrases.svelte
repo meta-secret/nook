@@ -84,7 +84,7 @@ the next. A removed passphrase's words stop adding devices at once.
       >
         {#each passphrases as passphrase (passphrase.id)}
           <li
-            class="grid gap-3 border border-border p-3"
+            class="grid gap-3 p-3"
             data-testid="recovery-passphrase"
             data-id={passphrase.id}
           >
@@ -127,7 +127,7 @@ the next. A removed passphrase's words stop adding devices at once.
             </div>
             {#if confirming(passphrase)}
               <div
-                class="flex flex-col gap-2 border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive sm:flex-row sm:items-center sm:justify-between"
+                class="flex flex-col gap-2 bg-destructive/10 px-3 py-2 text-xs text-destructive sm:flex-row sm:items-center sm:justify-between"
                 data-testid="recovery-passphrase-remove-confirm"
               >
                 <p>
@@ -141,7 +141,7 @@ the next. A removed passphrase's words stop adding devices at once.
                     type="button"
                     size="sm"
                     variant="outline"
-                    class="h-8 border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    class="h-8 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
                     disabled={busy}
                     onclick={() =>
                       (removal = { kind: RecoveryRemovalKind.Idle })}
@@ -174,7 +174,7 @@ the next. A removed passphrase's words stop adding devices at once.
     {:else}
       <button
         type="button"
-        class="flex w-full items-center gap-3 border border-dashed border-border px-3 py-3 text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60"
+        class="flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-foreground/5 disabled:opacity-60"
         data-testid="recovery-passphrase-add"
         disabled={busy}
         onclick={() => (panel = RecoveryPanelKind.Adding)}
