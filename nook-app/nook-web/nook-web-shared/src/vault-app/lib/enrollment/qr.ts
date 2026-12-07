@@ -1,10 +1,10 @@
 import qrcode from "qrcode-generator";
+import { ApplicationPath } from "$lib/runtime/routes";
 import type { Options } from "qr-code-styling";
 
 export const enrollmentQrSize = 360;
 
 const ink = "#090b10";
-const nookQrBadgeImage = "/nook-qr-badge.png";
 
 /** Bytes the largest QR version holds at each error-correction level. */
 const QUARTILE_BYTE_CAPACITY = 1663;
@@ -83,7 +83,9 @@ export class EnrollmentQrPresentation {
         mode: "Byte",
         errorCorrectionLevel,
       },
-      ...(badge ? { image: nookQrBadgeImage } : {}),
+      ...(badge
+        ? { image: ApplicationPath.current.link("/nook-qr-badge.png") }
+        : {}),
       imageOptions: {
         hideBackgroundDots: true,
         imageSize: badge ? 0.13 : 0,

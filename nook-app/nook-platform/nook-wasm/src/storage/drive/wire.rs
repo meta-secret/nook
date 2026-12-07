@@ -3,8 +3,6 @@
 //! state.
 use serde::Deserialize;
 
-use crate::storage::omittable_list::OmittableList;
-
 /// Boundary conversion: Drive's optional `nextPageToken`, read here as the next page or the end.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "Option<String>")]
@@ -60,18 +58,6 @@ impl CreatedTime {
             at: nook_core::ProviderInstant::parse_rfc3339(&self.0)?,
         })
     }
-}
-
-/// One file's id: a lookup with `fields=files(id)` or an upload answer.
-#[derive(Debug, Deserialize)]
-pub(in crate::storage) struct DriveFileId {
-    pub(in crate::storage) id: String,
-}
-
-/// A `files.list` page of file ids.
-#[derive(Debug, Deserialize)]
-pub(in crate::storage) struct DriveFileIds {
-    pub(in crate::storage) files: OmittableList<DriveFileId>,
 }
 
 /// A folder Drive created: its id and name, which the request asks back.

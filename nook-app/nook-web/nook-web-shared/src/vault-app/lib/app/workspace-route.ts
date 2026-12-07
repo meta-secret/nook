@@ -63,6 +63,11 @@ const LEGACY_WORKSPACE_PATHS: Readonly<Record<string, WorkspaceRoute>> = {
   "/settings": WorkspaceRoute.Settings,
 };
 
+export enum WorkspaceHistoryMethod {
+  Push = "pushState",
+  Replace = "replaceState",
+}
+
 export enum WorkspaceNavigationOutcome {
   /** History moved to the destination and listeners were notified. */
   Navigated = "navigated",
@@ -198,7 +203,9 @@ export class WorkspaceLocation {
     if (this.fromKeyring) return path + "?step=cloud&from=keyring";
     return this.cloudPicker ? path + "?step=cloud" : path;
   }
-  navigate(): Result<WorkspaceNavigationOutcome, WorkspaceNavigationFailure> {
+  navigate(
+    historyMethod: WorkspaceHistoryMethod = WorkspaceHistoryMethod.Push,
+  ): Result<WorkspaceNavigationOutcome, WorkspaceNavigationFailure> {
     if (!("window" in globalThis))
       return ok(WorkspaceNavigationOutcome.Unchanged);
     const path = this.path;
@@ -211,7 +218,7 @@ export class WorkspaceLocation {
       )
         return ok(WorkspaceNavigationOutcome.Unchanged);
       const historyState: Parameters<typeof window.history.pushState>[0] = {};
-      window.history.pushState(historyState, "", path);
+      window.history[historyMethod](historyState, "", path);
       window.dispatchEvent(new PopStateEvent("popstate"));
       return ok(WorkspaceNavigationOutcome.Navigated);
     } catch {

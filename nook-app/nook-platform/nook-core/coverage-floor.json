@@ -11,6 +11,7 @@
     "nook-core",
     "nook-companion-wasm",
     "nook-wasm",
+    "nook-format-registry",
     "nook-preflight",
     "nook_domain_api"
   ],
@@ -24,6 +25,7 @@
     "nook-core": 90.0,
     "nook-companion-wasm": 90.0,
     "nook-wasm": 81.2,
+    "nook-format-registry": 90.0,
     "nook-preflight": 90.0,
     "nook_domain_api": 90.0
   },

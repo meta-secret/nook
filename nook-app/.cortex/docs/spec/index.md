@@ -14,6 +14,8 @@
   - Description: Separate Simple and Sentinel projects, origins, capabilities, and deployment
   - Status: Implemented
 
+- [Simple release compatibility](simple-vault-migration.md) covers release addresses, passkey scope, and vault generation migration.
+
 ## Module specifications
 
 - [Rust platform](../../../nook-platform/.cortex/docs/spec/index.md)

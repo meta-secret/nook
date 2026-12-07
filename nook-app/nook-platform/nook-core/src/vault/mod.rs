@@ -13,6 +13,7 @@ pub(crate) mod vault_client_policy;
 pub(crate) mod vault_connect;
 pub(crate) mod vault_event_session;
 pub(crate) mod vault_format;
+pub(crate) mod vault_generation;
 pub(crate) mod vault_ids;
 pub(crate) mod vault_runtime_policy;
 pub(crate) mod vault_search_catalog;

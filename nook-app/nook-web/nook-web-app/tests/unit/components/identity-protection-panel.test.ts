@@ -112,7 +112,8 @@ describe('identity protection checklist', () => {
     ).toHaveLength(0)
   })
 
-  test('the browser extension comes last and waits quietly behind the lead step', async () => {
+  test('extension and import are independent actions before cloud sync', async () => {
+    const onImport = vi.fn()
     const view = renderPanel(
       assess_identity_health(
         0,
@@ -122,7 +123,20 @@ describe('identity protection checklist', () => {
         NookBrowserExtensionInstallation.NotInstalled,
         NOT_JOINED,
       ),
+      { onImport },
     )
+
+    const anytime = view.getByRole('region', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle),
+    })
+    expect(anytime.querySelectorAll('ul > li')).toHaveLength(2)
+    expect(anytime.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail),
+    )
+    const importAction = view.getByTestId('identity-protection-import')
+    expect(anytime.contains(importAction)).toBe(true)
+    await fireEvent.click(importAction)
+    expect(onImport).toHaveBeenCalledOnce()
 
     const steps = view.getAllByTestId('identity-protection-step')
     expect(steps.map((step) => step.dataset.task)).toEqual([
@@ -135,25 +149,48 @@ describe('identity protection checklist', () => {
       'blocked',
       'open',
     ])
-    // One lead on the journey: the copy. The extension is offered quietly.
     expect(view.getAllByTestId('identity-protection-action')).toHaveLength(1)
     expect(steps[0]?.getAttribute('aria-current')).toBe('step')
     expect(steps[1]?.querySelector('button')).toBeFalsy()
     const install = view.getByRole('button', {
-      name: `${view.vault.t(I18N_KEYS.IdentityProtectionExtensionTitle)} — ${view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension)}`,
+      name: view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
     })
-    const detail = view.getByText(
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
+    const story = view.getByRole('list', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
+    })
+    expect(
+      Array.from(story.children, (step) => step.textContent?.trim()),
+    ).toEqual([
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionVisitSite),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionChooseSignIn),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSignedIn),
+    ])
+    const more = view.getByText(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle),
     )
+    const guide = more.closest('details')
+    expect(guide?.open).toBe(false)
+    await fireEvent.click(more)
+    expect(guide?.open).toBe(true)
+    expect(
+      Array.from(
+        anytime.querySelectorAll('figcaption h5'),
+        (heading) => heading.textContent,
+      ),
+    ).toEqual([
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSaveTitle),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionGenerateTitle),
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionPasskeyTitle),
+    ])
+    expect(anytime.contains(install)).toBe(true)
     expect(install.hasAttribute('title')).toBe(false)
-    expect(install.contains(detail)).toBe(true)
-    await fireEvent.click(detail)
+    await fireEvent.click(install)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.InstallExtension,
     )
   })
 
-  test('once protected, an installed extension leads with Connect and names no risk', async () => {
+  test('an installed extension can still connect after protection is complete', async () => {
     const view = renderPanel(
       assess_identity_health(
         1,
@@ -175,10 +212,9 @@ describe('identity protection checklist', () => {
     expect(steps[2]?.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionExtensionConnectWhy),
     )
-    const connect = view.getByTestId('identity-protection-action')
-    expect(connect.textContent).toContain(
-      view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension),
-    )
+    const connect = view.getByRole('button', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension),
+    })
     await fireEvent.click(connect)
     expect(view.onAction).toHaveBeenCalledWith(
       NookIdentityNextStep.ConnectExtension,

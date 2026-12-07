@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The state tag selects disabled or enabled. An enabled configuration carries its quorum settings in policy.",
+    "details": []
+  }
+]

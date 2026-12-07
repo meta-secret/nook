@@ -5,8 +5,8 @@ use super::super::search_catalog::extension_hint::{
     ExtensionSearchCatalogSeed, NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
 };
 use super::NookVaultManager;
-use crate::NookReplacementConflict;
 use crate::NookSecurityConflict;
+use crate::{NookDatabase, NookReplacementConflict};
 use crate::{TypedInput, TypedOutput};
 use nook_core::StoreId;
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -211,9 +211,17 @@ impl NookVaultManager {
     pub async fn list_projection_conflicts(
         &self,
     ) -> Result<Vec<crate::NookReplacementConflict>, JsError> {
-        let projection = self.load_projection_conflicts().await?;
-        NookReplacementConflict::replacement_conflicts_to_vec(projection.replacement_conflicts)
-            .map_err(Into::into)
+        if self.vault.store_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
+        let graph = store.load_graph(&self.vault.store_id)?;
+        let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
+        NookReplacementConflict::replacement_conflicts_to_vec(
+            &graph.heads(),
+            projection.replacement_conflicts,
+        )
+        .map_err(Into::into)
     }
 
     #[wasm_bindgen]

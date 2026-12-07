@@ -10,6 +10,7 @@ repository.workspace = true
 mock-passkey = []
 
 [dependencies]
+semver.workspace = true
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-app-common = { path = "../nook-app-common" }
 nook-authenticator-domain = { path = "../nook-authenticator-domain" }

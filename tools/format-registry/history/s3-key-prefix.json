@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Distinguishes the bucket root from a validated slash-separated prefix in an identity mount.",
+    "details": []
+  }
+]

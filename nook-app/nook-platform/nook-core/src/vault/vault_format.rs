@@ -14,7 +14,7 @@ mod model;
 mod vault_yaml;
 
 pub use model::*;
-use vault_yaml::StoredVaultYaml;
+pub(crate) use vault_yaml::StoredVaultYaml;
 
 /// Borrowed persisted vault content with owned format transitions.
 pub struct VaultFormatDocument<'a> {

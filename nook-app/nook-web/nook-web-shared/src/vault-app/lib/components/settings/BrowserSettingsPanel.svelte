@@ -3,10 +3,12 @@ This browser's own settings, apart from any identity: the language Nook
 speaks here, and wiping everything Nook keeps in this browser.
 -->
 <script lang="ts">
+  import GenerationCleanup from "./GenerationCleanup.svelte";
   import { LocaleCatalogSource } from "$lib/vault/locale";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { Globe, Trash2 } from "@lucide/svelte";
   import {
+    configured_vault_application_is_simple,
     parse_app_locale,
     supported_app_locale_code,
     NookAppLocaleParse,
@@ -84,6 +86,10 @@ speaks here, and wiping everything Nook keeps in this browser.
       {/each}
     </div>
   </section>
+
+  {#if configured_vault_application_is_simple()}
+    <GenerationCleanup {vault} />
+  {/if}
 
   <section class="grid gap-4 pt-6" data-testid="vault-danger-section">
     <div class="flex min-w-0 items-start gap-3">

@@ -35,6 +35,7 @@ const EXCLUDED_REPOSITORY_PREFIXES: &[&str] = &[
     "nook-app/nook-web/nook-web-shared/src/generated",
     "nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm",
     "nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm",
+    crate::wasm_web_sources::NEXT_WASM_PACKAGE,
     "nook-app/nook-platform/nook-app-common/src/generated",
 ];
 
@@ -565,6 +566,7 @@ mod tests {
         let generated_roots = [
             "nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm",
             "nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm",
+            crate::wasm_web_sources::NEXT_WASM_PACKAGE,
         ];
         for generated_root in generated_roots {
             fs::create_dir_all(root.join(generated_root))?;

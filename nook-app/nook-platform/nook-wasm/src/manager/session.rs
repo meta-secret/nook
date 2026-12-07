@@ -3,9 +3,10 @@
 use super::prepared_provider::{PreparedProvider, ProviderCacheRef};
 use crate::ConfiguredVaultApplication;
 use nook_core::{
-    EventGraph, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy, StorageConnection,
-    StorageMode, StoreId, StoredSecretRecord, VaultArchitecture, VaultMetaGraphProjection,
-    VaultMetaState, VaultProjection, VaultSessionProjection, VaultType, VaultUserRecordBatch,
+    EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
+    StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
+    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
+    VaultUserRecordBatch,
 };
 
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -289,6 +290,8 @@ impl StatusChannel {
 
 #[derive(Default)]
 pub(in crate::manager) struct EventLogSessionState {
+    pub(in crate::manager) checkpoint: super::event_log::PullCheckpoint,
+    pub(in crate::manager) inventories: super::prepared_provider::ProviderInventories,
     pub(in crate::manager) enabled: bool,
     pub(in crate::manager) signing_seed: String,
     pub(in crate::manager) key_epoch: String,
@@ -296,7 +299,24 @@ pub(in crate::manager) struct EventLogSessionState {
 }
 
 impl EventLogSessionState {
+    pub(in crate::manager) fn observes(&self, heads: &[EventId]) -> bool {
+        !heads.is_empty()
+            && heads
+                .iter()
+                .map(EventId::as_str)
+                .eq(self.heads.iter().map(String::as_str))
+    }
+
+    pub(in crate::manager) fn observe_graph(&mut self, graph: &EventGraph) {
+        self.heads = graph.heads().into_iter().map(EventId::into_inner).collect();
+    }
+
+    pub(in crate::manager) fn clear_discovery(&mut self) {
+        self.checkpoint = super::event_log::PullCheckpoint::Unverified;
+        self.inventories = super::prepared_provider::ProviderInventories::default();
+    }
     pub(in crate::manager) fn reset(&mut self) {
+        self.clear_discovery();
         self.enabled = false;
         self.signing_seed.zeroize();
         self.key_epoch.zeroize();
@@ -531,6 +551,7 @@ mod tests {
             signing_seed: "signing".to_owned(),
             key_epoch: "epoch".to_owned(),
             heads: vec!["head".to_owned()],
+            ..Default::default()
         };
         state.reset();
         assert!(!state.enabled);

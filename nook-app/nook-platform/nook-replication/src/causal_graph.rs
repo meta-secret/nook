@@ -1,5 +1,6 @@
 //! Generic causal DAG indexing for immutable replicated events.
 
+mod applicability;
 mod union;
 /// Causal membership distinguishes an unknown event from a recorded root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,27 +220,6 @@ where
             stack.extend(parent_ids.iter().cloned());
         }
         true
-    }
-
-    #[must_use]
-    pub fn applicable_ids(&self) -> Vec<&Id> {
-        self.parents
-            .keys()
-            .filter(|id| !self.quarantined.contains_key(*id) && self.ancestors_present(*id))
-            .collect()
-    }
-
-    #[must_use]
-    pub fn pending_ids(&self) -> Vec<&Id> {
-        self.parents
-            .iter()
-            .filter(|(id, parents)| {
-                !parents.is_empty()
-                    && !self.ancestor_ids_present(parents)
-                    && !self.quarantined.contains_key(*id)
-            })
-            .map(|(id, _)| id)
-            .collect()
     }
 
     #[must_use]

@@ -28,8 +28,3 @@ pub(crate) struct GitHubStorageClientFetchGithubVault<'a> {
     pub(crate) path: &'a str,
     pub(crate) root: GitHubRootDiscovery,
 }
-pub(crate) struct GitHubStorageClientWriteGithubTextFile<'a> {
-    pub(crate) repo: &'a str,
-    pub(crate) path: &'a str,
-    pub(crate) content: &'a str,
-}

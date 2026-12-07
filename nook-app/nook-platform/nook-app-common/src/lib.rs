@@ -26,3 +26,6 @@ pub use i18n::{
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
     TranslationLookup,
 };
+
+mod versioned;
+pub use versioned::{Versioned, VersionedObject};

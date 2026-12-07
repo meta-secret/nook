@@ -12,12 +12,15 @@ use nook_core::{
     ProviderSecretText, ProviderVaultObservation,
 };
 
-use super::ICloudEventStore;
+use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudEventStore, ICloudPublication};
 use crate::NookError;
+use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ProviderLocation,
 };
+use crate::storage::remote_event::RemoteEventRead;
+use futures_util::{StreamExt, TryStreamExt, stream};
 
 /// The namespaces in one `CloudKit` share.
 pub(crate) struct ICloudLocation<'a> {
@@ -66,7 +69,39 @@ impl ProviderLocation for ICloudLocation<'_> {
     }
 
     async fn events(&self, placed: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {
-        self.store(placed).events().await
+        let current = self
+            .discover(ICloudDiscoveryRequest {
+                location: placed.location(),
+                discovery: &mut ICloudDiscovery::transient(),
+            })
+            .await?;
+        if matches!(current.placement, nook_core::VaultPlacement::Filed(ref found) if found != placed)
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        let floor = CloudFloor::new(&self.floor_ref()?, placed);
+        floor.check(&current.ids).await?;
+        if current.ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let store = self.store(placed);
+        let events: Vec<_> = stream::iter(current.ids)
+            .map(|event_id| async {
+                let RemoteEventRead::Retrieved(bytes) = store.read(&event_id).await? else {
+                    return Err(NookError::CloudInventoryConflict);
+                };
+                Ok(LocalEventWrite { event_id, bytes })
+            })
+            .buffered(ICloudEventStore::READ_CONCURRENCY)
+            .try_collect()
+            .await?;
+        let verified = DirectLog {
+            placed,
+            events: &events,
+        }
+        .validate()?;
+        floor.admit(&verified).await?;
+        Ok(events)
     }
 
     /// The identity's log, named by its namespace with no request.
@@ -78,6 +113,17 @@ impl ProviderLocation for ICloudLocation<'_> {
     }
 
     async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
-        self.store(write.namespace).put_checked(write.event).await
+        let floor = CloudFloor::new(&self.floor_ref()?, write.namespace);
+        floor.check(write.approved).await?;
+        let mut published = write.approved.clone();
+        published.insert(write.event.event_id().clone());
+        self.store(write.namespace)
+            .publish_events(ICloudPublication {
+                events: &[write.event],
+                approved: write.approved,
+                discovery: &mut ICloudDiscovery::transient(),
+            })
+            .await?;
+        floor.published(&published).await
     }
 }

@@ -148,6 +148,28 @@ impl VaultRuntimePolicy {
         .unwrap_or(DEFAULT_VAULT_SYNC_INTERVAL_MS)
         .into()
     }
+    /// Advance only after a successful authenticated, unchanged cloud pull.
+    /// Browser timers accept a signed 32-bit delay. Saturate before converting.
+    #[must_use]
+    pub fn next_vault_sync_interval_ms(
+        self,
+        base: crate::VaultSyncIntervalMilliseconds,
+        current: crate::VaultSyncIntervalMilliseconds,
+    ) -> crate::VaultSyncIntervalMilliseconds {
+        let minimum = if self.allow_fast_sync() {
+            MIN_VAULT_SYNC_INTERVAL_MS
+        } else {
+            DEFAULT_VAULT_SYNC_INTERVAL_MS
+        };
+        let base = u32::from(base).max(minimum);
+        u32::from(current)
+            .max(base)
+            .saturating_mul(2)
+            .min(base.saturating_mul(4))
+            .min(i32::MAX.unsigned_abs())
+            .into()
+    }
+
     fn parse_config_millis(request: RuntimeMillisRequest<'_>) -> Result<u32, ()> {
         let RuntimeMillisRequest { raw, minimum } = request;
         let RuntimeConfigValue::Set(raw) = raw else {
@@ -178,6 +200,24 @@ mod tests {
             Ok(ClientRunMode::Prod)
         );
         assert!(ClientRunMode::try_from("preview").is_err());
+    }
+
+    #[test]
+    fn unchanged_cloud_pulls_double_the_cadence_within_timer_limits() {
+        let policy = VaultRuntimePolicy::new(ClientRunMode::Local, false.into());
+        let next = |base: u32, current: u32| {
+            u32::from(policy.next_vault_sync_interval_ms(base.into(), current.into()))
+        };
+        assert_eq!(next(300, 300), 600);
+        assert_eq!(next(300, 600), 1200);
+        assert_eq!(next(300, 1200), 1200);
+        assert_eq!(next(300, u32::MAX), 1200);
+        assert_eq!(next(u32::MAX, u32::MAX), i32::MAX.unsigned_abs());
+        let prod = VaultRuntimePolicy::new(ClientRunMode::Prod, false.into());
+        assert_eq!(
+            u32::from(prod.next_vault_sync_interval_ms(1.into(), 1.into())),
+            120_000
+        );
     }
 
     #[test]

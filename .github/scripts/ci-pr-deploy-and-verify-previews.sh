@@ -42,6 +42,7 @@ if [ "${NOOK_HOST_PAGES_DEPLOY:-}" = "1" ]; then
     echo "::error::Dependency-locked Wrangler is missing from the verified web artifact" >&2
     exit 1
   fi
+  node .github/scripts/ci-pr-stage-simple-release.ts
   # Prove the exported, lockfile-resolved CLI before four deploy processes use it.
   # No package-manager install or mutable registry lookup belongs in this path.
   node nook-app/nook-web/nook-web-app/node_modules/.bin/wrangler --version >/dev/null
@@ -181,6 +182,7 @@ if [ "$verification_passed" != true ]; then
   echo "::error::Isolated Pages aliases failed verification (site=$site_status/$retired_status, simple=$simple_status/$simple_extension, sentinel=$sentinel_status/$sentinel_extension)"
   exit 1
 fi
+node .github/scripts/ci-pr-verify-simple-release.ts "$simple_url"
 expected_extension_channel="pr-$deployment_tag"
 extension_archive="nook-passwords-${expected_extension_channel}.zip"
 EXTENSION_METADATA_URL="$site_deployment_url/downloads/extension.json" \

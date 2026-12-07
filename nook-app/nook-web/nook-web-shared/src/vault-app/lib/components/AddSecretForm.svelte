@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    CommittedSecretCreationFailure,
     SecretFailurePresentation,
     type SecretOperationResult,
   } from "$lib/vault/secret-operation-failure";
@@ -16,6 +17,7 @@
     readonly data: string;
   };
 
+  import { onDestroy } from "svelte";
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { RefreshCw } from "@lucide/svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
@@ -157,6 +159,11 @@
     state.load(item);
   });
 
+  let disposed = false;
+  onDestroy(() => {
+    disposed = true;
+  });
+
   function resetForm() {
     selectedTypeState = { kind: SecretTypeSelectionKind.ChoosingType };
     state.reset();
@@ -216,14 +223,15 @@
         type: selectedType,
         data: dataYaml,
       };
+      const epoch = vault.sessionEpoch;
       const result = await onAddSecret(onAddSecretArgs);
+      if (vault.sessionEpoch !== epoch) return;
       if (result.isErr()) {
         new SecretFailurePresentation(vault).show(result.error);
-        return;
+        if (!(result.error instanceof CommittedSecretCreationFailure)) return;
       }
     }
-    resetForm();
-    onCancel();
+    if (!disposed) handleCancel();
   }
 
   const isSecureNoteForm = $derived(

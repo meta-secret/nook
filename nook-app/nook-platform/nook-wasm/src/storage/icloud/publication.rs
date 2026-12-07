@@ -1,0 +1,243 @@
+//! Fresh discovery fences immutable creates. Only a checked replay of the
+//! submitted bytes may appear remotely before the manager admits it.
+
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+
+use nook_core::{EventId, VaultPlacement};
+
+use super::{
+    ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudDiscovery, ICloudDiscoveryRequest,
+    ICloudEventStore, ICloudLocation,
+};
+use crate::NookError;
+use crate::storage::checked_event_write::CheckedEventWrite;
+
+pub(crate) struct ICloudPublication<'a> {
+    pub(crate) events: &'a [CheckedEventWrite<'a>],
+    pub(crate) approved: &'a BTreeSet<EventId>,
+    pub(crate) discovery: &'a mut ICloudDiscovery,
+}
+
+impl ICloudLocation<'_> {
+    /// Stable, credential-free scope for the manager's denial-only floor.
+    pub(crate) fn floor_ref(&self) -> Result<String, NookError> {
+        serde_json::to_string(&(
+            "icloud",
+            ICLOUD_CONTAINER_ID,
+            ICLOUD_ENVIRONMENT,
+            self.share.as_ref(),
+        ))
+        .map_err(|_| NookError::ICloud("Invalid CloudKit share scope".into()))
+    }
+}
+
+impl ICloudEventStore<'_> {
+    pub(crate) async fn publish_events(
+        &self,
+        request: ICloudPublication<'_>,
+    ) -> Result<(), NookError> {
+        let ICloudPublication {
+            events,
+            approved,
+            discovery,
+        } = request;
+        let location = self.placed.location();
+        let mut submitted = BTreeSet::new();
+        for event in events {
+            if event.location() != location || !submitted.insert(event.event_id()) {
+                return Err(NookError::CloudInventoryConflict);
+            }
+        }
+        let cloud = ICloudLocation {
+            token: self.web_auth_token,
+            share: Cow::Borrowed(self.target),
+        };
+        let current = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery,
+            })
+            .await?;
+        if matches!(&current.placement, VaultPlacement::Filed(placed) if placed != self.placed)
+            || !approved.is_subset(&current.ids)
+            || current
+                .ids
+                .difference(approved)
+                .any(|id| !submitted.contains(id))
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        // Validate every replay before creating anything. A partial previous
+        // attempt can only be resumed with the exact same checked events.
+        for event in events {
+            if current.ids.contains(event.event_id()) {
+                self.confirm_event(event).await?;
+            }
+        }
+        for event in events {
+            if !current.ids.contains(event.event_id()) {
+                self.create_event(event).await?;
+            }
+        }
+        // Do not advance a cursor from a modify acknowledgement. Drain the
+        // feed again to detect concurrent publication and revoked access.
+        let after = cloud
+            .discover(ICloudDiscoveryRequest {
+                location,
+                discovery,
+            })
+            .await?;
+        if !matches!(after.placement, VaultPlacement::Filed(ref placed) if placed == self.placed)
+            || !current.ids.is_subset(&after.ids)
+            || !submitted.iter().all(|id| after.ids.contains(*id))
+            || after
+                .ids
+                .difference(&current.ids)
+                .any(|id| !submitted.contains(id))
+        {
+            return Err(NookError::CloudInventoryConflict);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::*;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{IdentityId, PlacedNamespace, StoreId};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    struct Reply;
+
+    impl Reply {
+        fn change(token: &str, rows: &str) -> FetchRoute {
+            FetchRoute::ok(
+                "POST",
+                "changes/zone",
+                &format!(
+                    r#"{{"zones":[{{"zoneID":{{"zoneName":"zone","ownerRecordName":"owner"}},"syncToken":"{token}","moreComing":false,"records":[{rows}]}}]}}"#
+                ),
+            )
+        }
+
+        fn modify(rows: &str) -> FetchRoute {
+            FetchRoute::ok(
+                "POST",
+                "records/modify",
+                &format!(r#"{{"records":[{rows}]}}"#),
+            )
+        }
+
+        fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
+            let namespace = store.namespace();
+            let name = ICloudEventStore::icloud_event_record_name(&namespace, &fixture.event_id);
+            let body = ICloudEventStore::icloud_event_create_body(
+                store.target,
+                &namespace,
+                &fixture.event_id,
+                &name,
+                str::from_utf8(&fixture.bytes)?,
+            );
+            let [operation] = body.payload.operations;
+            Ok(serde_json::to_string(&operation.record)?)
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn publication_requires_verified_acknowledgement_and_fresh_membership()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let placed = PlacedNamespace::vault(
+            IdentityId::parse("idn_abcdefghijk")?,
+            StoreId::parse("store_testtoken11")?,
+        );
+        let token = WasmFixture::secret("web-token")?;
+        let store = ICloudEventStore {
+            web_auth_token: &token,
+            target: &super::super::owner_share_fixture()?,
+            placed: &placed,
+        };
+        let record = Reply::record(&store, &fixture)?;
+        let concurrent = Reply::record(&store, &EventFixture::new()?)?;
+        let events = [fixture.checked(placed.location())?];
+        let approved = BTreeSet::new();
+        let root = r#"{"recordType":"NookLogEvent","recordName":"root","fields":{"location":{"value":"share-root"}}}"#;
+        let mut discovery = ICloudDiscovery::default();
+        let stub = FetchStub::install(vec![
+            super::super::owner_caller_fixture(),
+            Reply::change("first", root),
+            Reply::modify(&record),
+            Reply::change("second", &record),
+            Reply::change("third", ""),
+            FetchRoute::ok(
+                "POST",
+                "records/lookup",
+                &format!(r#"{{"records":[{record}]}}"#),
+            ),
+            Reply::change("fourth", ""),
+        ])?;
+        for _ in 0..2 {
+            store
+                .publish_events(ICloudPublication {
+                    events: &events,
+                    approved: &approved,
+                    discovery: &mut discovery,
+                })
+                .await?;
+        }
+        assert_eq!(stub.calls().len(), 7);
+        assert!(
+            stub.calls()
+                .iter()
+                .all(|call| !call.contains("records/query"))
+        );
+        drop(stub);
+
+        for mut routes in [
+            vec![Reply::change("first", &concurrent)],
+            vec![Reply::change("first", root), Reply::modify("")],
+            vec![
+                Reply::change("first", root),
+                Reply::modify(r#"{"serverErrorCode":"ACCESS_DENIED","recordName":"x"}"#),
+            ],
+            vec![Reply::change("first", root), Reply::modify(&concurrent)],
+            vec![
+                Reply::change("first", root),
+                Reply::modify(&record),
+                Reply::change("second", &format!("{record},{concurrent}")),
+            ],
+            vec![
+                Reply::change("first", root),
+                Reply::modify(&record),
+                Reply::change("second", r#"{"recordName":"root","deleted":true}"#),
+            ],
+        ] {
+            routes.insert(0, super::super::owner_caller_fixture());
+            let count = routes.len();
+            let stub = FetchStub::install(routes)?;
+            assert!(
+                store
+                    .publish_events(ICloudPublication {
+                        events: &events,
+                        approved: &approved,
+                        discovery: &mut ICloudDiscovery::default()
+                    })
+                    .await
+                    .is_err()
+            );
+            assert_eq!(stub.calls().len(), count);
+        }
+        Ok(())
+    }
+}

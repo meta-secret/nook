@@ -1,6 +1,7 @@
 <script lang="ts">
   import NookIcon from '$web-shared/components/NookIcon.svelte'
   import { ColorMode } from '$lib/app/theme'
+  import { ApplicationPath } from '$lib/runtime/routes'
   import { LogoSize } from './nook-logo-state'
 
   let {
@@ -14,9 +15,11 @@
   } = $props()
 
   const src = $derived(
-    colorMode === ColorMode.Dark
-      ? '/nook-logo-dark-transparent.png'
-      : '/nook-logo-light.png',
+    ApplicationPath.current.link(
+      colorMode === ColorMode.Dark
+        ? '/nook-logo-dark-transparent.png'
+        : '/nook-logo-light.png',
+    ),
   )
 
   const sizeClass = $derived(

@@ -15,6 +15,7 @@ use nook_auth2::{
     SecretType, SentinelParticipantCount, SentinelShareIndex, SentinelThreshold, Sha256Hex,
     StoreId, StoredRecordPayload, StoredSecretRecord,
 };
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(test)]
@@ -28,6 +29,11 @@ use serde_json::json;
 pub struct VaultEventSchemaVersion(u32);
 
 impl VaultEventSchemaVersion {
+    pub const CHANGE_HISTORY: &'static str = include_str!("../format-history/vault-event.json");
+
+    /// Independently declared semantic version of the current writer contract.
+    pub const SCHEMA_SEMVER: Version = Version::new(3, 0, 0);
+
     pub const V2: Self = Self(2);
     pub const V3: Self = Self(3);
     pub const CURRENT: Self = Self::V3;

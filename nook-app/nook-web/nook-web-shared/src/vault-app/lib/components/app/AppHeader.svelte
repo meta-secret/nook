@@ -1,12 +1,17 @@
 <script lang="ts">
+  import AppHeaderFrame from './AppHeaderFrame.svelte'
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
+    configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
     VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
+  import { LocaleCatalogSource } from '$lib/vault/locale'
+  import type { NookAppLocale } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
@@ -42,6 +47,19 @@
     onNavigateHome: () => void
     onToggleColorMode: () => void
   } = $props()
+
+  async function selectLocale(newLocale: NookAppLocale) {
+    const request: Parameters<typeof vault.updateLocale>[0] = {
+      newLocale,
+      catalogSource: vault.hasManager ? LocaleCatalogSource.Engine : LocaleCatalogSource.Bundled,
+    }
+    const updated = await vault.updateLocale(request)
+    if (updated.isErr()) {
+      vault.errorMsg = vault.t(updated.error.translationKey)
+      return false
+    }
+    return true
+  }
 
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
@@ -130,13 +148,8 @@
   }
 </script>
 
-<header
-  class="app-header border-b border-border bg-card"
->
-  <div
-    class="mx-auto flex items-center justify-between gap-4 px-4 py-2 sm:px-6 {shellWidth}"
-  >
-    <div class="flex min-w-0 flex-1 items-center gap-3">
+<AppHeaderFrame {shellWidth}>
+    <div class="flex min-w-0 flex-1 items-center gap-3 max-[400px]:gap-1">
       {#if identitiesLinkVisible}
         <button
           type="button"
@@ -167,6 +180,12 @@
           >Nook</span
         >
       {/if}
+      {#if configured_vault_application_is_simple()}
+        <a class="nk-cut-foot inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 text-sm font-medium leading-tight text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground max-[400px]:gap-1 max-[400px]:px-1.5 max-[360px]:gap-0.5 max-[360px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+          <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
+          <ChevronDown class="size-3.5 shrink-0 max-[400px]:size-3 max-[360px]:size-2.5" aria-hidden="true" />
+        </a>
+      {/if}
       {#if setupVaultName}
         <span
           class="min-w-0 truncate border-l border-border pl-3 text-sm font-semibold"
@@ -175,7 +194,7 @@
       {/if}
     </div>
 
-    <div class="flex shrink-0 items-center gap-2">
+    <div class="app-header-tools flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
       {#if authenticatedSessionControlsVisible}
         {#if !guidedSetup}
           <Button
@@ -228,7 +247,7 @@
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
               >
                 <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
-                <HeaderLanguageSelect {vault} />
+                <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
               </div>
               <button
                 type="button"
@@ -284,7 +303,7 @@
           ? 'hidden sm:block'
           : 'block'}
       >
-        <HeaderLanguageSelect {vault} />
+        <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
       </div>
 
       {#if IS_SENTINEL_APP}
@@ -375,5 +394,4 @@
         </Button>
       {/if}
     </div>
-  </div>
-</header>
+</AppHeaderFrame>

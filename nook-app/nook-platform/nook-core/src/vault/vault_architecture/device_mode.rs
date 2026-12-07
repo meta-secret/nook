@@ -15,6 +15,11 @@ pub enum DeviceMode {
     AntiHacker,
 }
 
+impl nook_app_common::Versioned for DeviceMode {
+    const ID: &'static str = "device-mode";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl DeviceMode {
     #[must_use]
     pub const fn as_str(self) -> &'static str {

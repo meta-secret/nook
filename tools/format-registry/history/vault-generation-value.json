@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "IndexedDB preserves an untagged JavaScript string, Uint8Array, or array of strings without JSON conversion.",
+    "details": []
+  }
+]

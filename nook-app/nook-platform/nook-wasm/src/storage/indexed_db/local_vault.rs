@@ -12,6 +12,18 @@ pub(crate) enum RegistryLabelUpdate<'a> {
     Set(&'a str),
 }
 
+impl RegistryLabelUpdate<'_> {
+    pub(crate) fn validated_label(label: &str) -> Result<&str, NookError> {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            return Err(NookError::Database(
+                "Vault label cannot be empty.".to_owned(),
+            ));
+        }
+        Ok(trimmed)
+    }
+}
+
 /// Named values required by `NookDatabase::upsert_registry_entry`.
 pub(crate) struct UpsertRegistryEntryRequest<'a> {
     pub(crate) registry: &'a mut VaultRegistry,
@@ -244,7 +256,18 @@ impl NookDatabase {
     pub(crate) async fn save_vault_blob(
         request: SaveVaultBlobRequest<'_>,
     ) -> Result<(), NookError> {
-        let SaveVaultBlobRequest { store_id, content } = request;
+        request
+            .save_with_label(RegistryLabelUpdate::PreserveOrDefault)
+            .await
+    }
+}
+
+impl SaveVaultBlobRequest<'_> {
+    pub(crate) async fn save_with_label(
+        self,
+        label: RegistryLabelUpdate<'_>,
+    ) -> Result<(), NookError> {
+        let SaveVaultBlobRequest { store_id, content } = self;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &NookDatabase::vault_blob_key(store_id),
             value: content,
@@ -254,7 +277,7 @@ impl NookDatabase {
         NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
             registry: &mut registry,
             store_id,
-            label: RegistryLabelUpdate::PreserveOrDefault,
+            label,
             touch_unlock: true,
         });
         NookDatabase::save_vault_registry(&registry).await?;
@@ -458,12 +481,7 @@ impl NookDatabase {
         request: SetLocalVaultLabelRequest<'_>,
     ) -> Result<(), NookError> {
         let SetLocalVaultLabelRequest { store_id, label } = request;
-        let trimmed = label.trim();
-        if trimmed.is_empty() {
-            return Err(NookError::Database(
-                "Vault label cannot be empty.".to_owned(),
-            ));
-        }
+        let trimmed = RegistryLabelUpdate::validated_label(label)?;
         let mut registry = NookDatabase::load_vault_registry().await?;
         if !registry
             .vaults

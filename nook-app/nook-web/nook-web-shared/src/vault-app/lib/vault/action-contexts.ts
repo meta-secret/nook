@@ -1,3 +1,10 @@
+import type {
+  ActiveVaultSyncSchedule,
+  SyncScheduleRequest,
+  VaultSyncTrigger,
+} from "$lib/vault/sync-schedule";
+export type { SyncScheduleRequest } from "$lib/vault/sync-schedule";
+import type { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
 import type { FirstCloudConnection } from "$lib/vault/provider-connection-progress";
 import type { ProviderSnapshotUpdate } from "$lib/vault/provider-row-update";
 import type {
@@ -188,6 +195,8 @@ export enum InitialProviderConnection {
 }
 
 export type ProviderSyncRequest = {
+  readonly trigger?: VaultSyncTrigger;
+  readonly rosterRound?: ProviderRosterRound;
   /** A pull alone cannot certify that a new mount published its first events. */
   readonly initialConnection?: InitialProviderConnection;
   readonly providerId: string;
@@ -306,11 +315,6 @@ type SyncSessionFields = Pick<
   | "vaultMembers"
 >;
 
-export type SyncScheduleRequest = {
-  readonly callback: () => void;
-  readonly intervalMs: number;
-};
-
 type SyncStateFields = Pick<
   VaultSyncState,
   | "beginManualProviderSync"
@@ -325,6 +329,7 @@ type SyncStateFields = Pick<
   | "securityConflicts"
 > & {
   fanOutSyncChain: Promise<void>;
+  readonly activeSyncSchedule: ActiveVaultSyncSchedule | false;
   isSyncScheduled(): boolean;
   scheduleSync(request: SyncScheduleRequest): void;
 };
@@ -335,11 +340,13 @@ type StorageTimeoutRace<T, E> = {
 };
 
 export type SyncFromProvidersRequest = {
+  readonly trigger?: VaultSyncTrigger;
   readonly visibility: ProviderSyncVisibility;
   readonly freshness: ProviderSyncFreshness;
 };
 
-type ProviderSyncMetadataRequest = {
+export type ProviderSyncMetadataRequest = {
+  readonly rosterRound?: ProviderRosterRound;
   readonly providerId: string;
   readonly yaml: string;
   readonly revision: NookProviderSyncRevision;
@@ -367,7 +374,9 @@ interface SyncActionPorts extends SharedStorageActionsContext {
   >;
   hasRemoteCredentials(): boolean;
   credentialReadiness(): ProviderCredentialReadiness;
-  hydrateMultiDeviceState(): Promise<
+  hydrateMultiDeviceState(
+    round?: ProviderRosterRound,
+  ): Promise<
     Result<RosterHydrationOutcome, OAuthFailure | VaultStorageFailure>
   >;
   initDeviceIdentity(): Promise<

@@ -3,6 +3,7 @@ import type {
   PasswordFileImportInput,
 } from "./secret-imports.svelte";
 import {
+  CommittedSecretCreationFailure,
   SecretEditRejection,
   type SecretOperationResult,
 } from "./secret-operation-failure";
@@ -255,11 +256,20 @@ export class VaultSecretActions {
     SecretOperationResult<SecretMutationOutcome.Added>
   > {
     const state = this.state;
+    const epoch = state.sessionEpoch;
+    const stale = () =>
+      storageErr(
+        new StorageOperationFailure(
+          StorageOperationFailureKind.GenerationChanged,
+        ),
+      );
     const prepared = await this.prepareSecretMutation();
+    if (epoch !== state.sessionEpoch) return stale();
     if (prepared.isErr()) return storageErr(prepared.error);
     state.isSaving = true;
     try {
       const added = await state.enqueueStorage(async () => {
+        if (epoch !== state.sessionEpoch) return stale();
         const manager = state.admitManager();
         if (manager.isErr()) return storageErr(manager.error);
         const operation = (async () => {
@@ -276,16 +286,27 @@ export class VaultSecretActions {
         };
         return state.raceStorageTimeout(timeoutRequest);
       });
+      if (epoch !== state.sessionEpoch) return stale();
       if (added.isErr()) {
         return storageErr(added.error);
       }
       const refreshed = await state.refreshSecretsFromSession();
-      if (refreshed.isErr()) return storageErr(refreshed.error);
+      if (epoch !== state.sessionEpoch) return stale();
+      if (refreshed.isErr())
+        return storageErr(new CommittedSecretCreationFailure(refreshed.error));
       log.info("secret added");
       const localSaveSync = await state.runFanOutSyncAfterLocalSave();
-      if (localSaveSync.isErr()) return storageErr(localSaveSync.error);
+      if (epoch !== state.sessionEpoch) return stale();
+      if (localSaveSync.isErr())
+        return storageErr(
+          new CommittedSecretCreationFailure(localSaveSync.error),
+        );
       const synchronized = await state.refreshSecretsFromSession();
-      if (synchronized.isErr()) return storageErr(synchronized.error);
+      if (epoch !== state.sessionEpoch) return stale();
+      if (synchronized.isErr())
+        return storageErr(
+          new CommittedSecretCreationFailure(synchronized.error),
+        );
       state.showSuccess(state.t(I18N_KEYS.ToastsSecretSaved));
       return storageOk(SecretMutationOutcome.Added);
     } finally {

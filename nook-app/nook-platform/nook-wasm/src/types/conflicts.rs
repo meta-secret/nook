@@ -1,9 +1,10 @@
 use super::NookError;
+use nook_core::EventId;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct NookReplacementCandidate {
     event_id: String,
     secret_id: String,
@@ -23,14 +24,21 @@ impl NookReplacementCandidate {
 }
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct NookReplacementConflict {
+    heads: Vec<EventId>,
     old_secret_id: String,
     candidates: Vec<NookReplacementCandidate>,
 }
 
 #[wasm_bindgen]
 impl NookReplacementConflict {
+    /// Own the rendered choices across an asynchronous save, even if the dialog closes.
+    #[must_use]
+    pub fn snapshot(&self) -> Self {
+        self.clone()
+    }
+
     #[wasm_bindgen(getter, js_name = oldSecretId)]
     pub fn old_secret_id(&self) -> String {
         self.old_secret_id.clone()
@@ -51,13 +59,23 @@ impl NookReplacementConflict {
 }
 
 impl NookReplacementConflict {
+    pub(crate) fn heads(&self) -> &[EventId] {
+        &self.heads
+    }
+
+    pub(crate) fn into_heads(self) -> Vec<EventId> {
+        self.heads
+    }
+
     pub(crate) fn replacement_conflicts_to_vec(
+        heads: &[EventId],
         conflicts: BTreeMap<nook_core::SecretId, nook_core::SecretReplacementConflict>,
     ) -> Result<Vec<NookReplacementConflict>, NookError> {
         conflicts
             .into_values()
             .map(|conflict| {
                 Ok(NookReplacementConflict {
+                    heads: heads.to_vec(),
                     old_secret_id: conflict.old_secret_id.as_str().to_owned(),
                     candidates: conflict
                         .candidates
@@ -130,6 +148,7 @@ mod projection_conflict_tests {
     #[wasm_bindgen_test]
     fn replacement_conflict_exposes_candidate_ids_without_web_mapping() {
         let conflict = NookReplacementConflict {
+            heads: Vec::new(),
             old_secret_id: "secret-old".to_owned(),
             candidates: vec![
                 NookReplacementCandidate {

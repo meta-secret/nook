@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "An epoch checkpoint omits an unnamed vault and stores a named vault as its ciphertext.",
+    "details": []
+  }
+]

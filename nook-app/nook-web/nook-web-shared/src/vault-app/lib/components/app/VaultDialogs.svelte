@@ -24,7 +24,7 @@
   >
     <p class="font-medium">{vault.t(I18N_KEYS.AppSecretSyncConflicts)}</p>
     <div class="mt-3 space-y-3">
-      {#each vault.replacementConflicts as conflict (conflict.oldSecretId)}
+      {#each vault.replacementConflicts as conflict (conflict)}
         <div class="rounded border border-warning/30 p-3">
           <p class="text-foreground">
             {(() => {
@@ -47,7 +47,7 @@
                   const resolutionRequest: Parameters<
                     typeof vault.resolveReplacementConflict
                   >[0] = {
-                    oldSecretId: conflict.oldSecretId,
+                    observed: conflict,
                     chosenSecretId: candidateSecretId,
                   }
                   void vault.resolveReplacementConflict(resolutionRequest)

@@ -3,6 +3,12 @@ version: "3"
 # Native workflow dependencies join validation and browser branches before preview.
 # BuildKit owns preparation dependencies and reuses the persistent local cache.
 tasks:
+  ci:format-registry:audit:
+    desc: Compare compiled versioned types with the exact preceding format registry.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - '{{.DOCKER}} buildx bake {{.NOOK_BAKE_FILES}} format-registry-audit'
+
   ci:pr:runner:publish:
     desc: Publish the source-free PR runner once per tooling revision (not a PR phase).
     vars:
@@ -82,6 +88,7 @@ tasks:
   ci:pr:delivery-helpers:
     desc: Run local workflow and artifact delivery contracts.
     cmds:
+      - task --taskfile "{{.REPO_ROOT}}/Taskfile.yml" ci:release:test-simple
       - cd "{{.REPO_ROOT}}" && node --test .github/scripts/workbench-publish.test.cjs
       - cd "{{.REPO_ROOT}}" && node --test .github/workflows/lib/buildkit-cache-export-telemetry.test.mjs .github/workflows/lib/cache-telemetry-baseline.test.mjs .github/workflows/lib/cache-telemetry.test.mjs .github/workflows/lib/cache-telemetry-split-log.test.mjs .github/workflows/lib/compile-only-dockerfile.test.mjs .github/workflows/lib/pr-cache-health.test.mjs
 

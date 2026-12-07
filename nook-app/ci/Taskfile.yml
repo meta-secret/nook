@@ -483,6 +483,7 @@ tasks:
   _deploy-preview:
     desc: Deploy nook-app/nook-web/dist to Cloudflare Pages; writes URL to .cloudflare-preview-url.
     cmds:
+      - if [ "$CF_PAGES_PROJECT_NAME" = nokey-simple ]; then cd "{{.REPO_ROOT}}" && node .github/scripts/ci-pr-stage-simple-release.ts; fi
       - task: _deploy-cloudflare
 
   _deploy-cloudflare:

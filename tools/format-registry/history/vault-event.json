@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Records the signed vault event envelope and the event identity used by storage and replication.",
+    "details": []
+  }
+]

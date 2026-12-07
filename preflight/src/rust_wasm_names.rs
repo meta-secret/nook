@@ -17,7 +17,7 @@ use crate::wasm_inventory::{
 };
 use crate::wasm_local_reexports::LocalWasmReexports;
 use crate::wasm_svelte_sources::WasmSvelteSources;
-use crate::wasm_web_sources::WebSourceInventory;
+use crate::wasm_web_sources::{NEXT_WASM_PACKAGE, WebSourceInventory};
 
 /// Finds exported Rust functions and methods renamed at the JavaScript boundary.
 ///
@@ -70,6 +70,7 @@ impl RustWasmNames<'_> {
         let mut web_files = Vec::new();
         (WebSourceInventory {
             directory: &workspace.web,
+            next_wasm_package: &root.join(NEXT_WASM_PACKAGE),
             files: &mut web_files,
         })
         .collect_web_source_files()?;

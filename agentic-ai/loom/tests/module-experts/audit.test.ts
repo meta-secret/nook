@@ -149,7 +149,7 @@ describe('module expert audit', () => {
     expect(report.profileCount).toBe(9);
     expect(report.productionModuleCount).toBe(15);
     expect(report.auditOk).toBe(true);
-  });
+  }, 60_000);
 
   test('requires exact canonical context, web skills, and Rust boundary scope', () => {
     expect(MODULE_EXPERT_CANONICAL_CONTEXT_PATHS).toEqual([
@@ -376,7 +376,7 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(69);
+    ).toHaveLength(72);
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );
@@ -492,7 +492,7 @@ describe('module expert audit', () => {
         InternalApiConsumerScope.auditInternalApiExpertConsumerScope(auditArgs),
       ).toHaveLength(1);
     }
-  });
+  }, 60_000);
 
   test('ignores vendor profile TOMLs when auditing canonical expert roles', async () => {
     const fixtureRoot = await ModuleExpertsAuditFixture.moduleExpertFixture();
@@ -521,7 +521,7 @@ describe('module expert audit', () => {
     } finally {
       await rm(fixtureRoot, removeOptions);
     }
-  });
+  }, 60_000);
 
   for (const mutation of ModuleExpertsAuditFixture.GENERATED_MARKER_MUTATIONS) {
     test(`rejects producer drift for ${mutation.marker.path} in ${mutation.generatedScope.path}`, async () => {

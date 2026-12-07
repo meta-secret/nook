@@ -26,6 +26,18 @@
 
 use nook_companion_core::ExtensionConnectScope;
 use nook_core::{WebsiteHostError, i18n_keys};
+/// Compiled descriptors owned by the browser's persistent control records.
+pub struct VersionedTypes;
+
+impl VersionedTypes {
+    #[must_use]
+    pub fn all() -> Vec<nook_app_common::VersionedObject> {
+        use nook_app_common::Versioned;
+        use storage::generation::GenerationState;
+        vec![GenerationState::descriptor()]
+    }
+}
+
 mod application;
 mod conversion;
 mod device_access;
@@ -274,6 +286,13 @@ pub enum NookError {
     #[error("GitHub error: {0}")]
     GitHub(String),
 
+    /// A publisher advanced beyond the graph this operation admitted.
+    #[error("Cloud inventory changed during publication.")]
+    CloudInventoryConflict,
+
+    #[error("Cloud event history is incomplete.")]
+    IncompleteEventManifest,
+
     /// Its message is its translation key, which the web classifies through
     /// `provider_failure_code` like every other refusal.
     #[error("{}", i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED)]
@@ -433,8 +452,8 @@ pub(crate) use conversion::{
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use storage::event_db::EventDbRemoveEventFixture;
 pub(crate) use storage::event_db::{
-    EventDbAppendOutboxIndex, EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry,
-    EventDbSaveEventBytes, EventDbSaveHeads, EventDbSaveKeyEpoch,
+    EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry, EventDbSaveEventBytes, EventDbSaveHeads,
+    EventDbSaveKeyEpoch,
 };
 
 #[cfg(test)]
@@ -471,10 +490,7 @@ pub(crate) use passkey_browser::{
 
 pub(crate) use passkey_observation::BrowserPasskeyObservation;
 
-pub(crate) use storage::github::{
-    GitHubStorageClient, GitHubStorageClientFetchGithubVault,
-    GitHubStorageClientWriteGithubTextFile,
-};
+pub(crate) use storage::github::{GitHubStorageClient, GitHubStorageClientFetchGithubVault};
 
 pub(crate) use storage::drive::DriveStorageClient;
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ApplicationRoutePresentation } from '$lib/content/legal'
+
 </script>
 
 <footer

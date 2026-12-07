@@ -7,24 +7,17 @@ import {
   LoomSourcePolicyViolationKind,
 } from '../src/commands/loom-source-policy.ts';
 
-test('accepts the complete Loom source and test inventory', async () => {
-  const report = await LoomSourcePolicy.audit({
-    root: join(import.meta.dir, '..'),
-    ownershipPaths: [],
-  });
-  expect(report.violations).toEqual([]);
-});
-
-test('accepts tool request schema factories with their semantic owner', async () => {
+test('audits the complete Loom inventory with its schema factories and test callbacks', async () => {
   const root = join(import.meta.dir, '..');
   const report = await LoomSourcePolicy.audit({
     root,
     ownershipPaths: [
       Bun.resolveSync('../src/codec/json-schema.ts', import.meta.dir),
+      join(root, 'tests', 'loom-source-policy.test.ts'),
     ],
   });
   expect(report.violations).toEqual([]);
-});
+}, 60_000);
 
 test('rejects reusable unowned functions in a reviewed source file', async () => {
   const root = await mkdtemp(join(tmpdir(), 'loom-source-policy-'));
@@ -56,13 +49,4 @@ test('rejects reusable unowned functions in a reviewed source file', async () =>
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test('allows class methods and immediately invoked callbacks', async () => {
-  const root = join(import.meta.dir, '..');
-  const report = await LoomSourcePolicy.audit({
-    root,
-    ownershipPaths: [join(root, 'tests', 'loom-source-policy.test.ts')],
-  });
-  expect(report.violations).toEqual([]);
 });

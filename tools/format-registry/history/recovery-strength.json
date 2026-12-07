@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Uses standard for a four-word recovery phrase and high for a five-word phrase.",
+    "details": []
+  }
+]

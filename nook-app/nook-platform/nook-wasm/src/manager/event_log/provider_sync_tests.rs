@@ -1,4 +1,5 @@
 use super::*;
+use crate::EventDbRemoveOutboxEntry;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
 use nook_core::{
     DeviceIdentity, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody,
@@ -67,6 +68,31 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
             nook_core::ProviderFailureCode::VaultFolderHoldsAnotherVault
         );
     }
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+    )
+)]
+fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Result<()> {
+    let (id, bytes, _) = event_fixture()?;
+    let active = RemoteStoreIdentity::Identified("store_local12345");
+    let signed = [(id, bytes.clone())];
+    let classification = RemoteEventBatch::new(&signed).classify(active)?;
+    assert!(matches!(
+        NookVaultManager::guard_remote_event_log_classification(&classification),
+        Err(NookError::VaultFolderHoldsAnotherVault)
+    ));
+    let forged = [(EventId::from_sha256_hex(&"00".repeat(32))?, bytes)];
+    assert!(matches!(
+        RemoteEventBatch::new(&forged).classify(active),
+        Err(EventError::RemoteEventIdMismatch { .. })
+    ));
     Ok(())
 }
 

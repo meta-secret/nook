@@ -4,18 +4,108 @@
 //! pending_joins?, vault_members?}`) consumed by the web layer's sync timer.
 //! Event-log vaults union remote events. Projection YAML is never a sync source.
 
-use super::NookVaultManager;
-use crate::NookDatabase;
+use super::{CeremonyState, NookVaultManager, SyncOutbox};
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
+use crate::vault_api_local::NookActiveVaultSelectionState;
+use crate::{NookDatabase, VaultSnapshotLookup};
 
+use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
-use nook_core::{StorageConnection, StorageMode, VaultAccessStatus};
+use nook_core::{
+    ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
+    StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument, i18n_keys,
+};
+use std::mem;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 impl NookVaultManager {
+    /// Bind the held vault selected at startup before the first provider pull.
+    /// This only scopes discovery. It grants no keys and never resets a ceremony.
+    pub async fn restore_active_vault_session(
+        &mut self,
+        store_id: &str,
+    ) -> Result<NookActiveVaultSelectionState, JsError> {
+        let selected = StoreId::parse(store_id)?;
+        let id = selected.as_str();
+        let refused = || JsError::new(i18n_keys::ERRORS_VAULT_SELECTION_FAILED);
+        let app_key = self.unlocked_app_key()?;
+        if !self.vault.store_id.is_empty() && self.vault.store_id != id {
+            return Err(refused());
+        }
+        if self.vault.store_id.is_empty()
+            && (self.vault.crypto.is_unlocked()
+                || self.event_log.enabled
+                || !self.event_log.heads.is_empty()
+                || !matches!(self.sync_outbox, SyncOutbox::Unbound)
+                || !matches!(self.sentinel_genesis, CeremonyState::Inactive)
+                || !matches!(self.sentinel_unlock, CeremonyState::Inactive)
+                || !matches!(
+                    self.pending_sentinel_genesis_request,
+                    CeremonyState::Inactive
+                ))
+        {
+            return Err(refused());
+        }
+        let directory = NookDatabase::load_identity_directory().await?;
+        let AppKeyIdentityMembership::Enrolled(current) =
+            directory.identity_for_app_key(&app_key)?
+        else {
+            return Ok(NookActiveVaultSelectionState::NotSelected);
+        };
+        let granted = directory.identities().iter().any(|identity| {
+            identity.identity_id == current
+                && IdentityVaultAppGrant {
+                    identity,
+                    store_id: &selected,
+                    app_id: app_key.app_id(),
+                }
+                .classify()
+                    == IdentityVaultAppGrantKind::Granted
+        });
+        if !granted {
+            return Ok(NookActiveVaultSelectionState::NotSelected);
+        }
+        let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
+            return Err(refused());
+        };
+        let architecture = VaultFormatDocument::new(&content).architecture()?;
+        self.application
+            .validate_session_access(architecture.vault_type)?;
+        if NookDatabase::store_id_from_yaml(&content)? != id
+            || !NookDatabase::list_vault_registry_entries()
+                .await?
+                .iter()
+                .any(|entry| entry.store_id == id)
+            || !matches!(NookDatabase::get_active_vault_id().await?, ActiveVaultScope::StoreId(active) if active == id)
+        {
+            return Err(refused());
+        }
+        if self.vault.store_id.is_empty() {
+            id.clone_into(&mut self.vault.store_id);
+        }
+        Ok(NookActiveVaultSelectionState::Selected)
+    }
+
+    /// Only for additional focus/online wakes. Periodic and explicit sync always run.
+    pub async fn should_sync_vault_on_wake(
+        &self,
+        connection: &tsify::Ts<NookStorageConnection>,
+    ) -> Result<bool, JsError> {
+        let StorageConnection::S3 { connection } = connection.decode()? else {
+            return Ok(true);
+        };
+        Ok(self.s3_wake_needed(&connection).await.unwrap_or_else(|_| {
+            tracing::warn!(
+                scope = "wasm-sync",
+                "S3 wake probe failed, using ordinary sync"
+            );
+            true
+        }))
+    }
+
     pub async fn sync_vault_from_storage(
         &mut self,
         connection: &tsify::Ts<NookStorageConnection>,
@@ -36,10 +126,16 @@ impl NookVaultManager {
 
         if self.event_log.enabled || NookDatabase::is_event_log_mode().await? {
             self.event_log.enabled = true;
+            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
             let sync_result = self.sync_event_log_from_storage().await;
-            return self
+            let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
+            let result = self
                 .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
                 .await;
+            if result.is_ok() {
+                candidate.confirm(&mut self.event_log.inventories.s3);
+            }
+            return result;
         }
 
         let mut remote_content_missing = false;
@@ -141,6 +237,66 @@ mod browser_tests {
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    async fn startup_restores_only_the_active_held_vault_without_unlocking_it()
+    -> Result<(), JsError> {
+        let mut owner = NookVaultManager::new();
+        owner.delete_local_browser_data().await?;
+        owner
+            .finish_pin_device_protection("first identity pin".to_owned())
+            .await?;
+        let device = owner.unlocked_app_key()?;
+        owner.initialize_genesis_vault(&device)?;
+        owner.initialize_empty().await?;
+        owner.ensure_identity_after_connect(&device).await?;
+        let held = owner.vault_store_id();
+        let other = StoreId::generate()?;
+        let mut fresh = NookVaultManager::new();
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        fresh.use_unlocked_app_key(&device, String::new());
+        assert_eq!(
+            fresh.restore_active_vault_session(other.as_str()).await?,
+            NookActiveVaultSelectionState::NotSelected
+        );
+        fresh.begin_local_identity_creation("Work").await?;
+        fresh
+            .finish_pin_device_protection("second identity pin".to_owned())
+            .await?;
+        assert_ne!(fresh.device_id(), owner.device_id());
+        assert_eq!(
+            fresh.restore_active_vault_session(&held).await?,
+            NookActiveVaultSelectionState::NotSelected
+        );
+        assert!(fresh.vault.store_id.is_empty());
+        fresh.use_unlocked_app_key(&device, String::new());
+        NookDatabase::set_active_vault_id(other.as_str()).await?;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert!(fresh.vault.store_id.is_empty());
+        NookDatabase::switch_active_vault(&held).await?;
+        fresh.application = nook_core::VaultApplication::Sentinel;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        fresh.application = nook_core::VaultApplication::Simple;
+        fresh.event_log.enabled = true;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert!(fresh.event_log.enabled);
+        fresh.event_log.enabled = false;
+        assert_eq!(
+            fresh.restore_active_vault_session(&held).await?,
+            NookActiveVaultSelectionState::Selected
+        );
+        assert_eq!(fresh.vault.store_id, held);
+        assert!(!fresh.vault.crypto.is_unlocked());
+        assert!(fresh.vault.secrets_key.is_empty());
+        assert!(fresh.vault.members_key.is_empty());
+        fresh.begin_vault_session(other.as_str())?;
+        assert!(fresh.restore_active_vault_session(&held).await.is_err());
+        assert_eq!(fresh.vault.store_id, other.as_str());
+        owner.restore_active_vault_session(&held).await?;
+        assert!(owner.vault.crypto.is_unlocked());
+        owner.delete_local_browser_data().await?;
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     async fn sync_rejects_an_unknown_storage_mode_before_touching_session() -> Result<(), JsError> {

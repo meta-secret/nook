@@ -1,0 +1,18 @@
+[
+  {
+    "version": "1.0.0",
+    "summary": "Each identity and app entry holds a wrapped app key and an encrypted signing seed.",
+    "enumChanges": [
+      {
+        "operation": "observed",
+        "enumType": "WrappedDeviceIdentity",
+        "variants": [
+          "PasskeyWrappedLocal",
+          "PasskeyDerived",
+          "Pin"
+        ],
+        "behavior": "The stored protection variant selects how to recover the app key."
+      }
+    ]
+  }
+]

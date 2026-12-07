@@ -22,7 +22,7 @@ pub(super) struct MembersYamlRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-pub(super) struct StoredVaultYaml {
+pub(crate) struct StoredVaultYaml {
     /// Explicit projection-cache schema.
     pub(super) schema_version: u32,
     /// Monotonic revision counter — incremented on every save.
@@ -47,6 +47,11 @@ pub(super) struct StoredVaultYaml {
     pub(super) members: Vec<MembersYamlRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) sentinel_shares: Vec<StoredSecretRecord>,
+}
+
+impl nook_app_common::Versioned for StoredVaultYaml {
+    const ID: &'static str = "stored-vault-yaml";
+    const VERSION: &'static str = "1.0.0";
 }
 
 impl AuthYamlRecord {

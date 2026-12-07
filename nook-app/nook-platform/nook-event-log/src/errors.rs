@@ -11,6 +11,18 @@ pub type EventResult<T> = Result<T, EventError>;
 
 #[derive(Debug, Error)]
 pub enum EventError {
+    #[error("invalid or incomplete Automerge manifest change")]
+    InvalidManifestChange,
+
+    #[error("unable to project the signed replacement history")]
+    ConflictProjectionFailed,
+
+    #[error("event manifest does not contain a complete admitted history")]
+    IncompleteEventManifest,
+
+    #[error("distinct secret versions reuse a secret id")]
+    ConflictingSecretVersion,
+
     #[error("local event {event_id} was quarantined: {reason}")]
     LocalAppendQuarantined { event_id: EventId, reason: String },
 

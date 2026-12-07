@@ -1,3 +1,7 @@
+import {
+  IncrementalSyncRequests,
+  restartAndSync,
+} from './incremental-sync-requests'
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   beginAddSyncProvider,
@@ -20,6 +24,7 @@ import {
   createFirstRunKey,
   openOnboardDevicePanel,
   openStorageSettings,
+  pauseVaultBackgroundSync,
   revealSecretValue,
   seedExtraICloudProviders,
   submitOnboardEnrollmentCode,
@@ -390,6 +395,60 @@ async function openFirstRunICloud(page: Page): Promise<void> {
 }
 
 test.describe('iCloud provider setup', () => {
+  test('returns to the same CloudKit zone with its change token', async ({
+    page,
+  }) => {
+    const remote = createLocalE2eICloudVaultStub('', 'icloud-sync')
+    await remote.install(page, { pageSize: 2 })
+    await page.goto('/app/')
+    await waitForVaultAppMount(page)
+    await createLocalVaultOnLogin(page, 'iCloud sync vault')
+    await seedExtraICloudProviders(page, [
+      {
+        id: 'e2e-icloud-sync',
+        label: 'iCloud sync',
+        webAuthToken: 'ck-web-auth-e2e-sync',
+        shareTarget: e2eICloudShareTarget('owner'),
+      },
+    ])
+    await invokeInitializedVaultProviderReload(page)
+    await waitForLoadedSyncProviders(page, 1)
+    await pauseVaultBackgroundSync(page)
+    await openVaultPage(page)
+    await addSecret(page, uniqueSecretKey('zone-sync'), 'sync-test-value')
+    // Await the completed operation. A busy flag alone also covers the frame
+    // before the first request, when the change-token count is still stale.
+    const refresh = () =>
+      page.evaluate(async () => {
+        const vault = window.__nookVault
+        if (!vault) throw new Error('Missing vault session')
+        const result = await vault.manualSync()
+        if (result.isErr()) throw new Error(result.error.translationKey)
+        if (result.value !== 'synced') throw new Error(result.value)
+        return vault.lastSync.syncedAtUnixMilliseconds
+      })
+    const first = await refresh()
+    const warmed = await refresh()
+    expect(warmed).toBeGreaterThan(first)
+    const stored = remote.getEventFileCount()
+    expect(stored).toBeGreaterThan(0)
+    const reads = remote.getIncrementalZoneReadCount()
+    const idle = new IncrementalSyncRequests(page)
+    expect(await refresh()).toBeGreaterThan(warmed)
+    expect(remote.getIncrementalZoneReadCount()).toBeGreaterThan(reads)
+    expect(remote.getEventFileCount()).toBe(stored)
+    idle.expectUnchanged()
+    const save = new IncrementalSyncRequests(page)
+    await addSecret(page, uniqueSecretKey('zone-warm'), 'warm-test-value')
+    save.expectIncremental()
+    expect(save.writes).toBe(1)
+    expect(remote.getEventFileCount()).toBe(stored + 1)
+    await assertVaultReady(page)
+    const restart = await restartAndSync(page)
+    restart.expectUnchanged()
+    expect(remote.getEventFileCount()).toBe(stored + 1)
+  })
+
   test('always offers the CloudKit share step', async ({ page }) => {
     await page.addInitScript(() => {
       const container = {

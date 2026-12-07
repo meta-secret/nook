@@ -1,7 +1,9 @@
 //! Sync-provider configuration, validation, credentials, and reconciliation.
 
 pub(crate) mod authorized_accounts;
+pub(crate) mod cloud_checkpoint;
 pub(crate) mod drive_vault_folder;
+pub(crate) mod github_blob;
 pub(crate) mod key_in_use_addition;
 pub(crate) mod passkey_identity_addition;
 pub(crate) mod provider_identity_choice;

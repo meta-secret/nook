@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Records the signed identity-control event envelope.",
+    "details": []
+  }
+]

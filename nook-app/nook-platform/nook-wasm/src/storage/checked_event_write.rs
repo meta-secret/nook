@@ -94,6 +94,10 @@ impl<'a> CheckedEventWrite<'a> {
         self.bytes
     }
 
+    pub(super) fn parsed(&self) -> &ParsedLogEvent {
+        &self.event
+    }
+
     /// The log the event was checked for.
     #[must_use]
     pub(crate) fn location(&self) -> &EventLogLocation {

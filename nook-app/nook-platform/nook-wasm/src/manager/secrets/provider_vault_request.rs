@@ -35,7 +35,8 @@ impl NookVaultManager {
             root,
         };
         let events = listing.vault_events(&store_id).await?;
-        let app_key = self.device_identity()?;
+        let app_key = self.unlocked_app_key()?;
+        let approved = events.iter().map(|event| event.event_id.clone()).collect();
         let signing = self.ensure_signing_identity().await?;
         let created_at =
             nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
@@ -55,7 +56,9 @@ impl NookVaultManager {
             location: &location,
             provider: "Drive",
         })?;
-        listing.put_vault_event(event).await?;
+        listing
+            .put_vault_event(event, app_key.device_id(), &approved)
+            .await?;
         Ok(())
     }
 }

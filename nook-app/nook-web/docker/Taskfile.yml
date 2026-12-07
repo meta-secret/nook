@@ -55,6 +55,8 @@ tasks:
         -e CF_PAGES_PRODUCTION_BRANCH
         -e GITHUB_TOKEN
         -e GITHUB_REPOSITORY
+        -e DEPLOYMENT_TAG
+        -e HEAD_SHA
         -e PR_NUMBER
         -e PREVIEW_URL
         -w /meta-secret/nook

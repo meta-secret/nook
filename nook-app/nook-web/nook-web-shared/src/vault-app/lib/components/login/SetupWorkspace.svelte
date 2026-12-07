@@ -307,7 +307,7 @@
     font-weight: 560;
   }
   .steps [aria-current='step'] .marker {
-    border: 2px solid #fc6701;
+    border: 2px solid var(--setup-emphasis, #fc6701);
     background: var(--setup-signal);
     color: var(--setup-canvas);
   }
@@ -351,7 +351,7 @@
     border-color: var(--setup-ink);
   }
   .vault-actions :global(.setup-vault-action:focus-visible) {
-    outline: 2px solid var(--setup-signal);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   .membership {

@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "An assigned store ID is a scalar string. The projection writer omits an unassigned store_id.",
+    "details": []
+  }
+]

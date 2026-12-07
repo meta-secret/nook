@@ -16,6 +16,7 @@ mod log_creation;
 mod membership;
 mod passkey_addition;
 mod provider_share;
+mod provider_union;
 mod recovery_passphrase;
 mod vault_access;
 mod vault_names;
@@ -24,21 +25,18 @@ mod vault_removal;
 use crate::{TypedInput, TypedOutput};
 use nook_core::i18n_keys;
 use nook_core::{
-    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, EventLogLocation, IdentityControlLog,
-    IdentityControlOperation, IdentityControlSnapshot, IdentityControlSnapshotRequest,
-    IdentityControlState, IdentityEventInsertStatus, IdentityEventSigning, IdentityId,
-    IdentityMemberKeys, IsoTimestamp, MemberLabel, MemberLabelState, ReplicatedIdentityStanding,
-    ReplicatedMembershipRequest, StorageConnection, StorageMode,
+    AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlOperation,
+    IdentityControlSnapshot, IdentityControlSnapshotRequest, IdentityControlState,
+    IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
+    MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
-use super::{NookVaultManager, PreparedProvider};
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use super::NookVaultManager;
 use crate::storage::identity_log::IdentityLogWrite;
 use crate::storage::identity_record::ReplicatedIdentityDirectoryWrite;
-use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
 
 /// Events moved between this installation and one identity mount.
@@ -151,82 +149,11 @@ impl NookVaultManager {
         app_key: &AppKey,
         state: &IdentityControlState,
     ) -> Result<(), NookError> {
-        match ReplicatedIdentityStanding::of(state, app_key.app_id()) {
-            ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {
-                return Ok(());
-            }
-            ReplicatedIdentityStanding::ActiveMember | ReplicatedIdentityStanding::Revoked => {}
-        }
-        let projection = ReplicatedMembershipRequest { state, app_key }
-            .project()
-            .map_err(NookDatabase::map_domain_error)?;
         NookDatabase::apply_replicated_identity_directory(ReplicatedIdentityDirectoryWrite {
             identity_id: &state.identity_id,
             app_key,
-            membership: projection,
         })
         .await
-    }
-
-    /// Union one identity log with the prepared provider's identity namespace.
-    pub(in crate::manager) async fn union_identity_log_with_current_provider(
-        &mut self,
-        identity_id: &IdentityId,
-    ) -> Result<(IdentityControlLog, NookIdentityLogSyncOutcome), NookError> {
-        let location = EventLogLocation::Identity(identity_id.clone());
-        let mut log = NookDatabase::load_identity_log(identity_id).await?;
-        let remote_ids = self.list_provider_event_ids_at(&location).await?;
-        let mut pulled = Vec::new();
-        let missing = remote_ids
-            .iter()
-            .filter(|id| !log.contains(id))
-            .cloned()
-            .collect::<Vec<_>>();
-        for event_id in &missing {
-            let RemoteEventRead::Retrieved(bytes) =
-                self.read_provider_event_at(&location, event_id).await?
-            else {
-                continue;
-            };
-            let event = nook_core::IdentityEvent::parse_storage_bytes(&bytes)?;
-            if &event.id()? != event_id {
-                return Err(NookError::Database(format!(
-                    "Identity event {event_id} does not match its content."
-                )));
-            }
-            log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
-            pulled.push((event_id.clone(), bytes));
-        }
-        NookDatabase::save_identity_events(IdentityLogWrite {
-            identity_id,
-            events: &pulled,
-        })
-        .await?;
-        let mut pushed = false;
-        for (event_id, bytes) in log.storage_bytes()? {
-            if remote_ids.contains(&event_id) {
-                continue;
-            }
-            // This browser's own store accepts and drops the event; each is
-            // checked before any request.
-            if let PreparedProvider::Remote(remote) = &self.storage.provider {
-                let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
-                    event_id: &event_id,
-                    location: &location,
-                    provider: remote.label(),
-                })?;
-                self.put_provider_event_at(remote, event).await?;
-            }
-            pushed = true;
-        }
-        Ok((
-            log,
-            NookIdentityLogSyncOutcome {
-                pulled_new_events: !pulled.is_empty(),
-                pushed_new_events: pushed,
-            },
-        ))
     }
 }
 
@@ -757,6 +684,7 @@ mod browser_tests {
         );
         // The phone never opened the vault, so it is on no vault roster; it
         // still held the vault's DEK, so revoking it rotates the open vault.
+        let before_revocation = founder.manager.current_identity_state().await?;
         let epoch_before = founder.manager.event_log.key_epoch.clone();
         Founder::js(founder.manager.revoke_identity_member(phone_id).await)?;
         assert_eq!(founder.snapshot().await?.members.len(), 1);
@@ -776,6 +704,16 @@ mod browser_tests {
             rotated
                 .revoked_holders(&rotated.current_key_epoch)
                 .is_empty()
+        );
+
+        // A pull started before the revocation can finish after another tab
+        // updates the directory. It must not restore the phone or its grants.
+        let revoked_directory = NookDatabase::load_identity_directory().await?;
+        let app_key = founder.manager.unlocked_app_key()?;
+        NookVaultManager::apply_identity_state_locally(&app_key, &before_revocation).await?;
+        anyhow::ensure!(
+            NookDatabase::load_identity_directory().await? == revoked_directory,
+            "stale membership changed the directory after revocation"
         );
 
         // A fresh invite admits another installation.

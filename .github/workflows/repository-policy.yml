@@ -77,7 +77,7 @@ jobs:
   verify:
     name: Enforce repository policy
     runs-on: ${{ (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && (vars.NOOK_RUNS_ON || 'nook-k0s') || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -117,6 +117,16 @@ jobs:
           (github.event.pull_request.head.repo.full_name != github.repository ||
           github.event.pull_request.user.login == 'dependabot[bot]')
         uses: docker/setup-buildx-action@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Compare compiled formats with the preceding main commit
+        env:
+          FORMAT_REGISTRY_BASE_SHA: ${{ github.event.before }}
+        run: |
+          node .github/scripts/format-registry-base.ts base
+          task ci:format-registry:audit
 
       - name: Enforce trusted repository policy
         if: >-

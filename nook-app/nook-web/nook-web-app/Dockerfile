@@ -45,7 +45,7 @@ RUN test -f nook-app/Taskfile.yml \
 # WASM handoff nests companion under /nook-wasm/nook-companion-wasm so CI can ship both packages
 # through the existing artifact path. Apply after COPY . . so a host placeholder directory cannot
 # clobber the generated packages.
-COPY --from=web-artifacts /nook-wasm /tmp/nook-wasm-handoff
+COPY --exclude=nook-wasm-next --from=web-artifacts /nook-wasm /tmp/nook-wasm-handoff
 RUN mkdir -p \
       /meta-secret/nook/nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm \
       /meta-secret/nook/nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm \
@@ -126,6 +126,7 @@ RUN cd nook-app/nook-web/nook-web-extension \
     bun run package:deployment
 
 FROM nook-web-build AS nook-web
+COPY --from=web-artifacts /nook-wasm/nook-wasm-next /meta-secret/nook/nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next
 
 # Export the already-built static applications without requiring a container
 # runtime. Main uploads this filesystem as the deployment handoff, so the
@@ -139,6 +140,7 @@ COPY --from=nook-web-build /meta-secret/nook/nook-app/nook-web/nook-vault-sentin
 # Small runtime handoff to the existing runner, never a registry image. Keep
 # Cargo artifacts and the image's synthetic Git metadata inside BuildKit.
 FROM nook-web-deploy-artifacts AS pr-browser-artifacts
+COPY --from=web-artifacts /nook-wasm/nook-wasm-next /nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next
 COPY --from=nook-web-source /meta-secret/nook/nook-app/nook-web/nook-web-app/node_modules /nook-app/nook-web/nook-web-app/node_modules
 COPY --from=nook-web-source /meta-secret/nook/nook-app/nook-web/nook-web-research/node_modules /nook-app/nook-web/nook-web-research/node_modules
 COPY --from=nook-web-source /meta-secret/nook/nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm /nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm
@@ -173,6 +175,7 @@ RUN cd nook-app/nook-web/nook-web-extension \
 RUN cd nook-app/nook-web/nook-web-research && bun run build
 
 FROM scratch AS windows-edge-web-artifacts
+COPY --from=web-artifacts /nook-wasm/nook-wasm-next /nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next
 COPY --from=windows-edge-web-build /meta-secret/nook/nook-app/nook-web/nook-web-app/dist /nook-app/nook-web/nook-web-app/dist
 COPY --from=windows-edge-web-build /meta-secret/nook/nook-app/nook-web/nook-vault-simple/dist /nook-app/nook-web/nook-vault-simple/dist
 COPY --from=windows-edge-web-build /meta-secret/nook/nook-app/nook-web/nook-vault-sentinel/dist /nook-app/nook-web/nook-vault-sentinel/dist

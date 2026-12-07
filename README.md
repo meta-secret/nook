@@ -315,6 +315,15 @@ production release publishes one package for each. The alias package has its
 own extension identity and ships from `simple.meta-secret.io/downloads/`
 (`task extension:build VAULT=meta-secret` builds it).
 
+Open **Releases** in the Simple header to see which build is running and choose a
+retained version. The initial list shows the v3.0.1 baseline, releases that
+introduced a vault migration, and the latest release. Open **All versions**
+to search the full archive when there are additional releases. On a preview, the screen identifies
+the running preview separately from the available archives. Pinned builds use
+the same origin for passkey unlock and local storage. A newer build can ask to migrate the
+local vault before opening it.
+See [Simple Vault release compatibility](nook-app/.cortex/docs/spec/simple-vault-migration.md).
+
 Each PR site and `dev.nokey.sh` publish a browser-extension ZIP under
 `/downloads/`. Immutable production releases publish the versioned ZIP at
 `nokey.sh` and on the GitHub Release. Production installs go through the Chrome

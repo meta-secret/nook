@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "A typed record stores its secret type directly under type. Historical untyped records omit that field.",
+    "details": []
+  }
+]

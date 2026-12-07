@@ -14,6 +14,11 @@ pub enum VaultStoreIdentity {
     Assigned(String),
 }
 
+impl nook_app_common::Versioned for VaultStoreIdentity {
+    const ID: &'static str = "vault-store-identity";
+    const VERSION: &'static str = "1.0.0";
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VaultStoreIdentityRef<'a> {
     Unassigned,
@@ -26,6 +31,11 @@ pub enum VaultName {
     #[default]
     Unnamed,
     Named(String),
+}
+
+impl nook_app_common::Versioned for VaultName {
+    const ID: &'static str = "vault-name";
+    const VERSION: &'static str = "1.0.0";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

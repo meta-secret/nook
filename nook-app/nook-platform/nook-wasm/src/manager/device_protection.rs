@@ -119,6 +119,7 @@ impl NookVaultManager {
     /// Require passkey authorization again before any device-key operation.
     #[wasm_bindgen]
     pub fn lock_device_identity(&mut self) {
+        self.event_log.clear_discovery();
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.vault.encrypted_search_catalog_hint =
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;

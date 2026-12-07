@@ -1,4 +1,7 @@
-import { ActiveVaultSyncSchedule } from "$lib/vault/sync-schedule";
+import {
+  ActiveVaultSyncSchedule,
+  type SyncScheduleRequest,
+} from "$lib/vault/sync-schedule";
 import { NookBrowserLocale } from "$app-wasm";
 import {
   EnrollmentLocationKind,
@@ -55,11 +58,6 @@ export enum EnrollmentLinkKind {
 export type EnrollmentLink =
   | { kind: EnrollmentLinkKind.Absent }
   | { kind: EnrollmentLinkKind.Pending; payload: string };
-
-type LifecycleSyncSchedule = {
-  readonly callback: () => void;
-  readonly intervalMs: number;
-};
 
 export class VaultLifecycleState extends VaultStateSlices {
   private static initialBrowserLocale(): NookBrowserLocale {
@@ -154,21 +152,22 @@ export class VaultLifecycleState extends VaultStateSlices {
 
   private syncSchedule: SyncSchedule = { kind: SyncScheduleKind.Stopped };
 
+  get activeSyncSchedule(): ActiveVaultSyncSchedule | false {
+    return (
+      this.syncSchedule.kind === SyncScheduleKind.Scheduled &&
+      this.syncSchedule.schedule
+    );
+  }
+
   isSyncScheduled(): boolean {
     return this.syncSchedule.kind === SyncScheduleKind.Scheduled;
   }
 
-  scheduleSync({ callback, intervalMs }: LifecycleSyncSchedule): void {
+  scheduleSync(request: SyncScheduleRequest): void {
     this.stopScheduledSync();
-    const scheduleArgs: ConstructorParameters<
-      typeof ActiveVaultSyncSchedule
-    >[0] = {
-      callback,
-      intervalMs,
-    };
     this.syncSchedule = {
       kind: SyncScheduleKind.Scheduled,
-      schedule: new ActiveVaultSyncSchedule(scheduleArgs),
+      schedule: new ActiveVaultSyncSchedule(request),
     };
   }
 

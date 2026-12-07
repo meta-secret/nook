@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The YAML document stores the projection schema, vault identity and architecture, and separate secret, join, auth, member and sentinel-share record sections.",
+    "details": []
+  }
+]

@@ -30,6 +30,7 @@ impl From<nook_core::EventError> for NookError {
     fn from(event: nook_core::EventError) -> Self {
         use nook_core::EventError;
         match event {
+            EventError::IncompleteEventManifest => NookError::IncompleteEventManifest,
             EventError::SigningSeedGeneration(_)
             | EventError::SigningSeedWrongLength
             | EventError::SignatureVerificationFailed

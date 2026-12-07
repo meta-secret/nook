@@ -42,6 +42,11 @@ pub enum VaultType {
     Sentinel,
 }
 
+impl nook_app_common::Versioned for VaultType {
+    const ID: &'static str = "vault-type";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl VaultType {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -79,6 +84,11 @@ pub enum ReplicationType {
     Personal,
     /// Joiners use their own provider account and require a provider grant.
     Shared,
+}
+
+impl nook_app_common::Versioned for ReplicationType {
+    const ID: &'static str = "replication-type";
+    const VERSION: &'static str = "1.0.0";
 }
 
 impl TryFrom<String> for ReplicationType {
@@ -148,6 +158,11 @@ pub enum SentinelConfiguration {
     #[default]
     Disabled,
     Enabled(SentinelPolicy),
+}
+
+impl nook_app_common::Versioned for SentinelConfiguration {
+    const ID: &'static str = "sentinel-configuration";
+    const VERSION: &'static str = "1.0.0";
 }
 
 impl SentinelConfiguration {

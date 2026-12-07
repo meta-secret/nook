@@ -39,6 +39,12 @@ target "rust-platform" {
   output = ["type=cacheonly"]
 }
 
+target "format-registry-audit" {
+  inherits = ["rust-platform"]
+  target = "format-registry-audit"
+  contexts = { registry-predecessor = ".nook/format-registry-input" }
+}
+
 target "builder-wasm-deps" {
   inherits   = ["_sccache"]
   context    = "."

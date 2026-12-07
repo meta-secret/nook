@@ -78,6 +78,11 @@ pub enum VaultMetaRecord {
     SentinelShare(DeviceId, SentinelShareEnvelope),
 }
 
+impl nook_app_common::Versioned for VaultMetaRecord {
+    const ID: &'static str = "vault-meta-record";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl StoredSecretRecord {
     pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
         if let Some(device_id_str) = self.key.as_str().strip_prefix(SENTINEL_SHARE_RECORD_PREFIX) {

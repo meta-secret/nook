@@ -11,7 +11,13 @@
 //! `Authorization` header, the secret, or the response body. Requests address
 //! only keys the event layout builds; a listed key is read back, never sent.
 
+mod heads;
+mod placement;
+mod segment_cache;
 mod vault_listing;
+
+pub(crate) use heads::{S3Discovery, S3Publication};
+pub(crate) use segment_cache::SegmentCache;
 
 use std::collections::BTreeSet;
 use std::time::{Duration, UNIX_EPOCH};
@@ -20,10 +26,10 @@ use js_sys::Date;
 use nook_core::{
     EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
     S3EventAddress, S3ExistingEvent, S3HttpRequest, S3IdentityFolder, S3ListObjects, S3ListPage,
-    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectRead,
-    S3ObjectUpload, S3ObjectWrite, S3RequestSigner, S3Response,
+    S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing,
+    S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3RequestFailure, S3RequestSigner, S3Response,
 };
-use reqwest::{Client, Request};
+use reqwest::{Client, Request, Response, StatusCode};
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
@@ -31,12 +37,6 @@ use super::remote_event::RemoteEventRead;
 use crate::NookError;
 
 pub(crate) use vault_listing::S3VaultListing;
-
-/// Every key and folder one listing reported, across all of its pages.
-struct S3ListedObjects {
-    keys: Vec<String>,
-    folders: Vec<String>,
-}
 
 /// One S3 location, reached with this device's key.
 #[derive(Clone, Copy)]
@@ -64,13 +64,17 @@ impl S3Storage<'_> {
     /// Send one signed request exactly as built. The URL sets `Host`; a
     /// failed fetch, a refused CORS preflight included, is a network failure
     /// without the URL.
-    async fn send(request: S3HttpRequest) -> Result<S3Response, NookError> {
+    async fn execute(request: S3HttpRequest) -> Result<Response, NookError> {
         let request =
             Request::try_from(request).map_err(|error| NookError::Network(error.without_url()))?;
-        let response = Client::new()
+        Client::new()
             .execute(request)
             .await
-            .map_err(|error| NookError::Network(error.without_url()))?;
+            .map_err(|error| NookError::Network(error.without_url()))
+    }
+
+    async fn send(request: S3HttpRequest) -> Result<S3Response, NookError> {
+        let response = Self::execute(request).await?;
         let status = response.status();
         let body = response
             .bytes()
@@ -79,12 +83,14 @@ impl S3Storage<'_> {
         Ok(S3Response { status, body })
     }
 
-    /// Every key and folder directly below a prefix, page after page.
-    async fn list(&self, prefix: String) -> Result<S3ListedObjects, NookError> {
-        let mut listed = S3ListedObjects {
-            keys: Vec::new(),
-            folders: Vec::new(),
-        };
+    /// Consume each page before fetching the next. A continuation belongs
+    /// only to this listing, never to a later sync or another prefix.
+    async fn list(
+        &self,
+        prefix: String,
+        mut visit: impl FnMut(&S3ObjectListing),
+    ) -> Result<(), NookError> {
+        let mut continuations = BTreeSet::new();
         let mut listing = S3ListObjects {
             prefix,
             page: S3ListPage::First,
@@ -93,11 +99,15 @@ impl S3Storage<'_> {
             let answer = Self::send(self.signer().list_objects(&listing)?)
                 .await?
                 .into_listing()?;
-            listed.keys.extend(answer.keys);
-            listed.folders.extend(answer.folders);
+            visit(&answer);
             match answer.continuation {
-                S3ListingContinuation::Complete => return Ok(listed),
-                S3ListingContinuation::Continues(token) => listing.page = S3ListPage::After(token),
+                S3ListingContinuation::Complete => return Ok(()),
+                S3ListingContinuation::Continues(token) => {
+                    if !continuations.insert(token.clone()) {
+                        return Err(S3RequestFailure::MalformedResponse.into());
+                    }
+                    listing.page = S3ListPage::After(token);
+                }
             }
         }
     }
@@ -109,26 +119,33 @@ impl S3Storage<'_> {
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<PlacedNamespace>, NookError> {
         let connection = self.connection;
-        let identity_folders = self.list(connection.identity_folders_listing()).await?;
+        let mut identities = BTreeSet::new();
+        self.list(connection.identity_folders_listing(), |page| {
+            for folder in &page.folders {
+                if let S3IdentityFolder::Identity(identity) =
+                    connection.listed_identity_folder(folder)
+                {
+                    identities.insert(identity);
+                }
+            }
+        })
+        .await?;
         let mut placed = Vec::new();
-        for folder in &identity_folders.folders {
-            let S3IdentityFolder::Identity(identity) = connection.listed_identity_folder(folder)
-            else {
-                continue;
-            };
-            let namespaces = self
-                .list(connection.identity_namespaces_listing(&identity))
-                .await?;
-            placed.extend(
-                namespaces
-                    .folders
-                    .iter()
-                    .filter_map(|folder| match connection.listed_namespace(folder) {
-                        S3ListedNamespace::Namespace(namespace) => Some(namespace),
-                        S3ListedNamespace::Unrelated => None,
-                    })
-                    .filter(|namespace| namespace.location().kind() == kind),
-            );
+        for identity in identities {
+            self.list(connection.identity_namespaces_listing(&identity), |page| {
+                placed.extend(
+                    page.folders
+                        .iter()
+                        .filter_map(|folder| match connection.listed_namespace(folder) {
+                            S3ListedNamespace::Namespace(namespace) => Some(namespace),
+                            S3ListedNamespace::Unrelated => None,
+                        })
+                        .filter(|namespace| {
+                            namespace.identity() == &identity && namespace.location().kind() == kind
+                        }),
+                );
+            })
+            .await?;
         }
         Ok(placed)
     }
@@ -141,31 +158,74 @@ pub(crate) struct S3EventStore<'a> {
     pub(crate) placed: &'a PlacedNamespace,
 }
 
-impl EventStore for S3EventStore<'_> {
-    /// The events the namespace holds, read from the event keys directly in
-    /// its `events/` folder.
-    async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
+impl S3EventStore<'_> {
+    /// Only explicit removal enumerates raw objects, including interrupted uploads.
+    async fn admin_event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let connection = self.storage.connection;
-        let listed = self
-            .storage
-            .list(connection.namespace_listing(self.placed))
-            .await?;
-        Ok(listed
-            .keys
-            .iter()
-            .filter_map(|key| {
-                match connection.listed_event(S3ListedKey {
-                    placed: self.placed,
-                    key,
-                }) {
-                    S3ListedEvent::Event(event_id) => Some(event_id),
-                    S3ListedEvent::Unrelated => None,
-                }
+        let mut ids = BTreeSet::new();
+        self.storage
+            .list(connection.namespace_listing(self.placed), |page| {
+                ids.extend(page.keys.iter().filter_map(|key| {
+                    match connection.listed_event(S3ListedKey {
+                        placed: self.placed,
+                        key,
+                    }) {
+                        S3ListedEvent::Event(event_id) => Some(event_id),
+                        S3ListedEvent::Unrelated => None,
+                    }
+                }));
             })
-            .collect())
+            .await?;
+        Ok(ids)
     }
 
-    /// One event's stored bytes, or that the namespace does not hold it.
+    /// Create one event object. A key already taken is read back: the same
+    /// bytes mean the event is stored, any other bytes fail the write.
+    async fn upload_event(&self, checked: &CheckedEventWrite<'_>) -> Result<(), NookError> {
+        let event_id = checked.event_id();
+        let event = S3EventAddress {
+            placed: self.placed,
+            event_id,
+        };
+        let requested = EventStorageBytes::from(checked.bytes().to_vec());
+        for _ in 0..3 {
+            let request = self.storage.signer().put_object_if_absent(S3ObjectUpload {
+                event,
+                body: &requested,
+            })?;
+            // Encrypted event bodies may include attachments. Do not apply the
+            // small metadata request deadline to a potentially large upload.
+            let reply = S3Response {
+                status: S3Storage::execute(request).await?.status(),
+                body: Vec::new().into(),
+            };
+            if reply.status == StatusCode::CONFLICT {
+                continue;
+            }
+            return match reply.into_object_write()? {
+                S3ObjectWrite::Created => Ok(()),
+                S3ObjectWrite::AlreadyExists => {
+                    let stored = S3Storage::send(self.storage.signer().get_object(event)?)
+                        .await?
+                        .into_object_read()?;
+                    Ok(S3ExistingEvent {
+                        event_id,
+                        requested: &requested,
+                    }
+                    .settle(stored)?)
+                }
+            };
+        }
+        Err(S3RequestFailure::ManifestConflict.into())
+    }
+}
+
+impl EventStore for S3EventStore<'_> {
+    async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
+        self.discover_event_ids(&mut S3Discovery::default()).await
+    }
+
+    /// A published immutable event disappearing invalidates the entire read.
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
         let request = self.storage.signer().get_object(S3EventAddress {
             placed: self.placed,
@@ -173,75 +233,62 @@ impl EventStore for S3EventStore<'_> {
         })?;
         Ok(match S3Storage::send(request).await?.into_object_read()? {
             S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
-            S3ObjectRead::Absent => RemoteEventRead::Unavailable,
+            S3ObjectRead::Absent => {
+                return Err(S3RequestFailure::EventConflictUnresolved {
+                    event_id: event_id.clone(),
+                }
+                .into());
+            }
         })
     }
 
-    /// Create one event object. A key already taken is read back: the same
-    /// bytes mean the event is stored, any other bytes fail the write.
-    async fn put_checked(&self, checked: CheckedEventWrite<'_>) -> Result<(), NookError> {
-        let event_id = checked.event_id();
-        let event = S3EventAddress {
-            placed: self.placed,
-            event_id,
-        };
-        let requested = EventStorageBytes::from(checked.bytes().to_vec());
-        let request = self.storage.signer().put_object_if_absent(S3ObjectUpload {
-            event,
-            body: &requested,
-        })?;
-        match S3Storage::send(request).await?.into_object_write()? {
-            S3ObjectWrite::Created => Ok(()),
-            S3ObjectWrite::AlreadyExists => {
-                let stored = S3Storage::send(self.storage.signer().get_object(event)?)
-                    .await?
-                    .into_object_read()?;
-                Ok(S3ExistingEvent {
-                    event_id,
-                    requested: &requested,
-                }
-                .settle(stored)?)
-            }
-        }
-    }
-
-    /// Delete every event the namespace holds. An object already gone is
-    /// deleted as well.
     async fn delete_events(&self) -> Result<(), NookError> {
-        for event_id in self.event_ids().await? {
+        let pins = SegmentCache::before_removal(self).await?;
+        let events = self.admin_event_ids().await?;
+        let placement = self.placement_removal().await?;
+        self.remove_heads().await?;
+        for event_id in events {
             let request = self.storage.signer().delete_object(S3EventAddress {
                 placed: self.placed,
                 event_id: &event_id,
             })?;
-            S3Storage::send(request).await?.into_object_deletion()?;
+            S3Storage::head_status(request)
+                .await?
+                .into_object_deletion()?;
         }
-        Ok(())
+        self.require_removed().await?;
+        if let Some(delete) = placement {
+            S3Storage::head_status(delete)
+                .await?
+                .into_object_deletion()?;
+        }
+        SegmentCache::retire(self, pins).await
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::{S3EventStore, S3Storage};
+    use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
     use crate::NookError;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::storage::remote_event::RemoteEventRead;
+
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3RequestFailure, StoreId,
+        DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
+        S3ManifestPage, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
-    use std::str;
+    use std::{collections::BTreeSet, mem, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     /// The digest of an event the listing names but no object holds.
     const DIGEST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
-    const EVENTS: &str = "/nook-dev/e2e/meta-secret-nook/idn_abcdefghijk/store_testtoken11/events";
     const KEYS: &str = "e2e/meta-secret-nook/idn_abcdefghijk/store_testtoken11/events";
 
-    struct Fixture {
+    pub(super) struct Fixture {
         connection: S3Connection,
         vault: PlacedNamespace,
         event: EventFixture,
@@ -250,17 +297,17 @@ mod browser_tests {
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                connection: WasmFixture::s3_connection()?,
+                connection: {
+                    let mut draft = WasmFixture::s3_draft();
+                    draft.key_prefix = StoreId::generate()?.to_string();
+                    S3Connection::try_from(draft)?
+                },
                 vault: PlacedNamespace::vault(
                     IdentityId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: EventFixture::new()?,
             })
-        }
-
-        fn digest(&self) -> &str {
-            self.event.event_id.encoded_digest()
         }
 
         fn body(&self) -> anyhow::Result<&str> {
@@ -287,13 +334,6 @@ mod browser_tests {
         }
     }
 
-    fn listing(keys: &[String]) -> String {
-        let contents = keys.iter().fold(String::new(), |contents, key| {
-            contents + "<Contents><Key>" + key + "</Key></Contents>"
-        });
-        format!("<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>")
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -302,222 +342,28 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn an_s3_namespace_lists_reads_and_settles_its_event_objects() -> anyhow::Result<()> {
+    async fn cyclic_pages_fail_before_a_partial_inventory_can_delete_events() -> anyhow::Result<()>
+    {
         let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let key = format!("{KEYS}/{digest}.yaml");
+        let page = |token: &str| {
+            format!(
+                "<ListBucketResult><IsTruncated>true</IsTruncated>\
+             <Contents><Key>{KEYS}/{DIGEST}.yaml</Key></Contents>\
+             <NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>"
+            )
+        };
         let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[
-                    key.clone(),
-                    format!("{key}.tmp"),
-                    "e2e/notes.txt".to_owned(),
-                ]),
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
-            answer(
-                "PUT",
-                &format!("{EVENTS}/{digest}.yaml"),
-                412,
-                "<Error><Code>PreconditionFailed</Code></Error>",
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
+            answer("GET", "list-type=2", 200, &page("a")),
+            answer("GET", "continuation-token=a", 200, &page("b")),
+            answer("GET", "continuation-token=b", 200, &page("a")),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let store = fixture.store();
-        let ids = store
-            .event_ids()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(
-            ids.into_iter().collect::<Vec<_>>(),
-            vec![fixture.event.event_id.clone()]
-        );
-        assert_eq!(
-            store
-                .read(&fixture.event.event_id)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            RemoteEventRead::Retrieved(fixture.event.bytes.clone().into())
-        );
-        // A taken key holding the same bytes is the event already stored.
-        store
-            .put_checked(fixture.event.checked(fixture.vault.location())?)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let calls = stub.calls();
-        assert_eq!(calls.len(), 4, "{calls:?}");
-        for call in &calls {
-            assert!(!call.contains("TEST-ONLY"), "{call}");
-        }
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn a_refused_key_and_diverged_bytes_fail_without_the_request() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let _stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                403,
-                "<Error><Code>AccessDenied</Code></Error>",
-            ),
-            answer("PUT", &format!("{EVENTS}/{digest}.yaml"), 412, ""),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                "event: other\n",
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                404,
-                "<Error><Code>NoSuchKey</Code></Error>",
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let store = fixture.store();
-        let refused = store.event_ids().await;
-        assert!(
-            matches!(
-                refused,
-                Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
-            ),
-            "{refused:?}"
-        );
-        let diverged = store
-            .put_checked(fixture.event.checked(fixture.vault.location())?)
-            .await;
-        assert!(
-            matches!(
-                diverged,
-                Err(NookError::S3Request(
-                    S3RequestFailure::EventContentDiverged { .. }
-                ))
-            ),
-            "{diverged:?}"
-        );
-        assert_eq!(
-            store
-                .read(&fixture.event.event_id)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            RemoteEventRead::Unavailable
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn every_listed_event_is_read_and_a_vanished_one_left_out() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[
-                    format!("{KEYS}/{digest}.yaml"),
-                    format!("{KEYS}/{DIGEST}.yaml"),
-                ]),
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{digest}.yaml"),
-                200,
-                fixture.body()?,
-            ),
-            answer(
-                "GET",
-                &format!("{EVENTS}/{DIGEST}.yaml"),
-                404,
-                "<Error><Code>NoSuchKey</Code></Error>",
-            ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let events = fixture
-            .store()
-            .events()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(events.len(), 1);
-        assert!(
-            events
-                .iter()
-                .all(|event| event.event_id == fixture.event.event_id)
-        );
+        let result = fixture.store().delete_events().await;
+        assert!(matches!(
+            result,
+            Err(NookError::S3Request(S3RequestFailure::MalformedResponse))
+        ));
         assert_eq!(stub.calls().len(), 3);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn deleting_a_namespace_deletes_only_its_event_objects() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let digest = fixture.digest();
-        let key = format!("{KEYS}/{digest}.yaml");
-        let stub = FetchStub::install(vec![
-            answer(
-                "GET",
-                "list-type=2",
-                200,
-                &listing(&[key.clone(), format!("{KEYS}/../x.yaml")]),
-            ),
-            answer("DELETE", &format!("{EVENTS}/{digest}.yaml"), 204, ""),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-        fixture
-            .store()
-            .delete_events()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        // The listed `..` key is never echoed into a request.
-        let calls = stub.calls();
-        assert_eq!(
-            calls
-                .iter()
-                .filter(|call| call.starts_with("DELETE "))
-                .count(),
-            1,
-            "{calls:?}"
-        );
-        assert!(calls.iter().all(|call| !call.contains("..")), "{calls:?}");
         Ok(())
     }
 
@@ -531,13 +377,15 @@ mod browser_tests {
     )]
     async fn namespaces_are_read_from_identity_folders_and_unrelated_folders_ignored()
     -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
+        let mut fixture = Fixture::new()?;
+        fixture.connection = WasmFixture::s3_connection()?;
         let _stub = FetchStub::install(vec![
             answer(
                 "GET",
                 "prefix=e2e%2Fmeta-secret-nook%2F",
                 200,
                 "<ListBucketResult><IsTruncated>false</IsTruncated>\
+                 <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/backups/</Prefix></CommonPrefixes>\
                  </ListBucketResult>",
@@ -549,6 +397,7 @@ mod browser_tests {
                 "<ListBucketResult><IsTruncated>false</IsTruncated>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/log/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/</Prefix></CommonPrefixes>\
+                 <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_lmnopqrstuv/store_abcdefghijk/</Prefix></CommonPrefixes>\
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/archive/</Prefix></CommonPrefixes>\
                  </ListBucketResult>",
             ),
@@ -567,6 +416,546 @@ mod browser_tests {
                 StoreId::parse("store_abcdefghijk")?,
             )]
         );
+        Ok(())
+    }
+    const EMPTY: &str = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+    const LIST: &str = "%2Fmanifests%2F";
+    const DEVICE: &str = "0123456789abcdef";
+
+    pub(super) struct Published {
+        pub(super) page: String,
+        pub(super) pointer: String,
+        pub(super) segment: String,
+        path: String,
+        marker_path: String,
+    }
+
+    impl Published {
+        pub(super) fn new(
+            store: &S3EventStore<'_>,
+            write: &S3SegmentWrite,
+        ) -> anyhow::Result<Self> {
+            let request = write.publish(store.storage.signer())?;
+            let key = request
+                .uri()
+                .path()
+                .strip_prefix("/nook-dev/")
+                .ok_or_else(|| anyhow::anyhow!("unexpected test bucket"))?;
+            let segment = write.create(store.storage.signer())?;
+            Ok(Self {
+                page: format!(
+                    "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key><ETag>&quot;v1&quot;</ETag></Contents></ListBucketResult>"
+                ),
+                pointer: str::from_utf8(request.body())?.to_owned(),
+                segment: str::from_utf8(segment.body())?.to_owned(),
+                path: segment.uri().path().to_owned(),
+                marker_path: request.uri().path().to_owned(),
+            })
+        }
+
+        pub(super) fn marker(store: &S3EventStore<'_>, page: &str) -> anyhow::Result<S3HeadMarker> {
+            Self::publisher(store, page, DEVICE)
+        }
+
+        pub(super) fn publisher(
+            store: &S3EventStore<'_>,
+            page: &str,
+            device: &str,
+        ) -> anyhow::Result<S3HeadMarker> {
+            let namespace = store.head_namespace();
+            let S3ManifestPage::Complete(heads) = namespace.pages().accept(Self::response(page))?
+            else {
+                anyhow::bail!("test listing incomplete")
+            };
+            Ok(namespace.publisher(&heads, &DeviceId::parse(device)?)?)
+        }
+
+        fn response(body: &str) -> S3Response {
+            S3Response {
+                status: reqwest::StatusCode::OK,
+                body: body.to_owned().into(),
+            }
+        }
+
+        pub(super) fn routes(&self) -> [FetchRoute; 3] {
+            [
+                FetchRoute::ok("GET", LIST, &self.page),
+                FetchRoute::ok("GET", &self.marker_path, &self.pointer),
+                FetchRoute::ok("GET", &self.path, &self.segment),
+            ]
+        }
+    }
+
+    impl Fixture {
+        fn placement(&self) -> anyhow::Result<FetchRoute> {
+            let store = self.store();
+            let nook_core::S3Placement::Vault(claim) = store.head_namespace().placement() else {
+                anyhow::bail!("expected vault placement")
+            };
+            let body = claim.create(store.storage.signer())?;
+            Ok(FetchRoute::ok(
+                "GET",
+                "/placements/",
+                str::from_utf8(body.body())?,
+            ))
+        }
+        fn published(&self) -> anyhow::Result<Published> {
+            let store = self.store();
+            Published::new(
+                &store,
+                &Published::marker(&store, EMPTY)?.first(&self.event.event_id)?,
+            )
+        }
+        async fn publish(&self) -> Result<(), NookError> {
+            let location = self.vault.location();
+            let event = self
+                .event
+                .checked(location)
+                .map_err(|_| S3RequestFailure::MalformedResponse)?;
+            self.store()
+                .publish_events(S3Publication {
+                    publisher: &DeviceId::parse(DEVICE)?,
+                    events: &[event],
+                    approved: &BTreeSet::new(),
+                    discovery: &mut S3Discovery::default(),
+                })
+                .await
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn warm_discovery_uses_only_the_manifest_list_and_rejects_disappearing_history()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let first = fixture.published()?;
+        let mut routes = Vec::from(first.routes());
+        routes.extend([
+            FetchRoute::ok("GET", LIST, &first.page),
+            FetchRoute::ok("GET", LIST, &first.page),
+            FetchRoute::ok("GET", LIST, EMPTY),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut discovery = S3Discovery::default();
+        let ids = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(ids, BTreeSet::from([fixture.event.event_id.clone()]));
+        discovery
+            .admit(&store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(
+            discovery
+                .unchanged(&store)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+        );
+        assert_eq!(
+            store
+                .discover_event_ids(&mut discovery)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?,
+            ids
+        );
+        assert!(matches!(
+            store.event_ids().await,
+            Err(NookError::S3Request(S3RequestFailure::ManifestRollback))
+        ));
+        assert_eq!(stub.calls().len(), 6);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn lost_success_is_recovered_by_verifying_the_existing_event_without_republishing()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let first = fixture.published()?;
+        let mut routes = vec![
+            FetchRoute::ok("PUT", "/placements/", ""),
+            FetchRoute::ok("GET", LIST, EMPTY),
+            FetchRoute::ok("PUT", "/events/", ""),
+            FetchRoute::ok("PUT", &first.path, ""),
+            FetchRoute::failing("PUT", "/manifests/", 503),
+            FetchRoute::ok("PUT", "/placements/", ""),
+        ];
+        routes.extend(first.routes());
+        routes.extend([
+            FetchRoute::failing("PUT", "/events/", 412),
+            FetchRoute::ok("GET", "/events/", fixture.body()?),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(fixture.publish().await.is_err());
+        fixture
+            .publish()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let calls = stub.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("PUT ") && call.contains("/manifests/"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.contains("/events/"))
+                .count(),
+            3
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn a_conditional_conflict_rebases_the_batch_on_the_winning_verified_tip()
+    -> anyhow::Result<()> {
+        let mut fixture = Fixture::new()?;
+        let mut rival = EventFixture::new()?;
+        // The first attempted actor sequence must differ from the winner.
+        if fixture.event.event_id > rival.event_id {
+            mem::swap(&mut fixture.event, &mut rival);
+        }
+        let store = fixture.store();
+        let first = Published::new(
+            &store,
+            &Published::marker(&store, EMPTY)?.first(&rival.event_id)?,
+        )?;
+        let marker = Published::marker(&store, &first.page)?;
+        let tip = marker.decode(Published::response(&first.pointer))?;
+        let rebased = Published::new(&store, &marker.append(&tip, &fixture.event.event_id)?)?;
+        let mut routes = vec![
+            FetchRoute::ok("PUT", "/placements/", ""),
+            FetchRoute::ok("GET", LIST, EMPTY),
+            FetchRoute::ok("PUT", "/events/", ""),
+            FetchRoute::ok("PUT", "/events/", ""),
+            FetchRoute::ok("PUT", "/segments/", ""),
+            FetchRoute::ok("PUT", "/segments/", ""),
+            FetchRoute::failing("PUT", "/manifests/", 412),
+            FetchRoute::failing("GET", "/placements/", 404),
+            fixture.placement()?,
+        ];
+        routes.extend(first.routes());
+        routes.extend([
+            FetchRoute::failing("PUT", &rebased.path, 412),
+            FetchRoute::ok("GET", &rebased.path, &rebased.segment),
+            FetchRoute::ok("PUT", "/manifests/", ""),
+            FetchRoute::ok("GET", LIST, &rebased.page),
+            FetchRoute::ok("GET", &rebased.marker_path, &rebased.pointer),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let location = fixture.vault.location();
+        let mut discovery = S3Discovery::default();
+        store
+            .publish_events(S3Publication {
+                publisher: &DeviceId::parse(DEVICE)?,
+                events: &[fixture.event.checked(location)?, rival.checked(location)?],
+                approved: &BTreeSet::new(),
+                discovery: &mut discovery,
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let ids = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(
+            ids,
+            BTreeSet::from([fixture.event.event_id.clone(), rival.event_id])
+        );
+        let calls = stub.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| call.starts_with("PUT ") && call.contains("/manifests/"))
+                .count(),
+            2
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.starts_with("GET ") && call.contains(&rebased.path))
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn a_competing_unknown_event_requires_manager_readmission_before_retry()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let other = EventFixture::new()?;
+        let first = Published::new(
+            &store,
+            &Published::marker(&store, EMPTY)?.first(&other.event_id)?,
+        )?;
+        let mut routes = vec![
+            FetchRoute::ok("PUT", "/placements/", ""),
+            FetchRoute::ok("GET", LIST, EMPTY),
+            FetchRoute::ok("PUT", "/events/", ""),
+            FetchRoute::ok("PUT", "/segments/", ""),
+            FetchRoute::failing("PUT", "/manifests/", 412),
+            FetchRoute::failing("GET", "/placements/", 404),
+            fixture.placement()?,
+        ];
+        routes.extend(first.routes());
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(matches!(
+            fixture.publish().await,
+            Err(NookError::S3Request(S3RequestFailure::ManifestConflict))
+        ));
+        assert_eq!(stub.calls().len(), 10);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn write_denials_and_divergent_content_are_never_acknowledged() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let stub = FetchStub::install(vec![
+            FetchRoute::failing("PUT", "/placements/", 403),
+            FetchRoute::ok("PUT", "/placements/", ""),
+            FetchRoute::ok("GET", LIST, EMPTY),
+            FetchRoute::failing("PUT", "/events/", 412),
+            FetchRoute::ok("GET", "/events/", "different content"),
+            FetchRoute::failing("GET", "/events/", 404),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(matches!(
+            fixture.publish().await,
+            Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+        ));
+        assert!(matches!(
+            fixture.publish().await,
+            Err(NookError::S3Request(
+                S3RequestFailure::EventContentDiverged { .. }
+            ))
+        ));
+        assert!(fixture.store().read(&fixture.event.event_id).await.is_err());
+        assert_eq!(stub.calls().len(), 8);
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn admin_removal_checks_current_placement_before_any_deletion() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let nook_core::S3Placement::Vault(claim) = store.head_namespace().placement() else {
+            anyhow::bail!("expected vault")
+        };
+        let key = claim.listing().prefix;
+        let listing = format!(
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key><ETag>&quot;owner&quot;</ETag></Contents></ListBucketResult>"
+        );
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok("GET", "events%2F", EMPTY),
+            FetchRoute::ok("GET", "placements%2F", &listing),
+            FetchRoute::failing("GET", "/placements/", 412),
+            FetchRoute::ok("GET", "events%2F", EMPTY),
+            FetchRoute::ok("GET", "placements%2F", EMPTY),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(store.delete_events().await.is_err());
+        assert!(matches!(
+            store.delete_events().await,
+            Err(NookError::S3Request(S3RequestFailure::ManifestRollback))
+        ));
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 5);
+        assert!(calls.iter().all(|call| call.starts_with("GET ")));
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn a_mismatching_immutable_segment_cannot_advance_a_pointer() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok("PUT", "/placements/", ""),
+            FetchRoute::ok("GET", LIST, EMPTY),
+            FetchRoute::failing("PUT", "/events/", 409),
+            FetchRoute::ok("PUT", "/events/", ""),
+            FetchRoute::failing("PUT", "/segments/", 412),
+            FetchRoute::ok("GET", "/segments/", "different content"),
+        ])
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert!(fixture.publish().await.is_err());
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 7);
+        assert!(!calls.iter().any(|call| call.contains("/manifests/")));
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn admitted_placement_and_listing_are_reused_once_even_when_the_upload_fails()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let first = fixture.published()?;
+        let mut routes = vec![fixture.placement()?];
+        routes.extend(first.routes());
+        routes.extend([
+            FetchRoute::failing("PUT", "/events/", 403),
+            FetchRoute::failing("GET", "/placements/", 403),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut discovery = S3Discovery::default();
+        let id = StoreId::parse("store_testtoken11")?;
+        S3Discovery::vault_placement(&mut discovery, &store.storage, &id)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let approved = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        discovery
+            .admit(&store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let next = EventFixture::new()?;
+        for _ in 0..2 {
+            assert!(matches!(
+                store
+                    .publish_events(S3Publication {
+                        publisher: &DeviceId::parse(DEVICE)?,
+                        events: &[next.checked(fixture.vault.location())?],
+                        discovery: &mut discovery,
+                        approved: &approved
+                    })
+                    .await,
+                Err(NookError::S3Request(S3RequestFailure::KeyAccessDenied))
+            ));
+        }
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 6);
+        assert!(calls[4].starts_with("PUT ") && calls[4].contains("/events/"));
+        assert!(calls[5].starts_with("GET ") && calls[5].contains("/placements/"));
+        Ok(())
+    }
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn automerge_replays_only_new_suffixes_and_merges_overlapping_publishers()
+    -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let store = fixture.store();
+        let a = fixture.published()?;
+        let next = EventFixture::new()?;
+        let peer = EventFixture::new()?;
+        let marker = Published::marker(&store, &a.page)?;
+        let tip = marker.decode(Published::response(&a.pointer))?;
+        let a2 = Published::new(&store, &marker.append(&tip, &next.event_id)?)?;
+        // Both devices published the same first event. The second device's
+        // own dependency must be replayed despite the existing event ID.
+        let other = Published::publisher(&store, EMPTY, "fedcba9876543210")?;
+        let base = other.first(&fixture.event.event_id)?;
+        let b = Published::new(&store, &base)?;
+        let b2 = Published::new(&store, &other.append(&base.segment(), &peer.event_id)?)?;
+        let merged = a2.page.replace("quot;v1", "quot;v2").replace(
+            "</ListBucketResult>",
+            &b2.page
+                .replace("<ListBucketResult><IsTruncated>false</IsTruncated>", ""),
+        );
+        let mut routes = Vec::from(a.routes());
+        routes.extend([
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),
+            FetchRoute::ok("GET", &a2.path, &a2.segment),
+            FetchRoute::ok("GET", &b2.marker_path, &b2.pointer),
+            FetchRoute::ok("GET", &b2.path, &b2.segment),
+            FetchRoute::ok("GET", &b.path, &b.segment),
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", LIST, &merged),
+            FetchRoute::ok("GET", &b2.marker_path, &b2.pointer),
+            FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),
+        ]);
+        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let mut discovery = S3Discovery::default();
+        let initial = store
+            .discover_event_ids(&mut discovery)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(initial.len(), 1);
+        let expected =
+            BTreeSet::from([fixture.event.event_id.clone(), next.event_id, peer.event_id]);
+        for count in [9, 10] {
+            let ids = store
+                .discover_event_ids(&mut discovery)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            assert_eq!(ids, expected);
+            assert_eq!(stub.calls().len(), count);
+        }
+        discovery
+            .admit(&store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        assert_eq!(
+            store
+                .event_ids()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?,
+            expected
+        );
+        assert_eq!(stub.calls().len(), 13);
         Ok(())
     }
 }

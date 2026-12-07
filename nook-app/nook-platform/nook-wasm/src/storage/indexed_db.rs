@@ -32,7 +32,6 @@ pub(crate) use atomic_string::{IndexedDbUpdate, StringUpdateGuard, StringUpdateR
 pub(crate) use nook_core::ActiveVaultScope;
 mod local_vault;
 mod membership;
-#[cfg(test)]
 pub(crate) use local_vault::RegistryLabelUpdate;
 pub(crate) use local_vault::VaultSnapshotLookup;
 pub(crate) use membership::MembershipTransaction;
@@ -317,7 +316,6 @@ impl NookDatabase {
     }
 }
 
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use local_vault::SaveVaultBlobRequest;
 #[cfg(test)]
 pub(crate) use local_vault::UpsertRegistryEntryRequest;

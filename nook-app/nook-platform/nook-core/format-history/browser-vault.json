@@ -1,0 +1,32 @@
+[
+  {
+    "version": "2.0.0",
+    "summary": "The isolated layout stages and verifies a separate database before switching writers.",
+    "enumChanges": [
+      {
+        "operation": "changed",
+        "enumType": "VaultGenerationFormat",
+        "variants": [
+          "Baseline",
+          "Isolated"
+        ],
+        "before": "The baseline writer uses nook_db directly.",
+        "after": "The isolated writer uses nook_simple_generation_2 after a verified cutover."
+      }
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "summary": "The baseline writer opens the original five vault stores in nook_db.",
+    "enumChanges": [
+      {
+        "operation": "observed",
+        "enumType": "VaultGenerationFormat",
+        "variants": [
+          "Baseline"
+        ],
+        "behavior": "Vault records, events, projections, provider receipts and the outbox share the original database."
+      }
+    ]
+  }
+]

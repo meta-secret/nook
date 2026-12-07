@@ -48,9 +48,7 @@ export const LOGS_PATH = "/logs";
 export class ApplicationRoutePresentation {
   constructor(private readonly value: string) {}
   appPath(): string {
-    const path = this.value;
-    const pathname = "window" in globalThis ? window.location.pathname : "/";
-    return new ApplicationPath(pathname).link(path);
+    return ApplicationPath.current.link(this.value);
   }
 
   getLegalPageFromPath(): LegalPageLookup {
