@@ -832,6 +832,32 @@ test('a Drive folder failure preserves the name and creates nothing until retry'
   expect(drive.getSharedFolders()).toHaveLength(1)
 })
 
+test('finishes cloud setup while Drive has yet to report its new event files', async ({
+  page,
+}) => {
+  const target = createSyncTarget('', 'delayed-changes', E2eSyncProviderId.File)
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await keepVaultIdleLockDisabled(page)
+  await page.getByTestId('setup-start-cloud').click()
+  await page.getByTestId('provider-option-oauth-file').click()
+  const releaseChanges = target.stub.holdDriveChanges()
+  try {
+    await createFirstCloudVault(page, 'Citadel')
+    await expect(page.getByTestId('guided-account-picker')).toBeEnabled({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+    expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
+    expect(
+      (await listLocalVaultEntries(page)).map((entry) => entry.label),
+    ).toEqual(['Citadel'])
+  } finally {
+    releaseChanges()
+  }
+})
+
 for (const resume of ['retry', 'reload']) {
   test(
     'keeps the committed vault through first upload failure and ' + resume,

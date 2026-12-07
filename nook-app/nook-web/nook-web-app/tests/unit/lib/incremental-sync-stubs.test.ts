@@ -96,7 +96,16 @@ test('Drive exposes old-writer uploads, paginated removals, and a stable no-chan
   expect(feed.read(new URL(url + '/startPageToken'))).toMatchObject({
     json: { startPageToken: '0' },
   })
-  feed.upload('file', 'parent', 'digest', 'abc')
+  const created = feed.upload({
+    url: new URL(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,parents',
+    ),
+    id: 'file',
+    parent: 'parent',
+    digest: 'digest',
+    content: 'abc',
+  })
+  expect(created).toEqual({ id: 'file', parents: ['parent'] })
   feed.remove('file')
   const first = new URL(url + '?pageToken=0&pageSize=1')
   expect(feed.read(first)).toMatchObject({

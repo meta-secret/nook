@@ -60,12 +60,6 @@ impl CreatedTime {
     }
 }
 
-/// One file's id: a lookup with `fields=files(id)` or an upload answer.
-#[derive(Debug, Deserialize)]
-pub(in crate::storage) struct DriveFileId {
-    pub(in crate::storage) id: String,
-}
-
 /// A folder Drive created: its id and name, which the request asks back.
 #[derive(Debug, Deserialize)]
 pub(in crate::storage) struct DriveCreatedFolder {

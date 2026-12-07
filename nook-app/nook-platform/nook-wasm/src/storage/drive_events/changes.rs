@@ -148,17 +148,12 @@ mod tests {
             }
         }
 
-        #[derive(serde::Serialize)]
-        struct Created {
-            id: &'static str,
-        }
-
-        impl Created {
-            fn route() -> anyhow::Result<FetchRoute> {
+        impl File {
+            fn created(&self) -> anyhow::Result<FetchRoute> {
                 Ok(FetchRoute::ok(
                     "POST",
                     UPLOAD,
-                    &serde_json::to_string(&Self { id: "created" })?,
+                    &serde_json::to_string(self)?,
                 ))
             }
         }
@@ -171,7 +166,7 @@ mod tests {
                 reason = "framework boundary: wasm-bindgen-test callback"
             )
         )]
-        async fn warm_publication_checks_only_the_target_name_and_confirms_uploaded_bytes_and_feed()
+        async fn publication_accepts_verified_upload_before_its_change_feed_entry()
         -> anyhow::Result<()> {
             let fixture = Fixture::new()?;
             let store = fixture.store("vault");
@@ -183,14 +178,14 @@ mod tests {
                 Fixture::idle("initial")?,
                 Fixture::idle("warm")?,
                 Fixture::empty()?,
-                Created::route()?,
+                File::signed("created", &event).created()?,
                 FetchRoute::ok("GET", MEDIA, str::from_utf8(&event.bytes)?),
+                Fixture::idle("warm")?,
                 Fixture::page(
                     "warm",
                     vec![File::signed("created", &event).change()],
                     Continuation::NewStartPageToken("saved"),
                 )?,
-                Fixture::idle("saved")?,
             ])?;
             let approved = store.discover_event_ids(&mut discovery).await?;
             store
@@ -210,7 +205,7 @@ mod tests {
             assert!(pre.contains("pageToken=warm"));
             assert!(urlencoding::decode(lookup)?.contains("?q=name = '"));
             assert!(create.contains(UPLOAD) && read.contains(MEDIA));
-            assert!(post.contains("pageToken=warm") && next.contains("pageToken=saved"));
+            assert!(post.contains("pageToken=warm") && next.contains("pageToken=warm"));
             Ok(())
         }
 
@@ -239,7 +234,7 @@ mod tests {
                 )?,
                 Fixture::idle("peer")?,
                 Fixture::empty()?,
-                Created::route()?,
+                File::signed("created", &event).created()?,
                 FetchRoute::ok("GET", MEDIA, "corrupt"),
             ])?;
             let approved = store.discover_event_ids(&mut discovery).await?;
@@ -284,7 +279,7 @@ mod tests {
             let event = EventFixture::new()?;
             let stub = FetchStub::install(vec![
                 Fixture::start()?,
-                Fixture::inventory(vec![File::signed("b", &event)], InventoryEnd::Complete {})?,
+                Fixture::empty()?,
                 Fixture::idle("initial")?,
                 Fixture::inventory(
                     vec![File::signed("a", &event)],
