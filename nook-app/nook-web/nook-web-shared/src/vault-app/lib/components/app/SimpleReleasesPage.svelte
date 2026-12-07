@@ -46,11 +46,19 @@
       selectedGroup ? selectedGroup.releases.map((row) => [row.tag, row]) : [],
     ),
   )
+  const directLabels = new Map<CompatibilityGroup['contents'], I18nKey>([
+    [compatibilityKinds.vault, K.CompatibilityDirectVault],
+    [compatibilityKinds.keyring, K.CompatibilityDirectKeyring],
+    [compatibilityKinds.vaultAndKeyring, K.CompatibilityDirectBoth],
+  ])
+  const formatLabel = (format: CompatibilityGroup['format']) =>
+    format === compatibilityKinds.baseline
+      ? K.CompatibilityBaseline
+      : K.CompatibilityIsolated
   const compatibilityLabels = new Map<
     CompatibilityGroup['releases'][number]['status'],
     I18nKey
   >([
-    [compatibilityKinds.direct, K.CompatibilityDirect],
     [compatibilityKinds.migration, K.CompatibilityMigration],
     [compatibilityKinds.incompatible, K.CompatibilityIncompatible],
     [compatibilityKinds.unknown, K.CompatibilityUnknown],
@@ -270,7 +278,7 @@
                       ? 'status-' + release.tag
                       : ''}
                   {@const formatId =
-                    release.migration.kind === kinds.boundary
+                    release.migration.kind === kinds.boundary && !compatibility
                       ? 'format-' + release.tag
                       : ''}
                   <li class="relative">
@@ -300,22 +308,54 @@
                       </span>
                     {/snippet}
                     {#snippet migrationNote()}
-                      {#if compatibility}
+                      {#if compatibility && selectedGroup}
                         <span
                           id={compatibilityId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs font-semibold"
-                          >{t(
-                            compatibilityLabels.get(compatibility.status) ||
-                              K.CompatibilityUnknown,
-                          )}</span
+                          class="block pb-2.5 pl-11 pr-3 text-xs"
                         >
+                          <span class="block font-semibold">
+                            {t(
+                              compatibility.status === compatibilityKinds.direct
+                                ? (directLabels.get(selectedGroup.contents) ??
+                                    K.CompatibilityDirect)
+                                : (compatibilityLabels.get(
+                                    compatibility.status,
+                                  ) ?? K.CompatibilityUnknown),
+                            )}
+                          </span>
+                          <span
+                            class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
+                          >
+                            {#if selectedGroup.vaultSchemaVersion}
+                              <span
+                                >{t(K.ReleaseCatalogVaultSchema)}
+                                {selectedGroup.vaultSchemaVersion}{#if compatibility.migrationTargetSchemaVersion}
+                                  → {compatibility.migrationTargetSchemaVersion}{/if}</span
+                              >
+                            {:else if compatibility.migrationTargetSchemaVersion}
+                              <span
+                                >{t(K.CompatibilityTargetVaultSchema)}
+                                {compatibility.migrationTargetSchemaVersion}</span
+                              >
+                            {/if}
+                            {#if selectedGroup.keyringSchemaVersion !== undefined}
+                              <span
+                                >{t(K.ReleaseCatalogKeyringSchema)}
+                                {selectedGroup.keyringSchemaVersion}</span
+                              >
+                            {/if}
+                          </span>
+                        </span>
                       {/if}
-                      {#if release.migration.kind === kinds.boundary}
+                      {#if release.migration.kind === kinds.boundary && !compatibility}
                         <span
                           id={formatId}
                           class="block pb-2.5 pl-11 pr-3 text-xs text-muted-foreground"
-                          >{t(K.ReleaseCatalogMigration)}</span
                         >
+                          {t(K.ReleaseCatalogMigration)} · {t(
+                            formatLabel(release.migration.from),
+                          )} → {t(formatLabel(release.migration.to))}
+                        </span>
                       {/if}
                     {/snippet}
                     {#if release.active || compatibility?.status === compatibilityKinds.incompatible || (selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
@@ -368,6 +408,13 @@
                       <div
                         class="border-t border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
                       >
+                        {#if release.migration.kind === kinds.boundary && compatibility}
+                          <p class="mb-2">
+                            {t(K.ReleaseCatalogMigration)} · {t(
+                              formatLabel(release.migration.from),
+                            )} → {t(formatLabel(release.migration.to))}
+                          </p>
+                        {/if}
                         {t(K.ReleaseCatalogSource)}
                         <code
                           class="mt-1 block select-all break-all text-foreground"

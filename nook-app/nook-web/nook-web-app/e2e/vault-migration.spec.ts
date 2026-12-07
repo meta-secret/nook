@@ -209,7 +209,7 @@ catalogTest(
       name: 'Open original Simple release v3.0.1',
     })
     const archiveReader = page.getByRole('link', {
-      name: 'Open v3.0.1',
+      name: 'Open Nook v3.0.1',
       exact: true,
     })
     await expect(originalReader).toHaveCount(0)
@@ -230,7 +230,7 @@ catalogTest(
           .locator('#release-index')
           .getByRole('listitem')
           .filter({ hasText: 'v3.0.1' }),
-      ).toContainText('Cannot open this copy')
+      ).toContainText('This release cannot open the selected local copy.')
       await expect(originalReader).toHaveCount(0)
       await expect(archiveReader).toHaveCount(0)
       await page
@@ -261,7 +261,14 @@ catalogTest(
         .locator('#release-index')
         .getByRole('listitem')
         .filter({ hasText: 'v3.0.1' }),
-    ).toContainText('Opens without migration')
+    ).toContainText('Reads your vault and keyring in their current formats.')
+    const originalRow = page
+      .locator('#release-index')
+      .getByRole('listitem')
+      .filter({ hasText: 'v3.0.1' })
+    await expect(originalRow).toContainText('Vault storage schema 1.0.0')
+    await expect(originalRow).toContainText('Keyring envelope version 1')
+    await expect(originalRow).not.toContainText('→')
     await originalReader.click()
     await expect(page).toHaveURL(old.href)
     await unlockVaultOnLogin(page)
@@ -459,7 +466,7 @@ catalogTest(
       page.getByRole('heading', { name: 'Choose a version', exact: true }),
     ).toBeVisible()
     const baseline = page.getByRole('link', {
-      name: 'Open v3.0.1',
+      name: 'Open Nook v3.0.1',
       exact: true,
     })
     await expect(baseline).toHaveAttribute('href', '/simple/')
@@ -557,7 +564,9 @@ catalogTest(
     await expect(page.getByTestId('release-running-build')).toHaveText(
       'Preview build',
     )
-    await expect(page.getByRole('link', { name: 'Open v3.0.1' })).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'Open Nook v3.0.1' }),
+    ).toBeVisible()
     await expect(
       page.locator('#release-index').getByRole('listitem').first(),
     ).toContainText('v3.1.0')
@@ -565,7 +574,7 @@ catalogTest(
       page.locator('#release-index').getByRole('listitem').first(),
     ).toContainText('Latest')
     await expect(
-      page.getByRole('link', { name: 'Open v3.1.0' }),
+      page.getByRole('link', { name: 'Open Nook v3.1.0' }),
     ).toHaveAttribute('href', '/releases/v3.1.0/')
     await expect(page.getByText('Currently running')).toHaveCount(0)
     const runningSource = page.locator(
@@ -649,9 +658,9 @@ catalogTest(
     await expect(rows.nth(0)).toContainText('v3.1.99')
     await expect(rows.nth(1)).toContainText('v3.1.0')
     await expect(rows.nth(1).getByRole('link')).toHaveAccessibleDescription(
-      /previous format/,
+      /Original format → Upgraded format/,
     )
-    await expect(rows.nth(2)).toContainText('Baseline')
+    await expect(rows.nth(2)).toContainText('Original Simple release')
     await page
       .getByRole('button', { name: 'All versions (103)' })
       .press('Enter')
@@ -665,12 +674,14 @@ catalogTest(
       'href',
       '/releases/v3.1.0-rc.1/',
     )
-    await expect(rows.first()).not.toContainText('previous format')
+    await expect(rows.first()).not.toContainText(
+      'Introduced a vault storage upgrade',
+    )
     await search.fill('v123.0.0')
     await expect(page.getByRole('status')).toHaveText(
       'No versions match your search.',
     )
-    await page.getByRole('button', { name: 'Key versions' }).click()
+    await page.getByRole('button', { name: 'Release highlights' }).click()
     await expect(rows).toHaveCount(3)
     await expect(search).toHaveCount(0)
     await page.route('**/releases/index.json', (route) =>
