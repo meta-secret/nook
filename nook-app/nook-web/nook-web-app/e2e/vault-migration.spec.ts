@@ -431,6 +431,19 @@ catalogTest(
           .evaluate((element) => element.getBoundingClientRect().right),
       )
       .toBe(right)
+    const source = header.getByRole('link', {
+      name: 'Nook is open source on GitHub',
+    })
+    await expect(source).toHaveText('')
+    await expect(source).toHaveAttribute(
+      'href',
+      'https://github.com/meta-secret/nook',
+    )
+    await source.focus()
+    await expect(source).toBeFocused()
+    const sourceTarget = await source.boundingBox()
+    expect(sourceTarget?.width).toBeGreaterThanOrEqual(44)
+    expect(sourceTarget?.height).toBeGreaterThanOrEqual(44)
     await expect(releases).toBeVisible()
     await releases.click()
     await expect(
