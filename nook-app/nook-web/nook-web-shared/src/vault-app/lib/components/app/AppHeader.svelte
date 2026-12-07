@@ -3,7 +3,7 @@
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, ChevronRight, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
@@ -156,9 +156,6 @@
       {#snippet brand()}
         <NookLogo {colorMode} size={LogoSize.Small} class="overflow-hidden rounded-lg" />
         <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
-        {#if brandVersion}
-          <span data-testid="header-build-version" class="max-w-28 break-all text-xs font-medium leading-tight text-muted-foreground max-sm:max-w-12 max-sm:text-[0.625rem]">v{brandVersion}</span>
-        {/if}
       {/snippet}
       {#if identitiesLinkVisible}
         <button
@@ -177,9 +174,22 @@
         </div>
       {/if}
       {#if configured_vault_application_is_simple()}
-        <a class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md border border-foreground/55 bg-secondary px-3 text-sm font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[400px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
-          <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
-          <ChevronRight class="size-3.5 shrink-0 text-muted-foreground max-[400px]:hidden" aria-hidden="true" />
+        <a
+          class="inline-flex min-h-11 min-w-0 items-center rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          href={simpleReleaseArchive.localizedHref(vault.locale)}
+          onclick={simpleReleaseArchive.open}
+          title={vault.t(I18N_KEYS.ReleaseCatalogNavigation)}
+          data-testid="header-releases-link"
+        >
+          <span class="inline-flex min-w-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium leading-tight tabular-nums hover:border-muted-foreground hover:bg-accent">
+            {#if brandVersion}
+              <span class="sr-only">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
+              <span class="min-w-0 break-all" data-testid="header-build-version">v{brandVersion}</span>
+            {:else}
+              <span>{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
+            {/if}
+            <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+          </span>
         </a>
       {/if}
       {#if setupVaultName}

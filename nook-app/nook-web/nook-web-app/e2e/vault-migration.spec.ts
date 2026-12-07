@@ -476,8 +476,7 @@ catalogTest(
     latest.hostname = 'localhost'
     await page.goto(latest.href)
     const releases = page.getByRole('link', {
-      name: 'Choose version',
-      exact: true,
+      name: /^Choose version(?: v|$)/,
     })
     const panel = page.getByTestId('first-vault-start')
     const header = page.locator('.app-header:visible')
@@ -552,8 +551,7 @@ catalogTest(
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
     const localized = page.getByRole('link', {
-      name: 'Выбрать версию',
-      exact: true,
+      name: /^Выбрать версию(?: v|$)/,
     })
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
@@ -843,9 +841,10 @@ catalogTest(
       },
     )
     await page.goto(mount + '/')
-    await expect(page.getByTestId('header-build-version')).toHaveText(tag)
     const archivedStart = await page.evaluate(() => performance.timeOrigin)
     const entry = page.getByTestId('header-releases-link')
+    await expect(entry.getByTestId('header-build-version')).toHaveText(tag)
+    await expect(entry).toHaveAccessibleName('Choose version ' + tag)
     await expect(entry).toHaveAttribute('href', '/releases/')
     await entry.click()
     await expect(page).toHaveURL(new URL('/releases/', baseURL).href)

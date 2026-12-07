@@ -27,7 +27,7 @@ if (app && tag) {
     version.remove();
     if (wordmark?.textContent !== 'Nook') return;
     if (
-      wordmark.parentElement?.querySelector(
+      wordmark.closest('header')?.querySelector(
         '[data-testid="header-build-version"]',
       )
     )
