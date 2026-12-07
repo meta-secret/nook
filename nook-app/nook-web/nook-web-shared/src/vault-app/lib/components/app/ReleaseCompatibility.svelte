@@ -1,12 +1,5 @@
 <script lang="ts">
   import {
-    ArrowRight,
-    CheckCheck,
-    Copy,
-    Database,
-    ShieldCheck,
-  } from '@lucide/svelte'
-  import {
     DeviceCheckPhase,
     simpleReleaseArchive,
     type CompatibilityGroup,
@@ -33,11 +26,6 @@
     check.phase === DeviceCheckPhase.Complete &&
       check.report.groups[check.selection],
   )
-  const stages = [
-    { icon: Copy, label: K.CompatibilityCopy },
-    { icon: ShieldCheck, label: K.CompatibilityVerify },
-    { icon: CheckCheck, label: K.CompatibilityActivate },
-  ]
   const formatLabel = (group: CompatibilityGroup) =>
     group.format === kinds.baseline
       ? K.CompatibilityBaseline
@@ -62,39 +50,7 @@
   aria-labelledby="compatibility-heading"
   class="mb-5 border border-border bg-card"
 >
-  <div class="px-3 pt-3">
-    <h2 id="compatibility-heading" class="text-sm font-semibold">
-      {t(K.CompatibilityTitle)}
-    </h2>
-    <p class="mt-2 text-xs text-muted-foreground">
-      {t(K.CompatibilityUpgrade)}
-    </p>
-    <div
-      role="group"
-      aria-label={t(K.CompatibilityUpgrade)}
-      class="mt-1 grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center border-y border-border bg-secondary"
-    >
-      {#each stages as stage, index (stage.label)}
-        <span
-          class="flex items-center justify-center gap-1.5 py-2 text-xs font-medium"
-        >
-          <stage.icon
-            class="size-3.5 shrink-0 text-muted-foreground max-[360px]:hidden"
-            aria-hidden="true"
-          />
-          {t(stage.label)}
-        </span>
-        {#if index < stages.length - 1}<ArrowRight
-            class="size-3 text-muted-foreground"
-            aria-hidden="true"
-          />{/if}
-      {/each}
-    </div>
-    <p class="mt-2 text-xs leading-relaxed text-muted-foreground">
-      {t(K.CompatibilityRecovery)}
-    </p>
-  </div>
-  <div class="mt-3 border-t border-border px-3">
+  <div class="px-4">
     <span aria-live="polite" aria-atomic="true" class="sr-only">
       {#if selectedGroup}
         {t(formatLabel(selectedGroup))}. {t(stateLabel(selectedGroup))}. {t(
@@ -102,21 +58,31 @@
         )}.
       {/if}
     </span>
-    <div class="flex flex-wrap items-center justify-between gap-x-3 py-1">
-      <p
-        class="min-w-[10rem] flex-1 text-xs leading-relaxed text-muted-foreground"
-      >
-        {t(K.CompatibilityLocal)}
-      </p>
+    <div
+      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-4"
+    >
+      <div class="min-w-[12rem] flex-1">
+        <h2
+          id="compatibility-heading"
+          class="text-lg font-semibold leading-tight"
+        >
+          {t(K.CompatibilityTitle)}
+        </h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {t(K.CompatibilityLocal)}
+        </p>
+      </div>
       <button
         type="button"
         data-testid="check-device-formats"
         bind:this={checkButton}
-        class="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        class="min-h-11 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {check.phase ===
+        DeviceCheckPhase.Complete
+          ? 'border border-border hover:bg-accent'
+          : 'bg-primary text-primary-foreground hover:opacity-90'}"
         disabled={check.phase === DeviceCheckPhase.Checking}
         onclick={oncheck}
       >
-        <Database class="size-4 shrink-0" aria-hidden="true" />
         {t(
           check.phase === DeviceCheckPhase.Idle
             ? K.CompatibilityCheck
@@ -195,10 +161,7 @@
               class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
             >
               {t(K.CompatibilityOriginal)}
-              {original.tag}<ArrowRight
-                class="size-4 shrink-0"
-                aria-hidden="true"
-              />
+              {original.tag}
             </a>
           {/if}
           <button
@@ -220,5 +183,15 @@
         {/if}
       </div>
     {/if}
+    <details class="border-t border-border text-sm">
+      <summary
+        class="min-h-11 cursor-pointer content-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {t(K.CompatibilityUpgrade)}
+      </summary>
+      <p class="max-w-prose pb-4 leading-relaxed">
+        {t(K.CompatibilityRecovery)}
+      </p>
+    </details>
   </div>
 </section>

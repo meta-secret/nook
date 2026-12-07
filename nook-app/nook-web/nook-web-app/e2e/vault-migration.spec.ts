@@ -294,6 +294,19 @@ catalogTest(
           .map((entry) => entry.name)
           .filter((name) => name.startsWith('compatibility-')),
       )
+    await expect(
+      page.getByRole('heading', { name: 'Which version opens my vault?' }),
+    ).toBeVisible()
+    const recovery = page.getByText('What happens to my original vault?', {
+      exact: true,
+    })
+    const explanation = page.getByText(/Nook checks the new copy before/)
+    await expect(explanation).toBeHidden()
+    await recovery.focus()
+    await recovery.press('Enter')
+    await expect(explanation).toBeVisible()
+    await recovery.press('Enter')
+    await expect(explanation).toBeHidden()
     expect(await observedOperations()).toEqual([])
     await context.setOffline(true)
     try {
