@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, CornerUpLeft, Copy } from '@lucide/svelte'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   let { t }: { t: (key: I18nKey) => string } = $props()
 </script>
@@ -41,16 +42,28 @@
         >{@render application()}{t(K.CompatibilityDiagramNewer)}</span
       >
       <span class="arrow" aria-hidden="true"></span>
-      <span class="operation">{t(K.CompatibilityDiagramCopy)}</span>
+      <span class="operation"
+        ><Copy class="mobile-symbol" aria-hidden="true" />{t(
+          K.CompatibilityDiagramCopy,
+        )}</span
+      >
     </div>
     <div class="outcomes">
       <div class="outcome">
-        <span class="condition">{t(K.CompatibilityDiagramPassed)}</span>
+        <span class="condition"
+          ><Check class="mobile-symbol" aria-hidden="true" />{t(
+            K.CompatibilityDiagramPassed,
+          )}</span
+        >
         <span class="arrow" aria-hidden="true"></span>
         <span>{@render vault()}{t(K.CompatibilityDiagramActive)}</span>
       </div>
       <div class="outcome failure">
-        <span class="condition">{t(K.CompatibilityDiagramFailed)}</span>
+        <span class="condition"
+          ><CornerUpLeft class="mobile-symbol" aria-hidden="true" />{t(
+            K.CompatibilityDiagramFailed,
+          )}</span
+        >
         <span class="arrow" aria-hidden="true"></span>
         <span>{t(K.CompatibilityDiagramRecover)}</span>
       </div>
@@ -194,25 +207,102 @@
     right: 0;
     top: -3px;
   }
-  @media (max-width: 420px) {
+  .diagram :global(.mobile-symbol) {
+    display: none;
+  }
+  @media (max-width: 560px) {
+    .diagram {
+      padding: 0;
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
     .pair,
     .outcome {
-      column-gap: 4px;
-    }
-    .object-label {
-      gap: 3px;
+      display: flex;
+      align-items: stretch;
+      flex-direction: column;
+      min-height: 0;
     }
     .pair {
-      grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1.3fr);
+      position: relative;
+      gap: 4px;
+    }
+    .original {
+      padding: 0 0 12px;
+    }
+    .attempt {
+      padding: 12px 0 0;
+    }
+    .object-label {
+      gap: 8px;
+    }
+    .pair > :last-child {
+      margin-left: 11px;
+      padding-left: 18px;
+      font-weight: 400;
+    }
+    .pair > .arrow {
+      position: absolute;
+      left: 11px;
+      bottom: 11px;
+      width: 12px;
+      height: 12px;
+      background: none;
+      border-left: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .original > .arrow {
+      bottom: 24px;
+    }
+    .pair > .arrow::after {
+      top: auto;
+      bottom: -3px;
+    }
+    .operation {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 0;
+      padding-block: 0;
+      background: none;
+    }
+    .diagram :global(.mobile-symbol) {
+      display: inline-block;
+      width: 18px;
+      height: 18px;
+      flex: none;
+    }
+    .operation :global(.mobile-symbol) {
+      width: 24px;
+    }
+    .outcomes {
+      padding: 0;
+      margin-top: 14px;
+      border-block: 1px solid var(--border);
+      background: var(--secondary);
     }
     .outcome {
-      grid-template-columns: minmax(0, 0.95fr) 10px minmax(0, 1.55fr);
-      min-height: 46px;
+      gap: 2px;
+      padding: 9px 10px;
     }
+    .outcome + .outcome {
+      border-top: 1px solid var(--border);
+    }
+    .condition {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .outcome > span:last-child {
+      display: block;
+      padding-left: 26px;
+    }
+    .outcomes::before,
+    .outcome::before,
+    .outcome::after,
+    .outcome .object,
+    .outcome .arrow,
     .return {
-      bottom: 23px;
-    }
-    .outcome .object {
       display: none;
     }
   }

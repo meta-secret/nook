@@ -349,6 +349,58 @@ catalogTest(
 )
 
 catalogTest(
+  'stacks migration outcomes under their labels on narrow screens',
+  async ({ page }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Public release chooser',
+    )
+    for (const view of [
+      {
+        width: 320,
+        path: '/releases/ru',
+        passed: 'Проверка пройдена',
+        result: 'Новая версия открывает обновлённую копию',
+        failed: 'Сбой переноса',
+        recovery: 'Откройте оригинал в прежней версии Nook',
+      },
+      {
+        width: 430,
+        path: '/releases/',
+        passed: 'Verified',
+        result: 'Newer Nook opens the upgraded copy',
+        failed: 'Migration failed',
+        recovery: 'Open the original in older Nook',
+      },
+    ]) {
+      await page.setViewportSize({ width: view.width, height: 844 })
+      await page.goto(view.path)
+      const figure = page.getByRole('figure')
+      for (const [label, action] of [
+        [view.passed, view.result],
+        [view.failed, view.recovery],
+      ]) {
+        const condition = figure.getByText(label, { exact: true })
+        const outcome = figure.getByText(action, { exact: true })
+        await expect(condition).toBeVisible()
+        await expect(outcome).toBeVisible()
+        const heading = await condition.evaluate(
+          (element) => element.getBoundingClientRect().bottom,
+        )
+        const bounds = await outcome.evaluate((element) =>
+          element.getBoundingClientRect().toJSON(),
+        )
+        expect(bounds.top).toBeGreaterThanOrEqual(heading)
+        expect(bounds.right).toBeLessThanOrEqual(view.width)
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(view.width)
+    }
+  },
+)
+
+catalogTest(
   'opens the published v3.0.1 from the Simple release list before and after vault setup',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
