@@ -238,6 +238,7 @@ export function createLocalE2eFileSyncVaultStub(
         name: folder.name,
         writers: vaultFolders.writers(folder.id),
       })),
+    holdDriveChanges: () => changes.holdChanges(),
     getEventFilePaths: () =>
       vaultEventDigests().map((digest) =>
         toPosixPath(path.join(EVENT_LOG_DIR, `${digest}.yaml`)),
@@ -548,16 +549,16 @@ export function createLocalE2eFileSyncVaultStub(
               await route.fulfill({ status: 409, body: '{}' })
               return
             }
-            changes.upload(
-              eventFileId(event.digest),
-              writeParent,
-              event.digest,
-              event.content,
-            )
+            const created = changes.upload({
+              url: new URL(fullUrl),
+              id: eventFileId(event.digest),
+              parent: writeParent,
+              digest: event.digest,
+              content: event.content,
+            })
             await route.fulfill({
               status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({ id: eventFileId(event.digest) }),
+              json: created,
             })
             return
           }
