@@ -311,24 +311,7 @@ impl DeviceInventory {
         // Count matching keys without ever materializing store IDs or vault YAML.
         let vault = Self::has_prefix(&tx, "vault", "vault:", "vault;", true).await?;
         let keyring = Self::keyring(&tx).await?;
-        let identity_evidence = if keyring != SimpleKeyringHeader::Absent {
-            SimpleIdentityEvidence::Unchecked
-        } else if Self::has_prefix(&tx, "events", "identity_event:", "identity_event;", true)
-            .await?
-        {
-            SimpleIdentityEvidence::ControlLog
-        } else if Self::count(
-            &tx,
-            "vault",
-            Some(Query::Key(JsString::from(IDENTITY_DIRECTORY_KEY).into())),
-        )
-        .await?
-            != 0
-        {
-            SimpleIdentityEvidence::Directory
-        } else {
-            SimpleIdentityEvidence::Absent
-        };
+        let identity_evidence = Self::identity_evidence(&tx, keyring).await?;
         let contents = match (vault, keyring != SimpleKeyringHeader::Absent, rows) {
             (true, true, _) => SimpleLocalContents::VaultAndKeyring,
             (true, false, _) => SimpleLocalContents::Vault,
@@ -362,6 +345,24 @@ impl DeviceInventory {
             },
             source_locator: baseline_locator,
         })
+    }
+
+    async fn identity_evidence(
+        tx: &Transaction,
+        keyring: SimpleKeyringHeader,
+    ) -> Result<SimpleIdentityEvidence, ()> {
+        if keyring != SimpleKeyringHeader::Absent {
+            return Ok(SimpleIdentityEvidence::Unchecked);
+        }
+        if Self::has_prefix(tx, "events", "identity_event:", "identity_event;", true).await? {
+            return Ok(SimpleIdentityEvidence::ControlLog);
+        }
+        let directory = Query::Key(JsString::from(IDENTITY_DIRECTORY_KEY).into());
+        if Self::count(tx, "vault", Some(directory)).await? != 0 {
+            Ok(SimpleIdentityEvidence::Directory)
+        } else {
+            Ok(SimpleIdentityEvidence::Absent)
+        }
     }
 
     async fn keyring(tx: &Transaction) -> Result<SimpleKeyringHeader, ()> {
