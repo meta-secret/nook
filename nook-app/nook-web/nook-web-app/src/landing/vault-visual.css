@@ -8,6 +8,18 @@
   border: 0;
   border-radius: 18px;
   background: var(--panel);
+  box-shadow: 0 24px 60px -24px rgb(0 0 0 / 45%);
+}
+
+@media (width > 980px) and (prefers-reduced-motion: no-preference) {
+  .vault-map {
+    transform: perspective(1600px) rotateY(-6deg) rotateX(2deg);
+    transition: transform 600ms ease;
+  }
+
+  .vault-map:is(:hover, :focus-within) {
+    transform: none;
+  }
 }
 
 .vault-map,
