@@ -19,7 +19,7 @@
     build: ReturnType<typeof simpleReleaseArchive.model>['build']
     check: DeviceCheck
     oncheck: () => void
-    checkButton?: HTMLButtonElement
+    checkButton: HTMLButtonElement | undefined
     t: (key: I18nKey) => string
   } = $props()
 
