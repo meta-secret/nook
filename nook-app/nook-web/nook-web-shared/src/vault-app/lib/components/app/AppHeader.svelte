@@ -181,7 +181,7 @@
         >
       {/if}
       {#if configured_vault_application_is_simple()}
-        <a class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-sm px-1.5 text-sm font-medium leading-tight text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring max-[400px]:px-0.5 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
+        <a class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md border border-foreground/55 bg-secondary px-3 text-sm font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[400px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">
           <span class="min-w-0">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
           <ChevronRight class="size-3.5 shrink-0 text-muted-foreground max-[400px]:hidden" aria-hidden="true" />
         </a>
