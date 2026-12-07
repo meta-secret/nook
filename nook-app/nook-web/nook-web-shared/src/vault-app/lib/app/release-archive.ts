@@ -18,7 +18,6 @@ export type CompatibilityGroup = CompatibilityReport["groups"][number];
 export enum StorageObservationStatus {
   Observed = "observed",
   Absent = "absent",
-  Unknown = "unknown",
   Unsupported = "unsupported",
   Unversioned = "unversioned",
 }

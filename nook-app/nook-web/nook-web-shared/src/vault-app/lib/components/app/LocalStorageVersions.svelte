@@ -17,10 +17,6 @@
     oncheck: () => void
     t: (key: I18nKey) => string
   } = $props()
-  let checkButton: HTMLButtonElement
-  export function focusCheckButton() {
-    checkButton.focus()
-  }
   const copyKinds = simpleReleaseArchive.compatibilityKinds
   const stateLabels = new Map<CompatibilityGroup['state'], I18nKey>([
     [copyKinds.active, K.CompatibilityActive],
@@ -36,29 +32,27 @@
   )
   function keyringVersion(group: CompatibilityGroup): string {
     const storage = group.keyringStorage
-    switch (storage.status) {
-      case StorageObservationStatus.Observed:
-        return storage.version
-      case StorageObservationStatus.Absent:
-        return t(K.ReleaseCatalogKeyringAbsent)
-      case StorageObservationStatus.Unversioned:
-        return t(K.ReleaseCatalogKeyringUnversioned)
-      case StorageObservationStatus.Unsupported:
-        return (
-          t(K.ReleaseCatalogUnknownStorageVersion) +
-          ' · ' +
-          t(K.ReleaseCatalogEnvelopeVersion) +
-          ' ' +
-          storage.envelopeVersion
-        )
-      default:
-        return t(
-          group.contents === copyKinds.keyring ||
-            group.contents === copyKinds.vaultAndKeyring
-            ? K.ReleaseCatalogKeyringUnreadable
-            : K.ReleaseCatalogUndetermined,
-        )
+    if (storage.status === StorageObservationStatus.Observed)
+      return storage.version
+    if (storage.status === StorageObservationStatus.Absent)
+      return t(K.ReleaseCatalogKeyringAbsent)
+    if (storage.status === StorageObservationStatus.Unversioned)
+      return t(K.ReleaseCatalogKeyringUnversioned)
+    if (storage.status === StorageObservationStatus.Unsupported) {
+      return (
+        t(K.ReleaseCatalogUnknownStorageVersion) +
+        ' · ' +
+        t(K.ReleaseCatalogEnvelopeVersion) +
+        ' ' +
+        storage.envelopeVersion
+      )
     }
+    return t(
+      group.contents === copyKinds.keyring ||
+        group.contents === copyKinds.vaultAndKeyring
+        ? K.ReleaseCatalogKeyringUnreadable
+        : K.ReleaseCatalogUndetermined,
+    )
   }
 </script>
 
@@ -124,7 +118,7 @@
   >
     <button
       type="button"
-      bind:this={checkButton}
+      id="check-device-formats"
       data-testid="check-device-formats"
       disabled={check.phase === DeviceCheckPhase.Checking}
       onclick={oncheck}

@@ -93,7 +93,6 @@
   let allVersions = $state(false)
   let query = $state('')
   let limit = $state(pageSize)
-  let storageVersions: ReturnType<typeof LocalStorageVersions>
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
   const returnHref = ApplicationPath.current.link('/')
@@ -182,12 +181,12 @@
       </h1>
     </div>
     <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} oncheck={checkDevice} bind:this={storageVersions} {t} />
+    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
     <ReleaseCompatibility
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
-        storageVersions.focusCheckButton()
+        document.getElementById('check-device-formats')?.focus()
       }}
       onselect={selectCopy}
       {t}
