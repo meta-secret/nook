@@ -143,7 +143,11 @@ nor provides a separate verdict for each vault item.
 
 The **Copy → Verify → Activate** diagram shows when the writable target
 changes. **Open original Simple release** selects the pinned original
-only when Rust reports a direct match for the selected copy.
+only when Rust reports a direct match for the selected copy. When several
+copies are visible, Releases selects an active copy first if one exists.
+A staged copy has no direct-open link. If a surviving predecessor has a
+direct match with the original release, the staged copy’s prompt directs
+the user to select that predecessor to open it.
 
 - **Before cutover.** A staged target is still a candidate. If migration
   fails before activation, the source remains usable with its reader.
