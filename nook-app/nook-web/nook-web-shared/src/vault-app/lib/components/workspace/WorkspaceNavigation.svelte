@@ -79,21 +79,23 @@
     },
   ])
 
-  function navigate(event: MouseEvent, destination: WorkspaceSection): void {
-    if (
-      event.button ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return
-    event.preventDefault()
-    if (expanded) {
-      expanded = false
-      toggle.focus()
+  function followLink(destination: WorkspaceSection) {
+    return (event: MouseEvent): void => {
+      if (
+        event.button ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return
+      event.preventDefault()
+      if (expanded) {
+        expanded = false
+        toggle.focus()
+      }
+      onNavigate(destination)
     }
-    onNavigate(destination)
   }
 </script>
 
@@ -129,7 +131,7 @@
           ? `${item.label} (${vault.t(I18N_KEYS.WorkspaceVaultEyebrow)})`
           : undefined}
         title={item.label}
-        onclick={(event) => navigate(event, item.section)}
+        onclick={followLink(item.section)}
       >
         <item.icon size={17} strokeWidth={1.7} aria-hidden="true" />
         <span>{item.label}</span>
