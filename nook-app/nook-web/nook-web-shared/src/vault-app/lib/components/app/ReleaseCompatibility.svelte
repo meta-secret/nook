@@ -186,15 +186,5 @@
       </div>
     {/if}
     <VaultUpgradeDiagram {t} />
-    <details class="border-t border-border text-sm">
-      <summary
-        class="min-h-11 cursor-pointer content-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        {t(K.CompatibilityUpgrade)}
-      </summary>
-      <p class="max-w-prose pb-4 leading-relaxed">
-        {t(K.CompatibilityRecovery)}
-      </p>
-    </details>
   </div>
 </section>

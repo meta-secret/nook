@@ -220,7 +220,10 @@ catalogTest(
         page.getByRole('radio', { name: /Upgraded format/ }),
       ).toBeChecked()
       await expect(
-        page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
+        page
+          .locator('#release-index')
+          .getByRole('listitem')
+          .filter({ hasText: 'v3.0.1' }),
       ).toContainText('Cannot open this copy')
       await expect(originalReader).toHaveCount(0)
       await expect(archiveReader).toHaveCount(0)
@@ -248,7 +251,10 @@ catalogTest(
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await expect(originalReader).toHaveAttribute('href', '/simple/')
     await expect(
-      page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
+      page
+        .locator('#release-index')
+        .getByRole('listitem')
+        .filter({ hasText: 'v3.0.1' }),
     ).toContainText('Opens without migration')
     await originalReader.click()
     await expect(page).toHaveURL(old.href)
@@ -298,7 +304,9 @@ catalogTest(
     await page.goto('/releases/')
     const check = page.getByRole('button', { name: 'Check this device' })
     await expect(check).toBeVisible()
-    await expect(page.getByRole('listitem').first()).toBeVisible()
+    await expect(
+      page.locator('#release-index').getByRole('listitem').first(),
+    ).toBeVisible()
     const observedOperations = () =>
       page.evaluate(() =>
         performance
@@ -309,27 +317,25 @@ catalogTest(
     await expect(
       page.getByRole('heading', { name: 'Which version opens my vault?' }),
     ).toBeVisible()
-    await expect(
-      page.getByRole('img', {
-        name: /older nook opens the original vault and keyring/i,
-      }),
-    ).toBeVisible()
-    await expect(
-      page.getByText('Newer Nook opens the upgraded copy', { exact: true }),
-    ).toBeVisible()
-    await expect(
-      page.getByText('Open the original in older Nook', { exact: true }),
-    ).toBeVisible()
-    const recovery = page.getByText('What happens to my original vault?', {
+    const migration = page.getByRole('figure', {
+      name: 'Migration',
       exact: true,
     })
-    const explanation = page.getByText(/Nook checks the new copy before/)
-    await expect(explanation).toBeHidden()
-    await recovery.focus()
-    await recovery.press('Enter')
-    await expect(explanation).toBeVisible()
-    await recovery.press('Enter')
-    await expect(explanation).toBeHidden()
+    const matching = page.getByRole('figure', {
+      name: 'Version matching',
+      exact: true,
+    })
+    await expect(page.getByRole('figure')).toHaveCount(2)
+    await expect(migration.getByRole('listitem')).toHaveText([
+      'Older vault + keyring',
+      'Newer Nook migrates and verifies a copy',
+      'Upgraded vault + keyring',
+    ])
+    await expect(matching.getByRole('listitem')).toHaveText([
+      'Original vault + keyring',
+      'Select a matching Nook release',
+      'Open the original vault',
+    ])
     expect(await observedOperations()).toEqual([])
     await context.setOffline(true)
     try {
@@ -349,7 +355,7 @@ catalogTest(
 )
 
 catalogTest(
-  'stacks migration outcomes under their labels on narrow screens',
+  'keeps the two release workflows independent and stacks their steps on phones',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -359,40 +365,32 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        passed: 'Проверка пройдена',
-        result: 'Новая версия открывает обновлённую копию',
-        failed: 'Сбой переноса',
-        recovery: 'Откройте оригинал в прежней версии Nook',
+        migration: 'Перенос данных',
+        matching: 'Подбор версии',
       },
       {
         width: 430,
         path: '/releases/',
-        passed: 'Verified',
-        result: 'Newer Nook opens the upgraded copy',
-        failed: 'Migration failed',
-        recovery: 'Open the original in older Nook',
+        migration: 'Migration',
+        matching: 'Version matching',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
-      const figure = page.getByRole('figure')
-      for (const [label, action] of [
-        [view.passed, view.result],
-        [view.failed, view.recovery],
-      ] as const) {
-        const condition = figure.getByText(label, { exact: true })
-        const outcome = figure.getByText(action, { exact: true })
-        await expect(condition).toBeVisible()
-        await expect(outcome).toBeVisible()
-        const heading = await condition.evaluate(
-          (element) => element.getBoundingClientRect().bottom,
-        )
-        const bounds = await outcome.evaluate((element) => {
-          const { top, right } = element.getBoundingClientRect()
-          return { top, right }
-        })
-        expect(bounds.top).toBeGreaterThanOrEqual(heading)
-        expect(bounds.right).toBeLessThanOrEqual(view.width)
+      let previousBottom = 0
+      for (const name of [view.migration, view.matching]) {
+        const process = page.getByRole('figure', { name, exact: true })
+        const steps = process.getByRole('listitem')
+        await expect(steps).toHaveCount(3)
+        for (const step of await steps.all()) {
+          const bounds = await step.evaluate((element) => {
+            const { top, bottom, right } = element.getBoundingClientRect()
+            return { top, bottom, right }
+          })
+          expect(bounds.top).toBeGreaterThan(previousBottom)
+          expect(bounds.right).toBeLessThanOrEqual(view.width)
+          previousBottom = bounds.bottom
+        }
       }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
@@ -520,8 +518,12 @@ catalogTest(
       'Preview build',
     )
     await expect(page.getByRole('link', { name: 'Open v3.0.1' })).toBeVisible()
-    await expect(page.getByRole('listitem').first()).toContainText('v3.1.0')
-    await expect(page.getByRole('listitem').first()).toContainText('Latest')
+    await expect(
+      page.locator('#release-index').getByRole('listitem').first(),
+    ).toContainText('v3.1.0')
+    await expect(
+      page.locator('#release-index').getByRole('listitem').first(),
+    ).toContainText('Latest')
     await expect(
       page.getByRole('link', { name: 'Open v3.1.0' }),
     ).toHaveAttribute('href', '/releases/v3.1.0/')
@@ -535,7 +537,11 @@ catalogTest(
     await expect(runningSource.locator('code').last()).toBeVisible()
     await page.keyboard.press('Space')
     await expect(runningSource.locator('code').last()).toBeHidden()
-    const rowSource = page.getByRole('listitem').first().locator('details')
+    const rowSource = page
+      .locator('#release-index')
+      .getByRole('listitem')
+      .first()
+      .locator('details')
     await rowSource.locator('summary').click()
     await expect(rowSource.locator('code').last()).toHaveText('1'.repeat(40))
     await expect(rowSource.locator('code').last()).toBeVisible()
@@ -596,7 +602,7 @@ catalogTest(
       route.fulfill({ json: { releases } }),
     )
     await page.goto('/releases/')
-    const rows = page.getByRole('listitem')
+    const rows = page.locator('#release-index').getByRole('listitem')
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText('v3.1.99')
     await expect(rows.nth(1)).toContainText('v3.1.0')
@@ -629,7 +635,9 @@ catalogTest(
       route.fulfill({ json: { releases: [historical] } }),
     )
     await page.reload()
-    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(
+      page.locator('#release-index').getByRole('listitem'),
+    ).toHaveCount(1)
     await expect(
       page.getByRole('button', { name: /All versions/ }),
     ).toHaveCount(0)
@@ -685,7 +693,9 @@ catalogTest(
     await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
     await expect(page.getByTestId('release-running-build')).toHaveText(tag)
     await expect(page.getByText('Currently running')).toBeVisible()
-    await expect(page.getByRole('listitem').getByRole('link')).toHaveCount(0)
+    await expect(
+      page.locator('#release-index').getByRole('listitem').getByRole('link'),
+    ).toHaveCount(0)
     const chooser = page.getByTestId('simple-releases')
     const language = chooser.getByTestId('header-language-select')
     const english = chooser.getByRole('option', { name: 'English' })
