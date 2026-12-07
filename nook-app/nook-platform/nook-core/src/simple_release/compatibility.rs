@@ -386,6 +386,11 @@ impl SimpleCompatibilityReport {
                 releases: rows,
             });
         }
+        // The initial selection should show an observed active copy before a retained predecessor.
+        // Stable ordering leaves equally active, independently writable copies distinct.
+        report
+            .groups
+            .sort_by_key(|group| group.state != SimpleLocalState::Active);
         report
     }
 }
@@ -532,6 +537,26 @@ mod tests {
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
         assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
     }
+    #[test]
+    fn default_selection_prefers_an_active_copy_to_its_retained_predecessor() {
+        let mut retained = vault(Baseline);
+        retained.state = SimpleLocalState::Retained;
+        let result = report(
+            &[entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)],
+            vec![retained, vault(Isolated)],
+        );
+        let choices: Vec<_> = result.groups.iter().map(|g| (g.format, g.state)).collect();
+        assert_eq!(
+            choices,
+            [
+                (Isolated, SimpleLocalState::Active),
+                (Baseline, SimpleLocalState::Retained)
+            ]
+        );
+        assert_eq!(statuses(&result, Isolated), [Direct, Incompatible]);
+        assert_eq!(statuses(&result, Baseline), [Incompatible, Direct]);
+    }
+
     #[test]
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
