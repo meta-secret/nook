@@ -309,6 +309,14 @@ catalogTest(
     await expect(
       page.getByRole('heading', { name: 'Which version opens my vault?' }),
     ).toBeVisible()
+    await expect(
+      page.getByRole('img', {
+        name: /original vault stays available throughout an upgrade/i,
+      }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Active only after verification', { exact: true }),
+    ).toBeVisible()
     const recovery = page.getByText('What happens to my original vault?', {
       exact: true,
     })

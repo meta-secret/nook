@@ -7,6 +7,8 @@
   } from '$lib/app/release-archive'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
+  import VaultUpgradeDiagram from './VaultUpgradeDiagram.svelte'
+
   let {
     check,
     oncheck,
@@ -183,6 +185,7 @@
         {/if}
       </div>
     {/if}
+    <VaultUpgradeDiagram {t} />
     <details class="border-t border-border text-sm">
       <summary
         class="min-h-11 cursor-pointer content-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
