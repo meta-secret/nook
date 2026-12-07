@@ -9,6 +9,13 @@ type ChangedDriveFile = {
   sha256Checksum?: string
   appProperties?: { event_id: string }
 }
+type EventUpload = {
+  url: URL
+  id: string
+  parent: string
+  digest: string
+  content: string
+}
 type DriveChange =
   | { fileId: string; removed: true }
   | {
@@ -22,15 +29,31 @@ type DriveChange =
 export class DriveChangesStub {
   private readonly changes: DriveChange[] = []
 
+  private visibleChanges = this.changes
+
+  /** Keep cursors at the current end of the feed while uploads remain readable. */
+  holdChanges() {
+    this.visibleChanges = this.changes.slice()
+    return () => {
+      this.visibleChanges = this.changes
+    }
+  }
+
   record(file: ChangedDriveFile) {
+    const stored = {
+      ...file,
+      trashed: false as const,
+      createdTime: DRIVE_STUB_CREATED_TIME,
+    }
     this.changes.push({
       fileId: file.id,
       removed: false,
-      file: { ...file, trashed: false, createdTime: DRIVE_STUB_CREATED_TIME },
+      file: stored,
     })
+    return stored
   }
 
-  upload(id: string, parent: string, digest: string, content: string) {
+  upload({ url, id, parent, digest, content }: EventUpload) {
     const file: ChangedDriveFile = {
       id,
       name: `${digest}.yaml`,
@@ -39,7 +62,12 @@ export class DriveChangesStub {
       mimeType: 'application/octet-stream',
       appProperties: { event_id: `sha256u:${digest}` },
     }
-    this.record(file)
+    const stored = this.record(file)
+    const [selection = 'id,name,mimeType'] = url.searchParams.getAll('fields')
+    const fields = new Set(selection.split(','))
+    return Object.fromEntries(
+      Object.entries(stored).filter(([key]) => fields.has(key)),
+    )
   }
 
   remove(fileId: string) {
@@ -54,7 +82,7 @@ export class DriveChangesStub {
   private response(url: URL, method: string) {
     if (method !== 'GET') return { status: 405, body: '{}' }
     if (url.pathname === '/drive/v3/changes/startPageToken') {
-      return { json: { startPageToken: String(this.changes.length) } }
+      return { json: { startPageToken: String(this.visibleChanges.length) } }
     }
     if (url.pathname !== '/drive/v3/changes') return { status: 404, body: '{}' }
     const [token = ''] = url.searchParams.getAll('pageToken')
@@ -65,14 +93,14 @@ export class DriveChangesStub {
       String(start) !== token ||
       !Number.isSafeInteger(start) ||
       start < 0 ||
-      start > this.changes.length
+      start > this.visibleChanges.length
     )
       return { status: 410, json: { error: { message: 'Invalid page token' } } }
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
       return { status: 400, json: { error: { message: 'Invalid page size' } } }
-    const changes = this.changes.slice(start, start + limit)
+    const changes = this.visibleChanges.slice(start, start + limit)
     const end = start + changes.length
-    if (end < this.changes.length)
+    if (end < this.visibleChanges.length)
       return { json: { changes, nextPageToken: String(end) } }
     return { json: { changes, newStartPageToken: String(end) } }
   }
