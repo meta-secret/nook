@@ -328,10 +328,11 @@
                           <span
                             class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
                           >
-                            {#if selectedGroup.vaultSchemaVersion}
+                            {#if selectedGroup.vaultStorage.status === 'observed'}
                               <span
                                 >{t(K.ReleaseCatalogVaultSchema)}
-                                {selectedGroup.vaultSchemaVersion}{#if compatibility.migrationTargetSchemaVersion}
+                                {selectedGroup.vaultStorage
+                                  .version}{#if compatibility.migrationTargetSchemaVersion}
                                   → {compatibility.migrationTargetSchemaVersion}{/if}</span
                               >
                             {:else if compatibility.migrationTargetSchemaVersion}
@@ -340,10 +341,16 @@
                                 {compatibility.migrationTargetSchemaVersion}</span
                               >
                             {/if}
-                            {#if selectedGroup.keyringSchemaVersion !== undefined}
+                            {#if selectedGroup.keyringStorage.status === 'observed'}
                               <span
                                 >{t(K.ReleaseCatalogKeyringSchema)}
-                                {selectedGroup.keyringSchemaVersion}</span
+                                {selectedGroup.keyringStorage.version}</span
+                              >
+                            {:else if selectedGroup.keyringStorage.status === 'unsupported'}
+                              <span
+                                >{t(K.ReleaseCatalogEnvelopeVersion)}
+                                {selectedGroup.keyringStorage
+                                  .envelopeVersion}</span
                               >
                             {/if}
                           </span>

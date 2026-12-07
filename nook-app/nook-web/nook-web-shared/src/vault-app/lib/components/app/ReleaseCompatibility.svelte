@@ -40,7 +40,9 @@
   const stateLabel = (group: CompatibilityGroup) =>
     stateLabels.get(group.state) || K.CompatibilityUnconfirmed
   const contentsLabel = (group: CompatibilityGroup) =>
-    contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
+    group.keyringStorage.status === 'unversioned'
+      ? K.ReleaseCatalogKeyringUnversioned
+      : contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
 </script>
 
 <section

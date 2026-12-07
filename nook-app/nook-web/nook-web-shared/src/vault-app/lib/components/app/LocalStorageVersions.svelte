@@ -24,16 +24,39 @@
     [copyKinds.retained, K.CompatibilityRetained],
     [copyKinds.staged, K.CompatibilityStaged],
   ])
-  const unknown = $derived(
+  const checkStatus = $derived(
     check.phase === DeviceCheckPhase.Idle
       ? K.ReleaseCatalogNotChecked
       : check.phase === DeviceCheckPhase.Checking
         ? K.CompatibilityChecking
-        : check.phase === DeviceCheckPhase.Complete &&
-            check.report.inventoryComplete
-          ? K.ReleaseCatalogNotFound
-          : K.ReleaseCatalogUndetermined,
+        : K.ReleaseCatalogUndetermined,
   )
+  function keyringVersion(group: CompatibilityGroup): string {
+    const storage = group.keyringStorage
+    switch (storage.status) {
+      case 'observed':
+        return storage.version
+      case 'absent':
+        return t(K.ReleaseCatalogKeyringAbsent)
+      case 'unversioned':
+        return t(K.ReleaseCatalogKeyringUnversioned)
+      case 'unsupported':
+        return (
+          t(K.ReleaseCatalogUnknownStorageVersion) +
+          ' · ' +
+          t(K.ReleaseCatalogEnvelopeVersion) +
+          ' ' +
+          storage.envelopeVersion
+        )
+      case 'unknown':
+        return t(
+          group.contents === copyKinds.keyring ||
+            group.contents === copyKinds.vaultAndKeyring
+            ? K.ReleaseCatalogKeyringUnreadable
+            : K.ReleaseCatalogUndetermined,
+        )
+    }
+  }
 </script>
 
 <section
@@ -74,22 +97,23 @@
           </div>
         {/if}
         {@render schemas(
-          group.vaultSchemaVersion ??
-            t(
-              group.contents === copyKinds.keyring
-                ? K.ReleaseCatalogNotFound
-                : K.ReleaseCatalogUndetermined,
-            ),
-          group.keyringSchemaVersion?.toString() ??
-            t(
-              group.keyring === 'absent'
-                ? K.ReleaseCatalogNotFound
-                : K.ReleaseCatalogUndetermined,
-            ),
+          group.vaultStorage.status === 'observed'
+            ? group.vaultStorage.version
+            : t(
+                group.vaultStorage.status === 'absent'
+                  ? K.ReleaseCatalogVaultAbsent
+                  : K.ReleaseCatalogUndetermined,
+              ),
+          keyringVersion(group),
         )}
       {/each}
+    {:else if check.phase === DeviceCheckPhase.Complete && check.report.inventoryComplete}
+      {@render schemas(
+        t(K.ReleaseCatalogVaultAbsent),
+        t(K.ReleaseCatalogKeyringAbsent),
+      )}
     {:else}
-      {@render schemas(t(unknown), t(unknown))}
+      {@render schemas(t(checkStatus), t(checkStatus))}
     {/if}
   </dl>
   <div

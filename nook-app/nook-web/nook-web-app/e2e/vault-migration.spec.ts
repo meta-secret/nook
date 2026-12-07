@@ -13,6 +13,7 @@ import {
 enum HistoricalStore {
   Vault = 'vault',
   Outbox = 'outbox',
+  Events = 'events',
 }
 
 type HistoricalRow = {
@@ -22,7 +23,11 @@ type HistoricalRow = {
 }
 
 /** Install a row at the original release's schema before any application JS runs. */
-async function openHistoricalStorage(page: Page, row: HistoricalRow) {
+async function openHistoricalStorage(
+  page: Page,
+  row: HistoricalRow,
+  destination = '/',
+) {
   await page.route('**/migration-fixture', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
   )
@@ -63,7 +68,7 @@ async function openHistoricalStorage(page: Page, row: HistoricalRow) {
       }),
     row,
   )
-  await page.goto('/')
+  await page.goto(destination)
 }
 
 test('opens Simple storage only after explicit migration and retains the historical rows', async ({
@@ -165,6 +170,71 @@ test('keeps pending provider edits in the earlier Simple release', async ({
   await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
 })
 
+for (const sample of [
+  {
+    name: 'vault only',
+    store: HistoricalStore.Vault,
+    key: 'vault:local',
+    value: 'fixture',
+    vault: '1.0.0',
+    keyring: 'No local keyring found',
+  },
+  {
+    name: 'keyring only',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":1,"entries":[]}',
+    vault: 'No local vault found',
+    keyring: '1.0.0',
+  },
+  {
+    name: 'unknown keyring envelope',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":7,"entries":[]}',
+    vault: 'No local vault found',
+    keyring: 'Unknown storage version · Envelope version 7',
+  },
+  {
+    name: 'keyring history without an envelope',
+    store: HistoricalStore.Events,
+    key: 'identity_event:fixture',
+    value: 'fixture',
+    vault: 'No local vault found',
+    keyring: 'Keyring history found, no local envelope',
+  },
+  {
+    name: 'unreadable keyring envelope',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{}',
+    vault: 'No local vault found',
+    keyring: 'Keyring found, version unreadable',
+  },
+]) {
+  test(
+    'reports independent local storage versions for ' + sample.name,
+    async ({ page }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== 'simple-isolation',
+        'Public Simple release chooser',
+      )
+      await openHistoricalStorage(
+        page,
+        { store: sample.store, key: sample.key, value: sample.value },
+        '/releases/',
+      )
+      await page.getByTestId('check-device-formats').click()
+      await expect(page.getByTestId('release-vault-schema')).toHaveText(
+        sample.vault,
+      )
+      await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+        sample.keyring,
+      )
+    },
+  )
+}
+
 catalogTest(
   'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
   async ({ page, baseURL }, testInfo) => {
@@ -219,7 +289,7 @@ catalogTest(
       nextFormat ? '2.0.0' : '1.0.0',
     )
     await expect(page.getByTestId('release-keyring-schema').first()).toHaveText(
-      '1',
+      '1.0.0',
     )
     if (nextFormat) {
       await expect(
@@ -266,8 +336,8 @@ catalogTest(
       .locator('#release-index')
       .getByRole('listitem')
       .filter({ hasText: 'v3.0.1' })
-    await expect(originalRow).toContainText('Vault storage schema 1.0.0')
-    await expect(originalRow).toContainText('Keyring envelope version 1')
+    await expect(originalRow).toContainText('Vault storage version 1.0.0')
+    await expect(originalRow).toContainText('Keyring storage version 1.0.0')
     await expect(originalRow).not.toContainText('→')
     await originalReader.click()
     await expect(page).toHaveURL(old.href)
@@ -341,10 +411,10 @@ catalogTest(
         'No local vault or keyring data was found for this site.',
       )
       await expect(page.getByTestId('release-vault-schema')).toHaveText(
-        'Not found on this device',
+        'No local vault found',
       )
       await expect(page.getByTestId('release-keyring-schema')).toHaveText(
-        'Not found on this device',
+        'No local keyring found',
       )
       const operations = await observedOperations()
       expect(operations).toContain('compatibility-list')
@@ -549,7 +619,7 @@ catalogTest(
     const versions = page.locator('section[aria-labelledby="running-build"]')
     await expect(versions).toHaveAccessibleName('Running app')
     const local = page.getByRole('region', {
-      name: 'Vault and keyring on this device',
+      name: 'Local vault and keyring',
     })
     await expect(versions.getByTestId('release-running-build')).toHaveText(
       '3.2.0-rc.1+vendor',
@@ -595,6 +665,11 @@ catalogTest(
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
     await expect(runningSource).toContainText('simple-browser-keyring-v1')
+    await expect(
+      runningSource.getByText('Keyring storage version this app writes', {
+        exact: true,
+      }),
+    ).toBeVisible()
     await expect(
       versions.getByText('Preview build', { exact: true }),
     ).toHaveCount(1)

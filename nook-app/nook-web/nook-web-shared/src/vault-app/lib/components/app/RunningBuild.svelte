@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { simple_vault_schema, simple_release_capabilities } from '$app-wasm'
+  import {
+    simple_vault_schema,
+    simple_keyring_schema,
+    simple_release_capabilities,
+  } from '$app-wasm'
   import { ChevronDown } from '@lucide/svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
@@ -12,6 +16,7 @@
     t: (key: I18nKey) => string
   } = $props()
   const targetSchema = simple_vault_schema()
+  const keyringSchema = simple_keyring_schema()
   const capabilities = simple_release_capabilities()
   const kinds = simpleReleaseArchive.kinds
   const fullVersion = $derived(
@@ -87,6 +92,10 @@
                     : K.ReleaseCatalogUnknown,
               )}
         </dd>
+      </div>
+      <div>
+        <dt>{t(K.ReleaseCatalogBuildKeyringFormat)}</dt>
+        <dd>{keyringSchema.version}</dd>
       </div>
       <div>
         <dt>{t(K.ReleaseCatalogReaderProfile)}</dt>
