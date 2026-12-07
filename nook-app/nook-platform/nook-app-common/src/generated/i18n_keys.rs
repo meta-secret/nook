@@ -521,6 +521,7 @@ pub const COMPATIBILITY_RECHECK: &str = "compatibility.recheck";
 pub const COMPATIBILITY_RECOVERY: &str = "compatibility.recovery";
 pub const COMPATIBILITY_RETAINED: &str = "compatibility.retained";
 pub const COMPATIBILITY_STAGED: &str = "compatibility.staged";
+pub const COMPATIBILITY_STAGED_RECOVERY: &str = "compatibility.staged_recovery";
 pub const COMPATIBILITY_TITLE: &str = "compatibility.title";
 pub const COMPATIBILITY_UNAVAILABLE: &str = "compatibility.unavailable";
 pub const COMPATIBILITY_UNCONFIRMED: &str = "compatibility.unconfirmed";

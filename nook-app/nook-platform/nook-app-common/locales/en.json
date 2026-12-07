@@ -2924,6 +2924,7 @@
     "activate": "Activate",
     "recovery": "If verification fails, the original stays intact. After activation, edits stay with the local copy you use.",
     "check": "Check this device",
+    "staged_recovery": "For recovery, select Original format above to see releases that read your earlier copy.",
     "recheck": "Check again",
     "local": "Archives contain the app. Check vault and keyring formats on this device without unlocking or changing data.",
     "checking": "Checking local formats…",
