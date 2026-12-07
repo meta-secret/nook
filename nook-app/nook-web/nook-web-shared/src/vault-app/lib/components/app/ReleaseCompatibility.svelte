@@ -50,9 +50,9 @@
     [kinds.vaultAndKeyring, K.CompatibilityBoth],
   ])
   const stateLabel = (group: CompatibilityGroup) =>
-    stateLabels.get(group.state) ?? K.CompatibilityUnconfirmed
+    stateLabels.get(group.state) || K.CompatibilityUnconfirmed
   const contentsLabel = (group: CompatibilityGroup) =>
-    contentsLabels.get(group.contents) ?? K.CompatibilityUnknownRecords
+    contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
 </script>
 
 <section
