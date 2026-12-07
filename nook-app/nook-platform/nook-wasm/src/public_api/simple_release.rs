@@ -2,7 +2,7 @@ use crate::storage::generation::SimpleGeneration;
 use crate::{TypedInput, TypedOutput};
 use nook_core::SimpleVaultSchema;
 use nook_core::simple_release::compatibility::{
-    SimpleCompatibilityKinds, SimpleCompatibilityReport, SimpleLocalInventory,
+    SimpleCompatibilityKinds, SimpleCompatibilityReport, SimpleKeyringSchema, SimpleLocalInventory,
     SimpleReleaseCapabilities,
 };
 use nook_core::simple_release::{SimpleReleaseKinds, SimpleReleaseSwitcher};
@@ -22,6 +22,16 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_format_lineage() -> Result<tsify::Ts<nook_core::VaultGenerationLineage>, JsError> {
     Ok(SimpleGeneration::native_format().lineage().encode()?)
+}
+
+/// Semantic schema and wire version of this build's protected keyring writer.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn simple_keyring_schema() -> Result<tsify::Ts<SimpleKeyringSchema>, JsError> {
+    Ok(SimpleKeyringSchema::compiled().encode()?)
 }
 
 /// Format identity and independently declared semantic version of this compiled storage writer.

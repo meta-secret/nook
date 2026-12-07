@@ -1,7 +1,7 @@
 //! Explicit, read-only inspection. The normal vault opener initializes storage
 //! and is intentionally never called here.
 use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, STATE};
-use crate::storage::identity_record::LOCAL_IDENTITY_KEYRING_KEY;
+use crate::storage::identity_record::{IDENTITY_DIRECTORY_KEY, LOCAL_IDENTITY_KEYRING_KEY};
 use futures_util::{
     future::{Either, select},
     pin_mut,
@@ -10,8 +10,8 @@ use gloo_timers::future::TimeoutFuture;
 use idb::{Database, Event, Factory, KeyRange, Query, Request, Transaction, TransactionMode};
 use js_sys::{Array, Error, JsString, Promise};
 use nook_core::simple_release::compatibility::{
-    SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalInventory,
-    SimpleLocalMigration, SimpleLocalState,
+    SimpleIdentityEvidence, SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration,
+    SimpleLocalInventory, SimpleLocalMigration, SimpleLocalState,
 };
 use nook_core::{Sha256Hex, VaultGenerationFormat, VaultGenerationStore};
 use std::future::Future;
@@ -120,6 +120,7 @@ impl DeviceInventory {
                 state,
                 contents: SimpleLocalContents::None,
                 keyring: SimpleKeyringHeader::Absent,
+                identity_evidence: SimpleIdentityEvidence::Absent,
                 migration: SimpleLocalMigration::Unknown,
             },
             source_locator: false,
@@ -133,6 +134,7 @@ impl DeviceInventory {
                 state: SimpleLocalState::Unknown,
                 contents: SimpleLocalContents::Unknown,
                 keyring: SimpleKeyringHeader::Unknown,
+                identity_evidence: SimpleIdentityEvidence::Unchecked,
                 migration: SimpleLocalMigration::Unknown,
             },
             source_locator: false,
@@ -267,6 +269,7 @@ impl DeviceInventory {
                 None if Self::count(&tx, CONTROL, None).await? == 0 => SimpleLocalState::Empty,
                 Some("active") => SimpleLocalState::Active,
                 Some("staged") => SimpleLocalState::Staged,
+                Some("retained") => SimpleLocalState::Retained,
                 Some(stored)
                     if stored
                         .strip_prefix("retained:")
@@ -308,6 +311,24 @@ impl DeviceInventory {
         // Count matching keys without ever materializing store IDs or vault YAML.
         let vault = Self::has_prefix(&tx, "vault", "vault:", "vault;", true).await?;
         let keyring = Self::keyring(&tx).await?;
+        let identity_evidence = if keyring != SimpleKeyringHeader::Absent {
+            SimpleIdentityEvidence::Unchecked
+        } else if Self::has_prefix(&tx, "events", "identity_event:", "identity_event;", true)
+            .await?
+        {
+            SimpleIdentityEvidence::ControlLog
+        } else if Self::count(
+            &tx,
+            "vault",
+            Some(Query::Key(JsString::from(IDENTITY_DIRECTORY_KEY).into())),
+        )
+        .await?
+            != 0
+        {
+            SimpleIdentityEvidence::Directory
+        } else {
+            SimpleIdentityEvidence::Absent
+        };
         let contents = match (vault, keyring != SimpleKeyringHeader::Absent, rows) {
             (true, true, _) => SimpleLocalContents::VaultAndKeyring,
             (true, false, _) => SimpleLocalContents::Vault,
@@ -336,6 +357,7 @@ impl DeviceInventory {
                 state,
                 contents,
                 keyring,
+                identity_evidence,
                 migration,
             },
             source_locator: baseline_locator,
@@ -576,6 +598,43 @@ mod tests {
             );
             assert!(tx.done().await?.is_committed());
         }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn control_records_without_an_envelope_are_distinct_from_an_empty_generation()
+    -> anyhow::Result<()> {
+        let base = Fixture::name()?;
+        let later = Fixture::name()?;
+        let original = Fixture::db(&base, false).await?;
+        let target = Fixture::db(&later, true).await?;
+        Fixture::put(
+            &original,
+            "vault",
+            IDENTITY_DIRECTORY_KEY,
+            "PRIVATE DIRECTORY",
+        )
+        .await?;
+        Fixture::put(&target, CONTROL, STATE, "retained").await?;
+        Fixture::put(
+            &target,
+            "events",
+            "identity_event:PRIVATE-ID:PRIVATE-EVENT",
+            "PRIVATE CONTROL EVENT",
+        )
+        .await?;
+        let observed = Fixture::observe(&base, &later).await?;
+        let [old, retained] = observed.as_slice() else {
+            anyhow::bail!("expected both formats")
+        };
+        assert_eq!(old.identity_evidence, SimpleIdentityEvidence::Directory);
+        assert_eq!(retained.state, SimpleLocalState::Retained);
+        assert_eq!(
+            retained.identity_evidence,
+            SimpleIdentityEvidence::ControlLog
+        );
+        assert_eq!(retained.keyring, SimpleKeyringHeader::Absent);
+        assert!(!serde_json::to_string(&observed)?.contains("PRIVATE"));
         Ok(())
     }
 

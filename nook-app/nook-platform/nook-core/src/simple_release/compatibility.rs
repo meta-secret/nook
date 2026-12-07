@@ -1,5 +1,10 @@
 //! Match a verified archive to structural evidence from one physical local copy.
 //! The observer never authenticates a vault or opens a wrapped key.
+mod storage;
+pub use storage::{
+    SimpleIdentityEvidence, SimpleKeyringSchema, SimpleKeyringStorage, SimpleVaultStorage,
+};
+
 use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
 use crate::{LOCAL_IDENTITY_KEYRING_VERSION, VaultGenerationFormat, VaultGenerationLineage};
 use serde::{Deserialize, Serialize};
@@ -50,6 +55,8 @@ pub enum SimpleLocalMigration {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SimpleLocalGeneration {
+    #[serde(default, rename = "identityEvidence")]
+    pub identity_evidence: SimpleIdentityEvidence,
     pub migration: SimpleLocalMigration,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
@@ -218,6 +225,8 @@ pub struct SimpleCompatibilityRow {
 #[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityGroup {
+    pub vault_storage: SimpleVaultStorage,
+    pub keyring_storage: SimpleKeyringStorage,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vault_schema_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -389,17 +398,24 @@ impl SimpleCompatibilityReport {
                     }
                 })
                 .collect();
+            let vault_storage = generation.contents.vault_storage(generation.format);
+            let keyring_storage = generation.keyring.storage(generation.identity_evidence);
             report.groups.push(SimpleCompatibilityGroup {
-                vault_schema_version: matches!(
-                    generation.contents,
-                    SimpleLocalContents::Vault | SimpleLocalContents::VaultAndKeyring
-                )
-                .then(|| generation.format.schema_version().to_string()),
-                keyring_schema_version: match generation.keyring {
-                    SimpleKeyringHeader::V1 => Some(LOCAL_IDENTITY_KEYRING_VERSION),
-                    SimpleKeyringHeader::Other(version) => Some(version),
-                    SimpleKeyringHeader::Absent | SimpleKeyringHeader::Unknown => None,
+                vault_schema_version: match &vault_storage {
+                    SimpleVaultStorage::Observed { version } => Some(version.clone()),
+                    _ => None,
                 },
+                keyring_schema_version: match &keyring_storage {
+                    SimpleKeyringStorage::Observed {
+                        envelope_version, ..
+                    }
+                    | SimpleKeyringStorage::Unsupported { envelope_version } => {
+                        Some(*envelope_version)
+                    }
+                    _ => None,
+                },
+                vault_storage,
+                keyring_storage,
                 format: generation.format,
                 state: generation.state,
                 contents: generation.contents,
@@ -468,6 +484,7 @@ mod tests {
         keyring: SimpleKeyringHeader,
     ) -> SimpleLocalGeneration {
         SimpleLocalGeneration {
+            identity_evidence: SimpleIdentityEvidence::Absent,
             migration: SimpleLocalMigration::NoKnownBlocker,
             format,
             state,
@@ -553,6 +570,81 @@ mod tests {
         let retained = &report.groups[1];
         assert_eq!(retained.vault_schema_version, None);
         assert_eq!(retained.keyring_schema_version, Some(7));
+    }
+
+    #[test]
+    fn vault_storage_and_keyring_schema_are_observed_independently() {
+        let mut vault_only = copy(
+            Isolated,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Vault,
+            SimpleKeyringHeader::Absent,
+        );
+        assert_eq!(
+            vault_only.contents.vault_storage(vault_only.format),
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            vault_only.keyring.storage(vault_only.identity_evidence),
+            SimpleKeyringStorage::Absent
+        );
+        vault_only.keyring = SimpleKeyringHeader::Unknown;
+        assert_eq!(
+            vault_only.keyring.storage(vault_only.identity_evidence),
+            SimpleKeyringStorage::Unknown
+        );
+        assert_eq!(
+            vault_only.contents.vault_storage(vault_only.format),
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        let mut keyring_only = copy(
+            Baseline,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Keyring,
+            SimpleKeyringHeader::V1,
+        );
+        assert_eq!(
+            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            SimpleKeyringStorage::Observed {
+                version: "1.0.0".into(),
+                envelope_version: 1
+            }
+        );
+        assert_eq!(
+            keyring_only.contents.vault_storage(keyring_only.format),
+            SimpleVaultStorage::Absent
+        );
+        keyring_only.keyring = SimpleKeyringHeader::Other(9);
+        assert_eq!(
+            keyring_only.keyring.storage(keyring_only.identity_evidence),
+            SimpleKeyringStorage::Unsupported {
+                envelope_version: 9
+            }
+        );
+        let mut metadata = copy(
+            Baseline,
+            SimpleLocalState::Active,
+            SimpleLocalContents::Other,
+            SimpleKeyringHeader::Absent,
+        );
+        metadata.identity_evidence = SimpleIdentityEvidence::Directory;
+        assert_eq!(
+            metadata.keyring.storage(metadata.identity_evidence),
+            SimpleKeyringStorage::Unknown
+        );
+        metadata.identity_evidence = SimpleIdentityEvidence::ControlLog;
+        assert_eq!(
+            metadata.keyring.storage(metadata.identity_evidence),
+            SimpleKeyringStorage::Unversioned
+        );
+        assert_eq!(
+            metadata.contents.vault_storage(metadata.format),
+            SimpleVaultStorage::Absent
+        );
     }
 
     #[test]
