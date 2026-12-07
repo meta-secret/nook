@@ -264,13 +264,16 @@ test.describe('legal pages', () => {
 
     const root = page.locator('html')
     const toggle = page.getByTestId('landing-theme-toggle')
+    const loginIcon = page.locator('#view-browser [data-tone="jade"]')
     await expect(root).toHaveAttribute('data-theme', 'dark')
     await expect(toggle).toHaveAttribute('aria-label', /light/i)
+    await expect(loginIcon).toHaveCSS('background-color', 'rgb(32, 58, 53)')
 
     await page.evaluate(() => localStorage.setItem('nook_color_mode', 'system'))
     await page.reload()
     await expect(root).toHaveAttribute('data-theme', 'light')
     await expect(toggle).toHaveAttribute('aria-label', /dark/i)
+    await expect(loginIcon).toHaveCSS('background-color', 'rgb(216, 237, 230)')
 
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveAttribute('data-theme', 'dark')

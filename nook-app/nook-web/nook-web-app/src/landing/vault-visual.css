@@ -1,5 +1,14 @@
 @import '../../../nook-web-shared/src/workspace-theme.css';
 
+/* Keep the bundled palette in the same color scheme as the static page. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
 .vault-map {
   container-type: inline-size;
   width: 100%;
