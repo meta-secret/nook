@@ -4,7 +4,9 @@ const mountedChooser = new URL('releases/', import.meta.url).pathname;
 
 // Staging supplies the tag after checking this archive's release.json and source
 // identity. The SPA recreates its header when the workspace changes.
-const tag = document.querySelector('script[data-nook-archive-tag]')?.getAttribute('data-nook-archive-tag');
+const tag = document
+  .querySelector('script[data-nook-archive-tag]')
+  ?.getAttribute('data-nook-archive-tag');
 const app = document.getElementById('app');
 if (app && tag) {
   const style = document.createElement('style');
@@ -18,8 +20,11 @@ if (app && tag) {
   document.head.append(style);
   const version = document.createElement('span');
   const showVersion = () => {
-    if (version.isConnected) return;
-    const wordmark = app.querySelector('header [data-testid="nook-logo"] + span');
+    const wordmark = app.querySelector(
+      'header [data-testid="nook-logo"] + span',
+    );
+    if (version.isConnected && version.previousElementSibling === wordmark) return;
+    version.remove();
     if (wordmark?.textContent !== 'Nook') return;
     if (
       wordmark.parentElement?.querySelector(
