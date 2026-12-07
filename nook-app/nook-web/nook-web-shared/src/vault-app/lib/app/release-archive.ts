@@ -15,6 +15,14 @@ export type CompatibilityReport = ReturnType<
 >;
 export type CompatibilityGroup = CompatibilityReport["groups"][number];
 
+export enum StorageObservationStatus {
+  Observed = "observed",
+  Absent = "absent",
+  Unknown = "unknown",
+  Unsupported = "unsupported",
+  Unversioned = "unversioned",
+}
+
 export enum DeviceCheckPhase {
   Idle,
   Checking,
@@ -138,10 +146,9 @@ class SimpleReleaseArchive {
   }
 
   displayVersion(build: ReturnType<SimpleReleaseArchive["model"]>["build"]) {
-    if (build.kind === this.kinds.unknown) return undefined;
-    return build.kind === this.kinds.tagged
-      ? build.version
-      : build.version?.replace(/[.+]git\.[a-f0-9]+$/, "");
+    return "version" in build && "display" in build.version
+      ? build.version.display
+      : "";
   }
 
   async load(): Promise<ReturnType<SimpleReleaseArchive["model"]>> {

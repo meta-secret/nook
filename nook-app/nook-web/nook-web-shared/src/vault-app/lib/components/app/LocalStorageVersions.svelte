@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     DeviceCheckPhase,
+    StorageObservationStatus,
     simpleReleaseArchive,
     type CompatibilityGroup,
     type DeviceCheck,
@@ -10,14 +11,16 @@
   let {
     check,
     oncheck,
-    checkButton = $bindable(),
     t,
   }: {
     check: DeviceCheck
     oncheck: () => void
-    checkButton: HTMLButtonElement | undefined
     t: (key: I18nKey) => string
   } = $props()
+  let checkButton: HTMLButtonElement
+  export function focusCheckButton() {
+    checkButton.focus()
+  }
   const copyKinds = simpleReleaseArchive.compatibilityKinds
   const stateLabels = new Map<CompatibilityGroup['state'], I18nKey>([
     [copyKinds.active, K.CompatibilityActive],
@@ -34,13 +37,13 @@
   function keyringVersion(group: CompatibilityGroup): string {
     const storage = group.keyringStorage
     switch (storage.status) {
-      case 'observed':
+      case StorageObservationStatus.Observed:
         return storage.version
-      case 'absent':
+      case StorageObservationStatus.Absent:
         return t(K.ReleaseCatalogKeyringAbsent)
-      case 'unversioned':
+      case StorageObservationStatus.Unversioned:
         return t(K.ReleaseCatalogKeyringUnversioned)
-      case 'unsupported':
+      case StorageObservationStatus.Unsupported:
         return (
           t(K.ReleaseCatalogUnknownStorageVersion) +
           ' · ' +
@@ -48,7 +51,7 @@
           ' ' +
           storage.envelopeVersion
         )
-      case 'unknown':
+      case StorageObservationStatus.Unknown:
         return t(
           group.contents === copyKinds.keyring ||
             group.contents === copyKinds.vaultAndKeyring
@@ -91,16 +94,16 @@
                   ? K.CompatibilityBaseline
                   : K.CompatibilityIsolated,
               )} · {t(
-                stateLabels.get(group.state) ?? K.CompatibilityUnconfirmed,
+                stateLabels.get(group.state) || K.CompatibilityUnconfirmed,
               )}
             </dd>
           </div>
         {/if}
         {@render schemas(
-          group.vaultStorage.status === 'observed'
+          group.vaultStorage.status === StorageObservationStatus.Observed
             ? group.vaultStorage.version
             : t(
-                group.vaultStorage.status === 'absent'
+                group.vaultStorage.status === StorageObservationStatus.Absent
                   ? K.ReleaseCatalogVaultAbsent
                   : K.ReleaseCatalogUndetermined,
               ),

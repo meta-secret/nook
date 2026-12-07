@@ -12,6 +12,7 @@
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import {
     DeviceCheckPhase,
+    StorageObservationStatus,
     simpleReleaseArchive,
     type DeviceCheck,
     type CompatibilityGroup,
@@ -92,7 +93,7 @@
   let allVersions = $state(false)
   let query = $state('')
   let limit = $state(pageSize)
-  let checkButton = $state<HTMLButtonElement>()
+  let storageVersions: ReturnType<typeof LocalStorageVersions>
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
   const returnHref = ApplicationPath.current.link('/')
@@ -181,12 +182,12 @@
       </h1>
     </div>
     <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} oncheck={checkDevice} bind:checkButton {t} />
+    <LocalStorageVersions {check} oncheck={checkDevice} bind:this={storageVersions} {t} />
     <ReleaseCompatibility
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
-        checkButton?.focus()
+        storageVersions.focusCheckButton()
       }}
       onselect={selectCopy}
       {t}
@@ -322,35 +323,35 @@
                           <span class="block font-semibold">
                             {t(
                               compatibility.status === compatibilityKinds.direct
-                                ? (directLabels.get(selectedGroup.contents) ??
+                                ? (directLabels.get(selectedGroup.contents) ||
                                     K.CompatibilityDirect)
                                 : (compatibilityLabels.get(
                                     compatibility.status,
-                                  ) ?? K.CompatibilityUnknown),
+                                  ) || K.CompatibilityUnknown),
                             )}
                           </span>
                           <span
                             class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
                           >
-                            {#if selectedGroup.vaultStorage.status === 'observed'}
+                            {#if selectedGroup.vaultStorage.status === StorageObservationStatus.Observed}
                               <span
                                 >{t(K.ReleaseCatalogVaultSchema)}
                                 {selectedGroup.vaultStorage
-                                  .version}{#if compatibility.migrationTargetSchemaVersion}
-                                  → {compatibility.migrationTargetSchemaVersion}{/if}</span
+                                  .version}{#if 'version' in compatibility.migrationTarget}
+                                  → {compatibility.migrationTarget.version}{/if}</span
                               >
-                            {:else if compatibility.migrationTargetSchemaVersion}
+                            {:else if 'version' in compatibility.migrationTarget}
                               <span
                                 >{t(K.CompatibilityTargetVaultSchema)}
-                                {compatibility.migrationTargetSchemaVersion}</span
+                                {compatibility.migrationTarget.version}</span
                               >
                             {/if}
-                            {#if selectedGroup.keyringStorage.status === 'observed'}
+                            {#if selectedGroup.keyringStorage.status === StorageObservationStatus.Observed}
                               <span
                                 >{t(K.ReleaseCatalogKeyringSchema)}
                                 {selectedGroup.keyringStorage.version}</span
                               >
-                            {:else if selectedGroup.keyringStorage.status === 'unsupported'}
+                            {:else if selectedGroup.keyringStorage.status === StorageObservationStatus.Unsupported}
                               <span
                                 >{t(K.ReleaseCatalogEnvelopeVersion)}
                                 {selectedGroup.keyringStorage

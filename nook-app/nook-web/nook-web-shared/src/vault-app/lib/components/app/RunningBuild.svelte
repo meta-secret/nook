@@ -20,7 +20,7 @@
   const capabilities = simple_release_capabilities()
   const kinds = simpleReleaseArchive.kinds
   const fullVersion = $derived(
-    build.kind === kinds.unknown ? undefined : build.version,
+    'version' in build && 'full' in build.version ? build.version.full : '',
   )
   const appVersion = $derived(simpleReleaseArchive.displayVersion(build))
 </script>
@@ -39,7 +39,7 @@
         data-testid="release-running-build"
         class="mt-1 text-lg font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]"
       >
-        {appVersion ?? t(K.ReleaseCatalogVersionUnavailable)}
+        {appVersion || t(K.ReleaseCatalogVersionUnavailable)}
       </dd>
     </div>
     <div class="row-span-2 grid min-w-0 grid-rows-subgrid">

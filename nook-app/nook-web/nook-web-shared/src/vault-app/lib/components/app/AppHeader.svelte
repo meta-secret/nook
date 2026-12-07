@@ -23,7 +23,7 @@
 
   const brandVersion = configured_vault_application_is_simple()
     ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
-    : undefined
+    : ''
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
     import.meta.env.VITE_SIMPLE_APP_URL || '',
