@@ -1,6 +1,6 @@
 /*
  * The website passkey consent card. It docks in the Pilot's top-right corner
- * in the shared keytag style, leaves the page usable, and stays through the
+ * in the companion's workspace style, leaves the page usable, and stays through the
  * ceremony: choose, then Saving…, then Saved or a visible failure. A page can
  * imitate any in-page UI, so the card never asks for a secret.
  */
@@ -9,7 +9,7 @@ import {
   type BrowserMessageKey,
 } from '../lib/browser-message-keys'
 import { WebsitePasskeyCeremony } from '../lib/webauthn-message-types'
-import { IN_PAGE_SURFACE_TOKENS, WIDGET_HOST_ID } from './in-page-surface'
+import { IN_PAGE_SURFACE_THEME, WIDGET_HOST_ID } from './in-page-surface'
 import { WebsitePasskeyUnavailableReason } from './webauthn-options-response'
 
 export type PasskeyOption = {
@@ -157,9 +157,9 @@ const PASSKEY_PROMPT_STYLES = `
       z-index: 2147483647;
       top: 18px;
       right: 18px;
-      ${IN_PAGE_SURFACE_TOKENS}
-      filter: drop-shadow(0 18px 36px rgb(0 0 0 / 45%));
+      filter: drop-shadow(0 12px 24px rgb(0 0 0 / 22%));
     }
+    ${IN_PAGE_SURFACE_THEME}
     [hidden] { display: none !important; }
     .panel {
       box-sizing: border-box;
@@ -171,19 +171,12 @@ const PASSKEY_PROMPT_STYLES = `
       display: grid;
       gap: 14px;
       padding: 12px 14px 16px;
-      background: var(--nk-border);
-      color: var(--nk-fg);
-      font: 400 13px/1.4 Inter, ui-sans-serif, system-ui, sans-serif;
-      clip-path: polygon(0 0, calc(100% - var(--nk-cut)) 0, 100% var(--nk-cut), 100% 100%, 0 100%);
-      animation: nk-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    }
-    .panel::before {
-      content: '';
-      position: absolute;
-      inset: 1px;
-      z-index: -1;
+      border: 1px solid var(--nk-border);
+      border-radius: 14px;
       background: var(--nk-card);
-      clip-path: polygon(0 0, calc(100% - var(--nk-cut) + 0.41px) 0, 100% calc(var(--nk-cut) - 0.41px), 100% 100%, 0 100%);
+      color: var(--nk-fg);
+      font: 400 13px/1.4 var(--workspace-ui-font);
+      animation: nk-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     .panel:focus { outline: none; }
     @keyframes nk-enter { from { opacity: 0; transform: translateY(-6px); } }
@@ -202,9 +195,7 @@ const PASSKEY_PROMPT_STYLES = `
       margin: 0;
       padding: 0;
       color: var(--nk-muted);
-      font: 500 10.5px/1.3 var(--nk-mono);
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
+      font: 500 12px/1.4 var(--workspace-ui-font);
     }
     .icon-button {
       appearance: none;
@@ -214,7 +205,7 @@ const PASSKEY_PROMPT_STYLES = `
       height: 28px;
       padding: 0;
       border: 0;
-      border-radius: 3px;
+      border-radius: 8px;
       background: transparent;
       color: var(--nk-muted);
       cursor: pointer;
@@ -238,16 +229,16 @@ const PASSKEY_PROMPT_STYLES = `
       padding: 8px 10px;
       border: 1px solid var(--nk-border);
       background: var(--nk-bg);
-      font: 500 11.5px/1.3 var(--nk-mono);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      border-radius: 8px;
+      font: 500 12px/1.4 var(--nk-mono);
+      overflow-wrap: anywhere;
     }
     .site-row::before {
       content: '';
       flex: none;
       width: 6px;
       height: 6px;
+      border-radius: 50%;
       background: var(--nk-success);
     }
     .field { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -262,6 +253,7 @@ const PASSKEY_PROMPT_STYLES = `
       padding: 0 12px;
       border: 1px solid var(--nk-border);
       background: var(--nk-bg);
+      border-radius: 8px;
       cursor: pointer;
     }
     .vault-option:hover { border-color: var(--nk-input); }
@@ -272,6 +264,7 @@ const PASSKEY_PROMPT_STYLES = `
       width: 14px;
       height: 14px;
       margin: 0;
+      border-radius: 50%;
       border: 1px solid var(--nk-input);
       background: transparent;
       cursor: pointer;
@@ -298,7 +291,7 @@ const PASSKEY_PROMPT_STYLES = `
       min-height: 50px;
       padding: 8px 10px;
       border: 1px solid var(--nk-border);
-      border-radius: 3px;
+      border-radius: 8px;
       background: var(--nk-bg);
       color: var(--nk-fg);
       font: inherit;
@@ -313,7 +306,8 @@ const PASSKEY_PROMPT_STYLES = `
       height: 30px;
       border: 1px solid var(--nk-input);
       background: var(--nk-card);
-      font: 600 12px/1 var(--nk-mono);
+      border-radius: 8px;
+      font: 600 12px/1 var(--workspace-ui-font);
       text-transform: uppercase;
     }
     .account-copy { display: grid; gap: 2px; min-width: 0; }
@@ -325,13 +319,13 @@ const PASSKEY_PROMPT_STYLES = `
       min-height: 40px;
       padding: 9px 12px;
       border: 1px solid transparent;
-      border-radius: 3px;
+      border-radius: 8px;
       background: var(--nk-primary);
       color: var(--nk-primary-fg);
       cursor: pointer;
-      font: 600 13px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+      font: 600 13px/1.2 var(--workspace-ui-font);
     }
-    .primary-button:hover { background: color-mix(in oklab, var(--nk-primary) 90%, black); }
+    .primary-button:hover { background: color-mix(in oklab, var(--nk-primary) 88%, var(--nk-primary-fg)); }
     .text-button {
       appearance: none;
       width: fit-content;
@@ -341,7 +335,7 @@ const PASSKEY_PROMPT_STYLES = `
       background: transparent;
       color: var(--nk-muted);
       cursor: pointer;
-      font: 500 12px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+      font: 500 12px/1.2 var(--workspace-ui-font);
       text-decoration: underline;
       text-decoration-color: var(--nk-input);
       text-underline-offset: 3px;
@@ -371,7 +365,7 @@ const PASSKEY_PROMPT_STYLES = `
     .status[data-tone='success'] .status-mark { color: var(--nk-success); }
     .status[data-tone='warning'] .status-mark { color: var(--nk-warning); }
     button:focus-visible, input:focus-visible {
-      outline: 2px solid oklch(0.66 0.1 275 / 60%);
+      outline: 2px solid var(--nk-fg);
       outline-offset: 2px;
     }
     @media (prefers-reduced-motion: reduce) {

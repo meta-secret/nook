@@ -68,7 +68,7 @@ import {
   OUTCOME_EVIDENCE_TIMEOUT_MS,
   workflowUi,
 } from './workflow-ui'
-import { WIDGET_HOST_ID } from '../in-page-surface'
+import { IN_PAGE_SURFACE_THEME, WIDGET_HOST_ID } from '../in-page-surface'
 
 type StageSaveOfferRequest = {
   credentials: LoginCredentials
@@ -745,8 +745,8 @@ class LoginSaveInteraction {
       z-index: 2147483647;
       top: 18px;
       right: 18px;
-      color-scheme: dark;
     }
+    ${IN_PAGE_SURFACE_THEME}
     :host(.dragging) {
       cursor: grabbing;
       user-select: none;
@@ -754,12 +754,12 @@ class LoginSaveInteraction {
     [hidden] { display: none !important; }
     .panel {
       width: min(292px, calc(100vw - 24px));
-      border: 1px solid rgb(180 186 200 / 12%);
-      border-radius: 18px;
-      background: oklch(0.18 0.006 260);
-      box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
-      color: oklch(0.955 0.003 255);
-      font: 400 13px/1.35 Inter, ui-sans-serif, system-ui, sans-serif;
+      border: 1px solid var(--nk-border);
+      border-radius: 14px;
+      background: var(--nk-card);
+      box-shadow: 0 12px 24px rgb(0 0 0 / 22%);
+      color: var(--nk-fg);
+      font: 400 13px/1.35 var(--workspace-ui-font);
       overflow: hidden;
     }
     .toolbar {
@@ -772,11 +772,9 @@ class LoginSaveInteraction {
     .step-label {
       flex: 1;
       margin: 0;
-      color: oklch(0.7 0.01 258);
-      font-size: 11px;
-      font-weight: 650;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
+      color: var(--nk-muted);
+      font-size: 12px;
+      font-weight: 500;
     }
     .icon-button {
       appearance: none;
@@ -785,9 +783,9 @@ class LoginSaveInteraction {
       border: 0;
       border-radius: 999px;
       background: transparent;
-      color: oklch(0.7 0.01 258);
+      color: var(--nk-muted);
       cursor: pointer;
-      font: 700 16px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+      font: 700 16px/1 var(--workspace-ui-font);
     }
     .body {
       display: grid;
@@ -799,28 +797,28 @@ class LoginSaveInteraction {
     .mark { display: block; }
     .site-context {
       margin: 0;
-      color: oklch(0.7 0.01 258);
+      color: var(--nk-muted);
       font-size: 12px;
     }
     h1 {
       margin: 0;
       font-size: 18px;
-      font-weight: 750;
+      font-weight: 600;
       letter-spacing: -0.02em;
     }
     .description {
       margin: 0;
-      color: oklch(0.85 0.01 286);
+      color: var(--nk-muted);
       line-height: 1.4;
     }
     button.primary-button {
       appearance: none;
       width: 100%;
       min-height: 40px;
-      border-radius: 9px;
+      border-radius: 8px;
       border: 1px solid transparent;
-      background: oklch(0.91 0.006 250);
-      color: oklch(0.18 0.006 260);
+      background: var(--nk-primary);
+      color: var(--nk-primary-fg);
       cursor: pointer;
       font: inherit;
       font-size: 13px;
@@ -828,7 +826,7 @@ class LoginSaveInteraction {
       padding: 9px 12px;
     }
     button.primary-button:hover:not(:disabled) {
-      background: color-mix(in oklab, oklch(0.91 0.006 250) 90%, black);
+      background: color-mix(in oklab, var(--nk-primary) 88%, var(--nk-primary-fg));
     }
     button:disabled { cursor: wait; opacity: 0.68; }
     .text-button {
@@ -838,11 +836,12 @@ class LoginSaveInteraction {
       padding: 4px 8px;
       border: 0;
       background: transparent;
-      color: oklch(0.7 0.01 258);
+      color: var(--nk-muted);
       cursor: pointer;
-      font: 650 12px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+      font: 650 12px/1.2 var(--workspace-ui-font);
     }
-    .text-button:hover { color: oklch(0.955 0.003 255); }
+    .text-button:hover { color: var(--nk-fg); }
+    button:focus-visible { outline: 2px solid var(--nk-fg); outline-offset: 2px; }
   `
 
     panel.append(toolbar, body)

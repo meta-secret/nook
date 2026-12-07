@@ -1839,7 +1839,7 @@
       "create_action": "Create passkey",
       "have_passkey": "Already have one?",
       "use_existing": "Use it",
-      "options": "Options",
+      "options": "Advanced settings",
       "unlock_title": "Unlock this extension",
       "unlock_description": "Use the passkey you connected.",
       "unlock_action": "Unlock",

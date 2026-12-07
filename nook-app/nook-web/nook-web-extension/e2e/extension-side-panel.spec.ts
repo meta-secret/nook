@@ -142,11 +142,18 @@ test('a passkey lookup without result offers creating one or looking elsewhere',
     )
     await expect(title).toHaveText("Didn't find your passkey?")
 
-    // The passkey's options sit beside the button on the same step.
-    await panel.locator('summary', { hasText: 'Options' }).click()
-    await expect(
-      panel.getByTestId('device-mode-select').locator('[aria-checked="true"]'),
-    ).toHaveText('Standard')
+    await expect(panel.getByTestId('device-mode-select')).toBeHidden()
+    await panel.locator('summary', { hasText: 'Advanced settings' }).click()
+    const standard = panel.getByRole('radio', { name: 'Standard', exact: true })
+    const highSecurity = panel.getByRole('radio', {
+      name: 'High security',
+      exact: true,
+    })
+    await expect(standard).toBeChecked()
+    await standard.press('ArrowRight')
+    await expect(highSecurity).toBeChecked()
+    await highSecurity.press('ArrowLeft')
+    await expect(standard).toBeChecked()
     await expect(title).toHaveText("Didn't find your passkey?")
   } finally {
     await context.close()
