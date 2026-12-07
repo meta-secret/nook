@@ -22,6 +22,7 @@
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import RunningBuild from './RunningBuild.svelte'
+  import LocalStorageVersions from './LocalStorageVersions.svelte'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
 
@@ -175,7 +176,8 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
-    <RunningBuild {build} {check} oncheck={checkDevice} bind:checkButton {t} />
+    <RunningBuild {build} {t} />
+    <LocalStorageVersions {check} oncheck={checkDevice} bind:checkButton {t} />
     <ReleaseCompatibility
       {check}
       onbrowse={() => {

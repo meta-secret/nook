@@ -382,6 +382,12 @@ catalogTest(
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
       await expect(guide.getByText(view.text)).toBeVisible()
+      const appVersion = page.getByTestId('release-running-build')
+      const appSchema = page.getByTestId('release-running-schema')
+      await expect(appVersion).toBeVisible()
+      await expect(appSchema).toBeVisible()
+      const top = (element: Element) => element.getBoundingClientRect().top
+      expect(await appVersion.evaluate(top)).toBe(await appSchema.evaluate(top))
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(view.width)
@@ -496,6 +502,7 @@ catalogTest(
       const stamp = JSON.stringify({
         channel: 'preview',
         preview: 'pr-1867',
+        baseTag: 'v3.0.1',
         commit,
       })
       const body = (await document.text())
@@ -526,8 +533,24 @@ catalogTest(
       }),
     )
     await page.goto('/releases/')
-    await expect(page.getByTestId('release-running-build')).toHaveText(
-      'Preview build',
+    const versions = page.locator('section[aria-labelledby="running-build"]')
+    await expect(versions).toHaveAccessibleName('Running app')
+    const local = page.getByRole('region', {
+      name: 'Vault and keyring on this device',
+    })
+    await expect(versions.getByTestId('release-running-build')).toHaveText(
+      '3.0.1+git.26cd6aac9ffd',
+    )
+    await expect(versions.getByTestId('release-running-schema')).toHaveText(
+      '1.0.0',
+    )
+    await expect(versions.getByTestId('release-running-schema')).toBeVisible()
+    await expect(versions.getByRole('button')).toHaveCount(0)
+    await expect(
+      local.getByRole('button', { name: 'Check this device' }),
+    ).toBeVisible()
+    await expect(local.getByTestId('release-vault-schema')).toHaveText(
+      'Not checked',
     )
     await expect(
       page.getByRole('link', { name: 'Open Nook v3.0.1' }),
@@ -550,8 +573,6 @@ catalogTest(
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
     await expect(runningSource).toContainText('simple-browser-keyring-v1')
-    await expect(runningSource).toContainText('Vault schema this build writes')
-    const versions = page.locator('section[aria-labelledby="running-build"]')
     await expect(
       versions.getByText('Preview build', { exact: true }),
     ).toHaveCount(1)
@@ -562,7 +583,9 @@ catalogTest(
     await expect(
       versions.getByText('Предварительная сборка', { exact: true }),
     ).toHaveCount(1)
-    await expect(versions).toContainText('Версия схемы хранения')
+    await expect(
+      page.getByRole('region', { name: 'Запущенное приложение' }),
+    ).toContainText('Схема записи хранилища')
     await expect(versions).not.toContainText('release_catalog.')
     await languages.click()
     await page.getByRole('option', { name: 'English' }).click()
@@ -725,7 +748,9 @@ catalogTest(
     await page.goto(mount + '/')
     await page.getByTestId('header-releases-link').click()
     await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
-    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await expect(page.getByTestId('release-running-build')).toHaveText(
+      tag.slice(1),
+    )
     await expect(page.getByText('Currently running')).toBeVisible()
     await expect(
       page.locator('#release-index').getByRole('listitem').getByRole('link'),
@@ -753,7 +778,9 @@ catalogTest(
     await expect(language).toBeFocused()
     await expect(language).toHaveText('RU')
     await page.reload()
-    await expect(page.getByTestId('release-running-build')).toHaveText(tag)
+    await expect(page.getByTestId('release-running-build')).toHaveText(
+      tag.slice(1),
+    )
     await language.click()
     await expect(russian).toHaveAttribute('aria-selected', 'true')
     await russian.press('Home')
