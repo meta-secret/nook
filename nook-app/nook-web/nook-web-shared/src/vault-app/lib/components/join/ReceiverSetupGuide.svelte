@@ -9,6 +9,7 @@
     vault,
     stage,
     fromInvite = false,
+    showStageTitle = false,
     navigation,
     children,
     footer,
@@ -16,6 +17,7 @@
     vault: VaultState
     stage: ReceiverStage
     fromInvite?: boolean
+    showStageTitle?: boolean
     navigation?: Snippet
     children?: Snippet
     footer?: Snippet
@@ -30,7 +32,7 @@
         ? I18N_KEYS.ReceiverSaved
         : I18N_KEYS.ReceiverSaveOffline,
     ),
-  ])
+  ] as const)
 </script>
 
 <SetupWorkspace
@@ -39,6 +41,7 @@
   {fromInvite}
   {vault}
   {labels}
+  {...showStageTitle ? { headingTitle: labels[saving ? 1 : 0] } : {}}
   step={saving ? 5 : 4}
   complete={stage === ReceiverStage.Saved}
   {...footer ? { footer } : {}}

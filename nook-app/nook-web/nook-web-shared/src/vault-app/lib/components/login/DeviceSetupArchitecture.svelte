@@ -14,7 +14,13 @@
     vault,
     receiving = false,
     fromInvite = false,
-  }: { vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
+    headingTitle,
+  }: {
+    vault: VaultState
+    receiving?: boolean
+    fromInvite?: boolean
+    headingTitle?: string
+  } = $props()
   const explanationId = $props.id()
   let expanded = $state(false)
   const caption = $derived(vault.t(
@@ -35,7 +41,7 @@
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
-          {vault.t(I18N_KEYS.FirstRunReturning)}
+          {headingTitle ?? vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>

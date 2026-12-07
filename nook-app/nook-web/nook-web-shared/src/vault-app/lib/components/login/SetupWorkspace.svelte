@@ -13,6 +13,7 @@
     localReady = false,
     receiving = false,
     fromInvite = false,
+    headingTitle,
     membership = '',
     vaultActions,
     navigation,
@@ -26,6 +27,7 @@
     localReady?: boolean
     receiving?: boolean
     fromInvite?: boolean
+    headingTitle?: string
     membership?: string
     vaultActions?: Snippet
     navigation?: Snippet
@@ -41,7 +43,12 @@
   class:receiving
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
+  <DeviceSetupArchitecture
+    {vault}
+    {receiving}
+    {fromInvite}
+    {...headingTitle ? { headingTitle } : {}}
+  />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
