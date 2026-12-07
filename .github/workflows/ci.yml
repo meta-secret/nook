@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, edited, closed]
   push:
     branches: [main]
@@ -96,8 +95,12 @@ jobs:
 
   pr:
     name: PR validation
+    # Stacked PRs opt in with a validation label, including on subsequent pushes.
     if: >-
       github.event_name == 'pull_request' &&
+      (github.base_ref == 'main' ||
+      contains(github.event.pull_request.labels.*.name, 'ci:validate') ||
+      contains(github.event.pull_request.labels.*.name, 'ci:full-e2e')) &&
       (contains(fromJSON('["opened","synchronize","reopened","ready_for_review","converted_to_draft"]'), github.event.action) ||
       (github.event.action == 'edited' && github.event.changes.base.ref.from != '') ||
       github.event.label.name == 'ci:validate' || github.event.label.name == 'ci:full-e2e')
