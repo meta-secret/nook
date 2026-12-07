@@ -51,7 +51,7 @@
           ' ' +
           storage.envelopeVersion
         )
-      case StorageObservationStatus.Unknown:
+      default:
         return t(
           group.contents === copyKinds.keyring ||
             group.contents === copyKinds.vaultAndKeyring
