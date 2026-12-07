@@ -208,7 +208,12 @@ catalogTest(
     const originalReader = page.getByRole('link', {
       name: 'Open original Simple release v3.0.1',
     })
+    const archiveReader = page.getByRole('link', {
+      name: 'Open v3.0.1',
+      exact: true,
+    })
     await expect(originalReader).toHaveCount(0)
+    await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await page.getByRole('button', { name: 'Check this device' }).click()
     if (nextFormat) {
       await expect(
@@ -218,8 +223,10 @@ catalogTest(
         page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
       ).toContainText('Cannot open this copy')
       await expect(originalReader).toHaveCount(0)
+      await expect(archiveReader).toHaveCount(0)
       await page.getByRole('radio', { name: /Original format/ }).check()
     }
+    await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await expect(originalReader).toHaveAttribute('href', '/simple/')
     await expect(
       page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
