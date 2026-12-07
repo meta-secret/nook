@@ -36,7 +36,7 @@
     if ((await onselect(value)) && open) dismiss()
   }
 
-  function navigateOptions(event: KeyboardEvent, index: number) {
+  function navigateOptions(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -46,6 +46,7 @@
     const options = Array.from(
       root.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     )
+    const index = options.findIndex((option) => option === event.currentTarget)
     let next: number
     switch (event.key) {
       case 'ArrowDown':
@@ -121,13 +122,13 @@
       aria-label={label}
       class="absolute right-0 top-full z-50 mt-1.5 min-w-[6.75rem] overflow-hidden rounded-lg border border-border/60 bg-popover p-1 shadow-md"
     >
-      {#each LOCALES as option, index (option.value)}
+      {#each LOCALES as option (option.value)}
         <li role="presentation">
           <button
             type="button"
             role="option"
             tabindex="-1"
-            onkeydown={(event) => navigateOptions(event, index)}
+            onkeydown={navigateOptions}
             aria-selected={locale === option.value}
             data-testid="header-language-option-{option.value}"
             class="flex w-full items-center rounded-md px-3 py-1.5 text-left text-xs font-medium transition-colors {locale ===
