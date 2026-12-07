@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The architecture vault_type distinguishes simple and sentinel vaults using a kebab-case scalar.",
+    "details": []
+  }
+]

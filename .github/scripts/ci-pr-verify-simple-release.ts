@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   catalogEntry,
   formatLineage,
+  historicalReader,
   list,
   object,
   readObject,
@@ -44,9 +45,8 @@ export async function verifySimplePreview(
   const catalog = object(
     await (await get(origin, '/releases/index.json')).json(),
   );
-  const baseline = list(catalog.releases)
-    .map(catalogEntry)
-    .find((entry) => entry.tag === 'v3.0.1');
+  const entries = list(catalog.releases).map(catalogEntry);
+  const baseline = entries.find((entry) => entry.tag === 'v3.0.1');
   assert.ok(baseline, 'Missing v3.0.1 in preview catalog');
   assert.equal(baseline.path, '/simple/');
   const original = readObject('infra/release-history/v3.0.1/format.json');
@@ -55,6 +55,35 @@ export async function verifySimplePreview(
   assert.equal(
     baseline.sourceSha256,
     createHash('sha256').update(manifest).digest('hex'),
+  );
+  for (const entry of entries) {
+    const served = object(
+      await (await get(origin, entry.path + 'release.json')).json(),
+    );
+    assert.equal(served.tag, entry.tag);
+    assert.equal(served.commit, entry.commit);
+  }
+  const firstForward = entries.find((entry) => entry.tag === 'v3.1.0');
+  assert.ok(firstForward, 'Missing the original v3.1.0 archive');
+  assert.ok(firstForward.sourceSha256);
+  const expectedReader = historicalReader({
+    tag: firstForward.tag,
+    commit: firstForward.commit,
+    path: firstForward.path,
+    sourceSha256: firstForward.sourceSha256,
+  }).vaultCapabilities;
+  assert.ok(expectedReader);
+  assert.deepEqual(firstForward.vaultCapabilities, expectedReader);
+  assert.deepEqual(baseline.vaultCapabilities, expectedReader);
+  const originalWasm = await get(
+    origin,
+    firstForward.path + 'assets/nook_wasm_bg-BRqR_u5E.wasm',
+  );
+  assert.equal(
+    createHash('sha256')
+      .update(Buffer.from(await originalWasm.arrayBuffer()))
+      .digest('hex'),
+    'd346054d339d248e575032517e94144394875ad870e9dd9243c8162c427d9b0c',
   );
   const build = { channel: 'preview', commit: sha, preview };
   assert.deepEqual(await (await get(origin, '/release.json')).json(), build);

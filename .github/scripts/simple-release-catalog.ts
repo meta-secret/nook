@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import historicalReaders from '../../nook-app/nook-platform/nook-core/src/simple_release/historical-readers.json' with { type: 'json' };
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,6 +9,8 @@ export interface CatalogEntry {
   readonly path: string;
   readonly releasedAt?: string;
   readonly publicationPending?: true;
+  readonly vaultCapabilityEvidence?: Record<string, unknown>;
+  readonly vaultCapabilities?: Record<string, unknown>;
   readonly vaultFormatLineage?: readonly string[];
   /** SHA-256 of the production archive, or the original baseline's complete file manifest. */
   readonly sourceSha256?: string;
@@ -17,7 +20,7 @@ export interface ReleaseCatalog {
   readonly releases: readonly CatalogEntry[];
 }
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && Boolean(value) && !Array.isArray(value);
 }
 
@@ -101,10 +104,35 @@ export function catalogEntry(value: unknown): CatalogEntry {
     ...('vaultFormatLineage' in entry
       ? { vaultFormatLineage: formatLineage(entry.vaultFormatLineage) }
       : {}),
+    ...(record(entry.vaultCapabilityEvidence)
+      ? { vaultCapabilityEvidence: entry.vaultCapabilityEvidence }
+      : {}),
+    ...(record(entry.vaultCapabilities)
+      ? { vaultCapabilities: entry.vaultCapabilities }
+      : {}),
     ...('sourceSha256' in entry
       ? { sourceSha256: text(entry.sourceSha256) }
       : {}),
   };
+}
+
+/** Both original production readers open nook_db at version 2 and require keyring
+ * header version 1. The v3.0.1 development build has its own full file inventory.
+ * Neither the tag nor the writer lineage alone identifies any reader behavior. */
+export function historicalReader(entry: CatalogEntry): CatalogEntry {
+  const digest = entry.sourceSha256;
+  if (
+    !digest ||
+    !historicalReaders.readers.some(
+      (reader) =>
+        reader.tag === entry.tag &&
+        reader.commit === entry.commit &&
+        reader.path === entry.path &&
+        reader.sources.includes(digest),
+    )
+  )
+    return entry;
+  return { ...entry, vaultCapabilities: historicalReaders.vaultCapabilities };
 }
 
 /** The file inventory covers every original asset, including the separate extension ZIP. */
@@ -116,15 +144,17 @@ export function originalBaseline(
   const original = object(source);
   if (pinned.tag !== original.tag || pinned.commit !== original.commit)
     throw new Error('Unexpected original Simple release identity');
-  return catalogEntry({
-    ...original,
-    releasedAt: releaseTime(pinned.releasedAt),
-    vaultFormatLineage: formatLineage(pinned.vaultFormatLineage),
-    path: '/simple/',
-    sourceSha256: createHash('sha256')
-      .update(readFileSync(inventory))
-      .digest('hex'),
-  });
+  return historicalReader(
+    catalogEntry({
+      ...original,
+      releasedAt: releaseTime(pinned.releasedAt),
+      vaultFormatLineage: formatLineage(pinned.vaultFormatLineage),
+      path: '/simple/',
+      sourceSha256: createHash('sha256')
+        .update(readFileSync(inventory))
+        .digest('hex'),
+    }),
+  );
 }
 
 export function writeCatalog(directory: string, catalog: ReleaseCatalog): void {

@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "The personal or shared mode identifies replication behavior. Default personal replication can be omitted from the architecture document.",
+    "details": []
+  }
+]

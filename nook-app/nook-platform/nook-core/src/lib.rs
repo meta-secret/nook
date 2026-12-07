@@ -14,9 +14,33 @@
     clippy::uninlined_format_args
 )]
 
+/// Native descriptors owned by the projection writer and browser storage model.
+pub struct VersionedTypes;
+
+impl VersionedTypes {
+    #[must_use]
+    pub fn all() -> Vec<nook_app_common::VersionedObject> {
+        use nook_app_common::Versioned;
+        use vault::vault_format::StoredVaultYaml;
+        vec![
+            StoredVaultYaml::descriptor(),
+            VaultStoreIdentity::descriptor(),
+            VaultName::descriptor(),
+            DeviceMode::descriptor(),
+            VaultType::descriptor(),
+            ReplicationType::descriptor(),
+            SentinelConfiguration::descriptor(),
+            VaultGenerationFormat::descriptor(),
+            VaultGenerationStore::descriptor(),
+            VaultGenerationValue::descriptor(),
+        ]
+    }
+}
+
 mod auth;
 mod crypto;
 mod errors;
+pub mod format_history;
 mod secrets;
 pub mod simple_release;
 mod sync;
@@ -70,9 +94,9 @@ pub use vault::secret_history::{
     SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
+    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
-    VaultGenerationStore, VaultGenerationValue,
+    VaultGenerationStore, VaultGenerationValue, VaultMigrationPlan, VaultMigrationStep,
 };
 pub(crate) use vault::{
     database, device_access, identity_health, vault_access_diagnostics, vault_architecture,

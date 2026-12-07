@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { stagePublishedReaders } from './simple-release-nonproduction.ts';
 import {
   originalBaseline,
   readObject,
@@ -14,12 +15,17 @@ const source = readObject(
   'infra/release-history/development/v3.0.1/source.json',
 );
 mkdirSync(directory, { recursive: true });
-writeCatalog(directory, {
-  releases: [
+if (process.argv[2]) {
+  // The offline browser fixture serves the checked-in production baseline bytes.
+  writeCatalog(directory, { releases: [originalBaseline(source)] });
+} else {
+  const dist = dirname(directory);
+  await stagePublishedReaders(
+    dist,
     originalBaseline(
       source,
       'infra/release-history/development/v3.0.1/site.sha256',
     ),
-  ],
-});
-if (!process.argv[2]) writeBaselineRedirects(join(directory, '..'));
+  );
+  writeBaselineRedirects(dist);
+}

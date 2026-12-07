@@ -26,6 +26,18 @@
 
 use nook_companion_core::ExtensionConnectScope;
 use nook_core::{WebsiteHostError, i18n_keys};
+/// Compiled descriptors owned by the browser's persistent control records.
+pub struct VersionedTypes;
+
+impl VersionedTypes {
+    #[must_use]
+    pub fn all() -> Vec<nook_app_common::VersionedObject> {
+        use nook_app_common::Versioned;
+        use storage::generation::GenerationState;
+        vec![GenerationState::descriptor()]
+    }
+}
+
 mod application;
 mod conversion;
 mod device_access;

@@ -178,3 +178,6 @@ pub use auth::multi_device::{
     CreateSentinelRootShareRecordsForRecipientsRequest,
     CreateSentinelShareRecordsForRecipientsRequest, CreateSentinelShareRecordsRequest,
 };
+
+mod versioned_types;
+pub use versioned_types::VersionedTypes;

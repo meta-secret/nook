@@ -1,5 +1,6 @@
 //! The document identifies the running build. The independently published catalog
 //! supplies same-origin navigation targets and the ordering of available releases.
+pub mod compatibility;
 mod milestones;
 use crate::{VaultGenerationFormat, VaultGenerationLineage};
 use milestones::{Publication, StableArchive};
@@ -156,6 +157,12 @@ struct Entry {
     #[serde(default)]
     vault_format_lineage: serde_json::Value,
     #[serde(default)]
+    vault_capabilities: serde_json::Value,
+    #[serde(default)]
+    source_sha256: serde_json::Value,
+    #[serde(default)]
+    vault_capability_evidence: serde_json::Value,
+    #[serde(default)]
     released_at: serde_json::Value,
     #[serde(default)]
     publication_pending: serde_json::Value,
@@ -241,7 +248,7 @@ impl Stamp {
 }
 
 impl Catalog {
-    fn validate(self, build: &SimpleReleaseBuild) -> Option<SimpleReleaseCatalog> {
+    fn validate(&self, build: &SimpleReleaseBuild) -> Option<SimpleReleaseCatalog> {
         let mut rows = BTreeMap::new();
         let mut stable = Vec::new();
         let single_draft = self
@@ -251,7 +258,7 @@ impl Catalog {
             .take(2)
             .count()
             == 1;
-        for entry in self.releases {
+        for entry in &self.releases {
             let release = Release::parse(&entry.tag)?;
             let path = release.path();
             if path != entry.path || !Stamp::valid_commit(&entry.commit) {
@@ -262,7 +269,7 @@ impl Catalog {
             let target = if original && entry.vault_format_lineage.is_null() {
                 Some(VaultGenerationFormat::Baseline)
             } else {
-                serde_json::from_value::<VaultGenerationLineage>(entry.vault_format_lineage)
+                serde_json::from_value::<VaultGenerationLineage>(entry.vault_format_lineage.clone())
                     .ok()
                     .and_then(|lineage| lineage.verified_target())
             };
@@ -284,8 +291,8 @@ impl Catalog {
             }
             let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit} if tag == &entry.tag && commit == &entry.commit);
             let row = SimpleReleaseRow {
-                tag: entry.tag,
-                commit: entry.commit,
+                tag: entry.tag.clone(),
+                commit: entry.commit.clone(),
                 path,
                 active,
                 latest: false,

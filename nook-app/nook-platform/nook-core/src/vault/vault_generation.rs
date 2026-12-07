@@ -9,9 +9,13 @@
 //! checks the staged image and guards publication against a changed source.
 
 mod fingerprint;
+mod migration;
+pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 
-use std::{collections::BTreeMap, iter};
+use std::collections::BTreeMap;
 
+use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tsify::Tsify;
@@ -31,6 +35,11 @@ pub enum VaultGenerationFormat {
     Isolated,
 }
 
+impl nook_app_common::Versioned for VaultGenerationFormat {
+    const ID: &'static str = "vault-generation-format";
+    const VERSION: &'static str = "1.0.0";
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultGenerationOpen {
     Current,
@@ -38,39 +47,70 @@ pub enum VaultGenerationOpen {
     UpdateRequired,
 }
 
+/// Release metadata for the selected browser layout. The version string is
+/// produced from the layout's typed semantic version declaration.
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+pub struct SimpleVaultSchema {
+    format: VaultGenerationFormat,
+    version: String,
+    changes: Vec<FormatChange>,
+}
+
 impl VaultGenerationFormat {
-    /// Each persisted target names the immediately preceding migration format.
-    /// Adding a format requires extending this match before its build can compile.
-    pub(crate) const fn predecessor(self) -> Option<Self> {
-        match self {
-            Self::Baseline => None,
-            Self::Isolated => Some(Self::Baseline),
-        }
+    pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
+        let version = match self {
+            Self::Baseline => Version::new(1, 0, 0),
+            Self::Isolated => Version::new(2, 0, 0),
+        };
+        let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
+        let changes = match self {
+            Self::Baseline => history.through(&version)?,
+            Self::Isolated => history.for_current(&version)?,
+        };
+        Ok(SimpleVaultSchema {
+            format: self,
+            changes,
+            version: version.to_string(),
+        })
+    }
+
+    /// Complete source-controlled physical history. Software release and semantic
+    /// schema versions can change without another entry in this list.
+    const ORDERED: &[Self] = &[Self::Baseline, Self::Isolated];
+
+    /// Known physical database formats inspected by the compatibility observer.
+    #[must_use]
+    pub const fn known_formats() -> &'static [Self] {
+        Self::ORDERED
+    }
+
+    pub(crate) fn predecessor(self) -> Option<Self> {
+        Self::ORDERED
+            .iter()
+            .copied()
+            .zip(Self::ORDERED.iter().copied().skip(1))
+            .find_map(|(before, after)| (after == self).then_some(before))
     }
 
     #[must_use]
     pub fn lineage(self) -> VaultGenerationLineage {
-        let mut formats: Vec<_> =
-            iter::successors(Some(self), |format| format.predecessor()).collect();
-        formats.reverse();
-        VaultGenerationLineage(formats)
+        let formats = Self::ORDERED
+            .iter()
+            .position(|format| *format == self)
+            .and_then(|end| Self::ORDERED.get(..=end))
+            .unwrap_or_default();
+        VaultGenerationLineage(formats.to_vec())
     }
 
     #[must_use]
-    pub const fn open_with(self, writer_target: Self) -> VaultGenerationOpen {
-        // Derived PartialEq is not callable in a const fn. These discriminants
-        // serve only for in-process equality; the wire uses the named formats.
-        if self as usize == writer_target as usize {
-            return VaultGenerationOpen::Current;
+    pub fn open_with(self, writer_target: Self) -> VaultGenerationOpen {
+        if self == writer_target {
+            VaultGenerationOpen::Current
+        } else if self.migration_to(writer_target).is_ok() {
+            VaultGenerationOpen::UpgradeRequired
+        } else {
+            VaultGenerationOpen::UpdateRequired
         }
-        let mut ancestor = writer_target.predecessor();
-        while let Some(format) = ancestor {
-            if self as usize == format as usize {
-                return VaultGenerationOpen::UpgradeRequired;
-            }
-            ancestor = format.predecessor();
-        }
-        VaultGenerationOpen::UpdateRequired
     }
 }
 
@@ -81,6 +121,11 @@ impl VaultGenerationFormat {
 pub struct VaultGenerationLineage(Vec<VaultGenerationFormat>);
 
 impl VaultGenerationLineage {
+    #[must_use]
+    pub fn formats(&self) -> &[VaultGenerationFormat] {
+        &self.0
+    }
+
     pub(crate) fn verified_target(&self) -> Option<VaultGenerationFormat> {
         let target = *self.0.last()?;
         (target.lineage() == *self).then_some(target)
@@ -95,6 +140,11 @@ pub enum VaultGenerationStore {
     Projections,
     ProviderReceipts,
     Outbox,
+}
+
+impl nook_app_common::Versioned for VaultGenerationStore {
+    const ID: &'static str = "vault-generation-store";
+    const VERSION: &'static str = "1.0.0";
 }
 
 impl VaultGenerationStore {
@@ -136,6 +186,11 @@ pub enum VaultGenerationValue {
     TextList(Vec<String>),
 }
 
+impl nook_app_common::Versioned for VaultGenerationValue {
+    const ID: &'static str = "vault-generation-value";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl VaultGenerationValue {
     fn text(&self) -> Result<&str, VaultGenerationMigrationError> {
         match self {
@@ -149,6 +204,8 @@ impl VaultGenerationValue {
 /// parser diagnostics, all of which can contain user-identifying information.
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum VaultGenerationMigrationError {
+    #[error("The source and target have no unique, complete adjacent migration path")]
+    InvalidPath,
     #[error("The source generation is missing an object store")]
     MissingStore,
     #[error("The source generation contains duplicate object keys")]
@@ -336,14 +393,6 @@ impl VaultGenerationImage {
         Ok(())
     }
 
-    /// Stage the forward layout from this admitted, immutable baseline.
-    /// All five stores retain their wire representation across this edge,
-    /// so the adapter can write directly from the snapshot it already holds.
-    pub fn migrate(&self) -> Result<&Self, VaultGenerationMigrationError> {
-        self.validate_migration()?;
-        Ok(self)
-    }
-
     /// Use on the complete reread of the candidate and on the final reread
     /// of the source. Enumeration order is immaterial; type, keys and bytes are exact.
     pub fn verify(&self, reopened: &Self) -> Result<(), VaultGenerationMigrationError> {
@@ -362,6 +411,17 @@ mod tests {
 
     struct SourceFixture;
     impl SourceFixture {
+        fn isolate(
+            source: &VaultGenerationImage,
+        ) -> Result<&VaultGenerationImage, VaultGenerationMigrationError> {
+            let plan =
+                VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
+            if plan.execute(source)?.is_some() {
+                return Err(VaultGenerationMigrationError::ImageMismatch);
+            }
+            Ok(source)
+        }
+
         fn stores() -> BTreeMap<VaultGenerationStore, Vec<(String, VaultGenerationValue)>> {
             VaultGenerationStore::ALL
                 .into_iter()
@@ -401,7 +461,7 @@ mod tests {
             "vault:store_SMypl8K0w9Y",
             SourceFixture::text(ORIGINAL),
         )])?;
-        let candidate = source.migrate()?;
+        let candidate = SourceFixture::isolate(&source)?;
         let (key, value) = candidate
             .rows(VaultGenerationStore::Vault)
             .next()
@@ -440,7 +500,7 @@ mod tests {
             &key,
             SourceFixture::text(&text),
         )])?;
-        let migrated = source.migrate()?;
+        let migrated = SourceFixture::isolate(&source)?;
         let (_, stored) = migrated
             .rows(VaultGenerationStore::Events)
             .next()
@@ -499,7 +559,7 @@ mod tests {
             ),
             (Outbox, "outbox_index:provider", SourceFixture::text("[]")),
         ])?;
-        let candidate = source.migrate()?;
+        let candidate = SourceFixture::isolate(&source)?;
         let written = VaultGenerationStore::ALL
             .into_iter()
             .map(|store| {
@@ -576,7 +636,7 @@ mod tests {
         ] {
             let source = SourceFixture::image(vec![(store, key, SourceFixture::text(value))])?;
             assert_eq!(source.validate_migration(), Err(error));
-            assert!(matches!(source.migrate(), Err(actual) if actual == error));
+            assert!(matches!(SourceFixture::isolate(&source), Err(actual) if actual == error));
             assert_eq!(source.rows(store).count(), 1);
         }
         Ok(())
@@ -602,7 +662,7 @@ mod tests {
                 SourceFixture::text(KEYRING),
             ),
         ])?;
-        let candidate = source.migrate()?;
+        let candidate = SourceFixture::isolate(&source)?;
 
         let (_, value) = candidate
             .rows(VaultGenerationStore::Vault)
@@ -668,7 +728,7 @@ mod tests {
             duplicates,
             Err(VaultGenerationMigrationError::DuplicateKey)
         ));
-        assert!(SourceFixture::image(vec![])?.migrate()?.is_empty());
+        assert!(SourceFixture::isolate(&SourceFixture::image(vec![])?)?.is_empty());
         Ok(())
     }
 }

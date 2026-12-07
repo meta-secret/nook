@@ -1,0 +1,17 @@
+[
+  {
+    "version": "1.0.0",
+    "summary": "The YAML projection stores encrypted records and vault architecture settings.",
+    "enumChanges": [
+      {
+        "operation": "observed",
+        "enumType": "VaultType",
+        "variants": [
+          "Simple",
+          "Sentinel"
+        ],
+        "behavior": "Simple uses per-device key envelopes; Sentinel uses threshold shares."
+      }
+    ]
+  }
+]

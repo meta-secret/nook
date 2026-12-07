@@ -84,6 +84,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Compare compiled formats with the preceding published stable release
+        env:
+          RELEASE_TAG: v${{ steps.release.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/format-registry-base.ts release
+          task ci:format-registry:audit
+
       - name: Run repository invariant preflight
         run: >-
           REPO_ROOT="$GITHUB_WORKSPACE/.nook/release-workflow"
@@ -250,7 +258,9 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
-        run: task ci:release:write-metadata
+        run: |
+          task ci:release:write-metadata
+          task ci:release:write-manifest
 
       - name: Package verified Simple release before activation
         env:
@@ -297,15 +307,23 @@ jobs:
             if (current.draft) publications[tag] = 'draft'
             else if (current.published_at) publications[tag] = current.published_at
             core.setOutput('release_id', current.id)
-            const local = fs.readFileSync(path.join(cache, tag + '.tar.gz'))
             const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex')
-            const existing = current.assets.find(asset => asset.name === name)
-            if (existing && existing.digest !== digest(local))
-              throw new Error('The retained Simple release differs from the verified build: ' + tag)
-            if (!existing) {
+            const releaseAssets = [
+              [name, path.join(cache, tag + '.tar.gz'), 'application/gzip'],
+              ['nook-release-manifest.json', 'nook-app/nook-web/nook-vault-simple/dist/release-manifest.json', 'application/json'],
+            ]
+            for (const [assetName, file, contentType] of releaseAssets) {
+              const bytes = fs.readFileSync(file)
+              const expected = digest(bytes)
+              const existing = current.assets.find(asset => asset.name === assetName)
+              if (existing) {
+                if (existing.digest !== expected) throw new Error('The retained release asset differs: ' + assetName)
+                continue
+              }
+              if (!current.draft) throw new Error('Missing asset on published release: ' + assetName)
               const uploaded = (await github.rest.repos.uploadReleaseAsset({...repo, release_id: current.id,
-                name, data: local, headers: {'content-type':'application/gzip', 'content-length':local.length}})).data
-              if (uploaded.digest !== digest(local)) throw new Error('Uploaded Simple archive digest differs')
+                name: assetName, data: bytes, headers: {'content-type':contentType, 'content-length':bytes.length}})).data
+              if (uploaded.digest !== expected) throw new Error('Uploaded release asset digest differs: ' + assetName)
             }
             // The first supported build is checked in. Retain each release
             // cut from the baseline forward, including skipped app versions.

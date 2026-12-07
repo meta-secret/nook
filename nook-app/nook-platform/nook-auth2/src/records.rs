@@ -33,6 +33,11 @@ pub enum SecretType {
     DomesticAccount,
 }
 
+impl nook_app_common::Versioned for SecretType {
+    const ID: &'static str = "secret-type";
+    const VERSION: &'static str = "1.0.0";
+}
+
 /// Vault section that owns a secret type: credentials and keys, or personal data
 /// used to fill identity, address, and payment forms.
 #[wasm_bindgen]
@@ -154,7 +159,22 @@ pub enum RecordTypeDeclaration {
     Undeclared,
 }
 
+impl nook_app_common::Versioned for RecordTypeDeclaration {
+    const ID: &'static str = "record-type-declaration";
+    const VERSION: &'static str = "1.0.0";
+}
+
 impl RecordTypeDeclaration {
+    pub(crate) fn projection_versioned_types() -> Vec<nook_app_common::VersionedObject> {
+        use crate::multi_device_api::VaultMetaRecord;
+        use nook_app_common::Versioned;
+        vec![
+            Self::descriptor(),
+            SecretType::descriptor(),
+            VaultMetaRecord::descriptor(),
+        ]
+    }
+
     pub fn is_undeclared(&self) -> bool {
         matches!(self, Self::Undeclared)
     }

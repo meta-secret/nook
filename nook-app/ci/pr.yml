@@ -3,6 +3,12 @@ version: "3"
 # Native workflow dependencies join validation and browser branches before preview.
 # BuildKit owns preparation dependencies and reuses the persistent local cache.
 tasks:
+  ci:format-registry:audit:
+    desc: Compare compiled versioned types with the exact preceding format registry.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - '{{.DOCKER}} buildx bake {{.NOOK_BAKE_FILES}} format-registry-audit'
+
   ci:pr:runner:publish:
     desc: Publish the source-free PR runner once per tooling revision (not a PR phase).
     vars:

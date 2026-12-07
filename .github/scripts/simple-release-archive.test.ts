@@ -5,6 +5,10 @@ import {
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { archivedFormat, currentFormat } from './simple-vault-format.ts';
+import { publishManifest } from './release-manifest.ts';
+import { stagePublishedReaders } from './simple-release-nonproduction.ts';
+import { constants } from 'node:buffer';
 import { stampPreview } from './simple-release-build.ts';
 import { execFileSync } from 'node:child_process';
 import {
@@ -27,8 +31,10 @@ import {
 import releaseLink from './simple-release-link-worker.js';
 import {
   catalogEntry,
+  historicalReader,
   publicationEntry,
   list,
+  object,
   readObject,
   writeBaselineRedirects,
 } from './simple-release-catalog.ts';
@@ -124,10 +130,45 @@ void test('baseline redirects take precedence over an existing Pages fallback an
   }
 });
 
+function fixtureSchema(format: unknown, version: string) {
+  return {
+    format,
+    version,
+    changes: [
+      {
+        version,
+        summary: 'Read the local fixture format.',
+        enumChanges: [
+          {
+            operation: 'observed',
+            enumType: 'Fixture',
+            variants: ['Value'],
+            behavior: 'Read the fixture value.',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function fixtureCapabilities(lineage: readonly string[]) {
+  return {
+    schemaVersion: 1,
+    direct: lineage.at(-1),
+    migrationSources: lineage.slice(0, -1),
+    readerProfile: 'fixture-reader-v1',
+  };
+}
+
 function fixtureFormat(
   directory: string,
   wasm: string,
   vaultFormatLineage: readonly string[],
+  vaultSchema: Record<string, unknown> | false = fixtureSchema(
+    vaultFormatLineage.at(-1),
+    '1.2.3',
+  ),
+  vaultCapabilities: unknown = fixtureCapabilities(vaultFormatLineage),
 ): string {
   const wasmAsset = 'assets/nook_wasm_bg-fixture.wasm';
   mkdirSync(join(directory, 'assets'), { recursive: true });
@@ -136,10 +177,104 @@ function fixtureFormat(
     wasmAsset,
     wasmSha256: createHash('sha256').update(wasm).digest('hex'),
     vaultFormatLineage,
+    ...(vaultSchema ? { vaultSchema } : {}),
+    ...(vaultCapabilities ? { vaultCapabilities } : {}),
   });
   writeFileSync(join(directory, 'simple-vault-format.json'), report);
   return `<meta name="nook-vault-format" content="${createHash('sha256').update(report).digest('hex')}">`;
 }
+
+void test('schema SemVer is independent of its generation and optional only for historical input', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'nook-schema-report-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const lineage = ['baseline'];
+  const read = (vaultSchema: Record<string, unknown> | false) =>
+    fixtureFormat(
+      directory,
+      'built wasm',
+      lineage,
+      vaultSchema,
+      vaultSchema && 'changes' in vaultSchema
+        ? fixtureCapabilities(lineage)
+        : false,
+    );
+  const historical = read(false);
+  assert.deepEqual(archivedFormat(directory, historical), {
+    vaultFormatLineage: lineage,
+  });
+  assert.throws(
+    () => currentFormat(directory, historical),
+    /requires its compiled vault schema/,
+  );
+  const olderSchema = { format: 'baseline', version: '1.0.0' };
+  const withoutHistory = read(olderSchema);
+  assert.deepEqual(archivedFormat(directory, withoutHistory), {
+    vaultFormatLineage: lineage,
+    vaultSchema: olderSchema,
+  });
+  assert.throws(
+    () => currentFormat(directory, withoutHistory),
+    /requires its compiled vault schema/,
+  );
+  for (const version of ['0.9.0', '1.0.0', '1.1.0-rc.2+test']) {
+    const schema = fixtureSchema('baseline', version);
+    assert.deepEqual(currentFormat(directory, read(schema)), {
+      vaultFormatLineage: lineage,
+      vaultSchema: schema,
+      vaultCapabilities: fixtureCapabilities(lineage),
+    });
+  }
+  // An old archive can expose opaque capability metadata outside this publisher's vocabulary.
+  const measuredSchema = fixtureSchema('baseline', '1.0.0');
+  const opaque = fixtureFormat(
+    directory,
+    'built wasm',
+    lineage,
+    measuredSchema,
+    'unknown-capability',
+  );
+  assert.deepEqual(archivedFormat(directory, opaque), {
+    vaultFormatLineage: lineage,
+    vaultSchema: measuredSchema,
+  });
+  assert.throws(() => currentFormat(directory, opaque), /reader capabilities/);
+  const notes = ['1.2.0', '1.1.0', '1.0.0', '0.9.0'].map((version) => ({
+    version,
+    summary: 'Describe the tested change.',
+    enumChanges: [
+      {
+        operation: 'changed',
+        enumType: 'Format',
+        variants: ['Entry'],
+        before: 'Writes legacy entry.',
+        after: 'Writes current entry.',
+      },
+    ],
+  }));
+  const schema = { format: 'baseline', version: '1.2.0', changes: notes };
+  assert.deepEqual(currentFormat(directory, read(schema)).vaultSchema, schema);
+  for (const changes of [
+    [],
+    notes.slice(1),
+    [...notes, ...notes],
+    [notes[0], notes[0]],
+    [{ ...notes[0], summary: ' ' }],
+    [{ ...notes[0], enumChanges: 'wrong' }],
+  ]) {
+    assert.throws(() => currentFormat(directory, read({ ...schema, changes })));
+  }
+  for (const version of ['v1.0.0', '1.0', '01.0.0', '1.0.0-rc.01', '1.0.0\n']) {
+    assert.throws(
+      () => currentFormat(directory, read(fixtureSchema('baseline', version))),
+      /semantic version/,
+    );
+  }
+  assert.throws(
+    () =>
+      currentFormat(directory, read({ format: 'isolated', version: '1.0.0' })),
+    /Invalid compiled vault schema/,
+  );
+});
 
 void test('preview stamps the running shell and native chooser without changing archived applications', () => {
   const directory = mkdtempSync(join(tmpdir(), 'simple-build-label-'));
@@ -191,12 +326,14 @@ class ArchiveFixture {
     mkdirSync(this.cache, { recursive: true });
     mkdirSync(this.dist);
     for (const file of [
+      'release-manifest.json',
       '.github/scripts/simple-release-link-worker.js',
       'nook-app/nook-platform/nook-app-common/locales/en.json',
       'nook-app/nook-platform/nook-app-common/locales/ru.json',
     ])
       cpSync(join(source, file), file);
     execFileSync('git', ['init', '--quiet']);
+    execFileSync('git', ['add', 'release-manifest.json']);
     execFileSync('git', [
       '-c',
       'user.name=Fixture',
@@ -204,7 +341,6 @@ class ArchiveFixture {
       'user.email=fixture@example.invalid',
       'commit',
       '--quiet',
-      '--allow-empty',
       '-m',
       'Fixture',
     ]);
@@ -324,6 +460,15 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     ['baseline'],
   );
   const current = catalog.find((entry) => entry.tag === fixture.active.value);
+  assert.deepEqual(
+    current?.vaultCapabilities,
+    fixtureCapabilities(['baseline', 'isolated']),
+  );
+  assert.deepEqual(
+    catalog.find((entry) => entry.tag === fixture.older.value)
+      ?.vaultCapabilities,
+    fixtureCapabilities(['baseline']),
+  );
   assert.ok(current?.publicationPending);
   assert.ok(!('releasedAt' in current));
   assert.equal(
@@ -380,6 +525,88 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
   assert.doesNotMatch(
     readFileSync(join(fixture.dist, 'releases/404.html'), 'utf8'),
     /<script/i,
+  );
+});
+
+void test('the release asset binds the tagged inventory to the tested WASM independently of package versions', (context) => {
+  const source = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'nook-release-manifest-'));
+  process.chdir(directory);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(directory);
+  fixture.setup(source);
+  const inventory = readObject('release-manifest.json');
+  execFileSync('git', [
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'Release',
+  ]);
+  const tag = new ReleaseTag('v4.3.2');
+  execFileSync('git', ['tag', tag.value]);
+  const sha = tag.commit();
+  const dist = 'nook-app/nook-web/nook-vault-simple/dist';
+  fixture.writeSite(tag, dist, ['baseline', 'isolated']);
+  // A changed working copy after tagging cannot change the release inventory.
+  writeFileSync('release-manifest.json', '{}');
+  publishManifest(tag.value, sha);
+  const output = join(dist, 'release-manifest.json');
+  const bytes = readFileSync(output);
+  assert.deepEqual(readObject(output), {
+    ...inventory,
+    product: {
+      name: 'Nook',
+      versionSource: 'git-tag',
+      tag: tag.value,
+      commit: sha,
+    },
+    simple: {
+      vaultFormatLineage: ['baseline', 'isolated'],
+      vaultSchema: fixtureSchema('isolated', '1.2.3'),
+      vaultCapabilities: fixtureCapabilities(['baseline', 'isolated']),
+    },
+  });
+  const productMajor = new ReleaseTag('v5.0.0');
+  execFileSync('git', ['tag', productMajor.value]);
+  fixture.writeSite(productMajor, dist, ['baseline', 'isolated']);
+  publishManifest(productMajor.value, sha);
+  const otherProduct = readObject(output);
+  assert.deepEqual(otherProduct.schemas, inventory.schemas);
+  assert.deepEqual(
+    otherProduct.simple,
+    object(JSON.parse(bytes.toString('utf8'))).simple,
+  );
+  assert.equal(object(otherProduct.product).tag, productMajor.value);
+  fixture.writeSite(tag, dist, ['baseline', 'isolated']);
+  publishManifest(tag.value, sha);
+  assert.deepEqual(readFileSync(output), bytes);
+  assert.throws(
+    () => publishManifest(tag.value, fixture.older.commit()),
+    /checkout differ/,
+  );
+  assert.throws(
+    () => publishManifest(fixture.older.value, sha),
+    /checkout differ/,
+  );
+  writeFileSync(
+    join(dist, 'assets/nook_wasm_bg-fixture.wasm'),
+    'different WASM',
+  );
+  assert.throws(
+    () => publishManifest(tag.value, sha),
+    /does not match its compiled WASM/,
+  );
+  fixture.writeSite(fixture.older, dist);
+  assert.throws(
+    () => publishManifest(tag.value, sha),
+    /Simple build does not match/,
   );
 });
 
@@ -507,8 +734,10 @@ void test(
     });
     const fixture = new ArchiveFixture(directory);
     fixture.setup(source);
-    const site = join(directory, 'verified');
+    const site = join(directory, 'nook-app/nook-web/nook-vault-simple/dist');
     fixture.writeSite(fixture.active, site);
+    publishManifest(fixture.active.value, fixture.active.commit());
+    const uploadSource = readFileSync(join(site, 'release-manifest.json'));
     const archive = new SimpleReleaseArchive(site, fixture.cache);
     archive.pack(fixture.active);
     const saved = join(fixture.cache, fixture.active.value + '.tar.gz');
@@ -517,12 +746,171 @@ void test(
     fixture.writeSite(fixture.active, site);
     archive.pack(fixture.active);
     assert.deepEqual(readFileSync(saved), bytes);
+    const bundled = execFileSync(
+      'tar',
+      ['-xOzf', saved, './release-manifest.json'],
+      {
+        maxBuffer: constants.MAX_LENGTH,
+      },
+    );
+    assert.deepEqual(bundled, uploadSource);
     assert.equal(
-      archive.unpack(fixture.active).commit,
-      fixture.active.commit(),
+      createHash('sha256').update(bundled).digest('hex'),
+      createHash('sha256').update(uploadSource).digest('hex'),
+    );
+    const released = object(JSON.parse(bundled.toString('utf8')));
+    const sourceRegistry = readObject(
+      join(source, 'tools/format-registry/history.json'),
+    );
+    assert.ok(list(sourceRegistry.objects).length > 0);
+    assert.deepEqual(released.formatRegistry, sourceRegistry);
+    assert.deepEqual(released.product, {
+      name: 'Nook',
+      versionSource: 'git-tag',
+      tag: fixture.active.value,
+      commit: fixture.active.commit(),
+    });
+    const measured = archive.unpack(fixture.active);
+    assert.deepEqual(measured.vaultCapabilityEvidence, {
+      tag: fixture.active.value,
+      commit: fixture.active.commit(),
+      path: fixture.active.path,
+      sourceSha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    const manifestFile = join(site, 'release-manifest.json');
+    const original = readObject(manifestFile);
+    const measuredSimple = object(original.simple);
+    writeFileSync(
+      manifestFile,
+      JSON.stringify({
+        ...original,
+        simple: {
+          ...measuredSimple,
+          vaultCapabilities: {
+            ...object(measuredSimple.vaultCapabilities),
+            readerProfile: 'unmeasured',
+          },
+        },
+      }),
+    );
+    assert.throws(
+      () => archive.pack(fixture.active),
+      /measured reader disagree/,
+    );
+    rmSync(manifestFile);
+    assert.throws(
+      () => archive.pack(fixture.active),
+      /measured reader disagree/,
     );
   },
 );
+
+void test('only exact archived identities provide a legacy keyring reader profile', () => {
+  const row = {
+    tag: 'v3.1.0',
+    commit: 'effde22148c1c329fbb377b0c5155fbf7c0b2a04',
+    path: '/releases/v3.1.0/',
+    sourceSha256:
+      'ee46365d012ad330715472eeb6da479ee3c84a5aa008960ab3dfa59ecee7a0c7',
+  };
+  const capability = {
+    schemaVersion: 1,
+    direct: 'baseline',
+    migrationSources: [],
+    readerProfile: 'simple-browser-keyring-v1',
+  };
+  assert.deepEqual(historicalReader(row).vaultCapabilities, capability);
+  for (const changed of [
+    { ...row, tag: 'v3.1.1' },
+    { ...row, path: '/simple/' },
+    { ...row, commit: '0'.repeat(40) },
+    { ...row, sourceSha256: '0'.repeat(64) },
+  ])
+    assert.ok(!('vaultCapabilities' in historicalReader(changed)));
+  for (const directory of ['v3.0.1', 'development/v3.0.1']) {
+    const sourceSha256 = createHash('sha256')
+      .update(
+        readFileSync('infra/release-history/' + directory + '/site.sha256'),
+      )
+      .digest('hex');
+    assert.deepEqual(
+      historicalReader({
+        tag: 'v3.0.1',
+        commit: '26cd6aac9ffdca3125ac17f1d8fd23314e7588d5',
+        path: '/simple/',
+        sourceSha256,
+      }).vaultCapabilities,
+      capability,
+    );
+  }
+});
+
+void test('non-production installs verified release bytes before advertising their measured capabilities', async (context) => {
+  const source = process.cwd();
+  const temp = mkdtempSync(join(tmpdir(), 'nook-reader-archives-'));
+  process.chdir(temp);
+  context.after(() => {
+    process.chdir(source);
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const fixture = new ArchiveFixture(temp);
+  fixture.setup(source);
+  const tag = fixture.older;
+  fixture.pack(tag, ['baseline', 'isolated']);
+  const archive = readFileSync(join(fixture.cache, tag.value + '.tar.gz'));
+  const baseline = {
+    tag: fixture.baseline.value,
+    commit: fixture.baseline.commit(),
+    path: '/simple/',
+  };
+  const row = {
+    tag: tag.value,
+    commit: tag.commit(),
+    path: tag.path,
+    sourceSha256: createHash('sha256').update(archive).digest('hex'),
+    vaultCapabilities: { readerProfile: 'not-from-the-build' },
+  };
+  let receipt = row;
+  const fetchRelease = (url: string) =>
+    Promise.resolve(
+      url.endsWith('/index.json')
+        ? Response.json({ releases: [baseline, receipt] })
+        : new Response(archive),
+    );
+  await stagePublishedReaders(fixture.dist, baseline, fetchRelease);
+  const index = join(fixture.dist, 'releases/index.json');
+  const previous = readFileSync(index);
+  const rows = list(readObject(index).releases).map(catalogEntry);
+  assert.deepEqual(
+    rows.find((release) => release.tag === tag.value)?.vaultCapabilities,
+    fixtureCapabilities(['baseline', 'isolated']),
+  );
+  assert.ok(
+    !rows.find((release) => release.tag === tag.value)?.vaultCapabilityEvidence,
+    'older fixture without its own packaged manifest cannot gain measured-reader provenance',
+  );
+  assert.equal(
+    readObject(join(fixture.dist, 'releases', tag.value, 'release.json'))
+      .commit,
+    tag.commit(),
+  );
+  receipt = { ...row, sourceSha256: '0'.repeat(64) };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /digest mismatch/,
+  );
+  receipt = { ...row, path: '/outside/' };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /identity/,
+  );
+  receipt = { ...row, commit: '0'.repeat(40) };
+  await assert.rejects(
+    stagePublishedReaders(fixture.dist, baseline, fetchRelease),
+    /identity/,
+  );
+  assert.deepEqual(readFileSync(index), previous);
+});
 
 void test('activation preserves all published release identities and bytes when tags disappear or move', () => {
   const baseline = {
@@ -536,6 +924,7 @@ void test('activation preserves all published release identities and bytes when 
     commit: 'second',
     path: '/releases/v3.0.2/',
     sourceSha256: 'a'.repeat(64),
+    vaultCapabilities: fixtureCapabilities(['baseline']),
     releasedAt: '2026-12-06T00:00:00Z',
     vaultFormatLineage: ['baseline'],
   };
@@ -565,6 +954,10 @@ void test('activation preserves all published release identities and bytes when 
   );
   for (const modified of [
     { ...pinned, commit: 'moved' },
+    {
+      ...pinned,
+      vaultCapabilities: fixtureCapabilities(['baseline', 'isolated']),
+    },
     { ...pinned, vaultFormatLineage: ['baseline', 'isolated'] },
     { ...pinned, releasedAt: '2026-12-04T00:00:00Z' },
     { ...pinned, path: '/somewhere/' },

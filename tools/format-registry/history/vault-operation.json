@@ -1,0 +1,16 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "baseline",
+    "summary": "Identifies the operation carried by a signed vault event, including explicit replacement of checkpoint metadata.",
+    "details": [
+      {
+        "variants": [
+          "EpochCheckpoint"
+        ],
+        "before": "Vault-event wire v2 allowed omitted rotated metadata records to retain existing metadata.",
+        "after": "Vault-event wire v3 requires an explicit replacement list. An empty list clears prior metadata (Git ce40f9133)."
+      }
+    ]
+  }
+]

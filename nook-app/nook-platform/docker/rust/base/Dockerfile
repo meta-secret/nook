@@ -300,6 +300,32 @@ FROM builder-core-deps AS rust-platform
 WORKDIR /meta-secret/nook
 COPY nook-app/nook-platform/ nook-app/nook-platform/
 
+# Validate package and schema identities in a separate leaf over the exact Rust workspace.
+FROM rust-platform AS release-inventory-check
+COPY --parents nook-app/nook-web/package.json nook-app/nook-web/*/package.json /meta-secret/nook/
+COPY .github/scripts/release-inventory.ts .github/scripts/release-inventory.test.ts .github/scripts/release-schema-history.ts .github/scripts/simple-release-catalog.ts /meta-secret/nook/.github/scripts/
+COPY --parents nook-app/nook-web/nook-web-shared/config/simple-release-tag.ts /meta-secret/nook/
+COPY release-manifest.json /meta-secret/nook/
+COPY tools/format-registry/history.json /meta-secret/nook/tools/format-registry/history.json
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cd /meta-secret/nook && node --test .github/scripts/release-inventory.test.ts \
+    && node .github/scripts/release-inventory.ts check
+
+# CI supplies a previous canonical registry from Git or the preceding published release.
+FROM release-inventory-check AS format-registry-audit
+RUN rustup toolchain install nightly-2026-08-20 --profile minimal --target wasm32-unknown-unknown
+COPY tools/format-registry /meta-secret/nook/tools/format-registry/
+COPY .github/scripts/format-registry-base.ts .github/scripts/format-registry-base.test.ts .github/scripts/simple-release-version.ts /meta-secret/nook/.github/scripts/
+COPY --from=registry-predecessor / /meta-secret/nook/.nook/format-registry-input/
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    node --test .github/scripts/format-registry-base.test.ts \
+    && cargo llvm-cov test --locked -p nook-format-registry --manifest-path tools/format-registry/Cargo.toml --no-report \
+    && NOOK_FORMAT_REGISTRY_COVERAGE=1 node .github/scripts/format-registry-base.ts check \
+    && floor="$(jq -er '.package_lines_percent["nook-format-registry"] | numbers' nook-app/nook-platform/nook-core/coverage-floor.json)" \
+    && cargo llvm-cov report -p nook-format-registry --manifest-path tools/format-registry/Cargo.toml --fail-under-lines "$floor"
+
 # -----------------------------------------------------------------------------
 
 # Clean dummy workspace coverage before the independent source/test DAG.
@@ -475,6 +501,9 @@ RUN mkdir -p /opt/nook/coverage/nook-core \
 COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 COPY nook-app/nook-platform/nook-wasm nook-wasm
 COPY nook-app/nook-platform/nook-wasm-composition-tests nook-wasm-composition-tests
+
+# Preserve the exact-source inventory gate without rerunning native coverage.
+COPY --from=release-inventory-check /meta-secret/nook/release-manifest.json /meta-secret/nook/release-manifest.json
 
 # Retain only the small, already-computed coverage payload as a BuildKit target.
 # PR verification uses it cache-only and never materializes a report artifact.
@@ -784,11 +813,11 @@ RUN case "$WASM_BUILD_MODE" in \
            nook-wasm/Cargo.toml nook-wasm/src \
            nook-companion-core/Cargo.toml nook-companion-core/src \
            nook-app-common/Cargo.toml nook-app-common/src nook-app-common/locales \
-           nook-core/Cargo.toml nook-core/src \
+           nook-core/Cargo.toml nook-core/src nook-core/format-history \
            nook-authenticator-domain/Cargo.toml nook-authenticator-domain/src \
-           nook-auth2/Cargo.toml nook-auth2/src \
+           nook-auth2/Cargo.toml nook-auth2/src nook-auth2/format-history \
            nook-replication/Cargo.toml nook-replication/src \
-           nook-event-log/Cargo.toml nook-event-log/src \
+           nook-event-log/Cargo.toml nook-event-log/src nook-event-log/format-history \
            \( -name '*.rs' -o -name '*.json' -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -path '.cargo/config.toml' \) -print0 \
          | LC_ALL=C sort -z \
          | xargs -0 sha256sum \

@@ -10,6 +10,8 @@
     VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
+  import { LocaleCatalogSource } from '$lib/vault/locale'
+  import type { NookAppLocale } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
@@ -45,6 +47,19 @@
     onNavigateHome: () => void
     onToggleColorMode: () => void
   } = $props()
+
+  async function selectLocale(newLocale: NookAppLocale) {
+    const request: Parameters<typeof vault.updateLocale>[0] = {
+      newLocale,
+      catalogSource: vault.hasManager ? LocaleCatalogSource.Engine : LocaleCatalogSource.Bundled,
+    }
+    const updated = await vault.updateLocale(request)
+    if (updated.isErr()) {
+      vault.errorMsg = vault.t(updated.error.translationKey)
+      return false
+    }
+    return true
+  }
 
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
@@ -179,7 +194,7 @@
       {/if}
     </div>
 
-    <div class="flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
+    <div class="app-header-tools flex shrink-0 items-center gap-2 max-[360px]:gap-0.5">
       {#if authenticatedSessionControlsVisible}
         {#if !guidedSetup}
           <Button
@@ -232,7 +247,7 @@
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
               >
                 <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
-                <HeaderLanguageSelect {vault} />
+                <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
               </div>
               <button
                 type="button"
@@ -288,7 +303,7 @@
           ? 'hidden sm:block'
           : 'block'}
       >
-        <HeaderLanguageSelect {vault} />
+        <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
       </div>
 
       {#if IS_SENTINEL_APP}

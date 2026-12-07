@@ -1,5 +1,10 @@
-use crate::TypedOutput;
 use crate::storage::generation::SimpleGeneration;
+use crate::{TypedInput, TypedOutput};
+use nook_core::SimpleVaultSchema;
+use nook_core::simple_release::compatibility::{
+    SimpleCompatibilityKinds, SimpleCompatibilityReport, SimpleLocalInventory,
+    SimpleReleaseCapabilities,
+};
 use nook_core::simple_release::{SimpleReleaseKinds, SimpleReleaseSwitcher};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
@@ -17,4 +22,40 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_format_lineage() -> Result<tsify::Ts<nook_core::VaultGenerationLineage>, JsError> {
     Ok(SimpleGeneration::native_format().lineage().encode()?)
+}
+
+/// Format identity and independently declared semantic version of this compiled storage writer.
+#[wasm_bindgen]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_schema() -> Result<tsify::Ts<SimpleVaultSchema>, JsError> {
+    Ok(SimpleGeneration::native_format().schema()?.encode()?)
+}
+
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn simple_release_capabilities() -> Result<tsify::Ts<SimpleReleaseCapabilities>, JsError> {
+    Ok(SimpleReleaseCapabilities::compiled(SimpleGeneration::native_format()).encode()?)
+}
+
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn simple_release_compatibility(
+    catalog_json: &str,
+    inventory: &tsify::Ts<SimpleLocalInventory>,
+) -> Result<tsify::Ts<SimpleCompatibilityReport>, JsError> {
+    Ok(SimpleCompatibilityReport::read(catalog_json, inventory.decode()?).encode()?)
+}
+
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn simple_compatibility_kinds() -> Result<tsify::Ts<SimpleCompatibilityKinds>, JsError> {
+    Ok(SimpleCompatibilityKinds::default().encode()?)
 }

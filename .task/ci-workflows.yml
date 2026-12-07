@@ -55,6 +55,28 @@ tasks:
     cmds:
       - bash "{{.REPO_ROOT}}/.github/scripts/ci-main-configure-dev-domains.sh"
 
+  release:manifest:write:
+    desc: Regenerate the checkout inventory from package manifests and Rust writers.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - node .github/scripts/format-registry-base.ts base
+      - node .github/scripts/format-registry-base.ts update
+      - node .github/scripts/release-inventory.ts write
+
+  release:manifest:check:
+    desc: Compare the checkout inventory with the package managers and current Rust writers.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - node .github/scripts/format-registry-base.ts base
+      - node .github/scripts/format-registry-base.ts check
+      - node .github/scripts/release-inventory.ts check
+
+  ci:release:write-manifest:
+    desc: Bind the tested checkout inventory to the tagged build and its WASM lineage.
+    dir: "{{.ROOT_DIR}}"
+    cmds:
+      - node .github/scripts/release-manifest.ts
+
   ci:release:write-metadata:
     desc: Write release.json metadata into production dist trees.
     cmds:

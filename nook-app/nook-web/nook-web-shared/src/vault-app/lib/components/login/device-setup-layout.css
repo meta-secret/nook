@@ -3,6 +3,24 @@
   --setup-max-width: 35rem;
   --setup-row-gap: 1rem;
 }
+body[data-nook-app="simple"]
+  .nk-stage:has(> .app-shell-content .device-setup-layout)
+  > .app-header
+  > .app-header-inner {
+  box-sizing: content-box;
+  max-width: var(--setup-max-width);
+  padding-inline: 1rem;
+
+  @media (max-width: 360px) {
+    column-gap: 2px;
+
+    /* Match the language and theme controls while the release label wraps. */
+    & > .app-header-tools > :is(button, a) {
+      width: 2.5rem;
+      padding-inline: 0;
+    }
+  }
+}
 .nk-stage:has(.device-setup-layout) > .app-shell-content {
   padding-top: clamp(1.25rem, 2vw, 1.5rem);
 }
