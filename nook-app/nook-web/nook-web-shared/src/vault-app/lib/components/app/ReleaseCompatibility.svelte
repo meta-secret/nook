@@ -11,18 +11,15 @@
 
   let {
     check,
-    oncheck,
     onbrowse,
     onselect,
     t,
   }: {
     check: DeviceCheck
-    oncheck: () => void
     onbrowse: () => void
     onselect: (selection: number) => void
     t: (key: I18nKey) => string
   } = $props()
-  let checkButton: HTMLButtonElement
   const kinds = simpleReleaseArchive.compatibilityKinds
   const selectedGroup = $derived(
     check.phase === DeviceCheckPhase.Complete &&
@@ -70,29 +67,7 @@
         >
           {t(K.CompatibilityTitle)}
         </h2>
-        <p class="mt-1 text-sm text-muted-foreground">
-          {t(K.CompatibilityLocal)}
-        </p>
       </div>
-      <button
-        type="button"
-        data-testid="check-device-formats"
-        bind:this={checkButton}
-        class="min-h-11 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {check.phase ===
-        DeviceCheckPhase.Complete
-          ? 'border border-border hover:bg-accent'
-          : 'bg-primary text-primary-foreground hover:opacity-90'}"
-        disabled={check.phase === DeviceCheckPhase.Checking}
-        onclick={oncheck}
-      >
-        {t(
-          check.phase === DeviceCheckPhase.Idle
-            ? K.CompatibilityCheck
-            : check.phase === DeviceCheckPhase.Checking
-              ? K.CompatibilityChecking
-              : K.CompatibilityRecheck,
-        )}
-      </button>
     </div>
     {#if check.phase === DeviceCheckPhase.Unavailable}
       <p role="status" class="pb-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
@@ -169,10 +144,7 @@
           <button
             type="button"
             class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            onclick={() => {
-              onbrowse()
-              checkButton.focus()
-            }}>{t(K.CompatibilityBrowse)}</button
+            onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
           >
         {:else}
           <p role="status">

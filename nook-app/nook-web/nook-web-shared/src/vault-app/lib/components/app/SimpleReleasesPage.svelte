@@ -21,7 +21,7 @@
   import { ApplicationPath } from '$lib/runtime/routes'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import ReleaseSource from './ReleaseSource.svelte'
+  import RunningBuild from './RunningBuild.svelte'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
 
@@ -82,6 +82,7 @@
   let allVersions = $state(false)
   let query = $state('')
   let limit = $state(pageSize)
+  let checkButton = $state<HTMLButtonElement>()
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
   const returnHref = ApplicationPath.current.link('/')
@@ -166,49 +167,13 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
-    <section
-      aria-labelledby="running-build"
-      class="mb-5 flex flex-wrap items-baseline gap-x-3 border-y border-border bg-card px-3"
-    >
-      <h2 id="running-build" class="py-3 text-sm text-muted-foreground">
-        {t(K.ReleaseCatalogRunning)}
-      </h2>
-      <div class="min-w-0 flex-1">
-        {#if build.kind === kinds.unknown}
-          <span
-            data-testid="release-running-build"
-            class="text-sm font-semibold">{t(K.ReleaseCatalogUnknown)}</span
-          >
-        {:else}
-          {@const name =
-            build.kind === kinds.tagged
-              ? build.tag
-              : t(
-                  build.kind === kinds.preview
-                    ? K.ReleaseCatalogPreview
-                    : K.ReleaseCatalogDevelopment,
-                )}
-          <ReleaseSource
-            commit={build.commit}
-            label={t(K.ReleaseCatalogSource)}
-            {name}
-          >
-            <span
-              class="break-words text-sm font-semibold"
-              data-testid="release-running-build">{name}</span
-            >
-            {#if build.kind === kinds.preview}<span
-                class="break-all font-mono text-xs text-muted-foreground"
-                >{build.preview}</span
-              >{/if}
-          </ReleaseSource>
-        {/if}
-      </div>
-    </section>
+    <RunningBuild {build} {check} oncheck={checkDevice} bind:checkButton {t} />
     <ReleaseCompatibility
       {check}
-      oncheck={checkDevice}
-      onbrowse={() => (check = { phase: DeviceCheckPhase.Idle })}
+      onbrowse={() => {
+        check = { phase: DeviceCheckPhase.Idle }
+        checkButton?.focus()
+      }}
       onselect={selectCopy}
       {t}
     />

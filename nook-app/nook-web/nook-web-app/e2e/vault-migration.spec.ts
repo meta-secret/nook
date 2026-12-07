@@ -215,6 +215,12 @@ catalogTest(
     await expect(originalReader).toHaveCount(0)
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await page.getByRole('button', { name: 'Check this device' }).click()
+    await expect(page.getByTestId('release-vault-schema').first()).toHaveText(
+      nextFormat ? '2.0.0' : '1.0.0',
+    )
+    await expect(page.getByTestId('release-keyring-schema').first()).toHaveText(
+      '1',
+    )
     if (nextFormat) {
       await expect(
         page.getByRole('radio', { name: /Upgraded format/ }),
@@ -336,12 +342,24 @@ catalogTest(
       'Select a matching Nook release',
       'Open the original vault',
     ])
+    await expect(page.getByTestId('release-vault-schema')).toHaveText(
+      'Not checked',
+    )
+    await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+      'Not checked',
+    )
     expect(await observedOperations()).toEqual([])
     await context.setOffline(true)
     try {
       await check.press('Enter')
       await expect(page.getByTestId('device-format-result')).toContainText(
         'No local vault or keyring data was found for this site.',
+      )
+      await expect(page.getByTestId('release-vault-schema')).toHaveText(
+        'Not found on this device',
+      )
+      await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+        'Not found on this device',
       )
       const operations = await observedOperations()
       expect(operations).toContain('compatibility-list')
@@ -557,6 +575,8 @@ catalogTest(
     await page.keyboard.press('Enter')
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
+    await expect(runningSource).toContainText('simple-browser-keyring-v1')
+    await expect(runningSource).toContainText('Vault schema this build writes')
     await page.keyboard.press('Space')
     await expect(runningSource.locator('code').last()).toBeHidden()
     const rowSource = page
