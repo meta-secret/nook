@@ -421,7 +421,11 @@ body {
 }
 
 .chain-icon {
-  --chain-surface: color-mix(in srgb, var(--chain-ink) 42%, var(--chain-detail));
+  --chain-surface: color-mix(
+    in srgb,
+    var(--chain-ink) 42%,
+    var(--chain-detail)
+  );
   display: grid;
   width: 52px;
   height: 48px;

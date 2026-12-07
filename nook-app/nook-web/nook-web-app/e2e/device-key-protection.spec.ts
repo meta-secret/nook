@@ -32,6 +32,10 @@ declare global {
   }
 }
 
+function enableManualPasskey(): void {
+  localStorage.setItem('nook_e2e_manual_passkey', 'true')
+}
+
 async function clickDeviceProtectionSetup(page: Page) {
   await revealDeviceProtectionCreateWorkflow(page)
   const setupButton = page.getByTestId('device-protection-setup-btn')
@@ -344,9 +348,7 @@ test.describe('passkey device-key protection', () => {
     'uses participant passkeys and adds invitation-bound responses from the pre-genesis card',
     SENTINEL_APP,
     async ({ browser, page }) => {
-      await page.addInitScript(() => {
-        localStorage.setItem('nook_e2e_manual_passkey', 'true')
-      })
+      await page.addInitScript(enableManualPasskey)
       await page.goto('/')
       await waitForVaultAppMount(page)
 
@@ -498,9 +500,7 @@ test.describe('passkey device-key protection', () => {
     'cancels queued initiator keys when navigation unmounts the access gate',
     SENTINEL_APP,
     async ({ page }) => {
-      await page.addInitScript(() => {
-        localStorage.setItem('nook_e2e_manual_passkey', 'true')
-      })
+      await page.addInitScript(enableManualPasskey)
       await page.goto('/')
       await waitForVaultAppMount(page)
       await queueSentinelInitiatorKeys(page)
@@ -543,9 +543,7 @@ test.describe('passkey device-key protection', () => {
   test('resumes an invitation response after participant protection setup', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
+    await page.addInitScript(enableManualPasskey)
     const invitation = await signedSentinelInvitation()
     await page.goto('/vault')
     await page.evaluate((request) => {
@@ -664,9 +662,7 @@ test.describe('passkey device-key protection', () => {
   test('derives the device identity and requires passkey authorization after reload', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
+    await page.addInitScript(enableManualPasskey)
     await page.goto('/app/')
 
     await openFirstRunProtection(page)
@@ -698,9 +694,7 @@ test.describe('passkey device-key protection', () => {
   test('reuses high-security device mode without showing it during vault naming', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
+    await page.addInitScript(enableManualPasskey)
     await page.goto('/app/')
 
     await openFirstRunProtection(page)
@@ -723,9 +717,7 @@ test.describe('passkey device-key protection', () => {
   test('recovers the device key from its passkey when its stored metadata is missing', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
+    await page.addInitScript(enableManualPasskey)
     await page.goto('/app/')
 
     await openFirstRunProtection(page)
@@ -930,9 +922,7 @@ test.describe('passkey device-key protection', () => {
   test('authenticates a fresh device with an existing passkey', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('nook_e2e_manual_passkey', 'true')
-    })
+    await page.addInitScript(enableManualPasskey)
     await page.goto('/app/')
     await openFirstRunProtection(page)
     await page

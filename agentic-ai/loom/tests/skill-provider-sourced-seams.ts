@@ -234,7 +234,7 @@ const AUDITED_RUNTIME_SOURCES = new Map([
   ],
   [
     'nook-app/nook-web/nook-web-app/scripts/verify-app-isolation.ts',
-    'f1229d9b27a2875dd1a8f88e0ba74065bfde8ead6b62e2b6bda7269fc6d16799',
+    '854d260f0299e634ad1e9898df641b86be2cce8d1f0445c23dfb48b44e171844',
   ],
   [
     'nook-app/nook-web/nook-web-extension/scripts/hosted-extension.sh',

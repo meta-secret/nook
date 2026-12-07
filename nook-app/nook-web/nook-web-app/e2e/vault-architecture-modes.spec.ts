@@ -632,17 +632,21 @@ test.describe('vault architecture modes', () => {
   }) => {
     await createLocalVaultOnLogin(page)
     const ownerRequest = await signedSentinelInvitation()
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    async function openOwnerInvitation() {
+      await page.evaluate((request) => {
+        history.pushState(
+          {},
+          '',
+          `/vault#sentinel-request=${encodeURIComponent(request)}`,
+        )
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }, ownerRequest)
+      await expect(
+        page.getByTestId('sentinel-genesis-participant-step'),
+      ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    }
+
+    await openOwnerInvitation()
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(
       page.getByTestId('sentinel-genesis-share-request-input'),
@@ -657,17 +661,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       page.getByTestId('sentinel-genesis-participant-step'),
     ).toHaveCount(0)
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await openOwnerInvitation()
     await page.getByTestId('create-vault-wizard-back').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
@@ -675,17 +669,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       page.getByTestId('sentinel-genesis-participant-step'),
     ).toHaveCount(0)
-    await page.evaluate((request) => {
-      history.pushState(
-        {},
-        '',
-        `/vault#sentinel-request=${encodeURIComponent(request)}`,
-      )
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, ownerRequest)
-    await expect(
-      page.getByTestId('sentinel-genesis-participant-step'),
-    ).toBeVisible({ timeout: UI_TIMEOUT_MS })
+    await openOwnerInvitation()
     await page.getByTestId('sentinel-genesis-connect-device').click()
     await expect(
       page.getByTestId('sentinel-genesis-generated-response'),
