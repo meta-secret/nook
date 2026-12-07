@@ -340,7 +340,7 @@
                           id={compatibilityId}
                           class="block pb-2.5 pl-11 pr-3 text-xs font-semibold"
                           >{t(
-                            compatibilityLabels.get(compatibility.status) ??
+                            compatibilityLabels.get(compatibility.status) ||
                               K.CompatibilityUnknown,
                           )}</span
                         >
