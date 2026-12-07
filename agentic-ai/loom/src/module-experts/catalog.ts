@@ -326,6 +326,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/add-secret/secret-form-state.svelte.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/app/AppHeader.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/app/AuthenticatedVaultWorkspace.svelte',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/app/RunningBuild.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/app/SimpleReleasesPage.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/authorized-accounts-panel-state.ts',
