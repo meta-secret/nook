@@ -58,7 +58,9 @@ impl SourceArchitectureScenario {
             .map(|(trigger, _)| trigger)
             .ok_or_else(|| anyhow::anyhow!("central CI must define PR before push triggers"))?;
         assert!(
-            pull_request_trigger.contains("branches: [main]")
+            !pull_request_trigger.contains("branches:")
+                && !pull_request_trigger.contains("branches-ignore:")
+                && pull_request_trigger.contains("labeled")
                 && pull_request_trigger.contains("opened")
                 && pull_request_trigger.contains("synchronize")
                 && pull_request_trigger.contains("reopened")
