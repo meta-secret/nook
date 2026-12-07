@@ -210,6 +210,8 @@ pub struct SimpleCompatibilityRow {
     pub commit: String,
     pub path: String,
     pub status: SimpleCompatibilityStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migration_target_schema_version: Option<String>,
     pub baseline_reader: bool,
 }
 
@@ -377,6 +379,10 @@ impl SimpleCompatibilityReport {
                         tag: row.tag.clone(),
                         commit: row.commit.clone(),
                         path: row.path.clone(),
+                        migration_target_schema_version: reader
+                            .as_ref()
+                            .filter(|_| status == SimpleCompatibilityStatus::Migration)
+                            .map(|reader| reader.direct.schema_version().to_string()),
                         baseline_reader: row.baseline
                             && status == SimpleCompatibilityStatus::Direct,
                         status,
@@ -569,6 +575,24 @@ mod tests {
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
         assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
     }
+    #[test]
+    fn migration_target_version_is_reported_only_for_a_supported_migration() {
+        let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
+        let available = report(&archives, vec![vault(Baseline), absent(Isolated)]);
+        let versions: BTreeMap<_, _> = rows(&available, Baseline)
+            .map(|row| {
+                (
+                    row.tag.as_str(),
+                    row.migration_target_schema_version.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(versions["v3.0.1"], None);
+        assert_eq!(versions["v4.0.0"], Some("2.0.0"));
+        let occupied = report(&archives, vec![vault(Baseline), vault(Isolated)]);
+        assert!(rows(&occupied, Baseline).all(|row| row.migration_target_schema_version.is_none()));
+    }
+
     #[test]
     fn default_selection_prefers_an_active_copy_to_its_retained_predecessor() {
         let mut retained = vault(Baseline);
