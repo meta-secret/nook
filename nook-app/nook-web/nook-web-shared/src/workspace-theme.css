@@ -1,0 +1,24 @@
+/* Each Nook surface selects its own color scheme. The vault, extension
+ * pages and extension-owned shadow roots use the same workspace palette. */
+:root,
+:host {
+  --workspace-canvas: light-dark(#fff, #181818);
+  --workspace-sidebar: light-dark(#f8f8f8, #1c1c1c);
+  --workspace-rail: light-dark(#f1f1f1, #222);
+  --workspace-input: light-dark(#fff, #272727);
+  --workspace-ink: light-dark(#202020, #f3f3f3);
+  --workspace-secondary: light-dark(#565655, #b0b0b0);
+  --workspace-muted: light-dark(#70706e, #9b9b9b);
+  --workspace-line: light-dark(#dededc, #404040);
+  --workspace-hover: light-dark(#eeeeec, #292929);
+  --workspace-selected: light-dark(#e7e7e5, #333);
+  --workspace-bubble: light-dark(#f2f2f1, #303030);
+  --workspace-success: light-dark(#287846, #89c99a);
+  --workspace-warning: light-dark(#875b12, #e9bc72);
+  --workspace-danger: light-dark(#b42318, #f49289);
+  --workspace-ui-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --workspace-code-font:
+    ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
