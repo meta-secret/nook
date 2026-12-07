@@ -21,9 +21,10 @@ there. The release can open a database on that origin.
 
 Simple serves its application shell at `/releases/` and `/releases/ru`.
 Direct navigation opens the screen without unlocking or migrating a vault.
-An archive-aware pinned build serves its own screen at
-`/releases/<tag>/releases/` with its matching assets. It reads the running build's identity from the
-`nook-release-build` stamp in the loaded document. It reads the
+Opening the chooser from a pinned release navigates to the current chooser
+on the same origin. The archived vault app continues to use its own assets
+at its release address. The chooser reads its running build’s identity from
+the `nook-release-build` stamp in the loaded document. It reads the
 available releases separately from the same origin's `/releases/index.json`.
 Fetching a newer catalog while a tab remains open cannot change the identity
 of the build already running.
@@ -40,11 +41,13 @@ of the build already running.
   missing evidence. A malformed inventory leaves the identity independently
   available while the release list reports an error.
 
-**Versions on this device** shows the running app version. The vault storage
-schema and keyring envelope version show **Not checked** until the user selects
-**Check this device**. The results identify each observed copy. **Build details**
-shows the build type, the vault schema this build writes, its keyring reader
-profile, and available provenance.
+**Running app** shows the app version and the vault schema this app writes.
+**Build details** includes the release tag or build channel, storage layout,
+keyring reader profile, and available provenance.
+
+**Vault and keyring on this device** shows **Not checked** until the user
+selects **Check this device**. The results identify the observed vault storage
+schema and keyring envelope version for each local copy.
 
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
