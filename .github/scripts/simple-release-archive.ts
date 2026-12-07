@@ -153,7 +153,7 @@ function mountChooser(directory: string, tag: ReleaseTag): void {
         path,
         html.replace(
           marker,
-          `<script type="module" src="${tag.path}${adapter}"></script>\n    ${marker}`,
+          `<script type="module" data-nook-archive-tag="${tag.value}" src="${tag.path}${adapter}"></script>\n    ${marker}`,
         ),
       );
     }
