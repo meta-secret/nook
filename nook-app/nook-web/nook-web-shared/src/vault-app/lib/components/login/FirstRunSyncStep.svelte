@@ -286,7 +286,7 @@
     </div>
   {:else if !connected}
     <div
-      class="nk-frame divide-y divide-border"
+      class="nk-frame"
       data-testid="first-run-providers"
     >
       <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">

@@ -70,7 +70,6 @@
     align-items: center;
     gap: 1.5rem;
     padding: clamp(1rem, 3vw, 1.75rem);
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--workspace-sidebar);
   }
@@ -117,7 +116,6 @@
     }
     figure {
       padding-top: 1rem;
-      border-top: 1px solid var(--border);
     }
   }
 </style>

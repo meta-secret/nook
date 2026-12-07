@@ -533,16 +533,11 @@
     font-weight: 400;
     line-height: 1.4;
   }
-  .sync-action:focus-visible {
-    outline: 2px solid var(--setup-ink);
-    outline-offset: 2px;
-  }
   .guided-cloud-inventory button.local-keyring-path {
     justify-content: start;
     padding: 0.8rem 1rem;
     text-align: start;
     color: var(--setup-ink);
-    border: 1px solid var(--input);
     text-decoration: none;
   }
   .inventory-count {
@@ -550,9 +545,6 @@
     color: var(--setup-quiet);
     font: 0.875rem/1 var(--font-mono);
     letter-spacing: normal;
-  }
-  .keyrings {
-    border-top: 1px solid var(--setup-rule);
   }
   .guided-cloud-inventory :global(button) {
     min-height: 44px;

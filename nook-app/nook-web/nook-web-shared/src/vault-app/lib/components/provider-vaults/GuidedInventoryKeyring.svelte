@@ -288,9 +288,6 @@
 </details>
 
 <style>
-  .keyring {
-    border-bottom: 1px solid var(--setup-rule);
-  }
   .keyring[open] {
     background: var(--setup-action);
   }
@@ -310,10 +307,6 @@
   summary:hover {
     color: var(--setup-ink);
     background: var(--setup-action);
-  }
-  summary:focus-visible {
-    outline: 2px solid var(--setup-dim);
-    outline-offset: -2px;
   }
   .keyring > summary :global(svg) {
     color: var(--setup-dim);

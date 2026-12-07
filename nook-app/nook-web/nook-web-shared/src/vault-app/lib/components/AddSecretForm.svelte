@@ -282,7 +282,7 @@
     {...isEditMode ? { "data-testid": "edit-secret-form" } : {}}
   >
     <div
-      class="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3"
+      class="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 pb-3"
     >
       <div class="flex min-w-0 items-center gap-3">
         {#if !isEditMode}

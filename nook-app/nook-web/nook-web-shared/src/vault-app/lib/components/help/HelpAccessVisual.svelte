@@ -7,7 +7,7 @@
 {#snippet safe(x: number, y: number, size: number)}
   <g transform="translate({x} {y}) scale({size})">
     <rect class="dots" x="-24" y="-24" width="48" height="48" rx="6" />
-    <rect x="-17" y="-17" width="34" height="34" rx="3" />
+    <rect x="-17" y="-17" width="34" height="34" rx="3" fill="var(--workspace-input)" stroke="none" />
     <circle r="7" />
     <path d="M0-7v-4 M7 0h4 M0 7v4 M-7 0h-4 M-18-9v4 M-18 5v4" />
   </g>
@@ -91,7 +91,7 @@
     {:else if article.id === HelpArticleId.Save}
       <rect class="dots" x="49" y="10" width="118" height="64" rx="5" />
       <path d="M50 25h116M58 18h1m6 0h1m6 0h1M63 39h44" />
-      <path stroke-dasharray="0 6" stroke-width="4" d="M63 56h37" />
+      <path stroke-width="4" d="M63 56h37" />
       <path d="M130 51h21m-8-8 8 8-8 8" />
       <path class="trace" d="M181 42h69" />
       {@render arrow(250, 42)}
@@ -130,7 +130,7 @@
       {@render lock(216, 42)}
       {@render arrow(272, 42)}
       <path class="dots" d="M301 65a18 18 0 0 1 0-36 25 25 0 0 1 48 5 16 16 0 0 1 0 31Z" />
-      <path stroke-dasharray="0 6" stroke-width="3" d="M306 41h36m-36 7h36m-36 7h36" />
+      <path stroke-width="3" d="M306 41h36m-36 7h36m-36 7h36" />
     {:else if article.id === HelpArticleId.Lost}
       {@render phone(72)}
       <path d="M63 40l6 6 12-13" />
@@ -194,8 +194,8 @@
     fill: var(--card);
   }
   .dots {
-    stroke-dasharray: 0 4;
-    stroke-width: 2.5;
+    fill: var(--workspace-selected);
+    stroke: none;
   }
   .quiet, .trace, .between {
     color: var(--muted-foreground);
@@ -205,7 +205,7 @@
   }
   .trace {
     stroke: currentColor;
-    stroke-dasharray: 0 5;
+    stroke-width: 1.35;
     opacity: 0.72;
   }
   .labels {

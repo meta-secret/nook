@@ -52,7 +52,7 @@
 
     {#if !isReady}
       <div
-        class="absolute inset-2 flex flex-col items-center justify-center gap-2 rounded-lg border border-border bg-muted/20"
+        class="absolute inset-2 flex flex-col items-center justify-center gap-2 rounded-lg bg-muted/20"
         data-testid="enrollment-qr-loading"
         role="status"
         aria-live="polite"

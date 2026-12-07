@@ -29,9 +29,6 @@
     gap: 0.5rem 1rem;
     padding: 1rem 1.125rem;
   }
-  .nk-row + .nk-row {
-    border-top: 1px solid var(--border);
-  }
   .nk-row-title {
     display: flex;
     flex-wrap: wrap;
@@ -117,7 +114,6 @@
     gap: 0.375rem;
     height: 2rem;
     padding: 0 0.75rem;
-    border: 1px solid var(--border);
     background: transparent;
     border-radius: var(--radius);
     font-size: 0.8125rem;
@@ -131,50 +127,31 @@
   }
   .nk-chip[aria-pressed="true"],
   .nk-chip[aria-checked="true"] {
-    border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-foreground);
   }
-  .nk-chip:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-  /* One outlined track of filters instead of a row of separate boxes. */
   .nk-chips-track {
-    flex-wrap: nowrap;
-    gap: 0;
-    align-self: flex-start;
+    align-self: start;
     max-width: 100%;
+    gap: 0.25rem;
+    padding: 0.25rem;
     overflow-x: auto;
     scrollbar-width: none;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
+    background: var(--workspace-sidebar);
   }
-  .nk-chips-track .nk-chip {
-    border: 0;
-    border-radius: 0;
-    border-right: 1px solid var(--border);
-  }
-  .nk-chips-track .nk-chip:last-child {
-    border-right: 0;
-  }
-  .nk-chips-track .nk-chip:focus-visible {
-    outline-offset: -2px;
-  }
-  /* Section tabs use the active underline as well as their text color. */
   .nk-section-tabs {
     display: flex;
-    gap: 1.25rem;
-    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 0.375rem;
   }
   .nk-section-tab {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: -1px;
-    padding: 0.625rem 0.125rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: var(--radius);
     border: 0;
-    border-bottom: 2px solid transparent;
     background: transparent;
     font-size: 0.875rem;
     font-weight: 500;
@@ -185,20 +162,14 @@
     color: var(--foreground);
   }
   .nk-section-tab[aria-selected="true"] {
-    border-bottom-color: var(--primary);
+    background: var(--workspace-selected);
     color: var(--foreground);
-  }
-  .nk-section-tab:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   /* The selected choice remains distinguishable in both themes. */
   .nk-choice-tile[aria-checked="true"] {
-    --nk-edge: var(--foreground);
     --nk-face: var(--workspace-selected);
   }
   .nk-choice-tile[aria-checked="true"] .nk-choice-icon {
-    border-color: color-mix(in srgb, var(--titanium) 60%, var(--border));
     color: var(--titanium);
   }
   /* The list and the detail share one grid: rows and sheets are siblings, so
@@ -206,15 +177,11 @@
   .nk-vault-grid {
     display: flex;
     flex-direction: column;
-    padding-top: 1px;
+    row-gap: 0.25rem;
   }
   .nk-vault-item,
   .nk-vault-group-head {
-    margin-top: -1px;
-    border: 1px solid var(--border);
-    background: var(--card);
-    box-shadow: inset 2px 0 0
-      color-mix(in srgb, var(--foreground) 45%, transparent);
+    background: transparent;
   }
   .nk-vault-group-head {
     display: flex;
@@ -223,10 +190,10 @@
     gap: 0.75rem;
     min-width: 0;
     padding: 0.5rem 0.875rem;
-    background: color-mix(in srgb, var(--muted) 45%, var(--card));
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    letter-spacing: 0.08em;
+    margin-top: 0.625rem;
+    background: transparent;
+    font-size: 0.8125rem;
+    font-weight: 600;
     color: var(--muted-foreground);
   }
   .nk-secret-detail-pane {
@@ -284,10 +251,6 @@
     background: var(--accent);
     color: var(--foreground);
   }
-  .nk-vault-item:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-  }
   .nk-words {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -308,7 +271,6 @@
     align-items: baseline;
     gap: 0.5rem;
     padding: 0.25rem 0;
-    border-bottom: 1px dotted var(--border);
   }
   .nk-words i {
     min-width: 1.25rem;
@@ -322,7 +284,6 @@
   }
   /* Form panels leave room for field popovers. */
   .nk-panel {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--card);
   }
@@ -427,46 +388,27 @@
     background: var(--accent);
     color: var(--foreground);
   }
-  .nk-icon-btn:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-  }
   .nk-icon-btn:disabled {
     cursor: not-allowed;
     opacity: 0.5;
   }
 }
 
-/* Indeterminate progress while the vault opens. */
+/* Reuse the startup indicator while the vault reads or approves a request. */
 @layer components {
   .nk-progress-sweep {
-    position: relative;
     display: block;
-    height: 2px;
-    overflow: hidden;
-    background: color-mix(in srgb, var(--foreground) 10%, transparent);
-  }
-  .nk-progress-sweep::after {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 35%;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline: auto;
+    border-radius: 50%;
     background: var(--titanium);
-    animation: nk-progress-sweep 1.2s ease-in-out infinite;
-  }
-}
-
-@keyframes nk-progress-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(290%);
+    animation: vault-startup-pulse 1.2s ease-in-out infinite alternate;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nk-progress-sweep::after {
+  .nk-progress-sweep {
     animation: none;
   }
 }

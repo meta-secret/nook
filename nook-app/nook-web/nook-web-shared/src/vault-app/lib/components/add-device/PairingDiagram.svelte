@@ -1,10 +1,8 @@
-<!--
-This device, the cloud copy and the new device, drawn as the pairing
-advances: the cloud is dashed while missing, and the new device lights up
-once the invite is out, since it then joins by itself.
--->
+<!-- Device invitation progress through the selected sync provider. -->
 <script lang="ts">
-  import { Cloud, CloudOff, Laptop, MonitorSmartphone } from '@lucide/svelte'
+  import { ArrowRight } from '@lucide/svelte'
+  import { PictogramKind } from '../login/pictogram-kind'
+  import VaultPictogram from '../login/VaultPictogram.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { PairingStage } from './pairing-stage'
@@ -45,25 +43,25 @@ once the invite is out, since it then joins by itself.
 >
   <div class="flex flex-col items-center gap-2">
     <span class="nk-pair-node" data-state="on">
-      <Laptop class="size-5" aria-hidden="true" />
+      <VaultPictogram kind={PictogramKind.Device} />
     </span>
     {@render label(vault.t(I18N_KEYS.JoinThisDevice), true)}
   </div>
-  <span class="nk-pair-link" data-state={firstLink} aria-hidden="true"></span>
+  <span class="nk-pair-link" data-state={firstLink} aria-hidden="true"
+    ><ArrowRight size={14} /></span
+  >
   <div class="flex flex-col items-center gap-2">
     <span class="nk-pair-node" data-state={cloudMissing ? 'missing' : 'on'}>
-      {#if cloudMissing}
-        <CloudOff class="size-5" aria-hidden="true" />
-      {:else}
-        <Cloud class="size-5" aria-hidden="true" />
-      {/if}
+      <VaultPictogram kind={PictogramKind.Cloud} />
     </span>
     {@render label(providerLabel || vault.t(I18N_KEYS.JoinNodeProvider), false)}
   </div>
-  <span class="nk-pair-link" data-state={secondLink} aria-hidden="true"></span>
+  <span class="nk-pair-link" data-state={secondLink} aria-hidden="true"
+    ><ArrowRight size={14} /></span
+  >
   <div class="flex flex-col items-center gap-2">
     <span class="nk-pair-node" data-state={issued ? 'on' : 'off'}>
-      <MonitorSmartphone class="size-5" aria-hidden="true" />
+      <VaultPictogram kind={PictogramKind.ApprovedDevices} />
     </span>
     {@render label(vault.t(I18N_KEYS.JoinNodeJoiner), issued)}
   </div>

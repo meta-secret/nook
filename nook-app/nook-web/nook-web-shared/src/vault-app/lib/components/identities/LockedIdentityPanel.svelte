@@ -39,7 +39,7 @@
   </p>
   <button
     type="button"
-    class="group inline-flex min-h-11 items-center gap-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    class="group inline-flex min-h-11 items-center gap-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline"
     data-testid="identity-tip-help"
     onclick={() => vault.openHelp()}
   >

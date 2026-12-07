@@ -8,22 +8,14 @@
     font-weight: 500;
     color: var(--muted-foreground);
   }
-  .nk-subpanel-head::after {
-    content: "";
-    flex: 1;
-    height: 1px;
-    background: var(--border);
-  }
+
   .nk-subpanel-head-accent {
     color: var(--titanium);
   }
-  .nk-subpanel-head-accent::after {
-    background: color-mix(in srgb, var(--titanium) 35%, var(--border));
-  }
+
   /* Recessed: set below the surface it sits on, for what is read rather
    * than acted on. */
   .nk-subpanel-recessed {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--workspace-rail);
   }

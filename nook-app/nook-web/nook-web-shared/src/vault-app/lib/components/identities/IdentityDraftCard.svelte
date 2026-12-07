@@ -28,7 +28,7 @@ first key are made together with that vault.
   <div class="flex min-w-0 flex-col gap-4 px-4 pb-5 pt-5 sm:px-5">
     <header class="flex items-start gap-3.5">
       <span
-        class="nk-monogram grid place-items-center border border-dashed border-input bg-transparent text-muted-foreground"
+        class="nk-monogram grid place-items-center bg-transparent text-muted-foreground"
         aria-hidden="true"
       >
         <Fingerprint class="size-5" />
@@ -54,7 +54,7 @@ first key are made together with that vault.
     </p>
   </div>
   <section
-    class="min-w-0 border-t border-border p-5 sm:p-6 lg:border-l lg:border-t-0 lg:px-7"
+    class="min-w-0 p-5 sm:p-6 lg:px-7"
     aria-label={vault.t(I18N_KEYS.WorkspaceFirstIdentityVaultLabel)}
   >
     <p class="nk-label nk-lockup mb-4">

@@ -188,7 +188,7 @@
     </div>
   {/if}
 
-  <Card class="gap-0 border-border/60 bg-card py-0">
+  <Card class="gap-0 bg-card py-0">
     <CardContent class="space-y-4 p-4 sm:p-5">
       <div class="flex items-start gap-3">
         <QrCode class="mt-0.5 size-5 shrink-0 text-primary" />
@@ -220,7 +220,7 @@
         </Button>
 
         <label
-          class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50"
+          class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50"
         >
           <ImageUp class="size-4" />
           {vault.t(I18N_KEYS.GoogleAuthenticatorImportScanImage)}
@@ -268,7 +268,7 @@
 
       {#if migrationUris.length > 0}
         <div
-          class="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 p-3"
+          class="flex items-center justify-between gap-3 rounded-lg bg-muted/30 p-3"
           data-testid="google-authenticator-scanned-count"
         >
           <p class="text-sm font-medium text-foreground">
@@ -321,7 +321,7 @@
 
       {#if result.kind === AuthenticatorImportOutcomeKind.Completed}
         <div
-          class="rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-foreground"
+          class="rounded-lg bg-success/10 p-3 text-sm text-foreground"
           data-testid="google-authenticator-import-result"
         >
           <p class="font-medium">

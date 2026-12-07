@@ -52,13 +52,13 @@
 </script>
 
 <div
-  class="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-background {fill
+  class="min-w-0 max-w-full overflow-hidden rounded-md bg-background {fill
     ? 'flex min-h-0 flex-1 flex-col sm:h-full'
     : ''}"
   data-testid="markdown-editor"
 >
   <div
-    class="flex shrink-0 items-center gap-1 border-b border-border bg-muted/25 px-2 py-1.5"
+    class="flex shrink-0 items-center gap-1 bg-muted/25 px-2 py-1.5"
     role="tablist"
     aria-label="Markdown editor"
   >
@@ -69,7 +69,7 @@
       data-testid="markdown-tab-write"
       class="rounded-md px-3 py-1 text-xs font-medium transition-colors {tab ===
       MarkdownEditorTab.Write
-        ? 'bg-background text-foreground shadow-xs ring-1 ring-border/60'
+        ? 'bg-background text-foreground shadow-xs'
         : 'text-muted-foreground hover:text-foreground'}"
       onclick={() => (tab = MarkdownEditorTab.Write)}
     >
@@ -82,7 +82,7 @@
       data-testid="markdown-tab-preview"
       class="rounded-md px-3 py-1 text-xs font-medium transition-colors {tab ===
       MarkdownEditorTab.Preview
-        ? 'bg-background text-foreground shadow-xs ring-1 ring-border/60'
+        ? 'bg-background text-foreground shadow-xs'
         : 'text-muted-foreground hover:text-foreground'}"
       onclick={() => (tab = MarkdownEditorTab.Preview)}
     >
@@ -101,7 +101,7 @@
         bind:value
         {placeholder}
         oninput={adjustHeight}
-        class="block w-full border-0 bg-transparent px-3 py-2 font-sans text-sm leading-normal focus:outline-hidden focus:ring-0 {fill
+        class="block w-full bg-transparent px-3 py-2 font-sans text-sm leading-normal {fill
           ? 'min-h-0 flex-1 resize-none'
           : `${minHeight} resize-none`}"></textarea>
     {:else}

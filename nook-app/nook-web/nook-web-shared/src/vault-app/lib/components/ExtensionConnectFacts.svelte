@@ -55,7 +55,7 @@ fingerprint, its public keys folded under it.
         {#each request.scopes as scope (scope)}
           {@const Icon = new ExtensionConsentScopeIcon(scope).component}
           <li
-            class="flex min-w-0 items-center gap-2 border border-border/50 px-3 py-2 text-foreground"
+            class="flex min-w-0 items-center gap-2 px-3 py-2 text-foreground"
             data-scope={scope}
           >
             <Icon

@@ -48,10 +48,7 @@
     contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
 </script>
 
-<section
-  aria-labelledby="compatibility-heading"
-  class="mb-5 border border-border bg-card"
->
+<section aria-labelledby="compatibility-heading" class="mb-5 bg-card">
   <div class="px-4">
     <span aria-live="polite" aria-atomic="true" class="sr-only">
       {#if selectedGroup}
@@ -78,9 +75,9 @@
         type="button"
         data-testid="check-device-formats"
         bind:this={checkButton}
-        class="min-h-11 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {check.phase ===
+        class="min-h-11 px-4 text-sm font-semibold {check.phase ===
         DeviceCheckPhase.Complete
-          ? 'border border-border hover:bg-accent'
+          ? 'hover:bg-accent'
           : 'bg-primary text-primary-foreground hover:opacity-90'}"
         disabled={check.phase === DeviceCheckPhase.Checking}
         onclick={oncheck}
@@ -99,10 +96,7 @@
     {:else if check.phase === DeviceCheckPhase.Complete}
       {@const { report, selection } = check}
       {@const group = report.groups[selection]}
-      <div
-        data-testid="device-format-result"
-        class="border-t border-border py-3 text-sm"
-      >
+      <div data-testid="device-format-result" class="py-3 text-sm">
         {#if group}
           {#if report.groups.length > 1}
             <fieldset>
@@ -112,7 +106,7 @@
               <div class="mt-1 flex flex-wrap gap-1">
                 {#each report.groups as item, index (item.format)}
                   <label
-                    class="inline-flex min-h-11 cursor-pointer items-center gap-2 border border-border px-2.5 text-sm has-checked:bg-secondary has-focus-visible:outline-2 has-focus-visible:outline-ring"
+                    class="inline-flex min-h-11 cursor-pointer items-center gap-2 px-2.5 text-sm has-checked:bg-secondary"
                   >
                     <input
                       type="radio"
@@ -160,7 +154,7 @@
             <a
               href={original.path}
               referrerpolicy="no-referrer"
-              class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+              class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-4"
             >
               {t(K.CompatibilityOriginal)}
               {original.tag}
@@ -168,7 +162,7 @@
           {/if}
           <button
             type="button"
-            class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+            class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4"
             onclick={() => {
               onbrowse()
               checkButton.focus()

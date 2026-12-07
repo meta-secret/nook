@@ -30,7 +30,7 @@
 
 <button
   type="button"
-  class="inline-flex items-center gap-2 border border-current/30 px-4 py-2 text-xs"
+  class="inline-flex items-center gap-2 px-4 py-2 text-xs"
   data-testid="sentinel-genesis-copy-delivery"
   onclick={() => void copyDelivery()}
 >

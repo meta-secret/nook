@@ -77,9 +77,7 @@ connections go. Shown where unlocking happens.
   </details>
 {:else}
   <div
-    class={onboarding
-      ? 'grid gap-2'
-      : 'rounded-md border border-border/60 bg-muted/20 p-3'}
+    class={onboarding ? 'grid gap-2' : 'rounded-md bg-muted/20 p-3'}
     data-testid="device-recovery"
     data-kind={kind}
   >

@@ -163,12 +163,19 @@ test.describe('persistent workspace routing', () => {
       'href',
       /\/vault$/,
     )
-    await menu.getByRole('link', { name: 'Devices' }).click()
+    const devicesLink = menu.getByRole('link', { name: 'Devices' })
+    const restingFill = await devicesLink.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    )
+    await expect(menu).toHaveCSS('border-right-width', '0px')
+    await devicesLink.click()
     await expect(page).toHaveURL(/\/devices$/)
     await expect(menu.getByRole('link', { name: 'Devices' })).toHaveAttribute(
       'aria-current',
       'page',
     )
+    await expect(devicesLink).not.toHaveCSS('background-color', restingFill)
+    await expect(devicesLink).toHaveCSS('border-left-width', '0px')
     await page.setViewportSize({ width: 390, height: 844 })
     const toggle = menu.getByRole('button', { name: 'Workspace' })
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')

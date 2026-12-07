@@ -171,9 +171,7 @@
   {#if addingProvider && hostBack}
     <!-- The host page's title says what is being added. -->
   {:else if addingProvider}
-    <div
-      class="flex items-start justify-between gap-3 border-b border-border/60 pb-4"
-    >
+    <div class="flex items-start justify-between gap-3 pb-4">
       <div class="space-y-1">
         <!-- Back to the saved list. -->
         {#if syncProviders.length > 0}
@@ -278,12 +276,12 @@
         <fieldset class="space-y-3">
           {#if syncProviders.length === 0}
             <div
-              class="rounded-lg border border-dashed border-border/50 bg-muted/10 px-4 py-4"
+              class="rounded-lg bg-muted/10 px-4 py-4"
               data-testid="sync-providers-empty"
             >
               <div class="flex items-start gap-3">
                 <div
-                  class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/40 bg-background/60 text-muted-foreground"
+                  class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background/60 text-muted-foreground"
                 >
                   <Cloud class="size-4" />
                 </div>
@@ -377,7 +375,7 @@
                             }
                           : {}}
                         type="button"
-                        class="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                        class="inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
                         data-testid="sync-provider-{provider.id}"
                         disabled={isVerifying ||
                           isInitializing ||
@@ -416,7 +414,7 @@
                     {/if}
                   </div>
                   {#if sharedAccounts.kind === SharedProviderAccountsKind.Listed}
-                    <div class="mt-3 border-t border-border pt-3">
+                    <div class="mt-3 pt-3">
                       <AuthorizedAccountsPanel
                         {vault}
                         payload={sharedAccounts.payload}

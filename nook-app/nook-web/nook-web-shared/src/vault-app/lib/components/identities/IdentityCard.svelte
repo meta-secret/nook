@@ -527,7 +527,7 @@ panel sits inside the card, which then spans the full row.
     </header>
 
     {#if protection}
-      <section class="border-t border-border px-2 py-2">
+      <section class="px-2 py-2">
         <button
           type="button"
           class="nk-vault-row {protection.nudge === NookIdentityNudge.Urge
@@ -549,7 +549,7 @@ panel sits inside the card, which then spans the full row.
                live only in this browser. -->
           <span
             class="nk-vault-icon {protection.nudge === NookIdentityNudge.Urge
-              ? 'border-destructive/40 text-destructive'
+              ? 'text-destructive'
               : 'setup-shield'}"
             aria-hidden="true"
           >
@@ -576,7 +576,7 @@ panel sits inside the card, which then spans the full row.
     {/if}
 
     <section
-      class="flex-1 border-t border-border px-2 pb-2 pt-1"
+      class="flex-1 px-2 pb-2 pt-1"
       aria-label={card.label}
     >
       <div class="flex items-center justify-between px-2.5 pb-1 pt-2">
@@ -709,7 +709,7 @@ panel sits inside the card, which then spans the full row.
 
     {#if managesHere}
       <section
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 border-t border-border px-2 py-2"
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 px-2 py-2"
       >
         {@render panelRow(
           'identity-overview-toggle',
@@ -902,9 +902,6 @@ panel sits inside the card, which then spans the full row.
   .setup-row[aria-expanded='true'],
   .setup-row:hover:enabled {
     background: color-mix(in srgb, var(--setup-orange) 12%, var(--card));
-  }
-  .setup-row[aria-expanded='true'] {
-    box-shadow: inset 2px 0 var(--setup-orange);
   }
   .setup-shield {
     color: var(--setup-orange);

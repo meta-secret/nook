@@ -27,8 +27,8 @@
   ]
 </script>
 
-<details class="min-w-0 border-t border-border">
-  <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+<details class="min-w-0">
+  <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded text-sm font-medium text-foreground hover:underline">
     <BookOpen class="size-4 shrink-0" aria-hidden="true" />
     <span>{vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle)}</span>
     <ChevronDown class="indicator ms-auto size-4 shrink-0" aria-hidden="true" />
@@ -61,13 +61,11 @@
     padding-block: 0.5rem;
     overflow-wrap: anywhere;
   }
-  .feature + .feature { border-top: 1px solid var(--border); }
   .diagram {
     display: flex;
     align-items: center;
     gap: 0.125rem;
     padding: 0.375rem;
-    border: 1px solid var(--border);
     border-radius: 0.375rem;
     background: var(--muted);
     color: var(--muted-foreground);

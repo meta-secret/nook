@@ -197,10 +197,7 @@ so a native submission could never carry them into a URL.
     return ids.join(' ')
   }
 
-  function inputClass(field: S3DraftField): string {
-    const border = errorOf(field) ? 'border-destructive' : 'border-input'
-    return `device-setup-input flex h-11 w-full rounded-none border bg-background px-3 font-mono text-sm sm:h-10 focus:outline-hidden focus:border-foreground/40 focus:ring-2 focus:ring-ring disabled:opacity-60 ${border}`
-  }
+  const inputClass = 'device-setup-input flex h-11 w-full rounded-lg bg-secondary px-3 font-mono text-sm sm:h-10 disabled:opacity-60'
 
   /** A corrected field stops saying it is wrong; the others keep theirs. */
   function edited(field: S3DraftField): void {
@@ -296,7 +293,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('endpoint'))}
           aria-describedby={describedBy('endpoint')}
           data-testid="s3-endpoint-input"
-          class={inputClass('endpoint')}
+          class={inputClass}
           bind:value={draft.endpoint}
           oninput={endpointEdited}
         />
@@ -318,7 +315,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('region'))}
           aria-describedby={describedBy('region')}
           data-testid="s3-region-input"
-          class={inputClass('region')}
+          class={inputClass}
           bind:value={draft.region}
           oninput={() => edited('region')}
         />
@@ -340,7 +337,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('bucket'))}
           aria-describedby={describedBy('bucket')}
           data-testid="s3-bucket-input"
-          class={inputClass('bucket')}
+          class={inputClass}
           bind:value={draft.bucket}
           oninput={() => edited('bucket')}
         />
@@ -367,7 +364,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('keyPrefix'))}
           aria-describedby={describedBy('keyPrefix')}
           data-testid="s3-key-prefix-input"
-          class={inputClass('keyPrefix')}
+          class={inputClass}
           bind:value={draft.keyPrefix}
           oninput={() => edited('keyPrefix')}
         />
@@ -410,7 +407,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('accessKeyId'))}
           aria-describedby={describedBy('accessKeyId')}
           data-testid="s3-access-key-id-input"
-          class={inputClass('accessKeyId')}
+          class={inputClass}
           bind:value={draft.accessKeyId}
           oninput={() => edited('accessKeyId')}
         />
@@ -431,7 +428,7 @@ so a native submission could never carry them into a URL.
           aria-invalid={Boolean(errorOf('secretAccessKey'))}
           aria-describedby={describedBy('secretAccessKey')}
           data-testid="s3-secret-access-key-input"
-          class={inputClass('secretAccessKey')}
+          class={inputClass}
           bind:value={draft.secretAccessKey}
           oninput={() => edited('secretAccessKey')}
         />

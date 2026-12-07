@@ -104,30 +104,11 @@
 
 <style>
   .vault-list {
-    border-block: 1px solid var(--setup-rule);
     overflow-wrap: anywhere;
   }
   .vault-list[tabindex] {
-    /* Local covers hide each fixed edge shadow at the end of its scroll range. */
-    --edge: rgb(0 0 0 / 24%);
-    background:
-      linear-gradient(var(--setup-action) 50%, transparent) top / 100% 1.5rem
-        no-repeat local,
-      linear-gradient(transparent, var(--setup-action) 50%) bottom / 100% 1.5rem
-        no-repeat local,
-      linear-gradient(var(--edge), transparent) top / 100% 0.75rem no-repeat
-        scroll,
-      linear-gradient(transparent, var(--edge)) bottom / 100% 0.75rem no-repeat
-        scroll;
-    max-block-size: 13rem;
-    overflow-y: auto;
-    scrollbar-color: var(--setup-dim) transparent;
-    scrollbar-width: thin;
-    padding-inline-end: 0.5rem;
-  }
-  .vault-list:focus-visible {
-    outline: 2px solid var(--setup-quiet);
-    outline-offset: 2px;
+    background: var(--workspace-sidebar);
+    border-radius: var(--radius);
   }
   li {
     display: grid;
@@ -137,9 +118,6 @@
     padding-block: 0.5rem;
     font-size: 0.9375rem;
     line-height: 1.4;
-  }
-  li + li {
-    border-top: 1px solid color-mix(in srgb, var(--setup-rule) 45%, transparent);
   }
   li :global(svg) {
     color: var(--setup-dim);

@@ -31,7 +31,7 @@
 
 {#snippet summary(label: string)}
   <summary
-    class="flex w-full cursor-pointer list-none items-center justify-between gap-3 px-1 py-2.5 text-sm font-medium text-foreground hover:text-primary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+    class="flex w-full cursor-pointer list-none items-center justify-between gap-3 px-1 py-2.5 text-sm font-medium text-foreground hover:text-primary [&::-webkit-details-marker]:hidden"
   >
     {label}
     <ChevronRight
@@ -41,7 +41,7 @@
   </summary>
 {/snippet}
 
-<div class="divide-y divide-border/70 border-y border-border/70">
+<div class="">
   <details class="group min-w-0" data-testid="provider-keyring-vaults">
     {@render summary(vault.t(vaultsLabel))}
     {#if details.vaults.length === 0}
@@ -49,7 +49,7 @@
         {vault.t(I18N_KEYS.ProviderVaultsNoLinkedVaults)}
       </p>
     {:else}
-      <ul class="divide-y divide-border/60 px-1 pb-1">
+      <ul class="px-1 pb-1">
         {#each details.vaults as entry (entry.store_id)}
           <li class="min-w-0 space-y-1 py-1.5 text-sm">
             {#if entry.name.state === 'named'}
@@ -78,7 +78,7 @@
         {vault.t(I18N_KEYS.ProviderVaultsNoLinkedDevices)}
       </p>
     {:else}
-      <ul class="divide-y divide-border/60 px-1 pb-1">
+      <ul class="px-1 pb-1">
         {#each details.devices.devices as device (device.app_id)}
           <li
             class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5 text-sm"

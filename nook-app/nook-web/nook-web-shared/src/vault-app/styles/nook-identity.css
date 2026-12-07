@@ -5,25 +5,16 @@
   .nk-frame-tab,
   .nk-frame-sheet,
   .nk-frame-nick {
-    --nk-edge: var(--border);
     --nk-face: var(--card);
     position: relative;
     isolation: isolate;
-    border: 1px solid var(--nk-edge);
     border-radius: var(--radius);
     background: var(--nk-face);
   }
-  .nk-frame-interactive:where(:not(button)):is(:hover, :focus-within) {
-    --nk-edge: var(--muted-foreground);
-  }
+
 
   .nk-frame-interactive:where(button:enabled):is(:hover, :focus-visible) {
-    --nk-edge: var(--muted-foreground);
     --nk-face: var(--accent);
-  }
-  button.nk-frame-interactive:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
 
   .nk-action-arrow {
@@ -35,25 +26,19 @@
   }
 
   .nk-list {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--card);
   }
   .nk-banner {
-    border: 1px solid var(--border);
-    border-inline-start-width: 3px;
     border-radius: var(--radius);
   }
   .nk-banner-success {
-    border-inline-start-color: var(--success);
     background: color-mix(in srgb, var(--success) 7%, var(--card));
   }
   .nk-banner-warning {
-    border-inline-start-color: var(--warning);
     background: color-mix(in srgb, var(--warning) 9%, var(--card));
   }
   .nk-banner-destructive {
-    border-inline-start-color: var(--destructive);
     background: color-mix(in srgb, var(--destructive) 9%, var(--card));
   }
 
@@ -111,16 +96,7 @@
   .nk-guide {
     position: relative;
   }
-  .nk-guide::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -10px;
-    width: 2px;
-    background: var(--titanium);
-    animation: nk-guide-pulse 1.4s ease-in-out 3;
-  }
+
   .nk-guide-cue {
     color: var(--titanium);
     animation: nk-guide-nudge 1.4s ease-in-out 3;
@@ -138,21 +114,16 @@
     width: 60%;
     pointer-events: none;
     background: var(--card);
-    border-left: 2px solid var(--titanium);
     transform-origin: right center;
     animation: nk-card-fold 0.52s cubic-bezier(0.65, 0, 0.35, 1) both;
   }
 
   /* Field slot: a sealed (hidden) secret gets a faint hatch. */
   .nk-slot-sealed {
-    --nk-face: repeating-linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--muted) 55%, var(--card)) 0 1px,
-      var(--card) 1px 7px
-    );
+    --nk-face: var(--workspace-rail);
   }
   .nk-slot-open {
-    --nk-edge: color-mix(in srgb, var(--foreground) 42%, transparent);
+    --nk-face: var(--workspace-input);
   }
 
   /* Live ciphertext (decorative only). */
@@ -254,7 +225,6 @@
     place-items: center;
     width: 1.375rem;
     height: 1.375rem;
-    border: 1px solid var(--border);
     background: var(--card);
     color: var(--muted-foreground);
   }
@@ -270,7 +240,6 @@
   .nk-fingerprint-label {
     flex: none;
     padding: 0 0.3125rem;
-    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
     font-size: 0.625rem;
     line-height: 0.875rem;
     letter-spacing: 0.14em;
@@ -292,25 +261,12 @@
   .nk-vault-row:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--accent) 70%, transparent);
   }
-  /* Stacked rows: a hairline between neighbours, inset past the icon. */
+  /* Space separates adjoining vault entries. */
   .nk-vault-row + .nk-vault-row {
     position: relative;
     margin-top: 0.375rem;
   }
-  .nk-vault-row + .nk-vault-row::before {
-    content: "";
-    position: absolute;
-    top: -0.25rem;
-    right: 0.625rem;
-    left: 3.125rem;
-    height: 1px;
-    pointer-events: none;
-    background: var(--border);
-  }
-  .nk-vault-row:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-  }
+
   .nk-vault-row:disabled {
     cursor: default;
     color: var(--muted-foreground);
@@ -319,9 +275,8 @@
   .nk-vault-row[aria-pressed="true"] {
     background: var(--accent);
   }
-  /* A card row whose panel is open beside the card. */
   .nk-vault-row[aria-expanded="true"] {
-    box-shadow: inset 2px 0 0 var(--accent-foreground);
+    background: var(--workspace-selected);
   }
   /* The passphrase key at the end of a locked vault row. */
   .nk-vault-passphrase {
@@ -332,7 +287,6 @@
     min-height: 2.75rem;
     align-self: stretch;
     border: 0;
-    border-left: 1px dashed var(--border);
     background: none;
     color: var(--muted-foreground);
     cursor: pointer;
@@ -341,10 +295,6 @@
   .nk-vault-passphrase[aria-expanded="true"] {
     background: color-mix(in srgb, var(--accent) 70%, transparent);
     color: var(--foreground);
-  }
-  .nk-vault-passphrase:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
   }
   .nk-vault-icon {
     display: grid;
@@ -359,19 +309,13 @@
   }
   .nk-vault-row[data-state="open"] .nk-vault-icon,
   .nk-vault-icon.nk-vault-icon-open {
-    border-color: var(--success);
     color: var(--success);
-  }
-  .nk-vault-row-add .nk-vault-icon {
-    border: 1px dashed var(--input);
   }
   .nk-lead {
     flex: 1;
     min-width: 1rem;
     height: 0;
     align-self: center;
-    border-bottom: 1px dotted
-      color-mix(in srgb, var(--foreground) 16%, transparent);
     transform: translateY(0.25rem);
   }
   .nk-card-actions {
@@ -379,7 +323,6 @@
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
     margin-top: auto;
-    border-top: 1px solid var(--border);
   }
   /* The card's own actions (lock, unlock, use) read like its other rows:
    * left-aligned, sentence case, the icon leading. */
@@ -400,16 +343,9 @@
       background-color 0.15s,
       color 0.15s;
   }
-  .nk-card-actions > button + button {
-    border-left: 1px solid var(--border);
-  }
   .nk-card-actions > button:enabled:is(:hover, :focus-visible) {
     background: var(--accent);
     color: var(--foreground);
-  }
-  .nk-card-actions > button:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
   }
   .nk-card-actions > button:disabled {
     cursor: default;
@@ -447,41 +383,27 @@
   /* Adding a device: this device, the cloud copy and the new device as
    * three nodes; the links between them light up as pairing advances. */
   .nk-pair-node {
-    position: relative;
     display: grid;
     place-items: center;
-    width: 3.5rem;
-    height: 3.5rem;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--muted-foreground);
+    width: 3.75rem;
+    opacity: 0.55;
   }
   .nk-pair-node[data-state="on"] {
-    border-color: var(--foreground);
-    background: var(--foreground);
-    color: var(--background);
+    opacity: 1;
   }
   .nk-pair-node[data-state="missing"] {
-    border-style: dashed;
-    border-color: color-mix(in srgb, var(--warning) 70%, transparent);
-    color: var(--warning);
+    filter: grayscale(1);
   }
   .nk-pair-link {
-    flex: 1;
-    min-width: 1.5rem;
-    height: 2px;
-    margin-top: 1.75rem;
-    background: repeating-linear-gradient(
-      90deg,
-      var(--border) 0 6px,
-      transparent 6px 12px
-    );
+    display: grid;
+    align-self: center;
+    place-items: center;
+    color: var(--dim);
   }
   .nk-pair-link[data-state="on"] {
-    background: var(--foreground);
+    color: var(--foreground);
   }
-  /* The invite's QR code: a light tile with corner marks, readable by any
-   * camera in either theme. */
+  /* A light quiet zone keeps the invitation QR readable in both modes. */
   .nk-qr-frame {
     position: relative;
     display: grid;
@@ -489,30 +411,7 @@
     padding: 0.75rem;
     background: #fff;
   }
-  .nk-qr-frame::before {
-    content: "";
-    position: absolute;
-    inset: -0.5rem;
-    pointer-events: none;
-    background:
-      linear-gradient(var(--foreground), var(--foreground)) top left / 1.25rem
-        2px,
-      linear-gradient(var(--foreground), var(--foreground)) top left / 2px
-        1.25rem,
-      linear-gradient(var(--foreground), var(--foreground)) top right / 1.25rem
-        2px,
-      linear-gradient(var(--foreground), var(--foreground)) top right / 2px
-        1.25rem,
-      linear-gradient(var(--foreground), var(--foreground)) bottom left /
-        1.25rem 2px,
-      linear-gradient(var(--foreground), var(--foreground)) bottom left / 2px
-        1.25rem,
-      linear-gradient(var(--foreground), var(--foreground)) bottom right /
-        1.25rem 2px,
-      linear-gradient(var(--foreground), var(--foreground)) bottom right / 2px
-        1.25rem;
-    background-repeat: no-repeat;
-  }
+
   .nk-passphrase {
     font-family: var(--font-mono);
     font-size: clamp(1rem, 2.6vw, 1.25rem);
@@ -538,16 +437,11 @@
       "bar"
       "main"
       "status";
-    border: 1px solid var(--border);
     background: var(--background);
   }
   /* Phones: the shell runs edge to edge and the page grows with its
    * content, so the page band stays pinned under the app header. */
   @media (width < 40rem) {
-    .nk-shell {
-      border-inline: 0;
-      border-top: 0;
-    }
     .nk-shell-bar {
       position: sticky;
       top: calc(3.5rem + 1px);
@@ -557,7 +451,6 @@
   }
   .nk-shell-bar {
     grid-area: bar;
-    border-bottom: 1px solid var(--border);
   }
   @media (width >= 40rem) {
     .nk-shell-bar {
@@ -572,12 +465,6 @@
   }
 
   /* A full-width strip at the top of a shell page: setup, pending joins. */
-  .nk-band {
-    border-bottom: 1px solid var(--border);
-  }
-  .nk-band-success {
-    box-shadow: inset 2px 0 0 var(--success);
-  }
 
   .nk-go {
     border-radius: var(--radius);
@@ -614,7 +501,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .nk-caret,
-  .nk-guide::before,
   .nk-guide-cue {
     animation: none;
   }

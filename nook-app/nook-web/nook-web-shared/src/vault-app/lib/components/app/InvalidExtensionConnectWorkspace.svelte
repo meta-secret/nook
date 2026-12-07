@@ -13,7 +13,7 @@
 </script>
 
 <section
-  class="mx-auto max-w-2xl rounded-xl border border-destructive/30 bg-card p-4 shadow-sm sm:p-5"
+  class="mx-auto max-w-2xl rounded-xl bg-card p-4 shadow-sm sm:p-5"
   data-testid="extension-connect-invalid"
 >
   <h1 class="text-lg font-semibold text-foreground">

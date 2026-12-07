@@ -222,8 +222,8 @@
 
 <Card
   class={onboarding
-    ? 'onboarding-protection w-full min-w-0 gap-0 border-0 bg-transparent p-0 shadow-none'
-    : `w-full gap-4 rounded-none border-0 bg-transparent shadow-none animate-in fade-in duration-300 ${frame === DeviceProtectionGateFrame.Embedded ? 'max-w-md py-0' : 'mx-auto max-w-lg py-5'}`}
+    ? 'onboarding-protection w-full min-w-0 gap-0 bg-transparent p-0 shadow-none'
+    : `w-full gap-4 rounded-none bg-transparent shadow-none animate-in fade-in duration-300 ${frame === DeviceProtectionGateFrame.Embedded ? 'max-w-md py-0' : 'mx-auto max-w-lg py-5'}`}
   data-frame={frame}
   data-testid="device-protection-gate"
 >
@@ -445,7 +445,7 @@
                 id="device-protection-label"
                 class={onboarding
                   ? 'device-setup-input w-full'
-                  : 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30'}
+                  : 'w-full rounded-md bg-background px-3 py-2 text-sm'}
                 type="text"
                 autocomplete="off"
                 placeholder={vault.t(
@@ -687,7 +687,6 @@
   .device-setup-secondary.enroll-disclosure {
     width: 100%;
     padding-inline: 0.8rem;
-    border: 1px solid var(--input);
     text-decoration: none;
   }
   .device-setup-secondary.enroll-disclosure {
@@ -698,7 +697,6 @@
     transform: rotate(180deg);
   }
   .protection-options {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--card);
   }
@@ -721,10 +719,6 @@
   .protection-options summary:is(:hover, :focus-visible) {
     color: var(--foreground);
   }
-  .protection-options summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   .protection-options[open] summary :global(svg) {
     transform: rotate(180deg);
   }
@@ -732,7 +726,6 @@
     display: grid;
     gap: 1rem;
     padding: 0.875rem;
-    border-top: 1px solid var(--border);
   }
   .mode-note {
     color: var(--warning);

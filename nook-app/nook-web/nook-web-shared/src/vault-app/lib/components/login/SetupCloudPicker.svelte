@@ -249,7 +249,6 @@
     display: grid;
     min-width: 0;
     margin-top: 0.5rem;
-    border-top: 1px solid var(--setup-rule);
   }
   .accounts button {
     display: flex;
@@ -267,21 +266,12 @@
     position: relative;
     width: min(3rem, 100%);
     height: 3rem;
-    border: 1px solid var(--input);
-    background: var(--setup-canvas);
+    background: var(--workspace-input);
   }
   .service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible) .mark,
   .service[aria-current] .mark,
   .service[aria-expanded='true'] .mark {
-    border-color: var(--setup-quiet);
     background: var(--setup-action);
-  }
-  .service:focus-visible {
-    outline: 0;
-  }
-  .service:focus-visible .mark {
-    outline: 1px dashed var(--setup-ink);
-    outline-offset: 3px;
   }
   .checked {
     position: absolute;

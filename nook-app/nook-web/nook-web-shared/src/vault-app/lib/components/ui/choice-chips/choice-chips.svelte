@@ -70,9 +70,9 @@ in any radio group.
       role="radio"
       aria-checked={picked}
       tabindex={picked ? 0 : -1}
-      class="inline-flex h-8 items-center border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
-        ? 'border-foreground/70 bg-accent text-foreground'
-        : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
+      class="inline-flex h-8 items-center px-2.5 text-xs transition-colors disabled:opacity-50 {picked
+        ? 'bg-accent text-foreground'
+        : 'text-muted-foreground hover:text-foreground'}"
       data-testid="{testid}-{choice.value}"
       {disabled}
       onclick={() => onpick(choice.value)}

@@ -21,7 +21,7 @@
 </script>
 
 <div
-  class="space-y-4 rounded-lg border border-primary/20 bg-primary/[0.04] p-4"
+  class="space-y-4 rounded-lg bg-primary/[0.04] p-4"
   data-testid="sentinel-onboard-guidance"
 >
   <div class="flex items-start gap-3">
@@ -42,7 +42,7 @@
   </div>
 
   <div
-    class="rounded-md border border-border bg-background/70 px-3 py-2.5"
+    class="rounded-md bg-background/70 px-3 py-2.5"
     data-testid="sentinel-participant-readiness"
   >
     <p class="text-xs font-medium text-muted-foreground">

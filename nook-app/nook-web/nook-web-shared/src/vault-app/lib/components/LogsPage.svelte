@@ -143,10 +143,10 @@
 
 <div class="w-full animate-in fade-in duration-300" data-testid="logs-page">
   <Card
-    class="gap-0 border-border bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm overflow-hidden"
+    class="gap-0 bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm overflow-hidden"
   >
     <CardHeader
-      class="border-b border-border/60 space-y-0 gap-0 px-4 pb-3 pt-3 sm:px-5"
+      class="space-y-0 gap-0 px-4 pb-3 pt-3 sm:px-5"
     >
       <div class="flex items-center gap-3">
         <BackButton
@@ -196,7 +196,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="border-border"
+          class=""
           data-testid="logs-refresh-btn"
           disabled={loading}
           onclick={() => load()}
@@ -208,7 +208,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="border-border"
+          class=""
           data-testid="logs-copy-btn"
           onclick={copyAll}
         >
@@ -219,7 +219,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="border-border"
+          class=""
           data-testid="logs-clear-btn"
           onclick={clearAll}
         >
@@ -242,7 +242,7 @@
           {loading ? 'Loading…' : 'No log entries at this level.'}
         </p>
       {:else}
-        <ul class="divide-y divide-border/40 font-mono text-xs">
+        <ul class="font-mono text-xs">
           {#each newestFirst as entry, index (entry.ts + entry.scope + entry.message + index)}
             <li
               class="flex flex-col gap-0.5 px-4 py-2 sm:px-5"
@@ -268,13 +268,13 @@
       {/if}
 
       <div
-        class="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-3 text-xs sm:px-5"
+        class="flex items-center justify-between gap-2 px-4 py-3 text-xs sm:px-5"
       >
         <Button
           type="button"
           variant="outline"
           size="sm"
-          class="border-border"
+          class=""
           data-testid="logs-newer-btn"
           disabled={!hasNewer || loading}
           onclick={newer}
@@ -288,7 +288,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="border-border"
+          class=""
           data-testid="logs-older-btn"
           disabled={!hasOlder || loading}
           onclick={older}

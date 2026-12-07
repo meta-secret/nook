@@ -191,7 +191,6 @@
   .controls {
     margin-top: 1.5rem;
     padding-top: 1.25rem;
-    border-top: 1px solid var(--setup-rule);
     display: grid;
     gap: 0.75rem;
   }

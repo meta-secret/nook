@@ -80,7 +80,7 @@
   <button
     bind:this={toggle}
     type="button"
-    class="flex min-h-11 w-full items-center justify-between gap-3 border border-input bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring md:hidden"
+    class="flex min-h-11 w-full items-center justify-between gap-3 bg-card px-3 text-sm font-medium md:hidden"
     data-testid="help-topic-toggle"
     aria-controls={topicsId}
     aria-expanded={expanded}
@@ -99,7 +99,7 @@
   </button>
   <div
     id={topicsId}
-    class="space-y-5 max-md:max-h-[50svh] max-md:overflow-y-auto max-md:border-x max-md:border-b max-md:border-input max-md:bg-card max-md:py-3 {expanded
+    class="space-y-5 max-md:max-h-[50svh] max-md:overflow-y-auto max-md:bg-card max-md:py-3 {expanded
       ? ''
       : 'max-md:hidden'}"
   >
@@ -144,11 +144,6 @@
   .topic[aria-current='page'] {
     color: var(--accent-foreground);
     background: var(--accent);
-    box-shadow: inset 3px 0 var(--primary);
     font-weight: 600;
-  }
-  .topic:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
   }
 </style>

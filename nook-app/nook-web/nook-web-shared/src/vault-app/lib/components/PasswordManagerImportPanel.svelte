@@ -160,7 +160,7 @@
     </div>
   {/if}
 
-  <Card class="gap-0 border-border/60 bg-card py-0">
+  <Card class="gap-0 bg-card py-0">
     <CardContent class="space-y-4 p-4 sm:p-5">
       <div class="flex items-start gap-3">
         {#if workflow.format !== PasswordImportFormat.Text}
@@ -186,7 +186,7 @@
           data-testid={fileTestId}
           disabled={busy}
           onchange={selectFile}
-          class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground"
+          class="block w-full rounded-lg bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground"
         />
       </label>
 
@@ -199,7 +199,7 @@
             autocomplete="off"
             data-testid={`${providerId}-export-password`}
             disabled={busy}
-            class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+            class="block w-full rounded-lg bg-background px-3 py-2 text-sm text-foreground"
           />
           <span class="block text-xs font-normal text-muted-foreground">
             {workflow.vault.t(workflow.passwordHint)}

@@ -456,7 +456,7 @@
                 {#each reveal.record.backupCodes as backupCode, backupIndex (`${backupCode}-${backupIndex}`)}
                   {@const backupCopy = copies.backup(backupIndex)}
                   <li
-                    class="flex items-center justify-between gap-2 border-b border-dotted border-border py-0.5"
+                    class="flex items-center justify-between gap-2 py-0.5"
                   >
                     <code class="break-all">{backupCode}</code>
                     {#if backupCopy.kind === SlotCopyKind.Available}

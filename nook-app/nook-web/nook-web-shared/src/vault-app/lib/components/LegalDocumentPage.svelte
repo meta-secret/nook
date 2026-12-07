@@ -41,11 +41,9 @@
   data-legal-page={pageId}
 >
   <Card
-    class="gap-0 border-border bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm overflow-hidden"
+    class="gap-0 bg-card/80 py-0 shadow-lg shadow-black/20 backdrop-blur-sm overflow-hidden"
   >
-    <CardHeader
-      class="border-b border-border/60 space-y-0 gap-0 px-4 pb-2 pt-3 sm:px-5"
-    >
+    <CardHeader class="space-y-0 gap-0 px-4 pb-2 pt-3 sm:px-5">
       <div class="flex items-center gap-3">
         <BackButton
           label={vault.t(I18N_KEYS.CommonBack)}
@@ -69,7 +67,7 @@
       <MarkdownContent source={page.source} testId="legal-document-body" />
 
       <nav
-        class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-4 text-xs text-muted-foreground"
+        class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-muted-foreground"
         aria-label={vault.t(I18N_KEYS.LegalDocumentsLabel)}
       >
         <a

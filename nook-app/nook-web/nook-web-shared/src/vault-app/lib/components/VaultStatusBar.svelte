@@ -157,7 +157,7 @@
 </script>
 
 <div
-  class="border-t border-border px-1 py-2.5 font-mono"
+  class="px-1 py-2.5 font-mono"
   class:quiet-vault-status={isQuiet}
   data-testid="vault-status-bar"
 >
@@ -261,7 +261,7 @@
             >
           </Button>
           <div
-            class="pointer-events-none absolute bottom-full right-0 z-50 mb-2 rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 whitespace-nowrap"
+            class="pointer-events-none absolute bottom-full right-0 z-50 mb-2 rounded-md bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 whitespace-nowrap"
             role="tooltip"
           >
             {isAuthenticatedVault
@@ -302,7 +302,7 @@
 
     {#if errorMsg}
       <div
-        class="nk-banner flex items-center gap-2 border-l-destructive bg-destructive/5 px-2.5 py-1.5 font-sans text-xs text-destructive"
+        class="nk-banner flex items-center gap-2 bg-destructive/5 px-2.5 py-1.5 font-sans text-xs text-destructive"
         role="alert"
         data-testid="vault-error"
       >

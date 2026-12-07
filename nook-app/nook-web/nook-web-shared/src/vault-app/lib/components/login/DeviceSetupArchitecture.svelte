@@ -89,10 +89,6 @@
     font-size: clamp(1.18rem, 3vw, 1.88rem);
     line-height: 1.18;
   }
-  h1:focus-visible {
-    outline: 1px solid var(--setup-rule);
-    outline-offset: 3px;
-  }
   .caption-header {
     display: flex;
     justify-content: space-between;
@@ -122,7 +118,6 @@
     width: 44px;
     height: 44px;
     color: var(--setup-dim);
-    border: 1px solid var(--setup-rule);
     border-radius: var(--radius);
     background: var(--workspace-sidebar);
   }
@@ -148,7 +143,6 @@
     gap: 9px;
     margin-top: 14px;
     padding-top: 14px;
-    border-top: 1px solid var(--setup-rule);
     font-size: 0.875rem;
     line-height: 1.5;
   }

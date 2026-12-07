@@ -133,7 +133,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
         </label>
         <input
           id="recovery-passphrase-label"
-          class="h-10 w-full border border-border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="h-10 w-full bg-card px-3 text-sm text-foreground"
           maxlength="80"
           autocomplete="off"
           placeholder={vault.t(I18N_KEYS.RecoveryPassphraseLabelPlaceholder)}
@@ -158,13 +158,13 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
               type="button"
               role="radio"
               aria-checked={picked}
-              class="nk-frame-nick nk-frame-interactive nk-choice-tile flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              class="nk-frame-nick nk-frame-interactive nk-choice-tile flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left"
               data-testid="recovery-passphrase-strength-choice-{choice}"
               disabled={working}
               onclick={() => (strength = choice)}
             >
               <span
-                class="nk-choice-icon flex size-8 shrink-0 items-center justify-center border border-border text-muted-foreground"
+                class="nk-choice-icon flex size-8 shrink-0 items-center justify-center text-muted-foreground"
                 aria-hidden="true"
               >
                 {#if choice === 'high'}

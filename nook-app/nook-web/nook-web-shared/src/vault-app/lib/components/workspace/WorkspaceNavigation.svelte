@@ -144,7 +144,6 @@
   .workspace-navigation {
     min-width: 0;
     background: var(--workspace-sidebar);
-    border-right: 1px solid var(--workspace-line);
   }
   .navigation-links {
     position: sticky;
@@ -196,11 +195,6 @@
     color: var(--workspace-ink);
     background: var(--workspace-selected);
   }
-  a:focus-visible,
-  .navigation-toggle:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
-  }
   .management-start {
     margin-top: 0.75rem;
   }
@@ -209,8 +203,6 @@
   }
   @media (width < 64rem) {
     .workspace-navigation {
-      border-right: 0;
-      border-bottom: 1px solid var(--workspace-line);
       padding: 0.25rem 0.75rem;
     }
     .navigation-toggle {

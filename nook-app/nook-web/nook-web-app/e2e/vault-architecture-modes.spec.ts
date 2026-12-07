@@ -465,6 +465,20 @@ test.describe('vault architecture modes', () => {
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
+    await expect(diagram.locator('[data-art="device"]')).toBeVisible()
+    await expect(diagram.locator('[data-art="cloud"]')).toBeVisible()
+    await expect(diagram.locator('[data-art="approved-devices"]')).toBeVisible()
+    const setupAction = start.getByTestId('first-run-create-identity-btn')
+    await expect(setupAction).toHaveCSS('border-top-width', '0px')
+    const restingFill = await setupAction.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    )
+    await start.getByRole('button', { name: 'How Nook works' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(setupAction).toBeFocused()
+    await expect(setupAction).not.toHaveCSS('background-color', restingFill)
+    await expect(setupAction).toHaveCSS('outline-style', 'none')
+
     const devices = diagram.getByRole('img')
     await expect(devices).toHaveCount(2)
     await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')

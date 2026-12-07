@@ -13,7 +13,7 @@
 </script>
 
 <div
-  class="rounded-lg border border-primary/30 bg-primary/10 p-3"
+  class="rounded-lg bg-primary/10 p-3"
   role="status"
   aria-live="polite"
   data-testid={testId}

@@ -253,7 +253,7 @@ adopting the new identity ends the current identity's session midway.
       <input
         id="new-identity-name-input"
         type="text"
-        class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+        class="h-11 min-w-0 bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 placeholder:text-muted-foreground"
         placeholder={placeholderName}
         maxlength="64"
         autocomplete="off"
@@ -330,7 +330,7 @@ adopting the new identity ends the current identity's session midway.
       <input
         id="new-identity-vault-input"
         type="text"
-        class="h-11 min-w-0 border border-border bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 outline-none placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+        class="h-11 min-w-0 bg-card px-3 text-sm text-foreground sm:h-10 sm:flex-1 placeholder:text-muted-foreground"
         placeholder={firstVaultName}
         maxlength="64"
         autocomplete="off"

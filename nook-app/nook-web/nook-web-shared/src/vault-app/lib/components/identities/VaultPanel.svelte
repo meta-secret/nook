@@ -174,7 +174,7 @@ extension), usable once it is open.
           <form class="flex min-w-0 items-center gap-2" onsubmit={saveRename}>
             <!-- svelte-ignore a11y_autofocus -->
             <input
-              class="h-8 min-w-0 flex-1 border border-border bg-background px-2 text-base font-semibold text-foreground outline-none focus:border-foreground/50"
+              class="h-8 min-w-0 flex-1 bg-background px-2 text-base font-semibold text-foreground"
               aria-label={vault.t(I18N_KEYS.VaultManagerNameLabel)}
               data-testid="vault-panel-name-input"
               autofocus
@@ -340,7 +340,7 @@ extension), usable once it is open.
     </section>
   {/if}
 
-  <section class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-5">
+  <section class="grid min-w-0 grid-cols-1 gap-3 pt-5">
     <header class="flex items-baseline justify-between gap-3">
       <h3
         class="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground"

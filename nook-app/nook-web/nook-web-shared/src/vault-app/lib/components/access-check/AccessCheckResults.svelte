@@ -117,21 +117,21 @@ it.
       case 'opens':
         return {
           icon: Check,
-          mark: 'border-success/50 text-success',
+          mark: 'bg-success/15 text-success',
           tag: 'nk-tag nk-tag-success',
           dimmed: false,
         }
       case 'vaultsOnly':
         return {
           icon: FolderKey,
-          mark: 'border-warning/50 text-warning',
+          mark: 'bg-warning/15 text-warning',
           tag: 'nk-tag nk-tag-warning',
           dimmed: false,
         }
       case 'doesNotOpen':
         return {
           icon: X,
-          mark: 'border-border text-muted-foreground',
+          mark: 'bg-muted text-muted-foreground',
           tag: 'nk-tag',
           dimmed: true,
         }
@@ -168,7 +168,7 @@ it.
         </header>
 
         <!-- The line from the key down to what it was tried on. -->
-        <div class="ml-3.5 border-l border-border/70 pl-5">
+        <div class="ml-3.5 pl-5">
           {#if report.identities.length === 0}
             <p
               class="py-1 text-xs text-muted-foreground"
@@ -191,7 +191,7 @@ it.
                 >
                   <div class="flex min-w-0 items-center gap-2.5">
                     <span
-                      class="grid size-5 flex-none place-items-center border {look.mark}"
+                      class="grid size-5 flex-none place-items-center {look.mark}"
                       aria-hidden="true"
                     >
                       <OutcomeIcon class="size-3.5" />
@@ -222,7 +222,7 @@ it.
                       {#each vaults as vaultCheck (vaultCheck.storeId)}
                         {@const VaultIcon = vaultIcon(vaultCheck)}
                         <li
-                          class="inline-flex min-w-0 items-center gap-1.5 border border-border/60 px-2 py-0.5 text-xs text-foreground"
+                          class="inline-flex min-w-0 items-center gap-1.5 px-2 py-0.5 text-xs text-foreground"
                           data-testid="access-check-vault"
                           data-store-id={vaultCheck.storeId}
                           title={vaultCheck.storeId}

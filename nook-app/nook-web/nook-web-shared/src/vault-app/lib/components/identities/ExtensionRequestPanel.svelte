@@ -95,7 +95,7 @@ a vault yet.
       onclick={onUnlock}
     >
       <span
-        class="grid size-12 place-items-center border border-current/25"
+        class="grid size-12 place-items-center"
         aria-hidden="true"
       >
         {#if card.keyKind === IdentityKeyKind.Pin}

@@ -38,8 +38,8 @@
   --dim: var(--workspace-muted);
   --accent: var(--workspace-selected);
   --accent-foreground: var(--foreground);
-  --border: var(--workspace-line);
-  --input: color-mix(in srgb, var(--border) 80%, var(--dim));
+  --border: transparent;
+  --input: var(--workspace-input);
   --ring: var(--foreground);
   --success: var(--workspace-success);
   --warning: var(--workspace-warning);
@@ -115,10 +115,6 @@
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-
   html,
   body {
     width: 100%;
@@ -150,11 +146,6 @@
     cursor: pointer;
   }
 
-  :where(button:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-
   #app {
     width: 100%;
     max-width: 100%;
@@ -184,19 +175,15 @@
   .vault-startup-icon {
     width: 3rem;
     height: 3rem;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
-    box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 9%);
   }
 
   .vault-startup-indicator {
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 2px solid
-      color-mix(in srgb, var(--muted-foreground) 22%, transparent);
-    border-top-color: var(--foreground);
-    border-radius: 9999px;
-    animation: vault-startup-spin 800ms linear infinite;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--workspace-ink);
+    animation: vault-startup-pulse 1.2s ease-in-out infinite alternate;
   }
 
   .vault-startup-message {
@@ -207,7 +194,7 @@
   }
 
   .vault-startup-shell[data-state="unavailable"] .vault-startup-indicator {
-    border-color: color-mix(in srgb, var(--destructive) 55%, transparent);
+    background: var(--destructive);
     animation: none;
   }
 
@@ -215,9 +202,10 @@
     color: var(--foreground);
   }
 
-  @keyframes vault-startup-spin {
+  @keyframes vault-startup-pulse {
     to {
-      transform: rotate(1turn);
+      opacity: 0.4;
+      transform: scale(0.78);
     }
   }
 
@@ -240,9 +228,9 @@
   }
 
   /* Phones: the shell fills the screen under the sticky header (a 2.5rem
-   * control, 0.5rem padding on each side and its border). */
+   * control with 0.5rem padding on each side). */
   .authenticated-shell {
-    --app-header-height: calc(3.5rem + 1px);
+    --app-header-height: 3.5rem;
     min-height: calc(100svh - var(--app-header-height));
   }
 
@@ -287,18 +275,127 @@
   }
 }
 
-.nk-stage :where(
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="hidden"], [type="color"]),
-  textarea,
-  select
-) {
+.nk-stage
+  :where(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="file"],
+      [type="hidden"],
+      [type="color"]
+    ),
+    textarea,
+    select
+  ) {
   border-radius: var(--radius);
   background-color: var(--workspace-input);
   color: var(--workspace-ink);
 }
 
-@media (forced-colors: none) {
-  .nk-stage :focus-visible { outline-color: var(--ring); }
+/* Filled states apply inside the vault and to controls rendered in a portal. */
+:is(#app, :root)
+  :is(
+    button,
+    a[href],
+    summary,
+    input,
+    textarea,
+    select,
+    [role="radio"],
+    [role="tab"],
+    [role="option"],
+    [role="menuitem"],
+    [tabindex]
+  ):focus-visible {
+  outline: none;
+  box-shadow: none;
+  background-color: var(--workspace-focus-fill);
+  color: var(--workspace-focus-ink);
+}
+:root
+  :is(button, a[href], summary, [role="radio"], [role="tab"]):focus-visible
+  :where(strong, small, span, svg) {
+  color: inherit;
+}
+:root :is(input, textarea, select)[aria-invalid="true"]:not(:focus-visible) {
+  background-color: color-mix(
+    in srgb,
+    var(--destructive) 15%,
+    var(--workspace-input)
+  );
+}
+:root label:has(> input:is([type="radio"], [type="checkbox"]):focus-visible) {
+  border-radius: var(--radius);
+  background-color: var(--workspace-focus-fill);
+  color: var(--workspace-focus-ink);
+}
+:root input:is([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  display: inline-grid;
+  box-sizing: border-box;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  place-content: center;
+  vertical-align: middle;
+  border: 0;
+  border-radius: 4px;
+  color: var(--background);
+  background-color: color-mix(
+    in srgb,
+    var(--workspace-muted) 58%,
+    var(--workspace-input)
+  );
+  cursor: pointer;
+}
+:root input[type="radio"] {
+  border-radius: 50%;
+}
+:root input:is([type="checkbox"], [type="radio"]):checked {
+  background-color: var(--foreground);
+}
+:root input[type="radio"]:checked::after {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--background);
+}
+:root input[type="checkbox"]:checked::after {
+  content: "";
+  width: 0.625rem;
+  height: 0.5rem;
+  background: var(--background);
+  clip-path: polygon(0 52%, 15% 36%, 38% 61%, 85% 4%, 100% 19%, 39% 94%);
+}
+@media (forced-colors: active) {
+  :root :focus-visible,
+  :root label:has(> input:focus-visible) {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background-color: Highlight;
+  }
+  :root input:is([type="checkbox"], [type="radio"]) {
+    forced-color-adjust: none;
+    background-color: GrayText;
+  }
+  :root input:is([type="checkbox"], [type="radio"]):checked {
+    background-color: CanvasText;
+  }
+  :root input:is([type="checkbox"], [type="radio"]):checked::after {
+    background: Canvas;
+  }
+  :root input:is([type="checkbox"], [type="radio"]):focus-visible {
+    background-color: Highlight;
+  }
+  :root
+    input:is([type="checkbox"], [type="radio"]):checked:focus-visible::after {
+    background: HighlightText;
+  }
 }
 
 /* Touch browsers zoom into fields set smaller than 16px when focused.
@@ -340,6 +437,14 @@ main .markdown-body {
   --borderColor-done-emphasis: var(--success);
 }
 
+main .markdown-body :is(h1, h2, blockquote, td, th, tr, kbd, hr) {
+  border: 0;
+  box-shadow: none;
+}
+main .markdown-body hr {
+  height: 1.5rem;
+  background: transparent;
+}
 main .markdown-body a {
   text-decoration: underline;
 }

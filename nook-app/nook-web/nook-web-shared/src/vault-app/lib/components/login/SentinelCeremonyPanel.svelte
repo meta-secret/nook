@@ -107,7 +107,7 @@
 </script>
 
 <section
-  class="space-y-5 rounded-lg border border-border/60 bg-muted/10 p-4"
+  class="space-y-5 rounded-lg bg-muted/10 p-4"
   data-testid="sentinel-ceremony-panel"
 >
   <div class="space-y-1">
@@ -144,7 +144,7 @@
   {:else}
     <div class="space-y-4" data-testid="sentinel-unlock-initiator">
       <div
-        class="flex items-center justify-between gap-3 rounded-md border border-primary/25 bg-primary/5 px-3 py-2"
+        class="flex items-center justify-between gap-3 rounded-md bg-primary/5 px-3 py-2"
         role="status"
         data-testid="sentinel-unlock-progress"
       >
@@ -178,7 +178,7 @@
           </label>
           <textarea
             id="sentinel-unlock-request"
-            class="min-h-28 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="min-h-28 w-full rounded-lg bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
             readonly
             data-testid="sentinel-unlock-request-output"
             value={vault.sentinelUnlockRequest}></textarea>
@@ -207,7 +207,7 @@
         </label>
         <textarea
           id="sentinel-unlock-response-input"
-          class="min-h-24 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="min-h-24 w-full rounded-lg bg-background px-3 py-2 font-mono text-xs leading-snug text-foreground"
           data-testid="sentinel-unlock-response-input"
           placeholder={vault.t(
             I18N_KEYS.ArchitectureModesSentinelUnlockResponsePlaceholder,

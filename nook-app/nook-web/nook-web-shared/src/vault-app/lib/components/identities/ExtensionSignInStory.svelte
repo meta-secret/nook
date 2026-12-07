@@ -70,7 +70,6 @@
   .connection::before {
     content: '';
     flex: 1;
-    border-top: 1px solid var(--border);
   }
   @container (width < 18rem) {
     .moments { grid-template-columns: 1fr; gap: 0.875rem; }

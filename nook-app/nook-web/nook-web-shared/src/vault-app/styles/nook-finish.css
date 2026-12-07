@@ -11,16 +11,13 @@
   }
   .nk-plate {
     min-width: 0;
-    --nk-edge: var(--border);
     --nk-face: var(--workspace-input);
     color: var(--foreground);
   }
   .nk-plate:enabled:is(:hover, :focus-visible) {
-    --nk-edge: var(--muted-foreground);
     --nk-face: var(--workspace-hover);
   }
   .nk-plate.nk-identity-menu-lead {
-    --nk-edge: var(--primary);
     --nk-face: var(--primary);
     color: var(--primary-foreground);
   }
@@ -36,13 +33,5 @@
     opacity: 0.6;
     cursor: default;
   }
-  .nk-plate:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-  @media (forced-colors: active) {
-    .nk-plate { border-color: ButtonText; }
-    .nk-plate:disabled { border-color: GrayText; }
-    .nk-plate:focus-visible { outline-color: Highlight; }
-  }
+
 }

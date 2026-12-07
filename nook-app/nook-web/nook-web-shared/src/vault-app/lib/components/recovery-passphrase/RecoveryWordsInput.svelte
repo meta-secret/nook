@@ -60,9 +60,9 @@ shows under the field, naming the words it refused.
   </label>
   <input
     {id}
-    class="h-10 w-full border bg-card px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 {refused
-      ? 'border-destructive'
-      : 'border-border'}"
+    class="h-10 w-full bg-card px-3 font-mono text-sm text-foreground disabled:opacity-60 {refused
+      ? ''
+      : ''}"
     type="text"
     autocomplete="off"
     autocapitalize="none"
@@ -84,7 +84,7 @@ shows under the field, naming the words it refused.
       {#each suggested as word (word)}
         <button
           type="button"
-          class="inline-flex h-8 items-center border border-dashed border-border px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          class="inline-flex h-8 items-center px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
           data-testid="{testId}-suggestion"
           data-word={word}
           {disabled}

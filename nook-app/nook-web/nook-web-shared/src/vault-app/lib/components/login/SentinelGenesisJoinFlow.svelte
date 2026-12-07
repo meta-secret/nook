@@ -189,7 +189,7 @@
 </script>
 
 <section
-  class="mt-6 space-y-4 border-t border-border pt-6"
+  class="mt-6 space-y-4 pt-6"
   data-testid="sentinel-genesis-participant-step"
 >
   <div class="space-y-1">
@@ -206,7 +206,7 @@
   </div>
 
   {#if sentinelOnboardingPackage.trim()}
-    <div class="rounded-lg border border-primary/25 bg-primary/5 p-4">
+    <div class="rounded-lg bg-primary/5 p-4">
       <p class="text-xs leading-relaxed text-muted-foreground">
         {vault.t(I18N_KEYS.LoginSentinelOnboardingMemberSecurity)}
       </p>
@@ -224,7 +224,7 @@
     </div>
   {:else if generatedParticipantResponse}
     <div
-      class="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-4"
+      class="space-y-3 rounded-lg bg-muted/10 p-4"
       data-testid="sentinel-genesis-join-response"
     >
       <div class="space-y-1">
@@ -244,7 +244,7 @@
         <div class="space-y-2">
           <textarea
             id="sentinel-generated-response"
-            class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+            class="min-h-20 w-full rounded-md bg-background px-3 py-2 font-mono text-xs"
             readonly
             data-testid="sentinel-genesis-generated-response"
             value={generatedParticipantResponseLink}></textarea>
@@ -291,7 +291,7 @@
     </p>
   {:else if sentinelInvitationRequest.trim()}
     <div
-      class="rounded-lg border border-primary/25 bg-primary/5 p-4"
+      class="rounded-lg bg-primary/5 p-4"
       data-testid="sentinel-genesis-connect-card"
     >
       <p class="text-sm font-semibold text-foreground">
@@ -313,7 +313,7 @@
     </div>
   {:else if !sentinelOnboardingPackage.trim()}
     <div
-      class="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-4"
+      class="space-y-3 rounded-lg bg-muted/10 p-4"
       data-testid="sentinel-genesis-invitation-required"
     >
       <p class="text-sm font-semibold text-foreground">
@@ -330,7 +330,7 @@
       </label>
       <textarea
         id="sentinel-participant-request"
-        class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-20 w-full rounded-md bg-background px-3 py-2 font-mono text-xs"
         data-testid="sentinel-genesis-join-request-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisJoinRequestPlaceholder,
@@ -358,7 +358,7 @@
   {/if}
 
   {#if !sentinelOnboardingPackage.trim()}
-    <div class="space-y-2 border-t border-border pt-4">
+    <div class="space-y-2 pt-4">
       <p class="text-xs font-medium text-foreground">
         {vault.t(I18N_KEYS.LoginSentinelGenesisJoinShareTitle)}
       </p>
@@ -373,7 +373,7 @@
       </label>
       <textarea
         id="sentinel-share-request"
-        class="min-h-16 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-16 w-full rounded-md bg-background px-3 py-2 font-mono text-xs"
         data-testid="sentinel-genesis-share-request-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisJoinShareRequestPlaceholder,
@@ -388,7 +388,7 @@
       </label>
       <textarea
         id="sentinel-received-share"
-        class="min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+        class="min-h-20 w-full rounded-md bg-background px-3 py-2 font-mono text-xs"
         data-testid="sentinel-genesis-receive-share-input"
         placeholder={vault.t(
           I18N_KEYS.LoginSentinelGenesisReceiveSharePlaceholder,

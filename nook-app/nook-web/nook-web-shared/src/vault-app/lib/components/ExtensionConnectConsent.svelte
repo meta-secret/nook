@@ -182,7 +182,7 @@
 
   {#if notice.kind === ExtensionConsentWorkflowNoticeKind.Message && !isDeliveredSuccess}
     <p
-      class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
+      class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"
       role="alert"
     >
       {vault.t(notice.translationKey)}
@@ -190,7 +190,7 @@
   {:else if notice.kind === ExtensionConsentWorkflowNoticeKind.Rejected}
     {#if notice.rejection.kind === ExtensionConsentRejectionKind.WithReason}
       <p
-        class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
+        class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"
         data-extension-pairing-rejection-reason={notice.rejection.reason}
         role="alert"
       >
@@ -198,7 +198,7 @@
       </p>
     {:else}
       <p
-        class="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning"
+        class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"
         role="alert"
       >
         {vault.t(notice.translationKey)}
@@ -208,7 +208,7 @@
 
   {#if (workflowState.kind === ExtensionConsentWorkflowKind.Completed && workflowState.outcome.kind !== ExtensionConsentDeliveryOutcomeKind.Delivered) || (workflowState.kind === ExtensionConsentWorkflowKind.Failed && workflowState.phase.state === NookExtensionConsentPhaseState.Approved)}
     <p
-      class="rounded-md border border-primary/25 bg-primary/10 px-3 py-2 text-sm text-primary"
+      class="rounded-md bg-primary/10 px-3 py-2 text-sm text-primary"
       data-testid="extension-connect-approved"
     >
       {vault.t(I18N_KEYS.ExtensionConsentApprovedReopen)}
@@ -217,7 +217,7 @@
 
   {#if activity.kind === ExtensionConsentActivityKind.Working}
     <div
-      class="grid gap-2 rounded-md border border-border/50 bg-background/60 px-3 py-3"
+      class="grid gap-2 rounded-md bg-background/60 px-3 py-3"
       role="status"
       aria-live="polite"
       data-testid="extension-connect-progress"

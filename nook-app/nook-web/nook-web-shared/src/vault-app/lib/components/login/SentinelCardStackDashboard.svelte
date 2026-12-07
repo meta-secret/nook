@@ -273,7 +273,7 @@
     </header>
 
     <ol
-      class="mt-5 mb-8 grid gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-4"
+      class="mt-5 mb-8 grid gap-2 rounded-lg bg-card p-2 sm:grid-cols-4"
       data-testid="sentinel-onboarding-progress"
     >
       {#each [t(I18N_KEYS.LoginSentinelOnboardingStepKeys), t(I18N_KEYS.LoginSentinelOnboardingStepShares), t(I18N_KEYS.LoginSentinelOnboardingStepDevices), t(I18N_KEYS.LoginSentinelOnboardingStepBuild)] as label, index (label)}
@@ -291,12 +291,12 @@
         >
           <span
             class={[
-              "grid size-7 shrink-0 place-items-center rounded-full border font-mono text-xs",
+              "grid size-7 shrink-0 place-items-center rounded-full font-mono text-xs",
               index < onboardingStep
-                ? "border-success bg-success/10"
+                ? "bg-success/10"
                 : index === onboardingStep
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-foreground/15",
+                  ? "bg-primary/10 text-primary"
+                  : "",
             ]}
           >
             {#if index < onboardingStep}<Check
@@ -319,7 +319,7 @@
         </p>
         {#if onboardingStage === SentinelCardOnboardingStage.Identity}
           <div
-            class="mt-5 rounded-lg border border-border bg-card p-4"
+            class="mt-5 rounded-lg bg-card p-4"
             data-testid="sentinel-onboarding-identity"
           >
             <p class="text-xs font-medium text-primary">
@@ -335,7 +335,7 @@
         {/if}
         <div class="mt-5 space-y-3">
           <button
-            class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 rounded-lg border px-4 py-4 text-left transition ${selected === 0 ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted"}`}
+            class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 rounded-lg px-4 py-4 text-left transition ${selected === 0 ? "bg-accent" : "bg-card hover:bg-muted"}`}
             data-testid="sentinel-onboarding-create-keys"
             onclick={() => {
               selected = 0;
@@ -380,7 +380,7 @@
           {#if initiatorKeyReady && onboardingStage !== SentinelCardOnboardingStage.Identity && onboardingStage !== SentinelCardOnboardingStage.Name}
             <button
               type="button"
-              class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg border border-foreground/10 border-l-success bg-secondary/85 px-5 py-4 text-left transition hover:border-primary/60 hover:bg-accent disabled:cursor-default disabled:hover:border-foreground/10 disabled:hover:border-l-success disabled:hover:bg-secondary/85"
+              class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg bg-secondary/85 px-5 py-4 text-left transition hover:bg-accent disabled:cursor-default disabled:hover:bg-secondary/85"
               data-testid="sentinel-onboarding-name-summary-card"
               aria-label={t(I18N_KEYS.LoginVaultNameLabel)}
               disabled={status !== SentinelGenesisPhase.Inactive ||
@@ -408,7 +408,7 @@
 
           {#each participants.slice(1) as participant, index (participant.deviceId)}
             <button
-              class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 rounded-lg border px-4 py-4 text-left transition ${selected === index + 1 ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted"}`}
+              class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 rounded-lg px-4 py-4 text-left transition ${selected === index + 1 ? "bg-accent" : "bg-card hover:bg-muted"}`}
               onclick={() => (selected = index + 1)}
             >
               <span
@@ -433,7 +433,7 @@
           {/each}
 
           {#if status === SentinelGenesisPhase.CollectingParticipants && availableRosterSlots > 0}
-            <div class="border border-dashed border-border p-4">
+            <div class="p-4">
               <div class="flex items-center justify-between gap-4">
                 <div>
                   <p class="text-sm text-foreground">
@@ -469,7 +469,7 @@
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackDeviceNameLabel)}
                   <input
-                    class="mt-2 h-11 w-full border border-foreground/20 bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                    class="mt-2 h-11 w-full bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground"
                     data-testid="sentinel-genesis-participant-name"
                     maxlength="80"
                     placeholder={t(
@@ -483,7 +483,7 @@
                 >
                   {t(I18N_KEYS.LoginSentinelCardStackPublicKeyLabel)}
                   <textarea
-                    class="mt-2 min-h-24 w-full resize-y border border-foreground/20 bg-background px-3 py-3 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                    class="mt-2 min-h-24 w-full resize-y bg-background px-3 py-3 font-mono text-xs text-foreground placeholder:text-muted-foreground"
                     data-testid="sentinel-genesis-response-input"
                     placeholder={t(
                       I18N_KEYS.LoginSentinelCardStackPublicKeyPlaceholder,
@@ -492,7 +492,7 @@
                 </label>
                 {#if response}
                   <div
-                    class="border border-success/40 bg-success/5 px-3 py-3"
+                    class="bg-success/5 px-3 py-3"
                     data-testid="sentinel-genesis-authentication-ready"
                     aria-live="polite"
                   >
@@ -510,7 +510,7 @@
                   </div>
                 {:else}
                   <div
-                    class="border border-foreground/15 bg-foreground/[0.025] px-3 py-3"
+                    class="bg-foreground/[0.025] px-3 py-3"
                     data-testid="sentinel-genesis-authentication-instructions"
                   >
                     <p
@@ -538,7 +538,7 @@
 
           {#if onboardingStage === SentinelCardOnboardingStage.Roster}
             <div
-              class="flex flex-wrap items-center justify-between gap-3 border border-foreground/10 bg-foreground/[0.035] px-4 py-3"
+              class="flex flex-wrap items-center justify-between gap-3 bg-foreground/[0.035] px-4 py-3"
               data-testid="sentinel-onboarding-roster-next"
             >
               <p class="text-xs font-semibold text-foreground">
@@ -556,7 +556,7 @@
 
         {#if status === SentinelGenesisPhase.Inactive && onboardingStage === SentinelCardOnboardingStage.Name}
           <section
-            class="mt-5 rounded-lg border border-border bg-card px-5 py-5"
+            class="mt-5 rounded-lg bg-card px-5 py-5"
             data-testid="sentinel-genesis-name-step"
           >
             <div class="flex flex-wrap items-end gap-5">
@@ -572,7 +572,7 @@
                   {t(I18N_KEYS.LoginVaultNameLabel)}
                 </span>
                 <input
-                  class="mt-1 w-full border-b border-foreground/35 bg-transparent py-2 text-xl font-medium text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                  class="mt-1 w-full bg-transparent py-2 text-xl font-medium text-foreground placeholder:text-muted-foreground"
                   data-testid="sentinel-genesis-name-input"
                   placeholder={t(I18N_KEYS.LoginVaultNamePlaceholder)}
                   bind:value={name}
@@ -581,7 +581,7 @@
               <button
                 type="button"
                 disabled={!name.trim() || isBusy || actionBusy}
-                class="rounded-full border border-primary/45 bg-primary/10 px-5 py-3 text-xs font-medium text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
+                class="rounded-full bg-primary/10 px-5 py-3 text-xs font-medium text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
                 data-testid="sentinel-onboarding-continue-policy"
                 onclick={continueToPolicy}
               >
@@ -591,7 +591,7 @@
           </section>
         {:else if status === SentinelGenesisPhase.Inactive && onboardingStage === SentinelCardOnboardingStage.Policy}
           <section
-            class="mt-5 rounded-lg border border-border bg-card px-5 py-5"
+            class="mt-5 rounded-lg bg-card px-5 py-5"
             data-testid="sentinel-genesis-policy-step"
           >
             <p class="text-xs font-medium text-primary">
@@ -605,7 +605,7 @@
                   {t(I18N_KEYS.LoginSentinelCardStackThresholdPolicy)}
                 </span>
                 <span
-                  class="mt-2 grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-foreground/70"
+                  class="mt-2 grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4"
                 >
                   <Select.Root
                     type="single"
@@ -613,7 +613,7 @@
                     onValueChange={changeThreshold}
                   >
                     <Select.Trigger
-                      class="h-auto w-full gap-3 rounded-md border-0 bg-transparent p-0 text-left text-foreground shadow-none focus-visible:ring-1 focus-visible:ring-primary [&_svg]:text-muted-foreground"
+                      class="h-auto w-full gap-3 rounded-md bg-transparent p-0 text-left text-foreground shadow-none [&_svg]:text-muted-foreground"
                       data-testid="sentinel-genesis-threshold"
                       data-value={threshold}
                       aria-label={t(I18N_KEYS.LoginSentinelGenesisThreshold)}
@@ -631,7 +631,7 @@
                     <Select.Content
                       portalProps={{ disabled: true }}
                       side="top"
-                      class="max-h-80 border border-border bg-background p-1 text-foreground shadow-2xl ring-0"
+                      class="max-h-80 bg-background p-1 text-foreground shadow-2xl"
                     >
                       {#each policyDraft.thresholdChoices as option (option)}
                         <Select.Item
@@ -651,7 +651,7 @@
                     onValueChange={changeParticipantCount}
                   >
                     <Select.Trigger
-                      class="h-auto w-full gap-3 rounded-md border-0 bg-transparent p-0 text-left text-foreground shadow-none focus-visible:ring-1 focus-visible:ring-primary [&_svg]:text-muted-foreground"
+                      class="h-auto w-full gap-3 rounded-md bg-transparent p-0 text-left text-foreground shadow-none [&_svg]:text-muted-foreground"
                       data-testid="sentinel-genesis-participant-count"
                       data-value={participantCount}
                       aria-label={t(
@@ -671,7 +671,7 @@
                     <Select.Content
                       portalProps={{ disabled: true }}
                       side="top"
-                      class="max-h-80 border border-border bg-background p-1 text-foreground shadow-2xl ring-0"
+                      class="max-h-80 bg-background p-1 text-foreground shadow-2xl"
                     >
                       {#each policyDraft.participantChoices.filter( (option) => [3, 4, 5].includes(option) ) as option (option)}
                         <Select.Item
@@ -730,7 +730,7 @@
 
         {#if status === SentinelGenesisPhase.DeliveringShares || deliveries.length > 0}
           <div
-            class="mt-8 rounded-lg border border-primary/25 bg-primary/5 p-6"
+            class="mt-8 rounded-lg bg-primary/5 p-6"
             data-testid="sentinel-onboarding-delivery-actions"
           >
             <p
@@ -745,7 +745,7 @@
               {t(I18N_KEYS.LoginSentinelOnboardingVaultReadyDescription)}
             </p>
             <label
-              class="mt-5 flex cursor-pointer items-start gap-3 border border-foreground/10 bg-background/60 p-3 text-xs leading-5 text-foreground"
+              class="mt-5 flex cursor-pointer items-start gap-3 bg-background/60 p-3 text-xs leading-5 text-foreground"
             >
               <input
                 type="checkbox"
@@ -782,7 +782,7 @@
           {t(I18N_KEYS.LoginSentinelCardStackActiveConfiguration)}
         </p>
         <div
-          class="relative mt-5 overflow-hidden rounded-lg border border-border bg-card p-5 sm:p-6"
+          class="relative mt-5 overflow-hidden rounded-lg bg-card p-5 sm:p-6"
           data-testid="sentinel-onboarding-vault-summary"
           data-layout="compact"
         >
@@ -794,7 +794,7 @@
               </span>
             </div>
             <span
-              class="rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-muted-foreground"
+              class="rounded-lg bg-background px-3 py-2 text-xs font-medium text-muted-foreground"
             >
               {status === SentinelGenesisPhase.Inactive
                 ? t(I18N_KEYS.LoginSentinelCardStackPreGenesis)
@@ -808,7 +808,7 @@
             class="relative mt-5 grid gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto]"
             data-testid="sentinel-onboarding-summary-details"
           >
-            <div class="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+            <div class="min-w-0 rounded-lg bg-background px-3 py-2">
               <dt
                 class="text-xs font-medium text-muted-foreground"
               >
@@ -821,7 +821,7 @@
                 {name.trim() || t(I18N_KEYS.LoginSentinelOnboardingNotSet)}
               </dd>
             </div>
-            <div class="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+            <div class="min-w-0 rounded-lg bg-background px-3 py-2">
               <dt
                 class="text-xs font-medium text-muted-foreground"
               >
@@ -840,7 +840,7 @@
               </dd>
             </div>
             <div
-              class="border border-foreground/10 bg-background/60 px-3 py-2 sm:min-w-28"
+              class="bg-background/60 px-3 py-2 sm:min-w-28"
             >
               <dt
                 class="text-xs font-medium text-muted-foreground"
@@ -870,7 +870,7 @@
                 </p>
               </div>
               <div
-                class="border border-foreground/10 bg-background/60 p-4"
+                class="bg-background/60 p-4"
                 data-testid="sentinel-genesis-request"
               >
                 <div class="flex items-start justify-between gap-4">
@@ -898,14 +898,14 @@
                     />
                     <div class="space-y-3">
                       <textarea
-                        class="min-h-28 w-full rounded-lg border border-input bg-secondary p-3 font-mono text-xs text-foreground"
+                        class="min-h-28 w-full rounded-lg bg-secondary p-3 font-mono text-xs text-foreground"
                         readonly
                         data-testid="sentinel-genesis-request-output"
                         value={request}></textarea>
                       <Button
                         type="button"
                         variant="outline"
-                        class="border-foreground/20 bg-transparent text-foreground hover:bg-foreground/10 hover:text-foreground"
+                        class="bg-transparent text-foreground hover:bg-foreground/10 hover:text-foreground"
                         data-testid="sentinel-genesis-copy-request"
                         onclick={() =>
                           void new RequestClipboard(requestCopy).execute()}
@@ -920,7 +920,7 @@
                 {/if}
               </div>
               <p
-                class="border border-foreground/10 bg-background/60 p-3 text-xs leading-5 text-muted-foreground"
+                class="bg-background/60 p-3 text-xs leading-5 text-muted-foreground"
               >
                 {t(I18N_KEYS.LoginSentinelGenesisAtomicNotice)}
               </p>
@@ -931,7 +931,7 @@
         {#if onboardingStage !== SentinelCardOnboardingStage.Identity || status !== SentinelGenesisPhase.Inactive}
           <div class="mt-6 flex items-center gap-3 text-xs text-muted-foreground">
             <span
-              class="grid size-6 place-items-center rounded border border-foreground/20 bg-foreground/5"
+              class="grid size-6 place-items-center rounded bg-foreground/5"
               ><Check class="size-3" /></span
             >
             <span>
@@ -950,7 +950,7 @@
             </p>
             {#each memberDeliveries as delivery, index (delivery.deviceId)}
               <div
-                class="grid gap-4 border border-foreground/10 bg-card p-4 sm:grid-cols-[120px_1fr]"
+                class="grid gap-4 bg-card p-4 sm:grid-cols-[120px_1fr]"
                 data-testid="sentinel-genesis-delivery"
               >
                 <EnrollmentQrCode
@@ -965,7 +965,7 @@
                     {index + 2}
                   </p>
                   <textarea
-                    class="min-h-20 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"
+                    class="min-h-20 w-full bg-background p-3 font-mono text-xs text-foreground"
                     readonly
                     data-testid="sentinel-genesis-delivery-output"
                     value={delivery.payload}></textarea>
@@ -979,7 +979,7 @@
     </div>
 
     <footer
-      class="mt-14 border-t border-foreground/[0.08] pt-5 text-center text-xs font-medium text-muted-foreground"
+      class="mt-14 pt-5 text-center text-xs font-medium text-muted-foreground"
     >
       {t(I18N_KEYS.LoginSentinelCardStackFooter)}
     </footer>

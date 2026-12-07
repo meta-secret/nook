@@ -144,7 +144,7 @@
 
 {#snippet issuedPhrase()}
   <div
-    class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
+    class="flex flex-wrap items-center justify-between gap-x-3 bg-background px-3 py-2"
   >
     <div class="min-w-0">
       <span
@@ -286,7 +286,7 @@
           readonly
           value={enrollmentLink}
           data-testid="onboarding-link-url"
-          class="device-setup-input w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
+          class="device-setup-input w-full min-w-0 bg-background px-3 py-2 font-mono text-xs"
           onclick={(event) => event.currentTarget.select()}
         />
         <p class="text-xs text-muted-foreground">{manualJoin}</p>

@@ -422,9 +422,9 @@
           role="radio"
           aria-checked={picked}
           title={optionHint(option)}
-          class="inline-flex h-8 max-w-full items-center gap-1.5 border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
-            ? 'border-foreground/70 bg-background text-foreground'
-            : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
+          class="inline-flex h-8 max-w-full items-center gap-1.5 px-2.5 text-xs transition-colors disabled:opacity-50 {picked
+            ? 'bg-background text-foreground'
+            : 'text-muted-foreground hover:text-foreground'}"
           data-testid="onboard-key-option-{option.value}"
           disabled={isBusy || isGenerating}
           onclick={() => pickKey(pick)}
@@ -437,7 +437,7 @@
     {#if shape.kind === InviteChoiceShapeKind.S3Key}
       <button
         type="button"
-        class="inline-flex h-8 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+        class="inline-flex h-8 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
         data-testid="onboard-add-key-{provider.id}"
         disabled={isBusy || isGenerating}
         onclick={() => onAddS3Key(provider.id)}
@@ -524,9 +524,9 @@
                 {@const shape = InviteProviderChoices.shapeOf(provider)}
                 <li
                   class:guided-mount={Boolean(setupLabel)}
-                  class="grid grid-cols-[minmax(0,1fr)] gap-2 border px-3 py-2.5 text-sm transition-colors {ticked
-                    ? 'border-foreground/50 bg-accent text-foreground'
-                    : 'border-border text-muted-foreground'}"
+                  class="grid grid-cols-[minmax(0,1fr)] gap-2 px-3 py-2.5 text-sm transition-colors {ticked
+                    ? 'bg-accent text-foreground'
+                    : 'text-muted-foreground'}"
                 >
                   {#if !setupLabel || !singleMount}
                     <div class="flex w-full items-center gap-3">
@@ -710,7 +710,7 @@
                     >{vault.t(I18N_KEYS.AddDevicePassphraseLabel)}</label
                   >
                   <div
-                    class="flex items-stretch border border-border bg-background focus-within:ring-2 focus-within:ring-ring"
+                    class="flex items-stretch bg-background"
                     class:phrase-field={Boolean(setupLabel)}
                   >
                     <div class="min-w-0 flex-1">
@@ -725,7 +725,7 @@
                             event.currentTarget.form?.requestSubmit()
                           }
                         }}
-                        class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3 outline-none"
+                        class="nk-passphrase w-full min-w-0 bg-transparent px-4 py-3"
                         oninput={() => {
                           generationFailed = false
                           resetCopy()
@@ -740,7 +740,7 @@
                     </div>
                     <button
                       type="button"
-                      class="grid w-12 shrink-0 place-items-center border-l border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                      class="grid w-12 shrink-0 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                       disabled={isBusy || isGenerating}
                       data-testid="onboard-new-passphrase-btn"
                       aria-label={vault.t(I18N_KEYS.AddDeviceRegenerate)}
@@ -827,10 +827,6 @@
     font-size: 0.875rem;
     overflow-wrap: anywhere;
   }
-  .settings-trigger:focus-visible {
-    outline: 2px solid var(--setup-signal, var(--ring));
-    outline-offset: 2px;
-  }
   .settings-trigger :global(svg) {
     margin-inline-start: auto;
     flex-shrink: 0;
@@ -884,7 +880,6 @@
   }
   .phrase-field {
     align-items: stretch;
-    border-color: var(--setup-dim);
     background: var(--setup-canvas);
   }
   .phrase-field > div {
@@ -903,7 +898,6 @@
   }
   .phrase-field button {
     min-height: 44px;
-    border-color: var(--setup-rule);
   }
   .guided-editor form {
     width: 100%;

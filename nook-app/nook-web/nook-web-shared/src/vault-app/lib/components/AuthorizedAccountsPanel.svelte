@@ -476,7 +476,7 @@ for a device invite; accounts are managed on the Sync page it links to.
         </p>
       {:else}
         <ul
-          class="grid divide-y divide-border/60 border-y border-border/60"
+          class="grid"
           role={selectable ? 'radiogroup' : 'list'}
           aria-label={vault.t(I18N_KEYS.AuthorizedAccountsTitle)}
           data-testid="authorized-accounts-list"
@@ -499,9 +499,9 @@ for a device invite; accounts are managed on the Sync page it links to.
                   onclick={() => pick(account)}
                 >
                   <span
-                    class="inline-flex size-[18px] shrink-0 items-center justify-center border-2 {selected
-                      ? 'border-foreground'
-                      : 'border-muted-foreground/35'}"
+                    class="inline-flex size-[18px] shrink-0 items-center justify-center {selected
+                      ? ''
+                      : ''}"
                     aria-hidden="true"
                   >
                     {#if selected}
@@ -589,7 +589,7 @@ for a device invite; accounts are managed on the Sync page it links to.
               disabled={busy || disabled}
               placeholder={vault.t(I18N_KEYS.AuthorizedAccountsAddPlaceholder)}
               data-testid="authorized-account-email-input"
-              class="flex h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring"
+              class="flex h-9 min-w-0 flex-1 rounded-md bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50"
             />
             <Button
               type="submit"
@@ -641,7 +641,6 @@ for a device invite; accounts are managed on the Sync page it links to.
     gap: 0.75rem;
     padding: 0.65rem 0.875rem;
     background: var(--setup-canvas);
-    border: 1px solid var(--setup-dim);
     color: var(--setup-ink);
     text-align: start;
   }
@@ -655,10 +654,6 @@ for a device invite; accounts are managed on the Sync page it links to.
   .account-field[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
   }
-  .account-field:focus-visible {
-    outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
-  }
   .field-label {
     display: block;
     font-size: 0.75rem;
@@ -666,8 +661,6 @@ for a device invite; accounts are managed on the Sync page it links to.
   }
   .account-options {
     padding: 0.25rem 0.875rem;
-    border: 1px solid var(--setup-dim);
-    border-top: 0;
   }
   .account-tools {
     display: flex;

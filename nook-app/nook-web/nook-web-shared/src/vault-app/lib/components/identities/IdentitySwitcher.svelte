@@ -85,7 +85,7 @@
 
 <button
   type="button"
-  class="inline-flex min-h-10 shrink-0 items-center gap-2 border border-input bg-background px-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+  class="inline-flex min-h-10 shrink-0 items-center gap-2 bg-background px-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
   aria-label={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   title={vault.t(I18N_KEYS.WorkspaceSwitchIdentity)}
   id={switcherId}
@@ -107,7 +107,7 @@
   {#if expanded}
     {#if cards.length > 1}
       <ul
-        class="mb-2 max-h-72 overflow-y-auto overscroll-contain divide-y divide-border border border-border bg-background"
+        class="mb-2 max-h-72 overflow-y-auto overscroll-contain bg-background"
       >
         {#each cards as card (card.identityId)}
           {@const chosen = selected.identityId === card.identityId}
@@ -115,7 +115,7 @@
           <li>
             <button
               type="button"
-              class="grid w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 px-3 py-2.5 text-left hover:bg-accent focus-visible:outline-offset-[-2px] aria-pressed:bg-muted"
+              class="grid w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 px-3 py-2.5 text-left hover:bg-accent aria-pressed:bg-muted"
               data-testid="identity-switch-option"
               data-identity-id={card.identityId}
               data-status={card.status}

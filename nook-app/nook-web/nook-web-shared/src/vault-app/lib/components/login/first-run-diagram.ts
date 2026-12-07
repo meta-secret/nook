@@ -1,3 +1,4 @@
+import type { PictogramKind } from "./pictogram-kind";
 import type { Component } from "svelte";
 import {
   Fingerprint,
@@ -36,6 +37,7 @@ export type FirstRunDiagramIcon = Component<{ class: string }>;
 
 /** One box of a setup step's diagram. */
 export type FirstRunDiagramNode = {
+  readonly artwork?: PictogramKind;
   /** What the box shows: one icon, or the marks of the services it stands
    * for, side by side. */
   readonly icons: readonly [FirstRunDiagramIcon, ...FirstRunDiagramIcon[]];

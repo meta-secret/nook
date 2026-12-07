@@ -32,7 +32,7 @@
 </script>
 
 <header
-  class="flex items-center gap-3 border-b border-border pb-4 {framed
+  class="flex items-center gap-3 pb-4 {framed
     ? 'px-5 pt-5 sm:px-6'
     : ''}"
 >

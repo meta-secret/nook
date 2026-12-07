@@ -69,12 +69,12 @@
       {@const Icon = SecretTypePresentation.icon(entry.type)}
       <button
         type="button"
-        class="nk-frame-nick nk-frame-interactive flex min-h-20 items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
+        class="nk-frame-nick nk-frame-interactive flex min-h-20 items-center gap-3 px-3.5 py-3 text-left sm:px-4"
         data-testid={`item-type-${entry.testId}`}
         onclick={() => onSelect(entry.type)}
       >
         <div
-          class="flex size-10 shrink-0 items-center justify-center border border-border text-foreground"
+          class="flex size-10 shrink-0 items-center justify-center text-foreground"
         >
           <Icon class="size-5" />
         </div>
