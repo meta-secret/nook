@@ -6,14 +6,59 @@ use crate::NookDatabase;
 use nook_core::{EventId, LocalEventBytes, Sha256Hex};
 use reqwest::Client;
 
-use super::{DriveChecksum, DriveEventStore, DriveIndex, NookError};
-use crate::storage::drive_events::{ListedEventRead, ParsedLogEvent, RemoteEventRead};
+use super::{
+    DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, IndexedEvent,
+    NookError,
+};
+use crate::storage::drive_events::{
+    ListedEventRead, ParsedLogEvent, RemoteEventRead, VerifiedDriveWrite,
+};
 
 #[derive(Default)]
 struct Copies {
     files: Vec<String>,
     digests: BTreeSet<Sha256Hex>,
     missing_digest: bool,
+}
+
+impl DriveDiscovery {
+    // The create response and direct read-back can precede the feed entry.
+    // Apply the observed file before the feed so later moves and removals win.
+    pub(in crate::storage::drive_events) fn with_verified_write(
+        self,
+        id: &EventId,
+        write: VerifiedDriveWrite,
+    ) -> Result<Self, NookError> {
+        let DiscoveryState::Current(mut index) = self.0 else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        if index
+            .verified
+            .get(id)
+            .is_some_and(|prior| prior != &write.digest)
+        {
+            return Err(NookError::Drive(
+                "Drive changed an immutable event".to_owned(),
+            ));
+        }
+        index.verified.insert(id.clone(), write.digest);
+        for (file, checksum) in write.files {
+            if index
+                .files
+                .insert(
+                    file,
+                    IndexedEvent {
+                        id: id.clone(),
+                        checksum,
+                    },
+                )
+                .is_some_and(|prior| prior.id != *id)
+            {
+                return Err(NookError::CloudInventoryConflict);
+            }
+        }
+        Ok(Self(DiscoveryState::Current(index)))
+    }
 }
 
 impl DriveIndex {
@@ -113,6 +158,45 @@ mod tests {
     use nook_core::{DriveEventParent, Ed25519Signature, EventLogLocation, StoreId, VaultEvent};
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn a_removal_before_the_creation_echo_invalidates_the_verified_upload()
+    -> anyhow::Result<()> {
+        use super::super::tests::Fixture;
+        let fixture = Fixture::new()?;
+        let store = fixture.store("vault");
+        let mut discovery = DriveDiscovery::default();
+        let event = EventFixture::new()?;
+        let digest = Sha256Hex::from_bytes(&event.bytes);
+        let stub = FetchStub::install(vec![
+            Fixture::start()?,
+            Fixture::empty()?,
+            Fixture::idle("initial")?,
+            Fixture::remove("warm", "created", "after")?,
+        ])?;
+        assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
+        discovery = discovery.with_verified_write(
+            &event.event_id,
+            VerifiedDriveWrite {
+                files: BTreeMap::from([(
+                    "created".to_owned(),
+                    DriveChecksum::Known(digest.clone()),
+                )]),
+                digest,
+            },
+        )?;
+        assert!(matches!(store.discover_event_ids(&mut discovery).await,
+            Err(NookError::Drive(message)) if message == "Drive lost the last copy of an event"));
+        assert_eq!(stub.calls().len(), 4);
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
