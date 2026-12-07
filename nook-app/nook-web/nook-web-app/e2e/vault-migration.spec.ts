@@ -211,7 +211,9 @@ catalogTest(
     await expect(originalReader).toHaveCount(0)
     await page.getByRole('button', { name: 'Check this device' }).click()
     if (nextFormat) {
-      await page.getByRole('radio', { name: /Upgraded format/ }).check()
+      await expect(
+        page.getByRole('radio', { name: /Upgraded format/ }),
+      ).toBeChecked()
       await expect(
         page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
       ).toContainText('Cannot open this copy')
