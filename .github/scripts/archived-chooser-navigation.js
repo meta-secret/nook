@@ -8,6 +8,15 @@ const tag = document.querySelector('script[data-nook-archive-tag]')?.dataset
   .nookArchiveTag;
 const app = document.getElementById('app');
 if (app && tag) {
+  const style = document.createElement('style');
+  style.textContent = `
+    .nook-archive-brand { display: contents; }
+    @media (max-width: 639px) {
+      .nook-archive-brand { display: inline-flex; flex: none; flex-direction: column; align-items: center; max-inline-size: 2.5rem; }
+      .nook-archive-brand > [data-testid="header-build-version"] { max-inline-size: 100%; overflow-wrap: anywhere; font-size: .625rem; line-height: 1.15; }
+    }
+  `;
+  document.head.append(style);
   let version;
   const showVersion = () => {
     if (version?.isConnected) return;
@@ -23,7 +32,11 @@ if (app && tag) {
     version.dataset.testid = 'header-build-version';
     version.className = 'text-xs font-medium text-muted-foreground';
     version.textContent = tag;
-    wordmark.after(version);
+    const brand = document.createElement('span');
+    brand.className = 'nook-archive-brand';
+    const logo = wordmark.previousElementSibling;
+    logo.before(brand);
+    brand.append(logo, wordmark, version);
   };
   showVersion();
   new MutationObserver(showVersion).observe(app, {
