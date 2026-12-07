@@ -1,8 +1,6 @@
-/* Nook vault UI — rows, tiles, the two-pane secret list, field slots and
- * the strength meter and the access progress line. Builds on the shape
- * vocabulary in nook-identity.css. */
+/* Shared vault list, detail panes and field controls. */
 @layer components {
-  /* Square icon tile used by rows, list items and empty states. */
+  /* Icon surface shared by rows, list items and empty states. */
   .nk-tile {
     display: grid;
     place-items: center;
@@ -11,7 +9,7 @@
     height: 2.5rem;
     border: 0;
     background: var(--tile);
-    box-shadow: inset 0 1px 3px var(--pocket-shade);
+    border-radius: var(--radius);
     color: var(--muted-foreground);
   }
   .nk-tile-sm {
@@ -84,11 +82,8 @@
   /* Form field label: the slot label, outside the field. */
   .nk-field-label {
     display: inline-block;
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: 0.8125rem;
     font-weight: 500;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
     color: var(--muted-foreground);
   }
 
@@ -124,9 +119,9 @@
     padding: 0 0.75rem;
     border: 1px solid var(--border);
     background: transparent;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    letter-spacing: 0.04em;
+    border-radius: var(--radius);
+    font-size: 0.8125rem;
+    font-weight: 500;
     color: var(--muted-foreground);
     cursor: pointer;
   }
@@ -153,9 +148,11 @@
     overflow-x: auto;
     scrollbar-width: none;
     border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
   .nk-chips-track .nk-chip {
     border: 0;
+    border-radius: 0;
     border-right: 1px solid var(--border);
   }
   .nk-chips-track .nk-chip:last-child {
@@ -164,8 +161,7 @@
   .nk-chips-track .nk-chip:focus-visible {
     outline-offset: -2px;
   }
-  /* Vault sections: two engraved tabs on a hairline; the open one carries the
-   * titanium edge underneath. */
+  /* Section tabs use the active underline as well as their text color. */
   .nk-section-tabs {
     display: flex;
     gap: 1.25rem;
@@ -180,10 +176,8 @@
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: 0.875rem;
+    font-weight: 500;
     color: var(--muted-foreground);
     cursor: pointer;
   }
@@ -198,19 +192,10 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  /* A chosen plate in an in-app radio group: titanium edge, a faint titanium
-   * face and a titanium glyph; unchosen plates keep the picker's steel. */
+  /* The selected choice remains distinguishable in both themes. */
   .nk-choice-tile[aria-checked="true"] {
-    --nk-edge: linear-gradient(
-      150deg,
-      var(--titanium) 0,
-      color-mix(in srgb, var(--titanium) 45%, transparent) 9rem
-    );
-    --nk-face: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--titanium) 12%, var(--card)) 0,
-      color-mix(in srgb, var(--titanium) 5%, var(--card)) 5rem
-    );
+    --nk-edge: var(--foreground);
+    --nk-face: var(--workspace-selected);
   }
   .nk-choice-tile[aria-checked="true"] .nk-choice-icon {
     border-color: color-mix(in srgb, var(--titanium) 60%, var(--border));
@@ -288,15 +273,16 @@
     width: 100%;
     min-width: 0;
     padding: 0.75rem 0.875rem;
-    text-align: left;
+    text-align: start;
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .nk-vault-item:where(:enabled):is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--muted) 50%, var(--card));
+    background: var(--workspace-hover);
   }
   .nk-vault-item[aria-expanded="true"] {
     background: var(--accent);
-    box-shadow: inset 3px 0 0 var(--foreground);
+    color: var(--foreground);
   }
   .nk-vault-item:focus-visible {
     outline: 2px solid var(--ring);
@@ -334,17 +320,11 @@
   .nk-words b {
     font-weight: 500;
   }
-  /* Square panel for forms: no clip-path, so field popovers are not cut. */
+  /* Form panels leave room for field popovers. */
   .nk-panel {
     border: 1px solid var(--border);
-    background: var(--card)
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--card) 93%, var(--steel-hi)),
-        var(--card) 4rem
-      );
-    box-shadow: inset 2px 0 0
-      color-mix(in srgb, var(--foreground) 45%, transparent);
+    border-radius: var(--radius);
+    background: var(--card);
   }
   .nk-secret-detail {
     display: grid;
@@ -378,12 +358,8 @@
   }
   .nk-slot-label {
     grid-column: 1 / -1;
-    font-family: var(--font-mono);
-    font-size: 0.625rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    line-height: 1;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--muted-foreground);
   }
   .nk-slot-value {
@@ -441,6 +417,7 @@
     place-items: center;
     width: 2rem;
     height: 2rem;
+    border-radius: var(--radius);
     border: 0;
     background: transparent;
     color: var(--muted-foreground);
@@ -460,8 +437,7 @@
   }
 }
 
-/* Getting access to a vault: a hairline groove with a titanium segment
- * travelling along it, for as long as the work lasts. */
+/* Indeterminate progress while the vault opens. */
 @layer components {
   .nk-progress-sweep {
     position: relative;

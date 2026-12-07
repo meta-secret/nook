@@ -307,7 +307,7 @@ test.describe('passkey device-key protection', () => {
       .getByTestId('setup-navigation')
       .getByTestId('first-run-back')
     const existing = dock.getByRole('button', {
-      name: 'Authenticate',
+      name: 'Use a saved passkey',
       exact: true,
     })
     const create = dock.getByTestId('device-protection-create-new-choice')
@@ -323,7 +323,12 @@ test.describe('passkey device-key protection', () => {
     await expect(dock.getByTestId('device-protection-step')).toHaveCount(0)
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await create.press('Enter')
-    await expect(dock.getByRole('radio', { checked: true })).toBeFocused()
+    await expect(dock.getByTestId('device-protection-setup-btn')).toBeFocused()
+    await expect(dock.getByTestId('mode-group-device')).toBeHidden()
+    const advanced = dock.getByTestId('device-protection-options-toggle')
+    await expect(advanced).toHaveText('Advanced settings')
+    await advanced.press('Enter')
+    await expect(dock.getByRole('radio', { checked: true })).toBeVisible()
     await expect(existing).toBeEnabled()
     await expect(create).toHaveAttribute('aria-expanded', 'true')
     await create.press('Enter')
@@ -931,7 +936,7 @@ test.describe('passkey device-key protection', () => {
     await page.goto('/app/')
     await openFirstRunProtection(page)
     await page
-      .getByRole('button', { name: 'Authenticate', exact: true })
+      .getByRole('button', { name: 'Use a saved passkey', exact: true })
       .click()
     await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
   })

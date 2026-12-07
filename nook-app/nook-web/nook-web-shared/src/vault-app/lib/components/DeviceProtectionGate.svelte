@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DeviceProtectionStatus } from '$app-wasm'
+  import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
   import { offersFirstRunPasskeyChoices } from '$lib/vault/device-key-unlock'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
@@ -77,6 +77,10 @@
   let enrollmentForm = $state<HTMLFormElement>()
   const enrollmentId = $props.id()
   let enrolling = $state(false)
+  let advancedOpen = $state(false)
+  const showModeWarning = $derived(
+    vault.draftDeviceMode === DeviceMode.AntiHacker && !advancedOpen,
+  )
   let passkeyLabel = $state('')
   let setupWorkflow = $state(
     untrack(() =>
@@ -149,10 +153,13 @@
 
   async function toggleEnrollment(open: boolean): Promise<void> {
     enrolling = open
+    advancedOpen = false
     vault.dismissError()
     await tick()
     if (open) {
-      enrollmentForm?.querySelector<HTMLInputElement>('input:checked')?.focus()
+      enrollmentForm
+        ?.querySelector<HTMLButtonElement>('button[type="submit"]')
+        ?.focus()
     } else {
       chooseCreation?.focus()
     }
@@ -400,12 +407,16 @@
             <button
               type="button"
               bind:this={existingChoice}
-              class={authenticateFirst
+              class={authenticateFirst && !enrolling
                 ? primaryClass
                 : 'device-setup-secondary'}
               disabled={vault.isVerifying}
               data-testid="device-protection-use-existing-choice"
-              {...invited ? { 'aria-describedby': enrollmentId + '-restore' } : {}}
+              aria-describedby={invited
+                ? enrollmentId + '-restore'
+                : authenticateFirst
+                  ? enrollmentId + '-passkey-hint'
+                  : undefined}
               onclick={useExisting}
               >{vault.t(
                 invited
@@ -446,6 +457,27 @@
               />
             </div>
           {/snippet}
+          {#snippet enrollmentOptions()}
+            <details
+              class="protection-options"
+              bind:open={advancedOpen}
+              data-testid="device-protection-options"
+            >
+              <summary data-testid="device-protection-options-toggle">
+                {vault.t(I18N_KEYS.DeviceProtectionOptions)}
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div class="fields">{@render enrollmentFields()}</div>
+            </details>
+          {/snippet}
+          {#snippet modeWarning()}
+            {#if showModeWarning}
+              <p class="mode-note" id={enrollmentId + '-mode-note'}>
+                <strong>{vault.t(I18N_KEYS.DeviceProtectionModeAntiHackerTitle)}.</strong>
+                {vault.t(I18N_KEYS.DeviceProtectionModeAntiHackerDescription)}
+              </p>
+            {/if}
+          {/snippet}
           {#if onboarding}
             {#if authenticateFirst || invited}
               {#if invited}
@@ -476,7 +508,15 @@
               {:else}
                 <div class:setup-dock-row={!!firstRunContext}>
                   {@render firstRunContext?.()}
-                  {@render reusePasskey()}
+                  <div class="grid gap-2">
+                    {@render reusePasskey()}
+                    <p
+                      class="text-xs leading-5 text-muted-foreground"
+                      id={enrollmentId + '-passkey-hint'}
+                    >
+                      {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyHint)}
+                    </p>
+                  </div>
                 </div>
                 <OptionDivider {vault} />
               {/if}
@@ -490,13 +530,7 @@
                 data-testid="device-protection-create-new-choice"
                 onclick={() => void toggleEnrollment(!enrolling)}
               >
-                <span
-                  >{vault.t(
-                    I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
-                  )}<span class="sr-only">
-                    · {vault.t(I18N_KEYS.DeviceProtectionOptions)}</span
-                  ></span
-                >
+                <span>{vault.t(I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction)}</span>
                 <ChevronDown size={16} aria-hidden="true" />
               </button>
             {/if}
@@ -514,18 +548,18 @@
                   if (!vault.isVerifying) void createPasskey()
                 }}
               >
-                {@render enrollmentFields()}
+                {@render modeWarning()}
                 <button
                   type="submit"
-                  class={authenticateFirst
-                    ? 'device-setup-secondary enroll-submit'
-                    : primaryClass}
+                  class={primaryClass}
+                  aria-describedby={showModeWarning ? enrollmentId + '-mode-note' : undefined}
                   disabled={vault.isVerifying}
                   data-testid="device-protection-setup-btn"
                   >{vault.t(
-                    I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction,
+                    I18N_KEYS.DeviceProtectionSetupAction,
                   )}</button
                 >
+                {@render enrollmentOptions()}
                 {#if !creationOnly && !authenticateFirst && !invited}<button
                     type="button"
                     class="device-setup-secondary"
@@ -558,8 +592,10 @@
               </p>
             {/if}
           {:else}
+            {@render modeWarning()}
             <Button
               class={primaryClass}
+              aria-describedby={showModeWarning ? enrollmentId + '-mode-note' : undefined}
               disabled={vault.isVerifying}
               data-testid="device-protection-setup-btn"
               onclick={() => void createPasskey()}
@@ -568,15 +604,7 @@
                 ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)
                 : vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
             </Button>
-            <details data-testid="device-protection-options">
-              <summary
-                class="mx-auto w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground"
-                data-testid="device-protection-options-toggle"
-              >
-                {vault.t(I18N_KEYS.DeviceProtectionOptions)}
-              </summary>
-              <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
-            </details>
+            {@render enrollmentOptions()}
           {/if}
           {#if !creationOnly && !onboarding}
             <div class="grid justify-items-center gap-2 pt-2">
@@ -656,8 +684,7 @@
 </Card>
 
 <style>
-  .device-setup-secondary.enroll-disclosure,
-  .device-setup-secondary.enroll-submit {
+  .device-setup-secondary.enroll-disclosure {
     width: 100%;
     padding-inline: 0.8rem;
     border: 1px solid var(--input);
@@ -670,8 +697,46 @@
   .enroll-disclosure[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
   }
-  .device-setup-secondary.enroll-submit {
-    color: var(--setup-ink);
-    border-color: var(--setup-dim);
+  .protection-options {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .protection-options summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.625rem 0.875rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    list-style: none;
+  }
+  .protection-options summary::-webkit-details-marker {
+    display: none;
+  }
+  .protection-options summary:is(:hover, :focus-visible) {
+    color: var(--foreground);
+  }
+  .protection-options summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .protection-options[open] summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  .fields {
+    display: grid;
+    gap: 1rem;
+    padding: 0.875rem;
+    border-top: 1px solid var(--border);
+  }
+  .mode-note {
+    color: var(--warning);
+    font-size: 0.8125rem;
+    line-height: 1.5;
   }
 </style>

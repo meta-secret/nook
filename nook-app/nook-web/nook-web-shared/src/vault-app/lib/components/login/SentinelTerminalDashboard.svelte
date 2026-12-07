@@ -233,18 +233,16 @@
     {...status === SentinelGenesisPhase.Inactive
       ? { "data-testid": "sentinel-genesis-policy-step" }
       : {}}
-    class="mx-auto max-w-6xl overflow-hidden rounded-xl border border-border bg-card shadow-[0_0_80px_color-mix(in_srgb,var(--terminal)_8%,transparent)]"
+    class="mx-auto max-w-6xl overflow-hidden rounded-lg border border-border bg-card"
   >
     <header
       class="flex items-center justify-between border-b border-border bg-card px-5 py-3 text-xs"
     >
-      <div class="flex gap-2">
-        <span class="size-3 rounded-full bg-[#ff5f57]"></span>
-        <span class="size-3 rounded-full bg-[#febc2e]"></span>
-        <span class="size-3 rounded-full bg-[#28c840]"></span>
-      </div>
-      <span>nook://sentinel/genesis — guided setup</span>
-      <span>SLIP_0039</span>
+      <span class="inline-flex items-center gap-2 font-sans font-semibold">
+        <Terminal class="size-4" aria-hidden="true" />
+        {vault.t(I18N_KEYS.LoginSentinelDashboardTerminalTitle)}
+      </span>
+      <span>SLIP-0039</span>
     </header>
 
     <div class="grid min-h-[44rem] lg:grid-cols-[1fr_18rem]">
@@ -253,7 +251,7 @@
           class="flex items-center gap-3 border-b border-border px-6 py-5 text-muted-foreground"
         >
           <Terminal class="size-5" />
-          <span>INTERACTIVE GENESIS / SESSION 0x7F21</span>
+          <span>{vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}</span>
         </div>
         <div
           bind:this={outputElement}
@@ -287,7 +285,7 @@
             </div>
           {:else if status !== SentinelGenesisPhase.Inactive && status !== SentinelGenesisPhase.AwaitingCompletionCheck}
             <div
-              class="mt-7 space-y-5 border border-dim bg-background p-5"
+              class="mt-7 space-y-5 rounded-lg border border-border bg-background p-5"
               data-testid="sentinel-genesis-ceremony-step"
             >
               <div class="flex items-center justify-between gap-4">
@@ -299,12 +297,12 @@
                 </span>
               </div>
               <textarea
-                class="min-h-28 w-full border border-border bg-card p-3 text-xs text-foreground"
+                class="min-h-28 w-full rounded-lg border border-input bg-secondary p-3 text-xs text-foreground"
                 readonly
                 data-testid="sentinel-genesis-request-output"
                 value={request}></textarea>
               <button
-                class="inline-flex items-center gap-2 border border-dim px-4 py-2 text-xs"
+                class="inline-flex min-h-10 items-center gap-2 rounded-lg border border-input px-4 py-2 text-sm hover:bg-muted"
                 data-testid="sentinel-genesis-copy-request"
                 onclick={() =>
                   void (() => {

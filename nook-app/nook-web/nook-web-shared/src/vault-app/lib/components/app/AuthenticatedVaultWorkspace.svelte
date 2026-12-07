@@ -1,10 +1,4 @@
-<!--
-Unified identity and vault workspace. Identities are the hub. A vault page
-holds only the vault: its items and imports, with a chip that opens the
-identity. Identity management (keys, vaults, devices, sync, settings)
-adds its rail. Every page is one framed sheet: a page
-band, the scrolling page and the status line.
--->
+<!-- Authenticated vault, keyring management and focused setup flows. -->
 <script lang="ts">
   import {
     ProviderAddReturns,
@@ -59,6 +53,7 @@ band, the scrolling page and the status line.
   import { IdentitySwitch } from '$lib/components/identities/identity-switch'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
+  import WorkspaceNavigation from '$lib/components/workspace/WorkspaceNavigation.svelte'
   import {
     ManageNavEntryKind,
     ManageNavLookup,
@@ -224,6 +219,17 @@ band, the scrolling page and the status line.
     section === WorkspaceSection.Sync &&
       (vault.addProviderOpen ||
         vault.loginSetup.kind === LoginSetupKind.Active),
+  )
+  const showWorkspaceNavigation = $derived(
+    vault.isAuthenticated &&
+      Boolean(activeStoreId) &&
+      vault.firstRun === FirstRunStage.Off &&
+      vault.newIdentity === NewIdentityStage.Off &&
+      !consentPending &&
+      !addingProvider &&
+      !secretsAddOpen &&
+      section !== WorkspaceSection.Setup &&
+      section !== WorkspaceSection.AddDevice,
   )
   const barTitle = $derived(
     section === WorkspaceSection.Vault
@@ -621,6 +627,22 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
+<div class="workspace-frame" class:with-navigation={showWorkspaceNavigation}>
+  {#if showWorkspaceNavigation}
+    <WorkspaceNavigation
+      {vault}
+      {section}
+      {identityName}
+      vaultName={vaultLabel}
+      onNavigate={openSection}
+    />
+  {/if}
+  <div class="workspace-content">
+    {@render workspacePage()}
+  </div>
+</div>
+
+{#snippet workspacePage()}
 {#if vault.firstRun === FirstRunStage.Connect}
   <FirstRunConnectStep
     {vault}
@@ -788,3 +810,47 @@ band, the scrolling page and the status line.
     </div>
   </div>
 {/if}
+{/snippet}
+
+<style>
+  .workspace-frame,
+  .workspace-content {
+    display: contents;
+  }
+  .workspace-frame.with-navigation {
+    display: grid;
+    grid-template-columns: clamp(12rem, 17vw, 15rem) minmax(0, 1fr);
+    min-height: calc(100svh - 3.5rem - 1px);
+  }
+  .with-navigation > .workspace-content {
+    display: block;
+    min-width: 0;
+  }
+  .with-navigation :global(.authenticated-shell) {
+    width: 100%;
+    margin: 0;
+    height: calc(100svh - 3.5rem - 1px);
+    border: 0;
+  }
+  .with-navigation :global([data-testid='identities-workspace']),
+  .with-navigation :global([data-testid='identity-page']) {
+    margin-inline: auto;
+    padding-inline: clamp(1rem, 3vw, 2.75rem);
+  }
+  :global(.nk-stage:has(.workspace-frame.with-navigation) > .app-shell-content) {
+    max-width: none;
+    padding: 0;
+  }
+  :global(.nk-stage:has(.workspace-frame.with-navigation) .app-header-inner) {
+    max-width: none;
+  }
+  @media (width < 64rem) {
+    .workspace-frame.with-navigation {
+      display: block;
+    }
+    .with-navigation :global(.authenticated-shell) {
+      height: auto;
+      min-height: calc(100svh - 3.5rem - 54px);
+    }
+  }
+</style>

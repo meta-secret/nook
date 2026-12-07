@@ -152,7 +152,7 @@
     opacity: 0.55;
   }
   .step-navigation :global(.setup-dock-back) {
-    border: 1px dashed var(--setup-dim);
+    border: 1px solid var(--setup-rule);
     padding-inline: 0.875rem;
   }
   .step-navigation :global(.setup-dock-back:enabled:hover) {
@@ -307,7 +307,7 @@
     font-weight: 560;
   }
   .steps [aria-current='step'] .marker {
-    border: 2px solid var(--setup-emphasis, #fc6701);
+    border: 2px solid var(--setup-signal);
     background: var(--setup-signal);
     color: var(--setup-canvas);
   }
@@ -339,7 +339,8 @@
   .vault-actions :global(.setup-vault-action) {
     min-height: 44px;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--setup-dim);
+    border: 1px solid var(--setup-rule);
+    border-radius: var(--radius);
     background: var(--setup-action);
     color: var(--setup-ink);
     font-size: 0.9375rem;

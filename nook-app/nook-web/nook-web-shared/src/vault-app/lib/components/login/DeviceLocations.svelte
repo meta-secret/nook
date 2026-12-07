@@ -79,12 +79,9 @@
     padding-block: 6px clamp(16px, 2.4vw, 24px);
     text-align: center;
   }
-  :global(.dark) .locations:not(.compact) {
-    background: radial-gradient(
-      ellipse closest-side,
-      var(--recess) 24%,
-      transparent
-    );
+  .locations:not(.compact) {
+    border-block: 1px solid var(--setup-rule);
+    padding-block: 1.25rem;
   }
   .locations.receiving {
     grid-template-columns: var(--receiver-columns);

@@ -8,7 +8,7 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 const totals = { identities: 1, keys: 2, vaults: 12, unlocked: 1 }
 
 test.each([en, ru])(
-  'keeps the localized heading accessible beside the device diagram and terminal totals',
+  'shows the localized workspace heading, device diagram and keyring totals',
   (locale) => {
     const vault = VaultStateTestFixture.create()
     vault.translations = JSON.stringify(locale)
@@ -17,7 +17,7 @@ test.each([en, ru])(
     const hero = view.getByRole('region', { name: title })
     expect(
       within(hero).getByRole('heading', { name: title, level: 1 }).classList,
-    ).toContain('sr-only')
+    ).not.toContain('sr-only')
     expect(hero.querySelector('.device-setup-layout')).toBeFalsy()
     const diagram = within(view.getByRole('figure'))
     const labels = locale.first_run.guide
@@ -30,9 +30,6 @@ test.each([en, ru])(
     expect(
       diagram.getByRole('img', { name: labels.device_series }),
     ).toBeTruthy()
-    expect(
-      view.getByText(locale.workspace.identities_prompt_command),
-    ).toBeTruthy()
     const counts = within(view.getByTestId('identities-stats'))
     expect(counts.getAllByRole('term').map((term) => term.textContent)).toEqual(
       [
@@ -44,7 +41,7 @@ test.each([en, ru])(
     )
     expect(
       counts.getAllByRole('definition').map((count) => count.textContent),
-    ).toEqual(['01', '02', '12', '01'])
+    ).toEqual(['1', '2', '12', '1'])
   },
 )
 
@@ -54,7 +51,7 @@ test('shows large totals and a locked directory without implying a connected dev
   const view = render(IdentitiesHero, { vault, totals: locked })
   const counts = within(view.getByTestId('identities-stats'))
   expect(counts.getByText('125')).toBeTruthy()
-  expect(counts.getByText('00')).toBeTruthy()
+  expect(counts.getByText('0')).toBeTruthy()
   expect(within(view.getByRole('figure')).queryByRole('status')).toBeFalsy()
 })
 

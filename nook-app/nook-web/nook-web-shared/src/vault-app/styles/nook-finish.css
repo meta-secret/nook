@@ -1,225 +1,48 @@
-/* Shared steel buttons, action plates, wordmark, and stepped bands.
- * Loaded after nook-identity.css to finish the shared shapes. */
+/* Shared actions and app chrome. */
 @layer components {
-  /* Maker's lockup: a tracked label run out into a hairline that ends in a
-   * small diamond, as engraved beside the mark on a blade. */
   .nk-lockup {
     display: flex;
     align-items: center;
     min-width: 0;
   }
-  .nk-lockup::after {
-    content: "";
-    order: 1;
-    flex: 1 1 2rem;
-    max-width: 10rem;
-    height: 1px;
-    margin-left: 0.75rem;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--foreground) 34%, transparent),
-      color-mix(in srgb, var(--foreground) 10%, transparent)
-    );
-  }
-  .nk-lockup::before {
-    content: "";
-    order: 2;
-    flex: none;
-    width: 5px;
-    height: 5px;
-    margin-left: 0.25rem;
-    border: 1px solid color-mix(in srgb, var(--foreground) 40%, transparent);
-    transform: rotate(45deg);
-  }
-
-  /* Keep light actions solid. Dark actions get their brushed finish below.
-   * Keep the pointed edge on go actions and square the tip on focus. */
-  .nk-steel:not(.nk-go) {
-    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-  }
-  .nk-steel:focus-visible {
-    clip-path: none;
-  }
-  .nk-steel:hover:not(:disabled) {
-    filter: brightness(1.05);
-  }
-
-  /* Action shape by kind: a commit action (nk-steel) is cut at the top like
-   * a blade tip; an action that navigates or chooses (outline and secondary
-   * buttons, plates) is cut at its foot, the cut open to the background with
-   * a lit edge. Square again while focused so the ring shows. */
+  .nk-steel,
   .nk-cut-foot {
-    position: relative;
-    clip-path: polygon(
-      0 0,
-      100% 0,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      0 100%
-    );
+    border-radius: var(--radius);
   }
-  .nk-cut-foot::after {
-    content: "";
-    position: absolute;
-    right: -1px;
-    bottom: -1px;
-    width: 9px;
-    height: 9px;
-    pointer-events: none;
-    background: linear-gradient(
-      to top left,
-      transparent calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% - 0.75px),
-      color-mix(in srgb, var(--foreground) 20%, transparent) calc(50% + 0.75px),
-      transparent calc(50% + 0.75px)
-    );
-  }
-  .nk-cut-foot:focus-visible {
-    clip-path: none;
-  }
-  .nk-cut-foot:focus-visible::after {
-    content: none;
-  }
-
-  /* The shared frame draws a continuous 1px edge, including the diagonal.
-   * Keep the entire tile clickable and invert only the primary action. */
   .nk-plate {
     min-width: 0;
-    --nk-cut: 12px;
-    --nk-edge: var(--muted-foreground);
-    --nk-face: var(--secondary);
+    --nk-edge: var(--border);
+    --nk-face: var(--workspace-input);
     color: var(--foreground);
   }
-  .dark .nk-plate {
-    --nk-face: var(--background);
-  }
   .nk-plate:enabled:is(:hover, :focus-visible) {
-    --nk-edge: var(--foreground);
-    --nk-face: var(--accent);
+    --nk-edge: var(--muted-foreground);
+    --nk-face: var(--workspace-hover);
   }
   .nk-plate.nk-identity-menu-lead {
-    --nk-edge: var(--foreground);
+    --nk-edge: var(--primary);
     --nk-face: var(--primary);
     color: var(--primary-foreground);
   }
   .nk-plate.nk-identity-menu-lead:enabled:is(:hover, :focus-visible) {
-    --nk-face: var(--foreground);
+    --nk-face: color-mix(in srgb, var(--primary) 90%, var(--background));
   }
   .nk-plate .nk-vault-icon {
-    background: var(--card);
+    background: var(--workspace-bubble);
     color: var(--foreground);
   }
   .nk-plate:disabled {
-    --nk-face: var(--card);
-    --nk-edge: var(--border);
     color: var(--muted-foreground);
+    opacity: 0.6;
     cursor: default;
   }
-  .nk-plate:disabled > * {
-    opacity: 0.65;
-  }
   .nk-plate:focus-visible {
-    --nk-cut-in: 0px;
-    clip-path: none;
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   @media (forced-colors: active) {
-    /* System colors can flatten both layers of a clipped frame. */
-    .nk-plate {
-      clip-path: none;
-      border: 1px solid ButtonText;
-    }
-    .nk-plate::before {
-      content: none;
-    }
-    .nk-plate:disabled {
-      border-color: GrayText;
-    }
-    .nk-plate:focus-visible {
-      outline-color: Highlight;
-    }
-  }
-
-  .nk-shell {
-    position: relative;
-    isolation: isolate;
-  }
-
-  /* Stepped bands on the large structure only: the shell page band and the
-   * app header run a chunky band that steps down at 45 degrees into their
-   * hairline, like the fuller ground into the blade flat. */
-  .nk-shell-bar::after,
-  .app-header::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: -1px;
-    left: 0;
-    height: 4px;
-    pointer-events: none;
-    background: linear-gradient(
-      90deg,
-      var(--nk-step-ink) 0 calc(var(--nk-step-at, 3rem) + 3px),
-      var(--border) 0
-    );
-    clip-path: var(--nk-step-foot);
-  }
-  .app-header::after {
-    --nk-step-at: 6rem;
-  }
-}
-
-/* Keep the sheen and cut edge on the same light face as setup actions. */
-.dark .nk-steel {
-  --nk-rim: color-mix(in srgb, var(--primary-foreground) 24%, transparent);
-  --nk-sheen: linear-gradient(
-    105deg,
-    transparent 20%,
-    color-mix(in srgb, white 28%, transparent) 46%,
-    transparent 72%
-  );
-  background-image:
-    linear-gradient(
-      to top right,
-      transparent calc(50% - 0.75px),
-      var(--nk-rim) calc(50% - 0.75px),
-      var(--nk-rim) calc(50% + 0.75px),
-      transparent calc(50% + 0.75px)
-    ),
-    var(--nk-sheen);
-  background-position:
-    right top,
-    center;
-  background-size:
-    10px 10px,
-    cover;
-  background-repeat: no-repeat;
-  box-shadow:
-    inset 0 0 0 1px var(--nk-rim),
-    inset 0 -2px 0 var(--nk-rim),
-    inset 0 1px 0 var(--steel-hi);
-}
-.dark .nk-steel.nk-go {
-  background-image: var(--nk-sheen);
-  background-size: cover;
-}
-
-/* Stepped-band geometry: thick until --nk-step-at, a 45 degree step, then a
- * hairline. Declared on each band itself so the theme and the band's own
- * step apply. */
-@layer components {
-  .nk-shell-bar::after,
-  .app-header::after,
-  .nk-hero::after {
-    --nk-step-ink: color-mix(in srgb, var(--foreground) 26%, transparent);
-    --nk-step-foot: polygon(
-      0 0,
-      var(--nk-step-at, 3rem) 0,
-      calc(var(--nk-step-at, 3rem) + 3px) 3px,
-      100% 3px,
-      100% 100%,
-      0 100%
-    );
+    .nk-plate { border-color: ButtonText; }
+    .nk-plate:disabled { border-color: GrayText; }
+    .nk-plate:focus-visible { outline-color: Highlight; }
   }
 }

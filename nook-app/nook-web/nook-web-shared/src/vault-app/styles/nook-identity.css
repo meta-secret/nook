@@ -1,117 +1,17 @@
-/* Nook identity UI — shape vocabulary and shared primitives.
- * One silhouette per role, drawn with clip-path; the element fill is the
- * border colour and ::before is the face, so the border follows the cut.
- *   nk-frame          two-corner cut ........ dialogs
- *   nk-frame-keytag   deep top-right cut .... identity cards
- *   nk-frame-tab      bottom-right cut ...... hero, page bars, logs
- *   nk-frame-sheet    opposite diagonal ..... secret detail
- *   nk-frame-nick     small bottom-right .... field slots
- * Lists and banners stay square with a heavy left edge (nk-list).
- */
+/* Shared identity, vault and device workspace surfaces. */
 @layer components {
   .nk-frame,
   .nk-frame-keytag,
   .nk-frame-tab,
   .nk-frame-sheet,
   .nk-frame-nick {
-    --nk-cut: 12px;
-    --nk-cut-in: calc(var(--nk-cut) - 0.41px);
     --nk-edge: var(--border);
     --nk-face: var(--card);
-    --nk-shape: polygon(
-      0 0,
-      calc(100% - var(--nk-cut)) 0,
-      100% var(--nk-cut),
-      100% 100%,
-      var(--nk-cut) 100%,
-      0 calc(100% - var(--nk-cut))
-    );
-    --nk-shape-in: polygon(
-      0 0,
-      calc(100% - var(--nk-cut-in)) 0,
-      100% var(--nk-cut-in),
-      100% 100%,
-      var(--nk-cut-in) 100%,
-      0 calc(100% - var(--nk-cut-in))
-    );
     position: relative;
     isolation: isolate;
-    border: 0;
-    border-radius: 0;
-    background: var(--nk-edge);
-    clip-path: var(--nk-shape);
-    transition: background-color 0.2s;
-  }
-  .nk-frame::before,
-  .nk-frame-keytag::before,
-  .nk-frame-tab::before,
-  .nk-frame-sheet::before,
-  .nk-frame-nick::before {
-    content: "";
-    position: absolute;
-    inset: 1px;
-    z-index: -1;
-    pointer-events: none;
+    border: 1px solid var(--nk-edge);
+    border-radius: var(--radius);
     background: var(--nk-face);
-    clip-path: var(--nk-shape-in);
-  }
-  .nk-frame-keytag {
-    --nk-cut: 22px;
-    --nk-shape: polygon(
-      0 0,
-      calc(100% - var(--nk-cut)) 0,
-      100% var(--nk-cut),
-      100% 100%,
-      0 100%
-    );
-    --nk-shape-in: polygon(
-      0 0,
-      calc(100% - var(--nk-cut-in)) 0,
-      100% var(--nk-cut-in),
-      100% 100%,
-      0 100%
-    );
-  }
-  .nk-frame-tab,
-  .nk-frame-nick {
-    --nk-shape: polygon(
-      0 0,
-      100% 0,
-      100% calc(100% - var(--nk-cut)),
-      calc(100% - var(--nk-cut)) 100%,
-      0 100%
-    );
-    --nk-shape-in: polygon(
-      0 0,
-      100% 0,
-      100% calc(100% - var(--nk-cut-in)),
-      calc(100% - var(--nk-cut-in)) 100%,
-      0 100%
-    );
-  }
-  .nk-frame-tab {
-    --nk-cut: 12px;
-  }
-  .nk-frame-nick {
-    --nk-cut: 6px;
-  }
-  .nk-frame-sheet {
-    --nk-shape: polygon(
-      var(--nk-cut) 0,
-      100% 0,
-      100% calc(100% - var(--nk-cut)),
-      calc(100% - var(--nk-cut)) 100%,
-      0 100%,
-      0 var(--nk-cut)
-    );
-    --nk-shape-in: polygon(
-      var(--nk-cut-in) 0,
-      100% 0,
-      100% calc(100% - var(--nk-cut-in)),
-      calc(100% - var(--nk-cut-in)) 100%,
-      0 100%,
-      0 var(--nk-cut-in)
-    );
   }
   .nk-frame-interactive:where(:not(button)):is(:hover, :focus-within) {
     --nk-edge: var(--muted-foreground);
@@ -121,10 +21,9 @@
     --nk-edge: var(--muted-foreground);
     --nk-face: var(--accent);
   }
-  /* A clipped frame would also clip the keyboard focus ring. */
   button.nk-frame-interactive:focus-visible {
-    --nk-cut-in: 0px;
-    clip-path: none;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 
   .nk-action-arrow {
@@ -135,54 +34,40 @@
     color: var(--foreground);
   }
 
-  /* Lists and banners: square, heavy left edge. */
   .nk-list {
     border: 1px solid var(--border);
-    border-radius: 0;
-    background: var(--card)
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--card) 96%, var(--steel-hi)),
-        var(--card) 4rem
-      );
-    box-shadow: inset 2px 0 0
-      color-mix(in srgb, var(--foreground) 45%, transparent);
+    border-radius: var(--radius);
+    background: var(--card);
   }
   .nk-banner {
     border: 1px solid var(--border);
-    border-left-width: 3px;
-    border-radius: 0;
+    border-inline-start-width: 3px;
+    border-radius: var(--radius);
   }
   .nk-banner-success {
-    border-left-color: var(--success);
+    border-inline-start-color: var(--success);
     background: color-mix(in srgb, var(--success) 7%, var(--card));
   }
   .nk-banner-warning {
-    border-left-color: var(--warning);
+    border-inline-start-color: var(--warning);
     background: color-mix(in srgb, var(--warning) 9%, var(--card));
   }
   .nk-banner-destructive {
-    border-left-color: var(--destructive);
+    border-inline-start-color: var(--destructive);
     background: color-mix(in srgb, var(--destructive) 9%, var(--card));
   }
 
-  /* Monospace label, status tag, spec line. */
   .nk-label {
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-size: 0.75rem;
+    font-weight: 500;
     color: var(--muted-foreground);
   }
   .nk-tag {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-size: 0.75rem;
+    font-weight: 500;
     white-space: nowrap;
     color: var(--muted-foreground);
   }
@@ -312,32 +197,9 @@
   .nk-hero {
     padding: clamp(1.25rem, 4vw, 2.25rem) clamp(1.125rem, 4vw, 2.25rem);
     overflow: hidden;
-    --nk-cut: 16px;
   }
   /* Hero foot: the stepped band, its hairline polished like the edge. */
-  .nk-hero::after {
-    content: "";
-    position: absolute;
-    right: var(--nk-cut);
-    bottom: 0;
-    left: 0;
-    height: 4px;
-    pointer-events: none;
-    background:
-      linear-gradient(
-          color-mix(in srgb, var(--foreground) 30%, transparent),
-          color-mix(in srgb, var(--foreground) 30%, transparent)
-        )
-        0 0 / calc(4.5rem + 3px) 100% no-repeat,
-      linear-gradient(
-        90deg,
-        transparent,
-        color-mix(in srgb, var(--steel-hi) 45%, transparent) 62%,
-        transparent
-      );
-    clip-path: var(--nk-step-foot);
-    --nk-step-at: 4.5rem;
-  }
+
   .nk-hero-cipher {
     position: absolute;
     inset: 0;
@@ -357,176 +219,9 @@
     }
   }
   .nk-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    letter-spacing: 0.02em;
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-  }
-  .nk-terminal-hero {
-    --hero-inset: clamp(1rem, 2vw, 1.75rem);
-    --nk-cut: 16px;
-    display: grid;
-    grid-template-columns: fit-content(56%) minmax(0, 1fr);
-    align-items: center;
-    gap: 0.875rem 2rem;
-    padding: 0.875rem var(--hero-inset) 1px;
-    overflow: hidden;
-  }
-  .nk-terminal-main {
-    display: grid;
-    min-width: 0;
-    gap: 0.625rem;
-  }
-  .nk-terminal-prompt {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-  }
-  .nk-terminal-sigil {
-    color: var(--terminal);
-  }
-  .nk-terminal-output {
-    display: grid;
-    grid-template-columns: repeat(4, auto);
-    justify-content: space-between;
-    gap: clamp(1.5rem, 3vw, 2.75rem);
-  }
-  .nk-terminal-pair {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: flex-end;
-    gap: 0.1875rem;
-    line-height: 1.2;
-  }
-  .nk-terminal-pair dt {
     font-size: 0.75rem;
     font-weight: 500;
     color: var(--muted-foreground);
-  }
-  .nk-terminal-pair dd {
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    font-size: 1.5rem;
-    letter-spacing: -0.035em;
-    line-height: 1;
-  }
-  .nk-terminal-live dd {
-    color: var(--success);
-  }
-  .nk-cipher.nk-terminal-armor {
-    mask-image: linear-gradient(to right, black calc(100% - 1rem), transparent);
-    font-size: 0.75rem;
-    line-height: 1.5;
-    letter-spacing: 0.04em;
-    color: color-mix(in srgb, var(--muted-foreground) 34%, var(--card));
-  }
-  .nk-terminal-armor > span:first-child,
-  .nk-terminal-armor .nk-cipher-hot {
-    color: color-mix(in srgb, var(--muted-foreground) 60%, var(--card));
-  }
-  .nk-terminal-diagram {
-    --dot-pitch: 2px;
-    --symbol-height: calc(17 * var(--dot-pitch));
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.875rem;
-    margin-inline: calc(1px - var(--hero-inset));
-    padding: calc((47px - var(--symbol-height)) / 2) var(--hero-inset);
-    clip-path: var(--nk-shape-in);
-    background: var(--recess);
-    border-top: 1px solid var(--border);
-  }
-  .nk-terminal-location,
-  .nk-terminal-link {
-    display: flex;
-    align-items: center;
-  }
-  .nk-terminal-location {
-    gap: 0.5rem;
-    font-size: 0.8125rem;
-    line-height: 1.25;
-    font-weight: 500;
-  }
-  .nk-terminal-symbol {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: calc(2 * var(--dot-pitch));
-    height: var(--symbol-height);
-    color: var(--primary);
-  }
-  .nk-terminal-link {
-    flex: 0 1 6rem;
-    gap: 0.375rem;
-    color: var(--muted-foreground);
-  }
-  .nk-terminal-link::before,
-  .nk-terminal-link::after {
-    content: "";
-    flex: 1;
-    border-top: 2px dotted var(--input);
-  }
-  @media (width < 48rem) {
-    .nk-terminal-hero {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .nk-cipher.nk-terminal-armor {
-      display: none;
-    }
-    .nk-terminal-output {
-      gap: 0.5rem;
-    }
-    .nk-terminal-main {
-      justify-self: center;
-      width: min(100%, 25rem);
-    }
-  }
-  @media (width < 40rem) {
-    .nk-terminal-hero {
-      --hero-inset: 0.75rem;
-      gap: 0.75rem;
-      padding-top: 0.75rem;
-    }
-    .nk-terminal-prompt {
-      font-size: clamp(0.6875rem, 3.4vw, 0.75rem);
-    }
-    .nk-terminal-pair dd {
-      font-size: 1.25rem;
-    }
-    .nk-terminal-pair dt,
-    .nk-terminal-location {
-      font-size: 0.6875rem;
-    }
-    .nk-terminal-diagram {
-      --dot-pitch: 1.65px;
-      display: grid;
-      grid-template-columns: 1fr 0 1fr 0 1fr;
-      align-items: start;
-      gap: 0;
-      padding: calc((41px - var(--symbol-height)) / 2) 0.25rem;
-    }
-    .nk-terminal-location {
-      min-width: 0;
-      flex-direction: column;
-      gap: 0.3125rem;
-      padding-inline: 0.125rem;
-      text-align: center;
-      text-wrap: balance;
-      overflow-wrap: anywhere;
-    }
-    .nk-terminal-link {
-      justify-self: center;
-      width: min(16vw, 5rem, 40vw - 6rem);
-      height: var(--symbol-height);
-      gap: 0.25rem;
-    }
   }
   .nk-monogram {
     display: grid;
@@ -537,14 +232,7 @@
     font-size: 1.0625rem;
     font-weight: 600;
     letter-spacing: -0.01em;
-    clip-path: polygon(
-      0 0,
-      calc(100% - 7px) 0,
-      100% 7px,
-      100% 100%,
-      7px 100%,
-      0 calc(100% - 7px)
-    );
+    border-radius: var(--radius);
     background: var(--tile);
     color: var(--foreground);
   }
@@ -569,22 +257,6 @@
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--muted-foreground);
-  }
-  /* Status glint: a short hard line just inside the keytag's 45 degree cut,
-   * like the blade's ground edge catching light. Titanium at rest, success
-   * while the identity is unlocked. */
-  .nk-edge-glint {
-    position: absolute;
-    top: 0.84375rem;
-    right: 0.40625rem;
-    z-index: 1;
-    width: 1rem;
-    height: 2px;
-    background: color-mix(in srgb, var(--titanium) 75%, white);
-    transform: rotate(45deg);
-  }
-  .nk-frame-live .nk-edge-glint {
-    background: var(--success);
   }
   .nk-fingerprint {
     font-family: var(--font-mono);
@@ -683,16 +355,7 @@
     border: 0;
     background: var(--tile);
     color: var(--muted-foreground);
-    clip-path: polygon(
-      3px 0,
-      calc(100% - 3px) 0,
-      100% 3px,
-      100% calc(100% - 3px),
-      calc(100% - 3px) 100%,
-      3px 100%,
-      0 calc(100% - 3px),
-      0 3px
-    );
+    border-radius: var(--radius);
   }
   .nk-vault-row[data-state="open"] .nk-vault-icon,
   .nk-vault-icon.nk-vault-icon-open {
@@ -876,12 +539,7 @@
       "main"
       "status";
     border: 1px solid var(--border);
-    background: var(--background)
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--background) 96%, var(--steel-hi)),
-        var(--background) 6rem
-      );
+    background: var(--background);
   }
   /* Phones: the shell runs edge to edge and the page grows with its
    * content, so the page band stays pinned under the app header. */
@@ -921,17 +579,8 @@
     box-shadow: inset 2px 0 0 var(--success);
   }
 
-  /* Primary action that takes you somewhere: pointed right edge. */
   .nk-go {
-    border-radius: 0;
-    padding-right: 1.375rem;
-    clip-path: polygon(
-      0 0,
-      calc(100% - 9px) 0,
-      100% 50%,
-      calc(100% - 9px) 100%,
-      0 100%
-    );
+    border-radius: var(--radius);
   }
 }
 

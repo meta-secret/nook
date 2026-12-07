@@ -144,9 +144,10 @@ test.each([en, ru])(
     expect(view.queryByTestId('device-protection-step')).toBeFalsy()
     const existing = view.getByRole('button', {
       name: locale.device_protection.existing_passkey_action,
+      description: locale.device_protection.existing_passkey_hint,
     })
     const register = view.getByRole('button', {
-      name: `${locale.device_protection.new_passkey_alternative_action} · ${locale.device_protection.options}`,
+      name: locale.device_protection.new_passkey_alternative_action,
     })
     expect(view.queryByTestId('device-protection-options')).toBeFalsy()
     expect(view.queryByTestId('device-protection-enrollment-form')).toBeFalsy()
@@ -165,6 +166,9 @@ test.each([en, ru])(
     expect(register.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(register)
     expect(register.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      view.getByTestId('device-protection-options-toggle').textContent?.trim(),
+    ).toBe(locale.device_protection.options)
     expect(register.getAttribute('aria-controls')).toBe(
       view.getByRole('form').id,
     )
@@ -224,6 +228,9 @@ test('the receiving device offers creation first and keeps reuse immediately ava
   expect(view.queryByTestId('device-protection-options')).toBeFalsy()
   await fireEvent.click(create)
   expect(view.getByTestId('device-protection-enrollment-form')).toBeTruthy()
+  expect(
+    view.getByTestId('device-protection-options').hasAttribute('open'),
+  ).toBe(false)
   await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -232,7 +239,7 @@ test('the receiving device offers creation first and keeps reuse immediately ava
   )
 })
 
-test('opening enrollment focuses the selected mode and submits the chosen mode and label only on confirmation', async () => {
+test('enrollment focuses confirmation and keeps advanced protection choices available', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
@@ -244,9 +251,15 @@ test('opening enrollment focuses the selected mode and submits the chosen mode a
   await fireEvent.click(view.getByTestId('device-protection-create-new-choice'))
   await waitFor(() =>
     expect(document.activeElement).toBe(
-      view.getByRole('radio', { checked: true }),
+      view.getByTestId('device-protection-setup-btn'),
     ),
   )
+  const options = view.getByTestId('device-protection-options')
+  const summary = view.getByTestId('device-protection-options-toggle')
+  expect(summary.textContent?.trim()).toBe(en.device_protection.options)
+  expect(options.hasAttribute('open')).toBe(false)
+  await fireEvent.click(summary)
+  expect(options.hasAttribute('open')).toBe(true)
   expect(create).not.toHaveBeenCalled()
   await fireEvent.click(
     view.getByRole('radio', {
@@ -255,6 +268,14 @@ test('opening enrollment focuses the selected mode and submits the chosen mode a
   )
   await fireEvent.input(view.getByTestId('device-protection-label-input'), {
     target: { value: 'Travel laptop' },
+  })
+  await fireEvent.click(summary)
+  await waitFor(() => {
+    const confirmation = view.getByTestId('device-protection-setup-btn')
+    const noteId = confirmation.getAttribute('aria-describedby')
+    expect(document.getElementById(noteId || '')?.textContent).toContain(
+      en.device_protection.mode_anti_hacker_description,
+    )
   })
   await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
   expect(create).toHaveBeenCalledExactlyOnceWith({

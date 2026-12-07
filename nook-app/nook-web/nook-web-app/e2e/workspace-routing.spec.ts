@@ -151,6 +151,34 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('identity-overview')).toBeVisible()
   })
 
+  test('navigates to an open vault’s devices and import pages from the workspace menu', async ({
+    page,
+  }) => {
+    await page.goto('/vault')
+    await connectLocalVault(page)
+    await openVaultPage(page)
+    const menu = page.getByRole('navigation', { name: 'Workspace' })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(menu.locator('a[aria-current="page"]')).toHaveAttribute(
+      'href',
+      /\/vault$/,
+    )
+    await menu.getByRole('link', { name: 'Devices' }).click()
+    await expect(page).toHaveURL(/\/devices$/)
+    await expect(menu.getByRole('link', { name: 'Devices' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    const toggle = menu.getByRole('button', { name: 'Workspace' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await menu.getByRole('link', { name: 'Import' }).click()
+    await expect(page).toHaveURL(/\/import$/)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByTestId('authenticated-shell')).toBeVisible()
+  })
+
   test('routes between primary pages', async ({ page }) => {
     await connectLocalVault(page)
     const initialHistoryLength = await page.evaluate(() => history.length)

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "github-markdown-css/github-markdown.css";
+@import "../workspace-theme.css";
 @import "./styles/nook-identity.css";
 @import "./styles/nook-identity-layout.css";
 @import "./styles/nook-finish.css";
@@ -12,84 +13,47 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Device setup and the workspace share a canvas, quiet labels and action
- * surfaces. Keep selection and action colors separate from status colors. */
+/* Workspace surfaces follow the device's saved appearance. */
 :root {
-  --radius: 0;
   color-scheme: light;
-  --background: #edf1f5;
-  --foreground: #1f2c36;
-  --card: #fff;
-  --primary: #105e67;
-  --primary-foreground: #fff;
-  --secondary: #f3f6f9;
-  --accent: #daeeef;
-  --accent-foreground: #104f58;
-  --muted-foreground: #526474;
-  --dim: var(--muted-foreground);
-  --border: #c2cdd6;
-  --input: #748594;
-  --recess: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --steel-hi: white;
-  --success: #16634e;
-  --warning: #884d09;
-  --destructive: #b52c35;
-  --pocket-shade: color-mix(in srgb, var(--foreground) 14%, transparent);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
 }
-
 .dark {
   color-scheme: dark;
-  --background: #292a2b;
-  --foreground: #f2f2ee;
-  --muted-foreground: #c1c3bf;
-  --dim: #979a96;
-  --border: #5d605e;
-  --primary: #e5e7e1;
-  --recess: #232526;
-  --secondary: #343638;
-  --primary-foreground: var(--background);
-  --accent: color-mix(in srgb, var(--foreground) 7%, var(--secondary));
-  --accent-foreground: var(--foreground);
-  --input: var(--border);
-  --card: var(--secondary);
-  --steel-hi: var(--foreground);
-  --success: #92d5bf;
-  --warning: #efc178;
-  --destructive: #ff9c99;
-  --pocket-shade: var(--recess);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
 }
-
-/* Re-evaluate aliases at each theme boundary, including portalled controls. */
 :root,
 .dark {
-  --stack-light:
-    radial-gradient(
-      circle at 50% -10%,
-      color-mix(in srgb, var(--dim) 32%, transparent) 0,
-      transparent 42%
-    ),
-    radial-gradient(circle at 15% 90%, var(--secondary) 0, transparent 36%);
+  --radius: 8px;
+  --background: var(--workspace-canvas);
+  --foreground: var(--workspace-ink);
+  --card: var(--workspace-sidebar);
   --card-foreground: var(--foreground);
-  --popover: var(--card);
+  --popover: var(--workspace-input);
   --popover-foreground: var(--foreground);
+  --primary: var(--workspace-ink);
+  --primary-foreground: var(--workspace-canvas);
+  --secondary: var(--workspace-input);
   --secondary-foreground: var(--foreground);
-  --muted: var(--secondary);
+  --muted: var(--workspace-hover);
+  --muted-foreground: var(--workspace-secondary);
+  --dim: var(--workspace-muted);
+  --accent: var(--workspace-selected);
+  --accent-foreground: var(--foreground);
+  --border: var(--workspace-line);
+  --input: color-mix(in srgb, var(--border) 80%, var(--dim));
+  --ring: var(--foreground);
+  --success: var(--workspace-success);
+  --warning: var(--workspace-warning);
+  --destructive: var(--workspace-danger);
   --destructive-foreground: var(--background);
-  --ring: var(--primary);
+  --recess: var(--workspace-rail);
+  --tile: var(--workspace-bubble);
   --titanium: var(--primary);
   --terminal: var(--primary);
-  --tile: var(--background);
-  --sidebar: var(--background);
+  --steel-hi: var(--foreground);
+  --pocket-shade: transparent;
+  --stack-light: var(--background);
+  --setup-emphasis: var(--foreground);
+  --sidebar: var(--workspace-sidebar);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -97,9 +61,16 @@
   --sidebar-accent-foreground: var(--accent-foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
+  --chart-1: light-dark(oklch(0.646 0.222 41.116), oklch(0.488 0.243 264.376));
+  --chart-2: light-dark(oklch(0.6 0.118 184.704), oklch(0.696 0.17 162.48));
+  --chart-3: light-dark(oklch(0.398 0.07 227.392), oklch(0.769 0.188 70.08));
+  --chart-4: light-dark(oklch(0.828 0.189 84.429), oklch(0.627 0.265 303.9));
+  --chart-5: light-dark(oklch(0.769 0.188 70.08), oklch(0.645 0.246 16.439));
 }
 
 @theme inline {
+  --font-sans: var(--workspace-ui-font);
+  --font-mono: var(--workspace-code-font);
   --radius-sm: var(--radius);
   --radius-md: var(--radius);
   --radius-lg: var(--radius);
@@ -160,7 +131,7 @@
 
     min-height: 100svh;
     margin: 0;
-    font-size: 16px;
+    font-size: 14px;
     line-height: 1.5;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -184,15 +155,6 @@
     outline-offset: 2px;
   }
 
-  /* Dark fields sit recessed, like pockets milled into the guard. */
-  .dark
-    :is(
-      input:not([type="checkbox"], [type="radio"], [type="range"]),
-      textarea
-    ) {
-    box-shadow: inset 0 1px 3px var(--pocket-shade);
-  }
-
   #app {
     width: 100%;
     max-width: 100%;
@@ -207,13 +169,7 @@
     min-height: 100svh;
     place-items: center;
     padding: 1.5rem;
-    background:
-      radial-gradient(
-        circle at 50% 42%,
-        color-mix(in srgb, var(--card) 82%, transparent) 0,
-        transparent 18rem
-      ),
-      var(--background);
+    background: var(--background);
   }
 
   .vault-startup-status {
@@ -329,6 +285,20 @@
   .shell-scroll::-webkit-scrollbar-thumb:hover {
     background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
   }
+}
+
+.nk-stage :where(
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"], [type="hidden"], [type="color"]),
+  textarea,
+  select
+) {
+  border-radius: var(--radius);
+  background-color: var(--workspace-input);
+  color: var(--workspace-ink);
+}
+
+@media (forced-colors: none) {
+  .nk-stage :focus-visible { outline-color: var(--ring); }
 }
 
 /* Touch browsers zoom into fields set smaller than 16px when focused.

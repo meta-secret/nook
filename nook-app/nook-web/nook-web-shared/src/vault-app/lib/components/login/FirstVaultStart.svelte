@@ -100,6 +100,7 @@
     <div class="paths" data-testid="setup-actions">
       <button
         type="button"
+        class="primary-path"
         id="first-run-create-identity-btn"
         data-testid="first-run-create-identity-btn"
         aria-labelledby="create-vault-label"
@@ -158,11 +159,20 @@
     gap: 0.25rem 0.5rem;
     min-height: 44px;
     padding: 1rem;
-    border: 1px solid var(--input);
-    background: var(--setup-action);
+    border: 1px solid var(--setup-rule);
+    border-radius: var(--radius);
+    background: var(--workspace-sidebar);
     color: var(--setup-ink);
     text-align: start;
     line-height: 1.35;
+  }
+  .paths button.primary-path {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .paths button.primary-path span {
+    color: inherit;
   }
   .paths strong {
     font-size: 1rem;
@@ -175,6 +185,9 @@
   }
   .paths :global(svg) {
     grid-area: 1 / 2 / span 2;
+  }
+  .paths button.primary-path:hover {
+    background: color-mix(in srgb, var(--primary) 90%, var(--background));
   }
   .paths button:hover {
     border-color: var(--setup-ink);
