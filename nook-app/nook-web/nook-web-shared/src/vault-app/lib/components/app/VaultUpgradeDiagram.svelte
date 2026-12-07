@@ -107,10 +107,10 @@
   }
   @media (max-width: 480px) {
     .diagram {
-      grid-template-columns: 59px minmax(0, 0.85fr) minmax(22px, 0.25fr) minmax(
-          0,
-          1.25fr
-        );
+      grid-template-columns: 59px minmax(min-content, 0.85fr) minmax(
+          22px,
+          0.25fr
+        ) minmax(0, 1.25fr);
     }
   }
 </style>
