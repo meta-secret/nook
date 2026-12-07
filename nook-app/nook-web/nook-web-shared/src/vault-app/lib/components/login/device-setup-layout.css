@@ -3,7 +3,7 @@
   --setup-max-width: 35rem;
   --setup-row-gap: 1rem;
 }
-body[data-nook-app='simple']
+body[data-nook-app="simple"]
   .nk-stage:has(> .app-shell-content .device-setup-layout)
   > .app-header
   > .app-header-inner {
@@ -154,7 +154,7 @@ body[data-nook-app='simple']
   text-decoration: none;
 }
 .device-setup-layout summary.device-setup-secondary::after {
-  content: '';
+  content: "";
   width: 0.4rem;
   height: 0.4rem;
   border: solid currentColor;
