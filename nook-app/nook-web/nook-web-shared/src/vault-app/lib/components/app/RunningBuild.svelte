@@ -14,7 +14,6 @@
   const targetSchema = simple_vault_schema()
   const capabilities = simple_release_capabilities()
   const kinds = simpleReleaseArchive.kinds
-  const copyKinds = simpleReleaseArchive.compatibilityKinds
   const fullVersion = $derived(
     build.kind === kinds.unknown ? undefined : build.version,
   )
@@ -87,16 +86,6 @@
                     ? K.ReleaseCatalogDevelopment
                     : K.ReleaseCatalogUnknown,
               )}
-        </dd>
-      </div>
-      <div>
-        <dt>{t(K.ReleaseCatalogStorageLayout)}</dt>
-        <dd>
-          {t(
-            targetSchema.format === copyKinds.baseline
-              ? K.CompatibilityBaseline
-              : K.CompatibilityIsolated,
-          )}
         </dd>
       </div>
       <div>

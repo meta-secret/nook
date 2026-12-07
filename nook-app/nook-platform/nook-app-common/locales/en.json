@@ -2960,7 +2960,6 @@
     "version_unavailable": "Version unavailable",
     "build_channel": "Build channel",
     "release_tag": "Release tag",
-    "storage_layout": "Storage layout",
     "device_versions": "Vault and keyring on this device",
     "vault_schema": "Vault storage schema",
     "keyring_schema": "Keyring envelope version",

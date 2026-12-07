@@ -2335,7 +2335,6 @@ export const I18N_KEYS = {
   ReleaseCatalogRunningApp: 'release_catalog.running_app',
   ReleaseCatalogSearch: 'release_catalog.search',
   ReleaseCatalogSource: 'release_catalog.source',
-  ReleaseCatalogStorageLayout: 'release_catalog.storage_layout',
   ReleaseCatalogTitle: 'release_catalog.title',
   ReleaseCatalogUnavailable: 'release_catalog.unavailable',
   ReleaseCatalogUndetermined: 'release_catalog.undetermined',

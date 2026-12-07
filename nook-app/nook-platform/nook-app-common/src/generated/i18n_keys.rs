@@ -2698,7 +2698,6 @@ pub const RELEASE_CATALOG_RUNNING: &str = "release_catalog.running";
 pub const RELEASE_CATALOG_RUNNING_APP: &str = "release_catalog.running_app";
 pub const RELEASE_CATALOG_SEARCH: &str = "release_catalog.search";
 pub const RELEASE_CATALOG_SOURCE: &str = "release_catalog.source";
-pub const RELEASE_CATALOG_STORAGE_LAYOUT: &str = "release_catalog.storage_layout";
 pub const RELEASE_CATALOG_TITLE: &str = "release_catalog.title";
 pub const RELEASE_CATALOG_UNAVAILABLE: &str = "release_catalog.unavailable";
 pub const RELEASE_CATALOG_UNDETERMINED: &str = "release_catalog.undetermined";

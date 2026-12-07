@@ -2960,7 +2960,6 @@
     "version_unavailable": "Версия недоступна",
     "build_channel": "Канал сборки",
     "release_tag": "Тег выпуска",
-    "storage_layout": "Формат хранения",
     "device_versions": "Хранилище и связка ключей на этом устройстве",
     "vault_schema": "Версия схемы хранения",
     "keyring_schema": "Версия оболочки связки ключей",
