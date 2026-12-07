@@ -25,7 +25,7 @@ hkdf = "0.13.0"
 pbkdf2 = { version = "0.13.0", features = ["sha2"] }
 percent-encoding = "2.3.2"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 serde_yaml = "0.9.34"
 sha2 = "0.11.3"
