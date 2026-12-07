@@ -353,16 +353,18 @@
                         >
                       {/if}
                     {/snippet}
-                    {#if release.active}
+                    {#if release.active || compatibility?.status === compatibilityKinds.incompatible}
                       <div class="mr-11">
                         <div class="flex min-h-14 items-center gap-2.5 px-3">
                           {@render releaseLabel()}
-                          <span
-                            class="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                            ><Check class="size-3.5" aria-hidden="true" />{t(
-                              K.ReleaseCatalogCurrent,
-                            )}</span
-                          >
+                          {#if release.active}
+                            <span
+                              class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                              ><Check class="size-3.5" aria-hidden="true" />{t(
+                                K.ReleaseCatalogCurrent,
+                              )}</span
+                            >
+                          {/if}
                         </div>
                         {@render migrationNote()}
                       </div>
