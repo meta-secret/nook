@@ -10,33 +10,32 @@ const app = document.getElementById('app');
 if (app && tag) {
   const style = document.createElement('style');
   style.textContent = `
-    .nook-archive-brand { display: contents; }
     @media (max-width: 639px) {
-      .nook-archive-brand { display: inline-flex; flex: none; flex-direction: column; align-items: center; max-inline-size: 2.5rem; }
-      .nook-archive-brand > [data-testid="header-build-version"] { max-inline-size: 100%; overflow-wrap: anywhere; font-size: .625rem; line-height: 1.15; }
+      header :has(> .nook-archive-version) { position: relative; }
+      header :has(> .nook-archive-version) > [data-testid="nook-logo"] { margin-block-end: .75rem; }
+      .nook-archive-version { position: absolute; inset-inline-start: 0; inset-block-start: calc(50% + .875rem); inline-size: 2.5rem; text-align: center; font-size: .625rem; line-height: 1.15; }
     }
   `;
   document.head.append(style);
   let version;
+  let wordmark;
   const showVersion = () => {
-    if (version?.isConnected) return;
-    const wordmark = app.querySelector(
-      'header [data-testid="nook-logo"] + span',
-    );
+    if (version?.isConnected && wordmark?.isConnected) return;
+    version?.remove();
+    wordmark = app.querySelector('header [data-testid="nook-logo"] + span');
     if (wordmark?.textContent !== 'Nook') return;
-    version = wordmark.parentElement?.querySelector(
-      '[data-testid="header-build-version"]',
-    );
-    if (version) return;
+    if (
+      wordmark.parentElement.querySelector(
+        '[data-testid="header-build-version"]',
+      )
+    )
+      return;
     version = document.createElement('span');
     version.dataset.testid = 'header-build-version';
-    version.className = 'text-xs font-medium text-muted-foreground';
+    version.className =
+      'nook-archive-version text-xs font-medium text-muted-foreground';
     version.textContent = tag;
-    const brand = document.createElement('span');
-    brand.className = 'nook-archive-brand';
-    const logo = wordmark.previousElementSibling;
-    logo.before(brand);
-    brand.append(logo, wordmark, version);
+    wordmark.after(version);
   };
   showVersion();
   new MutationObserver(showVersion).observe(app, {
