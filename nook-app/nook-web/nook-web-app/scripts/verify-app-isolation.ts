@@ -42,6 +42,9 @@ for (const root of [simpleRoot, sentinelRoot]) {
   ) {
     throw new Error(`Independent vault project was not built: ${root}`)
   }
+  if (!existsSync(join(root, 'dist/site-appearance.js'))) {
+    throw new Error(`Vault artifact is missing the saved-theme script: ${root}`)
+  }
   if (existsSync(join(root, 'dist/migrate.html'))) {
     throw new Error(
       `Vault artifact contains a retired migration route: ${root}`,
