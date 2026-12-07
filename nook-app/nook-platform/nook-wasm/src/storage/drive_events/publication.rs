@@ -7,6 +7,7 @@ use super::{
 use nook_core::{DriveEventParent, Sha256Hex};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 
 pub(super) struct DriveEventLookup {
     pub(super) read: RemoteEventRead,
@@ -89,7 +90,7 @@ impl DriveEventStore<'_> {
         for event in events {
             let write = self.put_drive_event(event).await?;
             let digest = write.digest.clone();
-            *discovery = std::mem::take(discovery).with_verified_write(event.event_id(), write)?;
+            *discovery = mem::take(discovery).with_verified_write(event.event_id(), write)?;
             expected.insert(event.event_id().clone());
             current = self.discover_event_ids(discovery).await?;
             if !expected.is_subset(&current) || !discovery.confirms(event.event_id(), &digest) {
