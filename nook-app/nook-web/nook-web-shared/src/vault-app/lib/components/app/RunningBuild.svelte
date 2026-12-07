@@ -32,14 +32,16 @@
     [copyKinds.retained, K.CompatibilityRetained],
     [copyKinds.staged, K.CompatibilityStaged],
   ])
-  const buildKind = $derived(
+  const runningLabel = $derived(
     build.kind === kinds.tagged
-      ? K.ReleaseCatalogPublished
-      : build.kind === kinds.preview
-        ? K.ReleaseCatalogPreview
-        : build.kind === kinds.development
-          ? K.ReleaseCatalogDevelopment
-          : K.ReleaseCatalogUnknown,
+      ? build.tag
+      : t(
+          build.kind === kinds.preview
+            ? K.ReleaseCatalogPreview
+            : build.kind === kinds.development
+              ? K.ReleaseCatalogDevelopment
+              : K.ReleaseCatalogUnknown,
+        ),
   )
   const unknown = $derived(
     check.phase === DeviceCheckPhase.Idle
@@ -64,7 +66,7 @@
     <div class="version-row">
       <dt>{t(K.ReleaseCatalogRunning)}</dt>
       <dd data-testid="release-running-build">
-        {build.kind === kinds.tagged ? build.tag : t(buildKind)}
+        {runningLabel}
       </dd>
     </div>
     {#snippet schemas(vault: string, keyring: string)}
@@ -146,10 +148,6 @@
       />
     </summary>
     <dl class="space-y-2 pb-3 text-xs">
-      <div>
-        <dt>{t(K.ReleaseCatalogBuildType)}</dt>
-        <dd>{t(buildKind)}</dd>
-      </div>
       <div>
         <dt>{t(K.ReleaseCatalogBuildVaultFormat)}</dt>
         <dd>

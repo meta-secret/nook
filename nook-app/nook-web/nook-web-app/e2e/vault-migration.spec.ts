@@ -586,6 +586,22 @@ catalogTest(
     await expect(runningSource.locator('code').last()).toBeVisible()
     await expect(runningSource).toContainText('simple-browser-keyring-v1')
     await expect(runningSource).toContainText('Vault schema this build writes')
+    const versions = page.locator('section[aria-labelledby="running-build"]')
+    await expect(
+      versions.getByText('Preview build', { exact: true }),
+    ).toHaveCount(1)
+    await expect(versions).not.toContainText('release_catalog.')
+    const languages = page.getByTestId('header-language-select')
+    await languages.click()
+    await page.getByRole('option', { name: 'Русский' }).click()
+    await expect(
+      versions.getByText('Предварительная сборка', { exact: true }),
+    ).toHaveCount(1)
+    await expect(versions).toContainText('Версия схемы хранения')
+    await expect(versions).not.toContainText('release_catalog.')
+    await languages.click()
+    await page.getByRole('option', { name: 'English' }).click()
+    await runningSource.locator('summary').focus()
     await page.keyboard.press('Space')
     await expect(runningSource.locator('code').last()).toBeHidden()
     const rowSource = page
