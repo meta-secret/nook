@@ -762,7 +762,7 @@ mod tests {
         for (data, expected) in [
             (
                 r#"{"version":2,"entries":[]}"#,
-                SimpleKeyringHeader::Other(2),
+                SimpleKeyringHeader::Other(2.into()),
             ),
             (
                 r#"{"entries":[{"version":3}],"version":1}"#,

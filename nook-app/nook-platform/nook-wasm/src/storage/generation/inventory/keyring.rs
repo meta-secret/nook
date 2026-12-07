@@ -60,7 +60,7 @@ impl KeyringReader<'_> {
             Ok(header) if header.version == LOCAL_IDENTITY_KEYRING_VERSION => {
                 SimpleKeyringHeader::V1
             }
-            Ok(header) => SimpleKeyringHeader::Other(header.version),
+            Ok(header) => SimpleKeyringHeader::Other(header.version.into()),
             Err(_) => SimpleKeyringHeader::Unknown,
         }
     }

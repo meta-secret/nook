@@ -18,22 +18,27 @@ pub struct SimpleReleaseSwitcher {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleBuildVersion {
+    Known { display: String, full: String },
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SimpleReleaseBuild {
     Tagged {
         tag: String,
-        version: String,
+        version: SimpleBuildVersion,
         commit: String,
     },
     Development {
         commit: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        version: Option<String>,
+        version: SimpleBuildVersion,
     },
     Preview {
         preview: String,
         commit: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        version: Option<String>,
+        version: SimpleBuildVersion,
     },
     Unknown,
 }
@@ -213,10 +218,13 @@ impl Release {
         (version.cmp_precedence(&Version::new(3, 0, 1)).is_ge()).then_some(Self(version))
     }
 
-    fn channel_version(&self, commit: &str) -> String {
+    fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
         let version = &self.0;
         let separator = if version.build.is_empty() { "+" } else { "." };
-        format!("{version}{separator}git.{commit:.12}")
+        SimpleBuildVersion::Known {
+            display: version.to_string(),
+            full: format!("{version}{separator}git.{commit:.12}"),
+        }
     }
 
     fn path(&self) -> String {
@@ -269,7 +277,10 @@ impl Stamp {
                 (!pinned || mount.starts_with(&path) || mount == path.trim_end_matches('/'))
                     .then_some(SimpleReleaseBuild::Tagged {
                         tag,
-                        version,
+                        version: SimpleBuildVersion::Known {
+                            display: version.clone(),
+                            full: version,
+                        },
                         commit,
                     })
             }
@@ -277,7 +288,9 @@ impl Stamp {
                 if !pinned && Self::valid_commit(&commit) =>
             {
                 Some(SimpleReleaseBuild::Development {
-                    version: base_tag.map(|base| base.channel_version(&commit)),
+                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
+                        base.channel_version(&commit)
+                    }),
                     commit,
                 })
             }
@@ -287,7 +300,9 @@ impl Stamp {
                 base_tag,
             }) if !pinned && Self::valid_commit(&commit) && Self::valid_preview(&preview) => {
                 Some(SimpleReleaseBuild::Preview {
-                    version: base_tag.map(|base| base.channel_version(&commit)),
+                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
+                        base.channel_version(&commit)
+                    }),
                     preview,
                     commit,
                 })
@@ -678,7 +693,10 @@ mod tests {
             model.build,
             SimpleReleaseBuild::Tagged {
                 tag: "v3.0.1".into(),
-                version: "3.0.1".into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.0.1".into(),
+                    full: "3.0.1".into()
+                },
                 commit: SHA.into()
             }
         );
@@ -755,7 +773,7 @@ mod tests {
                 &dev,
                 SimpleReleaseBuild::Development {
                     commit: SHA.into(),
-                    version: None,
+                    version: SimpleBuildVersion::Unknown,
                 },
             ),
             (
@@ -763,7 +781,7 @@ mod tests {
                 SimpleReleaseBuild::Preview {
                     preview: "1867".into(),
                     commit: SHA.into(),
-                    version: None,
+                    version: SimpleBuildVersion::Unknown,
                 },
             ),
         ] {
@@ -794,20 +812,31 @@ mod tests {
     }
 
     #[test]
-    fn channel_versions_report_the_release_base_and_exact_source_revision() -> serde_json::Result<()>
-    {
-        for channel in ["preview", "development"] {
-            let mut stamp = json!({"channel":channel,"commit":SHA,"baseTag":"v3.2.0-rc.1+vendor"});
-            if channel == "preview" {
-                stamp["preview"] = json!("pr-1");
+    fn channel_versions_report_the_release_base_and_exact_source_revision() {
+        for tag in ["v3.2.0-rc.1+vendor", "not-a-tag"] {
+            for stamp in [
+                json!({"channel":"preview","preview":"pr-1","commit":SHA,"baseTag":tag}),
+                json!({"channel":"development","commit":SHA,"baseTag":tag}),
+            ] {
+                let build = view(&stamp, &[], "/").build;
+                if tag == "not-a-tag" {
+                    assert_eq!(build, SimpleReleaseBuild::Unknown);
+                } else {
+                    let (SimpleReleaseBuild::Preview { version, .. }
+                    | SimpleReleaseBuild::Development { version, .. }) = build
+                    else {
+                        panic!("expected a channel build");
+                    };
+                    assert_eq!(
+                        version,
+                        SimpleBuildVersion::Known {
+                            display: "3.2.0-rc.1+vendor".into(),
+                            full: format!("3.2.0-rc.1+vendor.git.{SHA:.12}"),
+                        }
+                    );
+                }
             }
-            let build = serde_json::to_value(view(&stamp, &[], "/").build)?;
-            assert_eq!(build["version"], format!("3.2.0-rc.1+vendor.git.{SHA:.12}"));
-            assert_eq!(build["kind"], channel);
-            stamp["baseTag"] = json!("not-a-tag");
-            assert_eq!(view(&stamp, &[], "/").build, SimpleReleaseBuild::Unknown);
         }
-        Ok(())
     }
 
     #[test]

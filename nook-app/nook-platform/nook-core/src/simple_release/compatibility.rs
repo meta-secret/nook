@@ -2,7 +2,8 @@
 //! The observer never authenticates a vault or opens a wrapped key.
 mod storage;
 pub use storage::{
-    SimpleIdentityEvidence, SimpleKeyringSchema, SimpleKeyringStorage, SimpleVaultStorage,
+    KeyringEnvelopeVersion, SimpleIdentityEvidence, SimpleKeyringSchema, SimpleKeyringStorage,
+    SimpleVaultStorage,
 };
 
 use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
@@ -39,7 +40,7 @@ pub enum SimpleLocalContents {
 pub enum SimpleKeyringHeader {
     Absent,
     V1,
-    Other(u32),
+    Other(KeyringEnvelopeVersion),
     Unknown,
 }
 
@@ -210,6 +211,13 @@ impl SimpleReleaseCapabilities {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleMigrationTarget {
+    Available { version: String },
+    Unavailable,
+}
+
 #[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityRow {
@@ -217,8 +225,7 @@ pub struct SimpleCompatibilityRow {
     pub commit: String,
     pub path: String,
     pub status: SimpleCompatibilityStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub migration_target_schema_version: Option<String>,
+    pub migration_target: SimpleMigrationTarget,
     pub baseline_reader: bool,
 }
 
@@ -227,10 +234,6 @@ pub struct SimpleCompatibilityRow {
 pub struct SimpleCompatibilityGroup {
     pub vault_storage: SimpleVaultStorage,
     pub keyring_storage: SimpleKeyringStorage,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vault_schema_version: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keyring_schema_version: Option<u32>,
     pub format: VaultGenerationFormat,
     pub state: SimpleLocalState,
     pub contents: SimpleLocalContents,
@@ -388,10 +391,14 @@ impl SimpleCompatibilityReport {
                         tag: row.tag.clone(),
                         commit: row.commit.clone(),
                         path: row.path.clone(),
-                        migration_target_schema_version: reader
-                            .as_ref()
-                            .filter(|_| status == SimpleCompatibilityStatus::Migration)
-                            .map(|reader| reader.direct.schema_version().to_string()),
+                        migration_target: match (status, reader) {
+                            (SimpleCompatibilityStatus::Migration, Some(reader)) => {
+                                SimpleMigrationTarget::Available {
+                                    version: reader.direct.schema_version().to_string(),
+                                }
+                            }
+                            _ => SimpleMigrationTarget::Unavailable,
+                        },
                         baseline_reader: row.baseline
                             && status == SimpleCompatibilityStatus::Direct,
                         status,
@@ -401,19 +408,6 @@ impl SimpleCompatibilityReport {
             let vault_storage = generation.contents.vault_storage(generation.format);
             let keyring_storage = generation.keyring.storage(generation.identity_evidence);
             report.groups.push(SimpleCompatibilityGroup {
-                vault_schema_version: match &vault_storage {
-                    SimpleVaultStorage::Observed { version } => Some(version.clone()),
-                    _ => None,
-                },
-                keyring_schema_version: match &keyring_storage {
-                    SimpleKeyringStorage::Observed {
-                        envelope_version, ..
-                    }
-                    | SimpleKeyringStorage::Unsupported { envelope_version } => {
-                        Some(*envelope_version)
-                    }
-                    _ => None,
-                },
                 vault_storage,
                 keyring_storage,
                 format: generation.format,
@@ -561,15 +555,32 @@ mod tests {
             Baseline,
             SimpleLocalState::Retained,
             SimpleLocalContents::Keyring,
-            SimpleKeyringHeader::Other(7),
+            SimpleKeyringHeader::Other(7.into()),
         );
         let report = report(&[], vec![keyring_only, vault(Isolated)]);
-        let active = &report.groups[0];
-        assert_eq!(active.vault_schema_version.as_deref(), Some("2.0.0"));
-        assert_eq!(active.keyring_schema_version, Some(1));
-        let retained = &report.groups[1];
-        assert_eq!(retained.vault_schema_version, None);
-        assert_eq!(retained.keyring_schema_version, Some(7));
+        let [active, retained] = report.groups.as_slice() else {
+            panic!("expected one active and one retained copy");
+        };
+        assert_eq!(
+            active.vault_storage,
+            SimpleVaultStorage::Observed {
+                version: "2.0.0".into()
+            }
+        );
+        assert_eq!(
+            active.keyring_storage,
+            SimpleKeyringStorage::Observed {
+                version: "1.0.0".into(),
+                envelope_version: 1.into()
+            }
+        );
+        assert_eq!(retained.vault_storage, SimpleVaultStorage::Absent);
+        assert_eq!(
+            retained.keyring_storage,
+            SimpleKeyringStorage::Unsupported {
+                envelope_version: 7.into()
+            }
+        );
     }
 
     #[test]
@@ -611,18 +622,18 @@ mod tests {
             keyring_only.keyring.storage(keyring_only.identity_evidence),
             SimpleKeyringStorage::Observed {
                 version: "1.0.0".into(),
-                envelope_version: 1
+                envelope_version: 1.into()
             }
         );
         assert_eq!(
             keyring_only.contents.vault_storage(keyring_only.format),
             SimpleVaultStorage::Absent
         );
-        keyring_only.keyring = SimpleKeyringHeader::Other(9);
+        keyring_only.keyring = SimpleKeyringHeader::Other(9.into());
         assert_eq!(
             keyring_only.keyring.storage(keyring_only.identity_evidence),
             SimpleKeyringStorage::Unsupported {
-                envelope_version: 9
+                envelope_version: 9.into()
             }
         );
         let mut metadata = copy(
@@ -671,18 +682,24 @@ mod tests {
     fn migration_target_version_is_reported_only_for_a_supported_migration() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
         let available = report(&archives, vec![vault(Baseline), absent(Isolated)]);
-        let versions: BTreeMap<_, _> = rows(&available, Baseline)
-            .map(|row| {
-                (
-                    row.tag.as_str(),
-                    row.migration_target_schema_version.as_deref(),
-                )
-            })
+        let targets: BTreeMap<_, _> = rows(&available, Baseline)
+            .map(|row| (row.tag.as_str(), &row.migration_target))
             .collect();
-        assert_eq!(versions["v3.0.1"], None);
-        assert_eq!(versions["v4.0.0"], Some("2.0.0"));
+        assert_eq!(
+            targets.get("v3.0.1").copied(),
+            Some(&SimpleMigrationTarget::Unavailable)
+        );
+        assert_eq!(
+            targets.get("v4.0.0").copied(),
+            Some(&SimpleMigrationTarget::Available {
+                version: "2.0.0".into()
+            })
+        );
         let occupied = report(&archives, vec![vault(Baseline), vault(Isolated)]);
-        assert!(rows(&occupied, Baseline).all(|row| row.migration_target_schema_version.is_none()));
+        assert!(
+            rows(&occupied, Baseline)
+                .all(|row| row.migration_target == SimpleMigrationTarget::Unavailable)
+        );
     }
 
     #[test]
@@ -709,7 +726,7 @@ mod tests {
     fn header_conflict_unknown_content_and_unpublished_copies_do_not_gain_positive_results() {
         let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
         let mut base = vault(Baseline);
-        base.keyring = SimpleKeyringHeader::Other(3);
+        base.keyring = SimpleKeyringHeader::Other(3.into());
         assert_eq!(
             statuses(
                 &report(&archives, vec![base.clone(), absent(Isolated)]),
