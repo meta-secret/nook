@@ -327,28 +327,6 @@ catalogTest(
           .map((entry) => entry.name)
           .filter((name) => name.startsWith('compatibility-')),
       )
-    await expect(
-      page.getByRole('heading', { name: 'Which version opens my vault?' }),
-    ).toBeVisible()
-    const migration = page.getByRole('figure', {
-      name: 'Migration',
-      exact: true,
-    })
-    const matching = page.getByRole('figure', {
-      name: 'Version matching',
-      exact: true,
-    })
-    await expect(page.getByRole('figure')).toHaveCount(2)
-    await expect(migration.getByRole('listitem')).toHaveText([
-      'Older vault + keyring',
-      'Newer Nook migrates and verifies a copy',
-      'Upgraded vault + keyring',
-    ])
-    await expect(matching.getByRole('listitem')).toHaveText([
-      'Original vault + keyring',
-      'Select a matching Nook release',
-      'Open the original vault',
-    ])
     await expect(page.getByTestId('release-vault-schema')).toHaveText(
       'Not checked',
     )
@@ -380,7 +358,7 @@ catalogTest(
 )
 
 catalogTest(
-  'keeps the two release workflows independent and stacks their steps on phones',
+  'explains the existing vault and upgrade choices on phones in both languages',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -390,33 +368,20 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        migration: 'Перенос данных',
-        matching: 'Подбор версии',
+        title: 'Выбор версии для хранилища',
+        text: 'Выберите версию, которая читает текущий формат хранилища. Если вы подтвердите обновление, Nook создаст отдельную копию и сохранит исходное хранилище.',
       },
       {
         width: 430,
         path: '/releases/',
-        migration: 'Migration',
-        matching: 'Version matching',
+        title: 'Choosing a release for your vault',
+        text: 'Choose a release that reads your vault as stored. If you confirm an upgrade, Nook creates a separate copy and keeps the original.',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
-      let previousBottom = 0
-      for (const name of [view.migration, view.matching]) {
-        const process = page.getByRole('figure', { name, exact: true })
-        const steps = process.getByRole('listitem')
-        await expect(steps).toHaveCount(3)
-        for (const step of await steps.all()) {
-          const bounds = await step.evaluate((element) => {
-            const { top, bottom, right } = element.getBoundingClientRect()
-            return { top, bottom, right }
-          })
-          expect(bounds.top).toBeGreaterThan(previousBottom)
-          expect(bounds.right).toBeLessThanOrEqual(view.width)
-          previousBottom = bounds.bottom
-        }
-      }
+      const guide = page.getByRole('region', { name: view.title })
+      await expect(guide.getByText(view.text)).toBeVisible()
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(view.width)
