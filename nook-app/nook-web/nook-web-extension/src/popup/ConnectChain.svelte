@@ -61,7 +61,7 @@ panel lead their key ceremonies with it.
   data-testid="device-setup-chain"
   data-key={keyKind}
 >
-  <div class="chain-node is-on" aria-hidden="true">
+  <div class="chain-node chain-key is-on" aria-hidden="true">
     <span class="chain-icon">
       <svg viewBox="0 0 48 42" aria-hidden="true" fill="none">
         {#if keyKind === DeviceProtectionKeyKind.Pin}
@@ -127,7 +127,7 @@ panel lead their key ceremonies with it.
   <svg class="chain-link" viewBox="0 0 7 10" aria-hidden="true">
     <path d="m1 1 5 4-5 4z" fill="currentColor" />
   </svg>
-  <div class="chain-node is-on" aria-hidden="true">
+  <div class="chain-node chain-extension is-on" aria-hidden="true">
     <span class="chain-icon">
       <svg viewBox="0 0 48 42" aria-hidden="true">
         <rect x="3" y="7" width="38" height="27" rx="5" fill="currentColor" />
@@ -160,7 +160,7 @@ panel lead their key ceremonies with it.
   <svg class="chain-link" viewBox="0 0 7 10" aria-hidden="true">
     <path d="m1 1 5 4-5 4z" fill="currentColor" />
   </svg>
-  <div class="chain-node" aria-hidden="true">
+  <div class="chain-node chain-identity" aria-hidden="true">
     <span class="chain-icon">
       <svg viewBox="0 0 48 42" aria-hidden="true">
         <path

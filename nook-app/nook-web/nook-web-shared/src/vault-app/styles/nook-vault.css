@@ -21,6 +21,28 @@
     height: 2.75rem;
   }
 
+  .nk-tile:is(
+    [data-secret-type="login"],
+    [data-secret-type="authenticator"],
+    [data-secret-type="passkey"]
+  ) {
+    color: var(--jade-ink);
+    background: var(--jade-fill);
+  }
+
+  .nk-tile:is([data-secret-type="api-key"], [data-secret-type="seed-phrase"]) {
+    color: var(--iris-ink);
+    background: var(--iris-fill);
+  }
+
+  .nk-tile:is(
+    [data-secret-type="secure-note"],
+    [data-secret-type="file-attachment"]
+  ) {
+    color: var(--honey-ink);
+    background: var(--honey-fill);
+  }
+
   /* Rows: title + status tag, muted subline, spec line, actions. */
   .nk-row {
     display: grid;

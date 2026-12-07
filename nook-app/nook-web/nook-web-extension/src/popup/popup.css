@@ -389,9 +389,6 @@ body {
 
 /* Three functional objects show the local key, companion and identity. */
 .connect-chain {
-  --chain-metal: light-dark(#526160, #abbab8);
-  --chain-surface: light-dark(#c6d4d0, #50645f);
-  --chain-detail: light-dark(#f7faf8, #283832);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -408,12 +405,28 @@ body {
   color: var(--muted-foreground);
 }
 
+.chain-key {
+  --chain-ink: var(--jade-ink);
+  --chain-detail: var(--jade-fill);
+}
+
+.chain-extension {
+  --chain-ink: var(--iris-ink);
+  --chain-detail: var(--iris-fill);
+}
+
+.chain-identity {
+  --chain-ink: var(--honey-ink);
+  --chain-detail: var(--honey-fill);
+}
+
 .chain-icon {
+  --chain-surface: color-mix(in srgb, var(--chain-ink) 42%, var(--chain-detail));
   display: grid;
   width: 52px;
   height: 48px;
   place-items: center;
-  color: var(--workspace-muted);
+  color: var(--chain-ink);
 }
 
 .chain-icon > svg {
@@ -421,8 +434,10 @@ body {
   height: 42px;
 }
 
-.chain-node.is-on .chain-icon {
-  color: var(--chain-metal);
+@media (forced-colors: active) {
+  .chain-icon {
+    forced-color-adjust: none;
+  }
 }
 
 .chain-label {

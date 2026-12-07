@@ -1,3 +1,5 @@
+@import '../../../nook-web-shared/src/workspace-theme.css';
+
 .vault-map {
   container-type: inline-size;
   width: 100%;
@@ -26,22 +28,10 @@
 .extension-art {
   --preview-rail: color-mix(in srgb, var(--soft) 72%, var(--panel));
   --preview-selection: #dfd7cb;
-  --jade-fill: #d8ede6;
-  --jade-ink: #226351;
-  --iris-fill: #ebe3f5;
-  --iris-ink: #664b7e;
-  --honey-fill: #f1e4cc;
-  --honey-ink: #735225;
 }
 
 [data-theme='dark'] :is(.vault-map, .extension-art) {
   --preview-selection: #3a3a3a;
-  --jade-fill: #203a35;
-  --jade-ink: #a1d7bf;
-  --iris-fill: #322b42;
-  --iris-ink: #d0b8ec;
-  --honey-fill: #393023;
-  --honey-ink: #e3c18a;
 }
 
 .preview-toolbar {

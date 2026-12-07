@@ -47,7 +47,7 @@
     item: NookSecretListItem;
     /** Grid row of this entry in the two-pane vault list. */
     row: number;
-    /** First entry of the list: draws the list's top edge. */
+    /** Whether this is the first entry in the list. */
     first?: boolean;
     expanded: boolean;
     pageInteraction: SecretPageInteractionKind;
@@ -86,7 +86,9 @@
       data-testid="secret-row-toggle"
       onclick={() => onToggleExpand(item.id)}
     >
-      <span class="nk-tile nk-tile-sm"><Icon class="size-4" /></span>
+      <span class="nk-tile nk-tile-sm" data-secret-type={item.typeName}>
+        <Icon class="size-4" />
+      </span>
       <span class="min-w-0">
         <span
           class="block truncate text-[0.9375rem] font-medium text-foreground"

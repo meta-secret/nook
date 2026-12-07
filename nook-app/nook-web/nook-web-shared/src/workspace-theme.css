@@ -18,6 +18,12 @@
   --workspace-success: light-dark(#287846, #89c99a);
   --workspace-warning: light-dark(#875b12, #e9bc72);
   --workspace-danger: light-dark(#b42318, #f49289);
+  --jade-fill: light-dark(#d8ede6, #203a35);
+  --jade-ink: light-dark(#226351, #a1d7bf);
+  --iris-fill: light-dark(#ebe3f5, #322b42);
+  --iris-ink: light-dark(#664b7e, #d0b8ec);
+  --honey-fill: light-dark(#f1e4cc, #393023);
+  --honey-ink: light-dark(#735225, #e3c18a);
   --workspace-ui-font:
     -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --workspace-code-font:
@@ -30,5 +36,11 @@
   :host {
     --workspace-focus-fill: Highlight;
     --workspace-focus-ink: HighlightText;
+    --jade-fill: Canvas;
+    --iris-fill: Canvas;
+    --honey-fill: Canvas;
+    --jade-ink: CanvasText;
+    --iris-ink: CanvasText;
+    --honey-ink: CanvasText;
   }
 }
