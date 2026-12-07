@@ -124,6 +124,7 @@
 }
 
 .crypto-term[aria-pressed='true'] {
+  font-weight: 600;
   color: var(--paper);
   background: var(--ink);
 }
@@ -173,10 +174,12 @@ footer {
 .footer-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 18px;
+  gap: 4px 6px;
 }
 
 .footer-links a {
+  padding: 5px 6px;
+  border-radius: 7px;
   color: var(--muted);
   font-size: 14px;
   text-decoration: none;
@@ -184,6 +187,5 @@ footer {
 
 .footer-links a:hover {
   color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  background: var(--soft);
 }

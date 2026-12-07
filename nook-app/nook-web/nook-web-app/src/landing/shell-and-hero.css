@@ -151,8 +151,8 @@ html {
 }
 
 .locale-switch button[aria-pressed='true'] {
-  background: var(--panel);
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
   font-weight: 600;
 }
 
@@ -173,6 +173,10 @@ html {
 
 [data-theme='dark'] .sun-icon {
   color: #f7c948;
+}
+
+.theme-toggle:focus-visible .sun-icon {
+  color: inherit;
 }
 
 .theme-toggle svg {
@@ -302,6 +306,11 @@ h2 {
   font-size: 14px;
 }
 
+:is(.button.primary, button[aria-pressed='true']):focus-visible {
+  --focus-fill: var(--primary-focus-fill);
+  --focus-ink: var(--primary-focus-ink);
+}
+
 .button.primary:hover {
   background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
@@ -310,12 +319,17 @@ h2 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-top: 24px;
+  margin-top: 18px;
+  padding: 5px 8px;
+  margin-left: -8px;
+  border-radius: 8px;
   color: var(--muted);
   font-size: 14px;
-  text-underline-offset: 4px;
+  font-weight: 550;
+  text-decoration: none;
 }
 
 .hero-extension-link:hover {
   color: var(--ink);
+  background: var(--soft);
 }

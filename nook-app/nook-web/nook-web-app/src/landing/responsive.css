@@ -26,9 +26,11 @@
     top: 100%;
     inset-inline: 0;
     display: none;
-    padding: 8px 20px 16px;
-    background: var(--paper);
-    box-shadow: 0 12px 24px rgb(0 0 0 / 10%);
+    margin: 5px 12px 0;
+    width: auto;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--soft);
   }
 
   .site-header[data-menu-open] nav {

@@ -1,5 +1,5 @@
 .shell {
-  max-width: 920px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 24px 48px;
 }
@@ -20,7 +20,7 @@ footer {
 }
 
 header {
-  min-height: 68px;
+  min-height: 61px;
   padding-block: 12px;
 }
 
@@ -32,14 +32,15 @@ footer {
 
 nav a,
 footer a {
+  padding: 5px 8px;
+  border-radius: 8px;
   text-decoration: none;
 }
 
 nav a:hover,
 footer a:hover {
   color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  background: var(--soft);
 }
 
 main {
@@ -76,7 +77,13 @@ td {
 
 main a {
   color: var(--ink);
-  text-underline-offset: 3px;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+main a:hover {
+  background: var(--hover);
 }
 
 ul {
@@ -85,7 +92,7 @@ ul {
 
 table {
   width: 100%;
-  border-collapse: collapse;
+  border-spacing: 0;
   border-radius: var(--card-radius);
   overflow: hidden;
   background: var(--soft);
@@ -94,9 +101,17 @@ table {
 td,
 th {
   padding: 12px;
-  border-bottom: 1px solid var(--line);
   text-align: start;
   vertical-align: top;
+}
+
+th {
+  background: var(--hover);
+  font-weight: 600;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--panel);
 }
 
 code {
@@ -108,8 +123,7 @@ code {
 }
 
 footer {
-  padding-top: 22px;
-  border-top: 1px solid var(--line);
+  padding-block: 16px;
 }
 
 @media (max-width: 600px) {

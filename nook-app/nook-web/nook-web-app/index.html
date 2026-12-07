@@ -78,6 +78,33 @@
             d="M4 14v-2a8 8 0 0 1 16 0v3M7 19c1-2 1-5 1-7a4 4 0 1 1 8 0c0 4-.4 7-2 9m-2-9c0 3 0 6-2 9m9-3-1 3"
           />
         </symbol>
+        <symbol id="icon-mail" viewBox="0 0 24 24">
+          <rect x="3" y="5.5" width="18" height="13" rx="3" />
+          <path d="m4 7 8 6 8-6" />
+        </symbol>
+        <symbol id="icon-terminal" viewBox="0 0 24 24">
+          <path d="m5.5 7.5 4.8 4.5-4.8 4.5m7.5 0h5.5" />
+        </symbol>
+        <symbol id="icon-note" viewBox="0 0 24 24">
+          <path
+            d="M13.5 3.5H6a1.5 1.5 0 0 0-1.5 1.5v14c0 .8.7 1.5 1.5 1.5h12c.8 0 1.5-.7 1.5-1.5V9.5ZM13.5 4v5.5H19M8.5 13h7m-7 3h4"
+          />
+        </symbol>
+        <symbol id="icon-monitor" viewBox="0 0 24 24">
+          <rect x="2.5" y="4" width="19" height="13" rx="2.5" />
+          <path d="M8 20h8m-4-3v3" />
+        </symbol>
+        <symbol id="icon-devices" viewBox="0 0 24 24">
+          <path
+            d="M12 16H4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 4 5h13a1.5 1.5 0 0 1 1.5 1.5V8M7 19h4"
+          />
+          <rect x="14" y="10" width="7.5" height="11" rx="1.5" />
+        </symbol>
+        <symbol id="icon-folder" viewBox="0 0 24 24">
+          <path
+            d="M3 8V6c0-.8.7-1.5 1.5-1.5H9l2.5 3H19a1.5 1.5 0 0 1 1.5 1.5v8.5c0 .8-.7 1.5-1.5 1.5H4.5c-.8 0-1.5-.7-1.5-1.5Z"
+          />
+        </symbol>
       </defs>
     </svg>
     <a class="skip-link" href="#main-content" data-i18n="nav.skip"
@@ -284,103 +311,260 @@
             <legend class="sr-only" data-i18n="diagram.label">
               Explore vault access
             </legend>
-            <div class="diagram-bar" aria-hidden="true">
-              <span class="window-dots"><i></i><i></i><i></i></span>
-              <span data-i18n="diagram.title">Vault access</span>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <use href="#icon-vault" />
-              </svg>
+            <div class="preview-toolbar">
+              <span class="preview-brand"
+                ><img
+                  src="./nook-logo-dark-transparent.png"
+                  width="19"
+                  height="19"
+                  alt=""
+                />
+                Nook</span
+              ><span class="preview-window-title">Simple Vault</span
+              ><span class="preview-badge" data-i18n="preview.example"
+                >Preview</span
+              >
             </div>
-            <div class="path-nodes">
-              <label class="path-node">
-                <input
-                  class="sr-only"
-                  type="radio"
-                  name="vault-path"
-                  id="path-browser"
-                  aria-describedby="detail-browser"
-                  checked
-                />
-                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
-                  <rect
-                    class="illustration-fill"
-                    x="12"
-                    y="13"
-                    width="88"
-                    height="55"
-                    rx="7"
-                  />
-                  <path d="M13 25h86" />
-                  <circle cx="20" cy="19" r="1" />
-                  <circle cx="26" cy="19" r="1" />
-                  <rect
-                    class="illustration-primary"
-                    x="43"
-                    y="35"
-                    width="25"
-                    height="24"
-                    rx="5"
-                  />
-                  <circle cx="55.5" cy="46" r="4" />
-                  <path d="M47 73h18m-9-5v5" />
-                </svg>
-                <span data-i18n="diagram.browser">Your browser</span>
-              </label>
-              <label class="path-node">
-                <input
-                  class="sr-only"
-                  type="radio"
-                  name="vault-path"
-                  id="path-storage"
-                  aria-describedby="detail-storage"
-                />
-                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
-                  <path
-                    class="illustration-fill"
-                    d="M29 58a14 14 0 0 1-2-27.9A21 21 0 0 1 66 25a17 17 0 1 1 4 33H29Z"
-                  />
-                  <rect
-                    class="illustration-primary"
-                    x="57"
-                    y="48"
-                    width="25"
-                    height="19"
-                    rx="4"
-                  />
-                  <path d="M63 48v-4a6.5 6.5 0 0 1 13 0v4m-6 10v3" />
-                </svg>
-                <span data-i18n="diagram.storage">Your storage</span>
-              </label>
-              <label class="path-node">
-                <input
-                  class="sr-only"
-                  type="radio"
-                  name="vault-path"
-                  id="path-devices"
-                  aria-describedby="detail-devices"
-                />
-                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
-                  <rect
-                    class="illustration-fill"
-                    x="12"
-                    y="20"
-                    width="66"
-                    height="42"
-                    rx="5"
-                  />
-                  <path d="m11 66-4 4h76l-4-4" />
-                  <rect
-                    class="illustration-primary"
-                    x="73"
-                    y="32"
-                    width="25"
-                    height="43"
-                    rx="5"
-                  />
-                  <path d="M82 37h7m-5 32h3m-52-26 6 6 13-14" />
-                </svg>
-                <span data-i18n="diagram.devices">Approved devices</span>
-              </label>
+            <div class="preview-workspace">
+              <div class="path-nodes">
+                <label class="path-node"
+                  ><input
+                    class="sr-only"
+                    type="radio"
+                    name="vault-path"
+                    id="path-browser"
+                    aria-describedby="detail-browser"
+                    checked
+                  /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-monitor" /></svg
+                  ><span data-i18n="diagram.browser">Your browser</span></label
+                >
+                <label class="path-node"
+                  ><input
+                    class="sr-only"
+                    type="radio"
+                    name="vault-path"
+                    id="path-storage"
+                    aria-describedby="detail-storage"
+                  /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-cloud" /></svg
+                  ><span data-i18n="diagram.storage">Your storage</span></label
+                >
+                <label class="path-node"
+                  ><input
+                    class="sr-only"
+                    type="radio"
+                    name="vault-path"
+                    id="path-devices"
+                    aria-describedby="detail-devices"
+                  /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-devices" /></svg
+                  ><span data-i18n="diagram.devices"
+                    >Approved devices</span
+                  ></label
+                >
+              </div>
+              <div class="preview-body">
+                <section
+                  class="preview-view"
+                  id="view-browser"
+                  aria-labelledby="heading-browser"
+                >
+                  <p class="preview-kicker" data-i18n="preview.personal">
+                    Personal vault
+                  </p>
+                  <h2 id="heading-browser" data-i18n="preview.items">
+                    Vault items
+                  </h2>
+                  <ul class="preview-list">
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="jade"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-mail" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.work_email"
+                          >Work email</strong
+                        ><small>mail.example.com</small></span
+                      ><span class="preview-kind" data-i18n="preview.login"
+                        >Login</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="iris"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-terminal" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.project_api"
+                          >Project API</strong
+                        ><small>api.example.com</small></span
+                      ><span class="preview-kind" data-i18n="preview.api_key"
+                        >API key</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="honey"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-note" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.travel"
+                          >Travel details</strong
+                        ><small class="preview-mask" aria-hidden="true"
+                          >••••••••</small
+                        ></span
+                      ><span
+                        class="preview-kind"
+                        data-i18n="preview.secure_note"
+                        >Secure note</span
+                      >
+                    </li>
+                  </ul>
+                </section>
+                <section
+                  class="preview-view"
+                  id="view-storage"
+                  aria-labelledby="heading-storage"
+                >
+                  <p class="preview-kicker" data-i18n="preview.personal">
+                    Personal vault
+                  </p>
+                  <h2 id="heading-storage" data-i18n="preview.locations">
+                    Storage locations
+                  </h2>
+                  <ul class="preview-list">
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="jade"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-monitor" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.this_browser"
+                          >This browser</strong
+                        ><small data-i18n="preview.local_copy"
+                          >Encrypted on this device</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.local"
+                        >Local</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="iris"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-cloud" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong>Google Drive</strong
+                        ><small data-i18n="preview.personal_sync"
+                          >Personal cloud sync</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.optional"
+                        >Optional</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="honey"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-folder" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.folder">Local folder</strong
+                        ><small data-i18n="preview.folder_copy"
+                          >Encrypted folder copy</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.optional"
+                        >Optional</span
+                      >
+                    </li>
+                  </ul>
+                </section>
+                <section
+                  class="preview-view"
+                  id="view-devices"
+                  aria-labelledby="heading-devices"
+                >
+                  <p class="preview-kicker" data-i18n="preview.personal">
+                    Personal vault
+                  </p>
+                  <h2 id="heading-devices" data-i18n="preview.access">
+                    Device access
+                  </h2>
+                  <ul class="preview-list">
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="jade"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-monitor" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.this_browser"
+                          >This browser</strong
+                        ><small data-i18n="preview.device_key"
+                          >Device key enrolled</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.approved"
+                        >Approved</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="honey"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-devices" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="preview.laptop">New laptop</strong
+                        ><small data-i18n="preview.request"
+                          >Waiting for your approval</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.pending"
+                        >Pending</span
+                      >
+                    </li>
+                    <li class="preview-row">
+                      <span class="preview-glyph" data-tone="iris"
+                        ><svg
+                          class="icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <use href="#icon-extension" /></svg></span
+                      ><span class="preview-entry"
+                        ><strong data-i18n="extension.eyebrow"
+                          >Browser extension</strong
+                        ><small data-i18n="preview.pairing"
+                          >Pairs with Simple Vault</small
+                        ></span
+                      ><span class="preview-kind" data-i18n="preview.unpaired"
+                        >Unpaired</span
+                      >
+                    </li>
+                  </ul>
+                </section>
+              </div>
             </div>
             <div class="diagram-notes" aria-live="polite">
               <p id="detail-browser" data-i18n="diagram.browser_detail">
@@ -522,29 +706,44 @@
             </div>
             <div class="extension-art" aria-hidden="true">
               <div class="companion-window">
-                <div class="companion-toolbar">
-                  <span class="window-dots"><i></i><i></i><i></i></span
-                  ><span></span
-                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <use href="#icon-extension" />
-                  </svg>
+                <div class="preview-toolbar">
+                  <span class="preview-brand"
+                    ><img
+                      src="./nook-logo-dark-transparent.png"
+                      width="19"
+                      height="19"
+                      alt=""
+                    />
+                    Nook</span
+                  ><span
+                    class="preview-window-title"
+                    data-i18n="extension.eyebrow"
+                    >Browser extension</span
+                  >
                 </div>
-                <div class="companion-form">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <use href="#icon-lock" /></svg
-                  ><span class="credential-field"></span
-                  ><span class="credential-field password-field"></span>
-                </div>
-                <div class="companion-card">
-                  <img
-                    src="./nook-logo-dark-transparent.png"
-                    alt=""
-                    width="32"
-                    height="32"
-                  /><strong>Simple Vault</strong
-                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <use href="#icon-key" />
-                  </svg>
+                <div class="companion-body">
+                  <div class="companion-origin">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <use href="#icon-lock" /></svg
+                    ><span>mail.example.com</span>
+                  </div>
+                  <h3 data-i18n="preview.match">Matching login</h3>
+                  <div class="companion-login">
+                    <span class="preview-glyph" data-tone="jade"
+                      ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <use href="#icon-mail" /></svg></span
+                    ><span class="preview-entry"
+                      ><strong data-i18n="preview.work_email">Work email</strong
+                      ><small>alex@example.com</small></span
+                    ><span class="preview-mask">••••••</span>
+                  </div>
+                  <p class="companion-status">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <use href="#icon-shield" /></svg
+                    ><span data-i18n="preview.approval"
+                      >Approval required to fill</span
+                    >
+                  </p>
                 </div>
               </div>
             </div>

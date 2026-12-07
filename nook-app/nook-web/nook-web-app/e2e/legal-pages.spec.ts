@@ -28,6 +28,10 @@ test.describe('legal pages', () => {
     await expect(page.locator('body')).toContainText('zero-knowledge')
     await expect(page.locator('#app')).toHaveCount(0)
     await expect(page).toHaveTitle(/Nook Privacy Policy/)
+    await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveCSS(
+      'border-bottom-width',
+      '0px',
+    )
   })
 
   test('serves static terms at /terms.html and links between documents', async ({
@@ -362,13 +366,48 @@ test.describe('legal pages', () => {
     await expect(menu).toBeFocused()
     await expect(menu).toHaveAttribute('aria-expanded', 'false')
 
+    const browser = page.getByRole('radio', {
+      name: 'Your browser',
+      exact: true,
+    })
+    const browserChoice = page.locator('label').filter({ has: browser })
+    const selectedFill = await browserChoice.evaluate(
+      (label) => getComputedStyle(label).backgroundColor,
+    )
+    await page.getByTestId('hero-cta-sentinel').focus()
+    await page.keyboard.press('Tab')
+    await expect(browser).toBeFocused()
+    await expect(browserChoice).not.toHaveCSS('background-color', selectedFill)
+    await expect(browserChoice).not.toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    )
+    await expect(browserChoice).toHaveCSS('outline-style', 'none')
+    await expect(browserChoice).toHaveCSS('border-top-width', '0px')
+    await expect(page.locator('.vault-map')).toHaveCSS(
+      'border-top-width',
+      '0px',
+    )
+    await expect(
+      page.getByRole('heading', { name: 'Vault items' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('mail.example.com', { exact: true }).first(),
+    ).toBeVisible()
+
     const storage = page.getByRole('radio', {
       name: 'Your storage',
       exact: true,
     })
-    await storage.focus()
-    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowRight')
+    await expect(storage).toBeFocused()
     await expect(storage).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Storage locations' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Vault items' }),
+    ).toBeHidden()
     await expect(
       page.getByText('Sync is optional.', { exact: false }),
     ).toBeVisible()
@@ -376,6 +415,9 @@ test.describe('legal pages', () => {
     await expect(
       page.getByRole('radio', { name: 'Approved devices' }),
     ).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Device access' }),
+    ).toBeVisible()
     const diagramBox = await page.locator('.vault-map').boundingBox()
     const actionsBox = await page.locator('.actions').boundingBox()
     if (!diagramBox || !actionsBox)
@@ -387,6 +429,9 @@ test.describe('legal pages', () => {
     await expect(
       page.getByRole('radio', { name: 'Одобренные устройства' }),
     ).toBeChecked()
+    await expect(
+      page.getByRole('heading', { name: 'Доступ устройств' }),
+    ).toBeVisible()
     await expect(page.locator('#detail-devices')).toContainText(
       'Каждому новому устройству',
     )
