@@ -1,5 +1,8 @@
 import { Effect } from "effect";
 import {
+  inspect_simple_local_formats,
+  simple_compatibility_kinds,
+  simple_release_compatibility,
   simple_release_kinds,
   simple_release_switcher,
   type NookAppLocale,
@@ -7,11 +10,49 @@ import {
 import { ApplicationPath } from "$lib/runtime/routes";
 
 type ReleaseIndexResponse = Response;
+export type CompatibilityReport = ReturnType<
+  typeof simple_release_compatibility
+>;
+export type CompatibilityGroup = CompatibilityReport["groups"][number];
+
+export enum DeviceCheckPhase {
+  Idle,
+  Checking,
+  Unavailable,
+  Complete,
+}
+
+export type DeviceCheck =
+  | {
+      phase:
+        | DeviceCheckPhase.Idle
+        | DeviceCheckPhase.Checking
+        | DeviceCheckPhase.Unavailable;
+    }
+  | {
+      phase: DeviceCheckPhase.Complete;
+      report: CompatibilityReport;
+      selection: number;
+    };
 
 /** Locate the public chooser within the running artifact's own mount. */
 class SimpleReleaseArchive {
   get kinds(): ReturnType<typeof simple_release_kinds> {
     return simple_release_kinds();
+  }
+
+  get compatibilityKinds(): ReturnType<typeof simple_compatibility_kinds> {
+    return simple_compatibility_kinds();
+  }
+
+  async inspect(
+    listing: ReturnType<SimpleReleaseArchive["load"]>,
+  ): Promise<CompatibilityReport> {
+    const [local, model] = await Promise.all([
+      inspect_simple_local_formats(),
+      listing,
+    ]);
+    return simple_release_compatibility(model.catalogText, local);
   }
 
   get href(): string {
@@ -84,16 +125,17 @@ class SimpleReleaseArchive {
     return result._tag === "Success" && this.json(result.success);
   }
 
-  model(catalog = ""): ReturnType<typeof simple_release_switcher> {
+  model(catalog = "") {
     const stamp = document.getElementById("nook-release-build");
-    return simple_release_switcher(
+    const view = simple_release_switcher(
       stamp?.textContent || "",
       catalog,
       window.location.pathname,
     );
+    return { ...view, catalogText: catalog };
   }
 
-  async load(): Promise<ReturnType<typeof simple_release_switcher>> {
+  async load(): Promise<ReturnType<SimpleReleaseArchive["model"]>> {
     const response = await this.request("GET");
     if (response._tag === "Failure" || !this.json(response.success))
       return this.model();

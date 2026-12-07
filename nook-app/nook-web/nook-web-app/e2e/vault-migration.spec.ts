@@ -1,8 +1,5 @@
 import { createAuthenticator } from './helpers/native-passkey'
-import {
-  baselineTest as nativeTest,
-  catalogTest,
-} from './helpers/historical-simple-release'
+import { catalogTest } from './helpers/historical-simple-release'
 import { expect, test, type Page } from './fixtures'
 import {
   createLocalVaultOnLogin,
@@ -168,16 +165,16 @@ test('keeps pending provider edits in the earlier Simple release', async ({
   await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
 })
 
-nativeTest(
+catalogTest(
   'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
   async ({ page, baseURL }, testInfo) => {
-    nativeTest.skip(
+    catalogTest.skip(
       testInfo.project.name === 'sentinel-isolation',
       'Simple vault baseline',
     )
     const nextFormat = testInfo.project.name === 'simple-next-format'
     // Three cold app mounts, two releases and real browser WebAuthn ceremonies.
-    nativeTest.slow()
+    catalogTest.slow()
     const old = new URL('/simple/', baseURL)
     old.hostname = 'localhost'
     const latest = new URL('/', old.origin)
@@ -207,7 +204,26 @@ nativeTest(
       page.getByTestId('secret-row').filter({ hasText: newLabel }),
     ).toBeVisible()
     await disableLoginAutoUnlock(page)
-    await page.goto(old.href)
+    await page.goto(new URL('/releases/', old.origin).href)
+    const originalReader = page.getByRole('link', {
+      name: 'Open original Simple release v3.0.1',
+    })
+    await expect(originalReader).toHaveCount(0)
+    await page.getByRole('button', { name: 'Check this device' }).click()
+    if (nextFormat) {
+      await page.getByRole('radio', { name: /Upgraded format/ }).check()
+      await expect(
+        page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
+      ).toContainText('Cannot open this copy')
+      await expect(originalReader).toHaveCount(0)
+      await page.getByRole('radio', { name: /Original format/ }).check()
+    }
+    await expect(originalReader).toHaveAttribute('href', '/simple/')
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'v3.0.1' }),
+    ).toContainText('Opens without migration')
+    await originalReader.click()
+    await expect(page).toHaveURL(old.href)
     await unlockVaultOnLogin(page)
     expect(await revealSecretValue(page, label)).toBe(originalValue)
     await expect(
@@ -223,6 +239,60 @@ nativeTest(
     expect(credentials).toHaveLength(1)
     expect(credentials[0]?.rpId).toBe('localhost')
     expect(authenticator.registrations()).toBe(1)
+  },
+)
+
+catalogTest(
+  'inspects local storage only on request and keeps an empty device empty',
+  async ({ page, context }, testInfo) => {
+    catalogTest.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Public Simple release chooser',
+    )
+    await page.addInitScript(() => {
+      const factory = IDBFactory.prototype
+      const list = factory.databases
+      const open = factory.open
+      const remove = factory.deleteDatabase
+      factory.databases = function () {
+        performance.mark('compatibility-list')
+        return list.call(this)
+      }
+      factory.open = function (...args) {
+        performance.mark('compatibility-open')
+        return open.apply(this, args)
+      }
+      factory.deleteDatabase = function (...args) {
+        performance.mark('compatibility-delete')
+        return remove.apply(this, args)
+      }
+    })
+    await page.goto('/releases/')
+    const check = page.getByRole('button', { name: 'Check this device' })
+    await expect(check).toBeVisible()
+    await expect(page.getByRole('listitem').first()).toBeVisible()
+    const observedOperations = () =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType('mark')
+          .map((entry) => entry.name)
+          .filter((name) => name.startsWith('compatibility-')),
+      )
+    expect(await observedOperations()).toEqual([])
+    await context.setOffline(true)
+    try {
+      await check.press('Enter')
+      await expect(page.getByTestId('device-format-result')).toContainText(
+        'No local vault or keyring data was found for this site.',
+      )
+      const operations = await observedOperations()
+      expect(operations).toContain('compatibility-list')
+      expect(operations).not.toContain('compatibility-open')
+      expect(operations).not.toContain('compatibility-delete')
+      expect(await page.evaluate(() => indexedDB.databases())).toHaveLength(0)
+    } finally {
+      await context.setOffline(false)
+    }
   },
 )
 

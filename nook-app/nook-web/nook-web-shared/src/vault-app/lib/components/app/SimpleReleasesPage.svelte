@@ -10,7 +10,13 @@
   } from '@lucide/svelte'
   import { translate_key, type NookAppLocale } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
-  import { simpleReleaseArchive } from '$lib/app/release-archive'
+  import {
+    DeviceCheckPhase,
+    simpleReleaseArchive,
+    type DeviceCheck,
+    type CompatibilityGroup,
+  } from '$lib/app/release-archive'
+  import ReleaseCompatibility from './ReleaseCompatibility.svelte'
   import { ColorMode } from '$lib/app/theme'
   import { ApplicationPath } from '$lib/runtime/routes'
   import NookLogo from '$lib/components/NookLogo.svelte'
@@ -28,6 +34,49 @@
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
   const build = simpleReleaseArchive.model().build
+  const compatibilityKinds = simpleReleaseArchive.compatibilityKinds
+  let check = $state.raw<DeviceCheck>({ phase: DeviceCheckPhase.Idle })
+  const selectedGroup = $derived(
+    check.phase === DeviceCheckPhase.Complete &&
+      check.report.groups[check.selection],
+  )
+  const compatibilityRows = $derived(
+    new Map(
+      selectedGroup ? selectedGroup.releases.map((row) => [row.tag, row]) : [],
+    ),
+  )
+  const compatibilityLabels = new Map<
+    CompatibilityGroup['releases'][number]['status'],
+    I18nKey
+  >([
+    [compatibilityKinds.direct, K.CompatibilityDirect],
+    [compatibilityKinds.migration, K.CompatibilityMigration],
+    [compatibilityKinds.incompatible, K.CompatibilityIncompatible],
+    [compatibilityKinds.unknown, K.CompatibilityUnknown],
+  ])
+  async function checkDevice() {
+    if (check.phase === DeviceCheckPhase.Checking) return
+    const snapshot = listing
+    check = { phase: DeviceCheckPhase.Checking }
+    try {
+      const report = await simpleReleaseArchive.inspect(snapshot)
+      if (snapshot === listing)
+        check = { phase: DeviceCheckPhase.Complete, report, selection: 0 }
+    } catch {
+      if (snapshot === listing) check = { phase: DeviceCheckPhase.Unavailable }
+    }
+  }
+  function selectCopy(selection: number) {
+    if (
+      check.phase === DeviceCheckPhase.Complete &&
+      check.report.groups[selection]
+    )
+      check = { ...check, selection }
+  }
+  function retryCatalog() {
+    check = { phase: DeviceCheckPhase.Idle }
+    listing = simpleReleaseArchive.load()
+  }
   const pageSize = 30
   let allVersions = $state(false)
   let query = $state('')
@@ -157,6 +206,12 @@
         {/if}
       </div>
     </section>
+    <ReleaseCompatibility
+      {check}
+      oncheck={checkDevice}
+      onselect={selectCopy}
+      {t}
+    />
     <section aria-label={t(K.ReleaseCatalogAvailable)}>
       {#await listing}
         <p role="status" class="py-3 text-sm">{t(K.ReleaseCatalogLoading)}</p>
@@ -170,8 +225,7 @@
             <button
               type="button"
               class="min-h-11 px-2 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
-              onclick={() => (listing = simpleReleaseArchive.load())}
-              >{t(K.ReleaseCatalogRetry)}</button
+              onclick={retryCatalog}>{t(K.ReleaseCatalogRetry)}</button
             >
           </div>
         {:else if model.catalog.releases.length === 0}
@@ -242,6 +296,10 @@
             {:else}
               <ul class="nk-list divide-y divide-border">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
+                  {@const compatibility = compatibilityRows.get(release.tag)}
+                  {@const compatibilityId = compatibility
+                    ? 'compatibility-' + release.tag
+                    : ''}
                   {@const statusId =
                     release.baseline || release.latest
                       ? 'status-' + release.tag
@@ -277,6 +335,16 @@
                       </span>
                     {/snippet}
                     {#snippet migrationNote()}
+                      {#if compatibility}
+                        <span
+                          id={compatibilityId}
+                          class="block pb-2.5 pl-11 pr-3 text-xs font-semibold"
+                          >{t(
+                            compatibilityLabels.get(compatibility.status) ??
+                              K.CompatibilityUnknown,
+                          )}</span
+                        >
+                      {/if}
                       {#if release.migration.kind === kinds.boundary}
                         <span
                           id={formatId}
@@ -302,7 +370,7 @@
                       <a
                         href={release.path}
                         referrerpolicy="no-referrer"
-                        aria-describedby={[statusId, formatId]
+                        aria-describedby={[statusId, formatId, compatibilityId]
                           .filter(Boolean)
                           .join(' ')}
                         aria-label={t(K.ReleaseCatalogOpen) + ' ' + release.tag}
