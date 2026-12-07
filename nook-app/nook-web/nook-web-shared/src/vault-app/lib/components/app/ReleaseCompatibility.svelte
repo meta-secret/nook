@@ -17,14 +17,17 @@
   let {
     check,
     oncheck,
+    onbrowse,
     onselect,
     t,
   }: {
     check: DeviceCheck
     oncheck: () => void
+    onbrowse: () => void
     onselect: (selection: number) => void
     t: (key: I18nKey) => string
   } = $props()
+  let checkButton: HTMLButtonElement
   const kinds = simpleReleaseArchive.compatibilityKinds
   const selectedGroup = $derived(
     check.phase === DeviceCheckPhase.Complete &&
@@ -108,6 +111,7 @@
       <button
         type="button"
         data-testid="check-device-formats"
+        bind:this={checkButton}
         class="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         disabled={check.phase === DeviceCheckPhase.Checking}
         onclick={oncheck}
@@ -197,6 +201,14 @@
               />
             </a>
           {/if}
+          <button
+            type="button"
+            class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={() => {
+              onbrowse()
+              checkButton.focus()
+            }}>{t(K.CompatibilityBrowse)}</button
+          >
         {:else}
           <p role="status">
             {t(

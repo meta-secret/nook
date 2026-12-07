@@ -431,6 +431,7 @@ export const I18N_KEYS = {
   CompatibilityActive: 'compatibility.active',
   CompatibilityBaseline: 'compatibility.baseline',
   CompatibilityBoth: 'compatibility.both',
+  CompatibilityBrowse: 'compatibility.browse',
   CompatibilityCatalogUnavailable: 'compatibility.catalog_unavailable',
   CompatibilityCheck: 'compatibility.check',
   CompatibilityChecking: 'compatibility.checking',

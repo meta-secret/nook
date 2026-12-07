@@ -502,6 +502,7 @@ pub const COMPATIBILITY_ACTIVATE: &str = "compatibility.activate";
 pub const COMPATIBILITY_ACTIVE: &str = "compatibility.active";
 pub const COMPATIBILITY_BASELINE: &str = "compatibility.baseline";
 pub const COMPATIBILITY_BOTH: &str = "compatibility.both";
+pub const COMPATIBILITY_BROWSE: &str = "compatibility.browse";
 pub const COMPATIBILITY_CATALOG_UNAVAILABLE: &str = "compatibility.catalog_unavailable";
 pub const COMPATIBILITY_CHECK: &str = "compatibility.check";
 pub const COMPATIBILITY_CHECKING: &str = "compatibility.checking";
