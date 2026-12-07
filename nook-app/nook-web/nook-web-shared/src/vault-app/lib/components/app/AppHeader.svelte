@@ -49,10 +49,11 @@
   } = $props()
 
   async function selectLocale(newLocale: NookAppLocale) {
-    const updated = await vault.updateLocale({
+    const request: Parameters<typeof vault.updateLocale>[0] = {
       newLocale,
       catalogSource: vault.hasManager ? LocaleCatalogSource.Engine : LocaleCatalogSource.Bundled,
-    })
+    }
+    const updated = await vault.updateLocale(request)
     if (updated.isErr()) {
       vault.errorMsg = vault.t(updated.error.translationKey)
       return false
