@@ -209,6 +209,7 @@
     <ReleaseCompatibility
       {check}
       oncheck={checkDevice}
+      onbrowse={() => (check = { phase: DeviceCheckPhase.Idle })}
       onselect={selectCopy}
       {t}
     />
@@ -353,7 +354,7 @@
                         >
                       {/if}
                     {/snippet}
-                    {#if release.active || compatibility?.status === compatibilityKinds.incompatible}
+                    {#if release.active || compatibility?.status === compatibilityKinds.incompatible || (selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
                       <div class="mr-11">
                         <div class="flex min-h-14 items-center gap-2.5 px-3">
                           {@render releaseLabel()}

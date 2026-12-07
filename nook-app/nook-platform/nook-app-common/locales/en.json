@@ -2917,6 +2917,7 @@
     "failed_because": "{failure} Reason: {reason}"
   },
   "compatibility": {
+    "browse": "Browse releases without checking a copy",
     "title": "Vault compatibility",
     "upgrade": "How an upgrade works",
     "copy": "Copy",

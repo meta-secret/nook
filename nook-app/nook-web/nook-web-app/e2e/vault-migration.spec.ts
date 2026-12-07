@@ -224,6 +224,13 @@ catalogTest(
       ).toContainText('Cannot open this copy')
       await expect(originalReader).toHaveCount(0)
       await expect(archiveReader).toHaveCount(0)
+      await page
+        .getByRole('button', {
+          name: 'Browse releases without checking a copy',
+        })
+        .click()
+      await expect(archiveReader).toHaveAttribute('href', '/simple/')
+      await page.getByRole('button', { name: 'Check this device' }).click()
       await page.getByRole('radio', { name: /Original format/ }).check()
     }
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
