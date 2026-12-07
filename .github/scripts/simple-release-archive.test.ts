@@ -493,20 +493,26 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
     'native chooser ' + fixture.active.value,
   );
   for (const tag of [fixture.active, fixture.older]) {
-    for (const alias of ['index', 'ru'])
-      assert.equal(
-        readFileSync(
-          join(
-            fixture.dist,
-            'releases',
-            tag.value,
-            'releases',
-            alias + '.html',
-          ),
-          'utf8',
-        ),
-        'native chooser ' + tag.value,
+    for (const [file, target] of [
+      ['index', '/releases/'],
+      ['ru', '/releases/ru'],
+    ]) {
+      const alias = readFileSync(
+        join(fixture.dist, 'releases', tag.value, 'releases', file + '.html'),
+        'utf8',
       );
+      assert.ok(alias.includes('content="0;url=' + target + '"'));
+      assert.ok(!alias.includes('<script'));
+    }
+    const mountedShell = readFileSync(
+      join(fixture.dist, 'releases', tag.value, 'index.html'),
+      'utf8',
+    );
+    assert.ok(
+      mountedShell.includes(
+        'src="' + tag.path + 'archived-chooser-navigation.js"',
+      ),
+    );
     assert.equal(
       readFileSync(
         join(

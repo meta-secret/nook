@@ -35,7 +35,7 @@ export type DeviceCheck =
       selection: number;
     };
 
-/** Locate the public chooser within the running artifact's own mount. */
+/** Published archives share their deployment's current release chooser. */
 class SimpleReleaseArchive {
   get kinds(): ReturnType<typeof simple_release_kinds> {
     return simple_release_kinds();
@@ -56,7 +56,8 @@ class SimpleReleaseArchive {
   }
 
   get href(): string {
-    return ApplicationPath.current.link("/releases/");
+    const path = ApplicationPath.current;
+    return path.releaseMount ? "/releases/" : path.link("/releases/");
   }
 
   get matches(): boolean {
@@ -80,6 +81,7 @@ class SimpleReleaseArchive {
 
   open = (event: MouseEvent): void => {
     if (
+      ApplicationPath.current.releaseMount ||
       event.defaultPrevented ||
       event.button !== 0 ||
       event.metaKey ||

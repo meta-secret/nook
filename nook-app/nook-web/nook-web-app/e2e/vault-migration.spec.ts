@@ -715,7 +715,7 @@ catalogTest(
 )
 
 catalogTest(
-  'keeps a pinned prerelease chooser inside its own mount on navigation and reload',
+  'loads the current release chooser from a pinned prerelease and keeps it current on reload',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -759,15 +759,20 @@ catalogTest(
       },
     )
     await page.goto(mount + '/')
-    await page.getByTestId('header-releases-link').click()
-    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
-    await expect(page.getByTestId('release-running-build')).toHaveText(
+    const archivedStart = await page.evaluate(() => performance.timeOrigin)
+    const entry = page.getByTestId('header-releases-link')
+    await expect(entry).toHaveAttribute('href', '/releases/')
+    await entry.click()
+    await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
+    await expect(page.getByTestId('release-running-build')).not.toHaveText(
       tag.slice(1),
     )
-    await expect(page.getByText('Currently running')).toBeVisible()
-    await expect(
-      page.locator('#release-index').getByRole('listitem').getByRole('link'),
-    ).toHaveCount(0)
+    await expect(page.getByText('Currently running')).toHaveCount(0)
+    expect(await page.evaluate(() => performance.timeOrigin)).not.toBe(
+      archivedStart,
+    )
+    const archivedLink = page.getByRole('link', { name: 'Open Nook ' + tag })
+    await expect(archivedLink).toHaveAttribute('href', mount + '/')
     const chooser = page.getByTestId('simple-releases')
     const language = chooser.getByTestId('header-language-select')
     const english = chooser.getByRole('option', { name: 'English' })
@@ -787,20 +792,20 @@ catalogTest(
     await language.press('ArrowDown')
     await english.press('End')
     await russian.press('Enter')
-    await expect(page).toHaveURL(new URL(mount + '/releases/ru', baseURL).href)
+    await expect(page).toHaveURL(new URL('/releases/ru', baseURL).href)
     await expect(language).toBeFocused()
     await expect(language).toHaveText('RU')
     await page.reload()
-    await expect(page.getByTestId('release-running-build')).toHaveText(
+    await expect(page.getByTestId('release-running-build')).not.toHaveText(
       tag.slice(1),
     )
     await language.click()
     await expect(russian).toHaveAttribute('aria-selected', 'true')
     await russian.press('Home')
     await english.press('Enter')
-    await expect(page).toHaveURL(new URL(mount + '/releases/', baseURL).href)
+    await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
     await expect(page.getByTestId('header-releases-link')).toBeVisible()
-    expect(new URL(page.url()).pathname.startsWith(mount + '/')).toBeTruthy()
+    await expect(page).toHaveURL(new URL('/', baseURL).href)
   },
 )

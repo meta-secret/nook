@@ -23,23 +23,20 @@ describe('route shell aliases', () => {
     'v3.2.0+linux--arm',
     'v3.1.0-rc--01.-',
     'v3.1.0--',
-  ])(
-    'keeps the chooser, its assets, and return navigation within pinned %s',
-    (tag) => {
-      const mount = '/releases/' + tag
-      const initial = new ApplicationPath(mount + '/identity/keys')
-      const chooser = new ApplicationPath(initial.link('/releases/ru'))
-      expect(chooser.relative).toBe('/releases/ru')
-      expect(chooser.releaseMount).toBe(mount)
-      expect(chooser.link('/')).toBe(mount + '/')
-      expect(
-        new URL(
-          '../assets/main.js',
-          'https://simple.nokey.sh' + chooser.link('/releases/ru'),
-        ).pathname,
-      ).toBe(mount + '/assets/main.js')
-    },
-  )
+  ])('keeps workspace routes and assets within pinned %s', (tag) => {
+    const mount = '/releases/' + tag
+    const initial = new ApplicationPath(mount + '/identity/keys')
+    const devices = new ApplicationPath(initial.link('/identity/devices'))
+    expect(devices.relative).toBe('/identity/devices')
+    expect(devices.releaseMount).toBe(mount)
+    expect(devices.link('/')).toBe(mount + '/')
+    expect(
+      new URL(
+        '../assets/main.js',
+        'https://simple.nokey.sh' + devices.link('/identity/devices'),
+      ).pathname,
+    ).toBe(mount + '/assets/main.js')
+  })
   test.each([
     'v03.2.0',
     'v3.2.0-01',
