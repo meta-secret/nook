@@ -515,7 +515,7 @@ catalogTest(
       const stamp = JSON.stringify({
         channel: 'preview',
         preview: 'pr-1867',
-        baseTag: 'v3.0.1',
+        baseTag: 'v3.2.0-rc.1+vendor',
         commit,
       })
       const body = (await document.text())
@@ -552,7 +552,7 @@ catalogTest(
       name: 'Vault and keyring on this device',
     })
     await expect(versions.getByTestId('release-running-build')).toHaveText(
-      '3.0.1+git.26cd6aac9ffd',
+      '3.2.0-rc.1+vendor',
     )
     await expect(versions.getByTestId('release-running-schema')).toHaveText(
       '1.0.0',
@@ -581,8 +581,17 @@ catalogTest(
     const runningSource = page.locator(
       'section[aria-labelledby="running-build"] details',
     )
+    const buildVersion = runningSource.getByText(
+      '3.2.0-rc.1+vendor.git.26cd6aac9ffd',
+      { exact: true },
+    )
+    await expect(buildVersion).toBeHidden()
     await runningSource.locator('summary').focus()
     await page.keyboard.press('Enter')
+    await expect(buildVersion).toBeVisible()
+    await expect(
+      runningSource.getByText('Git commit', { exact: true }),
+    ).toBeVisible()
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
     await expect(runningSource).toContainText('simple-browser-keyring-v1')

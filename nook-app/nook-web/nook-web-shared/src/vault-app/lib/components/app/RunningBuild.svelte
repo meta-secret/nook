@@ -15,6 +15,14 @@
   const capabilities = simple_release_capabilities()
   const kinds = simpleReleaseArchive.kinds
   const copyKinds = simpleReleaseArchive.compatibilityKinds
+  const fullVersion = $derived(
+    build.kind === kinds.unknown ? undefined : build.version,
+  )
+  const appVersion = $derived(
+    build.kind === kinds.tagged
+      ? fullVersion
+      : fullVersion?.replace(/[.+]git\.[a-f0-9]+$/, ''),
+  )
 </script>
 
 <section
@@ -31,8 +39,7 @@
         data-testid="release-running-build"
         class="mt-1 text-lg font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]"
       >
-        {(build.kind === kinds.unknown ? undefined : build.version) ??
-          t(K.ReleaseCatalogVersionUnavailable)}
+        {appVersion ?? t(K.ReleaseCatalogVersionUnavailable)}
       </dd>
     </div>
     <div class="row-span-2 grid min-w-0 grid-rows-subgrid">
@@ -56,6 +63,12 @@
       />
     </summary>
     <dl class="space-y-2 pb-3 text-xs">
+      {#if fullVersion && fullVersion !== appVersion}
+        <div>
+          <dt>{t(K.ReleaseCatalogFullBuildVersion)}</dt>
+          <dd><code class="select-all break-all">{fullVersion}</code></dd>
+        </div>
+      {/if}
       <div>
         <dt>
           {t(

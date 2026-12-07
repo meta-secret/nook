@@ -2312,6 +2312,7 @@ export const I18N_KEYS = {
   ReleaseCatalogDevelopment: 'release_catalog.development',
   ReleaseCatalogDeviceVersions: 'release_catalog.device_versions',
   ReleaseCatalogEmpty: 'release_catalog.empty',
+  ReleaseCatalogFullBuildVersion: 'release_catalog.full_build_version',
   ReleaseCatalogGuide: 'release_catalog.guide',
   ReleaseCatalogKeyringSchema: 'release_catalog.keyring_schema',
   ReleaseCatalogLanguage: 'release_catalog.language',

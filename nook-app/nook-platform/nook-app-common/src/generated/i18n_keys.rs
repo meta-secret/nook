@@ -2675,6 +2675,7 @@ pub const RELEASE_CATALOG_CURRENT: &str = "release_catalog.current";
 pub const RELEASE_CATALOG_DEVELOPMENT: &str = "release_catalog.development";
 pub const RELEASE_CATALOG_DEVICE_VERSIONS: &str = "release_catalog.device_versions";
 pub const RELEASE_CATALOG_EMPTY: &str = "release_catalog.empty";
+pub const RELEASE_CATALOG_FULL_BUILD_VERSION: &str = "release_catalog.full_build_version";
 pub const RELEASE_CATALOG_GUIDE: &str = "release_catalog.guide";
 pub const RELEASE_CATALOG_KEYRING_SCHEMA: &str = "release_catalog.keyring_schema";
 pub const RELEASE_CATALOG_LANGUAGE: &str = "release_catalog.language";
