@@ -379,7 +379,7 @@ catalogTest(
       for (const [label, action] of [
         [view.passed, view.result],
         [view.failed, view.recovery],
-      ]) {
+      ] as const) {
         const condition = figure.getByText(label, { exact: true })
         const outcome = figure.getByText(action, { exact: true })
         await expect(condition).toBeVisible()
