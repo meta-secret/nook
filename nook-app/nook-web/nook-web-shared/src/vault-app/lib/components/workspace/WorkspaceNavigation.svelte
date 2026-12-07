@@ -3,6 +3,8 @@
     Archive,
     Cloud,
     FolderKey,
+    LayoutGrid,
+    Layers3,
     Import,
     KeyRound,
     Menu,
@@ -44,6 +46,16 @@
       section: WorkspaceSection.Import,
       label: vault.t(I18N_KEYS.WorkspaceSectionImport),
       icon: Import,
+    },
+    {
+      section: WorkspaceSection.Overview,
+      label: vault.t(I18N_KEYS.WorkspaceSectionOverview),
+      icon: LayoutGrid,
+    },
+    {
+      section: WorkspaceSection.Vaults,
+      label: vault.t(I18N_KEYS.WorkspaceSectionVaults),
+      icon: Layers3,
     },
     {
       section: WorkspaceSection.Devices,
@@ -111,11 +123,10 @@
         href={new WorkspaceLocation(
           new WorkspaceSectionRoute(item.section).route,
         ).path}
-        class:management-start={item.section === WorkspaceSection.Devices}
-        aria-current={section === item.section ||
-        (section === WorkspaceSection.Overview &&
-          item.section === WorkspaceSection.Identities)
-          ? 'page'
+        class:management-start={item.section === WorkspaceSection.Overview}
+        aria-current={section === item.section ? 'page' : undefined}
+        aria-label={item.section === WorkspaceSection.Vault
+          ? `${item.label} (${vault.t(I18N_KEYS.WorkspaceVaultEyebrow)})`
           : undefined}
         title={item.label}
         onclick={(event) => navigate(event, item.section)}

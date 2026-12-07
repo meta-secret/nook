@@ -198,6 +198,7 @@
     )
   })
   let cloudDockOpen = $state(false)
+  let newVaultOpen = $state(false)
   // The guide reads signed device membership even when no identity cards are displayed.
   $effect(() => {
     if (guidedVault) untrack(() => void vault.identityControl.loadSnapshot())
@@ -227,6 +228,7 @@
       vault.newIdentity === NewIdentityStage.Off &&
       !consentPending &&
       !addingProvider &&
+      !newVaultOpen &&
       !secretsAddOpen &&
       section !== WorkspaceSection.Setup &&
       section !== WorkspaceSection.AddDevice,
@@ -394,7 +396,6 @@
   }
 
   /** "New vault" on the identity card: the new vault belongs to it. */
-  let newVaultOpen = $state(false)
   async function createVaultFromCard(label: string): Promise<void> {
     await vault.createLocalVaultWithDeviceKeys(label)
     if (!vault.errorMsg) newVaultOpen = false
