@@ -3,14 +3,13 @@
   display: grid;
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--card);
   text-align: left;
 }
 
 .side-panel-keytag[data-tone='failure'] {
-  border-color: var(--destructive-border);
+  background: color-mix(in srgb, var(--destructive-fg) 6%, var(--card));
 }
 
 .side-panel-keytag-body {
@@ -59,7 +58,6 @@
 
 .side-panel-field input {
   min-height: 40px;
-  border-color: var(--side-panel-control-border);
   border-radius: var(--radius);
 }
 
@@ -112,7 +110,6 @@
   min-height: 56px;
   margin-bottom: -8px;
   padding: 0 16px;
-  border: 1px solid color-mix(in oklab, var(--success) 35%, var(--border));
   border-radius: var(--radius);
   background: linear-gradient(
     to right,
@@ -139,11 +136,6 @@
   .side-panel-tab-pointer:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--card);
   --side-panel-pointer-cycle: 0.8s;
-}
-
-.side-panel .side-panel-tab-pointer:focus-visible {
-  outline: 2px solid var(--success);
-  outline-offset: -2px;
 }
 
 .side-panel-tab-pointer-chevron {
@@ -227,12 +219,12 @@
 }
 
 .side-panel-vault-row.is-default {
-  box-shadow: inset 2px 0 0 var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
 }
 
-/* A keyring joined before it has a vault: an empty, dashed slot. */
+/* A connected identity can have no vault yet. */
 .side-panel-vault-row.is-empty {
-  border: 1px dashed var(--border);
+  background: transparent;
   color: var(--muted-foreground);
 }
 
@@ -292,7 +284,6 @@
   flex: none;
   min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: transparent;
   color: var(--muted-foreground);
@@ -317,7 +308,7 @@
 }
 
 /* The Nook Pilot's 2FA picker: This site's rows under a search field, with
- * the same gutters, hairlines and Fill buttons. */
+ * the same gutters and Fill buttons. */
 .side-panel-authenticator-destination {
   color: var(--muted-foreground);
   font-size: 13px;
@@ -353,5 +344,4 @@
   display: flex;
   justify-content: flex-end;
   padding: 8px var(--side-panel-gutter);
-  border-top: 1px solid var(--border);
 }

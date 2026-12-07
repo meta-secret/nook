@@ -152,6 +152,16 @@ test('a passkey lookup without result offers creating one or looking elsewhere',
     await expect(standard).toBeChecked()
     await standard.press('ArrowRight')
     await expect(highSecurity).toBeChecked()
+    await expect(highSecurity).toBeFocused()
+    const option = panel.locator('.mode-choice').filter({ has: highSecurity })
+    const focusedFill = await option.evaluate(
+      (label) => getComputedStyle(label).backgroundColor,
+    )
+    await expect(option).toHaveCSS('border-top-width', '0px')
+    await expect(highSecurity).toHaveCSS('outline-style', 'none')
+    await highSecurity.press('Tab')
+    await expect(highSecurity).toBeChecked()
+    await expect(option).not.toHaveCSS('background-color', focusedFill)
     await highSecurity.press('ArrowLeft')
     await expect(standard).toBeChecked()
     await expect(title).toHaveText("Didn't find your passkey?")

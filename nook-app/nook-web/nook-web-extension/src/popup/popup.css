@@ -10,15 +10,7 @@
   --primary-foreground: var(--workspace-canvas);
   --secondary: var(--workspace-bubble);
   --secondary-foreground: var(--workspace-ink);
-  --border: var(--workspace-line);
-  --input: var(--workspace-line);
-  --ring: var(--workspace-ink);
   --destructive-fg: var(--workspace-danger);
-  --destructive-border: color-mix(
-    in srgb,
-    var(--destructive-fg) 46%,
-    transparent
-  );
   --destructive-bg: color-mix(in srgb, var(--destructive-fg) 9%, var(--card));
   --accent: var(--workspace-hover);
   --success: var(--workspace-success);
@@ -57,11 +49,15 @@ body {
 .authenticator-picker {
   width: min(100%, 520px);
   display: grid;
-  gap: 16px;
-  padding: clamp(16px, 4vw, 24px);
-  border: 1px solid var(--border);
+  gap: 18px;
+  padding: clamp(18px, 4vw, 28px);
   border-radius: 16px;
   background: var(--card);
+}
+
+.device-setup {
+  width: min(100%, 440px);
+  background: transparent;
 }
 
 .toolbar-menu {
@@ -72,8 +68,7 @@ body {
 .companion-header {
   display: grid;
   gap: 10px;
-  padding: 18px 18px 16px;
-  border-bottom: 1px solid var(--border);
+  padding: 20px 18px 8px;
 }
 
 .companion-brand-row {
@@ -195,12 +190,12 @@ body {
 }
 
 .vault-row.is-default {
-  box-shadow: inset 2px 0 0 var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
 }
 
-/* A keyring joined before it has a vault: an empty, dashed slot. */
+/* A connected identity can have no vault yet. */
 .vault-row.is-empty {
-  border: 1px dashed var(--border);
+  background: transparent;
   color: var(--muted-foreground);
 }
 
@@ -259,7 +254,6 @@ body {
   flex: 0 0 auto;
   min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid var(--border);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -283,7 +277,6 @@ body {
 
 .menu-secondary-action {
   min-height: 34px;
-  border-color: transparent;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 12px;
@@ -326,7 +319,6 @@ body {
 .filter-chip {
   width: fit-content;
   margin: -4px 0 0;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--secondary);
   color: var(--muted-foreground);
@@ -337,7 +329,6 @@ body {
 
 .destination-origin {
   margin: 0;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--secondary);
   color: var(--foreground);
@@ -396,38 +387,42 @@ body {
   text-align: center;
 }
 
-/* What connects to what: key → this extension → vaults. The lit link is
- * the step at hand; the dashed one waits for step 2. */
+/* Three functional objects show the local key, companion and identity. */
 .connect-chain {
+  --chain-metal: light-dark(#526160, #abbab8);
+  --chain-surface: light-dark(#c6d4d0, #50645f);
+  --chain-detail: light-dark(#f7faf8, #283832);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 6px;
-  margin: 2px 0 6px;
+  gap: 4px;
+  margin: 4px 0 10px;
 }
 
 .chain-node {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 88px;
+  min-width: 0;
   color: var(--muted-foreground);
 }
 
 .chain-icon {
   display: grid;
-  width: 46px;
-  height: 46px;
+  width: 52px;
+  height: 48px;
   place-items: center;
-  border: 1px dashed var(--input);
-  border-radius: 12px;
-  background: var(--workspace-canvas);
+  color: var(--workspace-muted);
+}
+
+.chain-icon > svg {
+  width: 48px;
+  height: 42px;
 }
 
 .chain-node.is-on .chain-icon {
-  border: 1px solid var(--border);
-  background: var(--workspace-selected);
-  color: var(--foreground);
+  color: var(--chain-metal);
 }
 
 .chain-label {
@@ -442,25 +437,16 @@ body {
 }
 
 .chain-tag {
-  margin-top: -4px;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .chain-link {
-  flex: 1;
-  max-width: 64px;
-  height: 1px;
-  margin-top: 22px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--input) 0 6px,
-    transparent 6px 12px
-  );
-}
-
-.chain-link.is-on {
-  background: var(--workspace-secondary);
+  flex: none;
+  width: 7px;
+  height: 10px;
+  margin-top: 19px;
+  color: var(--workspace-muted);
 }
 
 h1 {
@@ -493,7 +479,7 @@ label {
 input {
   width: 100%;
   min-height: 44px;
-  border: 1px solid var(--input);
+  border: 0;
   border-radius: var(--radius);
   background: var(--workspace-input);
   color: var(--foreground);
@@ -504,13 +490,6 @@ input {
 
 input::placeholder {
   color: var(--muted-foreground);
-}
-
-input:focus-visible,
-button:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 .field-label {
@@ -530,7 +509,6 @@ summary:focus-visible {
   gap: 8px;
   min-height: 40px;
   padding: 6px 10px;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--secondary-foreground);
   font-weight: 500;
@@ -543,7 +521,8 @@ summary:focus-visible {
 
 .mode-choice:has(input:checked) {
   background: var(--workspace-selected);
-  border-color: var(--workspace-secondary);
+  color: var(--foreground);
+  font-weight: 600;
 }
 
 .mode-choice input {
@@ -553,7 +532,27 @@ summary:focus-visible {
   min-height: 0;
   margin: 0;
   padding: 0;
-  accent-color: var(--workspace-ink);
+  appearance: none;
+  display: grid;
+  place-content: center;
+  border-radius: 50%;
+  background: var(--workspace-bubble);
+}
+
+.mode-choice input:checked {
+  background: var(--workspace-ink);
+}
+
+.mode-choice input:checked::before {
+  content: '';
+  width: 9px;
+  height: 7px;
+  background: var(--workspace-canvas);
+  clip-path: polygon(0 49%, 15% 32%, 40% 60%, 82% 1%, 100% 17%, 42% 100%);
+}
+
+.mode-choice input:focus-visible {
+  outline: none;
 }
 
 .field-hint {
@@ -566,7 +565,7 @@ summary:focus-visible {
 button {
   appearance: none;
   min-height: 44px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
@@ -618,7 +617,7 @@ button:disabled {
   color: var(--foreground);
   font-size: 13px;
   text-decoration: underline;
-  text-decoration-color: var(--input);
+  text-decoration-color: var(--muted-foreground);
   text-underline-offset: 3px;
 }
 
@@ -683,7 +682,6 @@ button:disabled {
 .error-message {
   grid-column: 1 / -1;
   margin: 0;
-  border: 1px solid var(--destructive-border);
   border-radius: var(--radius);
   background: var(--destructive-bg);
   color: var(--destructive-fg);
@@ -770,7 +768,7 @@ button:disabled {
   min-width: 0;
   gap: 5px;
   padding: 10px 12px;
-  background: var(--card);
+  background: var(--workspace-bubble);
   line-height: 1.4;
 }
 
@@ -791,11 +789,6 @@ button:disabled {
   font-size: 12px;
 }
 
-.login-picker :focus-visible {
-  outline-color: var(--foreground);
-  outline-offset: 2px;
-}
-
 .login-picker .picker-status {
   margin: 0;
   min-height: 64px;
@@ -805,6 +798,23 @@ button:disabled {
 }
 
 .login-picker[aria-busy='true'] .authenticator-results {
-  border-left: 2px solid var(--muted-foreground);
-  padding-left: 6px;
+  opacity: 0.65;
+}
+
+/* Extension document focus stays visible on cards, quiet actions and fields. */
+#app :is(button, summary, input:not([type='radio'])):focus-visible,
+#app .mode-choice:has(input:focus-visible) {
+  outline: none;
+  background: var(--workspace-focus-fill);
+  color: var(--workspace-focus-ink);
+  forced-color-adjust: none;
+}
+
+#app .authenticator-result:focus-visible :is(span, small),
+#app input:focus-visible::placeholder {
+  color: inherit;
+}
+
+input[aria-invalid='true'] {
+  background: var(--destructive-bg);
 }

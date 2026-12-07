@@ -754,7 +754,6 @@ class LoginSaveInteraction {
     [hidden] { display: none !important; }
     .panel {
       width: min(292px, calc(100vw - 24px));
-      border: 1px solid var(--nk-border);
       border-radius: 14px;
       background: var(--nk-card);
       box-shadow: 0 12px 24px rgb(0 0 0 / 22%);
@@ -816,7 +815,7 @@ class LoginSaveInteraction {
       width: 100%;
       min-height: 40px;
       border-radius: 8px;
-      border: 1px solid transparent;
+      border: 0;
       background: var(--nk-primary);
       color: var(--nk-primary-fg);
       cursor: pointer;
@@ -825,7 +824,7 @@ class LoginSaveInteraction {
       font-weight: 700;
       padding: 9px 12px;
     }
-    button.primary-button:hover:not(:disabled) {
+    button.primary-button:hover:not(:disabled, :focus-visible) {
       background: color-mix(in oklab, var(--nk-primary) 88%, var(--nk-primary-fg));
     }
     button:disabled { cursor: wait; opacity: 0.68; }
@@ -841,7 +840,6 @@ class LoginSaveInteraction {
       font: 650 12px/1.2 var(--workspace-ui-font);
     }
     .text-button:hover { color: var(--nk-fg); }
-    button:focus-visible { outline: 2px solid var(--nk-fg); outline-offset: 2px; }
   `
 
     panel.append(toolbar, body)

@@ -22,11 +22,6 @@ html:has(.side-panel-body) {
 
 .side-panel {
   --side-panel-gutter: 16px;
-  --side-panel-control-border: color-mix(
-    in oklab,
-    var(--muted-foreground) 60%,
-    transparent
-  );
   display: grid;
   grid-template-rows: auto 1fr auto;
   width: 100%;
@@ -56,7 +51,6 @@ html:has(.side-panel-body) {
   gap: 8px 12px;
   min-height: 56px;
   padding: 10px var(--side-panel-gutter);
-  border-bottom: 1px solid var(--border);
   background: var(--card);
 }
 
@@ -117,8 +111,7 @@ html:has(.side-panel-body) {
 }
 
 .side-panel-state[data-state='setup']::before {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px currentColor;
+  background: var(--workspace-muted);
 }
 
 .side-panel-actions {
@@ -133,7 +126,6 @@ html:has(.side-panel-body) {
 .side-panel button {
   transition:
     background-color 120ms ease,
-    border-color 120ms ease,
     color 120ms ease;
 }
 
@@ -241,11 +233,6 @@ html:has(.side-panel-body) {
   transform: translateY(0.5px);
 }
 
-.side-panel :focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: 2px;
-}
-
 .side-panel [aria-disabled='true'] {
   opacity: 0.55;
   pointer-events: none;
@@ -272,8 +259,7 @@ html:has(.side-panel-body) {
   margin: 12px var(--side-panel-gutter) 0;
 }
 
-/* Setup, locked, a new identity's key, no identity and failure: one
- * a single card centred in the page. */
+/* Device protection and connection share one centered reading column. */
 .side-panel-gate {
   display: grid;
   flex: 1;
@@ -411,14 +397,6 @@ html:has(.side-panel-body) {
   font-weight: 600;
 }
 
-.side-panel-ceremony .device-protection-form input {
-  border-color: var(--side-panel-control-border);
-}
-
-.side-panel-ceremony .device-protection-form input[aria-invalid='true'] {
-  border-color: var(--destructive-fg);
-}
-
 .side-panel-ceremony .device-protection-form button {
   width: 100%;
   margin-top: 4px;
@@ -441,7 +419,7 @@ html:has(.side-panel-body) {
 }
 
 .side-panel-section + .side-panel-section {
-  border-top: 1px solid var(--border);
+  margin-top: 12px;
 }
 
 .side-panel-label {
@@ -513,7 +491,6 @@ html:has(.side-panel-body) {
   display: grid;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--border);
   list-style: none;
 }
 
@@ -540,7 +517,6 @@ html:has(.side-panel-body) {
   gap: 8px;
   margin: 0;
   padding: 14px var(--side-panel-gutter) 6px;
-  border-top: 1px solid var(--border);
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 500;
@@ -551,7 +527,6 @@ html:has(.side-panel-body) {
 .side-panel-connected {
   display: grid;
   padding: 14px 0 6px;
-  border-top: 1px solid var(--border);
 }
 
 .side-panel-connected-caption {
@@ -589,8 +564,7 @@ html:has(.side-panel-body) {
 
 /* A keyring with no vault yet: an empty slot where its vaults go. */
 .side-panel-vault-tile.is-empty {
-  border: 1px dashed var(--border);
-  background: transparent;
+  background: var(--workspace-rail);
   color: var(--muted-foreground);
 }
 
@@ -623,10 +597,6 @@ html:has(.side-panel-body) {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.side-panel-site-group + .side-panel-logins {
-  border-top: 0;
 }
 
 /* A section whose vault holds nothing this page needs. */
@@ -806,7 +776,6 @@ html:has(.side-panel-body) {
   align-items: center;
   min-height: 48px;
   padding: 6px var(--side-panel-gutter);
-  border-top: 1px solid var(--border);
   background: var(--card);
 }
 

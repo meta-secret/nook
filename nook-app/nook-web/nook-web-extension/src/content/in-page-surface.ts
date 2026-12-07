@@ -15,11 +15,15 @@ export const IN_PAGE_SURFACE_THEME = `
       --nk-muted: var(--workspace-secondary);
       --nk-primary: var(--workspace-ink);
       --nk-primary-fg: var(--workspace-canvas);
-      --nk-border: var(--workspace-line);
-      --nk-input: var(--workspace-muted);
       --nk-success: var(--workspace-success);
       --nk-warning: var(--workspace-warning);
       --nk-mono: var(--workspace-code-font);
+    }
+    :host :is(button, input:not([type='radio'])):focus-visible {
+      outline: none;
+      background: var(--workspace-focus-fill);
+      color: var(--workspace-focus-ink);
+      forced-color-adjust: none;
     }
 `
 
