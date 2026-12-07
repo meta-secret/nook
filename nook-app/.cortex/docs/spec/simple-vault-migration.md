@@ -140,6 +140,9 @@ The inspector distinguishes the records that establish each observation.
 The Rust/WASM report lasts for the device check. This presentation change
 requires no migration of IndexedDB records, signed events, or network messages.
 
+#### How releases match the local copy
+
+
 A release tag identifies an immutable reader build. The vault it may open
 is a mutable local working copy. Compare what that release can read with
 the storage generation actually present. A tag, a newer product version or
