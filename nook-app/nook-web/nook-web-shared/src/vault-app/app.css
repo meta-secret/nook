@@ -315,8 +315,16 @@
   background-color: var(--workspace-focus-fill);
   color: var(--workspace-focus-ink);
 }
-:root
-  :is(button, a[href], summary, [role="radio"], [role="tab"]):focus-visible
+:is(#app, :root)
+  :is(
+    button:focus-visible,
+    a[href]:focus-visible,
+    summary:focus-visible,
+    [role="radio"]:focus-visible,
+    [role="tab"]:focus-visible,
+    [role="option"]:focus-visible,
+    label:has(input:is([type="radio"], [type="checkbox"]):focus-visible)
+  )
   :where(strong, small, span, svg) {
   color: inherit;
 }
@@ -327,7 +335,8 @@
     var(--workspace-input)
   );
 }
-:root label:has(> input:is([type="radio"], [type="checkbox"]):focus-visible) {
+:is(#app, :root)
+  label:has(input:is([type="radio"], [type="checkbox"]):focus-visible) {
   border-radius: var(--radius);
   background-color: var(--workspace-focus-fill);
   color: var(--workspace-focus-ink);
@@ -374,10 +383,33 @@
 }
 @media (forced-colors: active) {
   :root :focus-visible,
-  :root label:has(> input:focus-visible) {
+  :is(#app, :root)
+    label:has(input:is([type="radio"], [type="checkbox"]):focus-visible) {
     forced-color-adjust: none;
     color: HighlightText;
     background-color: Highlight;
+  }
+  :is(#app, :root)
+    :is(
+      [role="radio"][aria-checked="true"],
+      [role="tab"][aria-selected="true"],
+      [role="option"][aria-selected="true"],
+      a[aria-current="page"],
+      button[aria-pressed="true"],
+      button[aria-current="true"]
+    ):not(:focus-visible) {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+    color: Canvas;
+    & :where(strong, small, span, svg) {
+      color: inherit;
+    }
+  }
+  :is(#app, :root)
+    :is(input, textarea, select)[aria-invalid="true"]:not(:focus-visible) {
+    forced-color-adjust: none;
+    background-color: Mark;
+    color: MarkText;
   }
   :root input:is([type="checkbox"], [type="radio"]) {
     forced-color-adjust: none;
