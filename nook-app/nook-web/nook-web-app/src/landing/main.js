@@ -30,8 +30,6 @@ import {
 
 /** @typedef {import('./structured-data').LandingLocale} LandingLocale */
 /** @typedef {'dark' | 'light'} LandingTheme */
-/** @typedef {{ x: number, y: number }} DiagramPosition */
-/** @typedef {DiagramPosition & { align: 'left' | 'center' | 'right' }} SignalSlot */
 /** @typedef {{ schema_version: 2, channel: 'production', version: string, extension_id: string, install_url: string, install_method: 'chrome_web_store' } | { schema_version: 2, channel: string, version: string, extension_id: string, install_url: string, download_url: string, install_method: 'manual_zip' }} ExtensionMetadata */
 
 class LandingDocument {
@@ -404,17 +402,6 @@ function applyLandingLocale(locale, persist = false) {
       String(button.dataset.locale === locale),
     )
   }
-  for (const label of LandingDocument.elements('.system-label')) {
-    if (!('termIndex' in label.dataset)) continue
-    const term = cryptoTerms[Number(label.dataset.termIndex)]
-    if (!term) throw new Error('Landing term is unavailable.')
-    label.dataset.detail = term.dataset.detail
-    label.setAttribute(
-      'aria-label',
-      `${term.textContent.trim()}: ${term.dataset.detail}`,
-    )
-  }
-
   const activeTerm = cryptoTerms.find((term) =>
     term.classList.contains('is-active'),
   )
@@ -517,283 +504,29 @@ for (const term of cryptoTerms) {
   term.addEventListener('click', () => selectCryptoTerm(term))
 }
 
-/**
- * @param {HTMLElement[]} values
- * @returns {HTMLElement[]}
- */
-function shuffled(values) {
-  return [...values]
-    .map((value) => ({ value, order: Math.random() }))
-    .sort((left, right) => left.order - right.order)
-    .map(({ value }) => value)
+const siteHeader = LandingDocument.element('.site-header')
+const menuToggle = LandingDocument.element('.menu-toggle')
+const siteNav = LandingDocument.element('#site-nav')
+siteHeader.setAttribute('data-menu-ready', '')
+
+/** @param {boolean} open */
+function setMenuOpen(open) {
+  siteHeader.toggleAttribute('data-menu-open', open)
+  menuToggle.setAttribute('aria-expanded', String(open))
 }
 
-/** @type {DiagramPosition[][]} */
-const principleLayouts = [
-  [
-    { x: 34, y: 18 },
-    { x: 68, y: 76 },
-  ],
-  [
-    { x: 31, y: 70 },
-    { x: 69, y: 18 },
-  ],
-  [
-    { x: 35, y: 30 },
-    { x: 70, y: 73 },
-  ],
-  [
-    { x: 30, y: 66 },
-    { x: 70, y: 29 },
-  ],
-]
-const principleList = LandingDocument.element('.capsule-principles')
-const principleLabels = LandingDocument.elements('.capsule-principles li')
-const principleLayoutIndex = Math.floor(Math.random() * principleLayouts.length)
-const selectedPrinciplePositions = principleLayouts[principleLayoutIndex]
-if (!selectedPrinciplePositions) {
-  throw new Error('Landing principle layout is unavailable.')
-}
-const principlePositions = selectedPrinciplePositions
-principleList.dataset.layoutIndex = String(principleLayoutIndex)
-for (const [index, principle] of principleLabels.entries()) {
-  const position = principlePositions[index]
-  if (!position) throw new Error('Landing principle position is unavailable.')
-  principle.style.setProperty('--principle-x', `${position.x}%`)
-  principle.style.setProperty('--principle-y', `${position.y}%`)
-}
-
-/** @type {SignalSlot[]} */
-const signalSlots = [
-  { x: 8, y: 14, align: 'left' },
-  { x: 48, y: 10, align: 'center' },
-  { x: 92, y: 17, align: 'right' },
-  { x: 5, y: 34, align: 'left' },
-  { x: 95, y: 37, align: 'right' },
-  { x: 4, y: 57, align: 'left' },
-  { x: 96, y: 59, align: 'right' },
-  { x: 10, y: 76, align: 'left' },
-  { x: 48, y: 77, align: 'center' },
-  { x: 90, y: 75, align: 'right' },
-]
-const signalSlotSectors = [
-  [0, 3],
-  [1, 2, 4],
-  [5, 6, 7, 8, 9],
-]
-
-const diagramLabels = LandingDocument.elements('.system-label')
-const reduceMotion = window.matchMedia(
-  '(prefers-reduced-motion: reduce)',
-).matches
-
-/**
- * @param {number} leftIndex
- * @param {number} rightIndex
- */
-function slotsConflict(leftIndex, rightIndex) {
-  const left = signalSlots[leftIndex]
-  const right = signalSlots[rightIndex]
-  if (!left || !right) throw new Error('Landing signal slot is unavailable.')
-  return positionsConflict(left, right)
-}
-
-/**
- * @param {DiagramPosition} left
- * @param {DiagramPosition} right
- */
-function positionsConflict(left, right) {
-  const horizontalDistance = Math.abs(left.x - right.x)
-  const verticalDistance = Math.abs(left.y - right.y)
-
-  return (
-    (verticalDistance < 15 && horizontalDistance < 58) ||
-    (horizontalDistance < 20 && verticalDistance < 20)
-  )
-}
-
-/** @param {number} slotIndex */
-function signalConflictsWithPrinciples(slotIndex) {
-  const slot = signalSlots[slotIndex]
-  if (!slot) throw new Error('Landing signal slot is unavailable.')
-  return principlePositions.some((position) =>
-    positionsConflict(slot, position),
-  )
-}
-
-/**
- * @param {number} count
- * @returns {number[]}
- */
-function pickDistributedSlots(count) {
-  const sectors = signalSlotSectors.slice(0, count)
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const selected = sectors.map((sector) => {
-      const slotIndex = sector[Math.floor(Math.random() * sector.length)]
-      if (typeof slotIndex !== 'number') {
-        throw new Error('Landing signal sector is empty.')
-      }
-      return slotIndex
-    })
-    const conflict = selected.some(
-      (slotIndex, index) =>
-        signalConflictsWithPrinciples(slotIndex) ||
-        selected
-          .slice(index + 1)
-          .some((otherIndex) => slotsConflict(slotIndex, otherIndex)),
-    )
-    if (!conflict) return selected
+menuToggle.addEventListener('click', () => {
+  setMenuOpen(!siteHeader.hasAttribute('data-menu-open'))
+})
+siteNav.addEventListener('click', () => setMenuOpen(false))
+document.addEventListener('pointerdown', (event) => {
+  if (event.target instanceof Node && !siteHeader.contains(event.target)) {
+    setMenuOpen(false)
   }
-
-  return [0, 4, 8].slice(0, count)
-}
-
-/**
- * @param {HTMLElement} label
- * @param {HTMLElement} term
- * @param {number} slotIndex
- */
-function assignSignal(label, term, slotIndex) {
-  const slot = signalSlots[slotIndex]
-  if (!slot) throw new Error('Landing signal slot is unavailable.')
-  const jitterX = (Math.random() - 0.5) * 4
-  const jitterY = (Math.random() - 0.5) * 3
-  const x = Math.max(2, Math.min(98, slot.x + jitterX))
-  const y = Math.max(8, Math.min(79, slot.y + jitterY))
-
-  const code = term.dataset.code
-  const detail = term.dataset.detail
-  if (!code || !detail) throw new Error('Landing term metadata is unavailable.')
-  label.textContent = code
-  label.dataset.detail = detail
-  label.dataset.termIndex = String(cryptoTerms.indexOf(term))
-  label.dataset.slotIndex = String(slotIndex)
-  label.dataset.tooltipX = slot.align
-  label.dataset.tooltipY = y < 45 ? 'below' : 'above'
-  label.style.setProperty('--signal-x', `${x}%`)
-  label.style.setProperty('--signal-y', `${y}%`)
-  label.style.setProperty(
-    '--signal-shift-x',
-    slot.align === 'left' ? '0%' : slot.align === 'right' ? '-100%' : '-50%',
-  )
-  label.style.setProperty(
-    '--signal-drift-x',
-    `${Math.round((Math.random() - 0.5) * 22)}px`,
-  )
-  label.style.setProperty(
-    '--signal-drift-y',
-    `${Math.round((Math.random() - 0.5) * 18)}px`,
-  )
-  label.style.setProperty(
-    '--signal-duration',
-    `${(7 + Math.random() * 5).toFixed(2)}s`,
-  )
-  label.style.setProperty(
-    '--signal-delay',
-    `${(-Math.random() * 6).toFixed(2)}s`,
-  )
-  label.setAttribute(
-    'aria-label',
-    `${term.textContent.trim()}: ${term.dataset.detail}`,
-  )
-}
-
-const initialTerms = shuffled(cryptoTerms).slice(0, diagramLabels.length)
-const initialSlots = pickDistributedSlots(diagramLabels.length)
-
-for (const [index, label] of diagramLabels.entries()) {
-  label.dataset.sectorIndex = String(index)
-  const term = initialTerms[index]
-  const slotIndex = initialSlots[index]
-  if (!term || typeof slotIndex !== 'number') {
-    throw new Error('Landing initial signal is unavailable.')
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && siteHeader.hasAttribute('data-menu-open')) {
+    setMenuOpen(false)
+    menuToggle.focus()
   }
-  assignSignal(label, term, slotIndex)
-  label.addEventListener('click', () => {
-    const selectedTerm = cryptoTerms[Number(label.dataset.termIndex)]
-    if (!selectedTerm) throw new Error('Landing term is unavailable.')
-    selectCryptoTerm(selectedTerm)
-  })
-}
-
-let signalRotationInProgress = false
-
-/** @param {HTMLElement} label */
-function rotateSignal(label) {
-  if (
-    document.hidden ||
-    label.matches(':hover') ||
-    document.activeElement === label ||
-    signalRotationInProgress
-  ) {
-    scheduleSignalRotation(label, false)
-    return
-  }
-  signalRotationInProgress = true
-
-  const visibleTermIndexes = new Set(
-    diagramLabels.map((candidate) => candidate.dataset.termIndex),
-  )
-  const nextTermIndexes = cryptoTerms
-    .map((_, index) => index)
-    .filter((index) => !visibleTermIndexes.has(String(index)))
-  const occupiedSlotIndexes = new Set(
-    diagramLabels
-      .filter((candidate) => candidate !== label)
-      .map((candidate) => Number(candidate.dataset.slotIndex)),
-  )
-  const [sectorSlots = signalSlots.map((_, index) => index)] = [
-    signalSlotSectors[Number(label.dataset.sectorIndex)],
-  ]
-  const nextSlots = sectorSlots.filter(
-    (index) =>
-      !occupiedSlotIndexes.has(index) &&
-      index !== Number(label.dataset.slotIndex) &&
-      !signalConflictsWithPrinciples(index) &&
-      [...occupiedSlotIndexes].every(
-        (occupiedIndex) => !slotsConflict(index, occupiedIndex),
-      ),
-  )
-
-  if (nextTermIndexes.length === 0 || nextSlots.length === 0) {
-    signalRotationInProgress = false
-    scheduleSignalRotation(label, false)
-    return
-  }
-
-  const termIndex =
-    nextTermIndexes[Math.floor(Math.random() * nextTermIndexes.length)]
-  const slotIndex = nextSlots[Math.floor(Math.random() * nextSlots.length)]
-  if (typeof termIndex !== 'number') {
-    throw new Error('Landing rotated term is unavailable.')
-  }
-  const term = cryptoTerms[termIndex]
-  if (!term || typeof slotIndex !== 'number') {
-    throw new Error('Landing rotated signal is unavailable.')
-  }
-  label.classList.add('is-changing')
-  window.setTimeout(() => {
-    assignSignal(label, term, slotIndex)
-    label.classList.remove('is-changing')
-    signalRotationInProgress = false
-    scheduleSignalRotation(label, false)
-  }, 420)
-}
-
-/**
- * @param {HTMLElement} label
- * @param {boolean} initial
- * @param {number} [initialIndex]
- */
-function scheduleSignalRotation(label, initial, initialIndex = 0) {
-  const delay = initial
-    ? 1300 + initialIndex * 1050 + Math.random() * 450
-    : 4800 + Math.random() * 3700
-  window.setTimeout(() => rotateSignal(label), delay)
-}
-
-if (!reduceMotion) {
-  for (const [index, label] of diagramLabels.entries()) {
-    scheduleSignalRotation(label, true, index)
-  }
-}
+})

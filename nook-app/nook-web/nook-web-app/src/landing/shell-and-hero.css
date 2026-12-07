@@ -1,474 +1,321 @@
-:root {
-  color-scheme: light;
-  font-family:
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
-  background: #f4f5f6;
-  color: #101214;
-  --muted-text: #59616a;
-  --page-background: #f4f5f6;
-  --line: #dfe1df;
-  --control-border: #cdd0d3;
-  --section-line: #cfd2d2;
-  --titanium: oklch(0.5 0.13 272);
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  background: #0d0f12;
-  color: #f2f4f5;
-  --muted-text: #9ca3ad;
-  --page-background: #0d0f12;
-  --line: #262a31;
-  --control-border: #363b44;
-  --section-line: #32373f;
-  --titanium: oklch(0.64 0.11 275);
-}
-
-* {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
-}
-
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 72px;
 }
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background:
-    radial-gradient(
-      circle at 72% 28%,
-      rgb(255 255 255 / 0.9),
-      transparent 28rem
-    ),
-    var(--page-background);
-  color: inherit;
-  transition:
-    background 220ms ease,
-    color 220ms ease;
+.icon-library {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
-/* Dark: one soft spotlight over the hero object; the rest stays a void. */
-:root[data-theme='dark'] body {
-  background:
-    radial-gradient(
-      ellipse 52rem 40rem at 72% 26%,
-      rgb(150 158 176 / 0.13),
-      transparent 70%
-    ),
-    var(--page-background);
+.icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-a {
-  color: inherit;
+.sr-only,
+.skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.shell {
-  width: min(100%, 1480px);
-  margin: 0 auto;
-  padding: 0 38px;
+.skip-link:focus {
+  position: fixed;
+  z-index: 10;
+  top: 12px;
+  left: 12px;
+  padding: 10px 18px;
+  border-radius: var(--control-radius);
+  color: var(--paper);
+  background: var(--ink);
 }
 
-header {
+.site-header {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: color-mix(in srgb, var(--paper) 95%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.header-inner {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 96px;
-  border-bottom: 1px solid var(--line);
+  gap: 20px;
+  max-width: 1200px;
+  min-height: 61px;
+  margin: auto;
+  padding: 8px 24px;
 }
 
-.brand,
-nav,
+.site-header nav,
 .header-controls,
-.status,
-footer,
-.footer-links {
+.locale-switch,
+.github-stars {
   display: flex;
   align-items: center;
 }
 
-.brand {
-  gap: 12px;
-  font-size: 18px;
-  font-weight: 720;
-  letter-spacing: -0.03em;
+.site-header nav {
+  gap: 2px;
+}
+
+.site-header nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.site-header nav .icon,
+.header-cta .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.site-header nav .drawer-link {
+  display: none;
+}
+
+.site-header nav a,
+.github-stars,
+.locale-switch button,
+.theme-toggle,
+.menu-toggle {
+  border: 0;
+  border-radius: var(--control-radius);
+  padding: 8px 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
   text-decoration: none;
+  cursor: pointer;
 }
 
-.brand img {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-}
-
-.protocol-tag,
-.status,
-.eyebrow,
-.capsule-principles,
-.system-label,
-.card-code {
-  font-family:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
-    monospace;
-  text-transform: uppercase;
-}
-
-.protocol-tag {
-  margin-left: 4px;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  padding: 7px 10px 6px;
-  color: var(--muted-text);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-
-nav {
-  gap: 24px;
-  font-size: 13px;
-}
-
-nav a {
-  text-underline-offset: 4px;
+.site-header nav a:hover,
+.github-stars:hover,
+.locale-switch button:hover,
+.theme-toggle:hover,
+.menu-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .header-controls {
-  gap: 16px;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .github-stars {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  padding: 0 11px;
-  color: var(--muted-text);
-  font-size: 11px;
-  font-weight: 650;
-  text-decoration: none;
-  transition:
-    background 180ms ease,
-    color 180ms ease,
-    transform 180ms ease;
-}
-
-.github-stars:hover {
-  background: rgb(255 255 255 / 0.7);
-  color: inherit;
-  transform: translateY(-1px);
-}
-
-:root[data-theme='dark'] .github-stars:hover {
-  background: rgb(255 255 255 / 0.08);
-}
-
-.github-stars:focus-visible {
-  outline: 2px solid var(--titanium);
-  outline-offset: 2px;
+  gap: 7px;
 }
 
 .github-stars svg {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
   fill: currentColor;
 }
 
 .github-stars-count {
-  min-width: 1ch;
-  color: inherit;
   font-variant-numeric: tabular-nums;
 }
 
 .locale-switch {
-  display: flex;
   gap: 2px;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
   padding: 3px;
+  border-radius: var(--control-radius);
+  background: var(--soft);
 }
 
 .locale-switch button {
-  min-width: 31px;
-  border: 0;
-  border-radius: 2px;
-  padding: 5px 7px 4px;
-  background: transparent;
-  color: var(--muted-text);
-  cursor: pointer;
-  font-family:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
-    monospace;
-  font-size: 9px;
-  letter-spacing: 0.08em;
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: 9px;
+  font-size: 12px;
 }
 
 .locale-switch button[aria-pressed='true'] {
-  background: #1b1d1f;
-  color: white;
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
 }
 
-:root[data-theme='dark'] .locale-switch button[aria-pressed='true'] {
-  background: #f2f4f5;
-  color: #111417;
-}
-
-.locale-switch button:focus-visible {
-  outline: 2px solid var(--titanium);
-  outline-offset: 2px;
+.theme-toggle,
+.menu-toggle {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: var(--ink);
 }
 
 .theme-toggle {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  padding: 0;
-  background: transparent;
-  color: var(--muted-text);
-  cursor: pointer;
-  transition:
-    background 180ms ease,
-    color 180ms ease,
-    transform 180ms ease;
+  border-radius: 50%;
+  background: var(--panel);
 }
 
-.theme-toggle:hover {
-  background: rgb(255 255 255 / 0.7);
-  color: inherit;
-  transform: translateY(-1px);
-}
-
-:root[data-theme='dark'] .theme-toggle:hover {
-  background: rgb(255 255 255 / 0.08);
-}
-
-.theme-toggle:focus-visible {
-  outline: 2px solid var(--titanium);
-  outline-offset: 2px;
+[data-theme='dark'] .sun-icon {
+  color: #f7c948;
 }
 
 .theme-toggle svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
+  width: 18px;
+  height: 18px;
   stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.8;
 }
 
-.theme-toggle .sun-icon,
-:root[data-theme='dark'] .theme-toggle .moon-icon {
+.menu-toggle,
+[data-theme='dark'] .moon-icon,
+[data-theme='light'] .sun-icon {
   display: none;
-}
-
-:root[data-theme='dark'] .theme-toggle .sun-icon {
-  display: block;
-}
-
-.status {
-  gap: 10px;
-  color: var(--muted-text);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-}
-
-.status strong {
-  color: #24282d;
-}
-
-:root[data-theme='dark'] .status strong {
-  color: #dce2e6;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: oklch(0.76 0.05 222);
-  box-shadow: 0 0 0 4px oklch(0.76 0.05 222 / 0.12);
-}
-
-main {
-  overflow: hidden;
 }
 
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(520px, 1.18fr);
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+  gap: clamp(28px, 4vw, 56px);
   align-items: center;
-  gap: 52px;
-  min-height: calc(100vh - 96px);
-  padding: 72px 0 88px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: clamp(40px, 7vw, 96px) 24px 0;
 }
 
-.eyebrow,
-.capsule-principles {
-  color: var(--muted-text);
-  font-size: 11px;
-  letter-spacing: 0.21em;
-}
-
-/* Maker's lockup: the label runs into a hairline ending in a diamond. */
 .eyebrow {
   display: flex;
   align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
-.eyebrow::after {
-  content: '';
-  flex: 1 1 2rem;
-  max-width: 10rem;
-  height: 1px;
-  margin-left: 14px;
-  background: linear-gradient(90deg, var(--control-border), transparent);
+.eyebrow .icon {
+  width: 16px;
+  height: 16px;
 }
 
-.eyebrow::before {
-  content: '';
-  order: 2;
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  border: 1px solid var(--control-border);
-  transform: rotate(45deg);
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+  letter-spacing: -0.035em;
 }
 
 h1 {
-  max-width: 760px;
-  margin: 25px 0 0;
-  font-size: clamp(64px, 7.2vw, 114px);
-  font-weight: 320;
-  letter-spacing: -0.078em;
-  line-height: 0.84;
+  margin-top: 14px;
+  color: #767676;
+  font-size: clamp(40px, 5.6vw, 72px);
+  line-height: 1.02;
+}
+
+h1::first-line {
+  color: var(--ink);
+}
+
+h2 {
+  margin-top: 14px;
+  font-size: clamp(28px, 4vw, 42px);
+  line-height: 1.15;
 }
 
 .lead {
-  max-width: 610px;
-  margin: 40px 0 0;
-  color: var(--muted-text);
-  font-size: clamp(18px, 1.65vw, 24px);
-  line-height: 1.55;
+  max-width: 55ch;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: clamp(16px, 1.6vw, 19px);
+  line-height: 1.65;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  margin-top: 38px;
+  gap: 12px;
+  margin-top: 28px;
 }
 
-.hero-extension-link {
-  display: inline-block;
-  margin-top: 20px;
-  color: var(--muted-text);
+.vault-choice {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+}
+
+.vault-choice > span {
+  color: var(--muted);
   font-size: 13px;
-  font-weight: 650;
-  text-underline-offset: 5px;
-}
-
-.hero-extension-link::after {
-  content: ' →';
 }
 
 .button {
   display: inline-flex;
   align-items: center;
-  gap: 13px;
-  min-height: 54px;
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  padding: 0 22px;
-  font-size: 14px;
-  font-weight: 650;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  min-height: 46px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.4;
   text-decoration: none;
-  transition:
-    transform 180ms ease,
-    background 180ms ease;
 }
 
 .button:hover {
-  transform: translateY(-2px);
+  background: var(--hover);
 }
 
-/* Primary: black oxide with a lit top edge, cut like a tanto tip. */
 .button.primary {
-  border-color: #101214;
-  background:
-    linear-gradient(
-      105deg,
-      transparent 22%,
-      rgb(255 255 255 / 0.09) 46%,
-      transparent 70%
-    ),
-    linear-gradient(180deg, #25292e, #101214 60%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
-  color: white;
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  background: var(--ink);
+  color: var(--paper);
 }
 
-/* Focused, the tip squares off so the outline is not clipped away. */
-.button.primary:focus-visible {
-  clip-path: none;
-  outline: 2px solid var(--titanium);
-  outline-offset: 2px;
+.button.header-cta {
+  min-height: 40px;
+  padding-inline: 14px;
+  white-space: nowrap;
+  font-size: 14px;
 }
 
-.button.primary::after {
-  content: '↗';
-  font-size: 17px;
+.button.primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
 
-.button.secondary:hover {
-  background: white;
+.hero-extension-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  text-underline-offset: 4px;
 }
 
-/* Dark: a dark blade with a polished rim that also traces the tanto cut,
- * and a brighter strip along the foot like the cutting edge. */
-:root[data-theme='dark'] .button.primary {
-  border-color: transparent;
-  background:
-    linear-gradient(
-        to top right,
-        transparent calc(50% - 0.75px),
-        rgb(200 205 212 / 0.55) calc(50% - 0.75px),
-        rgb(200 205 212 / 0.55) calc(50% + 0.75px),
-        transparent calc(50% + 0.75px)
-      )
-      right top / 14px 14px no-repeat border-box,
-    linear-gradient(
-      105deg,
-      transparent 20%,
-      rgb(255 255 255 / 0.07) 46%,
-      transparent 72%
-    ),
-    linear-gradient(180deg, #45494f, #2a2d31);
-  box-shadow:
-    inset 0 0 0 1px rgb(200 205 212 / 0.55),
-    inset 0 -2px 0 rgb(236 238 241 / 0.8),
-    inset 0 1px 0 rgb(255 255 255 / 0.18);
-  color: #f2f4f5;
-}
-
-:root[data-theme='dark'] .button.secondary:hover {
-  background: rgb(255 255 255 / 0.07);
+.hero-extension-link:hover {
+  color: var(--ink);
 }

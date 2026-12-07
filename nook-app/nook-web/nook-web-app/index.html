@@ -10,22 +10,8 @@
     />
     <link rel="canonical" href="https://nokey.sh/" />
     <title>Nook — Keys, not accounts</title>
-    <script>
-      ;(() => {
-        try {
-          const savedTheme = localStorage.getItem('nook_color_mode')
-          const theme =
-            savedTheme === 'light' || savedTheme === 'dark'
-              ? savedTheme
-              : matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light'
-          document.documentElement.dataset.theme = theme
-        } catch {
-          document.documentElement.dataset.theme = 'light'
-        }
-      })()
-    </script>
+    <link rel="stylesheet" href="/site-theme.css" />
+    <script src="/site-appearance.js"></script>
     <script id="structured-data" type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -40,133 +26,249 @@
     </script>
   </head>
   <body>
+    <svg
+      class="icon-library"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <symbol id="icon-vault" viewBox="0 0 24 24">
+          <rect x="4" y="4" width="16" height="16" rx="4" />
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 9V7m0 10v-2m-3-3H7m10 0h-2" />
+        </symbol>
+        <symbol id="icon-key" viewBox="0 0 24 24">
+          <circle cx="8" cy="9" r="4" />
+          <path d="m11 12 8 8 2-2-2-2 1-1-2-2-1 1" />
+        </symbol>
+        <symbol id="icon-layers" viewBox="0 0 24 24">
+          <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 5 9 5 9-5" />
+        </symbol>
+        <symbol id="icon-shield" viewBox="0 0 24 24">
+          <path
+            d="M12 2.8 20 6v5.2c0 4.2-2.9 7.4-8 10-5.1-2.6-8-5.8-8-10V6l8-3.2Z"
+          />
+          <path d="m8.5 11.8 2.2 2.2 4.7-5" />
+        </symbol>
+        <symbol id="icon-cloud" viewBox="0 0 24 24">
+          <path
+            d="M7 18h10a4.3 4.3 0 0 0 .5-8.6 6 6 0 0 0-11.2-2.5A5.6 5.6 0 0 0 7 18Z"
+          />
+        </symbol>
+        <symbol id="icon-lock" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="11" rx="3" />
+          <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2" />
+        </symbol>
+        <symbol id="icon-history" viewBox="0 0 24 24">
+          <path d="M4 11a8 8 0 1 1 2 6M4 6v5h5m3-4v5l3 2" />
+        </symbol>
+        <symbol id="icon-arrow" viewBox="0 0 24 24">
+          <path d="M5 12h14m-5-5 5 5-5 5" />
+        </symbol>
+        <symbol id="icon-extension" viewBox="0 0 24 24">
+          <path
+            d="M4 4h6a2.8 2.8 0 1 1 5.6 0H20v6a2.8 2.8 0 1 0 0 5.6V20h-6a2.8 2.8 0 1 0-5.6 0H4V4Z"
+          />
+        </symbol>
+        <symbol id="icon-menu" viewBox="0 0 24 24">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </symbol>
+        <symbol id="icon-fingerprint" viewBox="0 0 24 24">
+          <path
+            d="M4 14v-2a8 8 0 0 1 16 0v3M7 19c1-2 1-5 1-7a4 4 0 1 1 8 0c0 4-.4 7-2 9m-2-9c0 3 0 6-2 9m9-3-1 3"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <a class="skip-link" href="#main-content" data-i18n="nav.skip"
+      >Skip to content</a
+    >
     <div class="shell">
-      <header>
-        <a class="brand" href="./">
-          <img src="./nook-logo-dark.png" alt="" />
-          <span>Nook</span>
-          <span class="protocol-tag">LOCAL_FIRST</span>
-        </a>
-        <nav aria-label="Public pages" data-i18n-aria-label="nav.label">
-          <a href="https://simple.nokey.sh/" data-i18n="nav.open_simple"
-            >Simple Vault</a
-          >
-          <a href="https://sentinel.nokey.sh/" data-i18n="nav.open_sentinel"
-            >Sentinel Vault</a
-          >
-          <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
-          <a href="#cryptography" data-i18n="nav.cryptography">Cryptography</a>
-          <a href="./privacy.html" data-i18n="nav.privacy">Privacy</a>
-          <a href="./terms.html" data-i18n="nav.terms">Terms</a>
-          <a href="https://github.com/meta-secret/nook" data-i18n="nav.source"
-            >Source</a
-          >
-        </nav>
-        <div class="header-controls">
-          <a
-            class="github-stars"
-            href="https://github.com/meta-secret/nook"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="landing-github-stars"
-            data-i18n-aria-label="github.link_label"
-            aria-label="View Nook on GitHub"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.16 1.18A10.97 10.97 0 0 1 12 6.11c.98 0 1.95.13 2.87.39 2.19-1.49 3.15-1.18 3.15-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.4-2.71 5.38-5.29 5.67.42.36.79 1.06.79 2.14v3.28c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"
-              />
-            </svg>
-            <span class="github-stars-label" data-i18n="github.short"
-              >GitHub</span
-            >
-            <span
-              class="github-stars-count"
-              data-testid="landing-github-star-count"
-              aria-live="polite"
-              >—</span
-            >
+      <header class="site-header">
+        <div class="header-inner">
+          <a class="brand" href="./">
+            <img
+              src="./nook-logo-dark-transparent.png"
+              alt=""
+              width="36"
+              height="36"
+            />
+            <span>Nook</span>
           </a>
-          <div
-            class="locale-switch"
-            role="group"
-            aria-label="Page language"
-            data-i18n-aria-label="language.label"
+          <nav
+            id="site-nav"
+            aria-label="Public pages"
+            data-i18n-aria-label="nav.label"
           >
-            <button
-              type="button"
-              lang="en"
-              data-locale="en"
-              aria-label="English"
-              aria-pressed="true"
+            <a class="drawer-link" href="https://simple.nokey.sh/"
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-vault" /></svg
+              ><span data-i18n="nav.open_simple">Simple Vault</span></a
             >
-              EN
-            </button>
-            <button
-              type="button"
-              lang="ru"
-              data-locale="ru"
-              aria-label="Русский"
-              aria-pressed="false"
+            <a href="https://sentinel.nokey.sh/"
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-shield" /></svg
+              ><span data-i18n="nav.open_sentinel">Sentinel Vault</span></a
             >
-              RU
+            <a href="#architecture"
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-layers" /></svg
+              ><span data-i18n="nav.architecture">Architecture</span></a
+            >
+            <a href="#cryptography"
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-key" /></svg
+              ><span data-i18n="nav.cryptography">Cryptography</span></a
+            >
+            <a href="./privacy.html"
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-lock" /></svg
+              ><span data-i18n="nav.privacy">Privacy</span></a
+            >
+            <a class="drawer-link" href="./terms.html"
+              ><span data-i18n="nav.terms">Terms</span></a
+            >
+            <a class="drawer-link" href="https://github.com/meta-secret/nook"
+              ><span data-i18n="nav.source">Source</span></a
+            >
+          </nav>
+          <div class="header-controls">
+            <a
+              class="github-stars"
+              href="https://github.com/meta-secret/nook"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="landing-github-stars"
+              data-i18n-aria-label="github.link_label"
+              aria-label="View Nook on GitHub"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.16 1.18A10.97 10.97 0 0 1 12 6.11c.98 0 1.95.13 2.87.39 2.19-1.49 3.15-1.18 3.15-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.4-2.71 5.38-5.29 5.67.42.36.79 1.06.79 2.14v3.28c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"
+                />
+              </svg>
+              <span class="github-stars-label" data-i18n="github.short"
+                >GitHub</span
+              >
+              <span
+                class="github-stars-count"
+                data-testid="landing-github-star-count"
+                aria-live="polite"
+                >—</span
+              >
+            </a>
+            <div
+              class="locale-switch"
+              role="group"
+              aria-label="Page language"
+              data-i18n-aria-label="language.label"
+            >
+              <button
+                type="button"
+                lang="en"
+                data-locale="en"
+                aria-label="English"
+                aria-pressed="true"
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                lang="ru"
+                data-locale="ru"
+                aria-label="Русский"
+                aria-pressed="false"
+              >
+                RU
+              </button>
+            </div>
+            <button
+              class="theme-toggle"
+              type="button"
+              data-testid="landing-theme-toggle"
+              data-i18n-aria-label="theme.switch_dark"
+              aria-label="Switch to dark mode"
+            >
+              <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M20.5 14.4A8.5 8.5 0 0 1 9.6 3.5 8.5 8.5 0 1 0 20.5 14.4Z"
+                />
+              </svg>
+              <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.5" />
+                <path
+                  d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+                />
+              </svg>
             </button>
-          </div>
-          <button
-            class="theme-toggle"
-            type="button"
-            data-testid="landing-theme-toggle"
-            data-i18n-aria-label="theme.switch_dark"
-            aria-label="Switch to dark mode"
-          >
-            <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M20.5 14.4A8.5 8.5 0 0 1 9.6 3.5 8.5 8.5 0 1 0 20.5 14.4Z"
-              />
-            </svg>
-            <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3.5" />
-              <path
-                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-              />
-            </svg>
-          </button>
-          <div class="status" aria-label="Nook architecture status">
-            <span class="status-dot"></span>
-            <span>Network</span>
-            <strong>ENCRYPTED_MESH</strong>
+            <a class="button primary header-cta" href="https://simple.nokey.sh/"
+              ><span data-i18n="hero.open_simple">Open Simple Vault</span
+              ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <use href="#icon-arrow" /></svg
+            ></a>
+            <button
+              class="menu-toggle"
+              type="button"
+              aria-controls="site-nav"
+              aria-expanded="false"
+              data-i18n-aria-label="nav.menu"
+              aria-label="Navigation menu"
+            >
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-menu" />
+              </svg>
+            </button>
           </div>
         </div>
       </header>
 
-      <main>
+      <main id="main-content">
         <section class="hero">
           <div>
-            <p class="eyebrow" data-i18n="hero.eyebrow">
-              Vault 01 / personal secret system
+            <p class="eyebrow">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-vault" /></svg
+              ><span data-i18n="hero.eyebrow"
+                >Local-first password manager</span
+              >
             </p>
             <h1 data-i18n-html="hero.title">Keys,<br />not accounts.</h1>
             <p class="lead" data-i18n="hero.lead">
-              Nook is a passwordless, local first, decentralized secrets
-              manager. Your vault is encrypted before it leaves the browser,
-              replicated only through storage you choose, and opened only by
-              identities you authorize.
+              Keep passwords and secrets in an encrypted vault on this device.
+              Choose your own storage for sync and approve every device that can
+              open it.
             </p>
             <div class="actions">
-              <a
-                class="button primary"
-                href="https://simple.nokey.sh/"
-                data-testid="hero-cta-simple"
-                data-i18n="hero.open_simple"
-                >Open Simple Vault</a
-              >
-              <a
-                class="button secondary"
-                href="https://sentinel.nokey.sh/"
-                data-testid="hero-cta-sentinel"
-                data-i18n="hero.open_sentinel"
-                >Open Sentinel Vault</a
-              >
+              <div class="vault-choice">
+                <a
+                  class="button primary"
+                  href="https://simple.nokey.sh/"
+                  data-testid="hero-cta-simple"
+                  aria-describedby="simple-hint"
+                  ><span data-i18n="hero.open_simple">Open Simple Vault</span
+                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-arrow" /></svg
+                ></a>
+                <span id="simple-hint" data-i18n="hero.simple_hint"
+                  >Everyday passwords</span
+                >
+              </div>
+              <div class="vault-choice">
+                <a
+                  class="button secondary"
+                  href="https://sentinel.nokey.sh/"
+                  data-testid="hero-cta-sentinel"
+                  aria-describedby="sentinel-hint"
+                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-shield" /></svg
+                  ><span data-i18n="hero.open_sentinel"
+                    >Open Sentinel Vault</span
+                  ></a
+                >
+                <span id="sentinel-hint" data-i18n="hero.sentinel_hint"
+                  >Quorum-protected secrets</span
+                >
+              </div>
             </div>
             <a
               class="hero-extension-link"
@@ -178,63 +280,200 @@
             >
           </div>
 
-          <div
-            class="capsule-stage"
-            role="group"
-            aria-label="Encrypted Nook vault capsule protected by a device identity and immutable event log"
-            data-i18n-aria-label="capsule.label"
-          >
-            <div class="orbit" aria-hidden="true"></div>
-            <button
-              class="system-label"
-              type="button"
-              data-detail="Each device uses an age identity that combines X25519 and ML-KEM-768 to open its own envelopes."
-            >
-              AGE_PQ_DEVICE_IDENTITY
-            </button>
-            <button
-              class="system-label"
-              type="button"
-              data-detail="AES-256-GCM seals local identity material and authenticates its version-bound metadata."
-            >
-              AES_256_GCM · SEALED
-            </button>
-            <button
-              class="system-label"
-              type="button"
-              data-detail="Canonical, signed events converge through a content-addressed causal graph."
-            >
-              EVENT_DAG · VERIFIED
-            </button>
-            <div class="capsule">
-              <div class="core">
-                <img src="./nook-logo-dark.png" alt="Nook" />
-              </div>
+          <fieldset class="vault-map">
+            <legend class="sr-only" data-i18n="diagram.label">
+              Explore vault access
+            </legend>
+            <div class="diagram-bar" aria-hidden="true">
+              <span class="window-dots"><i></i><i></i><i></i></span>
+              <span data-i18n="diagram.title">Vault access</span>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-vault" />
+              </svg>
             </div>
-            <ul
-              class="capsule-principles"
-              aria-label="Nook principles"
-              data-i18n-aria-label="capsule.principles_label"
-            >
-              <li>Encrypted storage</li>
-              <li>Distributed authority</li>
-            </ul>
+            <div class="path-nodes">
+              <label class="path-node">
+                <input
+                  class="sr-only"
+                  type="radio"
+                  name="vault-path"
+                  id="path-browser"
+                  aria-describedby="detail-browser"
+                  checked
+                />
+                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
+                  <rect
+                    class="illustration-fill"
+                    x="12"
+                    y="13"
+                    width="88"
+                    height="55"
+                    rx="7"
+                  />
+                  <path d="M13 25h86" />
+                  <circle cx="20" cy="19" r="1" />
+                  <circle cx="26" cy="19" r="1" />
+                  <rect
+                    class="illustration-primary"
+                    x="43"
+                    y="35"
+                    width="25"
+                    height="24"
+                    rx="5"
+                  />
+                  <circle cx="55.5" cy="46" r="4" />
+                  <path d="M47 73h18m-9-5v5" />
+                </svg>
+                <span data-i18n="diagram.browser">Your browser</span>
+              </label>
+              <label class="path-node">
+                <input
+                  class="sr-only"
+                  type="radio"
+                  name="vault-path"
+                  id="path-storage"
+                  aria-describedby="detail-storage"
+                />
+                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
+                  <path
+                    class="illustration-fill"
+                    d="M29 58a14 14 0 0 1-2-27.9A21 21 0 0 1 66 25a17 17 0 1 1 4 33H29Z"
+                  />
+                  <rect
+                    class="illustration-primary"
+                    x="57"
+                    y="48"
+                    width="25"
+                    height="19"
+                    rx="4"
+                  />
+                  <path d="M63 48v-4a6.5 6.5 0 0 1 13 0v4m-6 10v3" />
+                </svg>
+                <span data-i18n="diagram.storage">Your storage</span>
+              </label>
+              <label class="path-node">
+                <input
+                  class="sr-only"
+                  type="radio"
+                  name="vault-path"
+                  id="path-devices"
+                  aria-describedby="detail-devices"
+                />
+                <svg class="node-art" viewBox="0 0 112 84" aria-hidden="true">
+                  <rect
+                    class="illustration-fill"
+                    x="12"
+                    y="20"
+                    width="66"
+                    height="42"
+                    rx="5"
+                  />
+                  <path d="m11 66-4 4h76l-4-4" />
+                  <rect
+                    class="illustration-primary"
+                    x="73"
+                    y="32"
+                    width="25"
+                    height="43"
+                    rx="5"
+                  />
+                  <path d="M82 37h7m-5 32h3m-52-26 6 6 13-14" />
+                </svg>
+                <span data-i18n="diagram.devices">Approved devices</span>
+              </label>
+            </div>
+            <div class="diagram-notes" aria-live="polite">
+              <p id="detail-browser" data-i18n="diagram.browser_detail">
+                A passkey or local PIN protects this browser’s device identity.
+                An authorized identity unlocks the vault on this device.
+              </p>
+              <p id="detail-storage" data-i18n="diagram.storage_detail">
+                Sync is optional. Your storage provider carries encrypted copies
+                and cannot grant a device access to the vault.
+              </p>
+              <p id="detail-devices" data-i18n="diagram.devices_detail">
+                Approve each additional device before it can open your vault.
+                The browser extension pairs separately with Simple Vault.
+              </p>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="manifest" id="architecture">
+          <div class="manifest-heading">
+            <p class="eyebrow">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-layers" /></svg
+              ><span data-i18n="architecture.eyebrow">Architecture</span>
+            </p>
+            <h2 data-i18n="architecture.title">
+              A vault architecture with no central keeper.
+            </h2>
+          </div>
+
+          <div class="systems">
+            <article class="system-card">
+              <span class="card-icon"
+                ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-fingerprint" /></svg
+              ></span>
+              <h3 data-i18n="architecture.identity">Device identity</h3>
+              <p data-i18n="architecture.identity_detail">
+                Each approved device has a protected age identity. Its private
+                key is available only during an unlocked session.
+              </p>
+            </article>
+            <article class="system-card">
+              <span class="card-icon"
+                ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-key" /></svg
+              ></span>
+              <h3 data-i18n="architecture.keys">Sealed root keys</h3>
+              <p data-i18n="architecture.keys_detail">
+                Nook wraps each vault key separately for every approved device.
+                Its device identity opens the matching envelope.
+              </p>
+            </article>
+            <article class="system-card">
+              <span class="card-icon"
+                ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-cloud" /></svg
+              ></span>
+              <h3 data-i18n="architecture.sync">Encrypted sync</h3>
+              <p data-i18n="architecture.sync_detail">
+                Your chosen storage provider carries encrypted events between
+                devices. Vault access stays with the authorized devices.
+              </p>
+            </article>
+            <article class="system-card">
+              <span class="card-icon"
+                ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-history" /></svg
+              ></span>
+              <h3 data-i18n="architecture.log">Event history</h3>
+              <p data-i18n="architecture.log_detail">
+                Signed, encrypted events preserve the history of changes and
+                bring replicas of a vault back into sync.
+              </p>
+            </article>
           </div>
         </section>
 
         <section class="extension-install" id="browser-extension" hidden>
           <div class="extension-install-grid">
-            <p class="eyebrow" data-i18n="extension.eyebrow">
-              Simple Vault companion / browser extension
-            </p>
             <div class="extension-install-copy">
+              <p class="eyebrow">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#icon-extension" /></svg
+                ><span data-i18n="extension.eyebrow">Browser extension</span>
+              </p>
               <h2 data-i18n="extension.title">
                 Fill passwords where you work.
               </h2>
               <p data-i18n="extension.description">
-                Add Nook to Chrome or Brave for permissioned password filling.
-                The extension is a separately protected device that pairs only
-                with Simple Vault; Sentinel Vault never participates.
+                Fill passwords in Chrome or Brave with your approval. The
+                extension pairs as its own protected device, exclusively with
+                Simple Vault.
               </p>
               <a
                 class="button primary extension-install-action"
@@ -281,64 +520,46 @@
                 </ol>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section class="manifest" id="architecture">
-          <div class="manifest-heading">
-            <p class="eyebrow" data-i18n="architecture.eyebrow">
-              Architecture manifest / 04 layers
-            </p>
-            <h2 data-i18n="architecture.title">
-              A vault architecture with no central keeper.
-            </h2>
-          </div>
-
-          <div class="systems">
-            <article class="system-card">
-              <span class="card-code">IDENTITY_ROOT / 01</span>
-              <h3>Device identity</h3>
-              <p data-i18n="architecture.identity_detail">
-                Each authorized device holds its own protected hybrid age
-                identity. Plaintext identity material exists only inside an
-                unlocked session.
-              </p>
-            </article>
-            <article class="system-card">
-              <span class="card-code">KEY_ENVELOPE / 02</span>
-              <h3>Sealed root keys</h3>
-              <p data-i18n="architecture.keys_detail">
-                Vault keys are wrapped into per-device cryptographic envelopes,
-                so authorized identities can unlock secrets without central
-                authority service.
-              </p>
-            </article>
-            <article class="system-card">
-              <span class="card-code">ENCRYPTED_MESH / 03</span>
-              <h3>Provider-neutral sync</h3>
-              <p data-i18n="architecture.sync_detail">
-                Optional providers transport encrypted vault events. They see
-                ciphertext and storage operations—not the secrets held inside.
-              </p>
-            </article>
-            <article class="system-card">
-              <span class="card-code">CAUSAL_DAG / 04</span>
-              <h3>Immutable event log</h3>
-              <p data-i18n="architecture.log_detail">
-                Encrypted changes converge through a content-addressed event
-                history, preserving the order and integrity of your vault.
-              </p>
-            </article>
+            <div class="extension-art" aria-hidden="true">
+              <div class="companion-window">
+                <div class="companion-toolbar">
+                  <span class="window-dots"><i></i><i></i><i></i></span
+                  ><span></span
+                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-extension" />
+                  </svg>
+                </div>
+                <div class="companion-form">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-lock" /></svg
+                  ><span class="credential-field"></span
+                  ><span class="credential-field password-field"></span>
+                </div>
+                <div class="companion-card">
+                  <img
+                    src="./nook-logo-dark-transparent.png"
+                    alt=""
+                    width="32"
+                    height="32"
+                  /><strong>Simple Vault</strong
+                  ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#icon-key" />
+                  </svg>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
         <section class="crypto-inventory" id="cryptography">
           <div class="inventory-heading">
-            <p class="eyebrow">Cryptographic inventory / 17 primitives</p>
+            <p class="eyebrow">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#icon-shield" /></svg
+              ><span data-i18n="inventory.eyebrow">Cryptography</span>
+            </p>
             <div>
-              <h2 data-i18n="inventory.title">
-                For those who read the protocol.
-              </h2>
+              <h2 data-i18n="inventory.title">Explore the protocol.</h2>
             </div>
           </div>
 
@@ -531,7 +752,7 @@
                 </p>
               </div>
               <div class="readout-meta">
-                <span>Primitive status</span>
+                <span data-i18n="inventory.status">Implementation</span>
                 <strong data-i18n="inventory.implemented"
                   >Implemented in Rust</strong
                 >
@@ -542,7 +763,14 @@
       </main>
 
       <footer>
-        <span>CLIENT_SIDE_ENCRYPTION · NO_CENTRAL_ACCOUNT_SERVICE</span>
+        <a href="./" class="brand"
+          ><img
+            src="./nook-logo-dark-transparent.png"
+            alt=""
+            width="32"
+            height="32"
+          /><span>Nook</span></a
+        >
         <div class="footer-links">
           <a href="https://simple.nokey.sh/" data-i18n="nav.open_simple"
             >Simple Vault</a

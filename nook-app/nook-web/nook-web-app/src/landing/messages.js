@@ -6,6 +6,27 @@ export const landingMessages = {
     'language.label': 'Page language',
     'theme.switch_dark': 'Switch to dark mode',
     'theme.switch_light': 'Switch to light mode',
+    'nav.menu': 'Navigation menu',
+    'nav.skip': 'Skip to content',
+    'hero.simple_hint': 'Everyday passwords',
+    'hero.sentinel_hint': 'Quorum-protected secrets',
+    'diagram.label': 'Explore vault access',
+    'diagram.title': 'Vault access',
+    'diagram.browser': 'Your browser',
+    'diagram.storage': 'Your storage',
+    'diagram.devices': 'Approved devices',
+    'diagram.browser_detail':
+      'A passkey or local PIN protects this browser’s device identity. An authorized identity unlocks the vault on this device.',
+    'diagram.storage_detail':
+      'Sync is optional. Your storage provider carries encrypted copies and cannot grant a device access to the vault.',
+    'diagram.devices_detail':
+      'Approve each additional device before it can open your vault. The browser extension pairs separately with Simple Vault.',
+    'architecture.identity': 'Device identity',
+    'architecture.keys': 'Sealed root keys',
+    'architecture.sync': 'Encrypted sync',
+    'architecture.log': 'Event history',
+    'inventory.eyebrow': 'Cryptography',
+    'inventory.status': 'Implementation',
     'nav.label': 'Public pages',
     'nav.open_app': 'Open app',
     'nav.open_nook': 'Open Nook',
@@ -19,19 +40,19 @@ export const landingMessages = {
     'github.short': 'GitHub',
     'github.link_label': 'View Nook on GitHub',
     'github.stars_label': 'GitHub stars',
-    'hero.eyebrow': 'Vault 01 / personal secret system',
+    'hero.eyebrow': 'Local-first password manager',
     'hero.title': 'Keys,<br />not accounts.',
     'hero.lead':
-      'Nook is a passwordless, local first, decentralized secrets manager. Your vault is encrypted before it leaves the browser, replicated only through storage you choose, and opened only by identities you authorize.',
+      'Keep passwords and secrets in an encrypted vault on this device. Choose your own storage for sync and approve every device that can open it.',
     'hero.open_nook': 'Open Nook',
     'hero.open_simple': 'Open Simple Vault',
     'hero.open_sentinel': 'Open Sentinel Vault',
     'extension.hero_link': 'Get the browser extension',
     'extension.footer_link': 'Browser extension',
-    'extension.eyebrow': 'Simple Vault companion / browser extension',
+    'extension.eyebrow': 'Browser extension',
     'extension.title': 'Fill passwords where you work.',
     'extension.description':
-      'Add Nook to Chrome or Brave for permissioned password filling. The extension is a separately protected device that pairs only with Simple Vault; Sentinel Vault never participates.',
+      'Fill passwords in Chrome or Brave with your approval. The extension pairs as its own protected device, exclusively with Simple Vault.',
     'extension.loading': 'Loading extension channel…',
     'extension.unavailable':
       'Extension installation is unavailable for this deployment.',
@@ -48,20 +69,17 @@ export const landingMessages = {
       'Open <code>chrome://extensions</code> in Chrome or Brave and enable Developer mode.',
     'extension.manual_load':
       'Choose Load unpacked and select the extracted folder.',
-    'capsule.label':
-      'Encrypted Nook vault capsule protected by a device identity and immutable event log',
-    'capsule.principles_label': 'Nook principles',
-    'architecture.eyebrow': 'Architecture manifest / 04 layers',
+    'architecture.eyebrow': 'Architecture',
     'architecture.title': 'A vault architecture with no central keeper.',
     'architecture.identity_detail':
-      'Each authorized device holds its own protected hybrid age identity. Plaintext identity material exists only inside an unlocked session.',
+      'Each approved device has a protected age identity. Its private key is available only during an unlocked session.',
     'architecture.keys_detail':
-      'Vault keys are wrapped into per-device cryptographic envelopes, so authorized identities can unlock secrets without central authority service.',
+      'Nook wraps each vault key separately for every approved device. Its device identity opens the matching envelope.',
     'architecture.sync_detail':
-      'Optional providers transport encrypted vault events. They see ciphertext and storage operations—not the secrets held inside.',
+      'Your chosen storage provider carries encrypted events between devices. Vault access stays with the authorized devices.',
     'architecture.log_detail':
-      'Encrypted changes converge through a content-addressed event history, preserving the order and integrity of your vault.',
-    'inventory.title': 'For those who read the protocol.',
+      'Signed, encrypted events preserve the history of changes and bring replicas of a vault back into sync.',
+    'inventory.title': 'Explore the protocol.',
     'inventory.grid_label': 'Nook cryptographic primitives',
     'inventory.implemented': 'Implemented in Rust',
     'crypto.slip0039':
@@ -106,6 +124,27 @@ export const landingMessages = {
     'language.label': 'Язык страницы',
     'theme.switch_dark': 'Включить тёмную тему',
     'theme.switch_light': 'Включить светлую тему',
+    'nav.menu': 'Меню навигации',
+    'nav.skip': 'Перейти к содержанию',
+    'hero.simple_hint': 'Повседневные пароли',
+    'hero.sentinel_hint': 'Секреты с кворумной защитой',
+    'diagram.label': 'Узнать, как устроен доступ к хранилищу',
+    'diagram.title': 'Доступ к хранилищу',
+    'diagram.browser': 'Ваш браузер',
+    'diagram.storage': 'Ваше облако',
+    'diagram.devices': 'Одобренные устройства',
+    'diagram.browser_detail':
+      'Ключ доступа или локальный PIN защищает ключ этого браузера. Если устройство авторизовано, его ключ открывает хранилище на нём.',
+    'diagram.storage_detail':
+      'Синхронизация необязательна. Ваше облако хранит зашифрованные копии и не может разрешить устройству доступ к хранилищу.',
+    'diagram.devices_detail':
+      'Каждому новому устройству нужно ваше разрешение. Расширение браузера подключается отдельно и только к Simple Vault.',
+    'architecture.identity': 'Ключ устройства',
+    'architecture.keys': 'Защищённые корневые ключи',
+    'architecture.sync': 'Зашифрованная синхронизация',
+    'architecture.log': 'История событий',
+    'inventory.eyebrow': 'Криптография',
+    'inventory.status': 'Реализация',
     'nav.label': 'Публичные страницы',
     'nav.open_app': 'Открыть Nook',
     'nav.open_nook': 'Открыть Nook',
@@ -119,19 +158,19 @@ export const landingMessages = {
     'github.short': 'GitHub',
     'github.link_label': 'Открыть Nook на GitHub',
     'github.stars_label': 'Звёзды на GitHub',
-    'hero.eyebrow': 'Vault 01 / система личных секретов',
+    'hero.eyebrow': 'Локальный менеджер паролей',
     'hero.title': 'Ключи,<br />не аккаунты.',
     'hero.lead':
-      'Nook — passwordless, local-first, децентрализованный менеджер секретов. Ваш vault шифруется ещё в браузере, реплицируется только через выбранное вами хранилище и открывается лишь identities, которым вы дали доступ.',
+      'Храните пароли и секреты в зашифрованном хранилище на этом устройстве. Вы выбираете облако для синхронизации и одобряете каждое устройство, которое получит доступ.',
     'hero.open_nook': 'Открыть Nook',
     'hero.open_simple': 'Открыть простой сейф',
     'hero.open_sentinel': 'Открыть сейф Sentinel',
     'extension.hero_link': 'Установить расширение для браузера',
     'extension.footer_link': 'Расширение для браузера',
-    'extension.eyebrow': 'Компаньон Simple Vault / расширение браузера',
+    'extension.eyebrow': 'Расширение браузера',
     'extension.title': 'Заполняйте пароли там, где работаете.',
     'extension.description':
-      'Добавьте Nook в Chrome или Brave для разрешённого заполнения паролей. Расширение — это отдельно защищённое устройство, которое подключается только к Simple Vault; Sentinel Vault не участвует.',
+      'Заполняйте пароли в Chrome или Brave с вашего разрешения. Расширение подключается как отдельное защищённое устройство и работает только с Simple Vault.',
     'extension.loading': 'Загрузка канала расширения…',
     'extension.unavailable':
       'Установка расширения недоступна для этого deployment.',
@@ -148,21 +187,18 @@ export const landingMessages = {
       'Откройте <code>chrome://extensions</code> в Chrome или Brave и включите режим разработчика.',
     'extension.manual_load':
       'Нажмите «Загрузить распакованное расширение» и выберите распакованную папку.',
-    'capsule.label':
-      'Зашифрованная капсула Nook, защищённая device identity и immutable event log',
-    'capsule.principles_label': 'Принципы Nook',
-    'architecture.eyebrow': 'Манифест архитектуры / 04 слоя',
-    'architecture.title': 'Архитектура vault без центрального хранителя.',
+    'architecture.eyebrow': 'Архитектура',
+    'architecture.title': 'Как устроено хранилище без центрального сервера.',
     'architecture.identity_detail':
-      'У каждого авторизованного устройства есть свой защищённый гибридный ключ age. В открытом виде он доступен только во время разблокированного сеанса.',
+      'У каждого одобренного устройства есть защищённый ключ age. Закрытый ключ доступен только во время разблокированного сеанса.',
     'architecture.keys_detail':
-      'Vault keys обёрнуты в отдельные cryptographic envelopes для каждого устройства, поэтому авторизованные identities открывают секреты без central authority service.',
+      'Nook отдельно шифрует ключ хранилища для каждого одобренного устройства. Расшифровать эту копию может ключ соответствующего устройства.',
     'architecture.sync_detail':
-      'Опциональные providers переносят зашифрованные vault events. Они видят ciphertext и операции хранилища, но не секреты внутри.',
+      'Выбранное вами облако передаёт зашифрованные события между устройствами. Доступ к хранилищу сохраняется у одобренных устройств.',
     'architecture.log_detail':
-      'Зашифрованные изменения сходятся в content-addressed event history, сохраняя порядок и целостность вашего vault.',
-    'inventory.title': 'Для тех, кто читает протокол.',
-    'inventory.grid_label': 'Криптографические primitives Nook',
+      'Подписанные зашифрованные события сохраняют историю изменений и согласуют копии хранилища.',
+    'inventory.title': 'Как работает протокол.',
+    'inventory.grid_label': 'Криптографические примитивы Nook',
     'inventory.implemented': 'Реализовано на Rust',
     'crypto.slip0039':
       'Nook разделяет 256-битный Sentinel root на SLIP-0039 mnemonic shares актуального формата: одна группа, checksums и recovery metadata.',

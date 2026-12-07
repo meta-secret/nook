@@ -1,208 +1,136 @@
-@keyframes breathe {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
+@media (max-width: 1120px) {
+  .site-header nav .drawer-link {
+    display: inline-flex;
   }
-  50% {
-    transform: translateY(-8px) scale(1.015);
-  }
-}
 
-@keyframes signal-float {
-  0% {
-    transform: translate(var(--signal-shift-x, -50%), -50%) translate(0, 0);
-  }
-  100% {
-    transform: translate(var(--signal-shift-x, -50%), -50%)
-      translate(var(--signal-drift-x, 8px), var(--signal-drift-y, -8px));
-  }
-}
-
-@media (max-width: 1040px) {
-  nav {
+  .header-cta {
     display: none;
   }
 
+  .header-inner {
+    flex-wrap: wrap;
+  }
+
+  .site-header nav {
+    flex-wrap: wrap;
+    order: 1;
+    width: 100%;
+  }
+
+  .site-header[data-menu-ready] .menu-toggle {
+    display: grid;
+  }
+
+  .site-header[data-menu-ready] nav {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    display: none;
+    padding: 8px 20px 16px;
+    background: var(--paper);
+    box-shadow: 0 12px 24px rgb(0 0 0 / 10%);
+  }
+
+  .site-header[data-menu-open] nav {
+    display: grid;
+  }
+}
+
+@media (max-width: 900px) {
   .hero {
     grid-template-columns: 1fr;
-    padding-top: 80px;
-  }
-
-  .extension-install-grid {
-    grid-template-columns: 1fr;
-    gap: 34px;
-  }
-
-  .capsule-stage {
-    min-height: 720px;
+    max-width: 750px;
   }
 
   .systems {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .system-card:nth-child(2) {
-    border-right: 0;
-  }
-
-  .system-card:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--section-line);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 660px) {
-  .shell {
-    padding: 0 20px;
-  }
-
-  header {
-    min-height: 80px;
+  .header-inner {
+    min-height: 60px;
+    gap: 8px;
+    padding-inline: 16px;
   }
 
   .header-controls {
-    gap: 8px;
+    gap: 2px;
   }
 
   .github-stars {
-    gap: 6px;
-    padding: 0 9px;
+    padding-inline: 7px;
   }
 
   .github-stars-label {
     display: none;
   }
 
-  .protocol-tag,
-  .status {
-    display: none;
+  .hero,
+  .manifest,
+  .crypto-inventory,
+  .extension-install,
+  footer {
+    padding-inline: 20px;
   }
 
-  .hero {
-    gap: 20px;
-    min-height: auto;
-    padding: 64px 0 34px;
-  }
-
-  h1 {
-    font-size: clamp(56px, 18vw, 82px);
-  }
-
-  .lead {
-    margin-top: 30px;
-  }
-
-  .capsule-stage {
-    min-height: min(108vw, 640px);
-  }
-
-  .orbit {
-    width: 108%;
-  }
-
-  .capsule {
-    width: 52%;
-  }
-
-  .system-label {
-    font-size: 7px;
-  }
-
-  .capsule-principles {
-    font-size: 8px;
-    letter-spacing: 0.15em;
-  }
-
-  .capsule-principles li {
-    gap: 6px;
-  }
-
-  .manifest {
-    padding: 80px 0;
-  }
-
-  .extension-install {
-    padding: 76px 0 82px;
-  }
-
-  .manifest-heading,
-  .inventory-heading,
-  .systems {
-    grid-template-columns: 1fr;
-  }
-
+  .systems,
+  .extension-install-grid,
   .crypto-console {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .protocol-readout {
-    min-height: 340px;
+  .system-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 12px;
+    align-items: center;
+    padding: 18px;
   }
 
-  .system-card,
-  .system-card:nth-child(2) {
-    min-height: 220px;
-    border-right: 0;
-    border-bottom: 1px solid var(--section-line);
+  .card-icon {
+    margin: 0;
   }
 
-  .system-card:last-child {
-    border-bottom: 0;
-  }
-
-  .system-card h3 {
-    margin-top: 46px;
-  }
-
-  .crypto-inventory {
-    padding: 80px 0;
-  }
-
-  .inventory-heading {
-    gap: 24px;
-  }
-
-  .term-grid,
-  .protocol-readout {
-    padding: 24px;
-  }
-
-  .system-label::after {
-    width: min(220px, 72vw);
+  .system-card p {
+    grid-column: 1 / -1;
   }
 
   footer {
-    align-items: flex-start;
     flex-direction: column;
-    justify-content: center;
-    padding: 25px 0;
+    align-items: start;
+  }
+}
+
+@media (max-width: 390px) {
+  .header-inner {
+    padding-inline: 10px;
+  }
+
+  .brand {
+    gap: 3px;
+  }
+
+  .brand img {
+    width: 28px;
+  }
+
+  .theme-toggle,
+  .menu-toggle {
+    width: 30px;
+  }
+
+  .hero,
+  .manifest,
+  .crypto-inventory,
+  .extension-install,
+  footer {
+    padding-inline: 16px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-
-  .capsule {
-    animation: none;
-  }
-
-  .system-label {
-    animation: none;
-  }
-
-  .button,
-  .crypto-term,
-  .system-label,
-  .system-label::after {
-    transition: none;
-  }
-
-  .button:hover {
-    transform: none;
-  }
-
-  .crypto-term:hover {
-    transform: none;
   }
 }
