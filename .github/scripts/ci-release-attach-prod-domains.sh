@@ -6,7 +6,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$ROOT"
 
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
@@ -25,7 +24,7 @@ api_json() {
   printf '%s' "$response"
 }
 zone_id="$(api_json 'https://api.cloudflare.com/client/v4/zones?name=nokey.sh' | jq -er '.result[0].id')"
-alias_manifest=".nook/simple-release-links/hosts.json"
+alias_manifest="${REPO_ROOT:-$ROOT}/.nook/simple-release-links/hosts.json"
 specs=("simple.nokey.sh:nokey-simple" "sentinel.nokey.sh:nokey-sentinel")
 release_hosts="$(jq -er 'keys[]' "$alias_manifest")"
 if [[ "${1:-}" == release-links ]]; then
@@ -63,7 +62,11 @@ for spec in "${specs[@]}"; do
     api_json -X PUT --data "$payload" "https://api.cloudflare.com/client/v4/zones/$zone_id/dns_records/$record_id" >/dev/null
   fi
   if [ "$project" = nokey-simple-release-links ]; then
-    reached="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "https://$domain/")"
+    if ! reached="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "https://$domain/")"; then
+      echo "Could not reach the release alias over HTTPS: $domain" >&2
+      getent ahosts "$domain" >&2
+      exit 1
+    fi
     target_path="$(jq -er --arg domain "$domain" '.[$domain]' "$alias_manifest")"
     if [ "$reached" != "302 https://simple.nokey.sh$target_path" ]; then
       echo "Release domain $domain returned an unexpected redirect: $reached" >&2
@@ -87,18 +90,7 @@ for spec in "${specs[@]}"; do
     exit 1
   fi
   if [ "$app_kind" = simple ]; then
-    pinned="https://$domain/releases/$RELEASE_TAG"
-    curl -fsS "$pinned/release.json" | jq -e --arg sha "$RELEASE_SHA" --arg tag "$RELEASE_TAG" '.tag == $tag and .commit == $sha' >/dev/null
-    for route in releases/ releases/ru; do
-      for mount in "https://$domain" "$pinned"; do
-        curl -fsS "$mount/$route" -o "$body"
-        grep -Fq 'id="nook-release-build"' "$body"
-        grep -Fq "$RELEASE_SHA" "$body"
-        grep -Fq 'src="../assets/' "$body"
-      done
-    done
-    curl -fsS "$pinned/identity/devices" -o "$body"
-    grep -Fq 'name="nook-app-kind" content="simple"' "$body"
+    bash "$ROOT/.github/scripts/ci-release-verify-simple-routes.sh" "https://$domain" "$RELEASE_TAG" "$RELEASE_SHA"
   fi
   rm -f "$headers" "$body" "$body.release"
   extension_status="$(curl -sS -o /dev/null -w '%{http_code}' "https://$domain/extension-connect")"
