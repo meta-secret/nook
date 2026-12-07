@@ -311,11 +311,14 @@ catalogTest(
     ).toBeVisible()
     await expect(
       page.getByRole('img', {
-        name: /original vault stays available throughout an upgrade/i,
+        name: /older nook opens the original vault and keyring/i,
       }),
     ).toBeVisible()
     await expect(
-      page.getByText('Active only after verification', { exact: true }),
+      page.getByText('Newer Nook opens the upgraded copy', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Open the original in older Nook', { exact: true }),
     ).toBeVisible()
     const recovery = page.getByText('What happens to my original vault?', {
       exact: true,
