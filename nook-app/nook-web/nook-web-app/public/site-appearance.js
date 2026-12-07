@@ -1,10 +1,12 @@
 // The public site and both vaults share this prepaint script on their own origins.
 ;(() => {
   const root = document.documentElement
+  /** @param {'dark' | 'light'} theme */
   function paint(theme) {
     root.dataset.theme = theme
     root.classList.toggle('dark', theme === 'dark')
   }
+  /** @type {'dark' | 'light'} */
   let theme = 'dark'
   try {
     const saved = localStorage.getItem('nook_color_mode')
