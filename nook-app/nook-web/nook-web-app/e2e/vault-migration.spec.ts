@@ -843,6 +843,7 @@ catalogTest(
       },
     )
     await page.goto(mount + '/')
+    await expect(page.getByTestId('header-build-version')).toHaveText(tag)
     const archivedStart = await page.evaluate(() => performance.timeOrigin)
     const entry = page.getByTestId('header-releases-link')
     await expect(entry).toHaveAttribute('href', '/releases/')

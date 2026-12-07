@@ -21,6 +21,9 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
+  const brandVersion = configured_vault_application_is_simple()
+    ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+    : undefined
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
     import.meta.env.VITE_SIMPLE_APP_URL || '',
@@ -150,35 +153,28 @@
 
 <AppHeaderFrame {shellWidth}>
     <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
+      {#snippet brand()}
+        <NookLogo {colorMode} size={LogoSize.Small} class="overflow-hidden rounded-lg" />
+        <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
+        {#if brandVersion}
+          <span data-testid="header-build-version" class="max-w-28 break-all text-xs font-medium leading-tight text-muted-foreground max-sm:max-w-12 max-sm:text-[0.625rem]">v{brandVersion}</span>
+        {/if}
+      {/snippet}
       {#if identitiesLinkVisible}
         <button
           type="button"
-          class="flex min-w-0 items-center gap-2.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-identities-btn"
           aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
           onclick={() => vault.openSection(WorkspaceSection.Identities)}
         >
-          <NookLogo
-            {colorMode}
-            size={LogoSize.Small}
-            class="overflow-hidden rounded-lg"
-          />
-          <span
-            class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
-            >Nook</span
-          >
+          {@render brand()}
         </button>
       {:else}
-        <NookLogo
-          {colorMode}
-          size={LogoSize.Small}
-          class="overflow-hidden rounded-lg"
-        />
-        <span
-          class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline"
-          >Nook</span
-        >
+        <div class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0">
+          {@render brand()}
+        </div>
       {/if}
       {#if configured_vault_application_is_simple()}
         <a class="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-md border border-foreground/55 bg-secondary px-3 text-sm font-semibold leading-tight text-foreground transition-colors hover:border-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[400px]:px-1 max-[360px]:text-xs" href={simpleReleaseArchive.localizedHref(vault.locale)} onclick={simpleReleaseArchive.open} data-testid="header-releases-link">

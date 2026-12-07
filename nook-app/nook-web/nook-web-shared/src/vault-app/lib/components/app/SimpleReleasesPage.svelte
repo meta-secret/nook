@@ -36,6 +36,7 @@
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
   const build = simpleReleaseArchive.model().build
+  const brandVersion = simpleReleaseArchive.displayVersion(build)
   const compatibilityKinds = simpleReleaseArchive.compatibilityKinds
   let check = $state.raw<DeviceCheck>({ phase: DeviceCheckPhase.Idle })
   const selectedGroup = $derived(
@@ -154,6 +155,9 @@
       }}
     >
       <NookLogo {colorMode} /> Nook
+      {#if brandVersion}
+        <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
+      {/if}
     </a>
     <HeaderLanguageSelect
       {locale}

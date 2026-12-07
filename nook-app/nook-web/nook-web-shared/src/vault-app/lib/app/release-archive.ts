@@ -137,6 +137,13 @@ class SimpleReleaseArchive {
     return { ...view, catalogText: catalog };
   }
 
+  displayVersion(build: ReturnType<SimpleReleaseArchive["model"]>["build"]) {
+    if (build.kind === this.kinds.unknown) return undefined;
+    return build.kind === this.kinds.tagged
+      ? build.version
+      : build.version?.replace(/[.+]git\.[a-f0-9]+$/, "");
+  }
+
   async load(): Promise<ReturnType<SimpleReleaseArchive["model"]>> {
     const response = await this.request("GET");
     if (response._tag === "Failure" || !this.json(response.success))

@@ -22,11 +22,7 @@
   const fullVersion = $derived(
     build.kind === kinds.unknown ? undefined : build.version,
   )
-  const appVersion = $derived(
-    build.kind === kinds.tagged
-      ? fullVersion
-      : fullVersion?.replace(/[.+]git\.[a-f0-9]+$/, ''),
-  )
+  const appVersion = $derived(simpleReleaseArchive.displayVersion(build))
 </script>
 
 <section
