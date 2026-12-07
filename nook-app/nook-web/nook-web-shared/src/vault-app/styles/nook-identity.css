@@ -12,7 +12,6 @@
     background: var(--nk-face);
   }
 
-
   .nk-frame-interactive:where(button:enabled):is(:hover, :focus-visible) {
     --nk-face: var(--accent);
   }
