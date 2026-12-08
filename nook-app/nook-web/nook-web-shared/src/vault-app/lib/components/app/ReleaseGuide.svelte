@@ -27,6 +27,13 @@
   <h2 id="compatibility-heading" class="text-base font-semibold">
     {t(K.CompatibilityTitle)}
   </h2>
+  <div aria-live="polite" class="mt-1 grid text-sm text-muted-foreground">
+    {#each examples as example (example.label)}
+      <p class="col-start-1 row-start-1" class:invisible={example !== selected}>
+        {t(example.summary)}
+      </p>
+    {/each}
+  </div>
   <fieldset class="mt-3">
     <legend class="mb-1 text-xs text-muted-foreground"
       >{t(K.CompatibilityExampleLegend)}</legend
@@ -129,11 +136,4 @@
       {/if}
     </g>
   </svg>
-  <div aria-live="polite" class="mt-1 grid text-sm text-muted-foreground">
-    {#each examples as example (example.label)}
-      <p class="col-start-1 row-start-1" class:invisible={example !== selected}>
-        {t(example.summary)}
-      </p>
-    {/each}
-  </div>
 </section>
