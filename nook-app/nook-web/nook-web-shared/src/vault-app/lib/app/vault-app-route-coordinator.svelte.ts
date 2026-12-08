@@ -148,7 +148,7 @@ export class VaultAppRouteCoordinator {
         new SvelteURL(window.location.href).searchParams.get("panel") ===
           "versions";
       if (versionsPanel) path.searchParams.set("panel", "versions");
-      history.replaceState(versionsPanel ? history.state : undefined, "", path);
+      history.replaceState(versionsPanel ? history.state : false, "", path);
     }
     const routeConnectRequest: ExtensionConnectRequestState = this.request
       .supportsExtension

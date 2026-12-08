@@ -268,14 +268,14 @@
     if (!versionsOpen) return
     const url = new URL(window.location.href)
     url.searchParams.delete('panel')
-    history.replaceState(undefined, '', url)
+    history.replaceState(false, '', url)
     versionsOpen = false
   }
 
   async function focusVersions() {
     await tick()
     const link = document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
-    const target = link ?? document.getElementById(switcherId)
+    const target = link || document.getElementById(switcherId)
     target?.focus()
   }
 

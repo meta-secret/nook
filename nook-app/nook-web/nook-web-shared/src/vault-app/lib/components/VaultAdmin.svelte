@@ -155,11 +155,11 @@
     { id: 'apple-passwords', title: I18N_KEYS.ApplePasswordsImportSource },
     { id: 'chrome-passwords', title: I18N_KEYS.ChromePasswordsImportSource },
   ] as const
-  let selected = $state<Category>()
+  let selected = $state<Category | false>(false)
   let provider = $state('onepassword')
-  const sources = $derived(selected?.id === 'browsers' ? browsers : managers)
-  const featured = $derived(selected?.id === 'browsers' ? browsers : featuredManagers)
-  const selectedSource = $derived(sources.find(source => source.id === provider) ?? sources[0])
+  const sources = $derived((selected && selected.id) === 'browsers' ? browsers : managers)
+  const featured = $derived((selected && selected.id) === 'browsers' ? browsers : featuredManagers)
+  const selectedSource = $derived(sources.find(source => source.id === provider) || sources[0])
   let pickerOpen = $state(false)
   let query = $state('')
   const additional = $derived(sources.filter(source => !featured.some(item => item.id === source.id)))
@@ -175,8 +175,8 @@
   }
 
   async function backToCategories() {
-    const previous = selected?.id
-    selected = undefined
+    const previous = (selected && selected.id)
+    selected = false
     await tick()
     chooser?.querySelector<HTMLButtonElement>(`[data-category="${previous}"]`)?.focus()
   }

@@ -90,7 +90,7 @@
   let query = $state('')
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
-  const t = (key: I18nKey) => translate_key(panel?.locale ?? locale, key)
+  const t = (key: I18nKey) => translate_key(panel ? panel.locale : locale, key)
   const returnHref = ApplicationPath.current.link(
     simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
   )
@@ -122,7 +122,7 @@
       document.documentElement.lang = previousLanguage
       if (embedded)
         void tick().then(() =>
-          (document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]') ??
+          (document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]') ||
             document.querySelector<HTMLElement>('[data-testid="identity-switcher"]'))
             ?.focus(),
         )
@@ -267,7 +267,7 @@
                         >
                         {#if release.latest || release.baseline || release.active}
                           <div
-                            id={statusId || undefined}
+                            {...statusId ? { id: statusId } : {}}
                             class="release-badges"
                           >
                             {#if release.active}

@@ -150,7 +150,7 @@ extension), usable once it is open.
             <path d="M8 8h14l2 2v14H8z" fill="var(--tile)" />
             <path d="M6 11h4m-4 10h4m13-8v6" stroke-linecap="round" />
           </g>
-          <g stroke="currentColor" transform={open ? 'rotate(-90 16 16)' : undefined}>
+          <g stroke="currentColor" transform={open ? 'rotate(-90 16 16)' : 'rotate(0 16 16)'}>
             <path d="M16 14.5h6v3h-6z" fill="currentColor" />
             <circle cx="16" cy="16" r="2.75" fill="var(--card)" />
           </g>

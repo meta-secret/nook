@@ -38,7 +38,7 @@
       class={actionStyle}
       href={simpleReleaseArchive.localizedHref(vault.locale)}
       onclick={open}
-      aria-current={active ? 'page' : undefined}
+      aria-current={active ? 'page' : 'false'}
       data-testid="dashboard-nook-versions"
     >
       <Tag class="size-4 shrink-0" aria-hidden="true" />
