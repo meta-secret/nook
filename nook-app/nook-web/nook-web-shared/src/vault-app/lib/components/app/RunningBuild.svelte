@@ -29,41 +29,37 @@
   aria-labelledby="running-build"
   class="mb-5 border-y border-border bg-card px-4"
 >
-  <h2 id="running-build" class="pt-4 text-lg font-semibold leading-tight">
-    {t(K.ReleaseCatalogRunningApp)}
-  </h2>
-  {#snippet version(label: I18nKey, value: string, testId: string)}
-    <div
-      class="grid grid-cols-subgrid col-span-2 items-baseline py-1.5 sm:col-span-1 sm:row-span-2 sm:grid-cols-1 sm:grid-rows-subgrid sm:py-0"
-    >
-      <dt>{t(label)}</dt>
-      <dd
-        data-testid={testId}
-        class="min-w-0 text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] sm:mt-1 sm:text-lg"
+  <div class="summary">
+    <div>
+      <h2 id="running-build" class="text-sm font-medium text-muted-foreground">
+        {t(K.ReleaseCatalogRunningApp)}
+      </h2>
+      <p
+        class="mt-1 min-w-0 text-2xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]"
       >
-        {value}
-      </dd>
+        Nook <span data-testid="release-running-build" class="tabular-nums"
+          >{appVersion || t(K.ReleaseCatalogVersionUnavailable)}</span
+        >
+      </p>
     </div>
-  {/snippet}
-  <dl
-    class="my-3 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 text-sm sm:grid-cols-3"
-  >
-    {@render version(
-      K.ReleaseCatalogRunning,
-      appVersion || t(K.ReleaseCatalogVersionUnavailable),
-      'release-running-build',
-    )}
-    {@render version(
-      K.ReleaseCatalogBuildVaultFormat,
-      targetSchema.version,
-      'release-running-schema',
-    )}
-    {@render version(
-      K.ReleaseCatalogBuildKeyringFormat,
-      keyringSchema.version,
-      'release-running-keyring-schema',
-    )}
-  </dl>
+    <div>
+      <h3 id="writer-schemas" class="text-sm font-semibold">
+        {t(K.ReleaseCatalogWriterSchemas)}
+      </h3>
+      <dl aria-labelledby="writer-schemas" class="schemas mt-1.5 text-sm">
+        <div>
+          <dt>{t(K.ReleaseCatalogWriterVault)}</dt>
+          <dd data-testid="release-running-schema">{targetSchema.version}</dd>
+        </div>
+        <div>
+          <dt>{t(K.ReleaseCatalogWriterKeyring)}</dt>
+          <dd data-testid="release-running-keyring-schema">
+            {keyringSchema.version}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  </div>
   <details class="group border-t border-border">
     <summary
       class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
@@ -74,7 +70,7 @@
         aria-hidden="true"
       />
     </summary>
-    <dl class="space-y-2 pb-3 text-xs">
+    <dl class="metadata pb-3 text-sm">
       {#if fullVersion && fullVersion !== appVersion}
         <div>
           <dt>{t(K.ReleaseCatalogFullBuildVersion)}</dt>
@@ -120,6 +116,51 @@
 </section>
 
 <style>
+  .summary {
+    display: grid;
+    gap: 1rem;
+    padding-block: 1rem;
+  }
+  @media (min-width: 36rem) {
+    .summary {
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+  }
+  .schemas,
+  .metadata {
+    display: grid;
+    column-gap: 1rem;
+  }
+  .schemas {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.25rem;
+  }
+  .schemas dd {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .metadata {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .schemas > div,
+  .metadata > div {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+  .metadata > div {
+    border-top: 1px solid var(--border);
+    padding-block: 0.5rem;
+  }
+  .metadata dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .metadata code {
+    font-size: 0.8125rem;
+  }
   dt {
     color: var(--color-muted-foreground);
   }

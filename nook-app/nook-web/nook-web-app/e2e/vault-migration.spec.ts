@@ -529,13 +529,22 @@ catalogTest(
       const keyringSchema = page.getByTestId('release-running-keyring-schema')
       await expect(keyringSchema).toBeVisible()
       await expect(keyringSchema).toHaveText('1.0.0')
-      const left = (element: Element) => element.getBoundingClientRect().left
-      expect(await appVersion.evaluate(left)).toBe(
-        await appSchema.evaluate(left),
+      const schemas = page.locator('dl[aria-labelledby="writer-schemas"]')
+      await expect(schemas.locator('dt')).toHaveCount(2)
+      await expect(schemas.getByTestId('release-running-schema')).toHaveText(
+        '1.0.0',
       )
-      expect(await appVersion.evaluate(left)).toBe(
+      const left = (element: Element) => element.getBoundingClientRect().left
+      expect(await appSchema.evaluate(left)).toBe(
         await keyringSchema.evaluate(left),
       )
+      const metadata = page.locator(
+        'section[aria-labelledby="running-build"] details',
+      )
+      await expect(metadata).not.toHaveAttribute('open')
+      await metadata.locator('summary').press('Enter')
+      await expect(metadata.locator('dl')).toBeVisible()
+      await metadata.locator('summary').press('Enter')
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(view.width)
@@ -748,11 +757,7 @@ catalogTest(
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
     await expect(runningSource).toContainText('simple-browser-keyring-v1')
-    await expect(
-      runningSource.getByText('Keyring storage version this app writes', {
-        exact: true,
-      }),
-    ).toHaveCount(0)
+    await expect(runningSource.locator('#writer-schemas')).toHaveCount(0)
     await expect(
       versions.getByText('Preview build', { exact: true }),
     ).toHaveCount(1)
