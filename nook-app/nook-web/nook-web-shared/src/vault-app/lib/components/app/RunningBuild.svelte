@@ -143,6 +143,11 @@
   .metadata {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
+  @media (min-width: 36rem) {
+    .metadata {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+  }
   .schemas > div,
   .metadata > div {
     grid-column: 1 / -1;
