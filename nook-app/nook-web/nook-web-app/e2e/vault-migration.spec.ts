@@ -438,7 +438,7 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        title: 'Выбор версии для хранилища',
+        title: 'Как Nook открывает сейф',
         examples: [
           'Новая версия Nook читает исходный сейф в его текущем формате.',
           'Новая версия Nook не читает этот формат напрямую. Совместимая версия откроет исходный сейф.',
@@ -450,7 +450,7 @@ catalogTest(
       {
         width: 430,
         path: '/releases/',
-        title: 'Choosing a release for your vault',
+        title: 'How Nook opens a vault',
         examples: [
           'The latest Nook reads the original vault in its existing format.',
           'The latest Nook cannot read this format directly. A verified matching release reads the original vault.',

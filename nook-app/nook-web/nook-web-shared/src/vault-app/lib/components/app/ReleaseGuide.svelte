@@ -28,13 +28,11 @@
     {t(K.CompatibilityTitle)}
   </h2>
   <fieldset class="mt-3">
-    <legend class="mb-1 text-xs text-muted-foreground"
-      >{t(K.CompatibilityExampleLegend)}</legend
-    >
-    <div class="grid grid-cols-3 max-[380px]:grid-cols-[1fr_1fr_1.18fr] divide-x divide-border border border-border">
+    <legend class="sr-only">{t(K.CompatibilityExampleLegend)}</legend>
+    <div class="grid grid-cols-[0.85fr_1.15fr_1.1fr] border-b border-border">
       {#each examples as example (example.label)}
         <label
-          class="relative flex min-h-11 cursor-pointer items-center justify-center px-1 text-center text-sm leading-tight has-checked:bg-secondary has-checked:font-semibold has-checked:shadow-[inset_0_-2px_currentColor] has-focus-visible:outline-2 has-focus-visible:outline-ring"
+          class="relative flex min-h-11 cursor-pointer items-center justify-center px-1 text-center text-sm leading-tight has-checked:font-semibold has-checked:shadow-[inset_0_-2px_currentColor] has-focus-visible:outline-2 has-focus-visible:outline-ring"
         >
           <input
             class="sr-only"
@@ -93,21 +91,19 @@
     </div>
   {/snippet}
 
-  <div class="mt-3 border-t border-border pt-3">
-    <div aria-live="polite" class="mt-1 grid text-sm text-muted-foreground">
-      {#each examples as example (example.label)}
-        <p
-          class="col-start-1 row-start-1"
-          class:invisible={example !== selected}
-        >
-          {t(example.summary)}
-        </p>
-      {/each}
-    </div>
-    <div class="scene" role="img" aria-label={t(selected.summary)}>
+  <div class="mt-3">
+    <p aria-live="polite" class="text-sm text-muted-foreground">
+      {t(selected.summary)}
+    </p>
+    <div
+      class="scene"
+      class:branched={selected !== examples[0]}
+      role="img"
+      aria-label={t(selected.summary)}
+    >
       <svg
         class="routes"
-        viewBox="0 0 300 176"
+        viewBox="0 0 300 100"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
@@ -119,15 +115,15 @@
           stroke-linejoin="round"
         >
           {#if selected === examples[0]}
-            <path d="M74 77H218m-6-5 6 5-6 5" />
+            <path d="M74 20H218m-6-5 6 5-6 5" />
           {:else if selected === examples[1]}
-            <path d="M74 77h32q8 0 8-8V30q0-6 6-6h96" stroke-dasharray="3 4" />
+            <path d="M74 20h141" stroke-dasharray="3 4" />
             <path
-              d="m215 20 8 8m0-8-8 8 M74 77h32q8 0 8 8v33q0 6 6 6h98m-6-5 6 5-6 5"
+              d="m215 16 8 8m0-8-8 8 M106 20q8 0 8 8v66q0 6 6 6h98m-6-5 6 5-6 5"
             />
           {:else}
             <path
-              d="M74 77h18q8 0 8-8V30q0-6 6-6h112m-6-5 6 5-6 5 M92 77q8 0 8 8v33q0 6 6 6h15m58 0h39m-6-5 6 5-6 5"
+              d="M74 20h144m-6-5 6 5-6 5 M92 20q8 0 8 8v66q0 6 6 6h15m58 0h39m-6-5 6 5-6 5"
             />
           {/if}
         </g>
@@ -154,19 +150,28 @@
 <style>
   .scene {
     position: relative;
-    margin: 0.75rem auto 0;
+    display: grid;
+    grid-template-columns: 100%;
+    margin: 0.25rem auto 0;
     max-width: 25rem;
-    height: 11.75rem;
+  }
+  .scene.branched {
+    grid-template-rows: 5rem auto;
   }
   .routes {
     position: absolute;
     inset: 0;
     width: 100%;
-    height: 11rem;
+    height: 6.25rem;
+    overflow: visible;
+    pointer-events: none;
     color: var(--muted-foreground);
   }
   .node {
-    position: absolute;
+    position: relative;
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
     transform: translateX(-50%);
     width: 35%;
     display: grid;
@@ -185,26 +190,21 @@
   }
   .source {
     left: 17.5%;
-    top: 3.5625rem;
   }
   .direct,
   .upper,
   .lower {
     left: 82.5%;
   }
-  .upper span, .lower span, .direct span {
+  .upper span,
+  .lower span,
+  .direct span {
     width: 120%;
     justify-self: end;
   }
-  .direct {
-    top: 3.5625rem;
-  }
-  .upper {
-    top: 0.25rem;
-  }
   .lower,
   .process {
-    top: 6.5rem;
+    grid-row: 2;
   }
   .process {
     left: 50%;

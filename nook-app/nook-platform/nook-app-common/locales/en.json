@@ -2918,10 +2918,10 @@
   },
   "compatibility": {
     "browse": "Browse releases without checking a copy",
-    "title": "Choosing a release for your vault",
+    "title": "How Nook opens a vault",
     "example_legend": "Examples",
-    "example_latest": "Latest release",
-    "example_reader": "Other reader",
+    "example_latest": "Use latest",
+    "example_reader": "Use an older release",
     "example_upgrade": "Upgrade a copy",
     "example_original": "Original vault",
     "example_latest_reader": "Latest Nook",
