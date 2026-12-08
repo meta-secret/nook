@@ -182,7 +182,6 @@
     </div>
     <ReleaseCompatibility
       {listing}
-      oncheck={checkDevice}
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
@@ -192,7 +191,7 @@
       {t}
     />
     <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} {t} />
+    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
     <section aria-label={t(K.ReleaseCatalogAvailable)}>
       {#await listing}
         <p role="status" class="py-3 text-sm">{t(K.ReleaseCatalogLoading)}</p>

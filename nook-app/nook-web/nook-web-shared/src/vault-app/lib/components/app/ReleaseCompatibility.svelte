@@ -11,14 +11,12 @@
   let {
     check,
     listing,
-    oncheck,
     onbrowse,
     onselect,
     t,
   }: {
     check: DeviceCheck
     listing: ReturnType<typeof simpleReleaseArchive.load>
-    oncheck: () => void
     onbrowse: () => void
     onselect: (selection: number) => void
     t: (key: I18nKey) => string
@@ -245,28 +243,5 @@
         {/if}
       </div>
     {/if}
-    <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border py-2"
-    >
-      <button
-        type="button"
-        id="check-device-formats"
-        data-testid="check-device-formats"
-        disabled={check.phase === DeviceCheckPhase.Checking}
-        onclick={oncheck}
-        class="min-h-11 shrink-0 border border-border px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        {t(
-          check.phase === DeviceCheckPhase.Idle
-            ? K.CompatibilityCheck
-            : check.phase === DeviceCheckPhase.Checking
-              ? K.CompatibilityChecking
-              : K.CompatibilityRecheck,
-        )}
-      </button>
-      <p class="min-w-36 flex-1 text-xs text-muted-foreground">
-        {t(K.CompatibilityLocal)}
-      </p>
-    </div>
   </div>
 </section>

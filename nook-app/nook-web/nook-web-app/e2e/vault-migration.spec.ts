@@ -440,22 +440,35 @@ catalogTest(
         path: '/releases/ru',
         title: 'Выбор версии для хранилища',
         text: 'Для вашего формата',
+        localTitle: 'Локальное хранилище и связка ключей',
+        emptyVault: 'Локальное хранилище не найдено',
       },
       {
         width: 430,
         path: '/releases/',
         title: 'Choosing a release for your vault',
         text: 'For your stored format',
+        localTitle: 'Local vault and keyring',
+        emptyVault: 'No local vault found',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
-      await expect(guide.getByRole('heading', { name: view.text })).toBeVisible()
+      await expect(
+        guide.getByRole('heading', { name: view.text }),
+      ).toBeVisible()
       await expect(guide).toContainText('v3.0.1')
       await expect(guide.getByRole('img')).toHaveCount(0)
-      await expect(guide.getByTestId('check-device-formats')).toBeVisible()
-      await expect(page.locator('main > section').first()).toHaveAccessibleName(view.title)
+      const local = page.getByRole('region', { name: view.localTitle })
+      await expect(page.getByTestId('check-device-formats')).toHaveCount(1)
+      await local.getByTestId('check-device-formats').click()
+      await expect(local.getByTestId('release-vault-schema')).toHaveText(
+        view.emptyVault,
+      )
+      await expect(page.locator('main > section').first()).toHaveAccessibleName(
+        view.title,
+      )
       const appVersion = page.getByTestId('release-running-build')
       const appSchema = page.getByTestId('release-running-schema')
       await expect(appVersion).toBeVisible()
@@ -632,8 +645,7 @@ catalogTest(
     await expect(versions.getByTestId('release-running-schema')).toBeVisible()
     await expect(versions.getByRole('button')).toHaveCount(0)
     await expect(
-      page.getByRole('region', { name: 'Choosing a release for your vault' })
-        .getByRole('button', { name: 'Check this device' }),
+      local.getByRole('button', { name: 'Check this device' }),
     ).toBeVisible()
     await expect(local.getByTestId('release-vault-schema')).toHaveText(
       'Not checked',

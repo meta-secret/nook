@@ -10,9 +10,11 @@
 
   let {
     check,
+    oncheck,
     t,
   }: {
     check: DeviceCheck
+    oncheck: () => void
     t: (key: I18nKey) => string
   } = $props()
   const copyKinds = simpleReleaseArchive.compatibilityKinds
@@ -111,6 +113,30 @@
       {@render schemas(t(checkStatus), t(checkStatus))}
     {/if}
   </dl>
+  <div
+    class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border py-2"
+  >
+    <button
+      type="button"
+      id="check-device-formats"
+      data-testid="check-device-formats"
+      disabled={check.phase === DeviceCheckPhase.Checking}
+      aria-describedby="local-check-description"
+      onclick={oncheck}
+      class="min-h-11 shrink-0 border border-border px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      {t(
+        check.phase === DeviceCheckPhase.Idle
+          ? K.CompatibilityCheck
+          : check.phase === DeviceCheckPhase.Checking
+            ? K.CompatibilityChecking
+            : K.CompatibilityRecheck,
+      )}
+    </button>
+    <p id="local-check-description" class="min-w-36 flex-1 text-xs text-muted-foreground">
+      {t(K.CompatibilityLocal)}
+    </p>
+  </div>
 </section>
 
 <style>
