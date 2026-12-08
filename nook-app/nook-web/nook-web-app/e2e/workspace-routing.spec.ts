@@ -323,7 +323,7 @@ test.describe('persistent workspace routing', () => {
     const headerIdentities = page.getByTestId('header-identities-btn')
     const mobileToolsButton = page.getByTestId('header-mobile-tools-btn')
 
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 640, 708]) {
       await page.setViewportSize({ width, height: 844 })
 
       await expect(headerIdentities).toBeVisible()

@@ -480,12 +480,33 @@
     .nk-cipher.nk-terminal-armor {
       display: none;
     }
-    .nk-terminal-output {
-      gap: 0.5rem;
-    }
     .nk-terminal-main {
-      justify-self: center;
-      width: min(100%, 25rem);
+      width: 100%;
+    }
+    .nk-terminal-output {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+    .nk-terminal-diagram {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr);
+      align-items: start;
+      gap: 0;
+      padding: 0.75rem var(--hero-inset);
+    }
+    .nk-terminal-location {
+      min-width: 0;
+      flex-direction: column;
+      gap: 0.375rem;
+      text-align: center;
+      text-wrap: balance;
+    }
+    .nk-terminal-link {
+      height: var(--symbol-height);
+      gap: 0.125rem;
+    }
+    .nk-terminal-link svg {
+      flex: none;
     }
   }
   @media (width < 40rem) {
@@ -494,38 +515,19 @@
       gap: 0.75rem;
       padding-top: 0.75rem;
     }
-    .nk-terminal-prompt {
-      font-size: clamp(0.6875rem, 3.4vw, 0.75rem);
-    }
     .nk-terminal-pair dd {
       font-size: 1.25rem;
     }
-    .nk-terminal-pair dt,
-    .nk-terminal-location {
-      font-size: 0.6875rem;
-    }
     .nk-terminal-diagram {
       --dot-pitch: 1.65px;
-      display: grid;
-      grid-template-columns: 1fr 0 1fr 0 1fr;
-      align-items: start;
-      gap: 0;
-      padding: calc((41px - var(--symbol-height)) / 2) 0.25rem;
     }
     .nk-terminal-location {
-      min-width: 0;
-      flex-direction: column;
-      gap: 0.3125rem;
-      padding-inline: 0.125rem;
-      text-align: center;
-      text-wrap: balance;
-      overflow-wrap: anywhere;
+      font-size: 0.75rem;
     }
-    .nk-terminal-link {
-      justify-self: center;
-      width: min(16vw, 5rem, 40vw - 6rem);
-      height: var(--symbol-height);
-      gap: 0.25rem;
+  }
+  @media (width < 25rem) {
+    .nk-terminal-output {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .nk-monogram {

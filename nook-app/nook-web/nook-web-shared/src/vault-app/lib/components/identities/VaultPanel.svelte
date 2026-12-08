@@ -249,7 +249,7 @@ extension), usable once it is open.
          its pages below, rather than a bare button. -->
     <button
       type="button"
-      class="nk-identity-menu-item nk-frame-keytag nk-plate nk-identity-menu-lead w-full max-w-md py-3"
+      class="nk-identity-menu-item nk-frame-keytag nk-plate nk-identity-menu-lead w-full py-3 md:max-w-md"
       data-testid="vault-panel-open"
       disabled={busy}
       onclick={onOpen}
