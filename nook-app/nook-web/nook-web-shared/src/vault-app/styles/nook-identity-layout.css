@@ -60,3 +60,12 @@
     }
   }
 }
+
+@media (width >= 48rem) {
+  .nk-stage:has(.nk-terminal-hero) :is(.app-header-inner, .app-shell-content, footer) {
+    max-width: 45rem;
+  }
+  .nk-terminal-location {
+    white-space: nowrap;
+  }
+}
