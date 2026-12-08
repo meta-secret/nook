@@ -72,7 +72,9 @@ describe('toolbar side panel', () => {
     expect(manifest.action.default_icon).toEqual(manifest.icons)
     for (const [size, path] of Object.entries(manifest.icons)) {
       const png = new DataView(
-        await Bun.file(new URL(`../src/${path}`, import.meta.url)).arrayBuffer(),
+        await Bun.file(
+          new URL(`../src/${path}`, import.meta.url),
+        ).arrayBuffer(),
       )
       // PNG stores its IHDR width and height as big-endian integers.
       expect(png.getUint32(16)).toBe(Number(size))
