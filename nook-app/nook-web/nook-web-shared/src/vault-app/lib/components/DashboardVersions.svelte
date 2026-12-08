@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronRight, Tag } from '@lucide/svelte'
+  import { buttonVariants } from '$lib/components/ui/button'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { VaultState } from '$lib/vault.svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -9,6 +10,12 @@
     onOpen?: () => void
     active?: boolean
   } = $props()
+
+  const actionStyle = buttonVariants({
+    variant: 'ghost',
+    size: 'sm',
+    class: 'min-h-11 w-full justify-start rounded-none border border-border bg-background text-foreground active:bg-muted aria-[current=page]:border-muted-foreground aria-[current=page]:bg-accent focus-visible:ring-inset focus-visible:ring-offset-0',
+  })
 
   function open(event: MouseEvent) {
     if (!onOpen) return simpleReleaseArchive.open(event)
@@ -24,15 +31,15 @@
 {#if simpleReleaseArchive.supported}
   <nav class="mt-3 w-full" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
     <a
-      class="flex min-h-11 w-full items-center gap-2 rounded-sm px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      class={actionStyle}
       href={simpleReleaseArchive.localizedHref(vault.locale)}
       onclick={open}
       aria-current={active ? 'page' : undefined}
       data-testid="dashboard-nook-versions"
     >
-      <Tag class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <Tag class="size-4 shrink-0" aria-hidden="true" />
       {vault.t(I18N_KEYS.ReleaseCatalogVersions)}
-      <span class="ml-auto tabular-nums text-muted-foreground">
+      <span class="ml-auto font-mono text-xs tabular-nums text-muted-foreground">
         {version ? 'v' + version : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
       </span>
       <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
