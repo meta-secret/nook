@@ -310,7 +310,7 @@ tasks:
       - sh: test -s "{{.LOCAL_HTTPS_DIR}}/localhost.pem"
         msg: Run `task web:https:setup` once to create and trust the localhost certificate.
     cmds:
-      - cd "{{.REPO_ROOT}}" && "$HOME/.nook/bun/{{.DEV_BUN_VERSION}}/bin/bun" .github/scripts/local-development-readers.ts
+      - cd "{{.REPO_ROOT}}" && PATH="$HOME/.nook/bun/{{.DEV_BUN_VERSION}}/bin:$PATH" bun .github/scripts/local-development-readers.ts
       # The pinned Bun matches the Docker images; newer bundlers emit different content-script output.
       # The pinned weed serves the loop's local S3 server.
       - cd "{{.EXTENSION_ROOT}}" && PATH="$HOME/.nook/bun/{{.DEV_BUN_VERSION}}/bin:$HOME/.nook/seaweedfs/{{.SEAWEEDFS_VERSION}}:$PATH" bun scripts/dev-loop.ts
