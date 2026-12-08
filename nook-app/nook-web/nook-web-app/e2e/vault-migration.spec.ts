@@ -439,7 +439,7 @@ catalogTest(
         width: 320,
         path: '/releases/ru',
         title: 'Как Nook открывает сейф',
-        savedVault: 'Ваш сохранённый сейф',
+        savedVault: 'Ваш сейф',
         copyOutcomes: ['Без изменений', 'Обновлённая копия'],
         outcomes: ['Не читает формат', 'Читает формат'],
         examples: [

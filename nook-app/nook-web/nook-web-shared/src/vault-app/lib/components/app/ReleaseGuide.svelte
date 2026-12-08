@@ -139,7 +139,7 @@
         <span class="read-label outcome second">{t(K.CompatibilityExampleCanRead)}</span>
         {@render node(t(K.CompatibilityExampleOriginal), 'lower', true)}
       {:else}
-        {@render node(t(K.CompatibilityExampleOriginal), 'source upgrade-input', true)}
+        {@render node(t(K.CompatibilityExampleOriginal), 'source', true)}
         {@render node(t(K.CompatibilityExampleKept), 'upper', true)}
         {@render node('Nook', 'process', false)}
         {@render node(t(K.CompatibilityExampleCopy), 'lower', true, true)}
@@ -214,7 +214,6 @@
   .older, .read-label.second {
     grid-row: 2;
   }
-  .upgrade-input span,
   .older span {
     width: 120%;
     justify-self: start;
