@@ -149,7 +149,7 @@
         }
       }}
     >
-      <NookLogo {colorMode} /> Nook
+      <NookLogo alt="" /> Nook
       {#if brandVersion}
         <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
       {/if}
@@ -176,7 +176,7 @@
       </h1>
     </div>
     <ReleaseGuide {t} />
-    <RunningBuild {build} {colorMode} {t} />
+    <RunningBuild {build} {t} />
     <LocalStorageVersions
       oncheck={checkDevice}
       {check}

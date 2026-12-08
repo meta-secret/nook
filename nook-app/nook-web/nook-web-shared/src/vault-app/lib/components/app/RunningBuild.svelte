@@ -4,19 +4,16 @@
     simple_keyring_schema,
     simple_release_capabilities,
   } from '$app-wasm'
-  import NookIcon from '$web-shared/components/NookIcon.svelte'
-  import { ColorMode } from '$lib/app/theme'
-  import { ApplicationPath } from '$lib/runtime/routes'
+  import NookLogo from '$lib/components/NookLogo.svelte'
+  import { LogoSize } from '$lib/components/nook-logo-state'
   import { ChevronDown, KeyRound, Vault } from '@lucide/svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
   let {
     build,
-    colorMode,
     t,
   }: {
-    colorMode: ColorMode
     build: ReturnType<typeof simpleReleaseArchive.model>['build']
     t: (key: I18nKey) => string
   } = $props()
@@ -36,11 +33,7 @@
 >
   <div class="summary">
     <div class="flex items-center gap-3">
-      <NookIcon
-        src={ApplicationPath.current.link(colorMode === ColorMode.Dark ? '/nook-logo-dark-transparent.png' : '/nook-logo-light.png')}
-        alt=""
-        class="size-14 shrink-0 object-contain"
-      />
+      <NookLogo size={LogoSize.Medium} alt="" />
       <div class="min-w-0">
         <h2 id="running-build" class="text-sm font-medium text-muted-foreground">
           {t(K.ReleaseCatalogRunningApp)}

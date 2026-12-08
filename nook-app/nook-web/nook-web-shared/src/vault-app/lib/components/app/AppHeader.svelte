@@ -14,7 +14,6 @@
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
-  import { LogoSize } from '$lib/components/nook-logo-state'
   import { Button } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
@@ -153,7 +152,7 @@
 <AppHeaderFrame {shellWidth}>
     <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
       {#snippet brand()}
-        <NookLogo {colorMode} size={LogoSize.Small} class="overflow-hidden rounded-lg" />
+        <NookLogo />
         <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
       {/snippet}
       {#if identitiesLinkVisible}
