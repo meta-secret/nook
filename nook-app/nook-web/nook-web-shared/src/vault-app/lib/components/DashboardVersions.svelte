@@ -5,17 +5,20 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
 
-  let { vault, onOpen, active = false }: {
+  let { vault, onOpen, active = false, compact = false }: {
     vault: VaultState
     onOpen?: () => void
     active?: boolean
+    compact?: boolean
   } = $props()
 
-  const actionStyle = buttonVariants({
+  const actionStyle = $derived(buttonVariants({
     variant: 'ghost',
     size: 'sm',
-    class: 'min-h-11 w-full justify-start rounded-none border border-border bg-background text-foreground active:bg-muted aria-[current=page]:border-muted-foreground aria-[current=page]:bg-accent focus-visible:ring-inset focus-visible:ring-offset-0',
-  })
+    class: compact
+      ? 'min-h-11 max-w-full gap-2 px-2 text-muted-foreground hover:text-foreground'
+      : 'min-h-11 w-full justify-start rounded-none border border-border bg-background text-foreground active:bg-muted aria-[current=page]:border-muted-foreground aria-[current=page]:bg-accent focus-visible:ring-inset focus-visible:ring-offset-0',
+  }))
 
   function open(event: MouseEvent) {
     if (!onOpen) return simpleReleaseArchive.open(event)

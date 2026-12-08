@@ -8,10 +8,21 @@ export async function openPasswordManagerImport(
   providerId: string,
 ): Promise<void> {
   await expandSettingsSection(page, 'import')
-  const section = page.getByTestId(`${providerId}-import-section`)
-  const toggle = section.getByRole('button').first()
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click()
+  const option = page.getByTestId(`import-source-option-${providerId}`)
+  const selector = page.getByTestId('import-source-select')
+  const browser = ['apple-passwords', 'chrome-passwords'].includes(providerId)
+  const currentCategory = page.getByTestId(browser ? 'apple-passwords-import-panel' : 'onepassword-import-panel')
+  if (!(await currentCategory.isVisible())) {
+    const back = page.getByTestId('import-category-back')
+    if (await back.isVisible()) await back.click()
+    await page.getByTestId(browser ? 'import-category-browsers' : 'import-category-managers').click()
+  }
+  const shortcut = page.getByTestId(`import-source-shortcut-${providerId}`)
+  if (await shortcut.isVisible()) {
+    await shortcut.click()
+  } else {
+    await selector.click()
+    await option.click()
   }
   await expect(page.getByTestId(`${providerId}-import-panel`)).toBeVisible()
 }

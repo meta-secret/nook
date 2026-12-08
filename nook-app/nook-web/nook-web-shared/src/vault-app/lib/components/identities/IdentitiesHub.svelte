@@ -79,6 +79,7 @@
     onUnlock = () => {},
     unlockPanel,
     vaultExtension,
+    vaultImport,
     requestPanel,
     identityPrompt,
     vaultSetup,
@@ -131,6 +132,7 @@
     unlockPanel?: Snippet
     /** The browser extension for the open vault, in its panel. */
     vaultExtension?: Snippet
+    vaultImport?: Snippet
     /** A request waiting on the current identity (a browser extension
      * asking to connect), beside its card. */
     requestPanel?: Snippet<[IdentityCardView]>
@@ -723,6 +725,7 @@
                     : unlockPanel && card.identityId === unlockingIdentityId
                       ? { unlockPanel }
                       : {}}
+              {...vaultImport && card.current ? { vaultImport } : {}}
               {...vaultExtension ? { vaultExtension } : {}}
               {...requestPanel && card.current ? { requestPanel } : {}}
             />

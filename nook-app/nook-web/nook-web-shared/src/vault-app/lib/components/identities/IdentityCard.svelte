@@ -77,6 +77,7 @@ panel sits inside the card, which then spans the full row.
     overviewPanel,
     overviewOpen = false,
     vaultExtension,
+    vaultImport,
     requestPanel,
     preview = false,
   }: {
@@ -122,6 +123,7 @@ panel sits inside the card, which then spans the full row.
     overviewOpen?: boolean
     /** The browser extension for the open vault, in its panel. */
     vaultExtension?: Snippet
+    vaultImport?: Snippet
     /** A request waiting on this identity (a browser extension asking to
      * connect), beside the card when nothing else is open there. */
     requestPanel?: Snippet<[IdentityCardView]>
@@ -803,29 +805,33 @@ panel sits inside the card, which then spans the full row.
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-vault"
     >
-      <VaultPanel
-        {vault}
-        row={vaultOpenRow}
-        identityName={card.label}
-        unlockLabel={card.keyKind === IdentityKeyKind.Pin
-          ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
-          : vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
-        identityOpen={live}
-        {busy}
-        {...vaultExtension ? { extension: vaultExtension } : {}}
-        onOpen={() => onOpenVault(vaultOpenRow.storeId)}
-        onUnlock={() => onUnlockVault?.(vaultOpenRow.storeId)}
-        onUseIdentity={() => onUseIdentity(card.identityId)}
-        onManage={(section: WorkspaceSection) => {
-          const target: IdentitySectionTarget = {
-            identityId: card.identityId,
-            storeId: vaultOpenRow.storeId,
-            section,
-          }
-          onManageVault?.(target)
-        }}
-        onClose={() => (vault.vaultPanelStoreId = '')}
-      />
+      {#if vaultImport && vaultOpenRow.state === IdentityVaultRowState.Open}
+        {@render vaultImport()}
+      {:else}
+        <VaultPanel
+          {vault}
+          row={vaultOpenRow}
+          identityName={card.label}
+          unlockLabel={card.keyKind === IdentityKeyKind.Pin
+            ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
+            : vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
+          identityOpen={live}
+          {busy}
+          {...vaultExtension ? { extension: vaultExtension } : {}}
+          onOpen={() => onOpenVault(vaultOpenRow.storeId)}
+          onUnlock={() => onUnlockVault?.(vaultOpenRow.storeId)}
+          onUseIdentity={() => onUseIdentity(card.identityId)}
+          onManage={(section: WorkspaceSection) => {
+            const target: IdentitySectionTarget = {
+              identityId: card.identityId,
+              storeId: vaultOpenRow.storeId,
+              section,
+            }
+            onManageVault?.(target)
+          }}
+          onClose={() => (vault.vaultPanelStoreId = '')}
+        />
+      {/if}
     </div>
   {:else if protection && protectionOpen}
     <div

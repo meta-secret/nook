@@ -1,5 +1,5 @@
 <script lang="ts">
-  import brandMark from './nook-brand-mark.webp'
+  import { ApplicationPath } from '$lib/runtime/routes'
   import { LogoSize } from './nook-logo-state'
 
   let { size = LogoSize.Small, alt = 'Nook' }: {
@@ -9,7 +9,7 @@
 </script>
 
 <img
-  src={brandMark}
+  src={ApplicationPath.current.link('/nook-cipher-rotor.webp')}
   {alt}
   class="shrink-0 object-contain {size === LogoSize.Medium ? 'size-14' : 'size-10'}"
   data-testid="nook-logo"

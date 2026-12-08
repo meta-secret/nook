@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
   import { onMount, tick } from 'svelte'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -157,6 +158,7 @@
       {/if}
     {/if}
   </div>
+  <DashboardVersions {vault} compact />
 </section>
 
 <style>

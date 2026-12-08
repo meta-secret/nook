@@ -6,6 +6,7 @@ adds its rail. Every page is one framed sheet: a page
 band, the scrolling page and the status line.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import {
     ProviderAddReturns,
     ProviderAddStep,
@@ -34,6 +35,7 @@ band, the scrolling page and the status line.
     ProviderSyncFailureHandling,
     ProviderSyncVisibility,
   } from '$app-wasm'
+  import { ArrowLeft } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
@@ -158,6 +160,22 @@ band, the scrolling page and the status line.
       ? vault.activeVault.storeId.trim()
       : '',
   )
+  let importStoreId = $state('')
+  let importBackButton: HTMLButtonElement
+  const importPanelOpen = $derived(Boolean(importStoreId) &&
+    vault.isAuthenticated && importStoreId === activeStoreId &&
+    importStoreId === vault.vaultPanelStoreId)
+
+  $effect(() => {
+    if (importStoreId && !importPanelOpen) importStoreId = ''
+  })
+
+  async function closeVaultImport() {
+    importStoreId = ''
+    await tick()
+    document.querySelector<HTMLButtonElement>('[data-testid="vault-panel-import"]')?.focus()
+  }
+
   const unnamedLabel = $derived(vault.t(I18N_KEYS.LoginVaultPickerUnnamed))
   const vaultLabel = $derived.by(() => {
     for (const entry of vault.localVaults) {
@@ -332,6 +350,13 @@ band, the scrolling page and the status line.
       target.storeId !== activeStoreId
     )
       return
+    if (target.section === WorkspaceSection.Import) {
+      vault.vaultPanelStoreId = target.storeId
+      importStoreId = target.storeId
+      await tick()
+      importBackButton?.focus()
+      return
+    }
     openSection(target.section)
   }
 
@@ -448,10 +473,11 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
-{#snippet vaultAdmin()}
+{#snippet vaultAdmin(adminSection: WorkspaceSection = section, vaultBack?: Snippet)}
   <VaultAdmin
+    {...vaultBack ? { vaultBack } : {}}
     {vault}
-    {section}
+    section={adminSection}
     onCreateVault={(label: string) =>
       vault.createLocalVaultWithDeviceKeys(label)}
     syncProviders={vault.syncProviders}
@@ -525,10 +551,25 @@ band, the scrolling page and the status line.
 
 <!-- The current identity's panel, opened beside its card on the hub:
      actions first, details after. -->
+{#snippet vaultBack()}
+    <button type="button" bind:this={importBackButton} class="mb-3 inline-flex min-h-11 max-w-full items-center gap-2 justify-self-start text-sm text-muted-foreground hover:text-foreground"
+      data-testid="dashboard-import-back" onclick={closeVaultImport}>
+      <ArrowLeft class="size-4 shrink-0" aria-hidden="true" />
+      <span class="truncate">{vaultLabel}</span>
+    </button>
+{/snippet}
+
+{#snippet vaultImport()}
+  <div class="grid min-w-0 gap-3" data-testid="dashboard-vault-import">
+    {@render vaultAdmin(WorkspaceSection.Import, vaultBack)}
+  </div>
+{/snippet}
+
 {#snippet hub()}
   <IdentitiesHub
     {vault}
     canAddVault
+    {...importPanelOpen ? { vaultImport } : {}}
     busy={vault.isVerifying ||
       vault.isInitializing ||
       vault.identityControl.busy}
@@ -536,7 +577,7 @@ band, the scrolling page and the status line.
     onUnlockVault={(storeId: string) => void vault.switchToVault(storeId)}
     {...SUPPORTS_EXTENSION ? { vaultExtension } : {}}
     onNewVault={() => (newVaultOpen = true)}
-    onClosePanels={() => (newVaultOpen = false)}
+    onClosePanels={() => { newVaultOpen = false; importStoreId = '' }}
     {...newVaultOpen ? { vaultSetup: newVaultPanel } : {}}
     vaultSetupOpen={newVaultOpen}
     onNewIdentity={newIdentity}
@@ -692,8 +733,9 @@ band, the scrolling page and the status line.
   />
 {:else}
   <div
+    class:authenticated-shell-import={section === WorkspaceSection.Import}
     class:authenticated-shell-editor={secretsAddOpen}
-    class="authenticated-shell nk-shell -mx-4 -mt-4 w-auto min-w-0 max-w-none sm:mx-0 sm:mt-0 sm:w-full sm:max-w-full [touch-action:pan-y_pinch-zoom]"
+    class="authenticated-shell nk-shell -mx-4 -mt-4 w-auto min-w-0 max-w-none sm:mt-0 sm:w-full {section === WorkspaceSection.Import ? 'sm:mx-auto sm:max-w-[45rem]' : 'sm:mx-0 sm:max-w-full'} [touch-action:pan-y_pinch-zoom]"
     data-testid="authenticated-shell"
     data-section={section}
   >

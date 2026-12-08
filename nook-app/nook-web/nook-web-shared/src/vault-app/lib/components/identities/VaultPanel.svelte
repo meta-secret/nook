@@ -11,8 +11,6 @@ extension), usable once it is open.
     ChevronRight,
     Download,
     Fingerprint,
-    FolderKey,
-    FolderOpen,
     Lock,
     PencilLine,
     RefreshCw,
@@ -131,45 +129,34 @@ extension), usable once it is open.
     return vault.t(request)
   })
 
-  type ManageItem = {
-    readonly section: WorkspaceSection
-    readonly testId: string
-    readonly title: string
-    readonly hint: string
-    /** How many the item holds, beside its title; empty shows none. */
-    readonly count: string
-  }
-  const manageItems = $derived.by((): ManageItem[] => [
-    {
-      section: WorkspaceSection.Import,
-      testId: 'vault-panel-import',
-      title: vault.t(I18N_KEYS.WorkspaceSectionImport),
-      hint: vault.t(I18N_KEYS.WorkspaceVaultPanelImportHint),
-      count: '',
-    },
-  ])
 </script>
 
 <div
-  class="grid min-w-0 grid-cols-1 content-start gap-7"
+  class="grid min-w-0 grid-cols-1 @container content-start gap-4"
   data-testid="vault-panel-beside"
   data-store-id={row.storeId}
   data-state={row.state}
 >
-  <header class="flex items-start justify-between gap-3">
-    <span class="flex min-w-0 items-center gap-3">
+  <header class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <div class="flex min-w-0 items-start gap-3">
       <span
         class="nk-vault-icon size-10"
         class:nk-vault-icon-open={open}
         aria-hidden="true"
       >
-        {#if open}
-          <FolderOpen class="size-4" />
-        {:else}
-          <FolderKey class="size-4" />
-        {/if}
+        <svg viewBox="0 0 32 32" class="size-8" fill="none" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+          <g stroke="var(--muted-foreground)">
+            <path d="M4 4h20l4 4v20H4z" fill="var(--card)" />
+            <path d="M8 8h14l2 2v14H8z" fill="var(--tile)" />
+            <path d="M6 11h4m-4 10h4m13-8v6" stroke-linecap="round" />
+          </g>
+          <g stroke="currentColor" transform={open ? 'rotate(-90 16 16)' : undefined}>
+            <path d="M16 14.5h6v3h-6z" fill="currentColor" />
+            <circle cx="16" cy="16" r="2.75" fill="var(--card)" />
+          </g>
+        </svg>
       </span>
-      <span class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
+      <div class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
         {#if renaming}
           <form class="flex min-w-0 items-center gap-2" onsubmit={saveRename}>
             <!-- svelte-ignore a11y_autofocus -->
@@ -194,7 +181,7 @@ extension), usable once it is open.
             </Button>
           </form>
         {:else}
-          <span class="flex min-w-0 items-center gap-1.5">
+          <span class="flex min-w-0 flex-wrap items-center gap-1.5">
             <h2
               class="truncate text-lg font-semibold tracking-tight text-foreground"
             >
@@ -213,6 +200,14 @@ extension), usable once it is open.
                 <PencilLine class="size-3.5" aria-hidden="true" />
               </button>
             {/if}
+            <StatusTag
+              tone={open ? StatusTone.Success : StatusTone.Neutral}
+              label={open
+                ? vault.t(I18N_KEYS.WorkspaceStatusUnlocked)
+                : gettingAccess
+                  ? vault.t(I18N_KEYS.WorkspaceVaultGettingAccess)
+                  : vault.t(I18N_KEYS.WorkspaceStatusLocked)}
+            />
           </span>
         {/if}
         {#if label !== row.storeId}
@@ -220,17 +215,10 @@ extension), usable once it is open.
             {row.storeId}
           </span>
         {/if}
-      </span>
-    </span>
-    <span class="flex flex-none items-center gap-2">
-      <StatusTag
-        tone={open ? StatusTone.Success : StatusTone.Neutral}
-        label={open
-          ? vault.t(I18N_KEYS.WorkspaceVaultOpen)
-          : gettingAccess
-            ? vault.t(I18N_KEYS.WorkspaceVaultGettingAccess)
-            : vault.t(I18N_KEYS.WorkspaceStatusLocked)}
-      />
+      </div>
+    </div>
+    <span class="col-start-[-2] row-start-1 self-start">
+
       <button
         type="button"
         class="nk-icon-btn"
@@ -244,33 +232,7 @@ extension), usable once it is open.
     </span>
   </header>
 
-  {#if open}
-    <!-- Going in reads as the vault's lead row, in the same language as
-         its pages below, rather than a bare button. -->
-    <button
-      type="button"
-      class="nk-identity-menu-item nk-frame-keytag nk-plate nk-identity-menu-lead w-full py-3 md:max-w-md"
-      data-testid="vault-panel-open"
-      disabled={busy}
-      onclick={onOpen}
-    >
-      <span class="nk-vault-icon size-10" aria-hidden="true">
-        <FolderOpen class="size-4" />
-      </span>
-      <span class="flex min-w-0 flex-1 flex-col">
-        <span class="wrap-anywhere text-[0.9375rem] font-semibold"
-          >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpen)}</span
-        >
-        <span class="wrap-anywhere text-xs"
-          >{vault.t(I18N_KEYS.WorkspaceVaultPanelOpenHint)}</span
-        >
-      </span>
-      <ArrowRight
-        class="size-4 flex-none stroke-[2.5]"
-        aria-hidden="true"
-      />
-    </button>
-  {:else}
+  {#if !open}
     <section class="grid w-full max-w-md gap-4" data-testid="vault-panel-key">
       {#if dormant}
         <p class="text-sm text-pretty text-muted-foreground">{dormantHint}</p>
@@ -340,66 +302,41 @@ extension), usable once it is open.
     </section>
   {/if}
 
-  <section class="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-5">
-    <header class="flex items-baseline justify-between gap-3">
-      <h3
-        class="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground"
+    {#if !open}
+      <p class="text-xs text-muted-foreground">
+        {vault.t(gettingAccess ? I18N_KEYS.WorkspaceVaultPanelManageSoon : I18N_KEYS.WorkspaceVaultPanelManageLocked)}
+      </p>
+    {/if}
+  <div class="vault-action-bar">
+    {#if open}
+      <Button
+        type="button"
+        variant="outline"
+        class="min-h-12 max-w-full gap-3 px-4 font-mono text-[0.9375rem] font-semibold"
+        disabled={busy}
+        onclick={onOpen}
+        data-testid="vault-panel-open"
       >
-        {vault.t(I18N_KEYS.WorkspaceVaultPanelManage)}
-      </h3>
-      {#if !open}
-        <span class="text-xs text-muted-foreground">
-          {gettingAccess
-            ? vault.t(I18N_KEYS.WorkspaceVaultPanelManageSoon)
-            : vault.t(I18N_KEYS.WorkspaceVaultPanelManageLocked)}
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M2 3h13l3 3v11H2z" stroke-linejoin="round" />
+          <circle cx="10" cy="8" r="2" />
+          <path d="M10 10v3" stroke-linecap="round" />
+        </svg>
+        {vault.t(I18N_KEYS.WorkspaceVaultPanelViewSecrets)}
+        <span class="grid size-6 shrink-0 place-items-center rounded-full border border-muted-foreground" aria-hidden="true">
+          <ArrowRight class="size-4" />
         </span>
-      {/if}
-    </header>
-    <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" data-testid="vault-panel-manage">
-      {#each manageItems as item (item.section)}
-        <button
-          type="button"
-          class="nk-identity-menu-item nk-frame-tab nk-plate only:col-span-full"
-          data-testid={item.testId}
-          disabled={busy || !open}
-          onclick={() => onManage(item.section)}
-        >
-          <span class="nk-vault-icon" aria-hidden="true">
-            <Download class="size-4" />
-          </span>
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span class="flex min-w-0 items-baseline gap-2">
-              <span class="wrap-anywhere text-sm font-medium text-foreground"
-                >{item.title}</span
-              >
-              {#if item.count}
-                <span
-                  class="font-mono text-[11px] text-muted-foreground"
-                  data-testid="{item.testId}-count">{item.count}</span
-                >
-              {/if}
-            </span>
-            <span
-              class="wrap-anywhere text-xs text-muted-foreground"
-              data-testid="{item.testId}-hint">{item.hint}</span
-            >
-          </span>
-          {#if open}
-            <ChevronRight
-              class="size-4 flex-none stroke-[2.5]"
-              aria-hidden="true"
-            />
-          {:else}
-            <Lock
-              class="size-3.5 flex-none text-muted-foreground"
-              aria-hidden="true"
-            />
-          {/if}
-        </button>
-      {/each}
+      </Button>
+    {/if}
+    <div class="vault-actions" data-testid="vault-panel-manage">
+      <button class="vault-action" type="button" disabled={busy || !open} onclick={() => onManage(WorkspaceSection.Import)} data-testid="vault-panel-import">
+        <Download aria-hidden="true" />
+        <span>{vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}</span>
+        {#if open}<ChevronRight aria-hidden="true" />{:else}<Lock aria-hidden="true" />{/if}
+      </button>
       {#if open && extension}
         {@render extension()}
       {/if}
     </div>
-  </section>
+  </div>
 </div>

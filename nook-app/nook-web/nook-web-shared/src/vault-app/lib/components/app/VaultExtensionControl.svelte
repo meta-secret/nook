@@ -51,28 +51,15 @@ serves several vaults).
 {#if offer.kind === ExtensionSetupOfferKind.Visible}
   <button
     type="button"
-    class="nk-identity-menu-item nk-frame-tab nk-plate"
+    class="vault-action"
     data-testid={notInstalled
       ? "vault-extension-install"
       : "vault-pair-extension-btn"}
     disabled={notInstalled ? installing : vault.isVerifying}
     onclick={() => (notInstalled ? void install() : onOpenPanel())}
   >
-    <span class="nk-vault-icon" aria-hidden="true">
-      <Puzzle class="size-4" />
-    </span>
-    <span class="flex min-w-0 flex-1 flex-col">
-      <span class="wrap-anywhere text-sm font-medium text-foreground"
-        >{notInstalled
-          ? vault.t(I18N_KEYS.ExtensionSetupInstallCta)
-          : vault.t(I18N_KEYS.ExtensionSetupVaultConnect)}</span
-      >
-      <span class="wrap-anywhere text-xs text-muted-foreground"
-        >{notInstalled
-          ? vault.t(I18N_KEYS.ExtensionSetupVaultInstallTitle)
-          : vault.t(I18N_KEYS.ExtensionSetupVaultConnectTitle)}</span
-      >
-    </span>
+    <Puzzle aria-hidden="true" />
+    <span>{vault.t(notInstalled ? I18N_KEYS.ExtensionSetupInstallCta : I18N_KEYS.ExtensionSetupVaultConnect)}</span>
     {#if notInstalled}
       <ArrowUpRight
         class="size-4 flex-none stroke-[2.5]"

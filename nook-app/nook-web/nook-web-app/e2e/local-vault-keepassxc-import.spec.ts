@@ -1,24 +1,13 @@
-import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
   clearBrowserVault,
   connectLocalVault,
-  expandSettingsSection,
+  openPasswordManagerImport,
   mockBip39Wordlist,
   openVaultPage,
   openManagePage,
   ManagePage,
 } from './helpers'
-
-async function openKeePassXcImport(page: Page) {
-  await expandSettingsSection(page, 'import')
-  const section = page.getByTestId('keepassxc-import-section')
-  const toggle = section.getByRole('button').first()
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click()
-  }
-  await expect(page.getByTestId('keepassxc-import-panel')).toBeVisible()
-}
 
 test.describe('local vault KeePassXC import', () => {
   test.beforeEach(async ({ page }) => {
@@ -39,7 +28,7 @@ test.describe('local vault KeePassXC import', () => {
     ].join('\n')
 
     await openManagePage(page, ManagePage.Import)
-    await openKeePassXcImport(page)
+    await openPasswordManagerImport(page, 'keepassxc')
     await page.getByTestId('keepassxc-csv-file').setInputFiles({
       name: 'keepassxc_export.csv',
       mimeType: 'text/csv',
@@ -59,7 +48,7 @@ test.describe('local vault KeePassXC import', () => {
     )
 
     await openManagePage(page, ManagePage.Import)
-    await openKeePassXcImport(page)
+    await openPasswordManagerImport(page, 'keepassxc')
     await page.getByTestId('keepassxc-csv-file').setInputFiles({
       name: 'keepassxc_export.csv',
       mimeType: 'text/csv',

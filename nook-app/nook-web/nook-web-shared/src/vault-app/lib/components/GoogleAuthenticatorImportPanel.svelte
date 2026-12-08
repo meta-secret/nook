@@ -8,7 +8,7 @@
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { onDestroy } from 'svelte'
   import { Effect, Fiber } from 'effect'
-  import { Camera, ImageUp, QrCode, Trash2, Upload, X } from '@lucide/svelte'
+  import { Camera, ImageUp, Trash2, Upload, X } from '@lucide/svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import type { NookImportResult } from '$lib/nook'
   import { Button } from '$lib/components/ui/button'
@@ -190,17 +190,6 @@
 
   <Card class="gap-0 border-border/60 bg-card py-0">
     <CardContent class="space-y-4 p-4 sm:p-5">
-      <div class="flex items-start gap-3">
-        <QrCode class="mt-0.5 size-5 shrink-0 text-primary" />
-        <div class="space-y-1 text-sm">
-          <p class="font-medium text-foreground">
-            {vault.t(I18N_KEYS.GoogleAuthenticatorImportExportHintTitle)}
-          </p>
-          <p class="text-muted-foreground">
-            {vault.t(I18N_KEYS.GoogleAuthenticatorImportExportHint)}
-          </p>
-        </div>
-      </div>
 
       <div class="flex flex-wrap gap-2">
         <Button
@@ -294,10 +283,6 @@
           </Button>
         </div>
       {/if}
-
-      <p class="text-xs text-muted-foreground">
-        {vault.t(I18N_KEYS.GoogleAuthenticatorImportSupportedTypes)}
-      </p>
 
       <Button
         data-testid="google-authenticator-import-submit"

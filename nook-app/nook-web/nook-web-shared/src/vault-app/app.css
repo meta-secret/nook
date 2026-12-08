@@ -303,6 +303,13 @@
     }
   }
 
+  .authenticated-shell.authenticated-shell-import {
+    height: auto;
+    min-height: 0;
+    align-self: start;
+    grid-template-rows: auto auto auto;
+  }
+
   .shell-scroll {
     scrollbar-width: thin;
     scrollbar-color: color-mix(

@@ -495,9 +495,10 @@ test.describe('persistent workspace routing', () => {
     // The vault's own pages open from its panel beside the card.
     await openOpenVaultPanel(page)
     await page.getByTestId('vault-panel-import').click()
-    await expect(page).toHaveURL(/\/vault\/import$/)
-    await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await expect(page.getByTestId('identity-card-vault').getByTestId('import-category-managers')).toBeVisible()
+    await page.getByTestId('dashboard-import-back').click()
+    await expect(page.getByTestId('vault-panel-import')).toBeFocused()
     await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
     await openIdentitiesPage(page)
