@@ -38,7 +38,6 @@
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
   const build = simpleReleaseArchive.model().build
-  const brandVersion = simpleReleaseArchive.displayVersion(build)
   const compatibilityKinds = simpleReleaseArchive.compatibilityKinds
   let check = $state.raw<DeviceCheck>({ phase: DeviceCheckPhase.Idle })
   const selectedGroup = $derived(
@@ -118,7 +117,7 @@
       if (embedded)
         void tick().then(() =>
           document
-            .querySelector<HTMLElement>('[data-testid="header-releases-link"]')
+            .querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
             ?.focus(),
         )
     }
@@ -153,13 +152,6 @@
       }}
     >
       <NookLogo alt="" /> Nook
-      {#if brandVersion}
-        <span
-          data-testid="header-build-version"
-          class="max-w-32 break-all text-xs font-medium text-muted-foreground"
-          >v{brandVersion}</span
-        >
-      {/if}
     </a>
     <HeaderLanguageSelect
       {locale}

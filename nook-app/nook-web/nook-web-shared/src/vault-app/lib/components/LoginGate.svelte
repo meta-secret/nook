@@ -1,4 +1,6 @@
 <script lang="ts">
+  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
+
   import {
     WorkspacePath,
     WorkspaceRouteLookupKind,
@@ -982,6 +984,7 @@
       onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}
     />
+    <DashboardVersions {vault} />
   {:else}
     {@render hub()}
   {/if}

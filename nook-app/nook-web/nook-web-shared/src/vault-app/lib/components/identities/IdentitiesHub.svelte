@@ -1,5 +1,7 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
+  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
+
   import { untrack, type Snippet } from 'svelte'
   import {
     FolderKey,
@@ -438,6 +440,7 @@
       totals={projection.totals}
       showStats={cards.length > 0}
     />
+    <DashboardVersions {vault} />
   {/if}
 
   {@render children?.()}
@@ -533,6 +536,7 @@
 
   {#if firstRun && vaultSetup}
     {@render vaultSetup()}
+    <DashboardVersions {vault} />
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
     <div class="grid min-w-0 grid-cols-1">
       <IdentityDraftCard {vault}>

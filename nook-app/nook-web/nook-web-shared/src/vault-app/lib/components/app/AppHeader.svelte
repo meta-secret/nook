@@ -1,9 +1,8 @@
 <script lang="ts">
   import AppHeaderFrame from './AppHeaderFrame.svelte'
-  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
     VaultType,
@@ -19,9 +18,6 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
-  const brandVersion = simpleReleaseArchive.supported
-    ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
-    : ''
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
   const SIMPLE_VAULT_APP_URL = simple_vault_app_url(
     import.meta.env.VITE_SIMPLE_APP_URL || '',
@@ -183,25 +179,6 @@
         <div class="flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0">
           {@render brand()}
         </div>
-      {/if}
-      {#if simpleReleaseArchive.supported}
-        <a
-          class="inline-flex min-h-11 min-w-0 items-center rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          href={simpleReleaseArchive.localizedHref(vault.locale)}
-          onclick={simpleReleaseArchive.open}
-          title={vault.t(I18N_KEYS.ReleaseCatalogNavigation)}
-          data-testid="header-releases-link"
-        >
-          <span class="inline-flex min-w-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium leading-tight tabular-nums hover:border-muted-foreground hover:bg-accent">
-            {#if brandVersion}
-              <span class="sr-only">{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
-              <span class="min-w-0 break-all" data-testid="header-build-version">v{brandVersion}</span>
-            {:else}
-              <span>{vault.t(I18N_KEYS.ReleaseCatalogNavigation)}</span>
-            {/if}
-            <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-          </span>
-        </a>
       {/if}
       {#if setupVaultName}
         <span
