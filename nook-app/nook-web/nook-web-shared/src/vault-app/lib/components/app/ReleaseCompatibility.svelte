@@ -23,6 +23,9 @@
     check.phase === DeviceCheckPhase.Complete &&
       check.report.groups[check.selection],
   )
+  const showUpgrade = $derived(
+    check.phase === DeviceCheckPhase.Idle || check.phase === DeviceCheckPhase.Checking || Boolean(selectedGroup),
+  )
   const formatLabel = (group: CompatibilityGroup) =>
     group.format === kinds.baseline
       ? K.CompatibilityBaseline
@@ -59,12 +62,24 @@
     </span>
     <div class="py-3">
       <h2 id="compatibility-heading" class="text-base font-semibold">
-        {t(K.CompatibilityTitle)}
+        {t(showUpgrade ? K.CompatibilityUpgradeHeading : K.CompatibilityTitle)}
       </h2>
-      {#if check.phase === DeviceCheckPhase.Idle || check.phase === DeviceCheckPhase.Checking || selectedGroup}
-        <p class="mt-1 text-sm text-muted-foreground">
-          {t(K.CompatibilityGuide)}
-        </p>
+      {#if showUpgrade}
+        <svg
+          role="img"
+          aria-label={t(K.CompatibilityGuide)}
+          viewBox="0 0 264 72"
+          class="mt-2 block w-full max-w-80"
+        >
+          <g stroke="currentColor" stroke-width="1.5" fill="none" class="text-muted-foreground">
+            <path d="M85 36h10q5 0 5-5v-8q0-5 5-5h12m-4-4 4 4-4 4 M95 36q5 0 5 5v8q0 5 5 5h12m-4-4 4 4-4 4" />
+          </g>
+          <g fill="currentColor" font-size="13" font-weight="500">
+            <text x="0" y="41">{t(K.CompatibilitySourceVault)}</text>
+            <text x="126" y="23">{t(K.CompatibilityOriginalRetained)}</text>
+            <text x="126" y="59">{t(K.CompatibilityUpgradedCopy)}</text>
+          </g>
+        </svg>
       {/if}
     </div>
     {#if check.phase === DeviceCheckPhase.Unavailable}

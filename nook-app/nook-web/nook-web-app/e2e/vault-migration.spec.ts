@@ -428,7 +428,7 @@ catalogTest(
 )
 
 catalogTest(
-  'explains the existing vault and upgrade choices on phones in both languages',
+  'illustrates a confirmed vault upgrade on phones in both languages',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -438,20 +438,20 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        title: 'Выбор версии для хранилища',
-        text: 'Выберите версию, которая читает текущий формат хранилища. Если вы подтвердите обновление, Nook создаст отдельную копию и сохранит исходное хранилище.',
+        title: 'После подтверждения обновления',
+        text: 'Nook обновит отдельную копию и сохранит исходное хранилище.',
       },
       {
         width: 430,
         path: '/releases/',
-        title: 'Choosing a release for your vault',
-        text: 'Choose a release that reads your vault as stored. If you confirm an upgrade, Nook creates a separate copy and keeps the original.',
+        title: 'After you confirm an upgrade',
+        text: 'Nook upgrades a separate copy and keeps your original vault.',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
-      await expect(guide.getByText(view.text)).toBeVisible()
+      await expect(guide.getByRole('img', { name: view.text })).toBeVisible()
       const appVersion = page.getByTestId('release-running-build')
       const appSchema = page.getByTestId('release-running-schema')
       await expect(appVersion).toBeVisible()

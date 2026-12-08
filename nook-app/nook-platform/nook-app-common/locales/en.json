@@ -2919,7 +2919,11 @@
   "compatibility": {
     "browse": "Browse releases without checking a copy",
     "title": "Choosing a release for your vault",
-    "guide": "Choose a release that reads your vault as stored. If you confirm an upgrade, Nook creates a separate copy and keeps the original.",
+    "upgrade_heading": "After you confirm an upgrade",
+    "guide": "Nook upgrades a separate copy and keeps your original vault.",
+    "source_vault": "Your vault",
+    "original_retained": "Original retained",
+    "upgraded_copy": "Upgraded copy",
     "check": "Check this device",
     "staged_recovery": "For recovery, select Original format above to see releases that read your earlier copy.",
     "recheck": "Check again",
