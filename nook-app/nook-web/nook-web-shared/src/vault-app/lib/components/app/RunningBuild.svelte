@@ -32,25 +32,37 @@
   <h2 id="running-build" class="pt-4 text-lg font-semibold leading-tight">
     {t(K.ReleaseCatalogRunningApp)}
   </h2>
-  <dl class="my-3 grid grid-cols-2 gap-x-4 text-sm">
-    <div class="row-span-2 grid min-w-0 grid-rows-subgrid">
-      <dt>{t(K.ReleaseCatalogRunning)}</dt>
+  {#snippet version(label: I18nKey, value: string, testId: string)}
+    <div
+      class="grid grid-cols-subgrid col-span-2 items-baseline py-1.5 sm:col-span-1 sm:row-span-2 sm:grid-cols-1 sm:grid-rows-subgrid sm:py-0"
+    >
+      <dt>{t(label)}</dt>
       <dd
-        data-testid="release-running-build"
-        class="mt-1 text-lg font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]"
+        data-testid={testId}
+        class="min-w-0 text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] sm:mt-1 sm:text-lg"
       >
-        {appVersion || t(K.ReleaseCatalogVersionUnavailable)}
+        {value}
       </dd>
     </div>
-    <div class="row-span-2 grid min-w-0 grid-rows-subgrid">
-      <dt>{t(K.ReleaseCatalogBuildVaultFormat)}</dt>
-      <dd
-        data-testid="release-running-schema"
-        class="mt-1 text-lg font-semibold leading-tight tabular-nums"
-      >
-        {targetSchema.version}
-      </dd>
-    </div>
+  {/snippet}
+  <dl
+    class="my-3 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-4 text-sm sm:grid-cols-3"
+  >
+    {@render version(
+      K.ReleaseCatalogRunning,
+      appVersion || t(K.ReleaseCatalogVersionUnavailable),
+      'release-running-build',
+    )}
+    {@render version(
+      K.ReleaseCatalogBuildVaultFormat,
+      targetSchema.version,
+      'release-running-schema',
+    )}
+    {@render version(
+      K.ReleaseCatalogBuildKeyringFormat,
+      keyringSchema.version,
+      'release-running-keyring-schema',
+    )}
   </dl>
   <details class="group border-t border-border">
     <summary
@@ -88,10 +100,6 @@
                     : K.ReleaseCatalogUnknown,
               )}
         </dd>
-      </div>
-      <div>
-        <dt>{t(K.ReleaseCatalogBuildKeyringFormat)}</dt>
-        <dd>{keyringSchema.version}</dd>
       </div>
       <div>
         <dt>{t(K.ReleaseCatalogReaderProfile)}</dt>

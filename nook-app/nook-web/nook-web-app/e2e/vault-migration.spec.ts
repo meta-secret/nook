@@ -526,8 +526,16 @@ catalogTest(
       const appSchema = page.getByTestId('release-running-schema')
       await expect(appVersion).toBeVisible()
       await expect(appSchema).toBeVisible()
-      const top = (element: Element) => element.getBoundingClientRect().top
-      expect(await appVersion.evaluate(top)).toBe(await appSchema.evaluate(top))
+      const keyringSchema = page.getByTestId('release-running-keyring-schema')
+      await expect(keyringSchema).toBeVisible()
+      await expect(keyringSchema).toHaveText('1.0.0')
+      const left = (element: Element) => element.getBoundingClientRect().left
+      expect(await appVersion.evaluate(left)).toBe(
+        await appSchema.evaluate(left),
+      )
+      expect(await appVersion.evaluate(left)).toBe(
+        await keyringSchema.evaluate(left),
+      )
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(view.width)
@@ -696,6 +704,13 @@ catalogTest(
       '1.0.0',
     )
     await expect(versions.getByTestId('release-running-schema')).toBeVisible()
+    await expect(versions.locator('details')).not.toHaveAttribute('open')
+    await expect(
+      versions.getByTestId('release-running-keyring-schema'),
+    ).toBeVisible()
+    await expect(
+      versions.getByTestId('release-running-keyring-schema'),
+    ).toHaveText('1.0.0')
     await expect(versions.getByRole('button')).toHaveCount(0)
     await expect(
       local.getByRole('button', { name: 'Check this device' }),
@@ -737,7 +752,7 @@ catalogTest(
       runningSource.getByText('Keyring storage version this app writes', {
         exact: true,
       }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await expect(
       versions.getByText('Preview build', { exact: true }),
     ).toHaveCount(1)
