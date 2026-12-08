@@ -129,7 +129,11 @@
       {/if}
     </g>
   </svg>
-  <p aria-live="polite" class="mt-1 text-sm text-muted-foreground">
-    {t(selected.summary)}
-  </p>
+  <div aria-live="polite" class="mt-1 grid text-sm text-muted-foreground">
+    {#each examples as example (example.label)}
+      <p class="col-start-1 row-start-1" class:invisible={example !== selected}>
+        {t(example.summary)}
+      </p>
+    {/each}
+  </div>
 </section>
