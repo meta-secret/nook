@@ -30,10 +30,11 @@
 
   let {
     embedded = false,
+    panel,
     colorMode = document.documentElement.classList.contains(ColorMode.Dark)
       ? ColorMode.Dark
       : ColorMode.Light,
-  }: { embedded?: boolean; colorMode?: ColorMode } = $props()
+  }: { embedded?: boolean; panel?: { locale: NookAppLocale; close: () => void }; colorMode?: ColorMode } = $props()
   let locale = $state<NookAppLocale>(simpleReleaseArchive.locale)
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
@@ -89,12 +90,13 @@
   let query = $state('')
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
-  const t = (key: I18nKey) => translate_key(locale, key)
+  const t = (key: I18nKey) => translate_key(panel?.locale ?? locale, key)
   const returnHref = ApplicationPath.current.link(
     simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
   )
   function close() {
-    if (embedded) window.history.back()
+    if (panel) panel.close()
+    else if (embedded) window.history.back()
     else window.location.assign(returnHref)
   }
   function switchLanguage(value: NookAppLocale) {
@@ -107,6 +109,10 @@
     return true
   }
   onMount(() => {
+    if (panel) {
+      heading.focus()
+      return
+    }
     const previousTitle = document.title
     const previousLanguage = document.documentElement.lang
     const focusOptions: FocusOptions = { preventScroll: true }
@@ -123,43 +129,13 @@
     }
   })
   $effect(() => {
+    if (panel) return
     document.title = t(K.ReleaseCatalogTitle)
     document.documentElement.lang = locale
   })
 </script>
 
-<div
-  class="nk-stage min-h-svh bg-background text-foreground"
-  class:dark={colorMode === ColorMode.Dark}
-  data-testid="simple-releases"
->
-  <AppHeaderFrame shellWidth="max-w-6xl">
-    <a
-      href={returnHref}
-      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={t(K.ReleaseCatalogBack)}
-      onclick={(event) => {
-        if (
-          embedded &&
-          !event.metaKey &&
-          !event.ctrlKey &&
-          !event.shiftKey &&
-          !event.altKey
-        ) {
-          event.preventDefault()
-          close()
-        }
-      }}
-    >
-      <NookLogo alt="" /> Nook
-    </a>
-    <HeaderLanguageSelect
-      {locale}
-      label={t(K.SettingsSelectLanguage)}
-      onselect={switchLanguage}
-    />
-  </AppHeaderFrame>
-  <main class="mx-auto w-full max-w-xl px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
+{#snippet catalog()}
     <div class="mb-4 flex items-center gap-3">
       <BackButton
         label={t(K.ReleaseCatalogBack)}
@@ -477,8 +453,49 @@
         {/if}
       {/await}
     </section>
+{/snippet}
+
+{#if panel}
+  <section class="min-w-0" data-testid="dashboard-release-panel" aria-label={t(K.ReleaseCatalogChooser)}>
+    {@render catalog()}
+  </section>
+{:else}
+<div
+  class="nk-stage min-h-svh bg-background text-foreground"
+  class:dark={colorMode === ColorMode.Dark}
+  data-testid="simple-releases"
+>
+  <AppHeaderFrame shellWidth="max-w-6xl">
+    <a
+      href={returnHref}
+      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={t(K.ReleaseCatalogBack)}
+      onclick={(event) => {
+        if (
+          embedded &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey
+        ) {
+          event.preventDefault()
+          close()
+        }
+      }}
+    >
+      <NookLogo alt="" /> Nook
+    </a>
+    <HeaderLanguageSelect
+      {locale}
+      label={t(K.SettingsSelectLanguage)}
+      onselect={switchLanguage}
+    />
+  </AppHeaderFrame>
+  <main class="mx-auto w-full max-w-xl px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
+    {@render catalog()}
   </main>
 </div>
+{/if}
 
 <style>
   .release-head {

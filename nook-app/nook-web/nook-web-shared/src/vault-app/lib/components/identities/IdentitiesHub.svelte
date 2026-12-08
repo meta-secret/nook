@@ -2,7 +2,10 @@
 <script lang="ts">
   import DashboardVersions from '$lib/components/DashboardVersions.svelte'
 
-  import { untrack, type Snippet } from 'svelte'
+  import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
+  import { ApplicationPath } from '$lib/runtime/routes'
+  import { tick, untrack, type Snippet } from 'svelte'
   import {
     FolderKey,
     LogIn,
@@ -244,6 +247,51 @@
 
   const cards = $derived(projection.cards)
   const switcherId = $props.id()
+  function panelRequested() {
+    return simpleReleaseArchive.supported &&
+      !ApplicationPath.current.releaseMount &&
+      new URL(window.location.href).searchParams.get('panel') === 'versions'
+  }
+  let versionsOpen = $state(panelRequested())
+
+  function openVersions() {
+    if (versionsOpen) return
+    const url = new URL(window.location.href)
+    url.searchParams.set('panel', 'versions')
+    history.pushState({ ...history.state, dashboardVersions: true }, '', url)
+    versionsOpen = true
+  }
+
+  function clearVersions() {
+    if (!versionsOpen) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('panel')
+    const state = { ...history.state }
+    delete state.dashboardVersions
+    history.replaceState(state, '', url)
+    versionsOpen = false
+  }
+
+  async function focusVersions() {
+    await tick()
+    const link = document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
+    const target = link ?? document.getElementById(switcherId)
+    target?.focus()
+  }
+
+  function closeVersions() {
+    if (history.state?.dashboardVersions) history.back()
+    else {
+      clearVersions()
+      void focusVersions()
+    }
+  }
+
+  function syncVersions() {
+    const previous = versionsOpen
+    versionsOpen = panelRequested()
+    if (previous && !versionsOpen) void focusVersions()
+  }
   let previewId = $state('')
   const displayed = $derived.by(() => {
     if (setupShown) {
@@ -269,6 +317,7 @@
   })
 
   function chooseCard(card: IdentityCardView): void {
+    clearVersions()
     switch (card.status) {
       case IdentityCardStatus.Elsewhere:
         setupOpen = false
@@ -346,6 +395,8 @@
   )
 </script>
 
+<svelte:window onpopstate={syncVersions} />
+
 {#snippet keyringActions(dismiss: () => void)}
   {@const alignment = displayed
     ? 'flex-col gap-1 px-1 py-2 text-xs @2xl:flex-row @2xl:gap-2 @2xl:text-sm'
@@ -410,7 +461,8 @@
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
-  <DashboardVersions {vault} />
+  <DashboardVersions {vault} active={versionsOpen}
+    {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -581,7 +633,11 @@
                 actions={keyringActions}
               />
             {/snippet}
+            {#snippet versionsPanel()}
+              <SimpleReleasesPage panel={{ locale: vault.locale, close: closeVersions }} />
+            {/snippet}
             <IdentityCard
+              {...versionsOpen ? { versionsPanel } : {}}
               {switcher}
               {vault}
               {card}
@@ -652,6 +708,7 @@
               {...onUnlockVault ? { onUnlockVault } : {}}
               {...onManageVault ? { onManageVault } : {}}
               onClosePanels={() => {
+                clearVersions()
                 setupOpen = false
                 onClosePanels()
               }}

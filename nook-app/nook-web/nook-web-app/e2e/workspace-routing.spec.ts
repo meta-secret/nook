@@ -397,7 +397,16 @@ test.describe('persistent workspace routing', () => {
       await page.keyboard.press('Tab')
       await expect(versions).toBeFocused()
       await versions.press('Enter')
-      await expect(page).toHaveURL(/\/releases\/$/)
+      const chooser = page.getByTestId('dashboard-release-panel')
+      await expect(chooser).toBeVisible()
+      await expect(page).toHaveURL(/\/identities\?panel=versions$/)
+      await expect(page.getByTestId('identity-card')).toBeVisible()
+      await chooser.getByTestId('release-return').click()
+      await expect(versions).toBeFocused()
+      await page.goForward()
+      await expect(chooser).toBeVisible()
+      await page.goBack()
+      await expect(versions).toBeFocused()
     }
   })
 
