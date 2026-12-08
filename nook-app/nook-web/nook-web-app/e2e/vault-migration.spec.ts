@@ -632,7 +632,8 @@ catalogTest(
     await expect(versions.getByTestId('release-running-schema')).toBeVisible()
     await expect(versions.getByRole('button')).toHaveCount(0)
     await expect(
-      local.getByRole('button', { name: 'Check this device' }),
+      page.getByRole('region', { name: 'Choosing a release for your vault' })
+        .getByRole('button', { name: 'Check this device' }),
     ).toBeVisible()
     await expect(local.getByTestId('release-vault-schema')).toHaveText(
       'Not checked',
