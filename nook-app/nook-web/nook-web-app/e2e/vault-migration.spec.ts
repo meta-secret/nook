@@ -439,11 +439,13 @@ catalogTest(
         width: 320,
         path: '/releases/ru',
         title: 'Как Nook открывает сейф',
+        savedVault: 'Ваш сохранённый сейф',
+        copyOutcomes: ['Без изменений', 'Обновлённая копия'],
         outcomes: ['Не читает формат', 'Читает формат'],
         examples: [
-          'Новая версия Nook читает исходный сейф в его текущем формате.',
-          'Новая версия Nook не читает этот формат напрямую. Совместимая версия откроет исходный сейф.',
-          'Если обновление поддерживается и вы его подтвердите, Nook обновит отдельную копию и сохранит оригинал.',
+          'Если новая версия Nook поддерживает формат вашего сейфа, она откроет его без изменений.',
+          'Если новая версия Nook не читает формат сейфа, откройте его в проверенной совместимой версии.',
+          'Если обновление поддерживается и вы его подтвердите, Nook обновит отдельную копию. Сохранённый сейф останется без изменений.',
         ],
         localTitle: 'Локальное хранилище и связка ключей',
         emptyVault: 'Локальное хранилище не найдено',
@@ -452,11 +454,13 @@ catalogTest(
         width: 430,
         path: '/releases/',
         title: 'How Nook opens a vault',
+        savedVault: 'Your saved vault',
+        copyOutcomes: ['Kept as is', 'Upgraded copy'],
         outcomes: ['Can’t read this format', 'Reads this format'],
         examples: [
-          'The latest Nook reads the original vault in its existing format.',
-          'The latest Nook cannot read this format directly. A verified matching release reads the original vault.',
-          'When an upgrade is supported and you confirm it, Nook upgrades a separate copy and keeps the original.',
+          'If the latest Nook supports your vault’s format, it can open your saved vault as is.',
+          'If the latest Nook can’t read your vault’s format, use an older release verified to read it.',
+          'If you confirm a supported upgrade, Nook upgrades a separate copy and leaves your saved vault as is.',
         ],
         localTitle: 'Local vault and keyring',
         emptyVault: 'No local vault found',
@@ -473,6 +477,16 @@ catalogTest(
         await expect(choices.nth(index)).toBeChecked()
         const drawing = guide.getByRole('img', { name: summary })
         await expect(drawing).toBeVisible()
+        await expect(
+          drawing.getByText(view.savedVault, { exact: true }),
+        ).toBeVisible()
+        if (index === 2) {
+          for (const outcome of view.copyOutcomes) {
+            await expect(
+              drawing.getByText(outcome, { exact: true }),
+            ).toBeVisible()
+          }
+        }
         if (index < 2) {
           const readers = drawing.getByTestId('example-reader')
           const vault = drawing.getByTestId('example-vault')
