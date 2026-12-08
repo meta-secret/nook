@@ -156,13 +156,13 @@
     position: relative;
     margin: 0.75rem auto 0;
     max-width: 25rem;
-    height: 11rem;
+    height: 11.75rem;
   }
   .routes {
     position: absolute;
     inset: 0;
     width: 100%;
-    height: 100%;
+    height: 11rem;
     color: var(--muted-foreground);
   }
   .node {
