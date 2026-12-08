@@ -428,7 +428,7 @@ catalogTest(
 )
 
 catalogTest(
-  'shows latest and matching releases before device inspection on phones in both languages',
+  'keeps the release diagram fixed when checking local versions in both languages',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -439,7 +439,7 @@ catalogTest(
         width: 320,
         path: '/releases/ru',
         title: 'Выбор версии для хранилища',
-        text: 'Для вашего формата',
+        diagram: /^Если последняя версия читает ваш формат/,
         localTitle: 'Локальное хранилище и связка ключей',
         emptyVault: 'Локальное хранилище не найдено',
       },
@@ -447,7 +447,7 @@ catalogTest(
         width: 430,
         path: '/releases/',
         title: 'Choosing a release for your vault',
-        text: 'For your stored format',
+        diagram: /^If the latest release reads your format/,
         localTitle: 'Local vault and keyring',
         emptyVault: 'No local vault found',
       },
@@ -455,17 +455,20 @@ catalogTest(
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
-      await expect(
-        guide.getByRole('heading', { name: view.text }),
-      ).toBeVisible()
-      await expect(guide).toContainText('v3.0.1')
-      await expect(guide.getByRole('img')).toHaveCount(0)
+      await expect(guide.getByRole('img', { name: view.diagram })).toBeVisible()
+      const guideBefore = await guide.innerHTML()
       const local = page.getByRole('region', { name: view.localTitle })
+      const check = local.getByTestId('check-device-formats')
       await expect(page.getByTestId('check-device-formats')).toHaveCount(1)
-      await local.getByTestId('check-device-formats').click()
+      await check.focus()
+      const scrollBefore = await page.evaluate(() => window.scrollY)
+      await check.press('Enter')
       await expect(local.getByTestId('release-vault-schema')).toHaveText(
         view.emptyVault,
       )
+      await expect(check).toBeFocused()
+      expect(await guide.innerHTML()).toBe(guideBefore)
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
       await expect(page.locator('main > section').first()).toHaveAccessibleName(
         view.title,
       )

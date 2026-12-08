@@ -17,7 +17,7 @@
     type DeviceCheck,
     type CompatibilityGroup,
   } from '$lib/app/release-archive'
-  import ReleaseCompatibility from './ReleaseCompatibility.svelte'
+  import ReleaseGuide from './ReleaseGuide.svelte'
   import { ColorMode } from '$lib/app/theme'
   import { ApplicationPath } from '$lib/runtime/routes'
   import NookLogo from '$lib/components/NookLogo.svelte'
@@ -180,8 +180,10 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
-    <ReleaseCompatibility
-      {listing}
+    <ReleaseGuide {t} />
+    <RunningBuild {build} {t} />
+    <LocalStorageVersions
+      oncheck={checkDevice}
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
@@ -190,8 +192,6 @@
       onselect={selectCopy}
       {t}
     />
-    <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
     <section aria-label={t(K.ReleaseCatalogAvailable)}>
       {#await listing}
         <p role="status" class="py-3 text-sm">{t(K.ReleaseCatalogLoading)}</p>
