@@ -439,7 +439,11 @@ catalogTest(
         width: 320,
         path: '/releases/ru',
         title: 'Выбор версии для хранилища',
-        diagram: /^Если последняя версия читает ваш формат/,
+        examples: [
+          'Новая версия Nook читает исходный сейф в его текущем формате.',
+          'Новая версия Nook не читает этот формат напрямую. Совместимая версия откроет исходный сейф.',
+          'Если обновление поддерживается и вы его подтвердите, Nook обновит отдельную копию и сохранит оригинал.',
+        ],
         localTitle: 'Локальное хранилище и связка ключей',
         emptyVault: 'Локальное хранилище не найдено',
       },
@@ -447,7 +451,11 @@ catalogTest(
         width: 430,
         path: '/releases/',
         title: 'Choosing a release for your vault',
-        diagram: /^If the latest release reads your format/,
+        examples: [
+          'The latest Nook reads the original vault in its existing format.',
+          'The latest Nook cannot read this format directly. A verified matching release reads the original vault.',
+          'When an upgrade is supported and you confirm it, Nook upgrades a separate copy and keeps the original.',
+        ],
         localTitle: 'Local vault and keyring',
         emptyVault: 'No local vault found',
       },
@@ -455,7 +463,14 @@ catalogTest(
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
-      await expect(guide.getByRole('img', { name: view.diagram })).toBeVisible()
+      const choices = guide.getByRole('radio')
+      await expect(choices).toHaveCount(3)
+      await choices.first().focus()
+      for (const [index, summary] of view.examples.entries()) {
+        if (index) await page.keyboard.press('ArrowRight')
+        await expect(choices.nth(index)).toBeChecked()
+        await expect(guide.getByRole('img', { name: summary })).toBeVisible()
+      }
       const guideBefore = await guide.innerHTML()
       const local = page.getByRole('region', { name: view.localTitle })
       const check = local.getByTestId('check-device-formats')
