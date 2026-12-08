@@ -155,6 +155,7 @@
     { id: 'apple-passwords', title: I18N_KEYS.ApplePasswordsImportSource },
     { id: 'chrome-passwords', title: I18N_KEYS.ChromePasswordsImportSource },
   ] as const
+  let selected = $state<Category>()
   let provider = $state('onepassword')
   const sources = $derived(selected?.id === 'browsers' ? browsers : managers)
   const featured = $derived(selected?.id === 'browsers' ? browsers : featuredManagers)
@@ -163,7 +164,6 @@
   let query = $state('')
   const additional = $derived(sources.filter(source => !featured.some(item => item.id === source.id)))
   const matches = $derived(additional.filter(source => vault.t(source.title).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
-  let selected = $state<Category>()
   let categoryHeader = $state<HTMLDivElement>()
   let chooser = $state<HTMLDivElement>()
 
