@@ -113,7 +113,7 @@
     grid-row: 2;
     display: grid;
     place-items: center;
-    color: var(--setup-signal);
+    color: light-dark(var(--foreground), var(--primary));
   }
   .source {
     grid-column: 1;
@@ -203,7 +203,6 @@
     --device-width: calc(11 * var(--dot-pitch));
     --destination-width: calc(31 * var(--dot-pitch));
     --sender-columns: repeat(3, minmax(0, 1fr));
-    --setup-signal: var(--primary);
     --setup-quiet: var(--muted-foreground);
     --setup-dim: var(--dim);
     --setup-rule: var(--border);
