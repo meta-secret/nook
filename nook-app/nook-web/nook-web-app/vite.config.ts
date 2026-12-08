@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vitest/config'
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { localWasmReload } from './local-wasm-reload'
 import { localDevelopmentReaders } from './local-development-readers'
 import { installNativePreviewAssets } from '../nook-web-shared/native-preview-assets.ts'
 import { fileURLToPath } from 'node:url'
@@ -271,7 +272,9 @@ export default defineConfig(({ mode, command }) => {
     base: appKind === 'site' ? './' : ((...[v = '/']) => v)(viteBase),
     ...(releasePublic ? { publicDir: releasePublic } : {}),
     plugins: [
-      ...(releasePublic ? [localDevelopmentReaders(releasePublic)] : []),
+      ...(releasePublic
+        ? [localDevelopmentReaders(releasePublic), localWasmReload()]
+        : []),
       privateOpenPgp,
       tailwindcss(),
       svelte(),
