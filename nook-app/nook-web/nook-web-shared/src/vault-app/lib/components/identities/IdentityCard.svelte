@@ -6,6 +6,7 @@ Opening a vault is the unlock: while locked, the selected vault's unlock
 panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { Snippet } from 'svelte'
   import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
@@ -17,7 +18,6 @@ panel sits inside the card, which then spans the full row.
     DeviceProtectionStatus,
     NookIdentitySetupState,
     NookIdentityNudge,
-    NookIdentityProtectionTask,
     NookIdentityProtectionTaskState,
     type NookIdentityHealth,
     type NookIdentityNextStep,
@@ -34,6 +34,7 @@ panel sits inside the card, which then spans the full row.
     Plus,
     RefreshCw,
     ShieldAlert,
+    Tag,
     UserRoundCheck,
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -128,6 +129,9 @@ panel sits inside the card, which then spans the full row.
     preview?: boolean
   } = $props()
 
+  const runningVersion = simpleReleaseArchive.supported
+    ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+    : ''
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
   /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
@@ -181,14 +185,6 @@ panel sits inside the card, which then spans the full row.
       : protection.checklist.filter(
           (step) => step.state === NookIdentityProtectionTaskState.Done,
         ).length,
-  )
-  const protectionTitle = $derived(
-    protection &&
-      protection.checklist.some(
-        (step) => step.task === NookIdentityProtectionTask.BrowserExtension,
-      )
-      ? I18N_KEYS.IdentityProtectionRowTitleWithExtension
-      : I18N_KEYS.IdentityProtectionRowTitle,
   )
   const protectionProgress = $derived.by(() => {
     if (protection === false) return ''
@@ -449,7 +445,7 @@ panel sits inside the card, which then spans the full row.
 <!-- Large workspaces put details beside the active card. Narrow views stack them. -->
 <article
   class="min-w-0 {spread
-    ? 'nk-identity-spread col-span-full grid-cols-1 items-start gap-1.5'
+    ? 'col-span-full grid grid-cols-1 items-start gap-1.5 lg:contents'
     : 'flex flex-col'}"
   aria-label={card.label}
   data-testid="identity-card"
@@ -556,6 +552,8 @@ panel sits inside the card, which then spans the full row.
           disabled={busy || Boolean(requestPanel)}
           onclick={toggleProtection}
         >
+          <!-- Orange while a protection is missing; red once many items
+               live only in this browser. -->
           <span
             class="nk-vault-icon {protection.nudge === NookIdentityNudge.Urge
               ? 'border-destructive/40 text-destructive'
@@ -567,7 +565,7 @@ panel sits inside the card, which then spans the full row.
           <span class="flex min-w-0 flex-1 flex-col">
             <span
               class="wrap-anywhere whitespace-normal text-[0.9375rem] font-medium"
-              >{vault.t(protectionTitle)}</span
+              >{vault.t(I18N_KEYS.IdentityProtectionRowTitle)}</span
             >
             <span
               class="wrap-anywhere whitespace-normal text-xs {protection.nudge ===
@@ -728,6 +726,21 @@ panel sits inside the card, which then spans the full row.
           overviewIcon,
           toggleOverview,
         )}
+        {#if simpleReleaseArchive.supported}
+          <a
+            class="nk-vault-row min-h-11 focus-visible:outline-2 focus-visible:outline-ring"
+            data-testid="identity-nook-versions"
+            href={simpleReleaseArchive.localizedHref(vault.locale)}
+            onclick={simpleReleaseArchive.open}
+          >
+            <span class="nk-vault-icon" aria-hidden="true"><Tag class="size-4" /></span>
+            <span class="text-sm font-medium">{vault.t(I18N_KEYS.ReleaseCatalogVersions)}</span>
+            <span class="ml-auto min-w-0 break-all text-right text-sm tabular-nums text-muted-foreground">
+              {runningVersion ? 'v' + runningVersion : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
+            </span>
+            <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </a>
+        {/if}
       </section>
     {/if}
 
@@ -907,11 +920,6 @@ panel sits inside the card, which then spans the full row.
   :global(.dark) .setup-row {
     --setup-orange: #ff7800;
     --setup-progress: #ff9c48;
-  }
-  .setup-row[data-nudge='quiet'] {
-    --setup-orange: var(--muted-foreground);
-    --setup-progress: var(--muted-foreground);
-    background: transparent;
   }
   .setup-row[aria-expanded='true'],
   .setup-row:hover:enabled {

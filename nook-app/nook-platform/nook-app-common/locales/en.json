@@ -890,7 +890,7 @@
       },
       "extension": {
         "title": "Set up autofill and website passkeys",
-        "intro": "In a supported desktop browser, open “Set up sync, devices and extension” in Simple Vault. Choose Install extension or, if already installed, Connect extension.",
+        "intro": "In a supported desktop browser, open Set up this keyring in Simple Vault. Choose Install extension or, if already installed, Connect extension.",
         "step1": "Open the extension and set up its protection. In the Nook tab, unlock the intended keyring and approve the extension.",
         "step2": "On a sign-in page, check the site address. Unlock the extension and choose Fill beside the matching login in the side panel.",
         "step3": "To save a website passkey, start on the site’s security page. Choose to create a passkey there and follow the extension prompt.",
@@ -2263,10 +2263,12 @@
     "switch_join": "Join",
     "switch_check": "Check access",
     "identities_title": "Keyrings",
+    "identities_prompt_path": "~/nook",
+    "identities_prompt_command": "age --decrypt keyrings.age",
     "stats_identities": "Keyrings",
     "stats_keys": "Keys",
     "stats_vaults": "Vaults",
-    "stats_unlocked": "Unlocked keyrings",
+    "stats_unlocked": "Unlocked",
     "card_vaults": "Vaults",
     "card_key_count_singular": "{count} key",
     "card_key_count_plural": "{count} keys",
@@ -2742,8 +2744,7 @@
     "later": "Later"
   },
   "identity_protection": {
-    "row_title": "Set up sync and devices",
-    "row_title_with_extension": "Set up sync, devices and extension",
+    "row_title": "Set up this keyring",
     "row_progress": "{done} of {total} done",
     "panel_title": "Set up {identity}",
     "anytime_title": "Available anytime",

@@ -370,7 +370,7 @@
     --hero-inset: clamp(1rem, 2vw, 1.75rem);
     --nk-cut: 16px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: fit-content(56%) minmax(0, 1fr);
     align-items: center;
     gap: 0.875rem 2rem;
     padding: 0.875rem var(--hero-inset) 1px;
@@ -381,10 +381,20 @@
     min-width: 0;
     gap: 0.625rem;
   }
+  .nk-terminal-prompt {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .nk-terminal-sigil {
+    color: var(--terminal);
+  }
   .nk-terminal-output {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.75rem;
+    grid-template-columns: repeat(4, auto);
+    justify-content: space-between;
+    gap: clamp(1.5rem, 3vw, 2.75rem);
   }
   .nk-terminal-pair {
     display: flex;
@@ -407,6 +417,17 @@
   }
   .nk-terminal-live dd {
     color: var(--success);
+  }
+  .nk-cipher.nk-terminal-armor {
+    mask-image: linear-gradient(to right, black calc(100% - 1rem), transparent);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--muted-foreground) 34%, var(--card));
+  }
+  .nk-terminal-armor > span:first-child,
+  .nk-terminal-armor .nk-cipher-hot {
+    color: color-mix(in srgb, var(--muted-foreground) 60%, var(--card));
   }
   .nk-terminal-diagram {
     --dot-pitch: 2px;
@@ -453,6 +474,19 @@
     border-top: 2px dotted var(--input);
   }
   @media (width < 48rem) {
+    .nk-terminal-hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .nk-cipher.nk-terminal-armor {
+      display: none;
+    }
+    .nk-terminal-main {
+      width: 100%;
+    }
+    .nk-terminal-output {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
     .nk-terminal-diagram {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr);

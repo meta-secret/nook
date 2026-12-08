@@ -385,14 +385,14 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('identities-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    const versions = page.getByTestId('dashboard-nook-versions')
-    await expect(
-      page.getByTestId('identity-card').getByRole('link', { name: 'Nook versions' }),
-    ).toHaveCount(0)
+    const versions = page.getByTestId('identity-nook-versions')
     const headerVersions = page.getByTestId('header-releases-link')
     if (await headerVersions.count()) {
-      await expect(versions).toHaveAccessibleName('Nook versions')
+      await expect(versions).toContainText('Nook versions')
       await expect(versions).toHaveAttribute('href', '/releases/')
+      const build = page.getByTestId('header-build-version')
+      if (await build.count())
+        await expect(versions).toContainText(await build.innerText())
       await versions.press('Enter')
       await expect(page).toHaveURL(/\/releases\/$/)
     } else {

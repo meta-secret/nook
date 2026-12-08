@@ -124,6 +124,7 @@ band, the scrolling page and the status line.
     if (consentPending) untrack(() => (vault.vaultPanelStoreId = ''))
   })
 
+  const appVersion = '0.1.0'
   let secretsAddOpen = $state(false)
   let secretsAddFormType = $state<SecretEditorMode>({
     kind: SecretEditorModeKind.Closed,
@@ -579,6 +580,7 @@ band, the scrolling page and the status line.
     isSyncing={vault.isSyncActivityVisible}
     successMsg={vault.successMsg}
     errorMsg={vault.errorMsg}
+    {appVersion}
     label="Nook"
     showSyncStatus={false}
     showStorageIcon={false}
@@ -671,6 +673,7 @@ band, the scrolling page and the status line.
         isSyncing={vault.isSyncActivityVisible}
         successMsg={vault.successMsg}
         errorMsg={vault.errorMsg}
+        {appVersion}
         onRefresh={syncAll}
         onDismissSuccess={() => vault.dismissSuccess()}
         onDismissError={() => vault.dismissError()}
@@ -777,6 +780,7 @@ band, the scrolling page and the status line.
         isSyncing={vault.isSyncActivityVisible}
         successMsg={vault.successMsg}
         errorMsg={vault.errorMsg}
+        {appVersion}
         onRefresh={syncAll}
         onDismissSuccess={() => vault.dismissSuccess()}
         onDismissError={() => vault.dismissError()}

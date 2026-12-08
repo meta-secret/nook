@@ -428,8 +428,7 @@
 {/snippet}
 
 <div
-  class="nk-identities-hub grid min-w-0 grid-cols-1 gap-6"
-  class:nk-identities-dashboard={!firstRun && !overviewOpen && !unlockedOverview}
+  class="grid min-w-0 grid-cols-1 gap-6"
   data-testid="identities-hub"
   aria-busy={busy}
 >

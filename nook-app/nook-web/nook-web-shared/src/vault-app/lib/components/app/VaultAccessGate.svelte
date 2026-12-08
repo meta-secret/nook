@@ -104,6 +104,7 @@
   // takes the place of the login chooser.
   let guidedLockVisible = $state(false)
   let returning = $state(false)
+  const appVersion = '0.1.0'
 
   function directInviteDestination(): InviteDestination {
     if (returning) return InviteDestination.Chooser
@@ -280,6 +281,7 @@
       isSyncing={vault.isSyncActivityVisible}
       successMsg={guidedLockVisible ? '' : vault.successMsg}
       errorMsg={showFirstRunProtect || guidedLockVisible ? '' : vault.errorMsg}
+      {appVersion}
       label="Nook"
       showSyncStatus={false}
       showStorageIcon={false}

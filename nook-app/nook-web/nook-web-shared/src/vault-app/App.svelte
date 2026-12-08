@@ -28,6 +28,7 @@
   import { extensionInstallationFor } from '$lib/app/extension-setup'
   import {
     APP_SHELL_WIDTH,
+    APP_VERSION,
     ApplicationShellLayout,
   } from '$lib/app/shell-layout'
   import {
@@ -248,6 +249,7 @@
     }
     colorMode = browserColorMode.manualColorMode(manualColorModeRequest)
   }
+  const appVersion = APP_VERSION
   const shellWidth = APP_SHELL_WIDTH
   let secretsAddOpen = $state(false)
   const shellSpacing = $derived.by(() => {
@@ -459,6 +461,7 @@
   legalPageState={routeCoordinator.legalPageState}
   logsPage={routeCoordinator.logsPage}
   extensionConnectRoute={routeCoordinator.extensionConnectRoute}
+  {appVersion}
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
   preserveAccessGate={urlEnrollmentPending ||
     vault.firstRun === FirstRunStage.Vault ||
