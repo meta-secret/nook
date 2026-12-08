@@ -154,7 +154,7 @@
 <AppHeaderFrame {shellWidth}>
     <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
       {#snippet brand()}
-        <NookLogo {colorMode} size={LogoSize.Small} class="overflow-hidden rounded-lg" />
+        <NookLogo size={LogoSize.Small} class="overflow-hidden rounded-lg" />
         <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
         {#if brandVersion}
           <span data-testid="header-build-version" class="max-w-28 break-all text-xs font-medium leading-tight text-muted-foreground max-sm:max-w-12 max-sm:text-[0.625rem]">v{brandVersion}</span>

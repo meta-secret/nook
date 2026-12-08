@@ -154,7 +154,7 @@
         }
       }}
     >
-      <NookLogo {colorMode} /> Nook
+      <NookLogo /> Nook
       {#if brandVersion}
         <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
       {/if}

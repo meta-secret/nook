@@ -149,6 +149,8 @@ Allow: /privacy.html
 Allow: /terms.html
 Allow: /assets/
 Allow: /favicon.png
+Allow: /nook-cipher-rotor.png
+Allow: /nook-cipher-rotor.webp
 Allow: /nook-logo-dark.png
 Allow: /nook-logo-light.png
 Allow: /nook-logo-dark-transparent.png

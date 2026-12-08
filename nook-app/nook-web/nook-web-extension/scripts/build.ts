@@ -288,12 +288,16 @@ const manifestArgs: CreateExtensionManifestArgs = {
   },
 }
 
+const manifest = createManifest(manifestArgs)
 await writeFile(
   join(distDir, 'manifest.json'),
-  `${JSON.stringify(createManifest(manifestArgs), identityJsonReplacer, 2)}\n`,
+  `${JSON.stringify(manifest, identityJsonReplacer, 2)}\n`,
 )
 
 await Promise.all([
+  ...Object.values(manifest.icons).map((icon) =>
+    copyStaticFile(join(projectRoot, 'src', icon), icon),
+  ),
   copyStaticFile(join(webRoot, 'public/favicon.png'), 'icons/nook.png'),
   copyStaticFile(
     join(webRoot, 'public/openpgp-notices.txt'),

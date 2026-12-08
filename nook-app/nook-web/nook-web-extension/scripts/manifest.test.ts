@@ -67,6 +67,19 @@ describe('toolbar side panel', () => {
     }
   })
 
+  test('supplies a native-size PNG for every toolbar and extension icon', async () => {
+    const manifest = defaultManifest()
+    expect(manifest.action.default_icon).toEqual(manifest.icons)
+    for (const [size, path] of Object.entries(manifest.icons)) {
+      const png = new DataView(
+        await Bun.file(new URL(`../src/${path}`, import.meta.url)).arrayBuffer(),
+      )
+      // PNG stores its IHDR width and height as big-endian integers.
+      expect(png.getUint32(16)).toBe(Number(size))
+      expect(png.getUint32(20)).toBe(Number(size))
+    }
+  })
+
   test('adds only the side panel permission', () => {
     for (const manifest of [defaultManifest(), channelManifest()]) {
       expect(manifest.permissions).toEqual([
