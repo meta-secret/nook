@@ -31,7 +31,7 @@
     <legend class="mb-1 text-xs text-muted-foreground"
       >{t(K.CompatibilityExampleLegend)}</legend
     >
-    <div class="grid grid-cols-3 divide-x divide-border border border-border">
+    <div class="grid grid-cols-3 max-[380px]:grid-cols-[1fr_1fr_1.18fr] divide-x divide-border border border-border">
       {#each examples as example (example.label)}
         <label
           class="relative flex min-h-11 cursor-pointer items-center justify-center px-1 text-center text-sm leading-tight has-checked:bg-secondary has-checked:font-semibold has-checked:shadow-[inset_0_-2px_currentColor] has-focus-visible:outline-2 has-focus-visible:outline-ring"
@@ -170,6 +170,7 @@
     transform: translateX(-50%);
     width: 35%;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 0.2rem;
     font-size: 0.875rem;
@@ -190,6 +191,10 @@
   .upper,
   .lower {
     left: 82.5%;
+  }
+  .upper span, .lower span, .direct span {
+    width: 120%;
+    justify-self: end;
   }
   .direct {
     top: 3.5625rem;
