@@ -410,6 +410,7 @@
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
+  <DashboardVersions {vault} />
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -440,7 +441,6 @@
       totals={projection.totals}
       showStats={cards.length > 0}
     />
-    <DashboardVersions {vault} />
   {/if}
 
   {@render children?.()}

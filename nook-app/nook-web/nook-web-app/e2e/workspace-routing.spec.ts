@@ -387,10 +387,15 @@ test.describe('persistent workspace routing', () => {
     })
     const versions = page.getByTestId('dashboard-nook-versions')
     await expect(page.getByTestId('header-releases-link')).toHaveCount(0)
-    await expect(page.getByTestId('identity-card').getByRole('link', { name: /Nook versions/ })).toHaveCount(0)
+    await expect(versions).toHaveCount(0)
+    const switcher = page.getByTestId('identity-switcher')
+    await switcher.press('Enter')
     if (await versions.count()) {
       await expect(versions).toHaveAccessibleName(/Nook versions v\d+\.\d+\.\d+/)
       await expect(versions).toHaveAttribute('href', '/releases/')
+      await page.getByTestId('access-check-open-btn').focus()
+      await page.keyboard.press('Tab')
+      await expect(versions).toBeFocused()
       await versions.press('Enter')
       await expect(page).toHaveURL(/\/releases\/$/)
     }

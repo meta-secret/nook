@@ -116,8 +116,8 @@
       document.documentElement.lang = previousLanguage
       if (embedded)
         void tick().then(() =>
-          document
-            .querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
+          (document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]') ??
+            document.querySelector<HTMLElement>('[data-testid="identity-switcher"]'))
             ?.focus(),
         )
     }

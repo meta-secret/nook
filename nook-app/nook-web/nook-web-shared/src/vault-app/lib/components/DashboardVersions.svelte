@@ -11,16 +11,16 @@
 </script>
 
 {#if simpleReleaseArchive.supported}
-  <nav class="flex justify-end" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
+  <nav class="mt-3 w-full" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
     <a
-      class="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+      class="flex min-h-11 w-full items-center gap-2 rounded-sm px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       href={simpleReleaseArchive.localizedHref(vault.locale)}
       onclick={simpleReleaseArchive.open}
       data-testid="dashboard-nook-versions"
     >
       <Tag class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       {vault.t(I18N_KEYS.ReleaseCatalogVersions)}
-      <span class="tabular-nums text-muted-foreground">
+      <span class="ml-auto tabular-nums text-muted-foreground">
         {version ? 'v' + version : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
       </span>
       <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
