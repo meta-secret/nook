@@ -287,6 +287,7 @@ tasks:
       # The loop's WASM build, extension build, Vite and local S3 server inherit
       # these from the start: a dev WASM build, the local channel against the
       # HTTPS dev vault.
+      NOOK_DEV_RELEASE_PUBLIC: '{{.REPO_ROOT}}/.nook/unified-development/public'
       WASM_BUILD_MODE: dev
       NOOK_EXTENSION_VAULT: '{{default "localhost" .VAULT}}'
       NOOK_EXTENSION_CHANNEL: local
@@ -309,6 +310,7 @@ tasks:
       - sh: test -s "{{.LOCAL_HTTPS_DIR}}/localhost.pem"
         msg: Run `task web:https:setup` once to create and trust the localhost certificate.
     cmds:
+      - cd "{{.REPO_ROOT}}" && "$HOME/.nook/bun/{{.DEV_BUN_VERSION}}/bin/bun" .github/scripts/local-development-readers.ts
       # The pinned Bun matches the Docker images; newer bundlers emit different content-script output.
       # The pinned weed serves the loop's local S3 server.
       - cd "{{.EXTENSION_ROOT}}" && PATH="$HOME/.nook/bun/{{.DEV_BUN_VERSION}}/bin:$HOME/.nook/seaweedfs/{{.SEAWEEDFS_VERSION}}:$PATH" bun scripts/dev-loop.ts
