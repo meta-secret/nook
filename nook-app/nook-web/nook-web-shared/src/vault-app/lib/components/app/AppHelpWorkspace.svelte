@@ -7,10 +7,8 @@
 
   let {
     vault,
-    appVersion,
   }: {
     vault: VaultState
-    appVersion: string
   } = $props()
   async function closeHelp(): Promise<void> {
     vault.closeHelp()
@@ -36,7 +34,6 @@
     isSyncing={vault.isSyncActivityVisible}
     successMsg={vault.successMsg}
     errorMsg={vault.errorMsg}
-    {appVersion}
     {...vault.isAuthenticated ? {} : { label: 'Nook' }}
     showSyncStatus={vault.isAuthenticated}
     showStorageIcon={vault.isAuthenticated}

@@ -56,7 +56,6 @@
     legalPageState,
     logsPage,
     extensionConnectRoute,
-    appVersion,
     extensionConnectRequestState,
     preserveAccessGate,
     accessGateProps,
@@ -74,7 +73,6 @@
     legalPageState: LegalRoute
     logsPage: boolean
     extensionConnectRoute: boolean
-    appVersion: string
     extensionConnectRequestState: ExtensionConnectIntent
     preserveAccessGate: boolean
     accessGateProps: AccessGateProps
@@ -198,7 +196,7 @@
           onClose={onNavigateHome}
         />
       {:else if vault.helpOpen}
-        <AppHelpWorkspace {vault} {appVersion} />
+        <AppHelpWorkspace {vault} />
       {:else if vault.accessCheckOpen}
         <AccessCheckPage
           {vault}

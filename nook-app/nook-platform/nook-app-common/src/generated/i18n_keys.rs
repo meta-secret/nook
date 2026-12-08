@@ -1931,6 +1931,8 @@ pub const IDENTITY_PROTECTION_RISK_LOCAL: &str = "identity_protection.risk_local
 pub const IDENTITY_PROTECTION_RISK_ONE_DEVICE: &str = "identity_protection.risk_one_device";
 pub const IDENTITY_PROTECTION_ROW_PROGRESS: &str = "identity_protection.row_progress";
 pub const IDENTITY_PROTECTION_ROW_TITLE: &str = "identity_protection.row_title";
+pub const IDENTITY_PROTECTION_ROW_TITLE_WITH_EXTENSION: &str =
+    "identity_protection.row_title_with_extension";
 pub const IMPORT_FEEDBACK_SKIPPED_PASSKEYS: &str = "import_feedback.skipped_passkeys";
 pub const JOIN_DIAGRAM_LABEL: &str = "join.diagram_label";
 pub const JOIN_GOOGLE_CANCELLED: &str = "join.google_cancelled";
@@ -3077,8 +3079,6 @@ pub const WORKSPACE_FIRST_IDENTITY_STATUS: &str = "workspace.first_identity.stat
 pub const WORKSPACE_FIRST_IDENTITY_TITLE: &str = "workspace.first_identity.title";
 pub const WORKSPACE_FIRST_IDENTITY_VAULT_LABEL: &str = "workspace.first_identity.vault_label";
 pub const WORKSPACE_FIRST_VAULT_SHEET: &str = "workspace.first_vault_sheet";
-pub const WORKSPACE_IDENTITIES_PROMPT_COMMAND: &str = "workspace.identities_prompt_command";
-pub const WORKSPACE_IDENTITIES_PROMPT_PATH: &str = "workspace.identities_prompt_path";
 pub const WORKSPACE_IDENTITIES_TITLE: &str = "workspace.identities_title";
 pub const WORKSPACE_IDENTITY_FALLBACK: &str = "workspace.identity_fallback";
 pub const WORKSPACE_IDENTITY_VAULT_SETUP: &str = "workspace.identity_vault_setup";

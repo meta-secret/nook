@@ -117,6 +117,9 @@ test.describe('identities hub', () => {
     })
     await expect(page.getByTestId('login-gate')).toBeVisible()
     const setup = current.getByTestId('identity-protection-toggle')
+    await expect(setup).toContainText(
+      enLocale.identity_protection.row_title_with_extension,
+    )
     await expect(setup).toContainText('0 of 3 done')
     await expect(setup).toHaveAttribute('aria-expanded', 'true')
     const panel = current.getByTestId('identity-protection')

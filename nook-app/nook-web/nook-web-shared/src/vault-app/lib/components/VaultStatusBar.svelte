@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { configured_vault_application_is_simple } from '$app-wasm'
-  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
     HardDrive,
@@ -19,7 +17,6 @@
     isSyncing = false,
     successMsg = '',
     errorMsg = '',
-    appVersion = '',
     label,
     showSyncStatus = true,
     showStorageIcon = true,
@@ -33,7 +30,6 @@
     isSyncing?: boolean
     successMsg?: string
     errorMsg?: string
-    appVersion?: string
     label?: string
     showSyncStatus?: boolean
     showStorageIcon?: boolean
@@ -97,16 +93,6 @@
   }
 
   const isAuthenticatedVault = $derived(Boolean(vault?.isAuthenticated))
-  const versionLabel = $derived.by(() => {
-    if (!appVersion) return ''
-    if (simpleReleaseArchive.unifiedDevelopment) {
-      const version = simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
-      return version ? 'v' + version : ''
-    }
-    if (!configured_vault_application_is_simple()) return 'v' + appVersion
-    const build = simpleReleaseArchive.model().build
-    return build.kind === simpleReleaseArchive.kinds.tagged ? build.tag : ''
-  })
   const isQuiet = $derived(variant === VaultStatusBarVariant.Quiet)
 
   const statusLabel = $derived(
@@ -186,15 +172,6 @@
           {/if}
         {/if}
         <span class="truncate font-medium text-foreground">{statusLabel}</span>
-        {#if versionLabel}
-          <span
-            class="hidden text-muted-foreground sm:inline"
-            aria-hidden="true">·</span
-          >
-          <span class="hidden shrink-0 text-muted-foreground/80 sm:inline">
-            {versionLabel}
-          </span>
-        {/if}
         {#if showSyncStatus && isAuthenticatedVault}
           <span
             class="hidden text-muted-foreground sm:inline"

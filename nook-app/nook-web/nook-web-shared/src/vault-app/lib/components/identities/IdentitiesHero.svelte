@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { ArrowRightLeft } from '@lucide/svelte'
+  import { ArrowRightLeft, ChevronRight, Tag } from '@lucide/svelte'
   import VaultPictogram from '../login/VaultPictogram.svelte'
   import { PictogramKind } from '../login/pictogram-kind'
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../../generated/i18n-keys'
-  import { CipherField } from '$lib/components/ui/cipher'
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { VaultState } from '$lib/vault.svelte'
   import type { IdentityTotals } from './identity-card-model'
 
@@ -52,19 +52,26 @@
   aria-labelledby="identities-hero-title"
   data-testid="identities-hero"
 >
-  <h1 id="identities-hero-title" class="sr-only">
-    {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
-  </h1>
   <div class="nk-terminal-main">
-    <p class="nk-terminal-prompt">
-      <span class="nk-terminal-path"
-        >{vault.t(I18N_KEYS.WorkspaceIdentitiesPromptPath)}</span
-      >
-      <span class="nk-terminal-sigil" aria-hidden="true">$</span>
-      <span class="nk-terminal-command"
-        >{vault.t(I18N_KEYS.WorkspaceIdentitiesPromptCommand)}</span
-      ><span class="nk-caret" aria-hidden="true"></span>
-    </p>
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <h1 id="identities-hero-title" class="text-lg font-semibold">
+        {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+      </h1>
+      {#if vault.isAuthenticated && simpleReleaseArchive.supported}
+        <nav aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
+          <a
+            class="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            data-testid="dashboard-nook-versions"
+            href={simpleReleaseArchive.localizedHref(vault.locale)}
+            onclick={simpleReleaseArchive.open}
+          >
+            <Tag class="size-4" aria-hidden="true" />
+            {vault.t(I18N_KEYS.ReleaseCatalogVersions)}
+            <ChevronRight class="size-3.5" aria-hidden="true" />
+          </a>
+        </nav>
+      {/if}
+    </div>
     {#if showStats}
       <dl class="nk-terminal-output" data-testid="identities-stats">
         {#each output as pair (pair.label)}
@@ -76,13 +83,6 @@
       </dl>
     {/if}
   </div>
-  <CipherField
-    class="nk-terminal-armor"
-    rows={3}
-    columns={128}
-    crawl
-    intervalMs={250}
-  />
   <figure
     class="nk-terminal-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
