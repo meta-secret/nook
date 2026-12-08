@@ -5,7 +5,6 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { BookOpen, ChevronDown, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
-    configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
     VaultType,
     simple_vault_app_url,
@@ -21,7 +20,7 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
-  const brandVersion = configured_vault_application_is_simple()
+  const brandVersion = simpleReleaseArchive.supported
     ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
     : ''
   const IS_SENTINEL_APP = configured_vault_application_is_sentinel()
@@ -173,7 +172,7 @@
           {@render brand()}
         </div>
       {/if}
-      {#if configured_vault_application_is_simple()}
+      {#if simpleReleaseArchive.supported}
         <a
           class="inline-flex min-h-11 min-w-0 items-center rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           href={simpleReleaseArchive.localizedHref(vault.locale)}

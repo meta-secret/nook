@@ -90,6 +90,7 @@ function requiredEnvironmentPath(
 function routeSpaRequestsToApp(
   server: ViteDevServer | PreviewServer,
   appKind: string,
+  serveReleaseChooser: boolean,
 ): void {
   server.middlewares.use((request, response, next) => {
     const requestUrl = request.url
@@ -118,7 +119,13 @@ function routeSpaRequestsToApp(
       appKind === 'unified-development'
         ? new Set([...COMMON_APP_SPA_PATHS, '/extension-connect'])
         : new Set<string>()
-    if (appSpaPaths.has(normalizedPath)) {
+    const devReleaseChooser =
+      appKind === 'unified-development' &&
+      serveReleaseChooser &&
+      (normalizedPath === '/releases' ||
+        normalizedPath === '/releases/ru' ||
+        normalizedPath === '/releases/ru.html')
+    if (appSpaPaths.has(normalizedPath) || devReleaseChooser) {
       request.url = `/app/index.html${suffix}`
     }
     next()
@@ -130,10 +137,10 @@ function spaFallback(appKind: string, outputDirectory: string): Plugin {
   return {
     name: 'spa-fallback',
     configureServer(server) {
-      routeSpaRequestsToApp(server, appKind)
+      routeSpaRequestsToApp(server, appKind, true)
     },
     configurePreviewServer(server) {
-      routeSpaRequestsToApp(server, appKind)
+      routeSpaRequestsToApp(server, appKind, false)
       installNativePreviewAssets(server)
     },
     writeBundle() {

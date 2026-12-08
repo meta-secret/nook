@@ -48,8 +48,7 @@ class VaultAppMount {
       }
       let status = SimpleVaultMigrationStatus.Ready;
       const releases =
-        this.application === VaultApplication.Simple &&
-        simpleReleaseArchive.matches;
+        simpleReleaseArchive.matches && simpleReleaseArchive.supported;
       if (this.application === VaultApplication.Simple && !releases) {
         const check = Effect.tryPromise(() => simple_vault_migration_status());
         const format = await Effect.runPromise(Effect.result(check));

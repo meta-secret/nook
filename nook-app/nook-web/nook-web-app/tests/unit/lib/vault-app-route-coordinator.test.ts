@@ -3,11 +3,11 @@ import { VaultAppRouteCoordinator } from '$lib/app/vault-app-route-coordinator.s
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
-function coordinator() {
+function coordinator(isSimpleApplication = true) {
   const vault = VaultStateTestFixture.create()
   const request: ConstructorParameters<typeof VaultAppRouteCoordinator>[0] = {
     vault,
-    isSimpleApplication: true,
+    isSimpleApplication,
     supportsExtension: true,
     isSentinelParticipantResponsePending: () => false,
     isSentinelParticipantKeyPending: () => false,
@@ -35,4 +35,16 @@ describe('leaving the extension connect page', () => {
     expect(vault.workspaceSection).toBe(WorkspaceSection.Vault)
     expect(window.location.pathname).toMatch(/\/vault$/)
   })
+})
+
+test('the unified development app keeps the release chooser public on client navigation', () => {
+  const { routes } = coordinator(false)
+  const previous = window.location.href
+  try {
+    window.history.pushState({}, '', '/releases/ru')
+    routes.syncRoute()
+    expect(routes.releasesPage).toBe(true)
+  } finally {
+    window.history.replaceState({}, '', previous)
+  }
 })

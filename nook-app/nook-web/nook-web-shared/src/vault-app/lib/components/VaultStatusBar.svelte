@@ -99,6 +99,10 @@
   const isAuthenticatedVault = $derived(Boolean(vault?.isAuthenticated))
   const versionLabel = $derived.by(() => {
     if (!appVersion) return ''
+    if (simpleReleaseArchive.unifiedDevelopment) {
+      const version = simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+      return version ? 'v' + version : ''
+    }
     if (!configured_vault_application_is_simple()) return 'v' + appVersion
     const build = simpleReleaseArchive.model().build
     return build.kind === simpleReleaseArchive.kinds.tagged ? build.tag : ''

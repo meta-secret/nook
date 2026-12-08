@@ -1,5 +1,7 @@
 import { Effect } from "effect";
 import {
+  configured_vault_application,
+  VaultApplication,
   inspect_simple_local_formats,
   simple_compatibility_kinds,
   simple_release_compatibility,
@@ -44,6 +46,20 @@ export type DeviceCheck =
 
 /** Published archives share their deployment's current release chooser. */
 class SimpleReleaseArchive {
+  get unifiedDevelopment(): boolean {
+    return (
+      import.meta.env.DEV &&
+      configured_vault_application() === VaultApplication.UnifiedDevelopment
+    );
+  }
+
+  get supported(): boolean {
+    return (
+      configured_vault_application() === VaultApplication.Simple ||
+      this.unifiedDevelopment
+    );
+  }
+
   get kinds(): ReturnType<typeof simple_release_kinds> {
     return simple_release_kinds();
   }

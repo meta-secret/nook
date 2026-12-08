@@ -95,7 +95,7 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
-  const returnHref = ApplicationPath.current.link('/')
+  const returnHref = ApplicationPath.current.link(simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/')
   function close() {
     if (embedded) window.history.back()
     else window.location.assign(returnHref)

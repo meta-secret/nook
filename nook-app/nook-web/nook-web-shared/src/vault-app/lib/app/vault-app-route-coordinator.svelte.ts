@@ -78,7 +78,7 @@ export class VaultAppRouteCoordinator {
   // This is an EventListener boundary; browser lifecycle supplies the optional event.
   syncRoute = (event?: Event): void => {
     this.releasesPage =
-      this.request.isSimpleApplication && simpleReleaseArchive.matches;
+      simpleReleaseArchive.matches && simpleReleaseArchive.supported;
     if (this.releasesPage) return;
     if (!this.request.isSimpleApplication) {
       const invitationRequest =
