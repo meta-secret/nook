@@ -5,9 +5,11 @@
 
   let {
     size = LogoSize.Small,
+    alt = 'Nook',
     class: className = '',
   }: {
     size?: LogoSize
+    alt?: string
     class?: string
   } = $props()
 
@@ -26,7 +28,7 @@
 >
   <NookIcon
     src={ApplicationPath.current.link('/nook-cipher-rotor.webp')}
-    alt="Nook"
+    {alt}
     class="size-full object-contain"
   />
 </div>

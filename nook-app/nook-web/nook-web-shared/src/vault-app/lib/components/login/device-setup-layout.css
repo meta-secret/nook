@@ -3,8 +3,7 @@
   --setup-max-width: 35rem;
   --setup-row-gap: 1rem;
 }
-body[data-nook-app="simple"]
-  .nk-stage:has(> .app-shell-content .device-setup-layout)
+.nk-stage:has(> .app-shell-content .device-setup-layout)
   > .app-header
   > .app-header-inner {
   box-sizing: content-box;

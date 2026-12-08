@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowUpRight } from '@lucide/svelte'
   import {
     DeviceCheckPhase,
     simpleReleaseArchive,
@@ -10,12 +11,10 @@
   let {
     check,
     onbrowse,
-    onselect,
     t,
   }: {
     check: DeviceCheck
     onbrowse: () => void
-    onselect: (selection: number) => void
     t: (key: I18nKey) => string
   } = $props()
   const kinds = simpleReleaseArchive.compatibilityKinds
@@ -45,115 +44,88 @@
       : contentsLabels.get(group.contents) || K.CompatibilityUnknownRecords
 </script>
 
-<section
-  aria-labelledby="compatibility-heading"
-  class="mb-5 border border-border bg-card"
->
-  <div class="px-4">
-    <span aria-live="polite" aria-atomic="true" class="sr-only">
-      {#if selectedGroup}
-        {t(formatLabel(selectedGroup))}. {t(stateLabel(selectedGroup))}. {t(
-          contentsLabel(selectedGroup),
-        )}.
-      {/if}
-    </span>
-    <div class="py-3">
-      <h2 id="compatibility-heading" class="text-base font-semibold">
-        {t(K.CompatibilityTitle)}
-      </h2>
-      {#if check.phase === DeviceCheckPhase.Idle || check.phase === DeviceCheckPhase.Checking || selectedGroup}
-        <p class="mt-1 text-sm text-muted-foreground">
-          {t(K.CompatibilityGuide)}
+<span aria-live="polite" aria-atomic="true" class="sr-only">
+  {#if selectedGroup}
+    {t(formatLabel(selectedGroup))}. {t(stateLabel(selectedGroup))}. {t(
+      contentsLabel(selectedGroup),
+    )}.
+  {/if}
+</span>
+{#if selectedGroup}
+  <div
+    class="mt-4 border-t border-border pt-3 text-sm"
+    data-testid="device-format-result"
+  >
+    {#if 'release' in selectedGroup.guidance.latest}
+      {@const latest = selectedGroup.guidance.latest.release}
+      <p class="mt-1 text-sm">
+        <strong>{t(K.CompatibilityGuideLatest)} {latest.tag}</strong><br />
+        {t(
+          latest.status === kinds.direct
+            ? simpleReleaseArchive.directLabel(selectedGroup.contents)
+            : latest.status === kinds.migration
+              ? K.CompatibilityMigration
+              : latest.status === kinds.incompatible
+                ? K.CompatibilityIncompatible
+                : K.CompatibilityUnknown,
+        )}
+      </p>
+    {:else}
+      <p class="text-sm">{t(K.CompatibilityGuideLatestUnavailable)}</p>
+    {/if}
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
+      {#if 'release' in selectedGroup.guidance.directReader}
+        {@const reader = selectedGroup.guidance.directReader.release}
+        <a
+          class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+          href={reader.path}
+          data-testid="matching-reader"
+        >
+          {t(K.CompatibilityGuideOpen)}
+          {reader.tag}
+          <ArrowUpRight class="size-4" aria-hidden="true" />
+        </a>
+      {:else}
+        <p class="text-sm">
+          {t(
+            check.phase === DeviceCheckPhase.Complete &&
+              !check.report.catalogAvailable
+              ? K.CompatibilityCatalogUnavailable
+              : K.CompatibilityGuideNoMatch,
+          )}
         </p>
       {/if}
-    </div>
-    {#if check.phase === DeviceCheckPhase.Unavailable}
-      <p role="status" class="pb-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
-    {:else if check.phase === DeviceCheckPhase.Complete}
-      {@const { report, selection } = check}
-      {@const group = report.groups[selection]}
-      <div
-        data-testid="device-format-result"
-        class="border-t border-border py-3 text-sm"
+      <button
+        type="button"
+        class="min-h-11 text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+        onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
       >
-        {#if group}
-          {#if report.groups.length > 1}
-            <fieldset>
-              <legend class="text-xs font-medium text-muted-foreground"
-                >{t(K.CompatibilityChooseCopy)}</legend
-              >
-              <div class="mt-1 flex flex-wrap gap-1">
-                {#each report.groups as item, index (item.format)}
-                  <label
-                    class="inline-flex min-h-11 cursor-pointer items-center gap-2 border border-border px-2.5 text-sm has-checked:bg-secondary has-focus-visible:outline-2 has-focus-visible:outline-ring"
-                  >
-                    <input
-                      type="radio"
-                      name="local-generation"
-                      class="accent-primary"
-                      checked={index === selection}
-                      onchange={() => onselect(index)}
-                    />
-                    <span
-                      >{t(formatLabel(item))}
-                      <span class="text-xs text-muted-foreground"
-                        >· {t(stateLabel(item))}</span
-                      ></span
-                    >
-                  </label>
-                {/each}
-              </div>
-            </fieldset>
-          {:else}
-            <p class="font-semibold">
-              {t(formatLabel(group))}
-              <span class="font-normal text-muted-foreground"
-                >· {t(stateLabel(group))}</span
-              >
-            </p>
-          {/if}
-          <p class="mt-1 text-xs text-muted-foreground">
-            {t(contentsLabel(group))}. {t(K.CompatibilityFormatNote)}
-          </p>
-          {#if !report.inventoryComplete}<p role="status" class="mt-1 text-xs">
-              {t(K.CompatibilityPartial)}
-            </p>{/if}
-          {#if !report.catalogAvailable}<p role="status" class="mt-1 text-xs">
-              {t(K.CompatibilityCatalogUnavailable)}
-            </p>{/if}
-          {@const original = group.releases.find(
-            (release) => release.baselineReader,
-          )}
-          {#if group.state === kinds.staged && report.groups.some( (copy) => copy.releases.some((row) => row.baselineReader) )}
-            <p class="mt-2 text-xs font-medium">
-              {t(K.CompatibilityStagedRecovery)}
-            </p>
-          {/if}
-          {#if original}
-            <a
-              href={original.path}
-              referrerpolicy="no-referrer"
-              class="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {t(K.CompatibilityOriginal)}
-              {original.tag}
-            </a>
-          {/if}
-          <button
-            type="button"
-            class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-            onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
-          >
-        {:else}
-          <p role="status">
-            {t(
-              report.inventoryComplete
-                ? K.CompatibilityEmpty
-                : K.CompatibilityUnavailable,
-            )}
-          </p>
-        {/if}
-      </div>
+    </div>
+    {#if check.phase === DeviceCheckPhase.Complete}
+      {@const report = check.report}
+      {@const group = selectedGroup}
+      {#if !report.inventoryComplete}<p role="status" class="mt-1 text-xs">
+          {t(K.CompatibilityPartial)}
+        </p>{/if}
+
+      {#if group.state === kinds.staged && report.groups.some( (copy) => copy.releases.some((row) => row.baselineReader) )}
+        <p class="mt-2 text-xs font-medium">
+          {t(K.CompatibilityStagedRecovery)}
+        </p>
+      {/if}
     {/if}
   </div>
-</section>
+{:else if check.phase === DeviceCheckPhase.Unavailable}
+  <p role="status" class="mt-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
+{:else if check.phase === DeviceCheckPhase.Complete}
+  {@const report = check.report}
+  <div data-testid="device-format-result" class="mt-3 text-sm">
+    <p role="status">
+      {t(
+        report.inventoryComplete
+          ? K.CompatibilityEmpty
+          : K.CompatibilityUnavailable,
+      )}
+    </p>
+  </div>
+{/if}

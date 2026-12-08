@@ -24,7 +24,7 @@ needs to collapse; the title row carries the section's status tag.
 </script>
 
 <section class="grid min-w-0 grid-cols-1 gap-3" data-testid={testId}>
-  <header class="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+  <header class:sr-only={compact && !subtitle && !badge} class="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
     <div class="min-w-0">
       <h2
         class={compact

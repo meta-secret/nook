@@ -44,7 +44,7 @@ impl DeviceInventory {
     ];
 
     pub(crate) async fn inspect() -> SimpleLocalInventory {
-        if !crate::ConfiguredVaultApplication::simple_configured() {
+        if !crate::ConfiguredVaultApplication::can_inspect_simple_copies() {
             return SimpleLocalInventory::Unavailable;
         }
         Self::inspect_names(

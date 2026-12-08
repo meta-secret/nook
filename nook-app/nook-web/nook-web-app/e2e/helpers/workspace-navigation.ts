@@ -121,7 +121,16 @@ export async function openVaultPage(page: Page): Promise<void> {
     '[data-testid="add-device-back"], [data-testid="identity-page-back"]'
   const pageBack =
     'body:not(:has([data-testid="vault-page-bar"], [data-testid="identities-hub"])) [data-testid="page-bar-back"]'
-  const selectors = [panel, enter, openRow, identities, flowBack, pageBack]
+  const selectors = [
+    panel,
+    '[data-testid="dashboard-vault-import"] [data-testid="import-category-back"]',
+    '[data-testid="dashboard-import-back"]',
+    enter,
+    openRow,
+    identities,
+    flowBack,
+    pageBack,
+  ]
   const deadline = Date.now() + ENROLLMENT_UNLOCK_TIMEOUT_MS
   while (Date.now() < deadline) {
     const request: WorkspaceControls = { page, selectors }
@@ -171,6 +180,12 @@ export async function openOpenVaultPanel(page: Page): Promise<void> {
   if (!(await page.getByTestId('identities-hub').isVisible())) {
     await openIdentitiesPage(page)
   }
+  const categoryBack = page
+    .getByTestId('dashboard-vault-import')
+    .getByTestId('import-category-back')
+  if (await categoryBack.isVisible()) await categoryBack.click()
+  const importBack = page.getByTestId('dashboard-import-back')
+  if (await importBack.isVisible()) await importBack.click()
   const openRow = page
     .locator('[data-testid="identity-vault-row"][data-state="open"]')
     .first()

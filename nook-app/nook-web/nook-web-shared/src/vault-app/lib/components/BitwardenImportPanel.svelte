@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { TriangleAlert, Upload } from '@lucide/svelte'
+  import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
   import { onDestroy, tick } from 'svelte'
   import {
@@ -11,12 +13,10 @@
   }
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { FileJson, Upload } from '@lucide/svelte'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import type { NookImportResult } from '$lib/nook'
   import { Button } from '$lib/components/ui/button'
-  import { Card, CardContent } from '$lib/components/ui/card'
   import PasswordImportReport from './PasswordImportReport.svelte'
   import ImportProgress from '$lib/components/ImportProgress.svelte'
   import {
@@ -130,32 +130,16 @@
     </div>
   {/if}
 
-  <Card class="gap-0 border-border/60 bg-card py-0">
-    <CardContent class="space-y-4 p-4 sm:p-5">
-      <div class="flex items-start gap-3">
-        <FileJson class="mt-0.5 size-5 shrink-0 text-primary" />
-        <div class="space-y-1 text-sm">
-          <p class="font-medium text-foreground">
-            {vault.t(I18N_KEYS.BitwardenImportExportHintTitle)}
-          </p>
-          <p class="text-muted-foreground">
-            {vault.t(I18N_KEYS.BitwardenImportExportHint)}
-          </p>
-        </div>
-      </div>
-
-      <label class="block space-y-2 text-sm font-medium text-foreground">
-        <span>{vault.t(I18N_KEYS.BitwardenImportFileLabel)}</span>
-        <input
-          type="file"
-          accept="application/json,.json"
-          data-testid="bitwarden-json-file"
-          disabled={busy}
-          onchange={selectFile}
-          class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground"
-        />
-      </label>
-
+  <div class="space-y-3">
+      <ImportFilePicker
+        label={vault.t(I18N_KEYS.BitwardenImportFileLabel)}
+        action={vault.t(selectedFile.kind === ImportFileSelectionKind.Selected ? I18N_KEYS.PasswordImportChangeFile : I18N_KEYS.PasswordImportChooseFile)}
+        filename={selectedFile.kind === ImportFileSelectionKind.Selected ? selectedFile.file.name : ''}
+        accept="application/json,.json"
+        disabled={busy}
+        testId="bitwarden-json-file"
+        onchange={selectFile}
+      />
       <label class="block space-y-2 text-sm font-medium text-foreground">
         <span>{vault.t(I18N_KEYS.BitwardenImportPasswordLabel)}</span>
         <input
@@ -172,14 +156,27 @@
         </span>
       </label>
 
-      <p class="text-xs text-muted-foreground">
-        {vault.t(I18N_KEYS.BitwardenImportSupportedTypes)}
-      </p>
+      <div class="@container">
+        <div class="grid gap-3 @min-[32rem]:grid-cols-[1.2fr_1fr]">
+          <section class="border border-border bg-background/40 p-4">
+            <h3 class="mb-2 text-sm font-semibold">{vault.t(I18N_KEYS.BitwardenImportExportHintTitle)}</h3>
+            <ol class="grid gap-1.5">
+              {#each vault.t(I18N_KEYS.BitwardenImportExportHint).split(' → ') as step, index (step)}
+                <li class="flex gap-2 text-xs leading-relaxed"><span class="grid size-5 shrink-0 place-items-center border border-border font-mono">{index + 1}</span>{step}</li>
+              {/each}
+            </ol>
+          </section>
+          <aside class="flex items-start gap-2 border border-muted-foreground/50 bg-background/60 p-4">
+            <TriangleAlert class="size-5 shrink-0" />
+            <div><h3 class="text-sm font-semibold">{vault.t(I18N_KEYS.PasswordImportSafety)}</h3><p class="mt-1 text-xs leading-relaxed text-muted-foreground">{vault.t(I18N_KEYS.PasswordImportCleanup)}</p></div>
+          </aside>
+        </div>
+      </div>
 
-      <Button
+      <div class="mt-6 flex flex-wrap items-center gap-3 border-t border-border pt-4">
+      <Button class="order-last ml-auto"
         data-testid="bitwarden-import-submit"
-        disabled={selectedFile.kind === ImportFileSelectionKind.NotSelected ||
-          busy}
+        disabled={selectedFile.kind === ImportFileSelectionKind.NotSelected || busy}
         onclick={() => void importFile()}
       >
         <Upload class="size-4" />
@@ -187,6 +184,10 @@
           ? vault.t(I18N_KEYS.BitwardenImportImporting)
           : vault.t(I18N_KEYS.BitwardenImportImport)}
       </Button>
+      {#if selectedFile.kind === ImportFileSelectionKind.NotSelected}
+        <span class="text-xs text-muted-foreground">{vault.t(I18N_KEYS.PasswordImportFileHint)}</span>
+      {/if}
+      </div>
 
       {#if isImporting}
         <ImportProgress {vault} testId="bitwarden-import-progress" />
@@ -209,6 +210,5 @@
         testId="bitwarden-import-result"
         result={result.kind === ImportOutcomeKind.Completed ? result.result : false}
       />
-    </CardContent>
-  </Card>
+  </div>
 </div>

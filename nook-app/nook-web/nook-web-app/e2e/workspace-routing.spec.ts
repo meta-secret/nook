@@ -323,7 +323,7 @@ test.describe('persistent workspace routing', () => {
     const headerIdentities = page.getByTestId('header-identities-btn')
     const mobileToolsButton = page.getByTestId('header-mobile-tools-btn')
 
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 640, 708]) {
       await page.setViewportSize({ width, height: 844 })
 
       await expect(headerIdentities).toBeVisible()
@@ -385,6 +385,31 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('identities-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    const versions = page.getByTestId('dashboard-nook-versions')
+    await expect(page.getByTestId('header-releases-link')).toHaveCount(0)
+    await expect(versions).toHaveCount(0)
+    const switcher = page.getByTestId('identity-switcher')
+    await switcher.press('Enter')
+    if (await versions.count()) {
+      await expect(versions).toHaveAccessibleName(
+        /Nook versions v\d+\.\d+\.\d+/,
+      )
+      await expect(versions).toHaveAttribute('href', '/releases/')
+      await page.getByTestId('access-check-open-btn').focus()
+      await page.keyboard.press('Tab')
+      await expect(versions).toBeFocused()
+      await versions.press('Enter')
+      const chooser = page.getByTestId('dashboard-release-panel')
+      await expect(chooser).toBeVisible()
+      await expect(page).toHaveURL(/\/identities\?panel=versions$/)
+      await expect(page.getByTestId('identity-card')).toBeVisible()
+      await chooser.getByTestId('release-return').click()
+      await expect(versions).toBeFocused()
+      await page.goForward()
+      await expect(chooser).toBeVisible()
+      await page.goBack()
+      await expect(versions).toBeFocused()
+    }
   })
 
   test('does not queue header access while the workspace is not mounted', async ({
@@ -472,9 +497,14 @@ test.describe('persistent workspace routing', () => {
     // The vault's own pages open from its panel beside the card.
     await openOpenVaultPanel(page)
     await page.getByTestId('vault-panel-import').click()
-    await expect(page).toHaveURL(/\/vault\/import$/)
-    await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await expect(
+      page
+        .getByTestId('identity-card-vault')
+        .getByTestId('import-category-managers'),
+    ).toBeVisible()
+    await page.getByTestId('dashboard-import-back').click()
+    await expect(page.getByTestId('vault-panel-import')).toBeFocused()
     await expect(page.getByTestId('identities-workspace')).toBeVisible()
 
     await openIdentitiesPage(page)

@@ -408,7 +408,8 @@ const launchBrowser = async (): Promise<void> => {
 
 type PendingWork = { rust: boolean; extension: boolean }
 const pending: PendingWork = { rust: false, extension: false }
-let building = false
+// Queue edits made during the initial build and browser launch.
+let building = true
 enum DebounceKind {
   Idle = 'idle',
   Scheduled = 'scheduled',
@@ -473,6 +474,10 @@ const watchSources = (): void => {
   extensionWatch(sharedSourceRoot)
 }
 
+watchSources()
+// Returning browser tabs reconnect immediately. Serve the shell only once its
+// generated bindings and Rust translation catalog are ready.
+if (!(await buildWasm())) process.exit(1)
 const vite = startVite()
 const localS3 = startLocalS3()
 // The local S3 server finishes its own shutdown before the loop exits, so its
@@ -493,12 +498,13 @@ const shutdown = async (): Promise<never> => {
 process.on('SIGINT', () => void shutdown())
 process.on('SIGTERM', () => void shutdown())
 
-if (!((await buildWasm()) && (await buildExtension()))) {
+if (!(await buildExtension())) {
   await stopServers()
   process.exit(1)
 }
 await launchBrowser()
-watchSources()
+building = false
+if (pending.rust || pending.extension) await drain()
 log(
   'Watching for changes — keys: [r] rebuild all, [e] rebuild extension, [q] quit',
 )

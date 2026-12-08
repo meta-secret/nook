@@ -56,6 +56,7 @@ panel sits inside the card, which then spans the full row.
     vault,
     card,
     switcher,
+    versionsPanel,
     selectedStoreId = '',
     busy = false,
     canAddVault = false,
@@ -76,11 +77,13 @@ panel sits inside the card, which then spans the full row.
     overviewPanel,
     overviewOpen = false,
     vaultExtension,
+    vaultImport,
     requestPanel,
     preview = false,
   }: {
     vault: VaultState
     card: IdentityCardView
+    versionsPanel?: Snippet
     switcher?: Snippet
     selectedStoreId?: string
     busy?: boolean
@@ -120,6 +123,7 @@ panel sits inside the card, which then spans the full row.
     overviewOpen?: boolean
     /** The browser extension for the open vault, in its panel. */
     vaultExtension?: Snippet
+    vaultImport?: Snippet
     /** A request waiting on this identity (a browser extension asking to
      * connect), beside the card when nothing else is open there. */
     requestPanel?: Snippet<[IdentityCardView]>
@@ -295,6 +299,7 @@ panel sits inside the card, which then spans the full row.
     ),
   )
   const idle = $derived(
+    !versionsPanel &&
     !unlockPanel &&
       !overviewOpen &&
       !overviewPanel &&
@@ -312,6 +317,7 @@ panel sits inside the card, which then spans the full row.
   /** A panel beside the card: the card spreads across its whole row. */
   const spread = $derived(
     Boolean(
+      versionsPanel ||
       lockedOpen ||
       unlockPanel ||
       overviewPanel ||
@@ -322,7 +328,7 @@ panel sits inside the card, which then spans the full row.
   )
 
   function toggleVault(storeId: string): void {
-    if (vaultOpenId === storeId) {
+    if (!versionsPanel && vaultOpenId === storeId) {
       vault.vaultPanelStoreId = ''
       return
     }
@@ -604,7 +610,7 @@ panel sits inside the card, which then spans the full row.
                 ? { 'aria-current': 'true' }
                 : {}}
               {...selected ? { 'aria-pressed': 'true' } : {}}
-              aria-expanded={vaultOpenId === row.storeId}
+              aria-expanded={!versionsPanel && vaultOpenId === row.storeId}
               {...row.state === IdentityVaultRowState.Available
                 ? { title: vault.t(I18N_KEYS.WorkspaceVaultLockedHint) }
                 : {}}
@@ -783,7 +789,11 @@ panel sits inside the card, which then spans the full row.
       </div>
     {/if}
   </div>
-  {#if unlockPanel}
+  {#if versionsPanel}
+    <div class="nk-identity-card-panel nk-frame-tab min-w-0 p-3 sm:p-5">
+      {@render versionsPanel()}
+    </div>
+  {:else if unlockPanel}
     <div
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-unlock"
@@ -795,29 +805,33 @@ panel sits inside the card, which then spans the full row.
       class="nk-identity-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
       data-testid="identity-card-vault"
     >
-      <VaultPanel
-        {vault}
-        row={vaultOpenRow}
-        identityName={card.label}
-        unlockLabel={card.keyKind === IdentityKeyKind.Pin
-          ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
-          : vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
-        identityOpen={live}
-        {busy}
-        {...vaultExtension ? { extension: vaultExtension } : {}}
-        onOpen={() => onOpenVault(vaultOpenRow.storeId)}
-        onUnlock={() => onUnlockVault?.(vaultOpenRow.storeId)}
-        onUseIdentity={() => onUseIdentity(card.identityId)}
-        onManage={(section: WorkspaceSection) => {
-          const target: IdentitySectionTarget = {
-            identityId: card.identityId,
-            storeId: vaultOpenRow.storeId,
-            section,
-          }
-          onManageVault?.(target)
-        }}
-        onClose={() => (vault.vaultPanelStoreId = '')}
-      />
+      {#if vaultImport && vaultOpenRow.state === IdentityVaultRowState.Open}
+        {@render vaultImport()}
+      {:else}
+        <VaultPanel
+          {vault}
+          row={vaultOpenRow}
+          identityName={card.label}
+          unlockLabel={card.keyKind === IdentityKeyKind.Pin
+            ? vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPin)
+            : vault.t(I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
+          identityOpen={live}
+          {busy}
+          {...vaultExtension ? { extension: vaultExtension } : {}}
+          onOpen={() => onOpenVault(vaultOpenRow.storeId)}
+          onUnlock={() => onUnlockVault?.(vaultOpenRow.storeId)}
+          onUseIdentity={() => onUseIdentity(card.identityId)}
+          onManage={(section: WorkspaceSection) => {
+            const target: IdentitySectionTarget = {
+              identityId: card.identityId,
+              storeId: vaultOpenRow.storeId,
+              section,
+            }
+            onManageVault?.(target)
+          }}
+          onClose={() => (vault.vaultPanelStoreId = '')}
+        />
+      {/if}
     </div>
   {:else if protection && protectionOpen}
     <div

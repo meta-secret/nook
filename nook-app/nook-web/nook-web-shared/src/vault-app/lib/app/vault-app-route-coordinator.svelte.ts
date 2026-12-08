@@ -1,3 +1,4 @@
+import { SvelteURL } from "svelte/reactivity";
 import { simpleReleaseArchive } from "$lib/app/release-archive";
 import { AppLogsLocation } from "$lib/app/logs-api";
 import {
@@ -78,7 +79,7 @@ export class VaultAppRouteCoordinator {
   // This is an EventListener boundary; browser lifecycle supplies the optional event.
   syncRoute = (event?: Event): void => {
     this.releasesPage =
-      this.request.isSimpleApplication && simpleReleaseArchive.matches;
+      simpleReleaseArchive.matches && simpleReleaseArchive.supported;
     if (this.releasesPage) return;
     if (!this.request.isSimpleApplication) {
       const invitationRequest =
@@ -135,12 +136,19 @@ export class VaultAppRouteCoordinator {
       new VaultWorkspaceActions(this.request.vault).applyWorkspaceRoute(
         workspaceRouteRequest,
       );
-      const emptyHistoryState: Record<PropertyKey, never> = {};
-      history.replaceState(
-        emptyHistoryState,
-        "",
+      const path = new SvelteURL(
         WorkspaceLocation.current(route).path,
+        window.location.origin,
       );
+      const versionsPanel =
+        (route === WorkspaceRoute.Identities ||
+          route === WorkspaceRoute.Vault ||
+          route === WorkspaceRoute.Setup) &&
+        simpleReleaseArchive.supported &&
+        new SvelteURL(window.location.href).searchParams.get("panel") ===
+          "versions";
+      if (versionsPanel) path.searchParams.set("panel", "versions");
+      history.replaceState(versionsPanel ? history.state : false, "", path);
     }
     const routeConnectRequest: ExtensionConnectRequestState = this.request
       .supportsExtension

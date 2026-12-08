@@ -228,6 +228,7 @@ test.describe('vault connect flow', () => {
   }) => {
     await page.goto('/app/')
 
+    await expectLoginGateAfterLoad(page)
     await expect(page.getByTestId('help-open-btn')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })

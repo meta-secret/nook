@@ -1,12 +1,12 @@
 <script lang="ts">
+  import { TriangleAlert, Upload } from '@lucide/svelte'
+  import ImportFilePicker from './ImportFilePicker.svelte'
   import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
   import { SecretFailurePresentation } from '$lib/vault/secret-operation-failure'
   import { onDestroy, tick } from 'svelte'
   import { I18N_KEYS, type I18nKey, type PasswordImportMessageKeys } from '../../../generated/i18n-keys'
   import type { PasswordFileImportInput } from '$lib/vault/secret-imports.svelte'
-  import { Archive, FileSpreadsheet, Upload } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
-  import { Card, CardContent } from '$lib/components/ui/card'
   import PasswordImportReport from './PasswordImportReport.svelte'
   import ImportProgress from '$lib/components/ImportProgress.svelte'
   import {
@@ -160,36 +160,16 @@
     </div>
   {/if}
 
-  <Card class="gap-0 border-border/60 bg-card py-0">
-    <CardContent class="space-y-4 p-4 sm:p-5">
-      <div class="flex items-start gap-3">
-        {#if workflow.format !== PasswordImportFormat.Text}
-          <Archive class="mt-0.5 size-5 shrink-0 text-primary" />
-        {:else}
-          <FileSpreadsheet class="mt-0.5 size-5 shrink-0 text-primary" />
-        {/if}
-        <div class="space-y-1 text-sm">
-          <p class="font-medium text-foreground">
-            {workflow.vault.t(messages.exportHintTitle)}
-          </p>
-          <p class="text-muted-foreground">
-            {workflow.vault.t(messages.exportHint)}
-          </p>
-        </div>
-      </div>
-
-      <label class="block space-y-2 text-sm font-medium text-foreground">
-        <span>{workflow.vault.t(messages.fileLabel)}</span>
-        <input
-          type="file"
-          {accept}
-          data-testid={fileTestId}
-          disabled={busy}
-          onchange={selectFile}
-          class="block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground"
-        />
-      </label>
-
+  <div class="space-y-3">
+      <ImportFilePicker
+        label={workflow.vault.t(messages.fileLabel)}
+        action={workflow.vault.t(selectedFile.kind === ImportFileSelectionKind.Selected ? I18N_KEYS.PasswordImportChangeFile : I18N_KEYS.PasswordImportChooseFile)}
+        filename={selectedFile.kind === ImportFileSelectionKind.Selected ? selectedFile.file.name : ''}
+        {accept}
+        disabled={busy}
+        testId={fileTestId}
+        onchange={selectFile}
+      />
       {#if workflow.format === PasswordImportFormat.PasswordCapable && selectedFile.kind === ImportFileSelectionKind.Selected}
         <label class="block space-y-1 text-sm font-medium text-foreground">
           <span>{workflow.vault.t(I18N_KEYS.PasswordImportFilePassword)}</span>
@@ -207,14 +187,27 @@
         </label>
       {/if}
 
-      <p class="text-xs text-muted-foreground">
-        {workflow.vault.t(messages.supportedTypes)}
-      </p>
+      <div class="@container">
+        <div class="grid gap-3 @min-[32rem]:grid-cols-[1.2fr_1fr]">
+          <section class="border border-border bg-background/40 p-4">
+            <h3 class="mb-2 text-sm font-semibold">{workflow.vault.t(messages.exportHintTitle)}</h3>
+            <ol class="grid gap-1.5">
+              {#each (providerId === 'onepassword' ? workflow.vault.t(I18N_KEYS.PasswordImportOneSteps).split('\n') : workflow.vault.t(messages.exportHint).split(' → ')) as step, index (step)}
+                <li class="flex gap-2 text-xs leading-relaxed"><span class="grid size-5 shrink-0 place-items-center border border-border font-mono">{index + 1}</span>{step}</li>
+              {/each}
+            </ol>
+          </section>
+          <aside class="flex items-start gap-2 border border-muted-foreground/50 bg-background/60 p-4">
+            <TriangleAlert class="size-5 shrink-0" />
+            <div><h3 class="text-sm font-semibold">{workflow.vault.t(providerId === 'onepassword' ? I18N_KEYS.PasswordImportPlain : I18N_KEYS.PasswordImportSafety)}</h3><p class="mt-1 text-xs leading-relaxed text-muted-foreground">{workflow.vault.t(providerId === 'onepassword' ? I18N_KEYS.PasswordImportOnepuxCleanup : I18N_KEYS.PasswordImportCleanup)}</p></div>
+          </aside>
+        </div>
+      </div>
 
-      <Button
+      <div class="mt-6 flex flex-wrap items-center gap-3 border-t border-border pt-4">
+      <Button class="order-last ml-auto"
         data-testid={`${providerId}-import-submit`}
-        disabled={selectedFile.kind === ImportFileSelectionKind.NotSelected ||
-          busy}
+        disabled={selectedFile.kind === ImportFileSelectionKind.NotSelected || busy}
         onclick={() => void importFile()}
       >
         <Upload class="size-4" />
@@ -222,6 +215,10 @@
           ? workflow.vault.t(messages.importing)
           : workflow.vault.t(messages.import)}
       </Button>
+      {#if selectedFile.kind === ImportFileSelectionKind.NotSelected}
+        <span class="text-xs text-muted-foreground">{workflow.vault.t(I18N_KEYS.PasswordImportFileHint)}</span>
+      {/if}
+      </div>
 
       {#if isImporting}
         <ImportProgress
@@ -243,6 +240,5 @@
         testId={`${providerId}-import-result`}
         result={result.kind === PasswordImportOutcomeKind.Completed ? result.result : false}
       />
-    </CardContent>
-  </Card>
+  </div>
 </div>

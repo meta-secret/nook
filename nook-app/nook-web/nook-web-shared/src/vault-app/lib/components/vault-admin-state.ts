@@ -17,11 +17,3 @@ export enum VaultRenameOperationKind {
 export type VaultRenameOperation =
   | { kind: VaultRenameOperationKind.Idle }
   | { kind: VaultRenameOperationKind.Renaming; storeId: StoreId };
-export enum ImportProviderSectionKind {
-  Closed = "closed",
-  Open = "open",
-}
-
-export type ImportProviderSection =
-  | { kind: ImportProviderSectionKind.Closed }
-  | { kind: ImportProviderSectionKind.Open; providerId: string };

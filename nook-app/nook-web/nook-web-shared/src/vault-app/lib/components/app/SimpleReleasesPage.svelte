@@ -6,7 +6,8 @@
     ChevronDown,
     Info,
     Search,
-    Tag,
+    Vault,
+    KeyRound,
   } from '@lucide/svelte'
   import { translate_key, type NookAppLocale } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
@@ -17,7 +18,7 @@
     type DeviceCheck,
     type CompatibilityGroup,
   } from '$lib/app/release-archive'
-  import ReleaseCompatibility from './ReleaseCompatibility.svelte'
+  import ReleaseGuide from './ReleaseGuide.svelte'
   import { ColorMode } from '$lib/app/theme'
   import { ApplicationPath } from '$lib/runtime/routes'
   import NookLogo from '$lib/components/NookLogo.svelte'
@@ -29,15 +30,15 @@
 
   let {
     embedded = false,
+    panel,
     colorMode = document.documentElement.classList.contains(ColorMode.Dark)
       ? ColorMode.Dark
       : ColorMode.Light,
-  }: { embedded?: boolean; colorMode?: ColorMode } = $props()
+  }: { embedded?: boolean; panel?: { locale: NookAppLocale; close: () => void }; colorMode?: ColorMode } = $props()
   let locale = $state<NookAppLocale>(simpleReleaseArchive.locale)
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
   const build = simpleReleaseArchive.model().build
-  const brandVersion = simpleReleaseArchive.displayVersion(build)
   const compatibilityKinds = simpleReleaseArchive.compatibilityKinds
   let check = $state.raw<DeviceCheck>({ phase: DeviceCheckPhase.Idle })
   const selectedGroup = $derived(
@@ -49,11 +50,6 @@
       selectedGroup ? selectedGroup.releases.map((row) => [row.tag, row]) : [],
     ),
   )
-  const directLabels = new Map<CompatibilityGroup['contents'], I18nKey>([
-    [compatibilityKinds.vault, K.CompatibilityDirectVault],
-    [compatibilityKinds.keyring, K.CompatibilityDirectKeyring],
-    [compatibilityKinds.vaultAndKeyring, K.CompatibilityDirectBoth],
-  ])
   const formatLabel = (format: CompatibilityGroup['format']) =>
     format === compatibilityKinds.baseline
       ? K.CompatibilityBaseline
@@ -94,10 +90,13 @@
   let query = $state('')
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
-  const t = (key: I18nKey) => translate_key(locale, key)
-  const returnHref = ApplicationPath.current.link('/')
+  const t = (key: I18nKey) => translate_key(panel ? panel.locale : locale, key)
+  const returnHref = ApplicationPath.current.link(
+    simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
+  )
   function close() {
-    if (embedded) window.history.back()
+    if (panel) panel.close()
+    else if (embedded) window.history.back()
     else window.location.assign(returnHref)
   }
   function switchLanguage(value: NookAppLocale) {
@@ -110,6 +109,10 @@
     return true
   }
   onMount(() => {
+    if (panel) {
+      heading.focus()
+      return
+    }
     const previousTitle = document.title
     const previousLanguage = document.documentElement.lang
     const focusOptions: FocusOptions = { preventScroll: true }
@@ -119,53 +122,20 @@
       document.documentElement.lang = previousLanguage
       if (embedded)
         void tick().then(() =>
-          document
-            .querySelector<HTMLElement>('[data-testid="header-releases-link"]')
+          (document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]') ||
+            document.querySelector<HTMLElement>('[data-testid="identity-switcher"]'))
             ?.focus(),
         )
     }
   })
   $effect(() => {
+    if (panel) return
     document.title = t(K.ReleaseCatalogTitle)
     document.documentElement.lang = locale
   })
 </script>
 
-<div
-  class="nk-stage min-h-svh bg-background text-foreground"
-  class:dark={colorMode === ColorMode.Dark}
-  data-testid="simple-releases"
->
-  <AppHeaderFrame shellWidth="max-w-6xl">
-    <a
-      href={returnHref}
-      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={t(K.ReleaseCatalogBack)}
-      onclick={(event) => {
-        if (
-          embedded &&
-          !event.metaKey &&
-          !event.ctrlKey &&
-          !event.shiftKey &&
-          !event.altKey
-        ) {
-          event.preventDefault()
-          close()
-        }
-      }}
-    >
-      <NookLogo /> Nook
-      {#if brandVersion}
-        <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
-      {/if}
-    </a>
-    <HeaderLanguageSelect
-      {locale}
-      label={t(K.SettingsSelectLanguage)}
-      onselect={switchLanguage}
-    />
-  </AppHeaderFrame>
-  <main class="mx-auto w-full max-w-xl px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
+{#snippet catalog()}
     <div class="mb-4 flex items-center gap-3">
       <BackButton
         label={t(K.ReleaseCatalogBack)}
@@ -180,9 +150,10 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
+    <ReleaseGuide {t} />
     <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
-    <ReleaseCompatibility
+    <LocalStorageVersions
+      oncheck={checkDevice}
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
@@ -273,7 +244,7 @@
                 {t(K.ReleaseCatalogNoMatches)}
               </p>
             {:else}
-              <ul class="nk-list divide-y divide-border">
+              <ul class="grid gap-2">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
                   {@const compatibility = compatibilityRows.get(release.tag)}
                   {@const compatibilityId = compatibility
@@ -287,74 +258,142 @@
                     release.migration.kind === kinds.boundary && !compatibility
                       ? 'format-' + release.tag
                       : ''}
-                  <li class="relative">
-                    {#snippet releaseLabel()}
-                      <Tag
-                        class="size-5 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span class="min-w-0 flex-1">
+                  <li class="relative rounded-lg border border-border bg-card">
+                    <div class="release-head">
+                      <div class="release-identity">
                         <strong
-                          class="block break-all text-base font-semibold leading-tight tabular-nums"
+                          class="min-w-0 break-all text-lg font-semibold leading-tight tabular-nums"
                           >{release.tag}</strong
                         >
-                        {#if release.latest || release.baseline}
-                          <span
-                            id={statusId}
-                            class="mt-0.5 flex flex-wrap gap-x-2 text-xs leading-tight text-muted-foreground"
+                        {#if release.latest || release.baseline || release.active}
+                          <div
+                            {...statusId ? { id: statusId } : {}}
+                            class="release-badges"
                           >
+                            {#if release.active}
+                              <span
+                                ><Check
+                                  class="size-3.5"
+                                  aria-hidden="true"
+                                />{t(K.ReleaseCatalogCurrent)}</span
+                              >
+                            {/if}
                             {#if release.latest}<span
                                 >{t(K.ReleaseCatalogLatest)}</span
                               >{/if}
                             {#if release.baseline}<span
                                 >{t(K.ReleaseCatalogBaseline)}</span
                               >{/if}
-                          </span>
+                          </div>
                         {/if}
-                      </span>
-                    {/snippet}
+                      </div>
+                      {#if !release.active && compatibility?.status !== compatibilityKinds.incompatible && !(selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
+                        <a
+                          href={release.path}
+                          referrerpolicy="no-referrer"
+                          aria-describedby={[
+                            statusId,
+                            formatId,
+                            compatibilityId,
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          aria-label={t(K.ReleaseCatalogOpen) +
+                            ' ' +
+                            release.tag}
+                          class="release-open"
+                        >
+                          {t(K.ReleaseCatalogOpen)}
+                          <ArrowRight
+                            class="size-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      {/if}
+                    </div>
                     {#snippet migrationNote()}
                       {#if compatibility && selectedGroup}
                         <span
                           id={compatibilityId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs"
+                          class="block border-t border-border px-3 py-2.5 text-sm"
                         >
-                          <span class="block font-semibold">
-                            {t(
-                              compatibility.status === compatibilityKinds.direct
-                                ? (directLabels.get(selectedGroup.contents) ||
-                                    K.CompatibilityDirect)
-                                : (compatibilityLabels.get(
-                                    compatibility.status,
-                                  ) || K.CompatibilityUnknown),
-                            )}
-                          </span>
-                          <span
-                            class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
-                          >
+                          {#if compatibility.status === compatibilityKinds.direct}
+                            <span
+                              aria-hidden="true"
+                              class="inline-flex items-center gap-1.5 font-medium"
+                            >
+                              <Check class="size-4" />{t(
+                                K.CompatibilityGuideLatestDirect,
+                              )}
+                            </span>
+                            <span class="sr-only"
+                              >{t(
+                                simpleReleaseArchive.directLabel(
+                                  selectedGroup.contents,
+                                ),
+                              )}</span
+                            >
+                          {:else}
+                            <span class="block font-medium"
+                              >{t(
+                                compatibilityLabels.get(compatibility.status) ||
+                                  K.CompatibilityUnknown,
+                              )}</span
+                            >
+                          {/if}
+                          <span class="mt-1.5 flex flex-wrap gap-1.5 text-xs">
                             {#if selectedGroup.vaultStorage.status === StorageObservationStatus.Observed}
-                              <span
-                                >{t(K.ReleaseCatalogVaultSchema)}
-                                {selectedGroup.vaultStorage
-                                  .version}{#if 'version' in compatibility.migrationTarget}
-                                  → {compatibility.migrationTarget.version}{/if}</span
+                              <span class="format-fact"
+                                ><Vault
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  ><span class="sr-only"
+                                    >{t(K.ReleaseCatalogVaultSchema)}</span
+                                  ><span aria-hidden="true"
+                                    >{t(K.ReleaseCatalogWriterVault)}</span
+                                  >
+                                  {selectedGroup.vaultStorage
+                                    .version}{#if 'version' in compatibility.migrationTarget}
+                                    → {compatibility.migrationTarget
+                                      .version}{/if}</span
+                                ></span
                               >
                             {:else if 'version' in compatibility.migrationTarget}
-                              <span
-                                >{t(K.CompatibilityTargetVaultSchema)}
-                                {compatibility.migrationTarget.version}</span
+                              <span class="format-fact"
+                                ><Vault
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.CompatibilityTargetVaultSchema)}
+                                  {compatibility.migrationTarget.version}</span
+                                ></span
                               >
                             {/if}
                             {#if selectedGroup.keyringStorage.status === StorageObservationStatus.Observed}
-                              <span
-                                >{t(K.ReleaseCatalogKeyringSchema)}
-                                {selectedGroup.keyringStorage.version}</span
+                              <span class="format-fact"
+                                ><KeyRound
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  ><span class="sr-only"
+                                    >{t(K.ReleaseCatalogKeyringSchema)}</span
+                                  ><span aria-hidden="true"
+                                    >{t(K.ReleaseCatalogWriterKeyring)}</span
+                                  >
+                                  {selectedGroup.keyringStorage.version}</span
+                                ></span
                               >
                             {:else if selectedGroup.keyringStorage.status === StorageObservationStatus.Unsupported}
-                              <span
-                                >{t(K.ReleaseCatalogEnvelopeVersion)}
-                                {selectedGroup.keyringStorage
-                                  .envelopeVersion}</span
+                              <span class="format-fact"
+                                ><KeyRound
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.ReleaseCatalogEnvelopeVersion)}
+                                  {selectedGroup.keyringStorage
+                                    .envelopeVersion}</span
+                                ></span
                               >
                             {/if}
                           </span>
@@ -363,7 +402,7 @@
                       {#if release.migration.kind === kinds.boundary && !compatibility}
                         <span
                           id={formatId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs text-muted-foreground"
+                          class="block border-t border-border px-3 py-2 text-sm text-muted-foreground"
                         >
                           {t(K.ReleaseCatalogMigration)} · {t(
                             formatLabel(release.migration.from),
@@ -371,50 +410,13 @@
                         </span>
                       {/if}
                     {/snippet}
-                    {#if release.active || compatibility?.status === compatibilityKinds.incompatible || (selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
-                      <div class="mr-11">
-                        <div class="flex min-h-14 items-center gap-2.5 px-3">
-                          {@render releaseLabel()}
-                          {#if release.active}
-                            <span
-                              class="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                              ><Check class="size-3.5" aria-hidden="true" />{t(
-                                K.ReleaseCatalogCurrent,
-                              )}</span
-                            >
-                          {/if}
-                        </div>
-                        {@render migrationNote()}
-                      </div>
-                    {:else}
-                      <a
-                        href={release.path}
-                        referrerpolicy="no-referrer"
-                        aria-describedby={[statusId, formatId, compatibilityId]
-                          .filter(Boolean)
-                          .join(' ')}
-                        aria-label={t(K.ReleaseCatalogOpen) + ' ' + release.tag}
-                        class="group mr-11 block hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                      >
-                        <span class="flex min-h-14 items-center gap-2.5 px-3">
-                          {@render releaseLabel()}
-                          <span
-                            class="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold group-hover:underline group-focus-visible:underline"
-                            >{t(K.ReleaseCatalogOpen)}<ArrowRight
-                              class="size-4"
-                              aria-hidden="true"
-                            /></span
-                          >
-                        </span>
-                        {@render migrationNote()}
-                      </a>
-                    {/if}
+                    {@render migrationNote()}
                     <details class="group">
                       <summary
                         aria-label={release.tag +
                           ' · ' +
                           t(K.ReleaseCatalogSource)}
-                        class="absolute right-0 top-0 flex min-h-14 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground before:absolute before:inset-y-3.5 before:left-0 before:border-l before:border-border hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+                        class="absolute right-1 top-1 flex min-h-11 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground rounded-md group-open:bg-muted group-open:text-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
                       >
                         <Info class="size-4" aria-hidden="true" />
                       </summary>
@@ -451,5 +453,115 @@
         {/if}
       {/await}
     </section>
+{/snippet}
+
+{#if panel}
+  <section class="min-w-0" data-testid="dashboard-release-panel" aria-label={t(K.ReleaseCatalogChooser)}>
+    {@render catalog()}
+  </section>
+{:else}
+<div
+  class="nk-stage min-h-svh bg-background text-foreground"
+  class:dark={colorMode === ColorMode.Dark}
+  data-testid="simple-releases"
+>
+  <AppHeaderFrame shellWidth="max-w-6xl">
+    <a
+      href={returnHref}
+      class="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={t(K.ReleaseCatalogBack)}
+      onclick={(event) => {
+        if (
+          embedded &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey
+        ) {
+          event.preventDefault()
+          close()
+        }
+      }}
+    >
+      <NookLogo alt="" /> Nook
+    </a>
+    <HeaderLanguageSelect
+      {locale}
+      label={t(K.SettingsSelectLanguage)}
+      onselect={switchLanguage}
+    />
+  </AppHeaderFrame>
+  <main class="mx-auto w-full max-w-xl px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
+    {@render catalog()}
   </main>
 </div>
+{/if}
+
+<style>
+  .release-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 3.25rem;
+    padding: 0.25rem 3.125rem 0.25rem 0.75rem;
+  }
+  .release-open {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .release-open:hover {
+    background: var(--accent);
+  }
+  .release-open:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  .release-identity {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .release-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .release-badges span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 0.25rem;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    padding: 0.15rem 0.4rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+  .format-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 0.3rem;
+    background: var(--muted);
+    padding: 0.25rem 0.45rem;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 28rem) {
+    .release-head {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      padding-block: 0.5rem;
+    }
+  }
+</style>

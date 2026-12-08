@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { KeyRound, RotateCw, Vault } from '@lucide/svelte'
+  import ReleaseCompatibility from './ReleaseCompatibility.svelte'
   import {
     DeviceCheckPhase,
     StorageObservationStatus,
@@ -11,12 +13,20 @@
   let {
     check,
     oncheck,
+    onselect,
+    onbrowse,
     t,
   }: {
     check: DeviceCheck
     oncheck: () => void
+    onselect: (selection: number) => void
+    onbrowse: () => void
     t: (key: I18nKey) => string
   } = $props()
+  const selectedGroup = $derived(
+    check.phase === DeviceCheckPhase.Complete &&
+      check.report.groups[check.selection],
+  )
   const copyKinds = simpleReleaseArchive.compatibilityKinds
   const stateLabels = new Map<CompatibilityGroup['state'], I18nKey>([
     [copyKinds.active, K.CompatibilityActive],
@@ -58,52 +68,125 @@
 
 <section
   aria-labelledby="local-storage-versions"
-  class="mb-5 border-y border-border bg-card px-4"
+  class="mb-5 rounded-lg border border-border bg-card p-4"
 >
-  <h2
-    id="local-storage-versions"
-    class="pt-4 text-lg font-semibold leading-tight"
-  >
-    {t(K.ReleaseCatalogDeviceVersions)}
-  </h2>
-  <dl class="mt-1 divide-y divide-border text-sm">
-    {#snippet schemas(vault: string, keyring: string)}
-      <div class="version-row">
-        <dt>{t(K.ReleaseCatalogVaultSchema)}</dt>
-        <dd data-testid="release-vault-schema">{vault}</dd>
-      </div>
-      <div class="version-row">
-        <dt>{t(K.ReleaseCatalogKeyringSchema)}</dt>
-        <dd data-testid="release-keyring-schema">{keyring}</dd>
-      </div>
-    {/snippet}
-    {#if check.phase === DeviceCheckPhase.Complete && check.report.groups.length}
-      {#each check.report.groups as group (group.format)}
-        {#if check.report.groups.length > 1 || group.state !== copyKinds.active}
-          <div class="version-row">
-            <dt>{t(K.CompatibilityChooseCopy)}</dt>
-            <dd>
-              {t(
-                group.format === copyKinds.baseline
+  <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <h2 id="local-storage-versions" class="text-lg font-semibold leading-tight">
+      {t(K.ReleaseCatalogDeviceVersions)}
+    </h2>
+    <button
+      type="button"
+      id="check-device-formats"
+      data-testid="check-device-formats"
+      aria-disabled={check.phase === DeviceCheckPhase.Checking}
+      aria-describedby="local-check-description"
+      onclick={oncheck}
+      class="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <RotateCw class="size-4 shrink-0" aria-hidden="true" />
+      {t(
+        check.phase === DeviceCheckPhase.Idle
+          ? K.CompatibilityCheck
+          : check.phase === DeviceCheckPhase.Checking
+            ? K.CompatibilityChecking
+            : K.CompatibilityRecheck,
+      )}
+    </button>
+  </div>
+  <p id="local-check-description" class="mt-1 text-sm text-muted-foreground">
+    {t(K.CompatibilityLocal)}
+  </p>
+  {#if check.phase === DeviceCheckPhase.Complete && check.report.groups.length > 1}
+    <fieldset class="mt-3">
+      <legend class="text-xs font-medium text-muted-foreground"
+        >{t(K.CompatibilityChooseCopy)}</legend
+      >
+      <div class="mt-1 flex flex-wrap gap-1">
+        {#each check.report.groups as item, index (item.format)}
+          <label
+            class="inline-flex min-h-11 cursor-pointer items-center gap-2 border border-border px-2.5 text-sm has-checked:bg-secondary has-focus-visible:outline-2 has-focus-visible:outline-ring"
+          >
+            <input
+              type="radio"
+              name="local-generation"
+              class="accent-primary"
+              checked={index === check.selection}
+              onchange={() => onselect(index)}
+            />
+            <span
+              >{t(
+                item.format === copyKinds.baseline
                   ? K.CompatibilityBaseline
                   : K.CompatibilityIsolated,
-              )} · {t(
-                stateLabels.get(group.state) || K.CompatibilityUnconfirmed,
               )}
-            </dd>
-          </div>
-        {/if}
-        {@render schemas(
-          group.vaultStorage.status === StorageObservationStatus.Observed
-            ? group.vaultStorage.version
-            : t(
-                group.vaultStorage.status === StorageObservationStatus.Absent
-                  ? K.ReleaseCatalogVaultAbsent
-                  : K.ReleaseCatalogUndetermined,
-              ),
-          keyringVersion(group),
-        )}
-      {/each}
+              <span class="text-xs text-muted-foreground"
+                >· {t(
+                  stateLabels.get(item.state) || K.CompatibilityUnconfirmed,
+                )}</span
+              ></span
+            >
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
+  <dl class="observations mt-4">
+    {#snippet schemas(
+      vault: string,
+      keyring: string,
+      observedVault = false,
+      observedKeyring = false,
+    )}
+      <div class="tile">
+        <dt>
+          <Vault class="size-4 shrink-0" aria-hidden="true" />{t(
+            K.ReleaseCatalogVaultSchema,
+          )}
+        </dt>
+        <dd class:observed={observedVault} data-testid="release-vault-schema">
+          {vault}
+        </dd>
+      </div>
+      <div class="tile">
+        <dt>
+          <KeyRound class="size-4 shrink-0" aria-hidden="true" />{t(
+            K.ReleaseCatalogKeyringSchema,
+          )}
+        </dt>
+        <dd
+          class:observed={observedKeyring}
+          data-testid="release-keyring-schema"
+        >
+          {keyring}
+        </dd>
+      </div>
+    {/snippet}
+    {#if check.phase === DeviceCheckPhase.Complete && selectedGroup}
+      {@const group = selectedGroup}
+      {#if check.report.groups.length === 1 && group.state !== copyKinds.active}
+        <div class="col-span-full flex flex-wrap gap-x-2 text-sm">
+          <dt>{t(K.CompatibilityChooseCopy)}</dt>
+          <dd>
+            {t(
+              group.format === copyKinds.baseline
+                ? K.CompatibilityBaseline
+                : K.CompatibilityIsolated,
+            )} · {t(stateLabels.get(group.state) || K.CompatibilityUnconfirmed)}
+          </dd>
+        </div>
+      {/if}
+      {@render schemas(
+        group.vaultStorage.status === StorageObservationStatus.Observed
+          ? group.vaultStorage.version
+          : t(
+              group.vaultStorage.status === StorageObservationStatus.Absent
+                ? K.ReleaseCatalogVaultAbsent
+                : K.ReleaseCatalogUndetermined,
+            ),
+        keyringVersion(group),
+        group.vaultStorage.status === StorageObservationStatus.Observed,
+        group.keyringStorage.status === StorageObservationStatus.Observed,
+      )}
     {:else if check.phase === DeviceCheckPhase.Complete && check.report.inventoryComplete}
       {@render schemas(
         t(K.ReleaseCatalogVaultAbsent),
@@ -113,45 +196,45 @@
       {@render schemas(t(checkStatus), t(checkStatus))}
     {/if}
   </dl>
-  <div
-    class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border py-2"
-  >
-    <button
-      type="button"
-      id="check-device-formats"
-      data-testid="check-device-formats"
-      disabled={check.phase === DeviceCheckPhase.Checking}
-      onclick={oncheck}
-      class="min-h-11 shrink-0 border border-border px-3 text-sm font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      {t(
-        check.phase === DeviceCheckPhase.Idle
-          ? K.CompatibilityCheck
-          : check.phase === DeviceCheckPhase.Checking
-            ? K.CompatibilityChecking
-            : K.CompatibilityRecheck,
-      )}
-    </button>
-    <p class="min-w-36 flex-1 text-xs text-muted-foreground">
-      {t(K.CompatibilityLocal)}
-    </p>
-  </div>
+  <ReleaseCompatibility {check} {onbrowse} {t} />
 </section>
 
 <style>
-  .version-row {
+  .observations {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: baseline;
-    gap: 0.75rem;
-    padding-block: 0.65rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem 0.5rem;
   }
-  dt {
+  .tile {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-items: start;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+  }
+  .tile dt {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    font-size: 0.875rem;
+    line-height: 1.25;
     color: var(--color-muted-foreground);
   }
-  .version-row dd {
-    font-weight: 600;
+  .tile dt :global(svg) {
+    align-self: start;
+  }
+  .tile dd {
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.35;
     overflow-wrap: anywhere;
+  }
+  .tile dd.observed {
+    font-size: 1.375rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+    line-height: 1.2;
   }
 </style>

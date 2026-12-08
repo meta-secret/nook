@@ -59,4 +59,60 @@
       grid-row: 1;
     }
   }
+
+  /* Authenticated shell: one framed sheet with a page band, the scrolling
+   * page and the status line. */
+  .nk-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "bar"
+      "main"
+      "status";
+    border: 1px solid var(--border);
+    background: var(--background)
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--background) 96%, var(--steel-hi)),
+        var(--background) 6rem
+      );
+  }
+  /* Phones: the shell runs edge to edge and the page grows with its
+   * content, so the page band stays pinned under the app header. */
+  @media (width < 40rem) {
+    .nk-shell {
+      border-inline: 0;
+      border-top: 0;
+    }
+    .nk-shell-bar {
+      position: sticky;
+      top: calc(3.5rem + 1px);
+      z-index: 30;
+      background: var(--card);
+    }
+  }
+  .nk-shell-bar {
+    grid-area: bar;
+    border-bottom: 1px solid var(--border);
+  }
+  @media (width >= 40rem) {
+    .nk-shell-bar {
+      position: relative;
+    }
+  }
+  .nk-shell-main {
+    grid-area: main;
+  }
+  .nk-shell-status {
+    grid-area: status;
+  }
+
+  /* A full-width strip at the top of a shell page: setup, pending joins. */
+  .nk-band {
+    border-bottom: 1px solid var(--border);
+  }
+  .nk-band-success {
+    box-shadow: inset 2px 0 0 var(--success);
+  }
 }

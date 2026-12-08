@@ -103,8 +103,9 @@ describe('passkey import feedback', () => {
       const region = view.getByRole('status')
       expect(region.getAttribute('aria-atomic')).toBe('true')
       expect(
-        view.getByText(locale.bitwarden_import.supported_types).textContent,
-      ).toContain('ES256')
+        view.queryByText(locale.bitwarden_import.supported_types),
+      ).toBeFalsy()
+      expect(view.queryByText(locale.password_import.guide)).toBeFalsy()
       const input = view.getByTestId('bitwarden-json-file')
       await fireEvent.change(input, {
         target: { files: [new File(['{}'], 'synthetic.json')] },

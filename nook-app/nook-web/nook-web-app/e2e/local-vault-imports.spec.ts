@@ -110,140 +110,58 @@ test.describe('local vault', () => {
     await openManagePage(page, ManagePage.Import)
     await expect(page.getByTestId('vault-import-export-section')).toBeVisible()
 
-    const bitwardenSection = page.getByTestId('bitwarden-import-section')
-    const keepassXcSection = page.getByTestId('keepassxc-import-section')
-    const lastPassSection = page.getByTestId('lastpass-import-section')
-    const keeperSection = page.getByTestId('keeper-import-section')
-    const onePasswordSection = page.getByTestId('onepassword-import-section')
-    const applePasswordsSection = page.getByTestId(
-      'apple-passwords-import-section',
-    )
-    const chromePasswordsSection = page.getByTestId(
-      'chrome-passwords-import-section',
-    )
-    const googleAuthenticatorSection = page.getByTestId(
-      'google-authenticator-import-section',
-    )
-    const bitwardenToggle = bitwardenSection.getByRole('button').first()
-    const keepassXcToggle = keepassXcSection.getByRole('button').first()
-    const lastPassToggle = lastPassSection.getByRole('button').first()
-    const keeperToggle = keeperSection.getByRole('button').first()
-    const onePasswordToggle = onePasswordSection.getByRole('button').first()
-    const applePasswordsToggle = applePasswordsSection
-      .getByRole('button')
-      .first()
-    const chromePasswordsToggle = chromePasswordsSection
-      .getByRole('button')
-      .first()
-    const googleAuthenticatorToggle = googleAuthenticatorSection
-      .getByRole('button')
-      .first()
-
-    await expect(applePasswordsSection).toBeVisible()
-    await expect(chromePasswordsSection).toBeVisible()
-    await expect(googleAuthenticatorSection).toBeVisible()
-    await expect(bitwardenSection).toBeVisible()
-    await expect(keepassXcSection).toBeVisible()
-    await expect(lastPassSection).toBeVisible()
-    await expect(keeperSection).toBeVisible()
-    await expect(onePasswordSection).toBeVisible()
-    await expect(applePasswordsToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(chromePasswordsToggle).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-    await expect(googleAuthenticatorToggle).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-    await expect(bitwardenToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(keepassXcToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(lastPassToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(keeperToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(onePasswordToggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(
-      page.getByTestId('apple-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(
-      page.getByTestId('google-authenticator-import-panel'),
-    ).not.toBeVisible()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await applePasswordsToggle.click()
-    await expect(page.getByTestId('apple-passwords-import-panel')).toBeVisible()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('lastpass-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await bitwardenToggle.click()
-    await expect(
-      page.getByTestId('apple-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(page.getByTestId('bitwarden-import-panel')).toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('lastpass-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await keepassXcToggle.click()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).toBeVisible()
-    await expect(page.getByTestId('lastpass-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await lastPassToggle.click()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('lastpass-import-panel')).toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await keeperToggle.click()
-    await expect(page.getByTestId('lastpass-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-
-    await onePasswordToggle.click()
-    await expect(
-      page.getByTestId('apple-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keepassxc-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('lastpass-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('keeper-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).toBeVisible()
-
-    await chromePasswordsToggle.click()
-    await expect(
-      page.getByTestId('apple-passwords-import-panel'),
-    ).not.toBeVisible()
-    await expect(page.getByTestId('bitwarden-import-panel')).not.toBeVisible()
-    await expect(page.getByTestId('onepassword-import-panel')).not.toBeVisible()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).toBeVisible()
-
-    await googleAuthenticatorToggle.click()
-    await expect(
-      page.getByTestId('chrome-passwords-import-panel'),
-    ).not.toBeVisible()
+    await expect(page.getByTestId('bitwarden-import-section')).toBeHidden()
+    for (const [category, providers] of [
+      ['browsers', ['apple-passwords', 'chrome-passwords']],
+      [
+        'managers',
+        [
+          'onepassword',
+          'bitwarden',
+          'dashlane',
+          'keeper',
+          'keepassxc',
+          'lastpass',
+          'proton-pass',
+        ],
+      ],
+    ] as const) {
+      const choice = page.getByTestId(`import-category-${category}`)
+      await expect(page.getByTestId('dashboard-import-back')).toBeVisible()
+      await expect(page.getByTestId('import-category-back')).toBeHidden()
+      await choice.click()
+      await expect(page.getByTestId('dashboard-import-back')).toBeHidden()
+      if (category === 'managers') {
+        await expect(
+          page.locator('[data-testid^="import-source-shortcut-"]'),
+        ).toHaveText(['1Password', 'Proton Pass', 'Bitwarden', 'LastPass'])
+      }
+      for (const provider of providers) {
+        const panel = page.getByTestId(`${provider}-import-panel`)
+        const picker = page.getByTestId('import-source-select')
+        if (['dashlane', 'keeper', 'keepassxc'].includes(provider)) {
+          await picker.click()
+          await expect(page.getByRole('option')).toHaveCount(3)
+          await picker.fill('1pass')
+          await expect(page.getByRole('option')).toHaveCount(0)
+          await picker.fill(provider)
+          await expect(page.getByRole('option')).toHaveCount(1)
+          await picker.press('Enter')
+        } else {
+          if (category === 'browsers') await expect(picker).toHaveCount(0)
+          await page.getByTestId(`import-source-shortcut-${provider}`).click()
+        }
+        await expect(
+          page.locator(
+            '[data-testid="dashboard-vault-import"] input[type="file"]',
+          ),
+        ).toHaveCount(1)
+        await expect(panel).toBeVisible()
+      }
+      await page.getByTestId('import-category-back').click()
+      await expect(choice).toBeFocused()
+    }
+    await page.getByTestId('import-category-codes').click()
     await expect(
       page.getByTestId('google-authenticator-import-panel'),
     ).toBeVisible()
