@@ -192,7 +192,7 @@
           <section class="border border-border bg-background/40 p-4">
             <h3 class="mb-2 text-sm font-semibold">{workflow.vault.t(messages.exportHintTitle)}</h3>
             <ol class="grid gap-1.5">
-              {#each (providerId === 'onepassword' ? workflow.vault.t(I18N_KEYS.PasswordImportOneSteps).split('\n') : workflow.vault.t(messages.exportHint).split(' → ')) as step, index}
+              {#each (providerId === 'onepassword' ? workflow.vault.t(I18N_KEYS.PasswordImportOneSteps).split('\n') : workflow.vault.t(messages.exportHint).split(' → ')) as step, index (step)}
                 <li class="flex gap-2 text-xs leading-relaxed"><span class="grid size-5 shrink-0 place-items-center border border-border font-mono">{index + 1}</span>{step}</li>
               {/each}
             </ol>

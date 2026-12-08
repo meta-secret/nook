@@ -161,7 +161,7 @@
           <section class="border border-border bg-background/40 p-4">
             <h3 class="mb-2 text-sm font-semibold">{vault.t(I18N_KEYS.BitwardenImportExportHintTitle)}</h3>
             <ol class="grid gap-1.5">
-              {#each vault.t(I18N_KEYS.BitwardenImportExportHint).split(' → ') as step, index}
+              {#each vault.t(I18N_KEYS.BitwardenImportExportHint).split(' → ') as step, index (step)}
                 <li class="flex gap-2 text-xs leading-relaxed"><span class="grid size-5 shrink-0 place-items-center border border-border font-mono">{index + 1}</span>{step}</li>
               {/each}
             </ol>

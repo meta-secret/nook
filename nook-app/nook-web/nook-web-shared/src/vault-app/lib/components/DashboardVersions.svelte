@@ -12,13 +12,14 @@
     compact?: boolean
   } = $props()
 
-  const actionStyle = $derived(buttonVariants({
+  const actionOptions: Parameters<typeof buttonVariants>[0] = $derived({
     variant: 'ghost',
     size: 'sm',
     class: compact
       ? 'min-h-11 max-w-full gap-2 px-2 text-muted-foreground hover:text-foreground'
       : 'min-h-11 w-full justify-start rounded-none border border-border bg-background text-foreground active:bg-muted aria-[current=page]:border-muted-foreground aria-[current=page]:bg-accent focus-visible:ring-inset focus-visible:ring-offset-0',
-  }))
+  })
+  const actionStyle = $derived(buttonVariants(actionOptions))
 
   function open(event: MouseEvent) {
     if (!onOpen) return simpleReleaseArchive.open(event)

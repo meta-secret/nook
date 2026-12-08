@@ -260,7 +260,7 @@
     if (versionsOpen) return
     const url = new URL(window.location.href)
     url.searchParams.set('panel', 'versions')
-    history.pushState({ ...history.state, dashboardVersions: true }, '', url)
+    history.pushState('dashboard-versions', '', url)
     versionsOpen = true
   }
 
@@ -268,9 +268,7 @@
     if (!versionsOpen) return
     const url = new URL(window.location.href)
     url.searchParams.delete('panel')
-    const state = { ...history.state }
-    delete state.dashboardVersions
-    history.replaceState(state, '', url)
+    history.replaceState(undefined, '', url)
     versionsOpen = false
   }
 
@@ -282,7 +280,7 @@
   }
 
   function closeVersions() {
-    if (history.state?.dashboardVersions) history.back()
+    if (history.state === 'dashboard-versions') history.back()
     else {
       clearVersions()
       void focusVersions()

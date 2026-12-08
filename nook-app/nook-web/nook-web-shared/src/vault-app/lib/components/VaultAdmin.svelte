@@ -248,7 +248,7 @@
                     <circle cx="32" cy="31" r="10" /><ellipse cx="32" cy="31" rx="4" ry="10" /><path d="M23 31h18" />
                   {:else}
                     <rect x="18" y="2" width="28" height="48" rx="4" /><path d="M27 6h10m-7 39h4M11 20l-4-3m4 10H5m6 7-4 3m46-17 4-3m-4 10h6m-6 7 4 3" />
-                    {#each [23, 30, 37] as x}
+                    {#each [23, 30, 37] as x (x)}
                       <rect {x} y="20" width="4" height="4" rx=".5" /><rect {x} y="28" width="4" height="4" rx=".5" />
                     {/each}
                   {/if}
