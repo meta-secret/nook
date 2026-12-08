@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { I18N_KEYS as K } from "../../../generated/i18n-keys";
 import {
   configured_vault_application,
   VaultApplication,
@@ -66,6 +67,14 @@ class SimpleReleaseArchive {
 
   get compatibilityKinds(): ReturnType<typeof simple_compatibility_kinds> {
     return simple_compatibility_kinds();
+  }
+
+  directLabel(contents: CompatibilityGroup["contents"]) {
+    const kinds = this.compatibilityKinds;
+    if (contents === kinds.vaultAndKeyring) return K.CompatibilityDirectBoth;
+    if (contents === kinds.vault) return K.CompatibilityDirectVault;
+    if (contents === kinds.keyring) return K.CompatibilityDirectKeyring;
+    return K.CompatibilityDirect;
   }
 
   async inspect(

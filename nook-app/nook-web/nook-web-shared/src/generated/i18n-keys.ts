@@ -440,6 +440,8 @@ export const I18N_KEYS = {
   CompatibilityDirectKeyring: 'compatibility.direct_keyring',
   CompatibilityDirectVault: 'compatibility.direct_vault',
   CompatibilityEmpty: 'compatibility.empty',
+  CompatibilityExampleCanRead: 'compatibility.example_can_read',
+  CompatibilityExampleCannotRead: 'compatibility.example_cannot_read',
   CompatibilityExampleCopy: 'compatibility.example_copy',
   CompatibilityExampleDirectSummary: 'compatibility.example_direct_summary',
   CompatibilityExampleKept: 'compatibility.example_kept',

@@ -60,7 +60,7 @@
         <strong>{latest.tag}</strong>
         {t(
           latest.status === kinds.direct
-            ? K.CompatibilityGuideLatestDirect
+            ? simpleReleaseArchive.directLabel(selectedGroup.contents)
             : latest.status === kinds.migration
               ? K.CompatibilityMigration
               : latest.status === kinds.incompatible

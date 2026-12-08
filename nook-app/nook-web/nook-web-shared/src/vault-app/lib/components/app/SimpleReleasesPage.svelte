@@ -49,11 +49,6 @@
       selectedGroup ? selectedGroup.releases.map((row) => [row.tag, row]) : [],
     ),
   )
-  const directLabels = new Map<CompatibilityGroup['contents'], I18nKey>([
-    [compatibilityKinds.vault, K.CompatibilityDirectVault],
-    [compatibilityKinds.keyring, K.CompatibilityDirectKeyring],
-    [compatibilityKinds.vaultAndKeyring, K.CompatibilityDirectBoth],
-  ])
   const formatLabel = (format: CompatibilityGroup['format']) =>
     format === compatibilityKinds.baseline
       ? K.CompatibilityBaseline
@@ -323,8 +318,7 @@
                           <span class="block font-semibold">
                             {t(
                               compatibility.status === compatibilityKinds.direct
-                                ? (directLabels.get(selectedGroup.contents) ||
-                                    K.CompatibilityDirect)
+                                ? simpleReleaseArchive.directLabel(selectedGroup.contents)
                                 : (compatibilityLabels.get(
                                     compatibility.status,
                                   ) || K.CompatibilityUnknown),

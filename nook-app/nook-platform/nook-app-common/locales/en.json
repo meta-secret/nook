@@ -2923,6 +2923,8 @@
     "example_latest": "Use latest",
     "example_reader": "Use an older release",
     "example_upgrade": "Upgrade a copy",
+    "example_can_read": "Reads this format",
+    "example_cannot_read": "Can’t read this format",
     "example_reads": "reads",
     "example_original": "Original vault",
     "example_latest_reader": "Latest Nook",

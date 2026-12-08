@@ -2923,6 +2923,8 @@
     "example_latest": "В новой версии",
     "example_reader": "В прежней версии",
     "example_upgrade": "Обновить копию",
+    "example_can_read": "Читает формат",
+    "example_cannot_read": "Не читает формат",
     "example_reads": "читает",
     "example_original": "Исходный сейф",
     "example_latest_reader": "Новая версия",

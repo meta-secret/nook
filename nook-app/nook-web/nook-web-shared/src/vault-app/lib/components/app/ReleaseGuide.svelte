@@ -135,7 +135,8 @@
       {:else if selected === examples[1]}
         {@render node(t(K.CompatibilityExampleLatestReader), 'source muted', false)}
         {@render node(t(K.CompatibilityExampleMatching), 'source older', false)}
-        <span class="read-label second">{t(K.CompatibilityExampleReads)}</span>
+        <span class="read-label outcome">{t(K.CompatibilityExampleCannotRead)}</span>
+        <span class="read-label outcome second">{t(K.CompatibilityExampleCanRead)}</span>
         {@render node(t(K.CompatibilityExampleOriginal), 'lower', true)}
       {:else}
         {@render node(t(K.CompatibilityExampleOriginal), 'source', true)}
@@ -229,6 +230,12 @@
     background: var(--card);
     color: var(--muted-foreground);
     font-size: 0.875rem;
+  }
+  .read-label.outcome {
+    max-width: 41%;
+    text-align: center;
+    text-wrap: balance;
+    line-height: 1.15;
   }
   .muted {
     color: var(--muted-foreground);

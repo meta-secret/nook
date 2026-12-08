@@ -439,6 +439,7 @@ catalogTest(
         width: 320,
         path: '/releases/ru',
         title: 'Как Nook открывает сейф',
+        outcomes: ['Не читает формат', 'Читает формат'],
         examples: [
           'Новая версия Nook читает исходный сейф в его текущем формате.',
           'Новая версия Nook не читает этот формат напрямую. Совместимая версия откроет исходный сейф.',
@@ -451,6 +452,7 @@ catalogTest(
         width: 430,
         path: '/releases/',
         title: 'How Nook opens a vault',
+        outcomes: ['Can’t read this format', 'Reads this format'],
         examples: [
           'The latest Nook reads the original vault in its existing format.',
           'The latest Nook cannot read this format directly. A verified matching release reads the original vault.',
@@ -476,6 +478,13 @@ catalogTest(
           const vault = drawing.getByTestId('example-vault')
           await expect(readers).toHaveCount(index + 1)
           await expect(vault).toHaveCount(1)
+          if (index === 1) {
+            for (const outcome of view.outcomes) {
+              await expect(
+                drawing.getByText(outcome, { exact: true }),
+              ).toBeVisible()
+            }
+          }
           const vaultLeft = await vault.evaluate(
             (el) => el.getBoundingClientRect().left,
           )
