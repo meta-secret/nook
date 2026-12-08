@@ -180,9 +180,9 @@
         {t(K.ReleaseCatalogChooser)}
       </h1>
     </div>
-    <RunningBuild {build} {t} />
-    <LocalStorageVersions {check} oncheck={checkDevice} {t} />
     <ReleaseCompatibility
+      {listing}
+      oncheck={checkDevice}
       {check}
       onbrowse={() => {
         check = { phase: DeviceCheckPhase.Idle }
@@ -191,6 +191,8 @@
       onselect={selectCopy}
       {t}
     />
+    <RunningBuild {build} {t} />
+    <LocalStorageVersions {check} {t} />
     <section aria-label={t(K.ReleaseCatalogAvailable)}>
       {#await listing}
         <p role="status" class="py-3 text-sm">{t(K.ReleaseCatalogLoading)}</p>

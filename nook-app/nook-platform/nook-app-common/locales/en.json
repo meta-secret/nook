@@ -2919,6 +2919,13 @@
   "compatibility": {
     "browse": "Browse releases without checking a copy",
     "title": "Choosing a release for your vault",
+    "guide_latest": "Latest Nook release",
+    "guide_reader": "For your stored format",
+    "guide_idle": "Check this device to find a release that reads your local copy as stored.",
+    "guide_open": "Open matching release",
+    "guide_no_match": "No verified reader found for this copy.",
+    "guide_latest_direct": "Reads this copy as stored.",
+    "guide_latest_unavailable": "No verified latest release.",
     "upgrade_heading": "After you confirm an upgrade",
     "guide": "Nook upgrades a separate copy and keeps your original vault.",
     "source_vault": "Your vault",

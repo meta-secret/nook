@@ -276,7 +276,7 @@ catalogTest(
     await disableLoginAutoUnlock(page)
     await page.goto(new URL('/releases/', old.origin).href)
     const originalReader = page.getByRole('link', {
-      name: 'Open original Simple release v3.0.1',
+      name: 'Open matching release v3.0.1',
     })
     const archiveReader = page.getByRole('link', {
       name: 'Open Nook v3.0.1',
@@ -319,7 +319,7 @@ catalogTest(
     await expect(chooser.getByTestId('device-format-result')).toBeVisible()
     await expect(
       chooser.getByRole('link', {
-        name: 'Открыть исходную версию Simple v3.0.1',
+        name: 'Открыть подходящую версию v3.0.1',
       }),
     ).toHaveAttribute('href', '/simple/')
     await language.click()
@@ -428,7 +428,7 @@ catalogTest(
 )
 
 catalogTest(
-  'illustrates a confirmed vault upgrade on phones in both languages',
+  'shows latest and matching releases before device inspection on phones in both languages',
   async ({ page }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -438,20 +438,24 @@ catalogTest(
       {
         width: 320,
         path: '/releases/ru',
-        title: 'После подтверждения обновления',
-        text: 'Nook обновит отдельную копию и сохранит исходное хранилище.',
+        title: 'Выбор версии для хранилища',
+        text: 'Для вашего формата',
       },
       {
         width: 430,
         path: '/releases/',
-        title: 'After you confirm an upgrade',
-        text: 'Nook upgrades a separate copy and keeps your original vault.',
+        title: 'Choosing a release for your vault',
+        text: 'For your stored format',
       },
     ]) {
       await page.setViewportSize({ width: view.width, height: 844 })
       await page.goto(view.path)
       const guide = page.getByRole('region', { name: view.title })
-      await expect(guide.getByRole('img', { name: view.text })).toBeVisible()
+      await expect(guide.getByRole('heading', { name: view.text })).toBeVisible()
+      await expect(guide).toContainText('v3.0.1')
+      await expect(guide.getByRole('img')).toHaveCount(0)
+      await expect(guide.getByTestId('check-device-formats')).toBeVisible()
+      await expect(page.locator('main > section').first()).toHaveAccessibleName(view.title)
       const appVersion = page.getByTestId('release-running-build')
       const appSchema = page.getByTestId('release-running-schema')
       await expect(appVersion).toBeVisible()
