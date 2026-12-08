@@ -113,7 +113,18 @@ test.describe('local vault', () => {
     await expect(page.getByTestId('bitwarden-import-section')).toBeHidden()
     for (const [category, providers] of [
       ['browsers', ['apple-passwords', 'chrome-passwords']],
-      ['managers', ['onepassword', 'bitwarden', 'dashlane', 'keeper', 'keepassxc', 'lastpass', 'proton-pass']],
+      [
+        'managers',
+        [
+          'onepassword',
+          'bitwarden',
+          'dashlane',
+          'keeper',
+          'keepassxc',
+          'lastpass',
+          'proton-pass',
+        ],
+      ],
     ] as const) {
       const choice = page.getByTestId(`import-category-${category}`)
       await expect(page.getByTestId('dashboard-import-back')).toBeVisible()
@@ -121,7 +132,9 @@ test.describe('local vault', () => {
       await choice.click()
       await expect(page.getByTestId('dashboard-import-back')).toBeHidden()
       if (category === 'managers') {
-        await expect(page.locator('[data-testid^="import-source-shortcut-"]')).toHaveText(['1Password', 'Proton Pass', 'Bitwarden', 'LastPass'])
+        await expect(
+          page.locator('[data-testid^="import-source-shortcut-"]'),
+        ).toHaveText(['1Password', 'Proton Pass', 'Bitwarden', 'LastPass'])
       }
       for (const provider of providers) {
         const panel = page.getByTestId(`${provider}-import-panel`)
@@ -138,14 +151,20 @@ test.describe('local vault', () => {
           if (category === 'browsers') await expect(picker).toHaveCount(0)
           await page.getByTestId(`import-source-shortcut-${provider}`).click()
         }
-        await expect(page.locator('[data-testid="dashboard-vault-import"] input[type="file"]')).toHaveCount(1)
+        await expect(
+          page.locator(
+            '[data-testid="dashboard-vault-import"] input[type="file"]',
+          ),
+        ).toHaveCount(1)
         await expect(panel).toBeVisible()
       }
       await page.getByTestId('import-category-back').click()
       await expect(choice).toBeFocused()
     }
     await page.getByTestId('import-category-codes').click()
-    await expect(page.getByTestId('google-authenticator-import-panel')).toBeVisible()
+    await expect(
+      page.getByTestId('google-authenticator-import-panel'),
+    ).toBeVisible()
     await expect(
       page.getByTestId('google-authenticator-import-submit'),
     ).toBeDisabled()

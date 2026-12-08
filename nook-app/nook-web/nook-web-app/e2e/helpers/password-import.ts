@@ -11,11 +11,17 @@ export async function openPasswordManagerImport(
   const option = page.getByTestId(`import-source-option-${providerId}`)
   const selector = page.getByTestId('import-source-select')
   const browser = ['apple-passwords', 'chrome-passwords'].includes(providerId)
-  const currentCategory = page.getByTestId(browser ? 'apple-passwords-import-panel' : 'onepassword-import-panel')
+  const currentCategory = page.getByTestId(
+    browser ? 'apple-passwords-import-panel' : 'onepassword-import-panel',
+  )
   if (!(await currentCategory.isVisible())) {
     const back = page.getByTestId('import-category-back')
     if (await back.isVisible()) await back.click()
-    await page.getByTestId(browser ? 'import-category-browsers' : 'import-category-managers').click()
+    await page
+      .getByTestId(
+        browser ? 'import-category-browsers' : 'import-category-managers',
+      )
+      .click()
   }
   const shortcut = page.getByTestId(`import-source-shortcut-${providerId}`)
   if (await shortcut.isVisible()) {

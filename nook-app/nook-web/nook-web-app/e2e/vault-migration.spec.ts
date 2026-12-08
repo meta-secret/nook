@@ -337,8 +337,12 @@ catalogTest(
       .getByRole('listitem')
       .filter({ hasText: 'v3.0.1' })
     await expect(originalRow.getByText('Reads as stored')).toBeVisible()
-    await expect(originalRow.locator('.format-fact').first()).toContainText('Vault 1.0.0')
-    await expect(originalRow.locator('.format-fact').nth(1)).toContainText('Keyring 1.0.0')
+    await expect(originalRow.locator('.format-fact').first()).toContainText(
+      'Vault 1.0.0',
+    )
+    await expect(originalRow.locator('.format-fact').nth(1)).toContainText(
+      'Keyring 1.0.0',
+    )
     await expect(originalRow).not.toContainText('→')
     await originalReader.click()
     await expect(page).toHaveURL(old.href)
@@ -535,7 +539,8 @@ catalogTest(
       const keyringValue = local.getByTestId('release-keyring-schema')
       const vaultBox = await vaultValue.boundingBox()
       const keyringBox = await keyringValue.boundingBox()
-      if (!vaultBox || !keyringBox) throw new Error('Missing local format tiles')
+      if (!vaultBox || !keyringBox)
+        throw new Error('Missing local format tiles')
       expect(vaultBox.y).toBe(keyringBox.y)
       expect(vaultBox.x + vaultBox.width).toBeLessThan(keyringBox.x)
       await expect(check).toBeFocused()

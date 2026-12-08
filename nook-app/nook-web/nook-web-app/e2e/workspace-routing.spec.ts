@@ -391,7 +391,9 @@ test.describe('persistent workspace routing', () => {
     const switcher = page.getByTestId('identity-switcher')
     await switcher.press('Enter')
     if (await versions.count()) {
-      await expect(versions).toHaveAccessibleName(/Nook versions v\d+\.\d+\.\d+/)
+      await expect(versions).toHaveAccessibleName(
+        /Nook versions v\d+\.\d+\.\d+/,
+      )
       await expect(versions).toHaveAttribute('href', '/releases/')
       await page.getByTestId('access-check-open-btn').focus()
       await page.keyboard.press('Tab')
@@ -496,7 +498,11 @@ test.describe('persistent workspace routing', () => {
     await openOpenVaultPanel(page)
     await page.getByTestId('vault-panel-import').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(page.getByTestId('identity-card-vault').getByTestId('import-category-managers')).toBeVisible()
+    await expect(
+      page
+        .getByTestId('identity-card-vault')
+        .getByTestId('import-category-managers'),
+    ).toBeVisible()
     await page.getByTestId('dashboard-import-back').click()
     await expect(page.getByTestId('vault-panel-import')).toBeFocused()
     await expect(page.getByTestId('identities-workspace')).toBeVisible()

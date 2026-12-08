@@ -1,3 +1,4 @@
+import { SvelteURL } from "svelte/reactivity";
 import { simpleReleaseArchive } from "$lib/app/release-archive";
 import { AppLogsLocation } from "$lib/app/logs-api";
 import {
@@ -135,14 +136,21 @@ export class VaultAppRouteCoordinator {
       new VaultWorkspaceActions(this.request.vault).applyWorkspaceRoute(
         workspaceRouteRequest,
       );
-      const path = new URL(WorkspaceLocation.current(route).path, window.location.origin);
+      const path = new SvelteURL(
+        WorkspaceLocation.current(route).path,
+        window.location.origin,
+      );
       const versionsPanel =
-        (route === WorkspaceRoute.Identities || route === WorkspaceRoute.Vault || route === WorkspaceRoute.Setup) &&
+        (route === WorkspaceRoute.Identities ||
+          route === WorkspaceRoute.Vault ||
+          route === WorkspaceRoute.Setup) &&
         simpleReleaseArchive.supported &&
-        new URL(window.location.href).searchParams.get("panel") === "versions";
+        new SvelteURL(window.location.href).searchParams.get("panel") ===
+          "versions";
       if (versionsPanel) path.searchParams.set("panel", "versions");
+      const emptyState: { dashboardVersions?: boolean } = {};
       history.replaceState(
-        versionsPanel && history.state?.dashboardVersions ? { dashboardVersions: true } : {},
+        versionsPanel ? history.state : emptyState,
         "",
         path,
       );

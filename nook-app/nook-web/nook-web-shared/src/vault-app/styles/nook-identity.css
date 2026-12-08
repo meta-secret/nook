@@ -489,7 +489,10 @@
     }
     .nk-terminal-diagram {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(1rem, 0.3fr) minmax(
+          0,
+          1fr
+        ) minmax(1rem, 0.3fr) minmax(0, 1fr);
       align-items: start;
       gap: 0;
       padding: 0.75rem var(--hero-inset);
@@ -783,9 +786,16 @@
     justify-content: flex-end;
   }
   @container (max-width: 36rem) {
-    .vault-action-bar { flex-direction: column; align-items: stretch; }
-    .vault-action-bar > button { align-self: start; }
-    .vault-action-bar > .vault-actions { justify-content: start; }
+    .vault-action-bar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .vault-action-bar > button {
+      align-self: start;
+    }
+    .vault-action-bar > .vault-actions {
+      justify-content: start;
+    }
   }
   .vault-actions {
     display: flex;
@@ -824,9 +834,17 @@
     height: 1rem;
     color: var(--muted-foreground);
   }
-  .vault-action:hover:enabled { background-color: var(--accent); color: var(--foreground); }
-  .vault-action:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
-  .vault-action:disabled { opacity: 0.55; }
+  .vault-action:hover:enabled {
+    background-color: var(--accent);
+    color: var(--foreground);
+  }
+  .vault-action:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+  .vault-action:disabled {
+    opacity: 0.55;
+  }
   /* Page bar: a framed tab on the access gate, a flat band in the shell. */
   .nk-page-bar {
     padding: 0.875rem 1.125rem 0.875rem 1.375rem;
