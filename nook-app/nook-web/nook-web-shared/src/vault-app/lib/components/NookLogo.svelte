@@ -1,16 +1,32 @@
 <script lang="ts">
+  import NookIcon from '$web-shared/components/NookIcon.svelte'
   import { ApplicationPath } from '$lib/runtime/routes'
   import { LogoSize } from './nook-logo-state'
 
-  let { size = LogoSize.Small, alt = 'Nook' }: {
+  let {
+    size = LogoSize.Small,
+    class: className = '',
+  }: {
     size?: LogoSize
-    alt?: string
+    class?: string
   } = $props()
+
+  const sizeClass = $derived(
+    size === LogoSize.Large
+      ? 'size-24'
+      : size === LogoSize.Medium
+        ? 'size-14'
+        : 'size-10',
+  )
 </script>
 
-<img
-  src={ApplicationPath.current.link('/nook-cipher-rotor.webp')}
-  {alt}
-  class="shrink-0 object-contain {size === LogoSize.Medium ? 'size-14' : 'size-10'}"
+<div
+  class="nook-logo relative inline-flex shrink-0 items-center justify-center {sizeClass} {className}"
   data-testid="nook-logo"
-/>
+>
+  <NookIcon
+    src={ApplicationPath.current.link('/nook-cipher-rotor.webp')}
+    alt="Nook"
+    class="size-full object-contain"
+  />
+</div>

@@ -1,7 +1,7 @@
 # Nook
 
 <p align="center">
-  <img src="nook-app/nook-web/nook-web-app/public/nook-logo-dark-transparent.png" alt="Nook logo" width="240">
+  <img src="nook-app/nook-web/nook-web-app/public/nook-cipher-rotor.png" alt="Nook logo" width="240">
 </p>
 
 <p align="center"><strong>Keys, not accounts.</strong></p>

@@ -95,10 +95,10 @@ export type CreateExtensionManifestArgs = {
 }
 
 const iconSet: ManifestIconSet = {
-  [ManifestIconSize.Small]: 'icons/nook.png',
-  [ManifestIconSize.Medium]: 'icons/nook.png',
-  [ManifestIconSize.Large]: 'icons/nook.png',
-  [ManifestIconSize.Store]: 'icons/nook.png',
+  [ManifestIconSize.Small]: 'icons/nook-16.png',
+  [ManifestIconSize.Medium]: 'icons/nook-32.png',
+  [ManifestIconSize.Large]: 'icons/nook-48.png',
+  [ManifestIconSize.Store]: 'icons/nook-128.png',
 }
 
 export function createManifest(
