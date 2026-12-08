@@ -870,7 +870,14 @@ catalogTest(
     await expect(rows.nth(1).getByRole('link')).toHaveAccessibleDescription(
       /Original format → Upgraded format/,
     )
-    await expect(rows.nth(2)).toContainText('Original Simple release')
+    const original = rows.nth(2)
+    await expect(original).toContainText('Original Simple release')
+    const source = original.locator('details')
+    await source.locator('summary').press('Enter')
+    await expect(source.locator('code')).toHaveText(historical.commit)
+    await expect(original.getByRole('link')).toHaveAttribute('href', '/simple/')
+    await source.locator('summary').press('Space')
+    await expect(source.locator('code')).toBeHidden()
     await page
       .getByRole('button', { name: 'All versions (103)' })
       .press('Enter')

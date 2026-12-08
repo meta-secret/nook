@@ -6,7 +6,8 @@
     ChevronDown,
     Info,
     Search,
-    Tag,
+    Vault,
+    KeyRound,
   } from '@lucide/svelte'
   import { translate_key, type NookAppLocale } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
@@ -90,7 +91,9 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const t = (key: I18nKey) => translate_key(locale, key)
-  const returnHref = ApplicationPath.current.link(simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/')
+  const returnHref = ApplicationPath.current.link(
+    simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
+  )
   function close() {
     if (embedded) window.history.back()
     else window.location.assign(returnHref)
@@ -151,7 +154,11 @@
     >
       <NookLogo alt="" /> Nook
       {#if brandVersion}
-        <span data-testid="header-build-version" class="max-w-32 break-all text-xs font-medium text-muted-foreground">v{brandVersion}</span>
+        <span
+          data-testid="header-build-version"
+          class="max-w-32 break-all text-xs font-medium text-muted-foreground"
+          >v{brandVersion}</span
+        >
       {/if}
     </a>
     <HeaderLanguageSelect
@@ -269,7 +276,7 @@
                 {t(K.ReleaseCatalogNoMatches)}
               </p>
             {:else}
-              <ul class="nk-list divide-y divide-border">
+              <ul class="grid gap-2">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
                   {@const compatibility = compatibilityRows.get(release.tag)}
                   {@const compatibilityId = compatibility
@@ -283,73 +290,117 @@
                     release.migration.kind === kinds.boundary && !compatibility
                       ? 'format-' + release.tag
                       : ''}
-                  <li class="relative">
-                    {#snippet releaseLabel()}
-                      <Tag
-                        class="size-5 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span class="min-w-0 flex-1">
-                        <strong
-                          class="block break-all text-base font-semibold leading-tight tabular-nums"
-                          >{release.tag}</strong
+                  <li class="relative rounded-lg border border-border bg-card">
+                    <div class="release-head">
+                      <strong
+                        class="min-w-0 break-all text-lg font-semibold leading-tight tabular-nums"
+                        >{release.tag}</strong
+                      >
+                      {#if !release.active && compatibility?.status !== compatibilityKinds.incompatible && !(selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
+                        <a
+                          href={release.path}
+                          referrerpolicy="no-referrer"
+                          aria-describedby={[
+                            statusId,
+                            formatId,
+                            compatibilityId,
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          aria-label={t(K.ReleaseCatalogOpen) +
+                            ' ' +
+                            release.tag}
+                          class="release-open"
                         >
-                        {#if release.latest || release.baseline}
+                          {t(K.ReleaseCatalogOpen)}
+                          <ArrowRight
+                            class="size-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      {/if}
+                    </div>
+                    {#if release.latest || release.baseline || release.active}
+                      <div id={statusId || undefined} class="release-badges">
+                        {#if release.active}
                           <span
-                            id={statusId}
-                            class="mt-0.5 flex flex-wrap gap-x-2 text-xs leading-tight text-muted-foreground"
+                            ><Check class="size-3.5" aria-hidden="true" />{t(
+                              K.ReleaseCatalogCurrent,
+                            )}</span
                           >
-                            {#if release.latest}<span
-                                >{t(K.ReleaseCatalogLatest)}</span
-                              >{/if}
-                            {#if release.baseline}<span
-                                >{t(K.ReleaseCatalogBaseline)}</span
-                              >{/if}
-                          </span>
                         {/if}
-                      </span>
-                    {/snippet}
+                        {#if release.latest}<span
+                            >{t(K.ReleaseCatalogLatest)}</span
+                          >{/if}
+                        {#if release.baseline}<span
+                            >{t(K.ReleaseCatalogBaseline)}</span
+                          >{/if}
+                      </div>
+                    {/if}
                     {#snippet migrationNote()}
                       {#if compatibility && selectedGroup}
                         <span
                           id={compatibilityId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs"
+                          class="block border-t border-border px-3 py-2.5 text-sm"
                         >
-                          <span class="block font-semibold">
+                          <span class="block font-medium">
                             {t(
                               compatibility.status === compatibilityKinds.direct
-                                ? simpleReleaseArchive.directLabel(selectedGroup.contents)
-                                : (compatibilityLabels.get(
+                                ? simpleReleaseArchive.directLabel(
+                                    selectedGroup.contents,
+                                  )
+                                : compatibilityLabels.get(
                                     compatibility.status,
-                                  ) || K.CompatibilityUnknown),
+                                  ) || K.CompatibilityUnknown,
                             )}
                           </span>
                           <span
-                            class="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground"
+                            class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
                           >
                             {#if selectedGroup.vaultStorage.status === StorageObservationStatus.Observed}
-                              <span
-                                >{t(K.ReleaseCatalogVaultSchema)}
-                                {selectedGroup.vaultStorage
-                                  .version}{#if 'version' in compatibility.migrationTarget}
-                                  → {compatibility.migrationTarget.version}{/if}</span
+                              <span class="format-fact"
+                                ><Vault
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.ReleaseCatalogVaultSchema)}
+                                  {selectedGroup.vaultStorage
+                                    .version}{#if 'version' in compatibility.migrationTarget}
+                                    → {compatibility.migrationTarget
+                                      .version}{/if}</span
+                                ></span
                               >
                             {:else if 'version' in compatibility.migrationTarget}
-                              <span
-                                >{t(K.CompatibilityTargetVaultSchema)}
-                                {compatibility.migrationTarget.version}</span
+                              <span class="format-fact"
+                                ><Vault
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.CompatibilityTargetVaultSchema)}
+                                  {compatibility.migrationTarget.version}</span
+                                ></span
                               >
                             {/if}
                             {#if selectedGroup.keyringStorage.status === StorageObservationStatus.Observed}
-                              <span
-                                >{t(K.ReleaseCatalogKeyringSchema)}
-                                {selectedGroup.keyringStorage.version}</span
+                              <span class="format-fact"
+                                ><KeyRound
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.ReleaseCatalogKeyringSchema)}
+                                  {selectedGroup.keyringStorage.version}</span
+                                ></span
                               >
                             {:else if selectedGroup.keyringStorage.status === StorageObservationStatus.Unsupported}
-                              <span
-                                >{t(K.ReleaseCatalogEnvelopeVersion)}
-                                {selectedGroup.keyringStorage
-                                  .envelopeVersion}</span
+                              <span class="format-fact"
+                                ><KeyRound
+                                  aria-hidden="true"
+                                  class="size-3.5 shrink-0"
+                                /><span
+                                  >{t(K.ReleaseCatalogEnvelopeVersion)}
+                                  {selectedGroup.keyringStorage
+                                    .envelopeVersion}</span
+                                ></span
                               >
                             {/if}
                           </span>
@@ -358,7 +409,7 @@
                       {#if release.migration.kind === kinds.boundary && !compatibility}
                         <span
                           id={formatId}
-                          class="block pb-2.5 pl-11 pr-3 text-xs text-muted-foreground"
+                          class="block border-t border-border px-3 py-2 text-sm text-muted-foreground"
                         >
                           {t(K.ReleaseCatalogMigration)} · {t(
                             formatLabel(release.migration.from),
@@ -366,50 +417,13 @@
                         </span>
                       {/if}
                     {/snippet}
-                    {#if release.active || compatibility?.status === compatibilityKinds.incompatible || (selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
-                      <div class="mr-11">
-                        <div class="flex min-h-14 items-center gap-2.5 px-3">
-                          {@render releaseLabel()}
-                          {#if release.active}
-                            <span
-                              class="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                              ><Check class="size-3.5" aria-hidden="true" />{t(
-                                K.ReleaseCatalogCurrent,
-                              )}</span
-                            >
-                          {/if}
-                        </div>
-                        {@render migrationNote()}
-                      </div>
-                    {:else}
-                      <a
-                        href={release.path}
-                        referrerpolicy="no-referrer"
-                        aria-describedby={[statusId, formatId, compatibilityId]
-                          .filter(Boolean)
-                          .join(' ')}
-                        aria-label={t(K.ReleaseCatalogOpen) + ' ' + release.tag}
-                        class="group mr-11 block hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                      >
-                        <span class="flex min-h-14 items-center gap-2.5 px-3">
-                          {@render releaseLabel()}
-                          <span
-                            class="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold group-hover:underline group-focus-visible:underline"
-                            >{t(K.ReleaseCatalogOpen)}<ArrowRight
-                              class="size-4"
-                              aria-hidden="true"
-                            /></span
-                          >
-                        </span>
-                        {@render migrationNote()}
-                      </a>
-                    {/if}
+                    {@render migrationNote()}
                     <details class="group">
                       <summary
                         aria-label={release.tag +
                           ' · ' +
                           t(K.ReleaseCatalogSource)}
-                        class="absolute right-0 top-0 flex min-h-14 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground before:absolute before:inset-y-3.5 before:left-0 before:border-l before:border-border hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+                        class="absolute right-1 top-1 flex min-h-11 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground rounded-md group-open:bg-muted group-open:text-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
                       >
                         <Info class="size-4" aria-hidden="true" />
                       </summary>
@@ -448,3 +462,55 @@
     </section>
   </main>
 </div>
+
+<style>
+  .release-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 3.25rem;
+    padding: 0.25rem 3.125rem 0.25rem 0.75rem;
+  }
+  .release-open {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .release-open:hover {
+    background: var(--accent);
+  }
+  .release-open:focus-visible {
+    outline: 2px solid var(--ring);
+  }
+  .release-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    padding: 0 0.75rem 0.65rem;
+  }
+  .release-badges span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 0.25rem;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    padding: 0.15rem 0.4rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+  .format-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
