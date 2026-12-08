@@ -548,9 +548,9 @@ catalogTest(
       await expect(schemas.getByTestId('release-running-schema')).toHaveText(
         '1.0.0',
       )
-      const left = (element: Element) => element.getBoundingClientRect().left
-      expect(await appSchema.evaluate(left)).toBe(
-        await keyringSchema.evaluate(left),
+      const top = (element: Element) => element.getBoundingClientRect().top
+      expect(await appSchema.evaluate(top)).toBe(
+        await keyringSchema.evaluate(top),
       )
       const metadata = page.locator(
         'section[aria-labelledby="running-build"] details',

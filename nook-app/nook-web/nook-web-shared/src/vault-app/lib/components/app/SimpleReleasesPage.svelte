@@ -176,7 +176,7 @@
       </h1>
     </div>
     <ReleaseGuide {t} />
-    <RunningBuild {build} {t} />
+    <RunningBuild {build} {colorMode} {t} />
     <LocalStorageVersions
       oncheck={checkDevice}
       {check}
