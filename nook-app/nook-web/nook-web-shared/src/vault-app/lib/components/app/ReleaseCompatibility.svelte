@@ -52,12 +52,14 @@
   {/if}
 </span>
 {#if selectedGroup}
-  <div class="border-t border-border py-3 text-sm">
-    <h3 class="font-semibold">{t(K.CompatibilityGuideLatest)}</h3>
+  <div
+    class="mt-4 border-t border-border pt-3 text-sm"
+    data-testid="device-format-result"
+  >
     {#if 'release' in selectedGroup.guidance.latest}
       {@const latest = selectedGroup.guidance.latest.release}
       <p class="mt-1 text-sm">
-        <strong>{latest.tag}</strong>
+        <strong>{t(K.CompatibilityGuideLatest)} {latest.tag}</strong><br />
         {t(
           latest.status === kinds.direct
             ? simpleReleaseArchive.directLabel(selectedGroup.contents)
@@ -71,40 +73,37 @@
     {:else}
       <p class="text-sm">{t(K.CompatibilityGuideLatestUnavailable)}</p>
     {/if}
-    <h3 class="mt-3 font-semibold">{t(K.CompatibilityGuideReader)}</h3>
-    {#if 'release' in selectedGroup.guidance.directReader}
-      {@const reader = selectedGroup.guidance.directReader.release}
-      <a
-        class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-        href={reader.path}
-        data-testid="matching-reader"
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
+      {#if 'release' in selectedGroup.guidance.directReader}
+        {@const reader = selectedGroup.guidance.directReader.release}
+        <a
+          class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+          href={reader.path}
+          data-testid="matching-reader"
+        >
+          {t(K.CompatibilityGuideOpen)}
+          {reader.tag}
+          <ArrowUpRight class="size-4" aria-hidden="true" />
+        </a>
+      {:else}
+        <p class="text-sm">
+          {t(
+            check.phase === DeviceCheckPhase.Complete &&
+              !check.report.catalogAvailable
+              ? K.CompatibilityCatalogUnavailable
+              : K.CompatibilityGuideNoMatch,
+          )}
+        </p>
+      {/if}
+      <button
+        type="button"
+        class="min-h-11 text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+        onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
       >
-        {t(K.CompatibilityGuideOpen)}
-        {reader.tag}
-        <ArrowUpRight class="size-4" aria-hidden="true" />
-      </a>
-    {:else}
-      <p class="text-sm">
-        {t(
-          check.phase === DeviceCheckPhase.Complete &&
-            !check.report.catalogAvailable
-            ? K.CompatibilityCatalogUnavailable
-            : K.CompatibilityGuideNoMatch,
-        )}
-      </p>
-    {/if}
-  </div>
-{/if}
-{#if check.phase === DeviceCheckPhase.Unavailable}
-  <p role="status" class="pb-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
-{:else if check.phase === DeviceCheckPhase.Complete}
-  {@const { report, selection } = check}
-  {@const group = report.groups[selection]}
-  <div
-    data-testid="device-format-result"
-    class="border-t border-border py-3 text-sm"
-  >
-    {#if group}
+    </div>
+    {#if check.phase === DeviceCheckPhase.Complete}
+      {@const report = check.report}
+      {@const group = selectedGroup}
       {#if !report.inventoryComplete}<p role="status" class="mt-1 text-xs">
           {t(K.CompatibilityPartial)}
         </p>{/if}
@@ -114,19 +113,19 @@
           {t(K.CompatibilityStagedRecovery)}
         </p>
       {/if}
-      <button
-        type="button"
-        class="flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-        onclick={onbrowse}>{t(K.CompatibilityBrowse)}</button
-      >
-    {:else}
-      <p role="status">
-        {t(
-          report.inventoryComplete
-            ? K.CompatibilityEmpty
-            : K.CompatibilityUnavailable,
-        )}
-      </p>
     {/if}
+  </div>
+{:else if check.phase === DeviceCheckPhase.Unavailable}
+  <p role="status" class="mt-3 text-sm">{t(K.CompatibilityUnavailable)}</p>
+{:else if check.phase === DeviceCheckPhase.Complete}
+  {@const report = check.report}
+  <div data-testid="device-format-result" class="mt-3 text-sm">
+    <p role="status">
+      {t(
+        report.inventoryComplete
+          ? K.CompatibilityEmpty
+          : K.CompatibilityUnavailable,
+      )}
+    </p>
   </div>
 {/if}

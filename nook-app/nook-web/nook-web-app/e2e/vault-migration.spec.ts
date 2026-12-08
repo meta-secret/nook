@@ -305,7 +305,7 @@ catalogTest(
       await expect(archiveReader).toHaveCount(0)
       await page
         .getByRole('button', {
-          name: 'Browse releases without checking a copy',
+          name: 'Clear results',
         })
         .click()
       await expect(archiveReader).toHaveAttribute('href', '/simple/')
@@ -530,6 +530,13 @@ catalogTest(
       await expect(local.getByTestId('release-vault-schema')).toHaveText(
         view.emptyVault,
       )
+      const vaultValue = local.getByTestId('release-vault-schema')
+      const keyringValue = local.getByTestId('release-keyring-schema')
+      const vaultBox = await vaultValue.boundingBox()
+      const keyringBox = await keyringValue.boundingBox()
+      if (!vaultBox || !keyringBox) throw new Error('Missing local format tiles')
+      expect(vaultBox.y).toBe(keyringBox.y)
+      expect(vaultBox.x + vaultBox.width).toBeLessThan(keyringBox.x)
       await expect(check).toBeFocused()
       expect(await guide.innerHTML()).toBe(guideBefore)
       expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
