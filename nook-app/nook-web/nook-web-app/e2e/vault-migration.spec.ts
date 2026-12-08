@@ -469,7 +469,19 @@ catalogTest(
       for (const [index, summary] of view.examples.entries()) {
         if (index) await page.keyboard.press('ArrowRight')
         await expect(choices.nth(index)).toBeChecked()
-        await expect(guide.getByRole('img', { name: summary })).toBeVisible()
+        const drawing = guide.getByRole('img', { name: summary })
+        await expect(drawing).toBeVisible()
+        const caption = guide.getByText(summary, { exact: true })
+        await expect(caption).toBeVisible()
+        const controls = await guide.getByRole('group').boundingBox()
+        const explanation = await caption.boundingBox()
+        const diagram = await drawing.boundingBox()
+        if (!controls || !explanation || !diagram)
+          throw new Error('Missing example layout')
+        expect(controls.y + controls.height).toBeLessThanOrEqual(explanation.y)
+        expect(explanation.y + explanation.height).toBeLessThanOrEqual(
+          diagram.y,
+        )
       }
       const guideBefore = await guide.innerHTML()
       const local = page.getByRole('region', { name: view.localTitle })
