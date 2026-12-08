@@ -29,6 +29,14 @@ impl ConfiguredVaultApplication {
             ApplicationConfiguration::Configured(value) if value.application == nook_core::VaultApplication::Simple))
     }
 
+    /// Unified development writes the same baseline database as the original Simple app.
+    /// Its chooser may inspect known local copies without acquiring Simple migration access.
+    pub(crate) fn can_inspect_simple_copies() -> bool {
+        CONFIGURED_APPLICATION.with(|configured| matches!(configured.get(),
+            ApplicationConfiguration::Configured(value) if matches!(value.application,
+                nook_core::VaultApplication::Simple | nook_core::VaultApplication::UnifiedDevelopment)))
+    }
+
     pub fn configure_vault_application(application: nook_core::VaultApplication) {
         CONFIGURED_APPLICATION.with(|configured| match configured.get() {
             ApplicationConfiguration::Unconfigured => configured.set(
@@ -67,6 +75,29 @@ mod tests {
     use super::ConfiguredVaultApplication;
     use nook_core::VaultApplication;
     use std::{panic, thread};
+
+    #[test]
+    fn inventory_access_is_independent_of_simple_mutation_access() -> anyhow::Result<()> {
+        for (application, inventory, simple) in [
+            (VaultApplication::UnifiedDevelopment, true, false),
+            (VaultApplication::Simple, true, true),
+            (VaultApplication::Sentinel, false, false),
+            (VaultApplication::Extension, false, false),
+        ] {
+            thread::spawn(move || {
+                assert!(!ConfiguredVaultApplication::can_inspect_simple_copies());
+                ConfiguredVaultApplication::configure_vault_application(application);
+                assert_eq!(
+                    ConfiguredVaultApplication::can_inspect_simple_copies(),
+                    inventory
+                );
+                assert_eq!(ConfiguredVaultApplication::simple_configured(), simple);
+            })
+            .join()
+            .map_err(|_| anyhow::anyhow!("inventory capability test thread panicked"))?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn application_configuration_is_idempotent_and_immutable() -> anyhow::Result<()> {
