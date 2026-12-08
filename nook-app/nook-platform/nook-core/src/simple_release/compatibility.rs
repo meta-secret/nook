@@ -211,14 +211,14 @@ impl SimpleReleaseCapabilities {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SimpleMigrationTarget {
     Available { version: String },
     Unavailable,
 }
 
-#[derive(Debug, Serialize, Tsify)]
+#[derive(Clone, Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityRow {
     pub tag: String,
@@ -230,8 +230,63 @@ pub struct SimpleCompatibilityRow {
 }
 
 #[derive(Debug, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleDirectReader {
+    Available { release: SimpleCompatibilityRow },
+    NoVerifiedMatch,
+    CatalogUnavailable,
+}
+
+#[derive(Debug, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SimpleLatestReader {
+    Available { release: SimpleCompatibilityRow },
+    Unavailable,
+}
+
+#[derive(Debug, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct SimpleReleaseGuidance {
+    pub direct_reader: SimpleDirectReader,
+    pub latest: SimpleLatestReader,
+}
+
+impl SimpleReleaseGuidance {
+    fn from_rows(
+        rows: &[SimpleCompatibilityRow],
+        latest_tag: Option<&str>,
+        catalog_available: bool,
+    ) -> Self {
+        // Catalog validation supplies descending SemVer order and designates a unique latest.
+        let direct_reader = match rows
+            .iter()
+            .find(|row| row.status == SimpleCompatibilityStatus::Direct)
+        {
+            Some(release) => SimpleDirectReader::Available {
+                release: release.clone(),
+            },
+            None if catalog_available => SimpleDirectReader::NoVerifiedMatch,
+            None => SimpleDirectReader::CatalogUnavailable,
+        };
+        let latest = rows
+            .iter()
+            .find(|row| Some(row.tag.as_str()) == latest_tag)
+            .map_or(SimpleLatestReader::Unavailable, |release| {
+                SimpleLatestReader::Available {
+                    release: release.clone(),
+                }
+            });
+        Self {
+            direct_reader,
+            latest,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityGroup {
+    pub guidance: SimpleReleaseGuidance,
     pub vault_storage: SimpleVaultStorage,
     pub keyring_storage: SimpleKeyringStorage,
     pub format: VaultGenerationFormat,
@@ -381,8 +436,13 @@ impl SimpleCompatibilityReport {
                     && g.keyring != SimpleKeyringHeader::Unknown
             })
         });
+        let latest_tag = releases
+            .iter()
+            .flatten()
+            .find(|(row, _)| row.latest)
+            .map(|(row, _)| row.tag.as_str());
         for generation in observed.values().filter(|g| g.has_observation()) {
-            let rows = releases
+            let rows: Vec<_> = releases
                 .iter()
                 .flatten()
                 .map(|(row, reader)| {
@@ -408,6 +468,11 @@ impl SimpleCompatibilityReport {
             let vault_storage = generation.contents.vault_storage(generation.format);
             let keyring_storage = generation.keyring.storage(generation.identity_evidence);
             report.groups.push(SimpleCompatibilityGroup {
+                guidance: SimpleReleaseGuidance::from_rows(
+                    &rows,
+                    latest_tag,
+                    report.catalog_available,
+                ),
                 vault_storage,
                 keyring_storage,
                 format: generation.format,
@@ -549,6 +614,71 @@ mod tests {
     ) -> Vec<SimpleCompatibilityStatus> {
         rows(report, format).map(|r| r.status).collect()
     }
+    #[test]
+    fn guidance_uses_newest_verified_direct_reader_and_independent_latest_status() {
+        let entries = [
+            entry("v3.0.1", Baseline),
+            entry("v4.0.0", Isolated),
+            entry("v3.7.0", Baseline),
+        ];
+        let checked = report(&entries, vec![vault(Baseline), absent(Isolated)]);
+        let [group] = checked.groups.as_slice() else {
+            panic!("expected the original copy")
+        };
+        let SimpleDirectReader::Available { release: direct } = &group.guidance.direct_reader
+        else {
+            panic!("expected a direct reader")
+        };
+        assert_eq!(direct.tag, "v3.7.0");
+        let SimpleLatestReader::Available { release: latest } = &group.guidance.latest else {
+            panic!("expected the catalog latest")
+        };
+        assert_eq!(latest.tag, "v4.0.0");
+        assert_eq!(latest.status, Migration);
+    }
+
+    #[test]
+    fn guidance_distinguishes_no_matching_reader_missing_catalog_and_empty_device() {
+        let checked = report(
+            &[entry("v3.0.1", Baseline)],
+            vec![vault(Isolated), absent(Baseline)],
+        );
+        let [group] = checked.groups.as_slice() else {
+            panic!("expected the isolated copy")
+        };
+        assert!(matches!(
+            group.guidance.direct_reader,
+            SimpleDirectReader::NoVerifiedMatch
+        ));
+        assert!(
+            matches!(&group.guidance.latest, SimpleLatestReader::Available { release } if release.status == Incompatible)
+        );
+
+        let unavailable = SimpleCompatibilityReport::read(
+            "",
+            SimpleLocalInventory::Observed {
+                generations: vec![vault(Isolated), absent(Baseline)],
+            },
+        );
+        let [group] = unavailable.groups.as_slice() else {
+            panic!("expected the isolated copy")
+        };
+        assert!(matches!(
+            group.guidance.direct_reader,
+            SimpleDirectReader::CatalogUnavailable
+        ));
+        assert!(matches!(
+            group.guidance.latest,
+            SimpleLatestReader::Unavailable
+        ));
+
+        let empty = report(
+            &[entry("v3.0.1", Baseline)],
+            vec![absent(Isolated), absent(Baseline)],
+        );
+        assert!(empty.inventory_complete && empty.groups.is_empty());
+    }
+
     #[test]
     fn observed_schema_versions_belong_to_the_local_copy() {
         let keyring_only = copy(
