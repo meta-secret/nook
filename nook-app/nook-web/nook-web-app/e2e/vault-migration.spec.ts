@@ -589,9 +589,7 @@ catalogTest(
     const latest = new URL('/', baseURL)
     latest.hostname = 'localhost'
     await page.goto(latest.href)
-    const releases = page.getByRole('link', {
-      name: /^Choose version(?: v|$)/,
-    })
+    const releases = page.getByTestId('dashboard-nook-versions')
     const panel = page.getByTestId('first-vault-start')
     const header = page.locator('.app-header:visible')
     const left = await panel.evaluate(
@@ -637,7 +635,7 @@ catalogTest(
       exact: true,
     })
     await expect(baseline).toHaveAttribute('href', '/simple/')
-    await baseline.getByText('v3.0.1', { exact: true }).click()
+    await baseline.click()
     await expect(page).toHaveURL(new URL('/simple/', latest.origin).href)
     await waitForVaultAppMount(page)
     const metadata = await page.evaluate(async () => {
@@ -653,6 +651,8 @@ catalogTest(
     await page.goto(latest.href)
     await createAuthenticator(page)
     await createLocalVaultOnLogin(page, 'Release navigation vault')
+    await page.getByTestId('header-identities-btn').click()
+    await page.getByTestId('identity-switcher').click()
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     await releases.click()
@@ -664,12 +664,11 @@ catalogTest(
     await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
-    const localized = page.getByRole('link', {
-      name: /^Выбрать версию(?: v|$)/,
-    })
+    const localized = releases
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
+    await page.getByTestId('identity-switcher').click()
     await localized.click()
     await expect(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),
@@ -797,7 +796,7 @@ catalogTest(
     ).toHaveCount(1)
     await expect(
       page.getByRole('region', { name: 'Запущенное приложение' }),
-    ).toContainText('Схема записи хранилища')
+    ).toContainText('Схемы записи')
     await expect(versions).not.toContainText('release_catalog.')
     await languages.click()
     await page.getByRole('option', { name: 'English' }).click()

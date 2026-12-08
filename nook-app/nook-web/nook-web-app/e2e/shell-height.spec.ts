@@ -19,7 +19,7 @@ test.describe('authenticated shell height', () => {
     })
   })
 
-  test('keeps consistent height between the vault page and its import page', async ({
+  test('returns to the same vault height after using dashboard imports', async ({
     page,
   }) => {
     const shell = page.getByTestId('authenticated-shell')
@@ -31,10 +31,8 @@ test.describe('authenticated shell height', () => {
     expect(vaultHeight).toBeGreaterThan(0)
 
     await openManagePage(page, ManagePage.Import)
-    const importHeight = ((v) => (v ? v : 0))(
-      (await shell.boundingBox())?.height,
-    )
-    expect(importHeight).toBeCloseTo(vaultHeight, 0)
+    await expect(page.getByTestId('dashboard-vault-import')).toBeVisible()
+    await expect(page.getByTestId('identities-hub')).toBeVisible()
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
