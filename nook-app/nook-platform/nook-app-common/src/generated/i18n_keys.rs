@@ -521,6 +521,7 @@ pub const COMPATIBILITY_EXAMPLE_MATCHING: &str = "compatibility.example_matching
 pub const COMPATIBILITY_EXAMPLE_ORIGINAL: &str = "compatibility.example_original";
 pub const COMPATIBILITY_EXAMPLE_READER: &str = "compatibility.example_reader";
 pub const COMPATIBILITY_EXAMPLE_READER_SUMMARY: &str = "compatibility.example_reader_summary";
+pub const COMPATIBILITY_EXAMPLE_READS: &str = "compatibility.example_reads";
 pub const COMPATIBILITY_EXAMPLE_UPGRADE: &str = "compatibility.example_upgrade";
 pub const COMPATIBILITY_EXAMPLE_UPGRADE_SUMMARY: &str = "compatibility.example_upgrade_summary";
 pub const COMPATIBILITY_FORMAT_NOTE: &str = "compatibility.format_note";

@@ -78,7 +78,7 @@
     isVault: boolean,
     copy = false,
   )}
-    <div class="node {position}">
+    <div class="node {position}" data-testid={isVault ? 'example-vault' : 'example-reader'}>
       <svg viewBox="-22 -20 44 40" aria-hidden="true">
         {#if isVault}
           {#if copy}<g transform="translate(4 -4)">{@render safe()}</g>{/if}
@@ -117,9 +117,9 @@
           {#if selected === examples[0]}
             <path d="M74 20H218m-6-5 6 5-6 5" />
           {:else if selected === examples[1]}
-            <path d="M74 20h141" stroke-dasharray="3 4" />
+            <path d="M74 20h71q8 0 14 6l61 60" stroke-dasharray="3 4" />
             <path
-              d="m215 16 8 8m0-8-8 8 M106 20q8 0 8 8v66q0 6 6 6h98m-6-5 6 5-6 5"
+              d="m217 83 8 8m0-8-8 8 M74 100h144m-6-5 6 5-6 5"
             />
           {:else}
             <path
@@ -128,17 +128,17 @@
           {/if}
         </g>
       </svg>
-      {@render node(t(K.CompatibilityExampleOriginal), 'source', true)}
       {#if selected === examples[0]}
-        {@render node(t(K.CompatibilityExampleLatestReader), 'direct', false)}
+        {@render node(t(K.CompatibilityExampleLatestReader), 'source', false)}
+        <span class="read-label">{t(K.CompatibilityExampleReads)}</span>
+        {@render node(t(K.CompatibilityExampleOriginal), 'direct', true)}
       {:else if selected === examples[1]}
-        {@render node(
-          t(K.CompatibilityExampleLatestReader),
-          'upper muted',
-          false,
-        )}
-        {@render node(t(K.CompatibilityExampleMatching), 'lower', false)}
+        {@render node(t(K.CompatibilityExampleLatestReader), 'source muted', false)}
+        {@render node(t(K.CompatibilityExampleMatching), 'source older', false)}
+        <span class="read-label second">{t(K.CompatibilityExampleReads)}</span>
+        {@render node(t(K.CompatibilityExampleOriginal), 'lower', true)}
       {:else}
+        {@render node(t(K.CompatibilityExampleOriginal), 'source', true)}
         {@render node(t(K.CompatibilityExampleKept), 'upper', true)}
         {@render node('Nook', 'process', false)}
         {@render node(t(K.CompatibilityExampleCopy), 'lower', true, true)}
@@ -209,6 +209,26 @@
   .process {
     left: 50%;
     width: 25%;
+  }
+  .older, .read-label.second {
+    grid-row: 2;
+  }
+  .older span {
+    width: 120%;
+    justify-self: start;
+  }
+  .read-label {
+    position: relative;
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    justify-self: center;
+    top: 1.25rem;
+    transform: translateY(-50%);
+    padding-inline: 0.3rem;
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
   }
   .muted {
     color: var(--muted-foreground);

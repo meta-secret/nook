@@ -471,6 +471,20 @@ catalogTest(
         await expect(choices.nth(index)).toBeChecked()
         const drawing = guide.getByRole('img', { name: summary })
         await expect(drawing).toBeVisible()
+        if (index < 2) {
+          const readers = drawing.getByTestId('example-reader')
+          const vault = drawing.getByTestId('example-vault')
+          await expect(readers).toHaveCount(index + 1)
+          await expect(vault).toHaveCount(1)
+          const vaultLeft = await vault.evaluate(
+            (el) => el.getBoundingClientRect().left,
+          )
+          for (const reader of await readers.all()) {
+            expect(
+              await reader.evaluate((el) => el.getBoundingClientRect().right),
+            ).toBeLessThan(vaultLeft)
+          }
+        }
         const caption = guide.getByText(summary, { exact: true })
         await expect(caption).toBeVisible()
         const controls = await guide.getByRole('group').boundingBox()

@@ -450,6 +450,7 @@ export const I18N_KEYS = {
   CompatibilityExampleOriginal: 'compatibility.example_original',
   CompatibilityExampleReader: 'compatibility.example_reader',
   CompatibilityExampleReaderSummary: 'compatibility.example_reader_summary',
+  CompatibilityExampleReads: 'compatibility.example_reads',
   CompatibilityExampleUpgrade: 'compatibility.example_upgrade',
   CompatibilityExampleUpgradeSummary: 'compatibility.example_upgrade_summary',
   CompatibilityFormatNote: 'compatibility.format_note',
