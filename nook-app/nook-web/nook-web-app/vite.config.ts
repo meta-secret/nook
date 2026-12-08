@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vitest/config'
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { localDevelopmentReaders } from './local-development-readers'
 import { installNativePreviewAssets } from '../nook-web-shared/native-preview-assets.ts'
 import { fileURLToPath } from 'node:url'
 import { loadEnv, type PreviewServer, type ViteDevServer } from 'vite'
@@ -246,8 +247,9 @@ function seoStaticFiles(outputDirectory: string): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, appRoot, '')
+  const releasePublic = command === 'serve' && env.NOOK_DEV_RELEASE_PUBLIC
   const localHttps = env.NOOK_LOCAL_HTTPS === '1'
   const appKind =
     env.VITE_NOOK_APP_KIND === 'site' ? 'site' : 'unified-development'
@@ -267,7 +269,9 @@ export default defineConfig(({ mode }) => {
     // /site/ in assembled previews. Relative assets keep both artifacts
     // self-contained instead of coupling the site bundle to either mount path.
     base: appKind === 'site' ? './' : ((...[v = '/']) => v)(viteBase),
+    ...(releasePublic ? { publicDir: releasePublic } : {}),
     plugins: [
+      ...(releasePublic ? [localDevelopmentReaders(releasePublic)] : []),
       privateOpenPgp,
       tailwindcss(),
       svelte(),
