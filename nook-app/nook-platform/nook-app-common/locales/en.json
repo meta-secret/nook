@@ -2978,6 +2978,7 @@
     "target_vault_schema": "Destination vault storage version"
   },
   "release_catalog": {
+    "versions": "Nook versions",
     "title": "Nook Simple releases",
     "navigation": "Choose version",
     "chooser": "Choose a version",

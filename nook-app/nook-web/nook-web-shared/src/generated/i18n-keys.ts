@@ -2372,6 +2372,7 @@ export const I18N_KEYS = {
   ReleaseCatalogVaultAbsent: 'release_catalog.vault_absent',
   ReleaseCatalogVaultSchema: 'release_catalog.vault_schema',
   ReleaseCatalogVersionUnavailable: 'release_catalog.version_unavailable',
+  ReleaseCatalogVersions: 'release_catalog.versions',
   ReleaseCatalogWriterKeyring: 'release_catalog.writer_keyring',
   ReleaseCatalogWriterSchemas: 'release_catalog.writer_schemas',
   ReleaseCatalogWriterVault: 'release_catalog.writer_vault',

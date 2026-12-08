@@ -6,6 +6,7 @@ Opening a vault is the unlock: while locked, the selected vault's unlock
 panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
+  import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { Snippet } from 'svelte'
   import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
@@ -33,6 +34,7 @@ panel sits inside the card, which then spans the full row.
     Plus,
     RefreshCw,
     ShieldAlert,
+    Tag,
     UserRoundCheck,
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -127,6 +129,9 @@ panel sits inside the card, which then spans the full row.
     preview?: boolean
   } = $props()
 
+  const runningVersion = simpleReleaseArchive.supported
+    ? simpleReleaseArchive.displayVersion(simpleReleaseArchive.model().build)
+    : ''
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
   /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
@@ -721,6 +726,21 @@ panel sits inside the card, which then spans the full row.
           overviewIcon,
           toggleOverview,
         )}
+        {#if simpleReleaseArchive.supported}
+          <a
+            class="nk-vault-row min-h-11 focus-visible:outline-2 focus-visible:outline-ring"
+            data-testid="identity-nook-versions"
+            href={simpleReleaseArchive.localizedHref(vault.locale)}
+            onclick={simpleReleaseArchive.open}
+          >
+            <span class="nk-vault-icon" aria-hidden="true"><Tag class="size-4" /></span>
+            <span class="text-sm font-medium">{vault.t(I18N_KEYS.ReleaseCatalogVersions)}</span>
+            <span class="ml-auto min-w-0 break-all text-right text-sm tabular-nums text-muted-foreground">
+              {runningVersion ? 'v' + runningVersion : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
+            </span>
+            <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </a>
+        {/if}
       </section>
     {/if}
 

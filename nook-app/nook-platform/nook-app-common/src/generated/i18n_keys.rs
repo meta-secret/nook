@@ -2735,6 +2735,7 @@ pub const RELEASE_CATALOG_UNKNOWN_STORAGE_VERSION: &str = "release_catalog.unkno
 pub const RELEASE_CATALOG_VAULT_ABSENT: &str = "release_catalog.vault_absent";
 pub const RELEASE_CATALOG_VAULT_SCHEMA: &str = "release_catalog.vault_schema";
 pub const RELEASE_CATALOG_VERSION_UNAVAILABLE: &str = "release_catalog.version_unavailable";
+pub const RELEASE_CATALOG_VERSIONS: &str = "release_catalog.versions";
 pub const RELEASE_CATALOG_WRITER_KEYRING: &str = "release_catalog.writer_keyring";
 pub const RELEASE_CATALOG_WRITER_SCHEMAS: &str = "release_catalog.writer_schemas";
 pub const RELEASE_CATALOG_WRITER_VAULT: &str = "release_catalog.writer_vault";

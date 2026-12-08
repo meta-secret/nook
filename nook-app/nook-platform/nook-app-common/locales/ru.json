@@ -2978,6 +2978,7 @@
     "target_vault_schema": "Целевая версия формата хранилища"
   },
   "release_catalog": {
+    "versions": "Версии Nook",
     "title": "Версии Nook Simple",
     "navigation": "Выбрать версию",
     "chooser": "Выбор версии",
