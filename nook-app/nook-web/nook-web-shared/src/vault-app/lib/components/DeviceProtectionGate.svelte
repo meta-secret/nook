@@ -5,6 +5,7 @@
   import {
     ArrowDown,
     ChevronDown,
+    ChevronRight,
     Fingerprint,
     KeyRound,
     Plus,
@@ -448,6 +449,7 @@
               {@render firstRunContext?.()}
               <div class="passkey-choices">
                 <form
+                  class="choice-card create-card"
                   aria-label={vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
                   data-testid="device-protection-enrollment-form"
                   onsubmit={(event) => {
@@ -457,19 +459,22 @@
                 >
                   <button
                     type="submit"
-                    class="{primaryClass} create-passkey"
+                    class="choice-main"
                     disabled={vault.isVerifying}
                     aria-describedby={enrollmentId + '-create-hint'}
                     data-testid="device-protection-setup-btn"
                   >
-                    <Fingerprint size={18} aria-hidden="true" />
-                    {vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
+                    <span class="choice-icon"><Fingerprint size={22} aria-hidden="true" /></span>
+                    <span class="choice-text">
+                      <strong>{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</strong>
+                      <span id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</span>
+                    </span>
+                    <ChevronRight class="choice-chevron" size={18} aria-hidden="true" />
                   </button>
-                  <div class="create-meta">
-                    <span id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</span>
+                  <div class="create-footer">
                     <button
                       type="button"
-                      class="device-setup-secondary passkey-options"
+                      class="passkey-options"
                       aria-controls={enrollmentId}
                       aria-expanded={enrolling}
                       disabled={vault.isVerifying}
@@ -479,25 +484,27 @@
                       {vault.t(I18N_KEYS.DeviceProtectionOptions)}
                       <ChevronDown size={14} aria-hidden="true" />
                     </button>
-                  </div>
-                  <div id={enrollmentId} hidden={!enrolling} data-testid="device-protection-options">
-                    <div class="grid gap-3 pt-3">{@render enrollmentFields()}</div>
+                    <div id={enrollmentId} hidden={!enrolling} data-testid="device-protection-options">
+                      <div class="grid gap-3 pt-3">{@render enrollmentFields()}</div>
+                    </div>
                   </div>
                 </form>
-                <p class="existing-passkey">
-                  <span>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternative)}</span>
-                  <button
-                    type="button"
-                    bind:this={existingChoice}
-                    class="device-setup-secondary"
-                    disabled={vault.isVerifying}
-                    data-testid="device-protection-use-existing-choice"
-                    onclick={useExisting}
-                  >
-                    <KeyRound size={14} aria-hidden="true" />
-                    {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
-                  </button>
-                </p>
+                <button
+                  type="button"
+                  bind:this={existingChoice}
+                  class="choice-card choice-main existing-card"
+                  disabled={vault.isVerifying}
+                  aria-describedby={enrollmentId + '-existing-hint'}
+                  data-testid="device-protection-use-existing-choice"
+                  onclick={useExisting}
+                >
+                  <span class="choice-icon"><KeyRound size={18} aria-hidden="true" /></span>
+                  <span class="choice-text">
+                    <strong>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
+                    <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
+                  </span>
+                  <ChevronRight class="choice-chevron" size={16} aria-hidden="true" />
+                </button>
               </div>
             {:else if invited}
               <button
@@ -713,53 +720,111 @@
   }
   .passkey-choices {
     display: grid;
-    width: min(100%, 24rem);
+    width: min(100%, 27rem);
     margin: 0.5rem auto 0;
-    gap: 1.25rem;
+    gap: 0.75rem;
   }
-  .passkey-choices form {
+  .choice-card {
     display: grid;
-    gap: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--card);
+    color: var(--foreground);
+    overflow: hidden;
+    transition: border-color 120ms, background-color 120ms;
   }
-  .create-passkey {
+  .create-card {
+    border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
+    background: linear-gradient(180deg, color-mix(in oklab, var(--primary) 7%, var(--card)), var(--card));
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--foreground) 6%, transparent) inset;
+  }
+  .create-card:has(.choice-main:hover:enabled) {
+    border-color: var(--primary);
+  }
+  .choice-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.875rem;
+    width: 100%;
+    padding: 1rem;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+  }
+  .choice-main:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .choice-main:disabled {
+    opacity: 0.55;
+  }
+  .choice-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.375rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .choice-text {
+    display: grid;
+    gap: 0.2rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .choice-text strong {
+    color: var(--foreground);
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .choice-main :global(.choice-chevron) {
+    color: var(--muted-foreground);
+    transition: transform 120ms, color 120ms;
+  }
+  .choice-main:hover:enabled :global(.choice-chevron) {
+    color: var(--foreground);
+    transform: translateX(2px);
+  }
+  .create-footer {
+    padding: 0.5rem 1rem 0.625rem;
+    border-top: 1px solid var(--border);
+  }
+  .passkey-options {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-  }
-  .create-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
+    gap: 0.25rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
   }
-  .device-setup-secondary.passkey-options {
-    padding-inline: 0.25rem;
-    font-size: 0.8125rem;
-    text-decoration: none;
+  .passkey-options:hover:enabled {
+    color: var(--foreground);
+  }
+  .passkey-options:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   .passkey-options[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
   }
-  .existing-passkey {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem 0.5rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--border);
-    color: var(--muted-foreground);
-    font-size: 0.8125rem;
+  .existing-card {
+    padding: 0.75rem 1rem;
+    background: transparent;
   }
-  .existing-passkey .device-setup-secondary {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    padding-inline: 0.25rem;
-    font-size: 0.8125rem;
+  .existing-card:hover:enabled {
+    border-color: var(--muted-foreground);
+    background: var(--accent);
+  }
+  .existing-card .choice-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .existing-card .choice-text strong {
+    font-size: 0.9375rem;
   }
 </style>
