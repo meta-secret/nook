@@ -28,7 +28,7 @@ import {
   createSyncTarget,
   installSyncRemote,
 } from './sync-provider'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 
 const SECOND_PIN = '246810'
 

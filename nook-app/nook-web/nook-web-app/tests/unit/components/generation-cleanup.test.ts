@@ -2,7 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as wasm from '$app-wasm'
 import GenerationCleanup from '$lib/components/settings/GenerationCleanup.svelte'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en } from '../../fixtures/locales'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 afterEach(() => vi.restoreAllMocks())

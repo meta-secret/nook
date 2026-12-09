@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm"
   import { onMount, tick, untrack } from 'svelte'
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import { SvelteSet } from 'svelte/reactivity'
@@ -104,10 +105,8 @@
   })
   const countLabel = $derived.by(() => {
     if (!authorized || authorized.deviceCount === 0) return ''
-    if (authorized.deviceCount === 1)
-      return vault.t(I18N_KEYS.FirstRunGuideDeviceLinked)
     const text: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.FirstRunGuideDevicesLinked,
+      key: vault_count_message_key(VaultCountMessage.LinkedDevices, authorized.deviceCount),
       replacements: { count: String(authorized.deviceCount) },
     }
     return vault.t(text)

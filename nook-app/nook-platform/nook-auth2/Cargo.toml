@@ -13,6 +13,7 @@ mock-passkey = []
 semver.workspace = true
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-app-common = { path = "../nook-app-common" }
+nook-i18n = { path = "../nook-i18n" }
 nook-authenticator-domain = { path = "../nook-authenticator-domain" }
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
 age.workspace = true

@@ -8,7 +8,7 @@ import initNookWasm, {
   type IdentityControlSnapshot,
   type StorageProvider,
 } from '$app-wasm'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en } from '../../fixtures/locales'
 import {
   IdentitySwitch,
   IdentitySwitchOutcome,

@@ -27,8 +27,9 @@ use nook_core::{
     DeviceProtectionStatus, PasskeyDeviceProtectionMode, PasskeyRecoveryRequest,
     PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
     PasskeyRegistrationPrfOutput, VaultSessionProjection, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, i18n_keys,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
+use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -208,7 +209,9 @@ impl NookVaultManager {
             )
         {
             return Err(NookError::Decryption(
-                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
+                    .as_str()
+                    .to_owned(),
             )
             .into());
         }
@@ -431,7 +434,7 @@ impl NookVaultManager {
             || self.device_protection_status().await? != DeviceProtectionStatus::Missing
         {
             return Err(JsError::new(
-                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED,
+                keys::ErrorsKey::DeviceProtectionAuthorizationRequired.as_str(),
             ));
         }
         self.assert_passkey_for_device(rp_id, AssertionPurpose::InvitedDevice)
@@ -483,7 +486,9 @@ impl NookVaultManager {
                     DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
                 ) {
                     return Err(NookError::Decryption(
-                        i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+                        keys::ErrorsKey::DeviceProtectionAuthorizationRequired
+                            .as_str()
+                            .to_owned(),
                     ));
                 }
                 DeviceIdentity::generate()?

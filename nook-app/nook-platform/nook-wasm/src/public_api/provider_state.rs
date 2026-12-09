@@ -328,7 +328,7 @@ pub fn provider_draft_gap_translation_key(
     gap: &tsify::Ts<nook_core::ProviderDraftGap>,
 ) -> Result<String, wasm_bindgen::JsError> {
     let gap = gap.decode()?;
-    Ok(gap.translation_key().to_owned())
+    Ok(gap.translation_key().as_str().to_owned())
 }
 
 /// Return a masked GitHub PAT hint without exposing the full credential.
@@ -346,8 +346,9 @@ mod tests {
         ActiveVaultScope, AuthProvidersSnapshot, GithubDraftForm, GoogleDriveAccess,
         GoogleDriveAuthorization, GoogleDriveFolderId, IsoTimestamp, LocalFolderProvider,
         OAuthAccountIdentity, OAuthFilePreset, ProviderCredentialReadiness, ProviderDraftGap,
-        ProviderKind, ProviderSignInUpdate, ProviderVaultScope, StorageProvider, i18n_keys,
+        ProviderKind, ProviderSignInUpdate, ProviderVaultScope, StorageProvider,
     };
+    use nook_i18n::keys;
     use serde::Serialize;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -411,7 +412,7 @@ mod tests {
         let gap = ts(&ProviderDraftGap::GithubToken)?;
         assert_eq!(
             provider_draft_gap_translation_key(&gap)?,
-            i18n_keys::ERRORS_VALIDATION_GITHUB_PAT_EMPTY
+            keys::ErrorsKey::ValidationGithubPatEmpty.as_str()
         );
         Ok(())
     }
@@ -459,7 +460,7 @@ mod tests {
                 saved
                     .clone()
                     .complete()
-                    .map_err(|gap| JsError::new(gap.translation_key()))?,
+                    .map_err(|gap| JsError::new(gap.translation_key().as_str()))?,
             )],
             active_vault_store_id: ActiveVaultScope::Unselected,
         };

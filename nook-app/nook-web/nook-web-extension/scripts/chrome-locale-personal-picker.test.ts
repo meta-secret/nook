@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildChromeLocales } from './chrome-locales'
+import { copyChromeLocales } from './chrome-locales'
 import { PersonalPickerMessage } from '../src/personal-picker/personal-picker-controller.svelte'
 
 type ChromeMessage = { readonly message: string }
@@ -19,13 +19,7 @@ class PersonalPickerLocalesFixture {
 
   async build(): Promise<void> {
     this.distDir = await mkdtemp(join(tmpdir(), 'nook-personal-picker-'))
-    await buildChromeLocales({
-      appCommonLocalesRoot: join(
-        import.meta.dir,
-        '../../../nook-platform/nook-app-common/locales',
-      ),
-      distDir: this.distDir,
-    })
+    await copyChromeLocales(this.distDir)
   }
 
   async messages(locale: string): Promise<Record<string, ChromeMessage>> {

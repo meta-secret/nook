@@ -14,7 +14,7 @@ use super::{
     SiteSecretListingSummary, SiteSecretMessageKey, SiteSecretRow, SiteSecretSection,
     SiteSecretSectionContent, SiteSecretTitle, SiteSecretVault, SiteSecretVaultLabel,
 };
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 
 /// One vault's section with the identity that orders it.
 pub(super) struct SiteSecretSectionDraft {
@@ -112,7 +112,7 @@ impl SiteSecretSectionContent {
         match rows.as_slice() {
             [] => Self::Empty {
                 message_key: SiteSecretMessageKey::catalog(
-                    i18n_keys::EXTENSION_ACTION_SITE_VAULT_EMPTY,
+                    keys::ExtensionKey::ActionSiteVaultEmpty,
                 ),
             },
             [_, ..] => Self::Listed { rows },
@@ -405,7 +405,7 @@ mod tests {
                     },
                     vault: SiteSecretVaultLabel::Unnamed {
                         message_key: SiteSecretMessageKey::catalog(
-                            i18n_keys::LOGIN_VAULT_PICKER_UNNAMED,
+                            keys::LoginKey::VaultPickerUnnamed,
                         ),
                     },
                 },
@@ -413,7 +413,7 @@ mod tests {
                     store: StoreId::parse("store_SMypl8K0w9c")?,
                     identity: SiteSecretIdentityHeader::Unnamed {
                         message_key: SiteSecretMessageKey::catalog(
-                            i18n_keys::EXTENSION_COMPANION_OTHER_VAULTS,
+                            keys::ExtensionKey::CompanionOtherVaults,
                         ),
                     },
                     vault: SiteSecretVaultLabel::Named {
@@ -461,9 +461,7 @@ mod tests {
         .listing()?;
         assert_eq!(listing.summary, SiteSecretListingSummary::Listed);
         let empty_line = SiteSecretSectionContent::Empty {
-            message_key: SiteSecretMessageKey::catalog(
-                i18n_keys::EXTENSION_ACTION_SITE_VAULT_EMPTY,
-            ),
+            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteVaultEmpty),
         };
         let [listed, nothing, filtered] = listing.sections.as_slice() else {
             anyhow::bail!("expected three sections, got {:?}", listing.sections);

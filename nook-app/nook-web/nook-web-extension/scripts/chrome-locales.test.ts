@@ -3,7 +3,8 @@ import { Effect, Schema } from 'effect'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildChromeLocales } from './chrome-locales'
+import { copyChromeLocales } from './chrome-locales'
+import { BROWSER_MESSAGE_KEYS } from '../src/lib/browser-message-keys'
 
 type ChromeMessage = { readonly message: string }
 type ChromeMessageFields = { readonly message: typeof Schema.String }
@@ -71,14 +72,7 @@ class PilotChromeLocalesFixture {
   }
 
   private buildAndAssert(distDir: string) {
-    const request: Parameters<typeof buildChromeLocales>[0] = {
-      appCommonLocalesRoot: join(
-        import.meta.dir,
-        '../../../nook-platform/nook-app-common/locales',
-      ),
-      distDir,
-    }
-    return Effect.tryPromise(() => buildChromeLocales(request)).pipe(
+    return Effect.tryPromise(() => copyChromeLocales(distDir)).pipe(
       Effect.andThen(
         Effect.forEach(PilotChromeLocalesFixture.locales, (locale) => {
           const assertion: PilotLocaleAssertion = { ...locale, distDir }
@@ -115,3 +109,39 @@ class PilotChromeLocalesFixture {
 
 test('ships localized empty-login title, Open Nook action, and opening failure to Chrome', () =>
   new PilotChromeLocalesFixture().run())
+
+test.each([
+  { locale: 'en', expand: 'Expand Nook: $1' },
+  { locale: 'ru', expand: 'Развернуть Nook: $1' },
+])(
+  'ships native, substitutable widget labels for $locale',
+  async ({ locale, expand }) => {
+    const messages = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Record(Schema.String, Schema.Struct({ message: Schema.String })),
+      ),
+    )(
+      await readFile(
+        join(
+          import.meta.dir,
+          '../src/generated/_locales',
+          locale,
+          'messages.json',
+        ),
+        'utf8',
+      ),
+    )
+    expect(messages[BROWSER_MESSAGE_KEYS.WidgetProgressBadge]?.message).toBe(
+      '$1/$2',
+    )
+    expect(messages[BROWSER_MESSAGE_KEYS.WidgetProgressLabel]?.message).toBe(
+      'Nook Pilot · $1/$2',
+    )
+    expect(
+      messages[BROWSER_MESSAGE_KEYS.WidgetExpandWithContext]?.message,
+    ).toBe(expand)
+    expect(messages[BROWSER_MESSAGE_KEYS.WidgetEnrollDetail]?.message).toBe(
+      '$1: $2',
+    )
+  },
+)

@@ -7,6 +7,7 @@ Technical identifiers stay behind "Details". The keyring's recovery
 passphrases follow as keys of their own, kept on paper.
 -->
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import { onMount } from "svelte";
   import { err, ok } from "neverthrow";
   import {
@@ -269,9 +270,7 @@ passphrases follow as keys of their own, kept on paper.
         >
         <div class="min-w-0 space-y-1">
           <p class="text-sm font-semibold text-foreground">
-            {keys.length === 1
-              ? vault.t(I18N_KEYS.IdentityKeysCountOne)
-              : withIdentity(I18N_KEYS.IdentityKeysCountMany)}
+            {withIdentity(vault_count_message_key(VaultCountMessage.IdentityKeys, keys.length))}
           </p>
           <p
             class="flex items-start gap-2 text-xs text-pretty text-muted-foreground"

@@ -3,12 +3,12 @@
 use super::window;
 use crate::TypedOutput;
 use crate::storage::drive_shared::DriveVaultFolderConnection;
-use nook_core::SupportedAppLocale;
 use nook_core::{ClientRunMode, RuntimeConfigValue, VaultRuntimePolicy};
+use nook_i18n::SupportedAppLocale;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[tsify::declare]
-pub type NookAppLocale = nook_core::SupportedAppLocale;
+pub type NookAppLocale = nook_i18n::SupportedAppLocale;
 
 impl NookBrowserLocale {
     fn browser_language_tags() -> Vec<String> {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import { configured_vault_application_is_simple } from '$app-wasm'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -145,17 +146,11 @@
       return vault.t(I18N_KEYS.StatusBarSyncingProviders)
     }
     if (vault.syncProviderCount > 0) {
-      return vault.syncProviderCount === 1
-        ? vault.t(I18N_KEYS.StatusBarSyncProvidersSingular)
-        : (() => {
-            const translationRequest5: Parameters<typeof vault.t>[0] = {
-              key: I18N_KEYS.StatusBarSyncProvidersPlural,
-              replacements: {
-                count: String(vault.syncProviderCount),
-              },
-            }
-            return vault.t(translationRequest5)
-          })()
+      const message: Parameters<typeof vault.t>[0] = {
+        key: vault_count_message_key(VaultCountMessage.SyncProviders, vault.syncProviderCount),
+        replacements: { count: String(vault.syncProviderCount) },
+      }
+      return vault.t(message)
     }
     return vault.t(I18N_KEYS.StatusBarSavedLocalOnly)
   })

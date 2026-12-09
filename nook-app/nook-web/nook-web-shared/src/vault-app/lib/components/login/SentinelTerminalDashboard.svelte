@@ -30,6 +30,7 @@
     SentinelGenesisPhase,
     evaluate_sentinel_policy_draft,
     sentinel_genesis_phase_translation_key,
+    sentinel_terminal_phase_label,
     type NookSentinelGenesisDelivery,
     type NookSentinelGenesisParticipantStatus,
     type StartSentinelGenesisArgs,
@@ -129,6 +130,14 @@
             ? 2
             : 3,
   );
+  const vaultNameLine = $derived<Parameters<typeof vault.t>[0]>({
+    key: I18N_KEYS.LoginSentinelTerminalVaultLine,
+    replacements: { name },
+  });
+  const phaseLine = $derived<Parameters<typeof vault.t>[0]>({
+    key: I18N_KEYS.LoginSentinelTerminalPhaseLine,
+    replacements: { phase: sentinel_terminal_phase_label(vault.t(sentinel_genesis_phase_translation_key(status))) },
+  });
   const policyLines = $derived<Line[]>([
     {
       text: "NOOK SENTINEL INIT v0.3.0",
@@ -143,14 +152,14 @@
       tone: SentinelTerminalLineTone.Success,
     },
     {
-      text: `◆ ${vault.t(I18N_KEYS.LoginVaultNameLabel)}  ${name}`,
+      text: vault.t(vaultNameLine),
       tone: SentinelTerminalLineTone.Answer,
     },
     {
       text:
         status === SentinelGenesisPhase.Inactive
           ? vault.t(I18N_KEYS.LoginSentinelTerminalDraftNotice)
-          : `${vault.t(I18N_KEYS.LoginSentinelTerminalStatus)}  ${vault.t(sentinel_genesis_phase_translation_key(status)).toUpperCase()}`,
+          : vault.t(phaseLine),
       tone: SentinelTerminalLineTone.Muted,
     },
   ]);
@@ -442,6 +451,7 @@
                 {vault.t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
               </p>
               {#each memberDeliveries as delivery, index (delivery.deviceId)}
+              {@const participantMessage: Parameters<typeof vault.t>[0] = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
                 <div class="mt-4 grid gap-3 sm:grid-cols-[110px_1fr]">
                   <EnrollmentQrCode
                     enrollmentLink={delivery.payload}
@@ -453,10 +463,7 @@
                   />
                   <div>
                     <p class="text-xs">
-                      {vault.t(
-                        I18N_KEYS.LoginSentinelGenesisDeliveryParticipant,
-                      )}
-                      {index + 2}
+                      {vault.t(participantMessage)}
                     </p>
                     <textarea
                       class="mt-2 min-h-20 w-full border border-border bg-card p-3 text-xs"

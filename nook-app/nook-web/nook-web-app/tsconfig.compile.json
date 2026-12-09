@@ -8,7 +8,6 @@
     "src/**/*.cjs",
     "scripts/assemble-preview.ts",
     "scripts/verify-app-isolation.ts",
-    "scripts/generate-i18n-keys.mjs",
     "../nook-web-shared/src/vault-app/**/*.ts",
     "../nook-web-shared/src/vault-app/**/*.svelte",
     "../nook-web-shared/src/vault-app/**/*.js",

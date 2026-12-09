@@ -6,6 +6,7 @@ import type { ComponentProps } from 'svelte'
 import {
   SentinelGenesisPhase,
   NookVaultManager,
+  configured_vault_translation_catalog,
   type NookSentinelGenesisParticipantStatus,
   type NookSentinelGenesisStatus,
 } from '$app-wasm'
@@ -280,6 +281,22 @@ describe('Sentinel participant admission', () => {
 })
 
 describe('Sentinel genesis finalization projection', () => {
+  test.each([
+    ['en', 'This device · Participant 01'],
+    ['ru', 'Это устройство · Участник 01'],
+  ] as const)(
+    'localizes the current participant heading in %s',
+    (locale, heading) => {
+      const vault = VaultStateTestFixture.create()
+      vault.locale = locale
+      vault.translations = configured_vault_translation_catalog(locale)
+      const fixture = new GenesisFinalizationFixture()
+      const props = { ...fixture.dashboardProps(), vault }
+      const view = render(SentinelCardStackDashboard, props)
+      expect(view.getByText(heading)).toBeTruthy()
+    },
+  )
+
   test('retains collecting admission state with Finalize disabled', async () => {
     const fixture = new GenesisFinalizationFixture()
     fixture.retain(SentinelGenesisPhase.CollectingParticipants)

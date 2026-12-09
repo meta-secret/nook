@@ -5,7 +5,7 @@ import initNookWasm from '$app-wasm'
 import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../../fixtures/locales'
 
 beforeAll(async () => {
   await initNookWasm()

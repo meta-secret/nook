@@ -23,13 +23,13 @@ mod vault_names;
 mod vault_removal;
 
 use crate::{TypedInput, TypedOutput};
-use nook_core::i18n_keys;
 use nook_core::{
     AppKey, AppKeyIdentityMembership, AuthProvidersSnapshot, IdentityControlOperation,
     IdentityControlSnapshot, IdentityControlSnapshotRequest, IdentityControlState,
     IdentityEventInsertStatus, IdentityEventSigning, IdentityId, IdentityMemberKeys, IsoTimestamp,
     MemberLabel, MemberLabelState, StorageConnection, StorageMode,
 };
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -52,7 +52,9 @@ impl NookVaultManager {
     pub(in crate::manager) fn unlocked_app_key(&self) -> Result<AppKey, NookError> {
         if self.device.identity_private_key.is_empty() {
             return Err(NookError::Decryption(
-                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
+                    .as_str()
+                    .to_owned(),
             ));
         }
         self.device_identity()
@@ -797,7 +799,7 @@ mod browser_tests {
         };
         assert_eq!(
             js_sys::Error::from(wasm_bindgen::JsValue::from(expiry)).message(),
-            i18n_keys::JOIN_INVITE_EXPIRED
+            keys::JoinKey::InviteExpired.as_str()
         );
         for _ in 0..2 {
             Founder::js(
@@ -815,7 +817,7 @@ mod browser_tests {
         };
         assert_eq!(
             js_sys::Error::from(wasm_bindgen::JsValue::from(consumed)).message(),
-            i18n_keys::JOIN_INVITE_ALREADY_USED
+            keys::JoinKey::InviteAlreadyUsed.as_str()
         );
         Founder::js(second.delete_local_browser_data().await)?;
         Ok(())

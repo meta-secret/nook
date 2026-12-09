@@ -4,12 +4,14 @@ const gateRuntime = vi.hoisted(() => {
   type GateOpeningAcknowledgement = { readonly ok: true }
   const sendMessage = vi.fn<() => Promise<GateOpeningAcknowledgement>>()
   type GateChromeFixture = {
+    readonly i18n: Pick<typeof chrome.i18n, 'getMessage'>
     readonly runtime: Pick<typeof chrome.runtime, 'id' | 'getURL'> & {
       readonly onMessage: Pick<typeof chrome.runtime.onMessage, 'addListener'>
       readonly sendMessage: typeof sendMessage
     }
   }
   const chromeFixture: GateChromeFixture = {
+    i18n: { getMessage: (key: string) => key },
     runtime: {
       id: 'nook-extension',
       getURL: (path: string) => `chrome-extension://nook-extension/${path}`,

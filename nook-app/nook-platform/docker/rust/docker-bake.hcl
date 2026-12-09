@@ -182,6 +182,14 @@ target "rust-base" {
   platforms  = ["linux/amd64"]
 }
 
+// Feature-owned language files, preserving their paths without product source or toolchains.
+target "i18n-catalog-inputs" {
+  context    = "."
+  dockerfile = rust_base_dockerfile
+  target     = "i18n-catalog-inputs"
+  platforms  = ["linux/amd64"]
+}
+
 // Read-only warmer for the rust-base Zot scope (docker:rust-base).
 target "rust-base-restore" {
   inherits   = ["rust-base"]
@@ -235,6 +243,7 @@ target "rust-fuzz-smoke" {
   }
   contexts = {
     rust-base = "target:rust-base"
+    i18n-catalog-inputs = "target:i18n-catalog-inputs"
   }
   cache-from = rust_ecosystem_fuzz_cache_from
   cache-to   = rust_ecosystem_fuzz_cache_to
@@ -249,6 +258,7 @@ target "rust-dylint" {
   platforms  = ["linux/amd64"]
   contexts = {
     rust-base = "target:rust-base"
+    i18n-catalog-inputs = "target:i18n-catalog-inputs"
   }
   cache-from = rust_ecosystem_dylint_cache_from
   cache-to   = rust_ecosystem_dylint_cache_to

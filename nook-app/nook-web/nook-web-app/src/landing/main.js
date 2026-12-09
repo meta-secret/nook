@@ -3,12 +3,16 @@ import {
   canOfferExtensionInstallation,
   COMPACT_VIEWPORT,
 } from '../../../nook-web-shared/src/vault-app/lib/extension/installation-environment'
-import { LANDING_MESSAGE_KEYS } from './generated-message-keys'
+import {
+  LANDING_MESSAGE_KEYS,
+  LANDING_LOCALE_OPTIONS,
+} from './generated-message-keys'
 import './shell-and-hero.css'
 import './vault-visual.css'
 import './product-sections.css'
 import './responsive.css'
-import { landingMessages } from './messages.js'
+import landingViews from './generated-views.json'
+import { preEngineText } from '../../../nook-web-shared/src/pre-engine-text'
 import { replaceWithSafeTranslationHtml } from './translation-html.js'
 import {
   GitHubStarsCacheLookupKind,
@@ -23,10 +27,7 @@ import {
   loadingExtensionMetadata,
   unavailableExtensionMetadata,
 } from './extension-metadata-state'
-import {
-  LandingLocale as LandingLocaleEnum,
-  localizeLandingStructuredData,
-} from './structured-data'
+import { localizeLandingStructuredData } from './structured-data'
 
 /** @typedef {import('./structured-data').LandingLocale} LandingLocale */
 /** @typedef {'dark' | 'light'} LandingTheme */
@@ -70,24 +71,6 @@ class LandingDocument {
     }
     return elements
   }
-
-  /** @returns {LandingLocale} */
-  static locale() {
-    const locale = document.documentElement.lang
-    if (locale === LandingLocaleEnum.English) return LandingLocaleEnum.English
-    if (locale === LandingLocaleEnum.Russian) return LandingLocaleEnum.Russian
-    throw new Error('Invalid landing locale.')
-  }
-
-  /**
-   * @param {{ messages: Record<string, string>, key: string }} request
-   */
-  static message(request) {
-    const { messages, key } = request
-    const message = messages[key]
-    if (!message) throw new Error(`Landing message is unavailable: ${key}`)
-    return message
-  }
 }
 
 const cryptoTerms = LandingDocument.elements('.crypto-term')
@@ -114,6 +97,17 @@ const landingColorScheme = matchMedia('(prefers-color-scheme: dark)')
 let extensionMetadataState = loadingExtensionMetadata()
 let githubStarsState = githubStarsNotLoaded()
 let followsSystemTheme = true
+let activeLocale = resolveLandingLocale()
+
+/** @param {HTMLElement} term */
+function cryptoTermLabel(term) {
+  const detail = term.dataset.detail
+  if (!detail) throw new Error('Landing term metadata is unavailable.')
+  return preEngineText.format({
+    template: landingViews[activeLocale].labels.CryptoTermDetail,
+    values: { term: term.textContent.trim(), detail },
+  })
+}
 
 /** @param {HTMLElement} term */
 function selectCryptoTerm(term) {
@@ -132,28 +126,16 @@ function selectCryptoTerm(term) {
 
 /** @returns {LandingLocale} */
 function resolveLandingLocale() {
+  let stored = ''
   try {
-    const savedLocale = localStorage.getItem('nook_locale')
-    if (savedLocale === LandingLocaleEnum.English)
-      return LandingLocaleEnum.English
-    if (savedLocale === LandingLocaleEnum.Russian)
-      return LandingLocaleEnum.Russian
+    stored = localStorage.getItem('nook_locale') || ''
   } catch {
-    // Browser storage may be unavailable in privacy-restricted contexts.
+    // Storage access may be disabled by the browser.
   }
-
-  const browserLanguages = [
-    ...((v) => (v ? v : []))(navigator.languages),
-    navigator.language,
-  ]
-  for (const language of browserLanguages) {
-    const baseLanguage = language?.toLowerCase().split('-')[0]
-    if (baseLanguage === LandingLocaleEnum.English)
-      return LandingLocaleEnum.English
-    if (baseLanguage === LandingLocaleEnum.Russian)
-      return LandingLocaleEnum.Russian
-  }
-  return LandingLocaleEnum.English
+  return preEngineText.landingLocale({
+    stored,
+    languages: [...navigator.languages, navigator.language],
+  })
 }
 
 /**
@@ -227,19 +209,17 @@ function validateExtensionMetadata(metadata) {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateExtensionInstallState(locale = LandingDocument.locale()) {
-  const messages = landingMessages[locale]
+function updateExtensionInstallState(locale = activeLocale) {
+  const { labels } = landingViews[locale]
   if (extensionMetadataState.kind === ExtensionMetadataStateKind.Unavailable) {
-    extensionInstallStatus.textContent =
-      messages[LANDING_MESSAGE_KEYS.ExtensionUnavailable]
+    extensionInstallStatus.textContent = labels.ExtensionUnavailable
     extensionInstallAction.hidden = true
     extensionStoreNote.hidden = true
     extensionManual.hidden = true
     return
   }
   if (extensionMetadataState.kind === ExtensionMetadataStateKind.Loading) {
-    extensionInstallStatus.textContent =
-      messages[LANDING_MESSAGE_KEYS.ExtensionLoading]
+    extensionInstallStatus.textContent = labels.ExtensionLoading
     return
   }
 
@@ -249,14 +229,22 @@ function updateExtensionInstallState(locale = LandingDocument.locale()) {
     ? LANDING_MESSAGE_KEYS.ExtensionAddStore
     : LANDING_MESSAGE_KEYS.ExtensionDownloadZip
   extensionInstallAction.dataset.i18n = actionKey
-  extensionInstallAction.textContent = messages[actionKey]
+  extensionInstallAction.textContent = storeInstall
+    ? labels.ExtensionAddStore
+    : labels.ExtensionDownloadZip
   extensionInstallAction.href = extensionMetadata.install_url
   extensionInstallAction.target = storeInstall ? '_blank' : ''
   extensionInstallAction.toggleAttribute('download', !storeInstall)
   extensionInstallAction.hidden = false
   extensionStoreNote.hidden = !storeInstall
   extensionManual.hidden = storeInstall
-  extensionInstallStatus.textContent = `${messages[LANDING_MESSAGE_KEYS.ExtensionChannel]}: ${extensionMetadata.channel} · ${messages[LANDING_MESSAGE_KEYS.ExtensionVersion]}: ${extensionMetadata.version}`
+  extensionInstallStatus.textContent = preEngineText.format({
+    template: labels.ExtensionInstallStatus,
+    values: {
+      channel: extensionMetadata.channel,
+      version: extensionMetadata.version,
+    },
+  })
 }
 
 let extensionMetadataRequested = false
@@ -289,14 +277,11 @@ async function loadExtensionMetadata() {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateGitHubStars(locale = LandingDocument.locale()) {
-  const messages = landingMessages[locale]
+function updateGitHubStars(locale = activeLocale) {
+  const { labels } = landingViews[locale]
   if (githubStarsState.kind === GitHubStarsStateKind.NotLoaded) {
     githubStarsCount.textContent = '—'
-    githubStarsLink.setAttribute(
-      'aria-label',
-      messages[LANDING_MESSAGE_KEYS.GithubLinkLabel],
-    )
+    githubStarsLink.setAttribute('aria-label', labels.GithubLinkLabel)
     return
   }
 
@@ -306,7 +291,12 @@ function updateGitHubStars(locale = LandingDocument.locale()) {
   }).format(githubStarsState.count)
   githubStarsLink.setAttribute(
     'aria-label',
-    `${messages[LANDING_MESSAGE_KEYS.GithubLinkLabel]} · ${messages[LANDING_MESSAGE_KEYS.GithubStarsLabel]}: ${new Intl.NumberFormat(locale).format(githubStarsState.count)}`,
+    preEngineText.format({
+      template: labels.GithubStarsAccessible,
+      values: {
+        count: new Intl.NumberFormat(locale).format(githubStarsState.count),
+      },
+    }),
   )
 }
 
@@ -364,39 +354,32 @@ async function loadGitHubStars() {
  * @param {boolean} [persist]
  */
 function applyLandingLocale(locale, persist = false) {
-  const messages = landingMessages[locale]
+  activeLocale = locale
+  const { labels } = landingViews[locale]
   document.documentElement.lang = locale
-  document.title = messages[LANDING_MESSAGE_KEYS.MetaTitle]
+  document.title = labels.MetaTitle
   LandingDocument.element('meta[name="description"]').setAttribute(
     'content',
-    messages[LANDING_MESSAGE_KEYS.MetaDescription],
+    labels.MetaDescription,
   )
 
-  for (const element of LandingDocument.elements('[data-i18n]')) {
-    const messageKey = element.dataset.i18n
-    if (!messageKey) throw new Error('Landing message key is unavailable.')
-    element.textContent = LandingDocument.message({ messages, key: messageKey })
-  }
-  for (const element of LandingDocument.elements('[data-i18n-html]')) {
-    const messageKey = element.dataset.i18nHtml
-    if (!messageKey) throw new Error('Landing HTML message key is unavailable.')
-    replaceWithSafeTranslationHtml(
-      element,
-      LandingDocument.message({ messages, key: messageKey }),
-    )
-  }
-  for (const element of LandingDocument.elements('[data-i18n-aria-label]')) {
-    const messageKey = element.dataset.i18nAriaLabel
-    if (!messageKey) throw new Error('Landing label key is unavailable.')
-    element.setAttribute(
-      'aria-label',
-      LandingDocument.message({ messages, key: messageKey }),
-    )
-  }
-  for (const term of cryptoTerms) {
-    const messageKey = term.dataset.i18nDetail
-    if (!messageKey) throw new Error('Landing detail key is unavailable.')
-    term.dataset.detail = LandingDocument.message({ messages, key: messageKey })
+  for (const target of landingViews[locale].targets) {
+    for (const element of LandingDocument.elements(target.selector)) {
+      switch (target.attribute) {
+        case 'data-i18n':
+          element.textContent = target.text
+          break
+        case 'data-i18n-html':
+          replaceWithSafeTranslationHtml(element, target.text)
+          break
+        case 'data-i18n-aria-label':
+          element.setAttribute('aria-label', target.text)
+          break
+        case 'data-i18n-detail':
+          element.dataset.detail = target.text
+          break
+      }
+    }
   }
   for (const button of LandingDocument.elements('[data-locale]')) {
     button.setAttribute(
@@ -409,10 +392,7 @@ function applyLandingLocale(locale, persist = false) {
     const term = cryptoTerms[Number(label.dataset.termIndex)]
     if (!term) throw new Error('Landing term is unavailable.')
     label.dataset.detail = term.dataset.detail
-    label.setAttribute(
-      'aria-label',
-      `${term.textContent.trim()}: ${term.dataset.detail}`,
-    )
+    label.setAttribute('aria-label', cryptoTermLabel(term))
   }
 
   const activeTerm = cryptoTerms.find((term) =>
@@ -432,7 +412,7 @@ function applyLandingLocale(locale, persist = false) {
   structuredDataElement.textContent = Effect.runSync(
     localizeLandingStructuredData({
       serialized,
-      description: messages[LANDING_MESSAGE_KEYS.MetaDescription],
+      description: labels.MetaDescription,
       locale,
     }),
   )
@@ -447,13 +427,19 @@ function applyLandingLocale(locale, persist = false) {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateThemeToggleLabel(locale = LandingDocument.locale()) {
+function updateThemeToggleLabel(locale = activeLocale) {
   const messageKey =
     document.documentElement.dataset.theme === 'dark'
       ? LANDING_MESSAGE_KEYS.ThemeSwitchLight
       : LANDING_MESSAGE_KEYS.ThemeSwitchDark
   themeToggle.dataset.i18nAriaLabel = messageKey
-  themeToggle.setAttribute('aria-label', landingMessages[locale][messageKey])
+  const { labels } = landingViews[locale]
+  themeToggle.setAttribute(
+    'aria-label',
+    document.documentElement.dataset.theme === 'dark'
+      ? labels.ThemeSwitchLight
+      : labels.ThemeSwitchDark,
+  )
 }
 
 /**
@@ -480,24 +466,22 @@ try {
   followsSystemTheme = true
 }
 
-applyLandingLocale(resolveLandingLocale())
+const localeSwitch = LandingDocument.element('.locale-switch')
+for (const option of LANDING_LOCALE_OPTIONS) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.lang = option.code
+  button.dataset.locale = option.code
+  button.textContent = option.label
+  button.setAttribute('aria-label', option.name)
+  button.addEventListener('click', () => applyLandingLocale(option.code, true))
+  localeSwitch.append(button)
+}
+
+applyLandingLocale(activeLocale)
 compactViewport.addEventListener('change', updateExtensionPromotions)
 updateExtensionPromotions()
 void loadGitHubStars()
-
-for (const button of LandingDocument.elements('[data-locale]')) {
-  button.addEventListener('click', () => {
-    const locale = button.dataset.locale
-    if (locale === LandingLocaleEnum.English) {
-      applyLandingLocale(LandingLocaleEnum.English, true)
-      return
-    }
-    if (locale !== LandingLocaleEnum.Russian) {
-      throw new Error('Invalid landing locale control.')
-    }
-    applyLandingLocale(LandingLocaleEnum.Russian, true)
-  })
-}
 
 themeToggle.addEventListener('click', () => {
   const nextTheme =
@@ -692,10 +676,7 @@ function assignSignal(label, term, slotIndex) {
     '--signal-delay',
     `${(-Math.random() * 6).toFixed(2)}s`,
   )
-  label.setAttribute(
-    'aria-label',
-    `${term.textContent.trim()}: ${term.dataset.detail}`,
-  )
+  label.setAttribute('aria-label', cryptoTermLabel(term))
 }
 
 const initialTerms = shuffled(cryptoTerms).slice(0, diagramLabels.length)

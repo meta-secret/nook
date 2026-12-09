@@ -1,0 +1,28 @@
+{
+  "common": {
+    "back": "Back",
+    "cancel": "Cancel",
+    "connect": "Connect",
+    "connecting": "Connecting…",
+    "loading": "Loading…",
+    "save": "Save",
+    "delete": "Delete",
+    "edit": "Edit",
+    "rename": "Rename",
+    "active": "Active",
+    "remove": "Remove",
+    "item": "item",
+    "items": "items",
+    "done": "Done",
+    "none": "None",
+    "optional": "optional",
+    "switch": "Switch",
+    "switch_vault": "Switch vault",
+    "copy": "Copy",
+    "copied": "Copied",
+    "dismiss_success": "Dismiss success message",
+    "dismiss_error": "Dismiss error message",
+    "import_progress_title": "Import in progress",
+    "import_progress_description": "Nook is reading, encrypting, and saving your items. Keep this page open."
+  }
+}

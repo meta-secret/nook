@@ -178,8 +178,6 @@ pub use import_support::{SecretImportSourceRecordCount, SecretImportUnsupportedR
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
 pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
-pub use nook_app_common::i18n_keys;
-pub use nook_app_common::{AppLocale, SupportedAppLocale};
 pub use nook_auth2::{
     ContextBoundSentinelUnlock, KeyringEntryRejection, KeyringRejection,
     LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring, LocalIdentityKeyringEntry,
@@ -218,6 +216,7 @@ pub use nook_companion_core::{
     AuthenticationWorkflowCurrentStep, AuthenticationWorkflowObservationIndex,
     AuthenticationWorkflowTotalSteps, ExtensionEventCount, ExtensionSyncProviderCount,
 };
+pub use nook_i18n::{AppLocale, SupportedAppLocale};
 pub use onepassword_import::{
     OnePasswordExport, OnePasswordImportError, OnePasswordImportPlan,
     UnsupportedOnePasswordExportVersion,
@@ -631,7 +630,7 @@ pub use nook_auth2::{
     CreateSentinelShareRecordsForRecipientsRequest, CreateSentinelShareRecordsRequest,
 };
 
-pub use nook_app_common::{
+pub use nook_i18n::{
     LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
     ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,

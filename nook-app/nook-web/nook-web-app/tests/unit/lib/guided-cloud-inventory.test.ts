@@ -19,7 +19,7 @@ import { identityChoices } from '$lib/components/provider-vaults/identity-plan.s
 import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
 import { IdentityPlanActions } from '$lib/vault/identity-plan-actions'
 import { AccessCheckActions } from '$lib/vault/access-check'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en } from '../../fixtures/locales'
 import { VaultOAuthActions } from '$lib/vault/oauth'
 import {
   ProviderPersistenceActions,

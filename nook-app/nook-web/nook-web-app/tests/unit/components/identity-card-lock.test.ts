@@ -23,8 +23,7 @@ import {
 } from '$lib/runtime/storage-failure'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 
 function card(status: IdentityCardStatus): IdentityCardView {
   const view: IdentityCardView = {

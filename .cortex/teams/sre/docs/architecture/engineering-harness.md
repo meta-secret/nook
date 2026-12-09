@@ -108,8 +108,8 @@ legacy registered `nook` runner is not used.
 
 ### Native Rust source and test reuse
 
-The shared PR/Main route covers seven portable native packages. It separates
-source assembly from test execution. Seven package source stages feed seven
+The shared PR/Main route covers eight portable native packages. It separates
+source assembly from test execution. Eight package source stages feed eight
 independent test leaves. A test leaf is never an ancestor of another package's
 source or test stage.
 
@@ -118,6 +118,7 @@ The source graph follows the portable crate dependencies:
 ```mermaid
 flowchart LR
     Common["nook-app-common source"] --> Auth2["nook-auth2 source"]
+    I18n["nook-i18n source"] --> Auth2
     Authenticator["nook-authenticator-domain source"] --> Auth2
     Auth2 --> EventLog["nook-event-log source"]
     Replication["nook-replication source"] --> EventLog
@@ -150,7 +151,7 @@ stage collects their profiles and namespaced executables before reporting.
 
 `cargo-llvm-cov` `0.8.7` merges every leaf's actual contributions. Coverage of a
 dependency includes execution by downstream package tests. The report then
-applies the unchanged 90% native floor independently to all seven packages.
+applies the unchanged 90% native floor independently to all eight packages.
 The gate uses the combined data for every package rather than substituting
 coverage from that package's own tests alone.
 

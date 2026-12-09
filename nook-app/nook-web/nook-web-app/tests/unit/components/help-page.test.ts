@@ -1,7 +1,6 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import HelpVisual from '$lib/components/help/HelpVisual.svelte'
 import { HelpArticleId, helpGroups } from '$lib/content/help'
 import HelpPage from '$lib/components/HelpPage.svelte'

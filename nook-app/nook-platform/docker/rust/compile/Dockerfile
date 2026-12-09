@@ -22,6 +22,7 @@ COPY nook-app/nook-platform/.cargo .cargo
 COPY nook-app/nook-platform/.config .config
 COPY nook-app/nook-platform/Cargo.toml nook-app/nook-platform/Cargo.lock ./
 COPY nook-app/nook-platform/nook-app-common/Cargo.toml nook-app-common/Cargo.toml
+COPY nook-app/nook-platform/nook-i18n/Cargo.toml nook-i18n/Cargo.toml
 COPY nook-app/nook-platform/nook-authenticator-domain/Cargo.toml nook-authenticator-domain/Cargo.toml
 COPY nook-app/nook-platform/nook-auth2/Cargo.toml nook-auth2/Cargo.toml
 COPY nook-app/nook-platform/nook-replication/Cargo.toml nook-replication/Cargo.toml
@@ -33,6 +34,7 @@ COPY nook-app/nook-platform/nook-wasm/Cargo.toml nook-wasm/Cargo.toml
 COPY nook-app/nook-platform/nook-wasm-composition-tests/Cargo.toml nook-wasm-composition-tests/Cargo.toml
 RUN mkdir -p \
       nook-app-common/src \
+      nook-i18n/src \
       nook-authenticator-domain/src \
       nook-auth2/src \
       nook-replication/src \
@@ -44,6 +46,7 @@ RUN mkdir -p \
       nook-wasm-composition-tests/src \
     && touch \
       nook-app-common/src/lib.rs \
+      nook-i18n/src/lib.rs \
       nook-authenticator-domain/src/lib.rs \
       nook-auth2/src/lib.rs \
       nook-replication/src/lib.rs \
@@ -67,6 +70,7 @@ RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo build --locked \
       -p nook-app-common \
+      -p nook-i18n \
       -p nook-authenticator-domain \
       -p nook-auth2 \
       -p nook-replication \
@@ -102,6 +106,14 @@ RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     find nook-app-common -type f -name '*.rs' -exec touch {} + \
     && cargo build --locked -p nook-app-common
+
+COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-i18n/ nook-i18n/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
+RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
+    --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    find nook-i18n -type f -name '*.rs' -exec touch {} + \
+    && cargo build --locked -p nook-i18n
 
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-authenticator-domain/ nook-authenticator-domain/
 RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
@@ -152,12 +164,14 @@ RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
 FROM compile-wasm-dependencies AS compile-wasm-shared-source
 
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-app-common/ nook-app-common/
+COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-i18n/ nook-i18n/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-authenticator-domain/ nook-authenticator-domain/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-auth2/ nook-auth2/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-replication/ nook-replication/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-event-log/ nook-event-log/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-companion-core/ nook-companion-core/
-RUN find nook-app-common nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core -type f -name '*.rs' -exec touch {} +
+RUN find nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core -type f -name '*.rs' -exec touch {} +
 
 # Request each leaf's dependency graph with the same features as wasm-pack.
 # The leaf and, for vault, nook-core still have placeholders. Real source is introduced
@@ -358,11 +372,6 @@ RUN cd nook-app/nook-web/nook-web-research && node_modules/.bin/vite build
 # The commit is deliberately introduced at the narrow extension packaging
 # boundary. It varies for every head and must not invalidate type checks or the
 # preceding site/application builds when product sources are unchanged.
-# Extension packaging reads exactly these locale catalogs from outside the web
-# workspace. Introduce them at this boundary so locale edits do not invalidate
-# the preceding web compilers.
-COPY nook-app/nook-platform/nook-app-common/locales/en.json nook-app/nook-platform/nook-app-common/locales/en.json
-COPY nook-app/nook-platform/nook-app-common/locales/ru.json nook-app/nook-platform/nook-app-common/locales/ru.json
 # Empty selects the default vault target owned by companion WASM.
 ARG NOOK_EXTENSION_VAULT=
 ARG NOOK_EXTENSION_CHANNEL=production

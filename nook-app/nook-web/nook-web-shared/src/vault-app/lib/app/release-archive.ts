@@ -8,6 +8,9 @@ import {
   simple_release_compatibility,
   simple_release_kinds,
   simple_release_switcher,
+  release_route_locale,
+  is_release_route,
+  release_locale_suffix,
   type NookAppLocale,
 } from "$app-wasm";
 import { ApplicationPath } from "$lib/runtime/routes";
@@ -93,22 +96,15 @@ class SimpleReleaseArchive {
   }
 
   get matches(): boolean {
-    const path = ApplicationPath.current.relative;
-    return (
-      path === "/releases" ||
-      path === "/releases/ru" ||
-      path === "/releases/ru.html"
-    );
+    return is_release_route(ApplicationPath.current.relative);
   }
 
   get locale(): NookAppLocale {
-    return ApplicationPath.current.relative.startsWith("/releases/ru")
-      ? "ru"
-      : "en";
+    return release_route_locale(ApplicationPath.current.relative);
   }
 
   localizedHref(locale: NookAppLocale): string {
-    return locale === "ru" ? this.href + "ru" : this.href;
+    return this.href + release_locale_suffix(locale);
   }
 
   focusEntry(): void {

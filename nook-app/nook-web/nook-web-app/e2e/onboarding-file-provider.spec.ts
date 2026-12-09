@@ -55,8 +55,7 @@ import {
   installCloudKitShareStub,
 } from './icloud-stub'
 import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ruLocale from '../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en as enLocale, ru as ruLocale } from '../tests/fixtures/locales'
 
 const ICLOUD_CONTAINER_IDENTIFIER = 'iCloud.metasecret.project.com'
 

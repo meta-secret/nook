@@ -1,11 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import type { NookAppLocale } from '$app-wasm'
+  import { supported_app_locales, type NookAppLocale } from '$app-wasm'
 
-  const LOCALES = [
-    { value: 'en' as const, label: 'English' },
-    { value: 'ru' as const, label: 'Русский' },
-  ]
+  const LOCALES = supported_app_locales()
 
   let {
     locale,
@@ -19,6 +16,7 @@
     onselect: (value: NookAppLocale) => boolean | Promise<boolean>
   } = $props()
 
+  const selected = $derived(LOCALES.find((option) => option.value === locale))
   let open = $state(false)
   let root: HTMLDivElement
   let trigger: HTMLButtonElement
@@ -117,7 +115,7 @@
       }
     }}
   >
-    {locale.toUpperCase()}
+    {selected?.displayCode}
   </button>
 
   {#if open}

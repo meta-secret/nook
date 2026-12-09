@@ -625,7 +625,7 @@ authenticator-domain to 90 percent.
 
 - Source-sensitive layers are ordered by Rust dependency edge.
 - Leaf and foundation crates are copied in dependency order. This includes
-  `nook-app-common`, `nook-authenticator-domain`, `nook-auth2`,
+  `nook-app-common`, `nook-i18n`, `nook-authenticator-domain`, `nook-auth2`,
   `nook-replication`, `nook-event-log`, and `nook-companion-core`. Each is
   linted and coverage-tested before `nook-core`.
 - The `nook-core` coverage run uses `--no-clean`.

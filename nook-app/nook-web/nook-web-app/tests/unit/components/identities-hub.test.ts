@@ -10,8 +10,7 @@ import {
   IdentityDirectoryLoadKind,
   IdentityDirectorySelectionKind,
 } from '$lib/components/devices-access/identity-directory-view'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import {
   assess_identity_health,
   NookBrowserExtensionInstallation,

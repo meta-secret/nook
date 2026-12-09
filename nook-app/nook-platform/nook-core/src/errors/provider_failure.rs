@@ -11,7 +11,7 @@
 //! classified here from the message every WASM export rejects with.
 
 use http::StatusCode;
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -19,15 +19,15 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl crate::PasswordManagerImportError {
     /// Safe, actionable rejection for a CSV or KDBX import.
     #[must_use]
-    pub const fn translation_key(&self) -> &'static str {
+    pub const fn translation_key(&self) -> keys::PasswordImportKey {
         match self {
-            Self::PasswordRequired => i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
-            Self::UnlockFailed => i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
-            Self::TooLarge => i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE,
-            Self::CsvTooLarge => i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
-            Self::CostTooHigh => i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH,
-            Self::Unsupported => i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
-            Self::Invalid => i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+            Self::PasswordRequired => keys::PasswordImportKey::PasswordRequired,
+            Self::UnlockFailed => keys::PasswordImportKey::InvalidPassword,
+            Self::TooLarge => keys::PasswordImportKey::KdbxTooLarge,
+            Self::CsvTooLarge => keys::PasswordImportKey::ExportTooLarge,
+            Self::CostTooHigh => keys::PasswordImportKey::CostTooHigh,
+            Self::Unsupported => keys::PasswordImportKey::UnsupportedProtection,
+            Self::Invalid => keys::PasswordImportKey::InvalidExport,
         }
     }
 }
@@ -35,14 +35,14 @@ impl crate::PasswordManagerImportError {
 impl crate::ProtonPassImportError {
     /// Discard archive paths, JSON fragments and underlying parser errors.
     #[must_use]
-    pub const fn translation_key(&self) -> &'static str {
+    pub const fn translation_key(&self) -> keys::PasswordImportKey {
         match self {
-            Self::EncryptedExport => i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
-            Self::InvalidPassword => i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
-            Self::ExportTooLarge => i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
-            Self::UnsupportedEncryption => i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+            Self::EncryptedExport => keys::PasswordImportKey::PasswordRequired,
+            Self::InvalidPassword => keys::PasswordImportKey::InvalidPassword,
+            Self::ExportTooLarge => keys::PasswordImportKey::ExportTooLarge,
+            Self::UnsupportedEncryption => keys::PasswordImportKey::UnsupportedProtection,
             Self::MissingDataFile | Self::InvalidExport(_) | Self::InvalidData(_) => {
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT
+                keys::PasswordImportKey::InvalidExport
             }
         }
     }
@@ -77,15 +77,15 @@ impl ProviderFailureCode {
     pub fn classify(message: &str) -> Self {
         if message == Self::GITHUB_REPOSITORY_NOT_FOUND {
             Self::GitHubRepositoryNotFound
-        } else if message == i18n_keys::JOIN_INVITE_EXPIRED {
+        } else if message == keys::JoinKey::InviteExpired.as_str() {
             Self::InviteExpired
-        } else if message == i18n_keys::JOIN_INVITE_ALREADY_USED {
+        } else if message == keys::JoinKey::InviteAlreadyUsed.as_str() {
             Self::InviteAlreadyUsed
-        } else if message.contains(i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED) {
+        } else if message.contains(keys::AuthStorageKey::GithubTokenRejected.as_str()) {
             Self::GitHubTokenRejected
-        } else if message.contains(i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED) {
+        } else if message.contains(keys::ErrorsKey::S3KeyAccessDenied.as_str()) {
             Self::S3KeyAccessDenied
-        } else if message.contains(i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT) {
+        } else if message.contains(keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str()) {
             Self::VaultFolderHoldsAnotherVault
         } else {
             Self::Unclassified
@@ -97,13 +97,13 @@ impl ProviderFailureCode {
     #[must_use]
     pub const fn translation_key(self, operation_failed: &str) -> &str {
         match self {
-            Self::GitHubTokenRejected => i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED,
-            Self::S3KeyAccessDenied => i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED,
+            Self::GitHubTokenRejected => keys::AuthStorageKey::GithubTokenRejected.as_str(),
+            Self::S3KeyAccessDenied => keys::ErrorsKey::S3KeyAccessDenied.as_str(),
             Self::VaultFolderHoldsAnotherVault => {
-                i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT
+                keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str()
             }
-            Self::InviteExpired => i18n_keys::JOIN_INVITE_EXPIRED,
-            Self::InviteAlreadyUsed => i18n_keys::JOIN_INVITE_ALREADY_USED,
+            Self::InviteExpired => keys::JoinKey::InviteExpired.as_str(),
+            Self::InviteAlreadyUsed => keys::JoinKey::InviteAlreadyUsed.as_str(),
             Self::GitHubRepositoryNotFound | Self::Unclassified => operation_failed,
         }
     }
@@ -124,18 +124,22 @@ impl ProviderFailureMessageRequest {
     pub fn translation_key(&self) -> &str {
         // Only the complete, stable rejection crosses the import boundary.
         // A parser message containing a key must never become display text.
-        match self.message.as_str() {
-            key @ (i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED
-            | i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD
-            | i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE
-            | i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE
-            | i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH
-            | i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION
-            | i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT) => key,
-            other => {
-                ProviderFailureCode::classify(other).translation_key(&self.operation_failed_key)
-            }
+        let message = self.message.as_str();
+        if [
+            keys::PasswordImportKey::PasswordRequired,
+            keys::PasswordImportKey::InvalidPassword,
+            keys::PasswordImportKey::ExportTooLarge,
+            keys::PasswordImportKey::KdbxTooLarge,
+            keys::PasswordImportKey::CostTooHigh,
+            keys::PasswordImportKey::UnsupportedProtection,
+            keys::PasswordImportKey::InvalidExport,
+        ]
+        .into_iter()
+        .any(|key| key.as_str() == message)
+        {
+            return message;
         }
+        ProviderFailureCode::classify(message).translation_key(&self.operation_failed_key)
     }
 }
 
@@ -299,11 +303,11 @@ mod tests {
     fn terminal_invites_show_how_to_get_a_new_link() {
         for (key, expected) in [
             (
-                i18n_keys::JOIN_INVITE_EXPIRED,
+                keys::JoinKey::InviteExpired.as_str(),
                 ProviderFailureCode::InviteExpired,
             ),
             (
-                i18n_keys::JOIN_INVITE_ALREADY_USED,
+                keys::JoinKey::InviteAlreadyUsed.as_str(),
                 ProviderFailureCode::InviteAlreadyUsed,
             ),
         ] {
@@ -321,17 +325,17 @@ mod tests {
     fn refusals_have_stable_codes_and_log_by_their_status() {
         for (refused, code, cause) in [
             (
-                i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED,
+                keys::ErrorsKey::S3KeyAccessDenied.as_str(),
                 ProviderFailureCode::S3KeyAccessDenied,
                 ProviderFailureCause::Forbidden,
             ),
             (
-                i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED,
+                keys::AuthStorageKey::GithubTokenRejected.as_str(),
                 ProviderFailureCode::GitHubTokenRejected,
                 ProviderFailureCause::Unauthorized,
             ),
             (
-                i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT,
+                keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str(),
                 ProviderFailureCode::VaultFolderHoldsAnotherVault,
                 ProviderFailureCause::Other,
             ),
@@ -358,63 +362,63 @@ mod tests {
         use crate::PasswordManagerImportError as Database;
         use crate::ProtonPassImportError as Proton;
 
-        let operation_failed = i18n_keys::AUTH_STORAGE_SYNC_FAILED;
+        let operation_failed = keys::AuthStorageKey::SyncFailed.as_str();
         for (key, expected) in [
             (
                 Database::PasswordRequired.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+                keys::PasswordImportKey::PasswordRequired,
             ),
             (
                 Database::UnlockFailed.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+                keys::PasswordImportKey::InvalidPassword,
             ),
             (
                 Database::TooLarge.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_KDBX_TOO_LARGE,
+                keys::PasswordImportKey::KdbxTooLarge,
             ),
             (
                 Database::CsvTooLarge.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+                keys::PasswordImportKey::ExportTooLarge,
             ),
             (
                 Database::CostTooHigh.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_COST_TOO_HIGH,
+                keys::PasswordImportKey::CostTooHigh,
             ),
             (
                 Database::Unsupported.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+                keys::PasswordImportKey::UnsupportedProtection,
             ),
             (
                 Database::Invalid.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+                keys::PasswordImportKey::InvalidExport,
             ),
             (
                 Proton::EncryptedExport.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+                keys::PasswordImportKey::PasswordRequired,
             ),
             (
                 Proton::InvalidPassword.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_INVALID_PASSWORD,
+                keys::PasswordImportKey::InvalidPassword,
             ),
             (
                 Proton::ExportTooLarge.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE,
+                keys::PasswordImportKey::ExportTooLarge,
             ),
             (
                 Proton::UnsupportedEncryption.translation_key(),
-                i18n_keys::PASSWORD_IMPORT_UNSUPPORTED_PROTECTION,
+                keys::PasswordImportKey::UnsupportedProtection,
             ),
             (
                 Proton::InvalidExport("fixture".to_owned()).translation_key(),
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+                keys::PasswordImportKey::InvalidExport,
             ),
         ] {
             assert_eq!(key, expected);
             let mut request = ProviderFailureMessageRequest {
-                message: key.to_owned(),
+                message: key.as_str().to_owned(),
                 operation_failed_key: operation_failed.to_owned(),
             };
-            assert_eq!(request.translation_key(), key);
+            assert_eq!(request.translation_key(), key.as_str());
             request.message = format!("parser detail: {key}");
             assert_eq!(request.translation_key(), operation_failed);
         }
@@ -422,19 +426,19 @@ mod tests {
 
     #[test]
     fn a_refusal_shows_what_to_fix_and_any_other_failure_its_operation() -> anyhow::Result<()> {
-        let operation_failed = i18n_keys::PROVIDER_SETUP_S3_LIST_FAILED;
+        let operation_failed = keys::ProviderSetupKey::S3ListFailed.as_str();
         for (message, shown) in [
             (
-                i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED,
-                i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED,
+                keys::ErrorsKey::S3KeyAccessDenied.as_str(),
+                keys::ErrorsKey::S3KeyAccessDenied.as_str(),
             ),
             (
-                i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED,
-                i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED,
+                keys::AuthStorageKey::GithubTokenRejected.as_str(),
+                keys::AuthStorageKey::GithubTokenRejected.as_str(),
             ),
             (
-                i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT,
-                i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT,
+                keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str(),
+                keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str(),
             ),
             ("S3 request failed with status 503", operation_failed),
             ("", operation_failed),

@@ -50,7 +50,7 @@ import {
   LocalS3Identity,
   localS3Credentials,
 } from '../../nook-web-extension/scripts/local-s3'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 
 const KEYRING_NAME = 'S3 keyring'
 const SECRET_VALUE = 's3-sync-provider-secret-value'

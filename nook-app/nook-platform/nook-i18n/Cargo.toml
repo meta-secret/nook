@@ -1,0 +1,25 @@
+[package]
+name = "nook-i18n"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+wasm-bindgen = "0.2.130"
+tsify = { version = "0.5.8", default-features = false, features = ["js"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+strum = { version = "0.27.2", features = ["derive"] }
+
+[build-dependencies]
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+serde = "1.0.229"
+serde_json = "1.0.157"

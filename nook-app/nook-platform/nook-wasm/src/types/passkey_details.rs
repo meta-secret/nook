@@ -82,7 +82,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = algorithmLabelKey)]
     #[must_use]
     pub fn algorithm_label_key(&self) -> String {
-        self.inner.algorithm.translation_key().to_owned()
+        self.inner.algorithm.translation_key().as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = publicKeyFingerprint)]
@@ -107,13 +107,21 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = discoverableLabelKey)]
     #[must_use]
     pub fn discoverable_label_key(&self) -> String {
-        self.inner.discoverability.translation_key().to_owned()
+        self.inner
+            .discoverability
+            .translation_key()
+            .as_str()
+            .to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = backupStatusLabelKey)]
     #[must_use]
     pub fn backup_status_label_key(&self) -> String {
-        self.inner.backup_status.translation_key().to_owned()
+        self.inner
+            .backup_status
+            .translation_key()
+            .as_str()
+            .to_owned()
     }
 }
 
@@ -123,8 +131,9 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
         PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
-        PasskeySecret, i18n_keys,
+        PasskeySecret,
     };
+    use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -166,7 +175,7 @@ mod tests {
         assert_eq!(details.user_name(), "");
         assert_eq!(
             details.algorithm_label_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_ALGORITHM_ES256
+            keys::VaultKey::FieldsPasskeyAlgorithmEs256.as_str()
         );
         assert_eq!(
             details.public_key_fingerprint(),
@@ -175,11 +184,11 @@ mod tests {
         assert_eq!(details.signature_count(), 3);
         assert_eq!(
             details.discoverable_label_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_DISCOVERABLE_YES
+            keys::VaultKey::FieldsPasskeyDiscoverableYes.as_str()
         );
         assert_eq!(
             details.backup_status_label_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_NOT_BACKED_UP
+            keys::VaultKey::FieldsPasskeyBackupNotBackedUp.as_str()
         );
         Ok(())
     }

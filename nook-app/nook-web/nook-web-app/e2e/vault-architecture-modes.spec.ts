@@ -1,6 +1,6 @@
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
-import ruLocale from '../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { ru as ruLocale } from '../tests/fixtures/locales'
 import { ReplicationType } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test, type Page } from './fixtures'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "nook-app-common",
+    "nook-i18n",
     "nook-auth2",
     "nook-authenticator-domain",
     "nook-replication",

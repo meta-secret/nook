@@ -26,7 +26,7 @@ import {
 } from '../provider-fixtures'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import OAuthProviderSetupWizard from '../../../../nook-web-shared/src/vault-app/lib/components/OAuthProviderSetupWizard.svelte'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../../fixtures/locales'
 
 const CREATE = 'google-drive-create-keyring'
 const EMPTY_ROOTS: NookGoogleDriveVaultListing[] = [

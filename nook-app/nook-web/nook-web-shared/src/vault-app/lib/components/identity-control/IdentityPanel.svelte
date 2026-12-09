@@ -8,6 +8,7 @@ and tagged with what comes first. Then the other management actions (its
 vaults, this browser), then the details (sign-in keys). Each action says what it leads to; nothing hides behind a menu.
 -->
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import { onMount, type Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import {
@@ -65,10 +66,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   );
   const keyCountText = $derived.by(() => {
     const request: Parameters<typeof vault.t>[0] = {
-      key:
-        keyCount === 1
-          ? I18N_KEYS.WorkspaceCardKeyCountSingular
-          : I18N_KEYS.WorkspaceCardKeyCountPlural,
+      key: vault_count_message_key(VaultCountMessage.KeyringKeys, keyCount),
       replacements: { count: String(keyCount) },
     };
     return vault.t(request);
@@ -112,7 +110,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       head: 6,
       tail: 4,
     };
-    return `${vault.t(I18N_KEYS.DevicesCardDevicePrefix)}${new DeviceIdLabel(idRequest).text}`;
+    return vault.t(DeviceIdLabel.message(new DeviceIdLabel(idRequest).text));
   }
 
   function providerName(provider: StorageProvider): string {
@@ -178,7 +176,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
 
   function appCountText(count: number): string {
     const request: Parameters<typeof vault.t>[0] = {
-      key: I18N_KEYS.WorkspaceCardKeyCountPlural,
+      key: vault_count_message_key(VaultCountMessage.KeyringKeys, count),
       replacements: { count: String(count) },
     };
     return vault.t(request);
@@ -186,6 +184,10 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
 
   onMount(() => {
     void control.followOpenVault();
+  });
+  const deviceSummary = $derived<Parameters<typeof vault.t>[0]>({
+    key: I18N_KEYS.WorkspaceDeviceSummary,
+    replacements: { count: String(deviceCount) },
   });
 </script>
 
@@ -385,7 +387,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         <span
           class="flex min-w-min flex-1 flex-wrap items-center gap-2 text-sm font-medium text-foreground"
         >
-          {`${vault.t(I18N_KEYS.WorkspaceSectionDevices)} · ${deviceCount}`}
+          {vault.t(deviceSummary)}
           {#if devicesAtRisk}
             <span class="nk-tag nk-tag-warning">
               <TriangleAlert class="size-3" aria-hidden="true" />

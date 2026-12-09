@@ -6,8 +6,7 @@ import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
 import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 
 function storageChoice(locale = en) {
   const vault = VaultStateTestFixture.create()

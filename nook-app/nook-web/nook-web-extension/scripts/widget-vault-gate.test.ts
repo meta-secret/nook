@@ -1,3 +1,4 @@
+import { BROWSER_MESSAGE_KEYS } from '../src/lib/browser-message-keys'
 import { describe, expect, test } from 'bun:test'
 import {
   WidgetVaultGate,
@@ -32,12 +33,20 @@ const vaultActionCases: readonly GateCase[] = [
   ],
   [
     'matching logins offer the action',
-    { kind: WidgetVaultPresentationKind.CredentialAvailable, count: 2 },
+    {
+      kind: WidgetVaultPresentationKind.CredentialAvailable,
+      count: 2,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+    },
     WidgetVaultGateKind.Open,
   ],
   [
     'no matching login offers the action (Open Nook)',
-    { kind: WidgetVaultPresentationKind.NoMatchingCredential, count: 0 },
+    {
+      kind: WidgetVaultPresentationKind.NoMatchingCredential,
+      count: 0,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
+    },
     WidgetVaultGateKind.Open,
   ],
   [

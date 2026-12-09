@@ -91,6 +91,8 @@ const config: KnipConfig = {
     "nook-web-app/e2e/**/*.ts",
     "nook-web-app/playwright*.config.ts",
     "nook-web-shared/src/**/*.{ts,svelte}",
+    // Knip follows the Binaryen .js import. TypeScript resolves its sibling ABI declaration.
+    "!nook-web-shared/src/generated/pre-engine.d.ts",
     "!nook-web-shared/src/vault-app/lib/nook-wasm*/**",
     "!nook-web-shared/src/extension/nook-companion-wasm*/**",
     "!nook-web-shared/src/extension/**/*.d.ts",

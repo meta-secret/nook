@@ -1,6 +1,7 @@
 import { RuntimeLoginSaveCaptureFixture } from './runtime-login-save-capture-fixture'
 import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
+import { BROWSER_MESSAGE_KEYS } from '../src/lib/browser-message-keys'
 import { handleCompanionWasmMessage } from '../src/offscreen/session-companion-wasm-operations'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import {
@@ -508,6 +509,9 @@ describe('runtime message adapters', () => {
       expect(String(delivery.response.loginMatches.kind)).toBe('ready')
       if ('count' in delivery.response.loginMatches) {
         expect(delivery.response.loginMatches.count).toBe(2)
+        expect(delivery.response.loginMatches.description).toBe(
+          BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+        )
       }
     }
   })

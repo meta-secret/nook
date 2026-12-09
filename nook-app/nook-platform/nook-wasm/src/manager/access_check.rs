@@ -10,8 +10,8 @@
 )]
 
 use crate::{TypedInput, TypedOutput};
-use nook_core::i18n_keys;
 use nook_core::{CredentialCheckReport, IdentityId};
+use nook_i18n::keys;
 use std::mem;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
@@ -54,7 +54,9 @@ impl NookVaultManager {
             {
                 Ok(checked.passkey)
             }
-            _ => Err(JsError::new(i18n_keys::PROVIDER_IDENTITIES_ADD_FAILED)),
+            _ => Err(JsError::new(
+                keys::ProviderIdentitiesKey::AddFailed.as_str(),
+            )),
         }
     }
 

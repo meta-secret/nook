@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use url::{Host, Url};
 
-use crate::i18n_keys;
+use nook_i18n::keys;
 
 /// A service Nook knows by its endpoint's domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -76,31 +76,31 @@ impl S3KnownService {
     pub fn guide(self) -> S3ServiceGuide {
         let (name_key, endpoint_example, region_example, key_console_url) = match self {
             Self::Aws => (
-                i18n_keys::PROVIDER_SETUP_S3_SERVICE_AWS,
+                keys::ProviderSetupKey::S3ServiceAws,
                 "https://s3.us-east-1.amazonaws.com",
                 "us-east-1",
                 "https://console.aws.amazon.com/iam/home#/users",
             ),
             Self::CloudflareR2 => (
-                i18n_keys::PROVIDER_SETUP_S3_SERVICE_CLOUDFLARE_R2,
+                keys::ProviderSetupKey::S3ServiceCloudflareR2,
                 "https://<account-id>.r2.cloudflarestorage.com",
                 "auto",
                 "https://dash.cloudflare.com/?to=/:account/r2/overview",
             ),
             Self::BackblazeB2 => (
-                i18n_keys::PROVIDER_SETUP_S3_SERVICE_BACKBLAZE_B2,
+                keys::ProviderSetupKey::S3ServiceBackblazeB2,
                 "https://s3.us-west-004.backblazeb2.com",
                 "us-west-004",
                 "https://secure.backblaze.com/app_keys.htm",
             ),
             Self::Wasabi => (
-                i18n_keys::PROVIDER_SETUP_S3_SERVICE_WASABI,
+                keys::ProviderSetupKey::S3ServiceWasabi,
                 "https://s3.us-east-1.wasabisys.com",
                 "us-east-1",
                 "https://console.wasabisys.com/#/access_keys",
             ),
             Self::DigitalOceanSpaces => (
-                i18n_keys::PROVIDER_SETUP_S3_SERVICE_DIGITALOCEAN_SPACES,
+                keys::ProviderSetupKey::S3ServiceDigitaloceanSpaces,
                 "https://nyc3.digitaloceanspaces.com",
                 "nyc3",
                 "https://cloud.digitalocean.com/spaces/access_keys",
@@ -108,7 +108,7 @@ impl S3KnownService {
         };
         S3ServiceGuide {
             service: self,
-            name_key: name_key.to_owned(),
+            name_key: name_key.as_str().to_owned(),
             endpoint_example: endpoint_example.to_owned(),
             region_example: region_example.to_owned(),
             key_console_url: key_console_url.to_owned(),
