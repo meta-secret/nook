@@ -28,9 +28,10 @@ use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
     DeviceIdentity, DeviceIdentitySecret, MultiDeviceError, SelfRosterSync, SentinelGenesisPhase,
     StorageConnection, StorageMode, SymmetricKey, VaultCrypto, VaultNameRef,
-    VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite, i18n_keys,
+    VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{EnsureSelfInRosterRequest, VaultMetaState, VaultOperation};
+use nook_i18n::keys;
 use std::mem;
 mod access_check;
 mod authenticator_enrollment;
@@ -566,7 +567,9 @@ impl NookVaultManager {
     ) -> Result<nook_core::DeviceIdentity, NookError> {
         if self.device.identity_private_key.is_empty() {
             return Err(NookError::Decryption(
-                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
+                    .as_str()
+                    .to_owned(),
             ));
         }
         self.device_identity()

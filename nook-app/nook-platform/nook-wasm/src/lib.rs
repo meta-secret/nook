@@ -25,7 +25,8 @@
 )]
 
 use nook_companion_core::ExtensionConnectScope;
-use nook_core::{WebsiteHostError, i18n_keys};
+use nook_core::WebsiteHostError;
+use nook_i18n::keys;
 /// Compiled descriptors owned by the browser's persistent control records.
 pub struct VersionedTypes;
 
@@ -261,7 +262,7 @@ pub fn companion_pairing_provider_manifest_digest(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_genesis_phase_translation_key(phase: nook_core::SentinelGenesisPhase) -> String {
-    phase.translation_key().to_owned()
+    phase.translation_key().as_str().to_owned()
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -295,7 +296,7 @@ pub enum NookError {
 
     /// Its message is its translation key, which the web classifies through
     /// `provider_failure_code` like every other refusal.
-    #[error("{}", i18n_keys::AUTH_STORAGE_GITHUB_TOKEN_REJECTED)]
+    #[error("{}", keys::AuthStorageKey::GithubTokenRejected)]
     GitHubTokenRejected,
 
     #[error("{}", nook_core::ProviderFailureCode::GITHUB_REPOSITORY_NOT_FOUND)]
@@ -304,13 +305,13 @@ pub enum NookError {
     /// A vault's folder on a provider holds another vault's events, so
     /// sync stops there. Its message is its translation key, classified like
     /// every other refusal.
-    #[error("{}", i18n_keys::AUTH_STORAGE_VAULT_FOLDER_HOLDS_ANOTHER_VAULT)]
+    #[error("{}", keys::AuthStorageKey::VaultFolderHoldsAnotherVault)]
     VaultFolderHoldsAnotherVault,
 
-    #[error("{}", i18n_keys::JOIN_INVITE_EXPIRED)]
+    #[error("{}", keys::JoinKey::InviteExpired)]
     InviteExpired,
 
-    #[error("{}", i18n_keys::JOIN_INVITE_ALREADY_USED)]
+    #[error("{}", keys::JoinKey::InviteAlreadyUsed)]
     InviteAlreadyUsed,
 
     #[error("Drive error: {0}")]
@@ -410,7 +411,7 @@ mod browser_tests {
         let phase = SentinelGenesisPhase::Inactive;
         assert_eq!(
             sentinel_genesis_phase_translation_key(phase),
-            phase.translation_key()
+            phase.translation_key().as_str()
         );
         Ok(())
     }

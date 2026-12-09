@@ -10,7 +10,6 @@
 
 use crate::{MemberLabel, MultiDeviceError, SentinelConfiguration, VaultOperation};
 
-use crate::i18n_keys;
 #[cfg(test)]
 use crate::{
     CheckedSentinelGenesisResponse, IsoTimestamp, SentinelGenesisResponder,
@@ -21,6 +20,7 @@ use crate::{
     SentinelGenesisSession, SentinelGenesisShareDelivery, SentinelParticipantCount, SentinelPolicy,
     SentinelThreshold, SigningIdentity, StoredSecretRecord, VaultArchitecture, VaultType,
 };
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -62,17 +62,17 @@ impl SentinelGenesisPhase {
     }
 
     #[must_use]
-    pub const fn translation_key(self) -> &'static str {
+    pub const fn translation_key(self) -> keys::LoginKey {
         match self {
-            Self::Inactive => i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_INACTIVE,
+            Self::Inactive => keys::LoginKey::SentinelGenesisPhaseInactive,
             Self::CollectingParticipants => {
-                i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_COLLECTING_PARTICIPANTS
+                keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
             }
-            Self::ReadyToFinalize => i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_READY_TO_FINALIZE,
-            Self::DeliveringShares => i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_DELIVERING_SHARES,
-            Self::Complete => i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_COMPLETE,
+            Self::ReadyToFinalize => keys::LoginKey::SentinelGenesisPhaseReadyToFinalize,
+            Self::DeliveringShares => keys::LoginKey::SentinelGenesisPhaseDeliveringShares,
+            Self::Complete => keys::LoginKey::SentinelGenesisPhaseComplete,
             Self::AwaitingCompletionCheck => {
-                i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_AWAITING_COMPLETION_CHECK
+                keys::LoginKey::SentinelGenesisPhaseAwaitingCompletionCheck
             }
         }
     }
@@ -219,7 +219,7 @@ mod tests {
     fn core_finalization_has_no_full_key_envelope() -> crate::VaultResult<()> {
         assert_eq!(
             SentinelGenesisPhase::CollectingParticipants.translation_key(),
-            i18n_keys::LOGIN_SENTINEL_GENESIS_PHASE_COLLECTING_PARTICIPANTS
+            keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
         );
         assert_eq!(
             SentinelGenesisPhase::DeliveringShares.complete_delivery(),

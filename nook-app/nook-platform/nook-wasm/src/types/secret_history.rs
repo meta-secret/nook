@@ -39,12 +39,15 @@ pub struct NookSecretHistory {
 
 impl NookSecretHistory {
     fn device_parts(device: &SecretHistoryDevice) -> (String, String) {
-        (device.translation_key().to_owned(), device.display_value())
+        (
+            device.translation_key().as_str().to_owned(),
+            device.display_value(),
+        )
     }
 
     pub(crate) fn from_core(history: &SecretHistory) -> Self {
         Self {
-            origin_label_key: history.origin.translation_key().to_owned(),
+            origin_label_key: history.origin.translation_key().as_str().to_owned(),
             origin_at: history.origin.at().as_str().to_owned(),
             origin_device: history.origin.device().map(NookSecretHistory::device_parts),
             modified: match &history.revision {
@@ -138,7 +141,8 @@ impl NookSecretHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{IsoTimestamp, SecretHistoryOrigin, i18n_keys};
+    use nook_core::{IsoTimestamp, SecretHistoryOrigin};
+    use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -155,7 +159,7 @@ mod tests {
         });
         assert_eq!(
             created.origin_label_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_CREATED
+            keys::VaultKey::FieldsHistoryCreated.as_str()
         );
         assert_eq!(created.origin_at(), "2026-01-02T03:04:05Z");
         assert_eq!(
@@ -164,13 +168,13 @@ mod tests {
         );
         assert_eq!(
             created.origin_device_label_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_THIS
+            keys::VaultKey::FieldsHistoryDeviceThis.as_str()
         );
         assert_eq!(created.revision_state(), NookSecretRevisionState::Revised);
         assert_eq!(created.modified_at(), "2026-03-01T00:00:00Z");
         assert_eq!(
             created.modified_device_label_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_UNRECORDED
+            keys::VaultKey::FieldsHistoryDeviceUnrecorded.as_str()
         );
         assert_eq!(created.modified_device_value(), "");
 
@@ -182,7 +186,7 @@ mod tests {
         });
         assert_eq!(
             carried.origin_label_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_IN_VAULT_SINCE
+            keys::VaultKey::FieldsHistoryInVaultSince.as_str()
         );
         assert_eq!(
             carried.origin_device_state(),

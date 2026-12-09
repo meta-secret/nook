@@ -17,7 +17,7 @@ use std::str;
 
 use bytes::Bytes;
 use http::StatusCode;
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use quick_xml::de;
 use serde::Deserialize;
 
@@ -79,7 +79,7 @@ pub enum S3RequestFailure {
     ManifestConflict,
     /// Any `403`: the server refused this key, did not know it, rejected its
     /// signature, or gave it no access to the bucket and prefix.
-    #[error("{}", i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED)]
+    #[error("{}", keys::ErrorsKey::S3KeyAccessDenied)]
     KeyAccessDenied,
     /// Any other failure, as its loggable category and status.
     #[error("S3 request failed with status {}", .status.as_u16())]
@@ -306,7 +306,7 @@ impl S3ExistingEvent<'_> {
 mod tests {
     use bytes::Bytes;
     use http::StatusCode;
-    use nook_app_common::i18n_keys;
+    use nook_i18n::keys;
 
     use super::{
         S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectRead, S3ObjectWrite,
@@ -446,7 +446,10 @@ mod tests {
             assert_eq!(shown, format!("S3 request failed with status {status}"));
             assert_eq!(ProviderFailureCause::classify(&shown), cause, "{shown}");
         }
-        assert_eq!(denied.to_string(), i18n_keys::ERRORS_S3_KEY_ACCESS_DENIED);
+        assert_eq!(
+            denied.to_string(),
+            keys::ErrorsKey::S3KeyAccessDenied.as_str()
+        );
         assert_eq!(
             ProviderFailureCause::classify(&denied.to_string()),
             ProviderFailureCause::Forbidden

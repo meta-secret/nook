@@ -13,7 +13,7 @@ use super::{
 use crate::{
     AuthenticationWorkflowAction, AuthenticationWorkflowKind, AuthenticationWorkflowMatch,
 };
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// The secret kinds the page's recognized authentication form needs.
@@ -81,7 +81,7 @@ impl SitePageNeed {
         match self {
             Self::AuthenticatorSetup => SiteSecretPageOffer::AddAuthenticator {
                 label_key: SiteSecretMessageKey::catalog(
-                    i18n_keys::EXTENSION_ACTION_SITE_ADD_AUTHENTICATOR,
+                    keys::ExtensionKey::ActionSiteAddAuthenticator,
                 ),
             },
             Self::OneTimeCode | Self::Credentials | Self::AnySiteSecret => {
@@ -93,23 +93,19 @@ impl SitePageNeed {
     /// The listing summary when no section has a row this need admits.
     pub(super) fn empty_summary(self) -> SiteSecretListingSummary {
         let save_hint = SiteSecretEmptyHint::Shown {
-            message_key: SiteSecretMessageKey::catalog(i18n_keys::EXTENSION_ACTION_SITE_EMPTY_HINT),
+            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyHint),
         };
         match self {
             Self::OneTimeCode => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(
-                    i18n_keys::EXTENSION_ACTION_SITE_EMPTY_TOTP,
-                ),
+                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyTotp),
                 hint: SiteSecretEmptyHint::Absent,
             },
             Self::Credentials => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(i18n_keys::EXTENSION_ACTION_SITE_EMPTY),
+                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmpty),
                 hint: save_hint,
             },
             Self::AnySiteSecret | Self::AuthenticatorSetup => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(
-                    i18n_keys::EXTENSION_ACTION_SITE_EMPTY_ANY,
-                ),
+                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyAny),
                 hint: save_hint,
             },
         }
@@ -236,7 +232,7 @@ mod authenticator_setup_tests {
     fn add_authenticator_offer() -> SiteSecretPageOffer {
         SiteSecretPageOffer::AddAuthenticator {
             label_key: SiteSecretMessageKey::catalog(
-                i18n_keys::EXTENSION_ACTION_SITE_ADD_AUTHENTICATOR,
+                keys::ExtensionKey::ActionSiteAddAuthenticator,
             ),
         }
     }
