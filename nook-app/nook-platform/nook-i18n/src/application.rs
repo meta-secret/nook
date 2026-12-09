@@ -126,6 +126,17 @@ impl CatalogApplication {
         }
     }
 
+    /// Format a message directly from the selected application's cached catalog.
+    #[must_use]
+    pub fn translate_key_with_replacements(
+        self,
+        locale: SupportedAppLocale,
+        key: &str,
+        replacements: &[(String, String)],
+    ) -> String {
+        Self::interpolate(self.translate_key(locale, key), replacements)
+    }
+
     fn english_fallback(self, locale: &str, key: &str) -> String {
         if locale != "en"
             && let TranslationLookup::Found(text) =
@@ -191,14 +202,18 @@ impl CatalogApplication {
             locale: request.locale,
             key: request.key,
         });
-        if request.replacements.is_empty() {
+        Self::interpolate(text, request.replacements)
+    }
+
+    fn interpolate(text: String, replacements: &[(String, String)]) -> String {
+        if replacements.is_empty() {
             return text;
         }
         let mut message = String::with_capacity(text.len());
         let mut remaining = text.as_str();
         while let Some((prefix, tail)) = remaining.split_once('{') {
             message.push_str(prefix);
-            if let Some((value, rest)) = request.replacements.iter().find_map(|(name, value)| {
+            if let Some((value, rest)) = replacements.iter().find_map(|(name, value)| {
                 let rest = tail.strip_prefix(name.as_str())?.strip_prefix('}')?;
                 Some((value, rest))
             }) {
@@ -395,6 +410,31 @@ mod tests {
                 CatalogApplication::Full.translate_key(SupportedAppLocale::English, other),
                 other
             );
+        }
+    }
+
+    #[test]
+    fn bundled_release_formatting_matches_scoped_lookup_and_keeps_user_text_literal() {
+        use crate::keys::ReleaseCatalogKey;
+        let key = ReleaseCatalogKey::ObservedVersion.as_str();
+        let replacements = [
+            ("label".to_owned(), "archive {version}".to_owned()),
+            ("version".to_owned(), "3.2.1".to_owned()),
+        ];
+        for scope in [CatalogApplication::Simple, CatalogApplication::Sentinel] {
+            for locale in SupportedAppLocale::ALL {
+                let rendered = scope.translate_key_with_replacements(locale, key, &replacements);
+                assert_eq!(rendered, "archive {version} 3.2.1");
+                assert_eq!(
+                    rendered,
+                    scope.translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
+                        catalog_json: scope.catalog(locale),
+                        locale: locale.code(),
+                        key,
+                        replacements: &replacements,
+                    })
+                );
+            }
         }
     }
 
