@@ -22,6 +22,7 @@ import {
 } from '$lib/vault/enrollment-issue-failure'
 import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
 import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
+import { VaultOAuthActions } from '$lib/vault/oauth'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   IdentityActionOutcome,
@@ -442,6 +443,67 @@ describe('add a device', () => {
     expect(view.queryByTestId('authorized-accounts-refresh')).toBeFalsy()
     await fireEvent.click(radio)
     expect(radio.matches(':checked')).toBe(true)
+    expect(
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
+    ).toBe(false)
+  })
+
+  test('adds another account from the guided recipient step and picks it for the invite', async () => {
+    const owner = 'owner@example.test'
+    const partner = 'partner@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    const access = {
+      source: AuthorizedAccountsSource.GoogleDrive,
+      folderId: 'test-folder',
+      accessToken: 'test-token',
+      accountHint: owner,
+    } as const
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(ok(access))
+    vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+        ],
+      }),
+    )
+    const add = vi.spyOn(authorizedAccountsClient, 'add').mockResolvedValue(
+      ok({
+        access,
+        accounts: {
+          accounts: [
+            { accessId: '1', email: owner, role: 'owner', status: 'active' },
+            { accessId: '2', email: partner, role: 'writer', status: 'invited' },
+          ],
+        },
+        tokens: {
+          accessToken: 'shared-token',
+          expiresAt: '2030-01-01T00:00:00.000Z',
+        },
+      }),
+    )
+    vi.spyOn(
+      VaultOAuthActions.prototype,
+      'adoptGoogleProviderTokens',
+    ).mockResolvedValue(ok(undefined))
+    const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(await view.findByTestId('authorized-accounts-add-open'))
+    const email = view.getByTestId('authorized-account-email-input')
+    expect(document.activeElement).toBe(email)
+    await fireEvent.keyDown(email, { key: 'Escape' })
+    expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('authorized-accounts-add-open'))
+    await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
+      target: { value: partner },
+    })
+    await fireEvent.keyDown(view.getByTestId('authorized-account-email-input'), {
+      key: 'Enter',
+    })
+    expect(add).toHaveBeenCalledWith({ access, email: partner })
+    const picked = await view.findByRole('radio', { name: partner })
+    expect(picked.matches(':checked')).toBe(true)
+    expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
     expect(
       view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
     ).toBe(false)

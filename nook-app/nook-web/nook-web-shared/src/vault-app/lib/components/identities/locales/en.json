@@ -232,6 +232,7 @@
     "cloud_action": "Connect your cloud",
     "recipient": "Recipient",
     "account_label": "Account on the other device",
+    "add_account": "Add another account",
     "generate_invite": "Generate invite link",
     "invite_title": "Invite another device",
     "invite_named_title": "Invite a device to {name}",

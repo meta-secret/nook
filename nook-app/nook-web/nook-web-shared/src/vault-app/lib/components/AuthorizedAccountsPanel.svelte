@@ -2,11 +2,11 @@
 The accounts authorized on a shared provider target: the Drive vault
 folder's permissions or the iCloud share's participants. Drive accounts are
 added and removed here; iCloud participants are managed in Apple's sharing
-sheet. With `selectable`, the list only picks one account with write access
-for a device invite; accounts are managed on the Sync page it links to.
+sheet. With `selectable`, the list picks one account with write access for a
+device invite; the guided invite can also add the account it is about to invite.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { err, ok } from 'neverthrow'
   import {
     PanelStateKind,
@@ -20,6 +20,7 @@ for a device invite; accounts are managed on the Sync page it links to.
     UserMinus,
     UserPlus,
     Users,
+    X,
   } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import type { AuthorizedAccount } from '$app-wasm'
@@ -64,6 +65,31 @@ for a device invite; accounts are managed on the Sync page it links to.
   let newEmail = $state('')
   let busy = $state(false)
   let actionError = $state('')
+  let addingAccount = $state(false)
+  let emailInput = $state<HTMLInputElement>()
+
+  async function openAdd(): Promise<void> {
+    addingAccount = true
+    await tick()
+    emailInput?.focus()
+  }
+
+  function closeAdd(): void {
+    addingAccount = false
+    newEmail = ''
+  }
+
+  function addKeys(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeAdd()
+    } else if (event.key === 'Enter') {
+      // The invite form encloses this field; Enter adds the account here.
+      event.preventDefault()
+      if (newEmail.trim()) void addAccount()
+    }
+  }
   const fieldId = $props.id()
   let loadRevision = 0
   let listedTarget = ''
@@ -175,8 +201,17 @@ for a device invite; accounts are managed on the Sync page it links to.
         listed: ok(added.value.accounts),
         access: added.value.access,
       }
+      const email = newEmail.trim().toLowerCase()
       settle(refresh)
       newEmail = ''
+      if (guided) {
+        // The account was added to invite it: pick it for this device.
+        addingAccount = false
+        const account = added.value.accounts.accounts.find(
+          (entry) => entry.email.toLowerCase() === email,
+        )
+        if (account && invitable(account)) pick(account)
+      }
       // Keep the wider grant so this provider's sync reads the new
       // account's events without waiting for the next token refresh.
       if (payload.preset === 'google-drive') {
@@ -285,17 +320,22 @@ for a device invite; accounts are managed on the Sync page it links to.
           onclick={() => void load()}
           >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</button
         >
-      {:else if !accounts.length}
-        <p role="status" data-testid="authorized-accounts-empty">
-          {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
-        </p>
       {:else}
-        {#if !accounts.some(invitable)}
+        {#if !accounts.length}
+          <p role="status" data-testid="authorized-accounts-empty">
+            {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
+          </p>
+        {:else if !accounts.some(invitable)}
           <p role="status" data-testid="authorized-accounts-access-needed">
             {vault.t(I18N_KEYS.AddDeviceAccountAccessNeeded)}
           </p>
         {/if}
-        <div class="account-tiles" data-testid="authorized-accounts-list">
+        <div
+          class="account-tiles"
+          {...accounts.length
+            ? { 'data-testid': 'authorized-accounts-list' }
+            : {}}
+        >
           {#each accounts as account (account.accessId)}
             {@const allowed = invitable(account)}
             <label class="account-tile" class:blocked={!allowed}>
@@ -322,7 +362,87 @@ for a device invite; accounts are managed on the Sync page it links to.
               >
             </label>
           {/each}
+          {#if isICloud}
+            <button
+              type="button"
+              class="account-tile add-tile"
+              disabled={busy || disabled}
+              data-testid="authorized-accounts-manage-icloud"
+              onclick={() => void manageICloud()}
+            >
+              <span class="account-initial" aria-hidden="true"
+                ><UserPlus size={16} /></span
+              >
+              {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
+            </button>
+          {:else if !addingAccount}
+            <button
+              type="button"
+              class="account-tile add-tile"
+              disabled={busy || disabled}
+              data-testid="authorized-accounts-add-open"
+              onclick={() => void openAdd()}
+            >
+              <span class="account-initial" aria-hidden="true"
+                ><UserPlus size={16} /></span
+              >
+              {vault.t(I18N_KEYS.AddDeviceAddAccount)}
+            </button>
+          {/if}
         </div>
+        {#if addingAccount && !isICloud}
+          <div
+            class="add-account"
+            role="group"
+            aria-labelledby="{fieldId}-add-label"
+          >
+            <label id="{fieldId}-add-label" for="{fieldId}-email"
+              >{vault.t(I18N_KEYS.AuthorizedAccountsAddLabel)}</label
+            >
+            <div class="add-row">
+              <input
+                id="{fieldId}-email"
+                type="email"
+                bind:this={emailInput}
+                bind:value={newEmail}
+                autocomplete="email"
+                disabled={busy || disabled}
+                placeholder={vault.t(I18N_KEYS.AuthorizedAccountsAddPlaceholder)}
+                data-testid="authorized-account-email-input"
+                onkeydown={addKeys}
+              />
+              <button
+                type="button"
+                class="device-setup-primary add-submit"
+                disabled={busy || disabled || !newEmail.trim()}
+                data-testid="authorized-account-add-btn"
+                onclick={() => void addAccount()}
+              >
+                {#if busy}
+                  <RefreshCw
+                    size={16}
+                    class="motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  {vault.t(I18N_KEYS.AuthorizedAccountsAdding)}
+                {:else}
+                  {vault.t(I18N_KEYS.AuthorizedAccountsAdd)}
+                {/if}
+              </button>
+              <button
+                type="button"
+                class="add-cancel"
+                aria-label={vault.t(I18N_KEYS.CommonCancel)}
+                title={vault.t(I18N_KEYS.CommonCancel)}
+                disabled={busy}
+                onclick={closeAdd}><X size={18} aria-hidden="true" /></button
+              >
+            </div>
+            <small data-testid="authorized-accounts-read-access-hint"
+              >{vault.t(I18N_KEYS.AuthorizedAccountsDriveReadAccessHint)}</small
+            >
+          </div>
+        {/if}
       {/if}
     </fieldset>
   {:else}
@@ -605,6 +725,79 @@ for a device invite; accounts are managed on the Sync page it links to.
     border-color: var(--setup-signal);
     background: var(--setup-signal);
     color: var(--setup-canvas);
+  }
+  /* The add slot reads as an empty tile: dashed, quieter than an account. */
+  .add-tile {
+    border-style: dashed;
+    background: transparent;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+  }
+  .add-tile:enabled:hover {
+    border-style: solid;
+    color: var(--setup-ink);
+  }
+  .add-tile:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: 2px;
+  }
+  .add-tile:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .add-tile .account-initial {
+    background: transparent;
+    color: inherit;
+  }
+  .add-account {
+    display: grid;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .add-account label {
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+  }
+  .add-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .add-row input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--setup-dim);
+    background: var(--setup-canvas);
+    color: var(--setup-ink);
+  }
+  .add-row input:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: -1px;
+  }
+  .add-submit {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding-inline: 1.25rem;
+  }
+  .add-cancel {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    color: var(--setup-quiet);
+  }
+  .add-cancel:hover:enabled {
+    color: var(--setup-ink);
+  }
+  .add-cancel:focus-visible {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: -2px;
   }
   .account-retry {
     justify-self: start;
