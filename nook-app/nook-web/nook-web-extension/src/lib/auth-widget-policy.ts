@@ -1,24 +1,3 @@
-export type CompactProgressStateArgs = {
-  pilotLabel: string
-  currentStep: number
-  totalSteps: number
-}
-
-/** The visible and accessible projections of the same progress value. */
-export class CompactProgressState {
-  readonly badge: string
-  readonly accessibleLabel: string
-
-  constructor({
-    pilotLabel,
-    currentStep,
-    totalSteps,
-  }: CompactProgressStateArgs) {
-    this.badge = `${currentStep}/${totalSteps}`
-    this.accessibleLabel = `${pilotLabel} · ${this.badge}`
-  }
-}
-
 type AuthenticationGestureEvidence = Pick<Event, 'isTrusted'>
 
 /** A browser event's provenance, borrowed only for the current interaction. */

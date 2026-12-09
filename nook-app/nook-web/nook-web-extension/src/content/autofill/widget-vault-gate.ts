@@ -178,7 +178,7 @@ export class WidgetVaultGateSurface {
     }
     collapsedLaunch.setAttribute(
       'aria-label',
-      `${workflowUi.translatedMessage(BROWSER_MESSAGE_KEYS.WidgetExpand)}: ${pilotLabel}`,
+      workflowUi.expandLabel(pilotLabel),
     )
     title.textContent = workflowUi.translatedMessage(copy.title)
     description.textContent = workflowUi.translatedMessage(copy.description)

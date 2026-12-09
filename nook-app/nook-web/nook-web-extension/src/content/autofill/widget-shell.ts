@@ -556,11 +556,11 @@ class AuthenticationWidgetShell {
 
     const step = document.createElement('p')
     step.className = 'step-label'
-    const nookTypedArgs0_0: Parameters<typeof workflowUi.progressLabel>[0] = {
+    const progress: Parameters<typeof workflowUi.progressLabel>[0] = {
       currentStep,
       totalSteps,
     }
-    step.textContent = workflowUi.progressLabel(nookTypedArgs0_0)
+    step.textContent = workflowUi.progressLabel(progress)
 
     const collapseButton = document.createElement('button')
     collapseButton.type = 'button'
@@ -644,7 +644,7 @@ class AuthenticationWidgetShell {
     collapsedLaunch.className = 'collapsed-launch'
     collapsedLaunch.setAttribute(
       'aria-label',
-      `${workflowUi.translatedMessage(BROWSER_MESSAGE_KEYS.WidgetExpand)}: ${step.textContent}`,
+      workflowUi.expandLabel(step.textContent),
     )
     collapsedLaunch.setAttribute('data-testid', 'nook-auth-gate-expand')
 
@@ -655,7 +655,7 @@ class AuthenticationWidgetShell {
     const collapsedMark = this.createWidgetMark(nookTypedArgs0_3)
     const collapsedProgress = document.createElement('span')
     collapsedProgress.className = 'collapsed-progress'
-    collapsedProgress.textContent = `${currentStep}/${totalSteps}`
+    collapsedProgress.textContent = workflowUi.progressBadge(progress)
     collapsedLaunch.append(collapsedMark, collapsedProgress)
 
     switch (savedLoginPresentation) {
@@ -669,7 +669,7 @@ class AuthenticationWidgetShell {
         collapsedProgress.textContent = step.textContent
         collapsedLaunch.setAttribute(
           'aria-label',
-          `${workflowUi.translatedMessage(BROWSER_MESSAGE_KEYS.WidgetExpand)}: ${step.textContent}`,
+          workflowUi.expandLabel(step.textContent),
         )
         break
       case SavedLoginPresentationKind.Workflow:
