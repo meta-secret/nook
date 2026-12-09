@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::errors::{ValidationError, ValidationResult};
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -101,13 +101,13 @@ impl ProviderKind {
     /// The toast a successful connect shows. Both OAuth presets keep the
     /// Google Drive wording they show today.
     #[must_use]
-    pub const fn connected_toast_key(self) -> &'static str {
+    pub const fn connected_toast_key(self) -> keys::ToastsKey {
         match self {
-            Self::Local => i18n_keys::TOASTS_LOCAL_LOADED,
-            Self::LocalFolder => i18n_keys::TOASTS_LOCAL_FOLDER_CONNECTED,
-            Self::Github => i18n_keys::TOASTS_GITHUB_CONNECTED,
-            Self::OauthFile(_) => i18n_keys::TOASTS_GOOGLE_DRIVE_CONNECTED,
-            Self::S3 => i18n_keys::TOASTS_S3_CONNECTED,
+            Self::Local => keys::ToastsKey::LocalLoaded,
+            Self::LocalFolder => keys::ToastsKey::LocalFolderConnected,
+            Self::Github => keys::ToastsKey::GithubConnected,
+            Self::OauthFile(_) => keys::ToastsKey::GoogleDriveConnected,
+            Self::S3 => keys::ToastsKey::S3Connected,
         }
     }
 
@@ -117,13 +117,13 @@ impl ProviderKind {
     pub const fn setup_name_key(self, this_browser: &str) -> &str {
         match self {
             Self::Local => this_browser,
-            Self::LocalFolder => i18n_keys::PROVIDER_PICKER_LOCAL_FOLDER,
-            Self::Github => i18n_keys::AUTH_STORAGE_GITHUB,
+            Self::LocalFolder => keys::ProviderPickerKey::LocalFolder.as_str(),
+            Self::Github => keys::AuthStorageKey::Github.as_str(),
             Self::OauthFile(OAuthFilePreset::GoogleDrive) => {
-                i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                keys::ProviderPickerKey::GoogleDrive.as_str()
             }
-            Self::OauthFile(OAuthFilePreset::ICloud) => i18n_keys::PROVIDER_PICKER_ICLOUD,
-            Self::S3 => i18n_keys::PROVIDER_PICKER_S3,
+            Self::OauthFile(OAuthFilePreset::ICloud) => keys::ProviderPickerKey::Icloud.as_str(),
+            Self::S3 => keys::ProviderPickerKey::S3.as_str(),
         }
     }
 }
@@ -281,48 +281,48 @@ mod tests {
                 serde_json::json!({ "type": "local" }),
                 StorageMode::Local,
                 "local",
-                i18n_keys::TOASTS_LOCAL_LOADED,
-                i18n_keys::AUTH_STORAGE_THIS_DEVICE,
+                keys::ToastsKey::LocalLoaded,
+                keys::AuthStorageKey::ThisDevice.as_str(),
             ),
             (
                 ProviderKind::LocalFolder,
                 serde_json::json!({ "type": "local-folder" }),
                 StorageMode::Local,
                 "local-folder",
-                i18n_keys::TOASTS_LOCAL_FOLDER_CONNECTED,
-                i18n_keys::PROVIDER_PICKER_LOCAL_FOLDER,
+                keys::ToastsKey::LocalFolderConnected,
+                keys::ProviderPickerKey::LocalFolder.as_str(),
             ),
             (
                 ProviderKind::Github,
                 serde_json::json!({ "type": "github" }),
                 StorageMode::Github,
                 "github",
-                i18n_keys::TOASTS_GITHUB_CONNECTED,
-                i18n_keys::AUTH_STORAGE_GITHUB,
+                keys::ToastsKey::GithubConnected,
+                keys::AuthStorageKey::Github.as_str(),
             ),
             (
                 drive,
                 serde_json::json!({ "type": "oauth-file", "preset": "google-drive" }),
                 StorageMode::GoogleDrive,
                 "google-drive",
-                i18n_keys::TOASTS_GOOGLE_DRIVE_CONNECTED,
-                i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE,
+                keys::ToastsKey::GoogleDriveConnected,
+                keys::ProviderPickerKey::GoogleDrive.as_str(),
             ),
             (
                 icloud,
                 serde_json::json!({ "type": "oauth-file", "preset": "icloud" }),
                 StorageMode::ICloud,
                 "icloud",
-                i18n_keys::TOASTS_GOOGLE_DRIVE_CONNECTED,
-                i18n_keys::PROVIDER_PICKER_ICLOUD,
+                keys::ToastsKey::GoogleDriveConnected,
+                keys::ProviderPickerKey::Icloud.as_str(),
             ),
             (
                 ProviderKind::S3,
                 serde_json::json!({ "type": "s3" }),
                 StorageMode::S3,
                 "s3",
-                i18n_keys::TOASTS_S3_CONNECTED,
-                i18n_keys::PROVIDER_PICKER_S3,
+                keys::ToastsKey::S3Connected,
+                keys::ProviderPickerKey::S3.as_str(),
             ),
         ] {
             assert_eq!(serde_json::to_value(kind)?, wire);
@@ -332,7 +332,7 @@ mod tests {
             assert_eq!(kind.connected_toast_key(), toast);
             let heading_request = ProviderSetupNameRequest {
                 kind,
-                this_browser_key: i18n_keys::AUTH_STORAGE_THIS_DEVICE.to_owned(),
+                this_browser_key: keys::AuthStorageKey::ThisDevice.as_str().to_owned(),
             };
             assert_eq!(heading_request.translation_key(), heading);
         }

@@ -6,8 +6,7 @@
 //! module owns the state transitions and predicates that must behave the same
 //! in every client.
 
-use nook_app_common::TranslateFromCatalogRequest;
-use nook_app_common::TranslationCatalog;
+use nook_i18n::{TranslateFromCatalogRequest, TranslationCatalog, TranslationKey, keys};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod connection;
@@ -23,8 +22,6 @@ pub use sync_policy::{
     UnauthenticatedSyncDecision, VaultAccessObservation, VaultStorageSyncDecision,
     VaultSyncTimerStartDecision, VaultSyncTimerTickDecision,
 };
-
-use crate::i18n_keys;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,7 +121,8 @@ pub enum VaultEditMessage {
 #[derive(Debug, PartialEq, Eq)]
 pub enum VaultEditTranslation {
     Allowed,
-    Blocked(&'static str),
+    SecurityConflict(keys::AuthStorageKey),
+    Architecture(keys::ArchitectureModesKey),
 }
 
 impl VaultEditDecision {
@@ -133,12 +131,24 @@ impl VaultEditDecision {
         match self {
             Self::Allowed => VaultEditTranslation::Allowed,
             Self::BlockedSecurityConflict => {
-                VaultEditTranslation::Blocked(i18n_keys::AUTH_STORAGE_SECURITY_CONFLICT_EDITS)
+                VaultEditTranslation::SecurityConflict(keys::AuthStorageKey::SecurityConflictEdits)
             }
-            Self::BlockedByArchitecture => VaultEditTranslation::Blocked(
-                i18n_keys::ARCHITECTURE_MODES_SENTINEL_SECRET_CREATION_BLOCKED,
+            Self::BlockedByArchitecture => VaultEditTranslation::Architecture(
+                keys::ArchitectureModesKey::SentinelSecretCreationBlocked,
             ),
         }
+    }
+}
+
+impl crate::EditBlockMessageRequest<'_> {
+    fn blocked_message(self, key: impl TranslationKey) -> VaultEditMessage {
+        VaultEditMessage::Blocked(TranslationCatalog::translate_from_catalog(
+            TranslateFromCatalogRequest {
+                catalog_json: self.catalog_json,
+                locale: self.locale,
+                key,
+            },
+        ))
     }
 }
 
@@ -178,16 +188,11 @@ impl VaultClientPolicy {
             architecture_allows_secret_creation: request.architecture_allows_secret_creation,
         })
         .translation_key();
-        let VaultEditTranslation::Blocked(translation_key) = translation else {
-            return VaultEditMessage::Allowed;
-        };
-        VaultEditMessage::Blocked(TranslationCatalog::translate_from_catalog(
-            TranslateFromCatalogRequest {
-                catalog_json: request.catalog_json,
-                locale: request.locale,
-                key: translation_key,
-            },
-        ))
+        match translation {
+            VaultEditTranslation::Allowed => VaultEditMessage::Allowed,
+            VaultEditTranslation::SecurityConflict(key) => request.blocked_message(key),
+            VaultEditTranslation::Architecture(key) => request.blocked_message(key),
+        }
     }
 
     #[must_use]
@@ -245,7 +250,7 @@ impl VaultClientPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::AppLocale;
+    use nook_i18n::AppLocale;
 
     #[test]
     fn edit_blocking_has_security_first_precedence() {
@@ -272,12 +277,12 @@ mod tests {
         );
         assert_eq!(
             VaultEditDecision::BlockedSecurityConflict.translation_key(),
-            VaultEditTranslation::Blocked(i18n_keys::AUTH_STORAGE_SECURITY_CONFLICT_EDITS)
+            VaultEditTranslation::SecurityConflict(keys::AuthStorageKey::SecurityConflictEdits)
         );
         assert_eq!(
             VaultEditDecision::BlockedByArchitecture.translation_key(),
-            VaultEditTranslation::Blocked(
-                i18n_keys::ARCHITECTURE_MODES_SENTINEL_SECRET_CREATION_BLOCKED
+            VaultEditTranslation::Architecture(
+                keys::ArchitectureModesKey::SentinelSecretCreationBlocked
             )
         );
         assert_eq!(
@@ -305,6 +310,17 @@ mod tests {
             }),
             VaultEditMessage::Blocked(
                 "Security conflict detected. Sync from all devices before editing.".to_owned()
+            )
+        );
+        assert_eq!(
+            VaultClientPolicy::edit_block_message(crate::EditBlockMessageRequest {
+                security_conflict_count: 0.into(),
+                architecture_allows_secret_creation: (false).into(),
+                catalog_json: AppLocale::get_translation_catalog("en"),
+                locale: "en"
+            }),
+            VaultEditMessage::Blocked(
+                "Sentinel secret creation is locked until the required encrypted key shares are present.".to_owned()
             )
         );
         assert_eq!(

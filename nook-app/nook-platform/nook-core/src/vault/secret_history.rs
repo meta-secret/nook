@@ -5,11 +5,11 @@
 //! first version's event is the item's origin and the current version's event
 //! is its last modification. No timestamps are stored on the item itself.
 
-use crate::i18n_keys;
 use crate::{
     DeviceId, DeviceSigningPublicKey, EventId, IsoTimestamp, MemberLabelState, ProjectedSecret,
     ProjectedSecretOrigin, SecretId, VaultEvent, VaultMember, VaultOperation,
 };
+use nook_i18n::keys;
 use std::collections::BTreeMap;
 
 /// Why a secret history cannot be derived. Each case is a real inconsistency
@@ -73,19 +73,19 @@ pub enum SecretHistoryDevice {
 
 impl SecretHistoryDevice {
     #[must_use]
-    pub const fn translation_key(&self) -> &'static str {
+    pub const fn translation_key(&self) -> keys::VaultKey {
         match self {
-            Self::ThisDevice => i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_THIS,
+            Self::ThisDevice => keys::VaultKey::FieldsHistoryDeviceThis,
             Self::Member {
                 label: MemberLabelState::Named(_),
                 ..
-            } => i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_NAMED,
+            } => keys::VaultKey::FieldsHistoryDeviceNamed,
             Self::Member {
                 label: MemberLabelState::Unnamed,
                 ..
-            } => i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_UNNAMED,
-            Self::FormerMember { .. } => i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_REMOVED,
-            Self::Unrecorded => i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_UNRECORDED,
+            } => keys::VaultKey::FieldsHistoryDeviceUnnamed,
+            Self::FormerMember { .. } => keys::VaultKey::FieldsHistoryDeviceRemoved,
+            Self::Unrecorded => keys::VaultKey::FieldsHistoryDeviceUnrecorded,
         }
     }
 
@@ -124,11 +124,11 @@ pub enum SecretHistoryOrigin {
 
 impl SecretHistoryOrigin {
     #[must_use]
-    pub const fn translation_key(&self) -> &'static str {
+    pub const fn translation_key(&self) -> keys::VaultKey {
         match self {
-            Self::Created { .. } => i18n_keys::VAULT_FIELDS_HISTORY_CREATED,
-            Self::Imported { .. } => i18n_keys::VAULT_FIELDS_HISTORY_IMPORTED,
-            Self::CarriedForwardSince { .. } => i18n_keys::VAULT_FIELDS_HISTORY_IN_VAULT_SINCE,
+            Self::Created { .. } => keys::VaultKey::FieldsHistoryCreated,
+            Self::Imported { .. } => keys::VaultKey::FieldsHistoryImported,
+            Self::CarriedForwardSince { .. } => keys::VaultKey::FieldsHistoryInVaultSince,
         }
     }
 
@@ -484,7 +484,7 @@ mod tests {
         );
         assert_eq!(
             history.origin.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_CREATED
+            keys::VaultKey::FieldsHistoryCreated
         );
         assert_eq!(
             history.revision,
@@ -563,7 +563,7 @@ mod tests {
         assert_eq!(history.origin.device(), None);
         assert_eq!(
             history.origin.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_IN_VAULT_SINCE
+            keys::VaultKey::FieldsHistoryInVaultSince
         );
         assert!(matches!(history.revision, SecretRevision::Revised { .. }));
         Ok(())
@@ -597,7 +597,7 @@ mod tests {
         );
         assert_eq!(
             history.origin.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_IMPORTED
+            keys::VaultKey::FieldsHistoryImported
         );
         Ok(())
     }
@@ -674,7 +674,7 @@ mod tests {
         };
         assert_eq!(
             named.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_NAMED
+            keys::VaultKey::FieldsHistoryDeviceNamed
         );
         assert_eq!(named.display_value(), "Work laptop");
         let SecretRevision::Revised { device, .. } = history.revision else {
@@ -688,7 +688,7 @@ mod tests {
         );
         assert_eq!(
             device.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_REMOVED
+            keys::VaultKey::FieldsHistoryDeviceRemoved
         );
         assert_eq!(device.display_value(), removed_identity.app_id().as_str());
         let unnamed = SecretHistoryDevice::Member {
@@ -697,7 +697,7 @@ mod tests {
         };
         assert_eq!(
             unnamed.translation_key(),
-            i18n_keys::VAULT_FIELDS_HISTORY_DEVICE_UNNAMED
+            keys::VaultKey::FieldsHistoryDeviceUnnamed
         );
         assert_eq!(unnamed.display_value(), laptop_identity.app_id().as_str());
         Ok(())

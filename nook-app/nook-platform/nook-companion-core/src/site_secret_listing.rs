@@ -76,8 +76,8 @@ pub struct SiteSecretIdentityDevice(String);
 pub struct SiteSecretMessageKey(String);
 
 impl SiteSecretMessageKey {
-    fn catalog(key: &'static str) -> Self {
-        Self(key.to_owned())
+    fn catalog(key: impl nook_i18n::TranslationKey) -> Self {
+        Self(key.as_str().to_owned())
     }
 }
 
@@ -276,7 +276,7 @@ impl SiteSecretListingRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::i18n_keys;
+    use nook_i18n::keys;
 
     /// One site-bound item saved for namecheap.com under account "bynull".
     struct ItemFixture {
@@ -523,14 +523,14 @@ mod tests {
             assert_eq!(row.kind, SiteSecretKind::Authenticator);
             assert_eq!(
                 row.type_label_key,
-                SiteSecretMessageKey::catalog(i18n_keys::VAULT_TYPES_AUTHENTICATOR)
+                SiteSecretMessageKey::catalog(keys::VaultKey::TypesAuthenticator)
             );
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillCode(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(i18n_keys::EXTENSION_ACTION_FILL_CODE),
+                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFillCode),
                     accessible_label_key: SiteSecretMessageKey::catalog(
-                        i18n_keys::EXTENSION_ACTION_FILL_CODE_FOR
+                        keys::ExtensionKey::ActionFillCodeFor
                     ),
                 })
             );
@@ -551,9 +551,9 @@ mod tests {
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillLogin(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(i18n_keys::EXTENSION_ACTION_FILL),
+                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFill),
                     accessible_label_key: SiteSecretMessageKey::catalog(
-                        i18n_keys::EXTENSION_ACTION_FILL_LOGIN
+                        keys::ExtensionKey::ActionFillLogin
                     ),
                 })
             );
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn listing_without_rows_names_the_page_need_beside_every_section() -> anyhow::Result<()> {
         let save_hint = SiteSecretEmptyHint::Shown {
-            message_key: SiteSecretMessageKey::catalog(i18n_keys::EXTENSION_ACTION_SITE_EMPTY_HINT),
+            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyHint),
         };
         assert_eq!(
             ListingScenario {
@@ -575,7 +575,7 @@ mod tests {
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
                     message_key: SiteSecretMessageKey::catalog(
-                        i18n_keys::EXTENSION_ACTION_SITE_EMPTY_TOTP
+                        keys::ExtensionKey::ActionSiteEmptyTotp
                     ),
                     hint: SiteSecretEmptyHint::Absent,
                 },
@@ -589,7 +589,7 @@ mod tests {
                     },
                     content: SiteSecretSectionContent::Empty {
                         message_key: SiteSecretMessageKey::catalog(
-                            i18n_keys::EXTENSION_ACTION_SITE_VAULT_EMPTY
+                            keys::ExtensionKey::ActionSiteVaultEmpty
                         ),
                     },
                 }],
@@ -604,9 +604,7 @@ mod tests {
             .present()?,
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
-                    message_key: SiteSecretMessageKey::catalog(
-                        i18n_keys::EXTENSION_ACTION_SITE_EMPTY
-                    ),
+                    message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmpty),
                     hint: save_hint.clone(),
                 },
                 sections: vec![],
@@ -621,9 +619,7 @@ mod tests {
             .present()?
             .summary,
             SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(
-                    i18n_keys::EXTENSION_ACTION_SITE_EMPTY_ANY
-                ),
+                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyAny),
                 hint: save_hint,
             }
         );
@@ -699,7 +695,7 @@ mod tests {
             },
             WireField {
                 pointer: format!("{row}/type_label_key"),
-                value: i18n_keys::VAULT_TYPES_AUTHENTICATOR,
+                value: keys::VaultKey::TypesAuthenticator.as_str(),
             },
             WireField {
                 pointer: format!("{row}/title"),
@@ -719,7 +715,7 @@ mod tests {
             },
             WireField {
                 pointer: format!("{row}/action/label_key"),
-                value: i18n_keys::EXTENSION_ACTION_FILL_CODE,
+                value: keys::ExtensionKey::ActionFillCode.as_str(),
             },
         ] {
             expected.assert_in(&json);
@@ -754,7 +750,7 @@ mod tests {
             },
             WireField {
                 pointer: "/summary/message_key".to_owned(),
-                value: i18n_keys::EXTENSION_ACTION_SITE_EMPTY_TOTP,
+                value: keys::ExtensionKey::ActionSiteEmptyTotp.as_str(),
             },
             WireField {
                 pointer: "/summary/hint/kind".to_owned(),
@@ -766,7 +762,7 @@ mod tests {
             },
             WireField {
                 pointer: "/sections/0/content/message_key".to_owned(),
-                value: i18n_keys::EXTENSION_ACTION_SITE_VAULT_EMPTY,
+                value: keys::ExtensionKey::ActionSiteVaultEmpty.as_str(),
             },
         ] {
             expected.assert_in(&json);

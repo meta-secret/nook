@@ -10,7 +10,7 @@
 //! complete draft converts into its stored provider with no defaults, and an
 //! incomplete one names the [`ProviderDraftGap`] that stops it.
 
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -114,14 +114,14 @@ pub enum ProviderCredentialReadiness {
 impl ProviderDraftGap {
     /// The message a connect or save that the gap stops reports.
     #[must_use]
-    pub const fn translation_key(self) -> &'static str {
+    pub const fn translation_key(self) -> keys::ErrorsKey {
         match self {
-            Self::LocalFolder => i18n_keys::ERRORS_LOCAL_BACKUP_FOLDER_REQUIRED,
-            Self::GithubToken => i18n_keys::ERRORS_VALIDATION_GITHUB_PAT_EMPTY,
-            Self::OAuthSignIn => i18n_keys::ERRORS_VALIDATION_OAUTH_ACCESS_TOKEN_EMPTY,
-            Self::SharedTarget => i18n_keys::ERRORS_VALIDATION_SHARED_STORAGE_TARGET_REQUIRED,
-            Self::S3Connection => i18n_keys::ERRORS_VALIDATION_S3_STORAGE_TARGET_INVALID,
-            Self::S3Key => i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_ID_REQUIRED,
+            Self::LocalFolder => keys::ErrorsKey::LocalBackupFolderRequired,
+            Self::GithubToken => keys::ErrorsKey::ValidationGithubPatEmpty,
+            Self::OAuthSignIn => keys::ErrorsKey::ValidationOauthAccessTokenEmpty,
+            Self::SharedTarget => keys::ErrorsKey::ValidationSharedStorageTargetRequired,
+            Self::S3Connection => keys::ErrorsKey::ValidationS3StorageTargetInvalid,
+            Self::S3Key => keys::ErrorsKey::ValidationS3AccessKeyIdRequired,
         }
     }
 }
@@ -334,7 +334,7 @@ mod tests {
         DraftStorageConnection, OAuthFilePreset, ProviderKind, S3Connection,
         StagedStorageConnection, StorageConnection, StoredGithubRepository, StoredProvider,
     };
-    use nook_app_common::i18n_keys;
+    use nook_i18n::keys;
     use serde_json::json;
 
     const KINDS: [ProviderKind; 6] = [
@@ -451,27 +451,27 @@ mod tests {
         for (gap, connect) in [
             (
                 ProviderDraftGap::LocalFolder,
-                i18n_keys::ERRORS_LOCAL_BACKUP_FOLDER_REQUIRED,
+                keys::ErrorsKey::LocalBackupFolderRequired,
             ),
             (
                 ProviderDraftGap::GithubToken,
-                i18n_keys::ERRORS_VALIDATION_GITHUB_PAT_EMPTY,
+                keys::ErrorsKey::ValidationGithubPatEmpty,
             ),
             (
                 ProviderDraftGap::OAuthSignIn,
-                i18n_keys::ERRORS_VALIDATION_OAUTH_ACCESS_TOKEN_EMPTY,
+                keys::ErrorsKey::ValidationOauthAccessTokenEmpty,
             ),
             (
                 ProviderDraftGap::SharedTarget,
-                i18n_keys::ERRORS_VALIDATION_SHARED_STORAGE_TARGET_REQUIRED,
+                keys::ErrorsKey::ValidationSharedStorageTargetRequired,
             ),
             (
                 ProviderDraftGap::S3Connection,
-                i18n_keys::ERRORS_VALIDATION_S3_STORAGE_TARGET_INVALID,
+                keys::ErrorsKey::ValidationS3StorageTargetInvalid,
             ),
             (
                 ProviderDraftGap::S3Key,
-                i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_ID_REQUIRED,
+                keys::ErrorsKey::ValidationS3AccessKeyIdRequired,
             ),
         ] {
             assert_eq!(gap.translation_key(), connect);

@@ -28,12 +28,12 @@ use crate::storage::indexed_db::StoredStringRecord;
 use crate::storage::{event_db, indexed_db};
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
-use nook_core::i18n_keys;
 use nook_core::{
     AppKey, IdentityDirectory, IdentityId, IdentitySelection, LocalIdentityKeyring,
     LocalIdentityKeyringEntry, SigningSeedHex, WrappedDeviceIdentity,
 };
 use nook_core::{DirectoryMemberSigningUpdate, IdentityCreation, IdentityMemberSigningUpdate};
+use nook_i18n::keys;
 use rexie::Store;
 
 mod admission;
@@ -130,7 +130,9 @@ impl<'a> ProtectedIdentityPublication<'a> {
             && (!self.directory.identities().is_empty() || !keyring.entries().is_empty())
         {
             return Err(NookError::Decryption(
-                i18n_keys::ERRORS_DEVICE_PROTECTION_AUTHORIZATION_REQUIRED.to_owned(),
+                keys::ErrorsKey::DeviceProtectionAuthorizationRequired
+                    .as_str()
+                    .to_owned(),
             ));
         }
         let created = self

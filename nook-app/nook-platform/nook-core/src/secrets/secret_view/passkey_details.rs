@@ -5,10 +5,10 @@
 //! record and carries only public credential facts.
 
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
-use crate::i18n_keys;
 use crate::{PasskeyCredentialKey, PasskeySecret, PasskeySignatureCount};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
+use nook_i18n::keys;
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -21,9 +21,9 @@ pub enum PasskeyKeyAlgorithm {
 
 impl PasskeyKeyAlgorithm {
     #[must_use]
-    pub const fn translation_key(self) -> &'static str {
+    pub const fn translation_key(self) -> keys::VaultKey {
         match self {
-            Self::Es256 => i18n_keys::VAULT_FIELDS_PASSKEY_ALGORITHM_ES256,
+            Self::Es256 => keys::VaultKey::FieldsPasskeyAlgorithmEs256,
         }
     }
 }
@@ -37,10 +37,10 @@ pub enum PasskeyDiscoverability {
 
 impl PasskeyDiscoverability {
     #[must_use]
-    pub const fn translation_key(self) -> &'static str {
+    pub const fn translation_key(self) -> keys::VaultKey {
         match self {
-            Self::Discoverable => i18n_keys::VAULT_FIELDS_PASSKEY_DISCOVERABLE_YES,
-            Self::NonDiscoverable => i18n_keys::VAULT_FIELDS_PASSKEY_DISCOVERABLE_NO,
+            Self::Discoverable => keys::VaultKey::FieldsPasskeyDiscoverableYes,
+            Self::NonDiscoverable => keys::VaultKey::FieldsPasskeyDiscoverableNo,
         }
     }
 }
@@ -55,11 +55,11 @@ pub enum PasskeyBackupStatus {
 
 impl PasskeyBackupStatus {
     #[must_use]
-    pub const fn translation_key(self) -> &'static str {
+    pub const fn translation_key(self) -> keys::VaultKey {
         match self {
-            Self::NotEligible => i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_NOT_ELIGIBLE,
-            Self::EligibleNotBackedUp => i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_NOT_BACKED_UP,
-            Self::BackedUp => i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_BACKED_UP,
+            Self::NotEligible => keys::VaultKey::FieldsPasskeyBackupNotEligible,
+            Self::EligibleNotBackedUp => keys::VaultKey::FieldsPasskeyBackupNotBackedUp,
+            Self::BackedUp => keys::VaultKey::FieldsPasskeyBackupBackedUp,
         }
     }
 }
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(details.algorithm, PasskeyKeyAlgorithm::Es256);
         assert_eq!(
             details.algorithm.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_ALGORITHM_ES256
+            keys::VaultKey::FieldsPasskeyAlgorithmEs256
         );
         assert_eq!(
             details.public_key_fingerprint.as_str(),
@@ -296,7 +296,7 @@ mod tests {
         );
         assert_eq!(
             eligible.backup_status.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_NOT_BACKED_UP
+            keys::VaultKey::FieldsPasskeyBackupNotBackedUp
         );
 
         value.backup_eligible = false;
@@ -305,19 +305,19 @@ mod tests {
         assert_eq!(device_bound.backup_status, PasskeyBackupStatus::NotEligible);
         assert_eq!(
             device_bound.backup_status.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_NOT_ELIGIBLE
+            keys::VaultKey::FieldsPasskeyBackupNotEligible
         );
         assert_eq!(
             device_bound.discoverability.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_DISCOVERABLE_NO
+            keys::VaultKey::FieldsPasskeyDiscoverableNo
         );
         assert_eq!(
             PasskeyBackupStatus::BackedUp.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_BACKUP_BACKED_UP
+            keys::VaultKey::FieldsPasskeyBackupBackedUp
         );
         assert_eq!(
             PasskeyDiscoverability::Discoverable.translation_key(),
-            i18n_keys::VAULT_FIELDS_PASSKEY_DISCOVERABLE_YES
+            keys::VaultKey::FieldsPasskeyDiscoverableYes
         );
         Ok(())
     }
