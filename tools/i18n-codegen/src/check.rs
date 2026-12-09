@@ -76,10 +76,7 @@ pub(crate) fn source_policy(
     let checks = Checks::new()?;
     let browser_keys = root.join(BROWSER_KEYS);
     let source = fs::read_to_string(&browser_keys)?;
-    let browser: BTreeSet<_> = checks
-        .literals(&source)
-        .filter(|value| value.starts_with("widget") || value.starts_with("passkey"))
-        .collect();
+    let browser: BTreeSet<_> = checks.literals(&source).collect();
     let extension = root.join("nook-app/nook-web/nook-web-extension/src");
     let mut findings = Vec::new();
     for obsolete in ["nook-app-common", "nook-core", "nook-auth2"] {
@@ -128,6 +125,41 @@ pub(crate) fn source_policy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_reports_authored_literals_and_ignores_generated_and_transient_sources()
+    -> Result<(), Box<dyn Error>> {
+        let temporary = tempfile::tempdir()?;
+        let root = temporary.path();
+        let registry = root.join(BROWSER_KEYS);
+        let parent = registry.parent().ok_or("registry parent")?;
+        fs::create_dir_all(parent)?;
+        fs::write(
+            &registry,
+            "export const KEYS = { Title: 'personalPickerTitle' }",
+        )?;
+        let canonical = BTreeSet::from(["example.label".to_owned()]);
+        let generated = BTreeSet::from([registry.clone()]);
+        let transient = parent.join("__compile-contracts-test");
+        fs::create_dir(&transient)?;
+        fs::write(transient.join("test.ts"), "t('example.label')")?;
+        source_policy(root, &canonical, &generated)?;
+        fs::write(
+            parent.join("bad.ts"),
+            "const title = 'personalPickerTitle'\nt('example.label')",
+        )?;
+        let obsolete = root.join("nook-app/nook-platform/nook-core/src/generated/i18n_keys.rs");
+        fs::create_dir_all(obsolete.parent().ok_or("registry parent")?)?;
+        fs::write(&obsolete, "")?;
+        let result =
+            source_policy(root, &canonical, &generated).expect_err("invalid authored keys");
+        let diagnostic = result.to_string();
+        assert!(diagnostic.contains("obsolete Rust key registry"));
+        assert!(diagnostic.contains("raw translation key personalPickerTitle"));
+        assert!(diagnostic.contains("raw translation key example.label"));
+        assert!(diagnostic.contains("bad.ts:2: literal translation lookup"));
+        Ok(())
+    }
 
     #[test]
     fn scan_includes_authored_sources_and_skips_compile_contract_fixtures() {

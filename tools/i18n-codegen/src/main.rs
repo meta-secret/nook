@@ -139,6 +139,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_unknown_operations_and_extraneous_arguments() -> Result<(), Box<dyn Error>> {
+        let root = repo_root()?.display().to_string();
+        assert!(execute(Vec::new().into_iter()).is_err());
+        let error =
+            execute(["typo".to_owned(), root.clone()].into_iter()).expect_err("unknown command");
+        assert!(error.to_string().contains("unknown i18n codegen command"));
+        let error = execute(["check".to_owned(), root, "excess".to_owned()].into_iter())
+            .expect_err("extra argument");
+        assert!(error.to_string().contains("too many arguments"));
+        Ok(())
+    }
+
+    #[test]
     fn check_validates_the_real_checkout() -> Result<(), Box<dyn Error>> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         execute(["check".to_owned(), root.display().to_string()].into_iter())
