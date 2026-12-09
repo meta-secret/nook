@@ -475,6 +475,7 @@
                     <div class="grid gap-3 pt-2">{@render enrollmentFields()}</div>
                   </details>
                 </form>
+                <OptionDivider {vault} prominent />
                 <section class="passkey-choice" aria-labelledby={enrollmentId + '-existing'}>
                   <h3 id={enrollmentId + '-existing'}>
                     <span class="choice-icon"><KeyRound size={18} aria-hidden="true" /></span>
@@ -706,7 +707,7 @@
   }
   .passkey-choices {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 0.625rem;
     margin-top: 0.25rem;
