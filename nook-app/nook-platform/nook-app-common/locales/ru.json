@@ -1131,8 +1131,6 @@
     "unavailable_description": "Не удалось инициализировать защиту ключа устройства. Обновите страницу и используйте поддерживаемый браузер.",
     "setup_action": "Создать новый passkey",
     "existing_passkey_alternative": "Уже есть passkey Nook?",
-    "first_run_create_hint": "Выберите, где сохранить новый passkey для Nook.",
-    "first_run_existing_hint": "Используйте ранее сохранённый passkey для Nook.",
     "existing_passkey_alternative_action": "Использовать существующий passkey",
     "new_passkey_alternative": "Нужен новый passkey Nook?",
     "new_passkey_alternative_action": "Создать ключ доступа",

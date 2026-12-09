@@ -1075,8 +1075,6 @@
     "unavailable_description": "Device-key protection could not be initialized. Refresh and try again in a supported browser.",
     "setup_action": "Create new passkey",
     "existing_passkey_alternative": "Already have a Nook passkey?",
-    "first_run_create_hint": "Choose where to save your new Nook passkey.",
-    "first_run_existing_hint": "Use a Nook passkey you’ve already saved.",
     "existing_passkey_alternative_action": "Use existing passkey",
     "new_passkey_alternative": "Need a new Nook passkey?",
     "new_passkey_alternative_action": "Create passkey",

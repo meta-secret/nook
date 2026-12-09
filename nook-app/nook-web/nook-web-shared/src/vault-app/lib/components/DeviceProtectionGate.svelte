@@ -5,7 +5,6 @@
   import {
     ArrowDown,
     ChevronDown,
-    Fingerprint,
     KeyRound,
     Plus,
     ShieldCheck,
@@ -448,50 +447,46 @@
               {@render firstRunContext?.()}
               <div class="passkey-choices">
                 <form
-                  class="passkey-choice create-choice"
-                  aria-labelledby={enrollmentId + '-new'}
+                  aria-label={vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
                   data-testid="device-protection-enrollment-form"
                   onsubmit={(event) => {
                     event.preventDefault()
                     if (!vault.isVerifying) void createPasskey()
                   }}
                 >
-                  <h3 id={enrollmentId + '-new'}>
-                    <span class="choice-icon"><Fingerprint size={18} aria-hidden="true" /></span>
-                    {vault.t(I18N_KEYS.DeviceProtectionSetupAction)}
-                  </h3>
-                  <p id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</p>
-                  <button
-                    type="submit"
-                    class={primaryClass}
-                    disabled={vault.isVerifying}
-                    aria-describedby={enrollmentId + '-create-hint'}
-                    data-testid="device-protection-setup-btn"
-                  >{vault.t(I18N_KEYS.DeviceProtectionNewPasskeyAlternativeAction)}</button>
-                  <details data-testid="device-protection-options">
-                    <summary class="device-setup-secondary" data-testid="device-protection-options-toggle">
+                  <div class="passkey-create-actions">
+                    <button
+                      type="submit"
+                      class="device-setup-primary create-passkey"
+                      disabled={vault.isVerifying}
+                      data-testid="device-protection-setup-btn"
+                    >{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</button>
+                    <button
+                      type="button"
+                      class="device-setup-secondary passkey-options"
+                      aria-controls={enrollmentId}
+                      aria-expanded={enrolling}
+                      disabled={vault.isVerifying}
+                      data-testid="device-protection-options-toggle"
+                      onclick={() => (enrolling = !enrolling)}
+                    >
                       {vault.t(I18N_KEYS.DeviceProtectionOptions)}
-                    </summary>
-                    <div class="grid gap-3 pt-2">{@render enrollmentFields()}</div>
-                  </details>
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div id={enrollmentId} hidden={!enrolling} data-testid="device-protection-options">
+                    <div class="grid gap-3 pt-3">{@render enrollmentFields()}</div>
+                  </div>
                 </form>
                 <OptionDivider {vault} prominent />
-                <section class="passkey-choice" aria-labelledby={enrollmentId + '-existing'}>
-                  <h3 id={enrollmentId + '-existing'}>
-                    <span class="choice-icon"><KeyRound size={18} aria-hidden="true" /></span>
-                    {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
-                  </h3>
-                  <p id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</p>
-                  <button
-                    type="button"
-                    bind:this={existingChoice}
-                    class="device-setup-secondary authenticate-action"
-                    disabled={vault.isVerifying}
-                    aria-describedby={enrollmentId + '-existing-hint'}
-                    data-testid="device-protection-use-existing-choice"
-                    onclick={useExisting}
-                  >{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAction)}</button>
-                </section>
+                <button
+                  type="button"
+                  bind:this={existingChoice}
+                  class="device-setup-secondary existing-passkey"
+                  disabled={vault.isVerifying}
+                  data-testid="device-protection-use-existing-choice"
+                  onclick={useExisting}
+                >{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</button>
               </div>
             {:else if invited}
               <button
@@ -708,42 +703,30 @@
   .passkey-choices {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: 0.625rem;
-    margin-top: 0.25rem;
+    gap: 0.6rem;
+    margin-top: 0.375rem;
   }
-  .passkey-choice {
-    display: grid;
-    min-width: 0;
-    gap: 0.625rem;
-    padding: clamp(0.75rem, 2.5vw, 1rem);
-    border: 1px solid var(--border);
-    background: var(--background);
-  }
-  .passkey-choice.create-choice {
-    border-color: var(--muted-foreground);
-    background: var(--card);
-  }
-  .passkey-choice h3 {
+  .passkey-create-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 1.25;
+    justify-content: center;
+    gap: 0.25rem 0.75rem;
   }
-  .choice-icon {
-    flex: none;
-    color: var(--muted-foreground);
+  button.device-setup-primary.create-passkey {
+    width: fit-content;
   }
-  .passkey-choice p {
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
-    line-height: 1.4;
+  .device-setup-secondary.passkey-options {
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+    text-decoration: none;
   }
-  .passkey-choice .authenticate-action {
-    width: 100%;
+  .passkey-options[aria-expanded='true'] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .device-setup-secondary.existing-passkey {
+    justify-self: center;
+    padding-inline: 1rem;
     border: 1px solid var(--input);
     color: var(--foreground);
     text-decoration: none;
