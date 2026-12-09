@@ -545,6 +545,27 @@ describe('setup guide on the active keyring', () => {
     })
   })
 
+  test('an unlocked keyring offers import into a vault that is only in its cloud', () => {
+    const base = guide()
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          {
+            storeId: 'store-cloud',
+            label: 'Cloud',
+            state: IdentityVaultRowState.Unavailable,
+          },
+        ],
+      },
+    }
+    const view = render(IdentityCard, props)
+    expect(view.getByTestId('identity-protection-import').textContent).toContain(
+      'Cloud',
+    )
+  })
+
   test('without a local vault there is no import destination', () => {
     const base = guide()
     const props: Props = { ...base, card: { ...base.card, vaults: [] } }
