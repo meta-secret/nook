@@ -1,5 +1,6 @@
 import { Deferred, Effect, Fiber } from 'effect'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 vi.hoisted(() => {
   type FocusedChromePlatformFixture = {
     readonly runtime: Pick<typeof chrome.runtime, 'id'> & {
@@ -481,7 +482,11 @@ class FocusedInteractionFixture {
             observationIndex: 0,
           },
         },
-        loginMatches: { kind: 'ready', count: savedLogins.length },
+        loginMatches: {
+          kind: 'ready',
+          count: savedLogins.length,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+        },
         selectedFacts: { state: 'selected', facts },
         pilotCapability: 'propose-action',
         savedLoginCapability: 'fill-saved-login',

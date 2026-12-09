@@ -1,6 +1,7 @@
 import { GoogleLoginContinuationMessageType } from '../../../../nook-web-shared/src/extension/google-login-continuation-messages'
 import { Deferred, Effect, Fiber } from 'effect'
 import { afterEach, expect, test, vi } from 'vitest'
+import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 
 const localStartup = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../../../../nook-web-shared/src/extension/companion-ready', () => {
@@ -267,7 +268,11 @@ class FocusedFormTransitionFixture {
       kind: RuntimeMessageDeliveryKind.Delivered,
       response: {
         verdict: { kind: AuthenticationWorkflowSnapshotResponseKind.NoMatch },
-        loginMatches: { kind: 'ready', count: 0 },
+        loginMatches: {
+          kind: 'ready',
+          count: 0,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
+        },
         selectedFacts: { state: 'notApplicable' },
         pilotCapability: 'hidden',
         savedLoginCapability: 'unavailable',

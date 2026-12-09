@@ -4,6 +4,7 @@ import {
   FocusedUiDisposition,
 } from '../../../../nook-web-extension/src/content/autofill/focused-credential-interaction'
 import { afterEach, expect, test, vi } from 'vitest'
+import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 import {
   authenticationFactObserverOptions,
   AUTHENTICATION_FACT_SCAN_DEBOUNCE_MS,
@@ -110,7 +111,11 @@ async function snapshot(
         kind: AuthenticationWorkflowSnapshotResponseKind.Matched,
         snapshot: verdict.snapshot,
       },
-      loginMatches: { kind: 'ready', count: 1 },
+      loginMatches: {
+        kind: 'ready',
+        count: 1,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
+      },
       selectedFacts: { state: 'selected', facts },
       pilotCapability: 'propose-action',
       savedLoginCapability: 'fill-saved-login',
