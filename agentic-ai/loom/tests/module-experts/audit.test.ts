@@ -147,7 +147,7 @@ describe('module expert audit', () => {
 
     expect(report.findings).toEqual([]);
     expect(report.profileCount).toBe(9);
-    expect(report.productionModuleCount).toBe(15);
+    expect(report.productionModuleCount).toBe(16);
     expect(report.auditOk).toBe(true);
   }, 60_000);
 
@@ -377,7 +377,7 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(73);
+    ).toHaveLength(74);
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );
@@ -516,7 +516,7 @@ describe('module expert audit', () => {
       expect(reportWithVendorProfile).toEqual({
         findings: [],
         profileCount: 9,
-        productionModuleCount: 15,
+        productionModuleCount: 16,
         auditOk: true,
       });
     } finally {
