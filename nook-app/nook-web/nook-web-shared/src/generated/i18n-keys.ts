@@ -46,7 +46,6 @@ export const I18N_KEYS = {
   AddDeviceAccountLabel: 'add_device.account_label',
   AddDeviceBackToCloud: 'add_device.back_to_cloud',
   AddDeviceBackToCloudLabel: 'add_device.back_to_cloud_label',
-  AddDeviceChooseAccount: 'add_device.choose_account',
   AddDeviceCloudAction: 'add_device.cloud_action',
   AddDeviceCloudMissing: 'add_device.cloud_missing',
   AddDeviceCloudTitle: 'add_device.cloud_title',

@@ -15,7 +15,7 @@ for a device invite; accounts are managed on the Sync page it links to.
   } from './authorized-accounts-panel-state'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
-    ChevronDown,
+    Check,
     RefreshCw,
     UserMinus,
     UserPlus,
@@ -44,7 +44,6 @@ for a device invite; accounts are managed on the Sync page it links to.
     shareTitle,
     selectable = false,
     guided = false,
-    pickerOpen = $bindable(false),
     selection = $bindable(SharedJoinerSelections.NONE),
     disabled = false,
   }: {
@@ -56,11 +55,9 @@ for a device invite; accounts are managed on the Sync page it links to.
     /** Pick one account with write access for a device invite. */
     selectable?: boolean
     guided?: boolean
-    pickerOpen?: boolean
     /** The account a device invite names; a manage list picks none. */
     selection: SharedJoinerSelection
     disabled?: boolean
-    /** Where a picker sends the user to authorize another account. */
   } = $props()
 
   let panel = $state<PanelState>({ kind: PanelStateKind.Loading })
@@ -70,32 +67,6 @@ for a device invite; accounts are managed on the Sync page it links to.
   const fieldId = $props.id()
   let loadRevision = 0
   let listedTarget = ''
-  let browsingRadios = false
-  let pointerGesture = false
-  let picker = $state<HTMLFieldSetElement>()
-  let trigger = $state<HTMLButtonElement>()
-
-  function closePicker(event: KeyboardEvent): void {
-    if (!pickerOpen || event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    pickerOpen = false
-    trigger?.focus()
-  }
-
-  function confirmsAccount(event: KeyboardEvent): boolean {
-    browsingRadios = event.key.startsWith('Arrow')
-    closePicker(event)
-    if (event.key !== 'Enter' && event.key !== ' ') return false
-    event.preventDefault()
-    return true
-  }
-
-  function dismissOutside(target: Event['target']): void {
-    if (pickerOpen && target instanceof Node && !picker?.contains(target))
-      pickerOpen = false
-  }
-
   const isICloud = $derived(payload.preset === 'icloud')
   const accounts = $derived(
     panel.kind === PanelStateKind.Ready ? panel.accounts.accounts : [],
@@ -167,7 +138,6 @@ for a device invite; accounts are managed on the Sync page it links to.
         kind: PanelStateKind.Failed,
         message: vault.t(access.error.translationKey),
       }
-      if (guided) pickerOpen = true
       return
     }
     const listed = await authorizedAccountsClient.list(access.value)
@@ -177,14 +147,12 @@ for a device invite; accounts are managed on the Sync page it links to.
         kind: PanelStateKind.Failed,
         message: vault.t(listed.error.translationKey),
       }
-      if (guided) pickerOpen = true
       return
     }
     const refresh: AccountListRefresh = { listed, access: access.value }
     if (guided) selection = previous
     listedTarget = target
     settle(refresh)
-    if (guided && !listed.value.accounts.some(invitable)) pickerOpen = true
   }
 
   async function addAccount() {
@@ -276,10 +244,6 @@ for a device invite; accounts are managed on the Sync page it links to.
     }
     actionError = ''
     selection = SharedJoinerSelections.selected(picked.value)
-    if (guided && !browsingRadios) {
-      pickerOpen = false
-      trigger?.focus()
-    }
   }
 
   // Reload only when the shared target changes, not on every parent render.
@@ -288,26 +252,11 @@ for a device invite; accounts are managed on the Sync page it links to.
   $effect(() => {
     void targetKey
     untrack(() => {
-      pickerOpen = guided
       void load()
     })
   })
 </script>
 
-<svelte:window
-  onpointerdown={() => {
-    browsingRadios = false
-    pointerGesture = pickerOpen
-  }}
-  onpointercancel={() => (pointerGesture = false)}
-  onkeydown={() => (pointerGesture = false)}
-  onclick={(event: MouseEvent) => {
-    // A click that opens this screen started before its picker existed.
-    if (!pointerGesture) return
-    pointerGesture = false
-    dismissOutside(event.target)
-  }}
-/>
 <section
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
   data-testid="authorized-accounts"
@@ -315,38 +264,11 @@ for a device invite; accounts are managed on the Sync page it links to.
   {#if guided}
     <fieldset
       class="guided-accounts"
-      bind:this={picker}
-      onfocusout={(event) => {
-        // Collapsing a sibling on pointerdown or pointer-driven focusout moves
-        // the intended target before release. Dismiss on the actual click.
-        if (!pointerGesture) dismissOutside(event.relatedTarget)
-      }}
+      data-testid="guided-account-picker"
+      {disabled}
     >
       <legend class="sr-only">{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</legend
       >
-      <button
-        type="button"
-        class="account-field"
-        data-testid="guided-account-picker"
-        bind:this={trigger}
-        {disabled}
-        aria-expanded={pickerOpen}
-        aria-controls={fieldId}
-        onclick={() => (pickerOpen = !pickerOpen)}
-        onkeydown={closePicker}
-      >
-        <span>
-          {#if selection.kind === SharedJoinerSelectionKind.Selected}
-            <span class="field-label"
-              >{vault.t(I18N_KEYS.AddDeviceAccountLabel)}</span
-            >
-            {selection.email}
-          {:else}
-            {vault.t(I18N_KEYS.AddDeviceChooseAccount)}
-          {/if}
-        </span>
-        <ChevronDown size={17} aria-hidden="true" />
-      </button>
       {#if panel.kind === PanelStateKind.Loading}
         <p role="status" data-testid="authorized-accounts-loading">
           {vault.t(I18N_KEYS.AuthorizedAccountsLoading)}
@@ -367,37 +289,41 @@ for a device invite; accounts are managed on the Sync page it links to.
         <p role="status" data-testid="authorized-accounts-empty">
           {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
         </p>
-      {:else if !accounts.some(invitable)}
-        <p role="status" data-testid="authorized-accounts-access-needed">
-          {vault.t(I18N_KEYS.AddDeviceAccountAccessNeeded)}
-        </p>
-      {/if}
-      <div id={fieldId} class="account-options" hidden={!pickerOpen}>
-        {#if panel.kind === PanelStateKind.Ready && accounts.length}
-          <div data-testid="authorized-accounts-list">
-            {#each accounts as account (account.accessId)}
-              {@const allowed = invitable(account)}
-              <label>
-                <input
-                  type="radio"
-                  name="{fieldId}-account"
-                  checked={allowed &&
-                    selection.kind === SharedJoinerSelectionKind.Selected &&
-                    selection.email === account.email}
-                  disabled={!allowed || disabled}
-                  data-testid="authorized-account-pick-{account.email}"
-                  onkeydown={(event) => {
-                    if (confirmsAccount(event)) pick(account)
-                  }}
-                  onchange={() => pick(account)}
-                />
+      {:else}
+        {#if !accounts.some(invitable)}
+          <p role="status" data-testid="authorized-accounts-access-needed">
+            {vault.t(I18N_KEYS.AddDeviceAccountAccessNeeded)}
+          </p>
+        {/if}
+        <div class="account-tiles" data-testid="authorized-accounts-list">
+          {#each accounts as account (account.accessId)}
+            {@const allowed = invitable(account)}
+            <label class="account-tile" class:blocked={!allowed}>
+              <input
+                type="radio"
+                class="sr-only"
+                name="{fieldId}-account"
+                checked={allowed &&
+                  selection.kind === SharedJoinerSelectionKind.Selected &&
+                  selection.email === account.email}
+                disabled={!allowed || disabled}
+                data-testid="authorized-account-pick-{account.email}"
+                onchange={() => pick(account)}
+              />
+              <span class="account-initial" aria-hidden="true"
+                >{account.email.charAt(0).toUpperCase()}</span
+              >
+              <span class="account-text">
                 <span>{account.email}</span>
                 {#if !allowed}<small>{accessLabel(account)}</small>{/if}
-              </label>
-            {/each}
-          </div>
-        {/if}
-      </div>
+              </span>
+              <span class="account-check" aria-hidden="true"
+                ><Check size={14} strokeWidth={2.5} /></span
+              >
+            </label>
+          {/each}
+        </div>
+      {/if}
     </fieldset>
   {:else}
     <header class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -602,61 +528,86 @@ for a device invite; accounts are managed on the Sync page it links to.
 
 <style>
   .guided-accounts {
+    display: grid;
+    gap: 0.625rem;
     min-width: 0;
   }
-  .account-field {
-    width: 100%;
-    min-height: 48px;
+  /* Accounts sit on the panel as pickable tiles: no field, no dropdown. */
+  .account-tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .account-tile {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 0.75rem;
-    padding: 0.65rem 0.875rem;
-    background: var(--setup-canvas);
+    max-width: 100%;
+    min-height: 3.25rem;
+    padding: 0.5rem 1rem 0.5rem 0.5rem;
     border: 1px solid var(--setup-dim);
+    background: var(--setup-canvas);
     color: var(--setup-ink);
-    text-align: start;
+    cursor: pointer;
+    transition:
+      border-color 120ms,
+      background-color 120ms;
   }
-  .account-field > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
+  .account-tile:hover:not(.blocked) {
+    border-color: var(--setup-quiet);
+    background: var(--setup-action);
   }
-  .account-field :global(svg) {
-    flex: none;
+  .account-tile:has(input:checked) {
+    border-color: var(--setup-ink);
+    background: var(--setup-action);
   }
-  .account-field[aria-expanded='true'] :global(svg) {
-    transform: rotate(180deg);
-  }
-  .account-field:focus-visible {
+  .account-tile:has(input:focus-visible) {
     outline: 2px solid var(--setup-signal);
     outline-offset: 2px;
   }
-  .field-label {
-    display: block;
-    font-size: 0.75rem;
-    color: var(--setup-quiet);
+  .account-tile.blocked {
+    cursor: not-allowed;
+    opacity: 0.6;
   }
-  .account-options {
-    padding: 0.25rem 0.875rem;
+  .account-initial {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    background: var(--setup-action);
+    color: var(--setup-ink);
+    font-weight: 600;
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+  }
+  .account-tile:has(input:checked) .account-initial {
+    background: var(--setup-ink);
+    color: var(--setup-canvas);
+  }
+  .account-text {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .account-check {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
     border: 1px solid var(--setup-dim);
-    border-top: 0;
+    color: transparent;
+  }
+  .account-tile:has(input:checked) .account-check {
+    border-color: var(--setup-signal);
+    background: var(--setup-signal);
+    color: var(--setup-canvas);
   }
   .account-retry {
     justify-self: start;
-  }
-  .guided-accounts label {
-    display: flex;
-    gap: 0.65rem;
-    align-items: center;
-    min-height: 44px;
-    cursor: pointer;
-  }
-  .guided-accounts input {
-    flex: none;
-    accent-color: var(--setup-ink);
-  }
-  .guided-accounts label span {
-    overflow-wrap: anywhere;
   }
   .guided-accounts small,
   .guided-accounts p {

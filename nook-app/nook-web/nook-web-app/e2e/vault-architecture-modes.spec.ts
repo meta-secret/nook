@@ -763,8 +763,6 @@ test.describe('vault architecture modes', () => {
       .getByTestId('authorized-accounts')
     const accountPicker = accounts.getByTestId('guided-account-picker')
     await expect(accountPicker).toBeVisible()
-    if ((await accountPicker.getAttribute('aria-expanded')) === 'false')
-      await accountPicker.click()
     await expect(
       accounts.getByTestId(
         `authorized-account-pick-${E2E_GOOGLE_ACCOUNT_EMAIL}`,

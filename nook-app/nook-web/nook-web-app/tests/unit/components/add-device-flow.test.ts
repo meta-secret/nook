@@ -428,8 +428,7 @@ describe('add a device', () => {
       }),
     )
     const { view } = renderFlow('member', true, mount)
-    const picker = view.getByTestId('guided-account-picker')
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('guided-account-picker')).toBeTruthy()
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     const radio = await view.findByRole('radio', { name: owner })
     expect(radio.matches(':checked')).toBe(false)
@@ -441,26 +440,8 @@ describe('add a device', () => {
     ).toBe(true)
     expect(view.queryByTestId('authorized-accounts-manage-link')).toBeFalsy()
     expect(view.queryByTestId('authorized-accounts-refresh')).toBeFalsy()
-    const outside = view.getByTestId('onboard-settings-heading')
-    // The navigation click can still be bubbling when this form first mounts.
-    await fireEvent.click(outside)
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
-    await fireEvent.pointerDown(outside)
-    await fireEvent.focusOut(radio, { relatedTarget: outside })
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
-    await fireEvent.pointerUp(outside)
-    await fireEvent.click(outside)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    await fireEvent.click(picker)
-    await fireEvent.keyDown(radio, { key: 'Escape' })
-    expect(document.activeElement).toBe(picker)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    await fireEvent.click(picker)
     await fireEvent.click(radio)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(picker.textContent).toContain(owner)
-    expect(document.activeElement).toBe(picker)
+    expect(radio.matches(':checked')).toBe(true)
     expect(
       view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
     ).toBe(false)
@@ -520,14 +501,6 @@ describe('add a device', () => {
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
-    await fireEvent.click(picker)
-    expect(
-      view.getByTestId('invite-row-recipient').getAttribute('aria-current'),
-    ).toBe('step')
-    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
-    expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
-      'pending',
-    )
     await fireEvent.click(view.getByRole('radio', { name: writer }))
     expect(view.getByDisplayValue('example phrase')).toBeTruthy()
     expect(view.queryByTestId('onboard-error')).toBeFalsy()
@@ -538,9 +511,9 @@ describe('add a device', () => {
     ]
     await tick()
     expect(list).toHaveBeenCalledOnce()
-    expect(document.activeElement).toBe(picker)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(picker.textContent).toContain(writer)
+    expect(view.getByRole('radio', { name: writer }).matches(':checked')).toBe(
+      true,
+    )
     let release = () => {}
     issue.mockImplementationOnce(async ({ providers, passphrase }) => {
       expect(providers).toMatchObject([
@@ -638,8 +611,6 @@ describe('add a device', () => {
       await view.findByTestId('authorized-accounts-access-needed'),
     ).toBeTruthy()
     expect(view.queryByTestId('authorized-accounts-retry')).toBeFalsy()
-    const field = view.getByTestId('guided-account-picker')
-    expect(field.getAttribute('aria-expanded')).toBe('true')
     expect(
       view
         .getByRole('radio', { name: /reader@example/ })
