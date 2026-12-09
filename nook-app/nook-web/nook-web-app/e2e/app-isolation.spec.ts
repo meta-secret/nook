@@ -116,38 +116,50 @@ test('keeps onboarding utilities and status aligned on desktop and phone', async
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   const bounds = (locator: Locator) =>
     locator.evaluate((element) => {
-      const { left, right, top, bottom, height } =
-        element.getBoundingClientRect()
-      return { left, right, top, bottom, height }
+      const { left, right, top, bottom } = element.getBoundingClientRect()
+      return { left, right, top, bottom }
     })
   const welcome = page.getByTestId('first-vault-start')
   const versions = page.getByTestId('dashboard-nook-versions')
-  const cleanup = page.getByRole('button', { name: 'Cleanup', exact: true })
+  const more = page.getByTestId('keyring-more-options')
+  const cleanup = page.getByTestId('delete-local-vault-button')
   const status = page.getByTestId('vault-status-bar')
-  await expect(versions).toBeVisible()
-  await expect(cleanup).toBeEnabled()
+  await expect(more).toHaveAccessibleName('More options')
   await expect(status).toBeVisible()
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    const [panel, release, erase, footer] = await Promise.all([
+    await expect(versions).toBeHidden()
+    await expect(cleanup).toBeHidden()
+    const [panel, disclosure, footer] = await Promise.all([
       bounds(welcome),
-      bounds(versions),
-      bounds(cleanup),
+      bounds(more),
       bounds(status),
     ])
-    expect(release.left).toBeGreaterThanOrEqual(panel.left)
+    expect(disclosure.left).toBeCloseTo(panel.left, 0)
+    expect(disclosure.top).toBeGreaterThanOrEqual(panel.bottom)
+    expect(footer.top).toBeGreaterThanOrEqual(disclosure.bottom)
+    await more.press('Enter')
+    await expect(cleanup).toHaveAccessibleName('Clear browser data…')
+    await expect(versions).toBeVisible()
+    const [release, erase] = await Promise.all([
+      bounds(versions),
+      bounds(cleanup),
+    ])
+    expect(release.left).toBeGreaterThan(disclosure.left)
+    expect(erase.left).toBeCloseTo(release.left, 0)
+    expect(release.right).toBeLessThanOrEqual(panel.right)
     expect(erase.right).toBeLessThanOrEqual(panel.right)
-    expect(erase.left).toBeGreaterThanOrEqual(release.right)
-    expect(erase.left - release.right).toBeLessThan(release.height)
-    expect(erase.top).toBeLessThan(release.bottom)
-    expect(release.top).toBeLessThan(erase.bottom)
-    expect(footer.top).toBeGreaterThanOrEqual(erase.bottom)
+    expect(release.top).toBeGreaterThanOrEqual(disclosure.bottom)
+    expect(erase.top).toBeGreaterThanOrEqual(release.bottom)
+    expect((await bounds(status)).top).toBeGreaterThanOrEqual(erase.bottom)
     expect(footer.left).toBeGreaterThanOrEqual(panel.left)
     expect(footer.right).toBeLessThanOrEqual(panel.right)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width)
+    await more.press('Enter')
   }
+  await more.click()
   await cleanup.click()
   const confirm = page.getByTestId('delete-local-vault-confirmation')
   await expect(
