@@ -57,32 +57,56 @@ pub enum CatalogApplication {
     Extension,
 }
 
+static COMPLETE_EN: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/complete-en.json.zlib"
+)));
+static COMPLETE_RU: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/complete-ru.json.zlib"
+)));
+static SIMPLE_EN: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/simple-en.json.zlib"
+)));
+static SIMPLE_RU: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/simple-ru.json.zlib"
+)));
+#[cfg(not(nook_shared_vault_catalogs))]
+static SENTINEL_EN: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/sentinel-en.json.zlib"
+)));
+#[cfg(not(nook_shared_vault_catalogs))]
+static SENTINEL_RU: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/sentinel-ru.json.zlib"
+)));
+static EXTENSION_EN: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/extension-en.json.zlib"
+)));
+static EXTENSION_RU: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/extension-ru.json.zlib"
+)));
+
 impl CatalogApplication {
     fn embedded(self, locale: SupportedAppLocale) -> &'static EmbeddedCatalog {
-        macro_rules! bundled {
-            ($file:literal) => {{
-                static CATALOG: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
-                    env!("OUT_DIR"),
-                    "/",
-                    $file,
-                    ".json.zlib"
-                )));
-                &CATALOG
-            }};
-        }
         match (self, locale) {
-            (Self::Full, SupportedAppLocale::English) => bundled!("complete-en"),
-            (Self::Full, SupportedAppLocale::Russian) => bundled!("complete-ru"),
-            (Self::Simple, SupportedAppLocale::English) => bundled!("simple-en"),
-            (Self::Simple, SupportedAppLocale::Russian) => bundled!("simple-ru"),
+            (Self::Full, SupportedAppLocale::English) => &COMPLETE_EN,
+            (Self::Full, SupportedAppLocale::Russian) => &COMPLETE_RU,
+            (Self::Simple, SupportedAppLocale::English) => &SIMPLE_EN,
+            (Self::Simple, SupportedAppLocale::Russian) => &SIMPLE_RU,
             #[cfg(nook_shared_vault_catalogs)]
             (Self::Sentinel, language) => Self::Simple.embedded(language),
             #[cfg(not(nook_shared_vault_catalogs))]
-            (Self::Sentinel, SupportedAppLocale::English) => bundled!("sentinel-en"),
+            (Self::Sentinel, SupportedAppLocale::English) => &SENTINEL_EN,
             #[cfg(not(nook_shared_vault_catalogs))]
-            (Self::Sentinel, SupportedAppLocale::Russian) => bundled!("sentinel-ru"),
-            (Self::Extension, SupportedAppLocale::English) => bundled!("extension-en"),
-            (Self::Extension, SupportedAppLocale::Russian) => bundled!("extension-ru"),
+            (Self::Sentinel, SupportedAppLocale::Russian) => &SENTINEL_RU,
+            (Self::Extension, SupportedAppLocale::English) => &EXTENSION_EN,
+            (Self::Extension, SupportedAppLocale::Russian) => &EXTENSION_RU,
         }
     }
 
@@ -159,6 +183,38 @@ impl CatalogApplication {
 
     #[must_use]
     pub fn translate_with_replacements_dynamic(
+        self,
+        request: TranslateWithReplacementsRequest<'_, &str>,
+    ) -> String {
+        let text = self.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
+            catalog_json: request.catalog_json,
+            locale: request.locale,
+            key: request.key,
+        });
+        if request.replacements.is_empty() {
+            return text;
+        }
+        let mut message = String::with_capacity(text.len());
+        let mut remaining = text.as_str();
+        while let Some((prefix, tail)) = remaining.split_once('{') {
+            message.push_str(prefix);
+            if let Some((value, rest)) = request.replacements.iter().find_map(|(name, value)| {
+                let rest = tail.strip_prefix(name.as_str())?.strip_prefix('}')?;
+                Some((value, rest))
+            }) {
+                message.push_str(value);
+                remaining = rest;
+            } else {
+                message.push('{');
+                remaining = tail;
+            }
+        }
+        message.push_str(remaining);
+        message
+    }
+
+    /// The existing full-catalog dynamic interface substitutes in caller-supplied order.
+    pub(super) fn translate_with_legacy_replacements(
         self,
         request: TranslateWithReplacementsRequest<'_, &str>,
     ) -> String {
@@ -402,6 +458,29 @@ mod tests {
                 .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn user_text_remains_literal_in_scoped_templates_and_legacy_dynamic_substitution_keeps_order() {
+        let replacements = [
+            ("name".to_owned(), "A{other}".to_owned()),
+            ("other".to_owned(), "B".to_owned()),
+            ("name".to_owned(), "duplicate".to_owned()),
+        ];
+        let request = TranslateWithReplacementsRequest {
+            catalog_json: r#"{"template":"{name}/{name}/{other}/{unknown}"}"#,
+            locale: "en",
+            key: "template",
+            replacements: &replacements,
+        };
+        assert_eq!(
+            CatalogApplication::Full.translate_with_replacements_dynamic(request),
+            "A{other}/A{other}/B/{unknown}"
+        );
+        assert_eq!(
+            TranslationCatalog::translate_with_replacements_dynamic(request),
+            "AB/AB/B/{unknown}"
+        );
     }
 
     #[test]
