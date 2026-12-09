@@ -131,7 +131,7 @@
   .step-navigation {
     display: flex;
     align-items: center;
-    margin-block: 1.75rem 0.75rem;
+    margin-block: 1.25rem 0.5rem;
   }
   .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
@@ -150,13 +150,13 @@
   .step-navigation :global(.setup-skip:disabled) {
     opacity: 0.55;
   }
+  /* Back is a quiet link, not a control competing with the step. */
   .step-navigation :global(.setup-dock-back) {
-    border: 1px dashed var(--setup-dim);
-    padding-inline: 0.875rem;
+    min-height: 2rem;
+    padding-inline: 0;
   }
   .step-navigation :global(.setup-dock-back:enabled:hover) {
-    background: var(--setup-action);
-    border-color: var(--setup-ink);
+    color: var(--setup-ink);
   }
   .step-navigation :global(.setup-dock-back:disabled) {
     opacity: 0.55;
