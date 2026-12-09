@@ -89,11 +89,16 @@ describe('identity protection checklist', () => {
     ).toHaveLength(0)
   })
 
-  test('a kept copy offers another provider quietly until a second device joins', async () => {
+  test('a kept copy names its cloud and offers another provider quietly until a second device joins', async () => {
+    const summary = 'Google Drive · owner@example.test'
     const view = renderPanel(
       assess_identity_health(1, 1, 1, 3, NOT_OFFERED, NOT_JOINED),
+      { syncSummary: summary },
     )
 
+    expect(
+      view.getByTestId('identity-protection-sync-summary').textContent,
+    ).toBe(summary)
     const another = view.getByTestId('identity-protection-add-another')
     expect(another.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync),
@@ -129,7 +134,7 @@ describe('identity protection checklist', () => {
     const anytime = view.getByRole('region', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle),
     })
-    expect(anytime.querySelectorAll('ul > li')).toHaveLength(2)
+    expect(anytime.querySelectorAll('ul.extras > li')).toHaveLength(2)
     expect(anytime.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail),
     )
@@ -155,33 +160,35 @@ describe('identity protection checklist', () => {
     const install = view.getByRole('button', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension),
     })
-    const story = view.getByRole('list', {
-      name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
-    })
-    expect(
-      Array.from(story.children, (step) => step.textContent?.trim()),
-    ).toEqual([
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionVisitSite),
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionChooseSignIn),
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSignedIn),
-    ])
-    const more = view.getByText(
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle),
+    // Autologin and the other powers live inside the extension item itself.
+    const extensionItem = steps[2]
+    if (!extensionItem) throw new Error('expected the extension step')
+    expect(extensionItem.textContent).toContain(
+      view.vault.t(I18N_KEYS.IdentityProtectionExtensionWhy),
     )
-    const guide = more.closest('details')
-    expect(guide?.open).toBe(false)
-    await fireEvent.click(more)
-    expect(guide?.open).toBe(true)
-    expect(
-      Array.from(
-        anytime.querySelectorAll('figcaption h5'),
-        (heading) => heading.textContent,
-      ),
-    ).toEqual([
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionSaveTitle),
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionGenerateTitle),
-      view.vault.t(I18N_KEYS.IdentityProtectionExtensionPasskeyTitle),
+    const autologin = view.getByRole('list', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle),
+    })
+    expect(extensionItem.contains(autologin)).toBe(true)
+    const moments = Array.from(autologin.children, (step) => step.textContent)
+    ;[
+      I18N_KEYS.IdentityProtectionExtensionVisitSite,
+      I18N_KEYS.IdentityProtectionExtensionChooseSignIn,
+      I18N_KEYS.IdentityProtectionExtensionSignedIn,
+    ].forEach((key, index) =>
+      expect(moments[index]).toContain(view.vault.t(key)),
+    )
+    const powers = view.getByRole('list', {
+      name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionPowers),
+    })
+    expect(extensionItem.contains(powers)).toBe(true)
+    expect(anytime.querySelectorAll('details')).toHaveLength(0)
+    for (const key of [
+      I18N_KEYS.IdentityProtectionExtensionSaveTitle,
+      I18N_KEYS.IdentityProtectionExtensionGenerateTitle,
+      I18N_KEYS.IdentityProtectionExtensionPasskeyTitle,
     ])
+      expect(powers.textContent).toContain(view.vault.t(key))
     expect(anytime.contains(install)).toBe(true)
     expect(install.hasAttribute('title')).toBe(false)
     await fireEvent.click(install)

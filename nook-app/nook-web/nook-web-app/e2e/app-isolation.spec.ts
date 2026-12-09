@@ -129,7 +129,7 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
   const more = hub.getByTestId('keyring-more-options')
   const popover = hub.getByTestId('keyring-options-popover')
   const versions = popover.getByTestId('dashboard-nook-versions')
-  const cleanup = popover.getByTestId('delete-local-vault-button')
+  const cleanup = popover.getByTestId('delete-local-vault-confirm')
   const status = page.getByTestId('vault-status-bar')
   await expect(more).toHaveAccessibleName('More options')
   await expect(more).toHaveText('')
@@ -158,7 +158,7 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
     }
     await more.press('Enter')
     await expect(popover).toBeVisible()
-    await expect(cleanup).toHaveAccessibleName('Clear browser data…')
+    await expect(cleanup).toHaveAccessibleName('Delete all local data')
     const version = versions.getByTestId('keyring-options-version')
     await expect(version).toHaveText(/\S/)
     const [menu, label, build, erase] = await Promise.all([
@@ -184,17 +184,6 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
     await status.click()
     await expect(popover).toBeHidden()
   }
-  await more.click()
-  await cleanup.click()
-  const confirm = page.getByTestId('delete-local-vault-confirmation')
-  await expect(
-    confirm.getByRole('button', { name: 'Delete all local data' }),
-  ).toBeEnabled()
-  const [panel, warning] = await Promise.all([bounds(welcome), bounds(confirm)])
-  expect(warning.left).toBeGreaterThanOrEqual(panel.left)
-  expect(warning.right).toBeLessThanOrEqual(panel.right)
-  await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await expect(cleanup).toBeFocused()
   await openReturningVaultRoutes(page)
 })
 

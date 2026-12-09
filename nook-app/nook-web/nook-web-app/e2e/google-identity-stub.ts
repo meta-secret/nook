@@ -33,6 +33,7 @@ function installGoogleTokenClient(token: string) {
             config.callback({ access_token: token, expires_in: 3600 })
           },
         }),
+        hasGrantedAllScopes: () => true,
       },
     },
   }
@@ -44,7 +45,7 @@ export async function installGoogleIdentityTokenMock(
   page: Page,
   accessToken: string,
 ) {
-  const gisMockBody = `window.google=window.google||{};window.google.accounts=window.google.accounts||{};window.google.accounts.oauth2={initTokenClient:function(config){return{requestAccessToken:function(){config.callback({access_token:${JSON.stringify(accessToken)},expires_in:3600})}}}};`
+  const gisMockBody = `window.google=window.google||{};window.google.accounts=window.google.accounts||{};window.google.accounts.oauth2={initTokenClient:function(config){return{requestAccessToken:function(){config.callback({access_token:${JSON.stringify(accessToken)},expires_in:3600})}}},hasGrantedAllScopes:function(){return true}};`
 
   await page.addInitScript(installGoogleTokenClient, accessToken)
   await page.route('https://accounts.google.com/gsi/client', async (route) => {

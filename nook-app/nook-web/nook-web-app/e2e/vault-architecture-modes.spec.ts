@@ -43,6 +43,8 @@ import {
   answerPasskeyPrompt,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
+  openManagePage,
+  ManagePage,
 } from './helpers'
 
 const SIMPLE_SECRET_VALUE = 'architecture-simple-secret-value'
@@ -761,8 +763,6 @@ test.describe('vault architecture modes', () => {
       .getByTestId('authorized-accounts')
     const accountPicker = accounts.getByTestId('guided-account-picker')
     await expect(accountPicker).toBeVisible()
-    if ((await accountPicker.getAttribute('aria-expanded')) === 'false')
-      await accountPicker.click()
     await expect(
       accounts.getByTestId(
         `authorized-account-pick-${E2E_GOOGLE_ACCOUNT_EMAIL}`,
@@ -777,7 +777,7 @@ test.describe('vault architecture modes', () => {
 
     // The invite only picks: the joiner's account is authorized on the Sync
     // page, and the invite then picks it.
-    await accounts.getByTestId('authorized-accounts-manage-link').click()
+    await openManagePage(page, ManagePage.Sync)
     const providerAccounts = page
       .getByTestId('storage-providers-section')
       .getByTestId('authorized-accounts')
@@ -941,7 +941,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       accounts.getByTestId('authorized-account-email-input'),
     ).toHaveCount(0)
-    await accounts.getByTestId('authorized-accounts-manage-link').click()
+    await openManagePage(page, ManagePage.Sync)
     const providerAccounts = page
       .getByTestId('storage-providers-section')
       .getByTestId('authorized-accounts')

@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { ArrowDown, Check } from '@lucide/svelte'
+  import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
 
   let {
     vault,
@@ -40,10 +42,14 @@
 <div
   class="guide device-setup-layout"
   class:receiving
+  class:complete
+  class:local-ready={localReady}
+  data-at={axis}
   style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
+  {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
+  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
@@ -55,7 +61,6 @@
       start={first}
       aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
       {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
-      style:--tick-focus={(axis - 1) * 50 + '%'}
     >
       {#each labels as label, index (index)}
         {@const number = first + index}
@@ -63,15 +68,9 @@
         {@const done =
           complete || number < step || (number === 1 && localReady)}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          {#if current}<ArrowDown
-              class="step-pointer"
-              size={20}
-              aria-hidden="true"
-            />{/if}
-          <span class="marker" aria-hidden="true">
-            0{number}{#if done}<Check size={13} class="badge" />{/if}
-          </span>
-          <span class="step-label" id="{guideId}-step-{number}">{label}</span>
+          <span class="step-label" id="{guideId}-step-{number}"
+            >{#if done}<Check size={14} class="badge" aria-hidden="true" />{/if}{label}</span
+          >
           {#if done}<span class="sr-only"
               >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
             >{/if}
@@ -121,7 +120,38 @@
     background: var(--setup-canvas);
   }
   .setup-panel {
-    margin-top: var(--setup-row-gap);
+    margin-top: 0;
+  }
+  /* Step captions belong to the diagram: keep them tight under it. */
+  /* Progress lives on the architecture labels: "my device", "my cloud"
+     stay visible while the current place is underlined and passed ones
+     are checked. The step list remains for assistive technology. */
+  .steps {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .guide :global(.location-label) {
+    padding-bottom: 0.3rem;
+    border-bottom: 2px solid transparent;
+  }
+  .guide:not(.complete)[data-at='1'] :global(.source .location-label),
+  .guide:not(.complete):not(.receiving)[data-at='2']
+    :global(.cloud .location-label),
+  .guide:not(.complete)[data-at='3'] :global(.location:last-child .location-label) {
+    color: var(--setup-ink);
+    font-weight: 600;
+    border-bottom-color: var(--setup-emphasis, #fc6701);
+  }
+  .guide.complete :global(.location-label)::before,
+  .guide.local-ready :global(.source .location-label)::before,
+  .guide:is([data-at='2'], [data-at='3']) :global(.source .location-label)::before,
+  .guide:not(.receiving)[data-at='3'] :global(.cloud .location-label)::before {
+    content: '✓ ';
+    color: var(--setup-ink);
   }
   .step-navigation,
   .setup-panel h2,
@@ -132,7 +162,7 @@
   .step-navigation {
     display: flex;
     align-items: center;
-    margin-block: 0.5rem 0.75rem;
+    margin-block: 1.75rem 0.75rem;
   }
   .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
@@ -215,51 +245,11 @@
     align-self: end;
     text-align: end;
   }
-  .marker :global(.badge) {
+  .step-label :global(.badge) {
+    display: inline;
+    margin-inline-end: 0.3rem;
+    vertical-align: -2px;
     color: var(--setup-ink);
-    position: absolute;
-    right: -2px;
-    bottom: -2px;
-    background: var(--setup-canvas);
-    border-radius: 50%;
-  }
-  .steps::before {
-    content: '';
-    position: absolute;
-    pointer-events: none;
-    inset-inline: var(--source-axis) var(--destination-inset);
-    top: calc(var(--marker) / 2 - 7px);
-    height: 14px;
-    --tick-spacing: 8px;
-    background:
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-ink) 0 1px,
-          transparent 1px calc(6 * var(--tick-spacing))
-        )
-        center / 100% 14px no-repeat,
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-signal) 0 1px,
-          transparent 1px var(--tick-spacing)
-        )
-        center / 100% 7px no-repeat;
-    opacity: 0.4;
-  }
-  .receiving .steps::before {
-    inset-inline: calc(var(--receiver-device) / 2)
-      calc(var(--receiver-cloud) / 2);
-  }
-  .steps:has([aria-current='step'])::before {
-    opacity: 1;
-    mask-image: linear-gradient(
-      90deg,
-      #0002 calc(var(--tick-focus) - 85%),
-      #0004 calc(var(--tick-focus) - 45%),
-      #000 var(--tick-focus),
-      #0004 calc(var(--tick-focus) + 45%),
-      #0002 calc(var(--tick-focus) + 85%)
-    );
   }
   .steps li {
     position: relative;
@@ -274,46 +264,13 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .guide:not(.receiving) .steps li:first-child {
-    --step-axis: var(--source-axis);
-  }
-  .guide:not(.receiving) .steps li:last-child {
-    --step-axis: calc(100% - var(--destination-inset));
-  }
-  .steps li :global(.step-pointer) {
-    position: absolute;
-    left: var(--step-axis, 50%);
-    bottom: calc(100% + 6px);
-    transform: translateX(-50%);
-    color: var(--setup-quiet);
-    pointer-events: none;
-  }
-  .marker {
-    align-self: start;
-    margin-left: calc(var(--step-axis, 50%) - var(--marker) / 2);
-    box-shadow: 0 0 0 6px var(--setup-canvas);
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: var(--marker);
-    height: var(--marker);
-    border-radius: 50%;
-    border: 1px solid var(--setup-rule);
-    background: var(--setup-canvas);
-    font: 400 0.82rem var(--font-mono);
-  }
   .steps [aria-current] {
     color: var(--setup-ink);
     font-weight: 560;
   }
-  .steps [aria-current='step'] .marker {
-    border: 2px solid var(--setup-emphasis, #fc6701);
-    background: var(--setup-signal);
-    color: var(--setup-canvas);
-  }
-  .done .marker {
-    border-color: var(--setup-quiet);
-    color: var(--setup-ink);
+  .steps [aria-current='step'] .step-label {
+    padding-bottom: 0.3rem;
+    border-bottom: 2px solid var(--setup-emphasis, #fc6701);
   }
   .vault-footer {
     display: grid;
@@ -398,11 +355,33 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  .actions:has(> :global(.local-progress)) {
+  /* A centred hairline that fades out separates the map from the step
+     without ruling across the page. */
+  .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
+    margin-top: 0;
+    padding-top: 1.25rem;
     border-top: 0;
-    padding-top: 0.5rem;
   }
-  .actions.anchored:not(:has(> :global(.local-progress)))::before {
+  .actions:has(> :global(:is(.local-progress, .local-progress-row)))::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: min(18rem, 40%);
+    height: 1px;
+    transform: translateX(-50%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--setup-dim) 30%,
+      var(--setup-dim) 70%,
+      transparent
+    );
+  }
+  .guide :global(.locations) {
+    padding-bottom: 14px;
+  }
+  .actions.anchored:not(:has(> :global(:is(.local-progress, .local-progress-row))))::before {
     content: '';
     position: absolute;
     --underline-width: min(40px, var(--marker));

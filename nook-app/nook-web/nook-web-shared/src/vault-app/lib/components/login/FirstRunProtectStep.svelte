@@ -33,17 +33,23 @@
   </div>
 {/snippet}
 
-<DeviceSetupGuide {vault} step={1}>
-  {#snippet navigation()}
-    <SetupDockBack
-      label={vault.t(I18N_KEYS.FirstRunBack)}
-      testId="first-run-back"
-      disabled={vault.isVerifying}
-      {onBack}
-    />
-  {/snippet}
+{#snippet back()}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.FirstRunBack)}
+    testId="first-run-back"
+    disabled={vault.isVerifying}
+    {onBack}
+  />
+{/snippet}
+
+<DeviceSetupGuide
+  {vault}
+  step={1}
+  {...vault.firstRunEmptyDriveToken ? { navigation: back } : {}}
+>
   {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress
       {vault}
+      navigation={back}
       current={1}
       choosingStorage
       pending={vault.isVerifying}

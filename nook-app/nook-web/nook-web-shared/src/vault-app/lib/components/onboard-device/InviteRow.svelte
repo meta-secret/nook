@@ -101,6 +101,8 @@
     color: var(--setup-canvas, var(--background));
     border-color: var(--ink);
     background: var(--ink);
+    box-shadow: 0 0 0 4px
+      color-mix(in oklab, var(--setup-emphasis, #fc6701) 28%, transparent);
   }
   [data-state='complete'] .marker {
     color: var(--ink);
@@ -133,10 +135,5 @@
   }
   [data-state='complete'] .row-content {
     margin-block-start: 0.25rem;
-  }
-  .invite-row.handoff .row-content,
-  .invite-row:last-child .row-content {
-    margin-inline-start: calc(-1 * var(--invite-inset));
-    margin-block-start: 0.2rem;
   }
 </style>

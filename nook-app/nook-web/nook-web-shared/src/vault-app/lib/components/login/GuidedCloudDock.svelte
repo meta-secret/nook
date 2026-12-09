@@ -87,6 +87,11 @@
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.75rem;
   }
+  /* The Drive account card names the cloud once it is signed in. */
+  .setup-dock-row:has(:global(.drive-account)):not(:has(.status, .failure))
+    .cloud {
+    display: none;
+  }
   .cloud {
     display: flex;
     min-width: 0;

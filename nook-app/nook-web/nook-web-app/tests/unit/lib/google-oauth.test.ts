@@ -19,6 +19,7 @@ type TokenCallback = (response: {
 function stubGoogleIdentityServices() {
   const callbacks = new Map<string, TokenCallback>()
   const requests = new Map<string, ReturnType<typeof vi.fn>>()
+  const consent = { grantsAll: true }
   Object.defineProperty(window, 'google', {
     configurable: true,
     value: {
@@ -32,11 +33,12 @@ function stubGoogleIdentityServices() {
               return { requestAccessToken }
             },
           ),
+          hasGrantedAllScopes: () => consent.grantsAll,
         },
       },
     },
   })
-  return { callbacks, requests }
+  return { callbacks, requests, consent }
 }
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
@@ -146,5 +148,31 @@ describe('google-oauth', () => {
     expect(shared.isOk()).toBe(true)
     if (shared.isErr()) return
     expect(shared.value.accessToken).toBe('shared-token')
+  })
+
+  it('refuses a shared token when the account unticked a requested scope', async () => {
+    const { callbacks, consent } = stubGoogleIdentityServices()
+    consent.grantsAll = false
+    const sharedScope = `${DRIVE_FILE_SCOPE} ${DRIVE_READONLY_SCOPE}`
+    const sharedRequest: GoogleSharedDriveAccessRequest = {
+      prompt: GoogleOAuthPrompt.Consent,
+      accountHint: 'member@example.com',
+    }
+    // A fresh session: the shared one caches the earlier tests' clients.
+    vi.resetModules()
+    const fresh = await import('$lib/auth/google/oauth')
+    await fresh.googleOAuthSession.initGoogleSharedDriveAuth()
+    const token =
+      fresh.googleOAuthSession.requestGoogleDriveSharedAccess(sharedRequest)
+    const callback = callbacks.get(sharedScope)
+    if (!callback) throw new Error('expected a Google token callback')
+    callback({ access_token: 'partial-token', expires_in: 3600 })
+
+    const shared = await token
+    expect(shared.isErr()).toBe(true)
+    if (shared.isOk()) return
+    expect(shared.error.translationKey).toBe(
+      I18N_KEYS.ProviderSetupGoogleScopeDenied,
+    )
   })
 })

@@ -1,6 +1,7 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
@@ -399,6 +400,7 @@
   {@const alignment = displayed
     ? 'flex-col gap-1 px-1 py-2 text-xs @2xl:flex-row @2xl:gap-2 @2xl:text-sm'
     : 'justify-start gap-3 px-3 py-2 text-left'}
+  <div class="grid min-w-0">
   <div
     class={[
       'grid w-full min-w-0 divide-border border border-border bg-background',
@@ -460,7 +462,9 @@
     </Button>
   </div>
   <KeyringUtilities {vault} active={versionsOpen}
+    layout={displayed ? KeyringUtilitiesLayout.Inline : KeyringUtilitiesLayout.Corner}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
+  </div>
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -586,7 +590,7 @@
 
   {#if firstRun && vaultSetup}
     {#snippet utilities()}
-      <KeyringUtilities {vault} />
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
     {/snippet}
     <div>{@render vaultSetup(utilities)}</div>
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
@@ -610,7 +614,7 @@
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
-      <KeyringUtilities {vault} />
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
       {#if !displayed}
         {@render keyringActions(() => {})}

@@ -1,0 +1,226 @@
+<!-- Sub-step progress for one setup stage, with the stage's back control. -->
+<script lang="ts">
+  import type { Snippet } from 'svelte'
+  import { Check, LoaderCircle } from '@lucide/svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+
+  let {
+    vault,
+    label,
+    labels,
+    current,
+    testId,
+    completedThrough = 0,
+    pending = false,
+    pendingLabel = '',
+    navigation,
+  }: {
+    vault: VaultState
+    /** Accessible name of the stage these sub-steps belong to. */
+    label: string
+    labels: readonly string[]
+    current: number
+    testId: string
+    completedThrough?: number
+    pending?: boolean
+    pendingLabel?: string
+    /** Back control that shares the row with the sub-step progress. */
+    navigation?: Snippet
+  } = $props()
+</script>
+
+{#snippet progress()}<ol
+  class="local-progress"
+  style:--steps={labels.length}
+  role="list"
+  data-testid={testId}
+  aria-label={label}
+>
+  {#each labels as caption, index (index)}
+    {@const number = index + 1}
+    {@const active = number === current}
+    {@const complete = number <= completedThrough || number < current}
+    <li
+      aria-current={active ? 'step' : 'false'}
+      class:complete
+      class:pending={active && pending}
+    >
+      <span class="track" aria-hidden="true"><span class="fill"></span></span>
+      <span class="caption">
+        {#if complete}<Check
+            class="caption-icon"
+            size={13}
+            strokeWidth={2.5}
+            aria-hidden="true"
+          />{:else if active && pending}<LoaderCircle
+            class="caption-icon motion-safe:animate-spin"
+            size={13}
+            aria-hidden="true"
+          />{/if}<span class="step-number" aria-hidden="true">0{number}</span
+        ><span class="caption-text">{active && pending && pendingLabel ? pendingLabel : caption}</span>
+      </span>
+      {#if complete}<span class="sr-only"
+          >({vault.t(I18N_KEYS.FirstRunGuideComplete)})</span
+        >{/if}
+    </li>
+  {/each}
+</ol>{/snippet}
+
+{#if navigation}
+  <div class="local-progress-row">
+    <nav
+      class="step-navigation"
+      aria-label={label}
+      data-testid="setup-navigation"
+    >
+      {@render navigation()}
+    </nav>
+    {@render progress()}
+  </div>
+{:else}
+  {@render progress()}
+{/if}
+
+<style>
+  .local-progress-row {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.75rem, 2.5vw, 1.25rem);
+    width: 100%;
+  }
+  .step-navigation {
+    flex: none;
+  }
+  .step-navigation :global(.setup-dock-back) {
+    border: 1px dashed var(--setup-dim);
+    padding-inline: 0.875rem;
+  }
+  .step-navigation :global(.setup-dock-back:enabled:hover) {
+    background: var(--setup-action);
+    border-color: var(--setup-ink);
+  }
+  .step-navigation :global(.setup-dock-back:disabled) {
+    opacity: 0.55;
+  }
+  .local-progress-row .local-progress {
+    flex: 1;
+    min-width: 0;
+  }
+  .local-progress {
+    container: sub-progress / inline-size;
+  }
+  .local-progress {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
+    gap: 6px;
+    list-style: none;
+  }
+  li {
+    min-width: 0;
+    display: grid;
+    gap: 0.5rem;
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    /* Break a word only when it cannot fit its column at all: `anywhere`
+       shrinks the min-content width and splits labels like "Passphrase". */
+    overflow-wrap: break-word;
+  }
+  /* One continuous track in the architecture's ruler language: unfilled
+     ground is ticks, done segments are solid, the current one is filled in
+     the signal colour up to a glowing edge. */
+  .track {
+    --signal: var(--setup-emphasis, #fc6701);
+    position: relative;
+    display: block;
+    height: 9px;
+    background: repeating-linear-gradient(
+        90deg,
+        var(--setup-rule) 0 1px,
+        transparent 1px 6px
+      )
+      center / 100% 9px no-repeat;
+  }
+  .fill {
+    position: absolute;
+    left: 0;
+    top: 3px;
+    height: 3px;
+    width: 0;
+    background: var(--setup-ink);
+    transition: width 320ms ease-out;
+  }
+  .complete .fill {
+    width: 100%;
+    background: var(--setup-quiet);
+  }
+  li[aria-current='step'] .fill {
+    width: 50%;
+    background: var(--signal);
+  }
+  li[aria-current='step'] .fill::after {
+    content: '';
+    position: absolute;
+    right: -1px;
+    top: -3px;
+    width: 2px;
+    height: 9px;
+    background: var(--signal);
+    box-shadow: 0 0 8px 1px var(--signal);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pending .fill {
+      animation: progress-pulse 1.2s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes progress-pulse {
+    from {
+      width: 35%;
+    }
+    to {
+      width: 80%;
+    }
+  }
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.4rem;
+  }
+  /* A label may shrink below its longest word only when nothing else fits. */
+  .caption-text {
+    min-width: 0;
+  }
+  /* Too narrow for every label: the other steps keep their numbers and
+     marks, and only the current step names itself. */
+  @container sub-progress (width < 30rem) {
+    li:not([aria-current='step']) .caption-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  .caption :global(.caption-icon) {
+    align-self: center;
+    flex: none;
+  }
+  .step-number {
+    flex: none;
+    white-space: nowrap;
+    font: 0.6875rem/1 var(--font-mono);
+    letter-spacing: 0.04em;
+    opacity: 0.7;
+  }
+  .complete {
+    color: var(--setup-quiet);
+  }
+  li[aria-current='step'] {
+    color: var(--setup-ink);
+    font-weight: 650;
+  }
+</style>

@@ -23,3 +23,12 @@ export enum ReceiverTransferPhase {
   Sync = "sync",
   Open = "open",
 }
+
+/** Where joining this device is, shown as the receiver's sub-step progress. */
+export enum ReceiverJoinStep {
+  Link = 1,
+  Protect = 2,
+  Passphrase = 3,
+  Cloud = 4,
+  Sync = 5,
+}

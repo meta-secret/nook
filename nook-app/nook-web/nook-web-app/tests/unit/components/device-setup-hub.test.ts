@@ -148,7 +148,12 @@ test.each([en, ru])(
     const local = view.getByRole('button', {
       name: locale.first_run.guide.open_local,
     })
-    expect(within(dock).getAllByRole('button')).toEqual([cloud, local])
+    // The step's Back leads the dock, then the cloud action, then local.
+    expect(within(dock).getAllByRole('button')).toEqual([
+      view.getByTestId('setup-local-back'),
+      cloud,
+      local,
+    ])
     expect(cloud.classList.contains('device-setup-primary')).toBe(true)
     expect(local.classList.contains('device-setup-secondary')).toBe(true)
     expect(

@@ -3,6 +3,7 @@ import { err, ok, type Result } from 'neverthrow'
 import {
   BrowserDataCleanupFailure,
   browserDataLifecycle,
+  NookDatabaseCleanupOutcome,
   type LocalDataStorageOperation,
 } from '$lib/runtime/browser-data'
 import {
@@ -10,6 +11,7 @@ import {
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
 import { browserLogRuntime } from '$lib/runtime/log'
+import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
@@ -382,5 +384,44 @@ describe('local data recovery support', () => {
         expect(outcome.error.failures).toHaveLength(2)
       }
     }
+  })
+
+  test('sends a cleared browser to device setup', async () => {
+    vi.spyOn(browserLogRuntime, 'suspendWasmLogging').mockResolvedValue()
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (
+          ...request: [
+            string,
+            LockOptions,
+            () => Promise<Result<void, VaultStorageFailure>>,
+          ]
+        ) => request[2](),
+        query: () => Promise.resolve({ held: [] }),
+      },
+    })
+    class RecoveryChannel {
+      onmessage?: (event: MessageEvent) => void
+      postMessage(): void {}
+      close(): void {}
+    }
+    vi.stubGlobal('BroadcastChannel', RecoveryChannel)
+    vi.stubGlobal('caches', {
+      keys: () => Promise.resolve([]),
+      delete: () => Promise.resolve(true),
+    })
+    const replace = vi.fn()
+    vi.stubGlobal('window', {
+      location: { pathname: '/', hostname: 'localhost', replace },
+    })
+
+    const outcome = await browserDataLifecycle.deleteLocalBrowserData(
+      async () => ok(NookDatabaseCleanupOutcome.Cleared),
+    )
+
+    expect(outcome.isOk()).toBe(true)
+    expect(replace).toHaveBeenCalledWith(
+      new WorkspaceLocation(WorkspaceRoute.Setup).path,
+    )
   })
 })

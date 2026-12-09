@@ -8,6 +8,8 @@
   import { googleOAuthSession } from '$lib/auth/google/oauth'
   import { VaultOAuthActions, type GoogleSignInOptions } from '$lib/vault/oauth'
   import type { VaultState } from '$lib/vault.svelte'
+  import SetupCloudMark from './SetupCloudMark.svelte'
+  import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
     vault,
@@ -68,9 +70,11 @@
 {#snippet signInButton()}
   <button
     type="button"
-    class={signedIn
-      ? 'device-setup-secondary disabled:opacity-50'
-      : 'device-setup-primary disabled:opacity-50'}
+    class={signedIn && inventoryContext
+      ? 'drive-change disabled:opacity-50'
+      : signedIn
+        ? 'device-setup-secondary disabled:opacity-50'
+        : 'device-setup-primary disabled:opacity-50'}
     data-testid="google-sign-in-btn"
     disabled={busy ||
       vault.googleOAuthBusy ||
@@ -93,16 +97,27 @@
   data-testid="google-oauth-setup"
   bind:this={controls}
 >
-  {#if signedIn}
-    <div class:account-context={inventoryContext}>
-      <p
-        class="break-words text-sm text-muted-foreground"
-        data-testid="google-account-status"
+  {#if signedIn && inventoryContext}
+    <div class="drive-account">
+      <span class="drive-logo"
+        ><SetupCloudMark brand={SetupCloudBrand.Drive} /></span
       >
-        {accountStatus}
-      </p>
-      {#if inventoryContext}{@render signInButton()}{/if}
+      <span class="drive-identity">
+        <strong>{vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}</strong>
+        <span data-testid="google-account-status"
+          >{account || vault.t(I18N_KEYS.AuthStorageGoogleSignedIn)}</span
+        >
+      </span>
+      {@render signInButton()}
     </div>
+    {@render children()}
+  {:else if signedIn}
+    <p
+      class="break-words text-sm text-muted-foreground"
+      data-testid="google-account-status"
+    >
+      {accountStatus}
+    </p>
     {@render children()}
   {/if}
   {#if !signedIn || !inventoryContext}{@render signInButton()}{/if}
@@ -125,15 +140,57 @@
 </div>
 
 <style>
-  .account-context {
-    display: flex;
+  .drive-account {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0 0.75rem;
+    gap: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
-  .account-context p {
+  .drive-logo {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius);
+    background: var(--muted);
+  }
+  .drive-logo :global(svg) {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .drive-identity {
+    display: grid;
+    gap: 0.1rem;
     min-width: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    line-height: 1.35;
     overflow-wrap: anywhere;
+  }
+  .drive-identity strong {
+    color: var(--foreground);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .drive-change {
+    min-height: 2.25rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    transition: border-color 120ms, color 120ms;
+  }
+  .drive-change:hover:enabled {
+    border-color: var(--muted-foreground);
+    color: var(--foreground);
+  }
+  .drive-change:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 </style>

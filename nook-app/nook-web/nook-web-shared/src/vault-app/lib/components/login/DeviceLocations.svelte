@@ -15,7 +15,7 @@
 <div class="locations" class:receiving class:compact>
   {#snippet connector()}
     <span class="connector" aria-hidden="true"
-      ><ArrowRightLeft size={24} strokeWidth={2} /></span
+      >{#if compact}<ArrowRightLeft size={24} strokeWidth={2} />{/if}</span
     >
   {/snippet}
   <div class="location source">
@@ -97,7 +97,8 @@
     grid-template-rows: subgrid;
   }
   .location-label {
-    align-self: end;
+    grid-row: 2;
+    align-self: start;
     justify-self: center;
     width: max-content;
     max-width: calc(100% - 0.25rem);
@@ -110,7 +111,7 @@
   }
   .symbol {
     position: relative;
-    grid-row: 2;
+    grid-row: 1;
     display: grid;
     place-items: center;
     color: light-dark(var(--foreground), var(--primary));
@@ -166,7 +167,7 @@
     display: flex;
   }
   .connector {
-    grid-row: 2;
+    grid-row: 1;
     align-self: center;
     display: flex;
     align-items: center;
@@ -192,6 +193,41 @@
     flex: 1;
     height: 1px;
     background: var(--setup-rule);
+  }
+  /* Progress ruler: the journey runs along the architecture's own links. */
+  .locations:not(.compact) .connector::before,
+  .locations:not(.compact) .connector::after {
+    --tick-spacing: 8px;
+    height: 14px;
+    background:
+      repeating-linear-gradient(
+          90deg,
+          var(--setup-ink) 0 1px,
+          transparent 1px calc(6 * var(--tick-spacing))
+        )
+        center / 100% 14px no-repeat,
+      repeating-linear-gradient(
+          90deg,
+          var(--setup-signal) 0 1px,
+          transparent 1px var(--tick-spacing)
+        )
+        center / 100% 7px no-repeat;
+  }
+  .locations:not(.compact) .connector {
+    gap: 0;
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
+  }
+  .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
+    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
+  }
+  .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
+  }
+  .locations.receiving .connector:nth-child(2) {
+    margin-inline: 14px;
+  }
+  .locations:not(.compact) .connector:nth-child(4) {
+    opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
   @media (max-width: 380px) {
     .locations:not(.receiving) .connector :global(svg) {

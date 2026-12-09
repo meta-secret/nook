@@ -202,7 +202,7 @@ test('keeps an already-held copy in Step 04 until the signed invitation finishes
     ).toContain(en.receiver.connecting),
   )
   expect(
-    view.getByRole('heading', { name: en.receiver.connect_device }),
+    view.getByRole('heading', { name: en.receiver.connect_device, level: 2 }),
   ).toBeTruthy()
   expect(view.queryByTestId('receiver-device-count')).toBeFalsy()
   expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()

@@ -10,6 +10,10 @@ panel sits inside the card, which then spans the full row.
   import type { Snippet } from 'svelte'
   import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
+  import {
+    localizeProviderLabel,
+    localizedProviderStorageDetail,
+  } from '$lib/auth/providers'
   import LockedIdentityPanel from './LockedIdentityPanel.svelte'
   import { focusAfterRender } from '../login/focus-after-render'
   import VaultPanel from './VaultPanel.svelte'
@@ -133,6 +137,27 @@ panel sits inside the card, which then spans the full row.
   } = $props()
 
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
+  /** Where the open keyring syncs, named on its done sync step. */
+  const syncSummary = $derived(
+    live
+      ? vault.identityControl.mounts
+          .map((mount) => {
+            const title: Parameters<typeof localizeProviderLabel>[0] = {
+              label: mount.label,
+              t: vault.t,
+            }
+            const detail: Parameters<typeof localizedProviderStorageDetail>[0] =
+              { provider: mount, t: vault.t }
+            return [
+              localizeProviderLabel(title),
+              localizedProviderStorageDetail(detail),
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          })
+          .join(', ')
+      : '',
+  )
   /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
    * click on its row would, so the panel offers its actions. */
@@ -234,11 +259,21 @@ panel sits inside the card, which then spans the full row.
       (row) => row.state === IdentityVaultRowState.Open,
     )
     if (open) return [open]
-    if (vault.isAuthenticated) return []
+    // Another keyring's open vault does not hide import here: the
+    // workspace switches to the chosen vault before it opens Import.
     return card.vaults.filter(
       (row) => row.state === IdentityVaultRowState.Available,
     )
   })
+  /** Where imported secrets can go: the setup vaults, or else, on the
+   * unlocked keyring, a vault only in the cloud, opened from there first. */
+  const importTargets = $derived(
+    setupTargets.length || !live
+      ? setupTargets
+      : card.vaults.filter(
+          (row) => row.state === IdentityVaultRowState.Unavailable,
+        ),
+  )
 
   const setupStoreId = $derived(
     setupTargets.length === 1 && setupTargets[0] ? setupTargets[0].storeId : '',
@@ -262,9 +297,14 @@ panel sits inside the card, which then spans the full row.
     return duplicate ? `${name} · ${row.storeId}` : name
   }
 
-  function importInto(row: IdentityVaultRow): void {
-    if (busy || !protectionOpen || !setupTargets.includes(row)) return
+  async function importInto(row: IdentityVaultRow): Promise<void> {
+    if (busy || !protectionOpen || !importTargets.includes(row)) return
     choosingImport = false
+    if (
+      row.state === IdentityVaultRowState.Unavailable &&
+      !(await openAwayVault(row.storeId))
+    )
+      return
     const target: IdentitySectionTarget = {
       identityId: card.identityId,
       storeId: row.storeId,
@@ -274,9 +314,9 @@ panel sits inside the card, which then spans the full row.
   }
 
   function beginImport(): void {
-    const first = setupTargets[0]
+    const first = importTargets[0]
     if (!first || busy) return
-    if (setupTargets.length === 1) return importInto(first)
+    if (importTargets.length === 1) return void importInto(first)
     choosingImport = !choosingImport
     if (choosingImport) void focusAfterRender(chooserId)
   }
@@ -393,7 +433,7 @@ panel sits inside the card, which then spans the full row.
    * its sync provider, with the key the identity granted this browser, in
    * place: the keyrings page stays, with the open vault's panel beside its
    * card. */
-  async function openAwayVault(storeId: string): Promise<void> {
+  async function openAwayVault(storeId: string): Promise<boolean> {
     // Settled before the open: once it opens, this page may give way to
     // the workspace, which keeps the keyrings page and this panel.
     vault.openSection(WorkspaceSection.Identities)
@@ -402,7 +442,9 @@ panel sits inside the card, which then spans the full row.
     if (opened.isErr()) {
       vault.errorMsg = vault.t(opened.error.translationKey)
       vault.vaultPanelStoreId = ''
+      return false
     }
+    return true
   }
 </script>
 
@@ -846,19 +888,20 @@ panel sits inside the card, which then spans the full row.
         identityName={card.label ||
           vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
         {busy}
+        {syncSummary}
         onAction={protect}
         onClose={closeGuide}
-        {...onManageVault && setupTargets.length
+        {...onManageVault && importTargets.length
           ? { onImport: beginImport }
           : {}}
-        {...setupTargets.length === 1 && setupTargets[0]
-          ? { importVaultName: importLabel(setupTargets[0]) }
+        {...importTargets.length === 1 && importTargets[0]
+          ? { importVaultName: importLabel(importTargets[0]) }
           : {}}
-        {...setupTargets.length > 1
+        {...importTargets.length > 1
           ? { importChooser: { id: chooserId, expanded: choosingImport } }
           : {}}
       />
-      {#if choosingImport && setupTargets.length > 1}
+      {#if choosingImport && importTargets.length > 1}
         <div
           id={chooserId}
           tabindex="-1"
@@ -869,14 +912,14 @@ panel sits inside the card, which then spans the full row.
           <h3 id={`${chooserId}-heading`} class="text-sm font-medium">
             {vault.t(I18N_KEYS.ReceiverChooseVault)}
           </h3>
-          {#each setupTargets as row (row.storeId)}
+          {#each importTargets as row (row.storeId)}
             <button
               type="button"
               data-testid="identity-import-target"
               data-store-id={row.storeId}
               class="nk-vault-row min-w-0 text-start"
               disabled={busy}
-              onclick={() => importInto(row)}
+              onclick={() => void importInto(row)}
             >
               <FolderKey class="size-4 shrink-0" aria-hidden="true" />
               <span class="min-w-0 flex-1 wrap-anywhere">

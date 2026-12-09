@@ -14,6 +14,7 @@
   import { InviteDestination } from '$lib/components/join/receiver-stage'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
     ExtensionConnectIntentKind,
@@ -278,7 +279,7 @@
         onCreateSentinelGenesisParticipantResponse={onCreateSentinelParticipantResponse}
       />
     {:else if startupWithoutManager}
-      <KeyringUtilities {vault} />
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
     {/if}
     <VaultStatusBar
       {vault}

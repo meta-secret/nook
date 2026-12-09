@@ -161,26 +161,19 @@ test('only the current keyring renders, with distinct choices for matching label
   expect(chooser.getAttribute('aria-expanded')).toBe('false')
 })
 
-test('a locked keyring offers browser cleanup only after explicit confirmation', async () => {
+test('a locked keyring clears this browser from its menu in one action', async () => {
   const { view, props } = workspace()
   props.vault.isInitializing = false
   const erase = vi
     .spyOn(props.vault, 'deleteLocalBrowserData')
     .mockResolvedValue()
-  const cleanup = () => view.getByRole('button', { name: en.settings.cleanup })
+  const name = en.settings.delete_local_confirm_button
   expect(props.vault.isAuthenticated).toBe(false)
-  expect(view.queryByRole('button', { name: en.settings.cleanup })).toBeFalsy()
+  expect(view.queryByRole('button', { name })).toBeFalsy()
   await fireEvent.click(view.getByTestId('identity-switcher'))
-  await fireEvent.click(view.getByTestId('keyring-more-options'))
-  await fireEvent.click(cleanup())
-  expect(view.getByText(en.settings.delete_local_confirm)).toBeTruthy()
-  await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))
-  expect(document.activeElement).toBe(cleanup())
+  expect(view.queryByTestId('keyring-more-options')).toBeFalsy()
   expect(erase).not.toHaveBeenCalled()
-  await fireEvent.click(cleanup())
-  await fireEvent.click(
-    view.getByRole('button', { name: en.settings.delete_local_confirm_button }),
-  )
+  await fireEvent.click(view.getByRole('button', { name }))
   expect(erase).toHaveBeenCalledOnce()
   expect(props.onUseIdentity).not.toHaveBeenCalled()
 })

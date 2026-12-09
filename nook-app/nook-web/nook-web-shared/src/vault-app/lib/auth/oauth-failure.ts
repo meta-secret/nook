@@ -8,6 +8,7 @@ export enum OAuthFailureKind {
   GoogleAccountLookup = "google-account-lookup",
   GoogleInvalidConfiguration = "google-invalid-configuration",
   GoogleCancelled = "google-cancelled",
+  GoogleScopeDenied = "google-scope-denied",
   GooglePopupBlocked = "google-popup-blocked",
   RequestInProgress = "request-in-progress",
   CloudKitScript = "cloudkit-script",
@@ -51,6 +52,8 @@ export class OAuthFailure {
       case OAuthFailureKind.GooglePopupBlocked:
       case OAuthFailureKind.RequestInProgress:
         return I18N_KEYS.ErrorsGoogleSignInRequired;
+      case OAuthFailureKind.GoogleScopeDenied:
+        return I18N_KEYS.ProviderSetupGoogleScopeDenied;
       case OAuthFailureKind.GoogleSharedSignInRequired:
         return I18N_KEYS.ProviderSetupGoogleSharedSignInFirst;
       case OAuthFailureKind.GoogleSharedCreation:

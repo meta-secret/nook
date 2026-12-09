@@ -69,9 +69,10 @@
     "google_signing_in": "Opening Google sign-in…",
     "google_signed_in_as": "Signed in as {account}",
     "google_shared_sign_in_first": "Sign in with Google before configuring the vault folder.",
+    "google_scope_denied": "Google didn't give Nook every permission it asked for. Sign in again and keep all the Google Drive boxes ticked.",
     "google_shared_create_failed": "Could not open or create the Google Drive vault folder.",
     "google_folder_existing": "Nook found your “{folder}” folder in Google Drive and syncs this keyring’s vaults in it, beside any other vaults already there. Syncing only adds new encrypted records; it never overwrites the data there.",
-    "google_change_account": "Change Google account",
+    "google_change_account": "Change account",
     "google_sign_in_retry": "Google sign-in didn’t finish. Try again.",
     "google_sign_in_unavailable": "Google sign-in is unavailable here. Go back to choose another cloud.",
     "icloud_sign_in_unavailable": "Apple sign-in isn’t available here. Choose another cloud or open Nook at its usual address.",
@@ -141,13 +142,12 @@
     "failed_because": "{failure} Reason: {reason}"
   },
   "cloud_inventory": {
-    "request_guidance": "Request access, then approve it on a device that already has this keyring.",
+    "request_guidance": "Approve it on a device that has this keyring.",
     "invite_navigation_failed": "Couldn’t open the invitation form. Try again.",
     "reselect_keyring": "Choose the keyring again to prepare an invitation.",
     "opening_keyring": "Opening keyring…",
     "connecting_keyring": "Connecting the keyring to your cloud…",
     "preparing_invite": "Preparing the invitation form…",
-    "choose_keyring": "Choose an existing keyring",
     "set_up_keyring": "Create new keyring",
     "sync_keyring": "Sync this vault with my keyring",
     "sync_keyring_named": "Sync {vault} with my keyring",
@@ -160,10 +160,8 @@
     "request_join": "Request to join",
     "check_join": "Check join request",
     "create_icloud_share": "Create an iCloud share",
-    "title": "Keyrings",
     "read": "Browse storage",
     "loading": "Looking for keyrings and vaults…",
-    "empty": "No keyrings or vaults were found here.",
     "connect_local": "Connect my vault to this cloud",
     "location": "Change location",
     "icloud_scope": "Starting sync creates an iCloud share for this vault. To open an existing iCloud vault, use an invite link from your other device.",
@@ -173,6 +171,14 @@
     "unchecked": "Access not checked",
     "linked_only": "File not listed in this cloud",
     "repository_unavailable": "GitHub couldn’t find this repository with the current token. It may be private or may not exist.",
-    "create_repository": "Create private repository"
+    "create_repository": "Create private repository",
+    "in_drive": "Keyrings in this Drive",
+    "in_cloud": "Keyrings in this cloud",
+    "none_yet": "None yet",
+    "create_hint_drive": "Encrypted on this device, synced through your Drive.",
+    "create_hint_cloud": "Encrypted on this device, synced through your cloud.",
+    "status_ready": "Ready",
+    "status_requested": "Requested",
+    "status_not_joined": "Not joined"
   }
 }

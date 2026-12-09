@@ -82,9 +82,6 @@
   }
 </script>
 
-{#if utilities && (returning || joining)}
-  <div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">{@render utilities()}</div>
-{/if}
 {#if joining && onUseEnrollmentCode}
   <JoinThisDevice
     {vault}

@@ -72,7 +72,7 @@ test.each([en, ru])(
 
     await view.rerender({ vault, stage: ReceiverStage.Saved })
     expect(cloud?.hasAttribute('aria-current')).toBe(false)
-    expect(cloud?.textContent).toContain('05')
+    expect(cloud?.classList.contains('done')).toBe(true)
     expect(cloud?.textContent).toContain(labels.saved)
     expect(
       view.getByRole('heading', {

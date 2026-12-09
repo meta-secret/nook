@@ -287,7 +287,7 @@ test.describe('local vault', () => {
 
     await page.getByTestId('delete-local-vault-button').click()
     await Promise.all([
-      page.waitForURL((url) => url.pathname === '/'),
+      page.waitForURL((url) => url.pathname === '/setup'),
       page.getByTestId('delete-local-vault-confirm').click(),
     ])
 

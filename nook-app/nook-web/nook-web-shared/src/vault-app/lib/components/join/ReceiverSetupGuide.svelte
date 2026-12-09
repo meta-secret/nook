@@ -3,12 +3,15 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupWorkspace from '../login/SetupWorkspace.svelte'
-  import { ReceiverStage } from './receiver-stage'
+  import SetupSubProgress from '../login/SetupSubProgress.svelte'
+  import { ReceiverJoinStep, ReceiverStage } from './receiver-stage'
 
   let {
     vault,
     stage,
     fromInvite = false,
+    joinStep = false,
+    pending = false,
     navigation,
     children,
     footer,
@@ -16,6 +19,9 @@
     vault: VaultState
     stage: ReceiverStage
     fromInvite?: boolean
+    /** The join's sub-step, shown as a labelled track with the back control. */
+    joinStep?: ReceiverJoinStep | false
+    pending?: boolean
     navigation?: Snippet
     children?: Snippet
     footer?: Snippet
@@ -31,10 +37,17 @@
         : I18N_KEYS.ReceiverSaveOffline,
     ),
   ])
+  const joinLabels = $derived([
+    vault.t(I18N_KEYS.ReceiverStepLink),
+    vault.t(I18N_KEYS.ReceiverStepProtect),
+    vault.t(I18N_KEYS.ReceiverStepPassphrase),
+    vault.t(I18N_KEYS.ReceiverStepCloud),
+    vault.t(I18N_KEYS.ReceiverStepSync),
+  ])
 </script>
 
 <SetupWorkspace
-  {...navigation ? { navigation } : {}}
+  {...navigation && !joinStep ? { navigation } : {}}
   receiving
   {fromInvite}
   {vault}
@@ -43,6 +56,18 @@
   complete={stage === ReceiverStage.Saved}
   {...footer ? { footer } : {}}
 >
+  {#if joinStep}
+    <SetupSubProgress
+      {vault}
+      label={vault.t(I18N_KEYS.ReceiverProgress)}
+      labels={joinLabels}
+      current={joinStep}
+      completedThrough={stage === ReceiverStage.Saved ? joinLabels.length : 0}
+      testId="receiver-join-progress"
+      {pending}
+      {...navigation ? { navigation } : {}}
+    />
+  {/if}
   {#if stage === ReceiverStage.Unavailable}
     <div class="unavailable" role="status">
       <h2 id="join-unavailable-heading" tabindex="-1">

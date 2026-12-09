@@ -418,9 +418,6 @@ describe('vault access gate', () => {
     )
     const view = gate(vault, false)
     await fireEvent.click(view.getByTestId('keyring-more-options'))
-    await fireEvent.click(
-      view.getByRole('button', { name: enLocale.settings.cleanup }),
-    )
     expect(erase).not.toHaveBeenCalled()
     await fireEvent.click(
       view.getByRole('button', {

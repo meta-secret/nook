@@ -104,7 +104,8 @@
 
 <style>
   .vault-list {
-    border-block: 1px solid var(--setup-rule);
+    display: grid;
+    gap: 0.25rem;
     overflow-wrap: anywhere;
   }
   .vault-list[tabindex] {
@@ -132,23 +133,20 @@
   li {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) fit-content(48%);
-    align-items: baseline;
-    gap: 0.125rem 0.65rem;
-    padding-block: 0.5rem;
-    font-size: 0.9375rem;
+    align-items: center;
+    gap: 0.125rem 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius);
+    background: var(--background);
+    font-size: 0.875rem;
     line-height: 1.4;
   }
-  li + li {
-    border-top: 1px solid color-mix(in srgb, var(--setup-rule) 45%, transparent);
-  }
   li :global(svg) {
-    color: var(--setup-dim);
-    align-self: start;
-    margin-block-start: 0.125rem;
+    color: var(--setup-quiet);
   }
   .short-id {
     color: var(--setup-quiet);
-    font: 0.875rem var(--font-mono);
+    font: 0.8125rem var(--font-mono);
   }
   .vault-status {
     color: var(--setup-quiet);

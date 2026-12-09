@@ -606,7 +606,8 @@ test('keeps the extension in its keyring while the website locks it out and dele
     await simplePage.getByTestId('delete-local-vault-button').click()
     await simplePage.getByTestId('delete-local-vault-confirm').click()
 
-    await expect(simplePage).toHaveURL((url) => url.pathname === '/', {
+    // A cleared browser starts over at setup.
+    await expect(simplePage).toHaveURL((url) => url.pathname === '/setup', {
       timeout: 15_000,
     })
 

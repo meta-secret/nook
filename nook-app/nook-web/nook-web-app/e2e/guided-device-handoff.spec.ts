@@ -196,7 +196,7 @@ test('hands the same invitation to a second device and counts it only after join
   expect(shared.getEventFileCount()).toBe(0)
   await guide.getByTestId('guided-inventory-backup').click()
   const accountPicker = guide.getByTestId('guided-account-picker')
-  await expect(accountPicker).toHaveAttribute('aria-expanded', 'true', {
+  await expect(accountPicker).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await waitForSyncRemoteVaultState(

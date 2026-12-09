@@ -80,12 +80,12 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   expect(
-    view
-      .getByTestId('guided-inventory-backup')
-      .classList.contains('device-setup-primary'),
+    view.getByTestId('guided-inventory-backup').classList.contains('lead'),
   ).toBe(true)
   expect(view.queryByText(en.first_run.or)).toBeFalsy()
-  expect(view.queryByText(en.cloud_inventory.choose_keyring)).toBeFalsy()
+  expect(view.getByTestId('guided-inventory-empty').textContent).toBe(
+    en.cloud_inventory.none_yet,
+  )
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
@@ -159,27 +159,26 @@ test.each([en, ru])(
     vault.translations = JSON.stringify(locale)
     const group = await view.findByTestId('setup-identity')
     expect(
-      view
-        .getByTestId('guided-inventory-backup')
-        .classList.contains('device-setup-secondary'),
+      view.getByTestId('guided-inventory-backup').classList.contains('slot'),
     ).toBe(true)
     const membership = within(group)
-    expect(group.hasAttribute('open')).toBe(false)
+    const toggle = membership.getByTestId('inventory-keyring-toggle')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(
       membership.getByTestId('inventory-keyring-id').textContent,
     ).toContain(first.identity.words.join('-'))
-    await fireEvent.click(membership.getByTestId('inventory-keyring-toggle'))
-    expect(group.hasAttribute('open')).toBe(true)
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(plan).not.toHaveBeenCalled()
     expect(onBackup).not.toHaveBeenCalled()
     const listed = membership.getByRole('list', {
       name: locale.workspace.stats_vaults + ' 3',
     })
     expect(
-      membership.queryByRole('button', {
+      membership.getByRole('button', {
         name: locale.workspace.stats_vaults + ' 3',
       }),
-    ).toBeFalsy()
+    ).toBe(toggle)
     expect(within(listed).getAllByRole('listitem')).toHaveLength(3)
     expect(
       membership
@@ -276,7 +275,7 @@ test('the keyring already in use can continue independently of vault selection',
   const list = view.getByRole('list', { name: 'Vaults 1' })
   expect(
     view.getByTestId('inventory-vault-count').classList.contains('sr-only'),
-  ).toBe(true)
+  ).toBe(false)
   expect(within(list).getAllByRole('listitem')).toHaveLength(1)
   expect(
     list.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -416,9 +415,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   const { view, onBackup } = show()
   const groups = await view.findAllByTestId('setup-identity')
   expect(groups).toHaveLength(4)
-  expect(
-    view.getByRole('heading', { name: 'Choose an existing keyring 4' }),
-  ).toBeTruthy()
+  expect(view.getByTestId('guided-inventory-title').textContent).toContain('4')
   function groupFor(identityId: string) {
     const group = groups.find((row) => row.dataset.identityId === identityId)
     if (!group) throw new Error('Expected keyring disclosure')
@@ -429,12 +426,12 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   for (const identity of [first.identity, empty, unique, unnamed]) {
     const group = groupFor(identity.identityId)
     const toggle = within(group).getByTestId('inventory-keyring-toggle')
-    const id = within(toggle).getByTestId('inventory-keyring-id')
-    const name = within(toggle).queryByTestId('provider-vault-identity')
+    const id = within(group).getByTestId('inventory-keyring-id')
+    const name = within(group).queryByTestId('provider-vault-identity')
     expect(id.textContent).toContain(
       identity.words.join('-') || identity.shortId,
     )
-    expect(group.hasAttribute('open')).toBe(false)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     if (identity.name.state === 'unknown') {
       expect(name).toBeFalsy()
       expect(id.parentElement?.children.length).toBe(1)
@@ -443,7 +440,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
       expect(id.parentElement?.children.length).toBe(2)
     }
     const primary = identity === unique ? name : id
-    expect(toggle.querySelector('.primary')).toBe(primary)
+    expect(group.querySelector('.identity .primary')).toBe(primary)
     expect(id.parentElement?.firstElementChild).toBe(primary)
   }
   await fireEvent.click(within(guest).getByTestId('inventory-keyring-toggle'))
@@ -451,7 +448,11 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
     within(guest).getByTestId('inventory-vault-count').textContent,
   ).toContain('Vaults 0')
   expect(within(guest).queryByTestId('provider-keyring-vaults')).toBeFalsy()
-  expect(family.hasAttribute('open')).toBe(false)
+  expect(
+    within(family)
+      .getByTestId('inventory-keyring-toggle')
+      .getAttribute('aria-expanded'),
+  ).toBe('false')
   expect(onBackup).not.toHaveBeenCalled()
 })
 
@@ -535,19 +536,12 @@ test.each([en, ru])(
     const groups = await view.findByTestId('setup-identity-list')
     expect(
       view.getByRole('heading', {
-        name: locale.cloud_inventory.choose_keyring + ' 1',
+        name: locale.cloud_inventory.in_drive + ' 1',
       }),
     ).toBeTruthy()
-    const divider = view.getByText(locale.first_run.or)
     const action = view.getByTestId('guided-inventory-backup')
-    expect(
-      groups.compareDocumentPosition(divider) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      divider.compareDocumentPosition(action) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    expect(view.queryByText(locale.first_run.or)).toBeFalsy()
+    expect(groups.lastElementChild).toBe(action)
     expect(action.textContent).toContain(locale.cloud_inventory.connect_local)
     expect(action.textContent).toContain('Travel documents')
     expect(action.textContent).not.toContain(
@@ -575,7 +569,8 @@ test.each([en, ru])(
         name: localBackupName(locale),
       }),
     ).toBe(action)
-    expect(action.querySelectorAll('svg')).toHaveLength(2)
+    // Beside listed keyrings the create row is a slim row: its icon only.
+    expect(action.querySelectorAll('svg')).toHaveLength(1)
     const active = vault.identityControl.view.snapshot
     vault.identityControl.view = {
       kind: IdentityControlViewKind.Ready,
@@ -779,7 +774,7 @@ test.each(['requested', 'notAsked'] as const)(
       view.getByRole('button', { name: en.cloud_inventory.set_up_keyring }),
     ).toBe(create)
     expect(create.hasAttribute('disabled')).toBe(false)
-    expect(view.getByText(en.first_run.or)).toBeTruthy()
+    expect(view.getByTestId('setup-identity-list').contains(create)).toBe(true)
     read.mockResolvedValue({
       kind: GuidedInventoryKind.Loaded,
       listing: {

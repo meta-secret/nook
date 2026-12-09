@@ -22,6 +22,7 @@ import {
 } from '$lib/vault/enrollment-issue-failure'
 import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
 import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
+import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   IdentityActionOutcome,
@@ -161,10 +162,15 @@ describe('add a device', () => {
     expect(view.getByTestId('onboard-device-panel').textContent).not.toContain(
       'Family keyring · GitHub',
     )
+    // The ordered list numbers the steps; the third is current.
+    const guideSteps = Array.from(
+      view.getByTestId('setup-guide').querySelectorAll('ol > li'),
+    )
     expect(
-      view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
-        ?.textContent,
-    ).toContain('03')
+      guideSteps.findIndex(
+        (item) => item.getAttribute('aria-current') === 'step',
+      ),
+    ).toBe(2)
     expect(view.queryByTestId('add-device-skip')).toBeFalsy()
     expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
     expect(document.activeElement).toBe(
@@ -419,7 +425,7 @@ describe('add a device', () => {
         accountHint: owner,
       }),
     )
-    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+    vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
       ok({
         accounts: [
           { accessId: '1', email: owner, role: 'owner', status: 'active' },
@@ -428,8 +434,7 @@ describe('add a device', () => {
       }),
     )
     const { view } = renderFlow('member', true, mount)
-    const picker = view.getByTestId('guided-account-picker')
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('guided-account-picker')).toBeTruthy()
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     const radio = await view.findByRole('radio', { name: owner })
     expect(radio.matches(':checked')).toBe(false)
@@ -439,53 +444,84 @@ describe('add a device', () => {
         .getByTestId('authorized-account-pick-' + reader)
         .hasAttribute('disabled'),
     ).toBe(true)
-    expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
-    const outside = view.getByTestId('onboard-settings-heading')
-    // The navigation click can still be bubbling when this form first mounts.
-    await fireEvent.click(outside)
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
-    await fireEvent.pointerDown(outside)
-    await fireEvent.focusOut(radio, { relatedTarget: outside })
-    expect(picker.getAttribute('aria-expanded')).toBe('true')
-    await fireEvent.pointerUp(outside)
-    await fireEvent.click(outside)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    await fireEvent.click(picker)
-    await fireEvent.keyDown(radio, { key: 'Escape' })
-    expect(document.activeElement).toBe(picker)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    await fireEvent.click(picker)
+    expect(view.queryByTestId('authorized-accounts-manage-link')).toBeFalsy()
+    expect(view.queryByTestId('authorized-accounts-refresh')).toBeFalsy()
     await fireEvent.click(radio)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(picker.textContent).toContain(owner)
-    expect(document.activeElement).toBe(picker)
+    expect(radio.matches(':checked')).toBe(true)
     expect(
       view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
     ).toBe(false)
-    await fireEvent.click(picker)
-    let denyRefresh = () => {}
-    list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          denyRefresh = () =>
-            resolve(
-              err(
-                new AuthorizedAccountsFailure(
-                  AuthorizedAccountsFailureKind.Load,
-                ),
-              ),
-            )
-        }),
+  })
+
+  test('adds another account from the guided recipient step and picks it for the invite', async () => {
+    const owner = 'owner@example.test'
+    const partner = 'partner@example.test'
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
     )
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    denyRefresh()
-    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
+    const access = {
+      source: AuthorizedAccountsSource.GoogleDrive,
+      folderId: 'test-folder',
+      accessToken: 'test-token',
+      accountHint: owner,
+    } as const
+    vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(ok(access))
+    vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+      ok({
+        accounts: [
+          { accessId: '1', email: owner, role: 'owner', status: 'active' },
+        ],
+      }),
+    )
+    const add = vi.spyOn(authorizedAccountsClient, 'add').mockResolvedValue(
+      ok({
+        access,
+        accounts: {
+          accounts: [
+            { accessId: '1', email: owner, role: 'owner', status: 'active' },
+            {
+              accessId: '2',
+              email: partner,
+              role: 'writer',
+              status: 'invited',
+            },
+          ],
+        },
+        tokens: {
+          accessToken: 'shared-token',
+          expiresAt: '2030-01-01T00:00:00.000Z',
+        },
+      }),
+    )
+    vi.spyOn(
+      VaultOAuthActions.prototype,
+      'adoptGoogleProviderTokens',
+    ).mockResolvedValue(ok(OAuthOperationOutcome.GoogleTokensApplied))
+    const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(
+      await view.findByTestId('authorized-accounts-add-open'),
+    )
+    expect(view.getByTestId('authorized-accounts-share-hint')).toBeTruthy()
+    const email = view.getByTestId('authorized-account-email-input')
+    expect(document.activeElement).toBe(email)
+    await fireEvent.keyDown(email, { key: 'Escape' })
+    expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('authorized-accounts-add-open'))
+    await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
+      target: { value: partner },
+    })
+    await fireEvent.keyDown(
+      view.getByTestId('authorized-account-email-input'),
+      {
+        key: 'Enter',
+      },
+    )
+    expect(add).toHaveBeenCalledWith({ access, email: partner })
+    const picked = await view.findByRole('radio', { name: partner })
+    expect(picked.matches(':checked')).toBe(true)
+    expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
     expect(
-      (await view.findByRole('radio', { name: owner })).matches(':checked'),
+      view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
     ).toBe(false)
   })
 
@@ -543,14 +579,6 @@ describe('add a device', () => {
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
-    await fireEvent.click(picker)
-    expect(
-      view.getByTestId('invite-row-recipient').getAttribute('aria-current'),
-    ).toBe('step')
-    expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
-    expect(view.getByTestId('invite-row-passphrase').dataset.state).toBe(
-      'pending',
-    )
     await fireEvent.click(view.getByRole('radio', { name: writer }))
     expect(view.getByDisplayValue('example phrase')).toBeTruthy()
     expect(view.queryByTestId('onboard-error')).toBeFalsy()
@@ -561,9 +589,9 @@ describe('add a device', () => {
     ]
     await tick()
     expect(list).toHaveBeenCalledOnce()
-    expect(document.activeElement).toBe(picker)
-    expect(picker.getAttribute('aria-expanded')).toBe('false')
-    expect(picker.textContent).toContain(writer)
+    expect(view.getByRole('radio', { name: writer }).matches(':checked')).toBe(
+      true,
+    )
     let release = () => {}
     issue.mockImplementationOnce(async ({ providers, passphrase }) => {
       expect(providers).toMatchObject([
@@ -626,7 +654,7 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(heading)
   })
 
-  test('a list without an eligible account explains the required access and exposes account management', async () => {
+  test('a list without an eligible account explains the required access without an account detour in setup', async () => {
     const reader = 'reader@example.test'
     const mount = ProviderRowFixture.googleDrive(
       ProviderRowFixture.unscoped('drive'),
@@ -651,24 +679,23 @@ describe('add a device', () => {
         ],
       }),
     )
+    list.mockResolvedValueOnce(
+      err(new AuthorizedAccountsFailure(AuthorizedAccountsFailureKind.Load)),
+    )
     const { view } = renderFlow('member', true, mount)
+    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
+    await fireEvent.click(view.getByTestId('authorized-accounts-retry'))
     expect(
       await view.findByTestId('authorized-accounts-access-needed'),
     ).toBeTruthy()
-    const field = view.getByTestId('guided-account-picker')
-    expect(field.getAttribute('aria-expanded')).toBe('true')
+    expect(view.queryByTestId('authorized-accounts-retry')).toBeFalsy()
     expect(
       view
         .getByRole('radio', { name: /reader@example/ })
         .hasAttribute('disabled'),
     ).toBe(true)
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    list.mockResolvedValueOnce(ok({ accounts: [] }))
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(await view.findByTestId('authorized-accounts-empty')).toBeTruthy()
-    expect(
-      view.getByRole('button', { name: 'Use another account' }),
-    ).toBeTruthy()
+    expect(view.queryByTestId('authorized-accounts-manage-link')).toBeFalsy()
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   })
 

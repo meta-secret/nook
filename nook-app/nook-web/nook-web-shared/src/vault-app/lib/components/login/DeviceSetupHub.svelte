@@ -33,6 +33,7 @@
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import { GuidedDriveConsent } from './guided-drive-consent.svelte'
   import SetupCloudPicker from './SetupCloudPicker.svelte'
+  import SetupSubProgress from './SetupSubProgress.svelte'
   import {
     SETUP_CLOUD_SERVICES,
     SetupCloudService,
@@ -597,9 +598,21 @@
     <DeviceSetupGuide
       {vault}
       step={2}
-      navigation={configuring ? cloudBack : pickerBack}
       deviceCount={configuring ? 0 : deviceCount}
     >
+      <SetupSubProgress
+        {vault}
+        label={vault.t(I18N_KEYS.FirstRunGuideCloudSync)}
+        labels={[
+          vault.t(I18N_KEYS.FirstRunGuideCloudStepChoose),
+          vault.t(I18N_KEYS.FirstRunGuideCloudStepConnect),
+          vault.t(I18N_KEYS.FirstRunGuideNameVault),
+        ]}
+        current={naming ? 3 : configuring ? 2 : 1}
+        testId="cloud-setup-progress"
+        pending={connecting || preparing || inventoryBusy}
+        navigation={configuring ? cloudBack : pickerBack}
+      />
       {#if configuring}
         <GuidedCloudDock
           {vault}
@@ -676,6 +689,9 @@
           <div class="setup-dock-context">
             {#if discovering}
               <h2>{vault.t(I18N_KEYS.FirstRunGuideChooseCloud)}</h2>
+              <p class="cloud-purpose">
+                {vault.t(I18N_KEYS.FirstRunGuideCloudPurpose)}
+              </p>
             {:else}
               <DeviceSetupVaultCopy
                 {vault}
@@ -741,18 +757,19 @@
   .local-status {
     width: 100%;
   }
+  /* One column, like the other setup steps: the question, then the choices. */
   .cloud-overview {
     width: 100%;
     min-width: 0;
     display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
-    align-items: center;
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    margin-top: 0.75rem;
   }
-  @media (max-width: 640px) {
-    .cloud-overview {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.75rem;
-    }
+  .cloud-purpose {
+    margin-top: 0.35rem;
+    color: var(--setup-quiet);
+    font-size: 0.875rem;
+    line-height: 1.45;
   }
 </style>

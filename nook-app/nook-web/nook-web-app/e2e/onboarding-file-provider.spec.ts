@@ -37,6 +37,8 @@ import {
   openVaultPage,
   connectInvitedCloud,
   unlockInviteForCloud,
+  openManagePage,
+  ManagePage,
 } from './helpers'
 import {
   E2eSyncProviderId,
@@ -545,7 +547,7 @@ test.describe('iCloud provider setup', () => {
     await expect(
       accounts.getByTestId('authorized-account-email-input'),
     ).toHaveCount(0)
-    await accounts.getByTestId('authorized-accounts-manage-link').click()
+    await openManagePage(page, ManagePage.Sync)
     const providerAccounts = page
       .getByTestId('storage-providers-section')
       .getByTestId('authorized-accounts')

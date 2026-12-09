@@ -60,7 +60,6 @@
     manualJoin,
     done,
     setupLabel,
-    onManageAccounts,
     onAddS3Key,
   }: {
     vault: VaultState
@@ -78,7 +77,6 @@
     setupLabel?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
-    onManageAccounts: () => void
     /** Opens the Sync page with this S3 provider's Add key form. */
     onAddS3Key: (providerId: string) => void
   } = $props()
@@ -91,7 +89,6 @@
   let joiners = $state<Record<string, SharedJoinerSelection>>({})
   let settingsOpen = $state(false)
   let settingsTrigger = $state<HTMLButtonElement>()
-  let openPickers = $state<Record<string, boolean>>({})
   let editingPhrase = $state(false)
   let generationFailed = $state(false)
   function suggestPassphrase(previous = ''): string {
@@ -265,9 +262,7 @@
   )
   const linkStep = $derived(sharedMounts.length ? 2 : 1)
   const waitingForRecipient = $derived(
-    sharedMounts.some(
-      (mount) => openPickers[mount.id] || awaitsAccount(choiceOf(mount)),
-    ),
+    sharedMounts.some((mount) => awaitsAccount(choiceOf(mount))),
   )
 
   const settingsSummary = $derived.by(() => {
@@ -309,7 +304,6 @@
     editingPhrase = false
     passphrase = suggestPassphrase()
     joiners = {}
-    openPickers = {}
     settingsOpen = false
     localError = ''
     await tick()
@@ -602,12 +596,6 @@
                     shareTitle={providerLabel(provider)}
                     guided
                     selectable
-                    bind:pickerOpen={
-                      () => openPickers[provider.id] || false,
-                      (open: boolean) => {
-                        openPickers[provider.id] = open
-                      }
-                    }
                     bind:selection={
                       () => joinerOf(provider.id),
                       (picked: SharedJoinerSelection) => {
@@ -616,7 +604,6 @@
                       }
                     }
                     disabled={isBusy || isGenerating}
-                    {onManageAccounts}
                   />
                 {/if}
               {/each}

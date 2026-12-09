@@ -404,9 +404,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   const target = createSyncTarget('', 'optional-invite', E2eSyncProviderId.File)
   const skipInvite = async (device: Page, label: string) => {
-    await expect(device.getByTestId('guided-account-picker')).toHaveAttribute(
-      'aria-expanded',
-      'true',
+    await expect(device.getByTestId('guided-account-picker')).toBeVisible(
       timeout,
     )
     await expect(device.getByTestId('onboard-device-submit')).toHaveCount(0)
@@ -668,7 +666,9 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     const inventory = reader.getByTestId('guided-cloud-inventory')
     const create = inventory.getByTestId('guided-inventory-backup')
     await expect(
-      inventory.getByText(enLocale.first_run.or, { exact: true }),
+      inventory
+        .getByTestId('setup-identity-list')
+        .getByTestId('guided-inventory-backup'),
     ).toBeVisible()
     await expect(create).toBeEnabled(timeout)
     await reader.getByTestId('guided-inventory-refresh').click()
