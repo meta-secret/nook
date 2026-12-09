@@ -1836,6 +1836,7 @@ export const I18N_KEYS = {
   LoginSentinelCardStackKeysMissing: 'login.sentinel_card_stack_keys_missing',
   LoginSentinelCardStackKeysReceived: 'login.sentinel_card_stack_keys_received',
   LoginSentinelCardStackModuleIdentity: 'login.sentinel_card_stack_module_identity',
+  LoginSentinelCardStackNamedParticipant: 'login.sentinel_card_stack_named_participant',
   LoginSentinelCardStackNeeded: 'login.sentinel_card_stack_needed',
   LoginSentinelCardStackOrderDetails: 'login.sentinel_card_stack_order_details',
   LoginSentinelCardStackParticipant: 'login.sentinel_card_stack_participant',

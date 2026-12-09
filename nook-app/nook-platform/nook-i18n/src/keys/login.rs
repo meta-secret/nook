@@ -82,6 +82,7 @@ pub enum LoginKey {
     SentinelCardStackKeysMissing,
     SentinelCardStackKeysReceived,
     SentinelCardStackModuleIdentity,
+    SentinelCardStackNamedParticipant,
     SentinelCardStackNeeded,
     SentinelCardStackOrderDetails,
     SentinelCardStackParticipant,
@@ -335,6 +336,9 @@ impl LoginKey {
             Self::SentinelCardStackKeysMissing => "login.sentinel_card_stack_keys_missing",
             Self::SentinelCardStackKeysReceived => "login.sentinel_card_stack_keys_received",
             Self::SentinelCardStackModuleIdentity => "login.sentinel_card_stack_module_identity",
+            Self::SentinelCardStackNamedParticipant => {
+                "login.sentinel_card_stack_named_participant"
+            }
             Self::SentinelCardStackNeeded => "login.sentinel_card_stack_needed",
             Self::SentinelCardStackOrderDetails => "login.sentinel_card_stack_order_details",
             Self::SentinelCardStackParticipant => "login.sentinel_card_stack_participant",
