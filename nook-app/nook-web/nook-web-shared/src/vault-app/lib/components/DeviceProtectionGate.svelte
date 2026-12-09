@@ -489,6 +489,7 @@
                     </div>
                   </div>
                 </form>
+                <div class="choice-or"><OptionDivider {vault} /></div>
                 <button
                   type="button"
                   bind:this={existingChoice}
@@ -809,6 +810,9 @@
   }
   .passkey-options[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
+  }
+  .choice-or {
+    padding-inline: 0.25rem;
   }
   .existing-card {
     padding: 0.75rem 1rem;
