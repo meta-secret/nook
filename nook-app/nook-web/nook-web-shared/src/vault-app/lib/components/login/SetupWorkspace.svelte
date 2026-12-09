@@ -354,10 +354,21 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  /* A thin rule, not empty space, separates the map from the step. */
+  /* A short dotted mark, in the diagram's own dot language, separates the
+     map from the step without ruling across the page. */
   .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
     margin-top: 0;
-    padding-top: 1rem;
+    padding-top: 1.25rem;
+    border-top: 0;
+  }
+  .actions:has(> :global(:is(.local-progress, .local-progress-row)))::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 3rem;
+    transform: translateX(-50%);
+    border-top: 2px dotted var(--setup-dim);
   }
   .guide :global(.locations) {
     padding-bottom: 14px;
