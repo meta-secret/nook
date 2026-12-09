@@ -5,24 +5,39 @@ use super::{
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
     TranslationLookup, TranslationNode, TranslationPrefix, TranslationPrefixMatch,
 };
-use std::sync::OnceLock;
+use flate2::read::ZlibDecoder;
+use serde::de::Error as DecodeError;
+use std::{collections::BTreeMap, io::Read, sync::OnceLock};
 
 struct EmbeddedCatalog {
-    json: &'static str,
+    compressed: &'static [u8],
+    json: OnceLock<String>,
     parsed: OnceLock<serde_json::Result<TranslationCatalog>>,
 }
 
 impl EmbeddedCatalog {
-    const fn new(json: &'static str) -> Self {
+    const fn new(compressed: &'static [u8]) -> Self {
         Self {
-            json,
+            compressed,
+            json: OnceLock::new(),
             parsed: OnceLock::new(),
         }
     }
 
+    fn text(&self) -> &str {
+        self.json.get_or_init(|| {
+            // These bytes come exclusively from the crate's build script.
+            let mut text = String::new();
+            if let Err(error) = ZlibDecoder::new(self.compressed).read_to_string(&mut text) {
+                panic!("invalid embedded translation catalog: {error}");
+            }
+            text
+        })
+    }
+
     fn parsed(&self) -> &serde_json::Result<TranslationCatalog> {
         self.parsed
-            .get_or_init(|| TranslationCatalog::parse(self.json))
+            .get_or_init(|| TranslationCatalog::parse(self.text()))
     }
 
     fn lookup(&self, key: &str) -> TranslationLookup {
@@ -46,11 +61,11 @@ impl CatalogApplication {
     fn embedded(self, locale: SupportedAppLocale) -> &'static EmbeddedCatalog {
         macro_rules! bundled {
             ($file:literal) => {{
-                static CATALOG: EmbeddedCatalog = EmbeddedCatalog::new(include_str!(concat!(
+                static CATALOG: EmbeddedCatalog = EmbeddedCatalog::new(include_bytes!(concat!(
                     env!("OUT_DIR"),
                     "/",
                     $file,
-                    ".json"
+                    ".json.zlib"
                 )));
                 &CATALOG
             }};
@@ -60,7 +75,11 @@ impl CatalogApplication {
             (Self::Full, SupportedAppLocale::Russian) => bundled!("complete-ru"),
             (Self::Simple, SupportedAppLocale::English) => bundled!("simple-en"),
             (Self::Simple, SupportedAppLocale::Russian) => bundled!("simple-ru"),
+            #[cfg(nook_shared_vault_catalogs)]
+            (Self::Sentinel, language) => Self::Simple.embedded(language),
+            #[cfg(not(nook_shared_vault_catalogs))]
             (Self::Sentinel, SupportedAppLocale::English) => bundled!("sentinel-en"),
+            #[cfg(not(nook_shared_vault_catalogs))]
             (Self::Sentinel, SupportedAppLocale::Russian) => bundled!("sentinel-ru"),
             (Self::Extension, SupportedAppLocale::English) => bundled!("extension-en"),
             (Self::Extension, SupportedAppLocale::Russian) => bundled!("extension-ru"),
@@ -69,7 +88,7 @@ impl CatalogApplication {
 
     #[must_use]
     pub fn catalog(self, locale: SupportedAppLocale) -> &'static str {
-        self.embedded(locale).json
+        self.embedded(locale).text()
     }
 
     /// Looks up an authored or runtime key in this application's bundled catalog.
@@ -108,7 +127,7 @@ impl CatalogApplication {
     pub(super) fn lookup_catalog(self, catalog_json: &str, key: &str) -> TranslationLookup {
         for locale in SupportedAppLocale::ALL {
             let embedded = self.embedded(locale);
-            if catalog_json == embedded.json {
+            if embedded.json.get().is_some_and(|text| text == catalog_json) {
                 return embedded.lookup(key);
             }
         }
@@ -212,7 +231,7 @@ impl CatalogApplication {
             .embedded(locale)
             .parsed()
             .as_ref()
-            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+            .map_err(<serde_json::Error as DecodeError>::custom)?;
         let owned = TranslationCatalog::parse(bundled)?.document;
         let document = match custom.document.custom_descendants(&complete.document) {
             Some(additions) => additions.overlay(owned),
@@ -227,7 +246,7 @@ impl TranslationNode {
         let (Self::Group(custom), Self::Group(known)) = (self, complete) else {
             return None;
         };
-        let additions: std::collections::BTreeMap<_, _> = custom
+        let additions: BTreeMap<_, _> = custom
             .into_iter()
             .filter_map(|(name, value)| {
                 let value = match known.get(&name) {
