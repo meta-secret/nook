@@ -53,7 +53,7 @@
 <details bind:this={root} bind:open={expanded} class="relative min-w-0 open:z-40">
   <summary
     bind:this={trigger}
-    class="ms-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-lg border border-border text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+    class="ms-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-[8px] border border-border text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
     aria-label={vault.t(I18N_KEYS.SettingsMoreOptions)}
     title={vault.t(I18N_KEYS.SettingsMoreOptions)}
     data-testid="keyring-more-options"
@@ -61,7 +61,7 @@
     <Ellipsis class="size-5" aria-hidden="true" />
   </summary>
   <div
-    class="absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-64 max-w-full grid-cols-1 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
+    class="absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-64 max-w-full grid-cols-1 divide-y divide-border overflow-y-auto rounded-[10px] border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
     data-testid="keyring-options-popover"
   >
     {#if simpleReleaseArchive.supported}
