@@ -1,5 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+mod application;
+pub use application::*;
+
 use crate::types::NookAppLocale;
 use crate::{
     NookAuthenticationOutcomeObservation, NookAuthenticationOutcomeVerdict,
