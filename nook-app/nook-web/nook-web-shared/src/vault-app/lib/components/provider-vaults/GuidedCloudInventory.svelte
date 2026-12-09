@@ -585,13 +585,6 @@
     display: grid;
     gap: 0.5rem;
   }
-  .keyrings :global(.keyring) {
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-  }
-  .keyrings :global(.keyring:not([open])) {
-    background: var(--card);
-  }
   .create-card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

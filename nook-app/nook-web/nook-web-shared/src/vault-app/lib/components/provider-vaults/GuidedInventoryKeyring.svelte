@@ -186,27 +186,34 @@
   data-setup={choice.setup.kind}
 >
   <summary data-testid="inventory-keyring-toggle">
-    <KeyRound size={17} strokeWidth={1.65} aria-hidden="true" />
+    <span class="keyring-mark"
+      ><KeyRound size={20} strokeWidth={1.75} aria-hidden="true" /></span
+    >
     <span class="identity">
-      {#if idFirst}{@render identifier()}{/if}
-      {#if showName}
-        <span class:primary={!idFirst} data-testid="provider-vault-identity"
+      {#if idFirst}{@render identifier()}{:else}
+        <span class="primary" data-testid="provider-vault-identity"
           >{name}</span
         >
       {/if}
-      {#if !idFirst}{@render identifier()}{/if}
+      <span class="meta">
+        {#if idFirst && showName}
+          <span data-testid="provider-vault-identity">{name}</span>
+        {:else if !idFirst}{@render identifier()}{/if}
+        <span
+          id={countId}
+          class="vault-count"
+          class:sr-only={count === 1}
+          data-testid="inventory-vault-count"
+        >
+          <Vault size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span class="sr-only">{vault.t(I18N_KEYS.WorkspaceStatsVaults)}</span>
+          {count}
+        </span>
+      </span>
     </span>
-    <span
-      id={countId}
-      class="vault-count"
-      class:sr-only={count === 1}
-      data-testid="inventory-vault-count"
+    <span class="chevron-box"
+      ><ChevronDown size={16} class="chevron" aria-hidden="true" /></span
     >
-      <Vault size={14} strokeWidth={1.65} aria-hidden="true" />
-      <span class="sr-only">{vault.t(I18N_KEYS.WorkspaceStatsVaults)}</span>
-      {count}
-    </span>
-    <ChevronDown size={15} class="chevron" aria-hidden="true" />
   </summary>
   <div class="keyring-details">
     {#if discovering && canRequest}
@@ -289,17 +296,21 @@
 
 <style>
   .keyring {
-    border-bottom: 1px solid var(--setup-rule);
+    border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--border));
+    border-radius: var(--radius);
+    background: var(--card);
+    transition: border-color 120ms;
   }
+  .keyring:hover,
   .keyring[open] {
-    background: var(--setup-action);
+    border-color: var(--primary);
   }
   .keyring > summary {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.65rem;
-    padding: 0.65rem 0.625rem;
+    gap: 0.875rem;
+    padding: 0.875rem 1rem;
     min-height: 44px;
     cursor: pointer;
     list-style: none;
@@ -307,32 +318,24 @@
   .keyring > summary::-webkit-details-marker {
     display: none;
   }
-  summary:hover {
-    color: var(--setup-ink);
-    background: var(--setup-action);
-  }
   summary:focus-visible {
-    outline: 2px solid var(--setup-dim);
+    outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
-  .keyring > summary :global(svg) {
-    color: var(--setup-dim);
-  }
-  .vault-count:not(.sr-only) {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--setup-quiet);
-    font: 0.8125rem var(--font-mono);
-  }
-  .keyring > summary:has(.vault-count.sr-only) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  .keyring-mark {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius);
+    background: var(--primary);
+    color: var(--primary-foreground);
   }
   .identity {
     display: grid;
-    gap: 0.1rem;
+    gap: 0.2rem;
     min-width: 0;
-    color: var(--setup-quiet);
+    color: var(--muted-foreground);
     font-size: 0.8125rem;
     line-height: 1.35;
     overflow-wrap: anywhere;
@@ -341,16 +344,51 @@
     font-family: var(--font-mono);
   }
   .identity .primary {
-    color: var(--setup-ink);
-    font-weight: 650;
+    color: var(--foreground);
+    font-weight: 600;
     font-size: 1rem;
   }
-  .keyring[open] > summary :global(.chevron) {
+  .identity .identity-id.primary {
+    font-size: 0.9375rem;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+  .meta:not(:has(> :not(.sr-only))) {
+    display: none;
+  }
+  .vault-count:not(.sr-only) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font: 0.75rem var(--font-mono);
+  }
+  .chevron-box {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    transition: color 120ms, border-color 120ms;
+  }
+  summary:hover .chevron-box {
+    color: var(--foreground);
+    border-color: var(--muted-foreground);
+  }
+  .chevron-box :global(.chevron) {
+    transition: transform 150ms;
+  }
+  .keyring[open] .chevron-box :global(.chevron) {
     transform: rotate(180deg);
   }
   .keyring-details {
-    padding-inline: 0.625rem;
-    padding-bottom: 0.75rem;
+    padding: 0.875rem 1rem 1rem;
+    border-top: 1px solid var(--border);
     container-type: inline-size;
   }
   .membership-actions {
