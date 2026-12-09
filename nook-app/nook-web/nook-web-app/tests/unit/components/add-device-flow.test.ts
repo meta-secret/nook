@@ -22,7 +22,7 @@ import {
 } from '$lib/vault/enrollment-issue-failure'
 import { InviteProviderChoiceKind } from '$lib/vault/invite-provider-choice'
 import { InviteProviderChoices } from '$lib/vault/invite-provider-choice'
-import { VaultOAuthActions } from '$lib/vault/oauth'
+import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   IdentityActionOutcome,
@@ -162,10 +162,13 @@ describe('add a device', () => {
     expect(view.getByTestId('onboard-device-panel').textContent).not.toContain(
       'Family keyring · GitHub',
     )
+    // The ordered list numbers the steps; the third is current.
+    const guideSteps = Array.from(
+      view.getByTestId('setup-guide').querySelectorAll('ol > li'),
+    )
     expect(
-      view.getByTestId('setup-guide').querySelector('[aria-current="step"]')
-        ?.textContent,
-    ).toContain('03')
+      guideSteps.findIndex((item) => item.getAttribute('aria-current') === 'step'),
+    ).toBe(2)
     expect(view.queryByTestId('add-device-skip')).toBeFalsy()
     expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
     expect(document.activeElement).toBe(
@@ -486,7 +489,7 @@ describe('add a device', () => {
     vi.spyOn(
       VaultOAuthActions.prototype,
       'adoptGoogleProviderTokens',
-    ).mockResolvedValue(ok(undefined))
+    ).mockResolvedValue(ok(OAuthOperationOutcome.GoogleTokensApplied))
     const { view } = renderFlow('member', true, mount)
     await fireEvent.click(await view.findByTestId('authorized-accounts-add-open'))
     expect(view.getByTestId('authorized-accounts-share-hint')).toBeTruthy()

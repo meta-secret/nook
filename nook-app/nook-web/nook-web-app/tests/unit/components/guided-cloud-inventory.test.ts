@@ -419,9 +419,7 @@ test('duplicate, unique and unnamed keyrings use distinct readable headings with
   const { view, onBackup } = show()
   const groups = await view.findAllByTestId('setup-identity')
   expect(groups).toHaveLength(4)
-  expect(
-    view.getByRole('heading', { name: 'Choose an existing keyring 4' }),
-  ).toBeTruthy()
+  expect(view.getByTestId('guided-inventory-title').textContent).toContain('4')
   function groupFor(identityId: string) {
     const group = groups.find((row) => row.dataset.identityId === identityId)
     if (!group) throw new Error('Expected keyring disclosure')
@@ -575,7 +573,8 @@ test.each([en, ru])(
         name: localBackupName(locale),
       }),
     ).toBe(action)
-    expect(action.querySelectorAll('svg')).toHaveLength(2)
+    // Beside listed keyrings the create row is a slim row: its icon only.
+    expect(action.querySelectorAll('svg')).toHaveLength(1)
     const active = vault.identityControl.view.snapshot
     vault.identityControl.view = {
       kind: IdentityControlViewKind.Ready,

@@ -134,7 +134,7 @@ describe('identity protection checklist', () => {
     const anytime = view.getByRole('region', {
       name: view.vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle),
     })
-    expect(anytime.querySelectorAll('ul > li')).toHaveLength(2)
+    expect(anytime.querySelectorAll('ul.extras > li')).toHaveLength(2)
     expect(anytime.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail),
     )
@@ -182,7 +182,7 @@ describe('identity protection checklist', () => {
       name: view.vault.t(I18N_KEYS.IdentityProtectionExtensionPowers),
     })
     expect(extensionItem.contains(powers)).toBe(true)
-    expect(anytime.querySelector('details')).toBeNull()
+    expect(anytime.querySelectorAll('details')).toHaveLength(0)
     for (const key of [
       I18N_KEYS.IdentityProtectionExtensionSaveTitle,
       I18N_KEYS.IdentityProtectionExtensionGenerateTitle,

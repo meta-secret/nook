@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { InventoryTagStatus } from './inventory-tag-status'
   import {
     ArrowRight,
     ChevronDown,
@@ -98,17 +99,19 @@
     ) && !usable,
   )
 
-  type TagStatus = 'ready' | 'requested' | 'notJoined' | 'none'
-  const tagStatus = $derived.by((): TagStatus => {
-    if (usable || (continuation && !discovering)) return 'ready'
-    if (waiting) return 'requested'
-    if (canRequest) return 'notJoined'
-    return 'none'
+  const tagStatus = $derived.by((): InventoryTagStatus => {
+    if (usable || (continuation && !discovering)) return InventoryTagStatus.Ready
+    if (waiting) return InventoryTagStatus.Requested
+    if (canRequest) return InventoryTagStatus.NotJoined
+    return InventoryTagStatus.None
   })
-  const statusKey: Record<Exclude<TagStatus, 'none'>, I18nKey> = {
-    ready: I18N_KEYS.CloudInventoryStatusReady,
-    requested: I18N_KEYS.CloudInventoryStatusRequested,
-    notJoined: I18N_KEYS.CloudInventoryStatusNotJoined,
+  const statusKey: Record<
+    Exclude<InventoryTagStatus, InventoryTagStatus.None>,
+    I18nKey
+  > = {
+    [InventoryTagStatus.Ready]: I18N_KEYS.CloudInventoryStatusReady,
+    [InventoryTagStatus.Requested]: I18N_KEYS.CloudInventoryStatusRequested,
+    [InventoryTagStatus.NotJoined]: I18N_KEYS.CloudInventoryStatusNotJoined,
   }
   const monogram = $derived(
     (showName ? name.trim() : publicId).charAt(0).toUpperCase(),
@@ -201,7 +204,7 @@
 
 <article
   class="key-tag nk-frame-keytag nk-frame-interactive"
-  class:ready={tagStatus === 'ready'}
+  class:ready={tagStatus === InventoryTagStatus.Ready}
   data-testid="setup-identity"
   data-identity-id={choice.identity.identityId}
   data-setup={choice.setup.kind}
@@ -237,8 +240,47 @@
       {#if count}<ChevronDown size={14} class="chevron" aria-hidden="true" />{/if}
     </button>
   </div>
+  <!-- The vaults read before the shared action; the grid still places
+       the action at the side. -->
+  <div class="tag-extra">
+    {#if discovering && canRequest}
+      <p class="standing" id={headingId}>
+        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
+      </p>
+    {:else if explainStanding}
+      <p
+        class="standing"
+        id={headingId}
+        data-testid="provider-identity-standing"
+      >
+        {standing}
+      </p>
+    {/if}
+    {#if count}
+      <div id={vaultsId} hidden={!vaultsOpen}>
+        <GuidedInventoryVaults
+          {vault}
+          {stores}
+          {countId}
+          standing={explainStanding ? standing : ''}
+        />
+      </div>
+    {/if}
+    {#if options}
+      {#if continuation || canRequest || waiting}
+        <details class="keyring-options">
+          <summary data-testid="inventory-keyring-options"
+            >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
+          >
+          {@render otherActions()}
+        </details>
+      {:else}
+        {@render otherActions()}
+      {/if}
+    {/if}
+  </div>
   <div class="tag-side">
-    {#if tagStatus !== 'none'}
+    {#if tagStatus !== InventoryTagStatus.None}
       <span class="tag-status" data-status={tagStatus}
         >{vault.t(statusKey[tagStatus])}</span
       >
@@ -285,43 +327,6 @@
         </button>
       {/if}
     </div>
-  </div>
-  <div class="tag-extra">
-    {#if discovering && canRequest}
-      <p class="standing" id={headingId}>
-        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
-      </p>
-    {:else if explainStanding}
-      <p
-        class="standing"
-        id={headingId}
-        data-testid="provider-identity-standing"
-      >
-        {standing}
-      </p>
-    {/if}
-    {#if count}
-      <div id={vaultsId} hidden={!vaultsOpen}>
-        <GuidedInventoryVaults
-          {vault}
-          {stores}
-          {countId}
-          standing={explainStanding ? standing : ''}
-        />
-      </div>
-    {/if}
-    {#if options}
-      {#if continuation || canRequest || waiting}
-        <details class="keyring-options">
-          <summary data-testid="inventory-keyring-options"
-            >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
-          >
-          {@render otherActions()}
-        </details>
-      {:else}
-        {@render otherActions()}
-      {/if}
-    {/if}
   </div>
 </article>
 

@@ -344,8 +344,12 @@
       ? 'create-card slot nk-frame-keytag nk-frame-interactive'
       : 'create-card lead nk-frame-keytag nk-frame-interactive'}
     data-testid="guided-inventory-backup"
-    aria-labelledby={creatingKeyring ? 'guided-inventory-create-title' : undefined}
-    aria-describedby={creatingKeyring ? 'guided-inventory-create-hint' : undefined}
+    {...creatingKeyring
+      ? {
+          'aria-labelledby': 'guided-inventory-create-title',
+          'aria-describedby': 'guided-inventory-create-hint',
+        }
+      : {}}
     {disabled}
     onclick={selectNew}
   >
