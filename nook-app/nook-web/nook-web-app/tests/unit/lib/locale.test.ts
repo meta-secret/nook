@@ -82,7 +82,10 @@ describe('locale', () => {
   test('device labels use catalog word order and preserve the supplied ID literally', () => {
     const state = VaultStateTestFixture.create()
     const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
-    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Firefox Linux' })
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Firefox Linux',
+    })
     try {
       const device = { t: state.t }
       for (const [locale, browser, label] of [
@@ -94,7 +97,9 @@ describe('locale', () => {
         expect(new CurrentDeviceName(device).text).toBe(browser)
         expect(state.t(DeviceIdLabel.message('{id}'))).toBe(label)
       }
-      state.translations = JSON.stringify({ devices_card: { browser_on_os: '{os} / {browser}' } })
+      state.translations = JSON.stringify({
+        devices_card: { browser_on_os: '{os} / {browser}' },
+      })
       expect(new CurrentDeviceName(device).text).toBe('Linux / Firefox')
     } finally {
       if (original) Object.defineProperty(navigator, 'userAgent', original)

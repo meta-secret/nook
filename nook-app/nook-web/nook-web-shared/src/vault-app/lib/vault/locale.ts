@@ -34,9 +34,8 @@ export class VaultLocaleActions {
   preferredLocale(): Result<NookAppLocale, LocaleUpdateFailure> {
     try {
       const saved = localStorage.getItem("nook_locale");
-      const preference: Parameters<typeof resolve_preferred_app_locale>[0] = saved
-        ? { kind: "saved", value: saved }
-        : { kind: "missing" };
+      const preference: Parameters<typeof resolve_preferred_app_locale>[0] =
+        saved ? { kind: "saved", value: saved } : { kind: "missing" };
       return ok(
         resolve_preferred_app_locale(
           preference,

@@ -109,7 +109,9 @@ const simpleSpaOptions: VaultSpaOptions = {
   ],
   outputAliases: [
     ...VAULT_WORKSPACE_OUTPUT_ALIASES,
-    ...releaseRoutes.map(({ file }) => "releases/" + file.replace(/\.html$/, "")),
+    ...releaseRoutes.map(
+      ({ file }) => "releases/" + file.replace(/\.html$/, ""),
+    ),
     "app-logs",
     "extension-connect",
     "logs",
