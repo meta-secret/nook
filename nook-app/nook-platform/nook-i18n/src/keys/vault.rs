@@ -140,6 +140,7 @@ crate::key::category_keys!(VaultKey {
     FieldsRegion => "vault.fields.region",
     FieldsRelyingParty => "vault.fields.relying_party",
     FieldsRoutingNumber => "vault.fields.routing_number",
+    FieldsSeedPhraseSummary => "vault.fields.seed_phrase_summary",
     FieldsSwiftBic => "vault.fields.swift_bic",
     FieldsTitle => "vault.fields.title",
     FieldsUnnamedCard => "vault.fields.unnamed_card",

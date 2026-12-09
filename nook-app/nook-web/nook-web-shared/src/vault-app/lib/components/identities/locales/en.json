@@ -214,7 +214,10 @@
     "unknown_os": "Unknown OS",
     "on": "on",
     "enrolled_date_prefix": "Enrolled ",
-    "recently": "recently"
+    "recently": "recently",
+    "browser_on_os": "{browser} on {os}",
+    "browser_generic": "Browser",
+    "device_name": "Device {id}"
   },
   "add_device": {
     "skip_to_vault": "Skip and open vault",

@@ -166,7 +166,8 @@
       "home_phone": "Home phone",
       "work_phone": "Work phone",
       "document_issuer": "Issuer",
-      "membership_organization": "Organization"
+      "membership_organization": "Organization",
+      "seed_phrase_summary": "{label} · {count} words"
     },
     "status": {
       "synced": "Synced",

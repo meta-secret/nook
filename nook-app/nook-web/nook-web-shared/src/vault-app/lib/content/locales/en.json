@@ -223,7 +223,8 @@
       "example_site": "example.com",
       "other_domain": "example.org",
       "chromium": "Chromium browsers"
-    }
+    },
+    "result_summary": "Matching topics · {count}"
   },
   "legal": {
     "privacy_policy": "Privacy Policy",

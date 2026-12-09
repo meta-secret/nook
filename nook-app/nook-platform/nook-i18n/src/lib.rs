@@ -30,3 +30,6 @@ pub use i18n::{
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
     TranslationLookup,
 };
+
+mod presentation;
+pub use presentation::VaultCountMessage;

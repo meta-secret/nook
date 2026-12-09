@@ -214,7 +214,10 @@
     "unknown_os": "Неизвестная ОС",
     "on": "на",
     "enrolled_date_prefix": "Зарегистрировано ",
-    "recently": "недавно"
+    "recently": "недавно",
+    "browser_on_os": "{browser} на {os}",
+    "browser_generic": "Browser",
+    "device_name": "Устройство {id}"
   },
   "add_device": {
     "skip_to_vault": "Пропустить и открыть хранилище",

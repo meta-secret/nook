@@ -116,6 +116,7 @@ crate::key::category_keys!(HelpKey {
     GroupsVaults => "help.groups.vaults",
     NoResults => "help.no_results",
     Related => "help.related",
+    ResultSummary => "help.result_summary",
     Results => "help.results",
     Search => "help.search",
     SearchHint => "help.search_hint",
