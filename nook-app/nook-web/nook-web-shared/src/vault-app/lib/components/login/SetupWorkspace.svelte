@@ -133,13 +133,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* As progress markers, the labels sit under their places like a stepper. */
-  .guide :global(:is(.locations .symbol, .locations .connector)) {
-    grid-row: 1;
-  }
   .guide :global(.location-label) {
-    grid-row: 2;
-    align-self: start;
     padding-bottom: 0.3rem;
     border-bottom: 2px solid transparent;
   }

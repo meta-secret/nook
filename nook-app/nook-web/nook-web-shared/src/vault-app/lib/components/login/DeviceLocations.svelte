@@ -97,7 +97,8 @@
     grid-template-rows: subgrid;
   }
   .location-label {
-    align-self: end;
+    grid-row: 2;
+    align-self: start;
     justify-self: center;
     width: max-content;
     max-width: calc(100% - 0.25rem);
@@ -110,7 +111,7 @@
   }
   .symbol {
     position: relative;
-    grid-row: 2;
+    grid-row: 1;
     display: grid;
     place-items: center;
     color: light-dark(var(--foreground), var(--primary));
@@ -166,7 +167,7 @@
     display: flex;
   }
   .connector {
-    grid-row: 2;
+    grid-row: 1;
     align-self: center;
     display: flex;
     align-items: center;
