@@ -419,7 +419,7 @@ describe('add a device', () => {
         accountHint: owner,
       }),
     )
-    const list = vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+    vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
       ok({
         accounts: [
           { accessId: '1', email: owner, role: 'owner', status: 'active' },
@@ -439,7 +439,8 @@ describe('add a device', () => {
         .getByTestId('authorized-account-pick-' + reader)
         .hasAttribute('disabled'),
     ).toBe(true)
-    expect(view.getByTestId('authorized-accounts-manage-link')).toBeTruthy()
+    expect(view.queryByTestId('authorized-accounts-manage-link')).toBeFalsy()
+    expect(view.queryByTestId('authorized-accounts-refresh')).toBeFalsy()
     const outside = view.getByTestId('onboard-settings-heading')
     // The navigation click can still be bubbling when this form first mounts.
     await fireEvent.click(outside)
@@ -462,30 +463,6 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(picker)
     expect(
       view.getByTestId('onboard-device-submit').hasAttribute('disabled'),
-    ).toBe(false)
-    await fireEvent.click(picker)
-    let denyRefresh = () => {}
-    list.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          denyRefresh = () =>
-            resolve(
-              err(
-                new AuthorizedAccountsFailure(
-                  AuthorizedAccountsFailureKind.Load,
-                ),
-              ),
-            )
-        }),
-    )
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    denyRefresh()
-    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
-    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(
-      (await view.findByRole('radio', { name: owner })).matches(':checked'),
     ).toBe(false)
   })
 
@@ -626,7 +603,7 @@ describe('add a device', () => {
     expect(document.activeElement).toBe(heading)
   })
 
-  test('a list without an eligible account explains the required access and exposes account management', async () => {
+  test('a list without an eligible account explains the required access without an account detour in setup', async () => {
     const reader = 'reader@example.test'
     const mount = ProviderRowFixture.googleDrive(
       ProviderRowFixture.unscoped('drive'),
@@ -651,10 +628,16 @@ describe('add a device', () => {
         ],
       }),
     )
+    list.mockResolvedValueOnce(
+      err(new AuthorizedAccountsFailure(AuthorizedAccountsFailureKind.Load)),
+    )
     const { view } = renderFlow('member', true, mount)
+    expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
+    await fireEvent.click(view.getByTestId('authorized-accounts-retry'))
     expect(
       await view.findByTestId('authorized-accounts-access-needed'),
     ).toBeTruthy()
+    expect(view.queryByTestId('authorized-accounts-retry')).toBeFalsy()
     const field = view.getByTestId('guided-account-picker')
     expect(field.getAttribute('aria-expanded')).toBe('true')
     expect(
@@ -663,12 +646,9 @@ describe('add a device', () => {
         .hasAttribute('disabled'),
     ).toBe(true)
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    list.mockResolvedValueOnce(ok({ accounts: [] }))
-    await fireEvent.click(view.getByTestId('authorized-accounts-refresh'))
-    expect(await view.findByTestId('authorized-accounts-empty')).toBeTruthy()
     expect(
-      view.getByRole('button', { name: 'Use another account' }),
-    ).toBeTruthy()
+      view.queryByRole('button', { name: 'Use another account' }),
+    ).toBeFalsy()
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   })
 

@@ -357,6 +357,14 @@ for a device invite; accounts are managed on the Sync page it links to.
         <p role="alert" data-testid="authorized-accounts-error">
           {panel.message}
         </p>
+        <button
+          type="button"
+          class="device-setup-secondary account-retry"
+          data-testid="authorized-accounts-retry"
+          {disabled}
+          onclick={() => void load()}
+          >{vault.t(I18N_KEYS.DevicesAccessTryAgain)}</button
+        >
       {:else if !accounts.length}
         <p role="status" data-testid="authorized-accounts-empty">
           {vault.t(I18N_KEYS.AuthorizedAccountsEmpty)}
@@ -391,20 +399,8 @@ for a device invite; accounts are managed on the Sync page it links to.
             {/each}
           </div>
         {/if}
-        <div class="account-tools">
-          <button
-            type="button"
-            class="device-setup-secondary"
-            data-testid="authorized-accounts-refresh"
-            disabled={disabled || panel.kind === PanelStateKind.Loading}
-            onkeydown={closePicker}
-            onclick={() => void load()}
-          >
-            <RefreshCw size={14} aria-hidden="true" />{vault.t(
-              I18N_KEYS.AuthorizedAccountsRefresh,
-            )}
-          </button>
-          {#if onManageAccounts}
+        {#if onManageAccounts}
+          <div class="account-tools">
             <button
               type="button"
               class="device-setup-secondary"
@@ -414,8 +410,8 @@ for a device invite; accounts are managed on the Sync page it links to.
               onclick={onManageAccounts}
               >{vault.t(I18N_KEYS.AddDeviceAnotherAccount)}</button
             >
-          {/if}
-        </div>
+          </div>
+        {/if}
       </div>
     </fieldset>
   {:else}
@@ -668,6 +664,9 @@ for a device invite; accounts are managed on the Sync page it links to.
     padding: 0.25rem 0.875rem;
     border: 1px solid var(--setup-dim);
     border-top: 0;
+  }
+  .account-retry {
+    justify-self: start;
   }
   .account-tools {
     display: flex;
