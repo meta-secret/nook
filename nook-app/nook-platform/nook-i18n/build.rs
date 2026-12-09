@@ -1,9 +1,10 @@
 mod catalogs;
 
 use catalogs::{Application, Catalogs, Locale};
+use flate2::{Compression, write::ZlibEncoder};
 use std::env;
 use std::error::Error;
-use std::fs;
+use std::fs::File;
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -14,20 +15,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     for path in Catalogs::source_files(&app_root).flatten() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
+
     let catalogs = Catalogs::load(&app_root)?;
-    for (application, stem) in [
-        (Application::Complete, "complete"),
-        (Application::Simple, "simple"),
-        (Application::Sentinel, "sentinel"),
-        (Application::Extension, "extension"),
-    ] {
-        for locale in [Locale::En, Locale::Ru] {
-            let destination = out.join(format!("{stem}-{}.json", locale.code()));
-            fs::write(
-                destination,
-                serde_json::to_vec(&catalogs.compose(application, locale))?,
-            )?;
+    let mut same_vault_composition = true;
+    for locale in [Locale::En, Locale::Ru] {
+        let simple = catalogs.compose(Application::Simple, locale);
+        let sentinel = catalogs.compose(Application::Sentinel, locale);
+        same_vault_composition &= simple == sentinel;
+        for (stem, document) in [
+            ("simple", simple),
+            ("sentinel", sentinel),
+            (
+                "extension",
+                catalogs.compose(Application::Extension, locale),
+            ),
+            ("complete", catalogs.compose(Application::Complete, locale)),
+        ] {
+            let path = out.join(format!("{stem}-{}.json.zlib", locale.code()));
+            let mut encoder = ZlibEncoder::new(File::create(path)?, Compression::best());
+            serde_json::to_writer(&mut encoder, &document)?;
+            encoder.finish()?;
         }
+    }
+
+    println!("cargo:rustc-check-cfg=cfg(nook_shared_vault_catalogs)");
+    if same_vault_composition {
+        println!("cargo:rustc-cfg=nook_shared_vault_catalogs");
     }
     Ok(())
 }
