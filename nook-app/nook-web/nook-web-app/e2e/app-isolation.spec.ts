@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test } from './fixtures'
 import {
@@ -107,6 +108,57 @@ test('exposes only the project capability and rejects the opposite vault type', 
   expect(error).toContain(
     I18N_KEYS.ErrorsValidationVaultApplicationTypeMismatch,
   )
+})
+
+test('keeps onboarding utilities and status aligned on desktop and phone', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  const bounds = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const { left, right, top, bottom, height } =
+        element.getBoundingClientRect()
+      return { left, right, top, bottom, height }
+    })
+  const welcome = page.getByTestId('first-vault-start')
+  const versions = page.getByTestId('dashboard-nook-versions')
+  const cleanup = page.getByRole('button', { name: 'Cleanup', exact: true })
+  const status = page.getByTestId('vault-status-bar')
+  await expect(versions).toBeVisible()
+  await expect(cleanup).toBeEnabled()
+  await expect(status).toBeVisible()
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const [panel, release, erase, footer] = await Promise.all([
+      bounds(welcome),
+      bounds(versions),
+      bounds(cleanup),
+      bounds(status),
+    ])
+    expect(release.left).toBeGreaterThanOrEqual(panel.left)
+    expect(erase.right).toBeLessThanOrEqual(panel.right)
+    expect(erase.left).toBeGreaterThanOrEqual(release.right)
+    expect(erase.left - release.right).toBeLessThan(release.height)
+    expect(erase.top).toBeLessThan(release.bottom)
+    expect(release.top).toBeLessThan(erase.bottom)
+    expect(footer.top).toBeGreaterThanOrEqual(erase.bottom)
+    expect(footer.left).toBeGreaterThanOrEqual(panel.left)
+    expect(footer.right).toBeLessThanOrEqual(panel.right)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width)
+  }
+  await cleanup.click()
+  const confirm = page.getByTestId('delete-local-vault-confirmation')
+  await expect(
+    confirm.getByRole('button', { name: 'Delete all local data' }),
+  ).toBeEnabled()
+  const [panel, warning] = await Promise.all([bounds(welcome), bounds(confirm)])
+  expect(warning.left).toBeGreaterThanOrEqual(panel.left)
+  expect(warning.right).toBeLessThanOrEqual(panel.right)
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(cleanup).toBeFocused()
+  await openReturningVaultRoutes(page)
 })
 
 test('keeps extension routing and local session behavior app-specific', async ({
