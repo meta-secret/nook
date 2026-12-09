@@ -307,10 +307,13 @@ test.describe('passkey device-key protection', () => {
       .getByTestId('setup-navigation')
       .getByTestId('first-run-back')
     const existing = dock.getByRole('button', {
-      name: 'Authenticate',
+      name: 'Use existing passkey',
       exact: true,
     })
-    const create = dock.getByTestId('device-protection-setup-btn')
+    const create = dock.getByRole('button', {
+      name: 'Create new passkey',
+      exact: true,
+    })
     const options = dock.getByTestId('device-protection-options-toggle')
     await page.keyboard.press('Shift+Tab')
     await expect(back).toBeFocused()
@@ -929,7 +932,7 @@ test.describe('passkey device-key protection', () => {
     await page.goto('/app/')
     await openFirstRunProtection(page)
     await page
-      .getByRole('button', { name: 'Authenticate', exact: true })
+      .getByRole('button', { name: 'Use existing passkey', exact: true })
       .click()
     await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
   })

@@ -143,15 +143,20 @@ test.each([en, ru])(
     expect(view.queryByTestId('device-protection-title')).toBeFalsy()
     expect(view.queryByTestId('device-protection-step')).toBeFalsy()
     const register = view.getByRole('button', {
-      name: locale.device_protection.new_passkey_alternative_action,
+      name: locale.device_protection.setup_action,
     })
     const existing = view.getByRole('button', {
-      name: locale.device_protection.existing_passkey_action,
+      name: locale.device_protection.existing_passkey_alternative_action,
     })
     expect(register.classList.contains('device-setup-primary')).toBe(true)
     expect(existing.classList.contains('device-setup-secondary')).toBe(true)
+    const divider = view.getByText(locale.first_run.or)
     expect(
-      register.compareDocumentPosition(existing) &
+      register.compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      divider.compareDocumentPosition(existing) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     register.focus()
