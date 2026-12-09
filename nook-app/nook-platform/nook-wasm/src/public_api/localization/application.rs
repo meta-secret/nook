@@ -40,10 +40,12 @@ impl NookStoredLocale {
 }
 
 #[derive(Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
 pub struct NookLocaleOption {
     #[tsify(type = "NookAppLocale")]
     value: SupportedAppLocale,
     label: &'static str,
+    display_code: String,
 }
 
 #[derive(Serialize, Tsify)]
@@ -62,6 +64,7 @@ pub fn supported_app_locales() -> Result<Ts<NookLocaleOptions>, JsError> {
             .map(|value| NookLocaleOption {
                 value,
                 label: value.autonym(),
+                display_code: value.code().to_ascii_uppercase(),
             })
             .collect(),
     )
