@@ -30,23 +30,22 @@ const binary = resolve(
 )
 initSync({ module: readFileSync(binary) })
 
-function missingKey(value: unknown): I18nKey | undefined {
-  for (const path of Object.values(I18N_KEYS)) {
+function invalidKeys(value: unknown): I18nKey[] {
+  return Object.values(I18N_KEYS).filter((path) => {
     let leaf: unknown = value
     for (const segment of path.split('.')) {
-      if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) return path
+      if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) return true
       leaf = Reflect.get(leaf, segment)
     }
-    if (typeof leaf !== 'string') return path
-  }
-  return undefined
+    return typeof leaf !== 'string'
+  })
 }
 
 const fixtureCatalog = z.custom<Catalog<I18nKey>>(
-  (value) => missingKey(value) === undefined,
+  (value) => invalidKeys(value).length === 0,
   {
     error: (issue) =>
-      `Missing or invalid fixture key ${missingKey(issue.input)}`,
+      `Missing or invalid fixture keys: ${invalidKeys(issue.input).join(', ')}`,
   },
 )
 
