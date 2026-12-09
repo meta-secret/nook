@@ -15,8 +15,8 @@
   } = $props()
 
   let expanded = $state(false)
-  let root: HTMLDetailsElement
-  let trigger: HTMLElement
+  let root = $state<HTMLDetailsElement>()
+  let trigger = $state<HTMLElement>()
   const actionOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'ghost',
     size: 'sm',
@@ -37,11 +37,11 @@
     event.preventDefault()
     event.stopPropagation()
     expanded = false
-    trigger.focus()
+    trigger?.focus()
   }
 
   function closeOutside(event: PointerEvent | FocusEvent) {
-    if (expanded && event.target instanceof Node && !root.contains(event.target)) {
+    if (expanded && event.target instanceof Node && !root?.contains(event.target)) {
       expanded = false
     }
   }

@@ -27,7 +27,6 @@
     type IdentityChoicesRequest,
     type PlannedDecision,
   } from './identity-plan.svelte'
-  import OptionDivider from './OptionDivider.svelte'
   import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
   import IdentityJoinKeyGate from './IdentityJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
@@ -150,6 +149,12 @@
   const creatingKeyring = $derived(!newShare && localKeyring === 'new')
   const inDrive = $derived(
     draft.type === 'oauth-file' && draft.preset === 'google-drive',
+  )
+  const showCreate = $derived(
+    !connectionPending &&
+      !waiting &&
+      Boolean(result) &&
+      (newShare || (choices ? choices.isOk() : false)),
   )
   const settled = $derived(
     !connectionPending && !waiting && (choices ? choices.isOk() : false),
@@ -332,6 +337,47 @@
   }
 </script>
 
+{#snippet createAction()}
+  <button
+    type="button"
+    class={listed.length
+      ? 'create-card slot nk-frame-keytag nk-frame-interactive'
+      : 'create-card lead nk-frame-keytag nk-frame-interactive'}
+    data-testid="guided-inventory-backup"
+    aria-labelledby={creatingKeyring ? 'guided-inventory-create-title' : undefined}
+    aria-describedby={creatingKeyring ? 'guided-inventory-create-hint' : undefined}
+    {disabled}
+    onclick={selectNew}
+  >
+    <span class="create-icon">
+      {#if localKeyring === 'new' || newShare}
+        <Plus size={listed.length ? 18 : 22} aria-hidden="true" />
+      {:else}
+        <RefreshCw size={listed.length ? 16 : 20} aria-hidden="true" />
+      {/if}
+    </span>
+    <span class="create-text">
+      <strong id="guided-inventory-create-title">{localActionLabel}</strong>
+      {#if localContext}
+        <span class="local-vault-name">{localContext}</span>
+      {:else if creatingKeyring}
+        <span id="guided-inventory-create-hint"
+          >{vault.t(
+            inDrive
+              ? I18N_KEYS.CloudInventoryCreateHintDrive
+              : I18N_KEYS.CloudInventoryCreateHintCloud,
+          )}</span
+        >
+      {/if}
+    </span>
+    {#if !listed.length}<ChevronRight
+        class="create-chevron"
+        size={18}
+        aria-hidden="true"
+      />{/if}
+  </button>
+{/snippet}
+
 <section
   class="guided-cloud-inventory grid min-w-0 gap-3"
   data-testid="guided-cloud-inventory"
@@ -449,6 +495,7 @@
             onCheck={check}
           />
         {/each}
+        {#if showCreate}{@render createAction()}{/if}
     </div>
   {/if}
   {#if failure}<p
@@ -459,49 +506,7 @@
       {failure}
     </p>{/if}
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
-  {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
-    {#if listed.length}<OptionDivider {vault} />{/if}
-    <button
-        type="button"
-        class={listed.length ? 'create-card alt' : 'create-card lead'}
-        data-testid="guided-inventory-backup"
-        aria-labelledby={creatingKeyring
-          ? 'guided-inventory-create-title'
-          : undefined}
-        aria-describedby={creatingKeyring
-          ? 'guided-inventory-create-hint'
-          : undefined}
-        {disabled}
-        onclick={selectNew}
-      >
-        <span class="create-icon">
-          {#if localKeyring === 'new' || newShare}
-            <Plus size={listed.length ? 18 : 22} aria-hidden="true" />
-          {:else}
-            <RefreshCw size={listed.length ? 16 : 20} aria-hidden="true" />
-          {/if}
-        </span>
-        <span class="create-text">
-          <strong id="guided-inventory-create-title">{localActionLabel}</strong>
-          {#if localContext}
-            <span class="local-vault-name">{localContext}</span>
-          {:else if creatingKeyring}
-            <span id="guided-inventory-create-hint"
-              >{vault.t(
-                inDrive
-                  ? I18N_KEYS.CloudInventoryCreateHintDrive
-                  : I18N_KEYS.CloudInventoryCreateHintCloud,
-              )}</span
-            >
-          {/if}
-        </span>
-        <ChevronRight
-          class="create-chevron"
-          size={listed.length ? 16 : 18}
-          aria-hidden="true"
-        />
-      </button>
-  {/if}
+  {#if showCreate && !listed.length}{@render createAction()}{/if}
   {#if onEdit && !waiting}<button
       type="button"
       class="device-setup-secondary"
@@ -574,31 +579,31 @@
   .inventory-refresh:disabled {
     opacity: 0.5;
   }
+  /* The cloud as a key rack: keyrings side by side, new keyring as the empty slot. */
   .keyrings {
     display: grid;
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: 0.75rem;
   }
+  /* Both create states are key tags: the frame fill is the edge, ::before the face. */
   .create-card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.875rem;
     width: 100%;
-    padding: 0.875rem 1rem;
+    padding: 1rem 1.75rem 1rem 1rem;
     border: 0;
-    border-left: 2px solid transparent;
-    border-radius: var(--radius);
-    background: transparent;
     color: var(--foreground);
     text-align: start;
-    transition: background-color 120ms, border-color 120ms;
+    background: var(--nk-edge);
   }
   .create-card.lead {
-    border-left-color: var(--primary);
-    background: var(--card);
+    --nk-edge: color-mix(in oklab, var(--primary) 55%, var(--border));
   }
-  .create-card:hover:enabled {
-    background: color-mix(in oklab, var(--card), var(--foreground) 5%);
+  .create-card.lead:hover:enabled {
+    --nk-edge: var(--primary);
+    --nk-face: var(--card);
   }
   .create-card:focus-visible {
     outline: 2px solid var(--ring);
@@ -630,27 +635,50 @@
     font-size: 1rem;
     font-weight: 600;
   }
-  .create-card.alt {
+  .create-card.slot {
+    --nk-edge: color-mix(in oklab, var(--border) 70%, transparent);
+    --nk-face: var(--background);
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
     gap: 0.75rem;
-    padding: 0.5rem 1rem;
+    min-height: 9rem;
+    padding: 1rem;
+    border: 0;
+    background: var(--nk-edge);
   }
-  .alt .create-icon {
-    width: 2rem;
-    height: 2rem;
-    border: 1px dashed var(--setup-dim);
+  .create-card.slot:hover:enabled {
+    --nk-edge: var(--muted-foreground);
+    --nk-face: var(--background);
+    background: var(--nk-edge);
+  }
+  .slot .create-icon {
+    border: 1px dashed var(--muted-foreground);
     background: transparent;
     color: var(--muted-foreground);
   }
-  .alt:hover:enabled .create-icon {
+  .slot:hover:enabled .create-icon {
     border-style: solid;
     color: var(--foreground);
   }
-  .alt .create-text {
-    font-size: 0.75rem;
-  }
-  .alt .create-text strong {
+  .slot .create-text strong {
     font-size: 0.9375rem;
     font-weight: 500;
+  }
+  .slot .create-text {
+    font-size: 0.75rem;
+  }
+  @media (max-width: 30rem) {
+    .create-card.slot {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      min-height: 0;
+      padding: 0.625rem 1rem;
+    }
+    .slot .create-icon {
+      width: 2rem;
+      height: 2rem;
+    }
   }
   .create-card :global(.create-chevron) {
     color: var(--muted-foreground);

@@ -668,7 +668,9 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     const inventory = reader.getByTestId('guided-cloud-inventory')
     const create = inventory.getByTestId('guided-inventory-backup')
     await expect(
-      inventory.getByText(enLocale.first_run.or, { exact: true }),
+      inventory.getByTestId('setup-identity-list').getByTestId(
+        'guided-inventory-backup',
+      ),
     ).toBeVisible()
     await expect(create).toBeEnabled(timeout)
     await reader.getByTestId('guided-inventory-refresh').click()

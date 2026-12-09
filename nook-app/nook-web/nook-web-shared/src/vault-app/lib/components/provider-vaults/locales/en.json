@@ -141,7 +141,7 @@
     "failed_because": "{failure} Reason: {reason}"
   },
   "cloud_inventory": {
-    "request_guidance": "Request access, then approve it on a device that already has this keyring.",
+    "request_guidance": "Approve it on a device that has this keyring.",
     "invite_navigation_failed": "Couldn’t open the invitation form. Try again.",
     "reselect_keyring": "Choose the keyring again to prepare an invitation.",
     "opening_keyring": "Opening keyring…",
@@ -175,6 +175,9 @@
     "in_cloud": "Keyrings in this cloud",
     "none_yet": "None yet",
     "create_hint_drive": "Encrypted on this device, synced through your Drive.",
-    "create_hint_cloud": "Encrypted on this device, synced through your cloud."
+    "create_hint_cloud": "Encrypted on this device, synced through your cloud.",
+    "status_ready": "Ready",
+    "status_requested": "Requested",
+    "status_not_joined": "Not joined"
   }
 }
