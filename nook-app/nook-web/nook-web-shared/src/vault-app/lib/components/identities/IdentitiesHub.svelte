@@ -1,7 +1,7 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
   import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
-  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
@@ -462,9 +462,8 @@
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
-  <DashboardVersions {vault} active={versionsOpen}
+  <KeyringUtilities {vault} active={versionsOpen}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
-  <BrowserDataCleanup {vault} picker />
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -590,8 +589,9 @@
 
   {#if firstRun && vaultSetup}
     {@render vaultSetup()}
-    <DashboardVersions {vault} />
-    <BrowserDataCleanup {vault} picker />
+    <div class="mx-auto w-full max-w-[var(--setup-max-width)]">
+      <KeyringUtilities {vault} />
+    </div>
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
     <div class="grid min-w-0 grid-cols-1">
       <IdentityDraftCard {vault}>

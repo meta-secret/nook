@@ -30,7 +30,7 @@
 
 {#if confirming}
   <div
-    class="nk-banner grid gap-3 border-l-destructive bg-destructive/5 p-4"
+    class="nk-banner grid w-full min-w-0 gap-3 border-l-destructive bg-destructive/5 p-4"
     data-testid="delete-local-vault-confirmation"
   >
     <p class="text-sm font-medium text-foreground">
@@ -71,7 +71,7 @@
     type="button"
     variant="outline"
     size="sm"
-    class="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'w-full justify-start' : 'justify-self-start'}"
+    class="min-h-11 w-fit max-w-full justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"
