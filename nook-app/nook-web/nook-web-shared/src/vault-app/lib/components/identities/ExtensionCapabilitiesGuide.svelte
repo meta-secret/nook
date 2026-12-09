@@ -40,9 +40,11 @@
       <ol class="moments" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle)}>
         {#each moments as moment, index (moment)}
           <li>
-            {#if index}<ArrowRight class="moment-arrow size-3" aria-hidden="true" />{/if}
-            <span class="moment-number" aria-hidden="true">0{index + 1}</span>
-            {vault.t(moment)}
+            <span class="moment-head" aria-hidden="true">
+              <span class="moment-number">0{index + 1}</span>
+              {#if index < moments.length - 1}<span class="moment-rule"></span><ArrowRight class="moment-arrow size-3" />{/if}
+            </span>
+            <span class="moment-text">{vault.t(moment)}</span>
           </li>
         {/each}
       </ol>
@@ -62,17 +64,21 @@
 <style>
   .powers {
     display: grid;
+    gap: 0.25rem;
     margin-top: 0.75rem;
+    container: powers / inline-size;
   }
+  /* Every row shares one icon column: the framed autologin row and the
+     plain rows below keep their icons on the same edge. */
   .power {
     display: grid;
     grid-template-columns: 1rem minmax(0, 1fr);
     align-items: start;
     gap: 0.75rem;
-    padding-block: 0.625rem;
+    padding: 0.625rem 0.875rem 0.625rem calc(0.875rem + 2px);
     overflow-wrap: break-word;
   }
-  .power + .power {
+  .power:not(.autologin) + .power {
     border-top: 1px solid var(--border);
   }
   .power :global(.power-icon) {
@@ -97,7 +103,8 @@
   /* Autologin is why most people install the extension: it leads in a
      framed row with the titanium edge, told as the sign-in itself. */
   .autologin {
-    padding: 0.75rem 0.875rem;
+    padding-block: 0.875rem;
+    padding-inline-start: 0.875rem;
     border: 1px solid var(--border);
     border-inline-start: 2px solid var(--primary);
     background: var(--muted);
@@ -108,27 +115,56 @@
   .autologin .power-title {
     font-size: 0.875rem;
   }
+  /* Three equal moments on one ruler: number, a rule to the next moment,
+     then the moment itself under it. */
   .moments {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem 0.5rem;
-    margin-top: 0.25rem;
-    color: var(--foreground);
-    font-size: 0.8125rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-top: 0.5rem;
   }
   .moments li {
-    display: inline-flex;
-    align-items: baseline;
+    display: grid;
+    align-content: start;
     gap: 0.375rem;
+    min-width: 0;
   }
-  .moments :global(.moment-arrow) {
-    align-self: center;
+  .moment-head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
     color: var(--muted-foreground);
   }
   .moment-number {
-    color: var(--muted-foreground);
     font: 0.6875rem/1 var(--font-mono);
     letter-spacing: 0.04em;
+  }
+  .moment-rule {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .moment-head :global(.moment-arrow) {
+    flex: none;
+    margin-inline-start: -0.5rem;
+  }
+  .moment-text {
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+  @container powers (width < 30rem) {
+    .moments {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5rem;
+    }
+    .moments li {
+      grid-template-columns: 1.5rem minmax(0, 1fr);
+      align-items: baseline;
+    }
+    .moment-rule,
+    .moment-head :global(.moment-arrow) {
+      display: none;
+    }
   }
 </style>

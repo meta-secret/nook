@@ -260,7 +260,6 @@
                   {#if !done}<span class="tag">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>{/if}
                 </span>
                 <span class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</span>
-                {#if !done}<ExtensionCapabilitiesGuide {vault} />{/if}
               </div>
               {#if !done}
                 <Button
@@ -277,6 +276,7 @@
                 </Button>
               {/if}
             </div>
+            {#if !done}<div class="extension-guide"><ExtensionCapabilitiesGuide {vault} /></div>{/if}
           </li>
         {/if}
         {#if onImport}
@@ -373,6 +373,11 @@
   }
   .extras > li + li {
     border-top: 1px solid var(--border);
+  }
+  /* The guide spans the text column under the title, description and action. */
+  .extension-guide {
+    grid-column: 2;
+    min-width: 0;
   }
   .tag {
     color: var(--success);
