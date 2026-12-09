@@ -47,27 +47,28 @@ mod tests {
 
     #[test]
     fn device_sync_and_identity_counts_keep_each_legacy_form() {
+        use crate::keys::{FirstRunKey, IdentityKeysKey, SettingsKey, StatusBarKey};
         use VaultCountMessage::{Devices, IdentityKeys, LinkedDevices, SyncProviders};
         for (kind, one, other) in [
             (
                 Devices,
-                "settings.device_count_singular",
-                "settings.device_count_plural",
+                SettingsKey::DeviceCountSingular.as_str(),
+                SettingsKey::DeviceCountPlural.as_str(),
             ),
             (
                 IdentityKeys,
-                "identity_keys.count_one",
-                "identity_keys.count_many",
+                IdentityKeysKey::CountOne.as_str(),
+                IdentityKeysKey::CountMany.as_str(),
             ),
             (
                 LinkedDevices,
-                "first_run.guide.device_linked",
-                "first_run.guide.devices_linked",
+                FirstRunKey::GuideDeviceLinked.as_str(),
+                FirstRunKey::GuideDevicesLinked.as_str(),
             ),
             (
                 SyncProviders,
-                "status_bar.sync_providers_singular",
-                "status_bar.sync_providers_plural",
+                StatusBarKey::SyncProvidersSingular.as_str(),
+                StatusBarKey::SyncProvidersPlural.as_str(),
             ),
         ] {
             assert_eq!(kind.translation_key(0), other);
