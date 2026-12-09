@@ -5,6 +5,7 @@ identity needs one, then devices asking to join the identity and devices
 asking to open the open vault above the list.
 -->
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { onMount, type ComponentProps } from "svelte";
   import { RefreshCw, TriangleAlert } from "@lucide/svelte";
@@ -50,6 +51,10 @@ asking to open the open vault above the list.
       if (refreshed.isErr()) reportFailure(refreshed.error.translationKey);
     });
   });
+  const deviceQuantity = $derived<Parameters<typeof vault.t>[0]>({
+    key: vault_count_message_key(VaultCountMessage.Devices, deviceCount),
+    replacements: { count: String(deviceCount) },
+  });
 </script>
 
 <div class="grid min-w-0 grid-cols-1 gap-6" data-testid="vault-devices-panel">
@@ -91,15 +96,7 @@ asking to open the open vault above the list.
       <div class="flex items-center gap-2">
         <StatusTag
           tone={deviceCount > 0 ? StatusTone.Success : StatusTone.Neutral}
-          label={deviceCount === 1
-            ? vault.t(I18N_KEYS.SettingsDeviceCountSingular)
-            : (() => {
-                const countRequest: Parameters<typeof vault.t>[0] = {
-                  key: I18N_KEYS.SettingsDeviceCountPlural,
-                  replacements: { count: String(deviceCount) },
-                };
-                return vault.t(countRequest);
-              })()}
+          label={vault.t(deviceQuantity)}
           testId="vault-devices-status"
         />
         <Button

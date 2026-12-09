@@ -1,3 +1,6 @@
+import { I18N_KEYS } from "../../../../generated/i18n-keys";
+import type { TranslationRequest } from "$lib/vault/translation";
+
 type DeviceIdLabelRequest = {
   readonly value: string;
   /** Characters kept from the start. */
@@ -9,6 +12,10 @@ type DeviceIdLabelRequest = {
 /** A long app id shortened for display, keeping both ends readable. */
 export class DeviceIdLabel {
   constructor(private readonly request: DeviceIdLabelRequest) {}
+
+  static message(id: string): TranslationRequest {
+    return { key: I18N_KEYS.DevicesCardDeviceName, replacements: { id } };
+  }
 
   get text(): string {
     const { value, head, tail } = this.request;

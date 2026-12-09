@@ -229,13 +229,15 @@ band, the scrolling page and the status line.
   const identityName = $derived(
     identityLabel || vault.t(I18N_KEYS.WorkspaceIdentityFallback),
   )
-  const barEyebrow = $derived(
-    section === WorkspaceSection.Vault
-      ? `${identityName} / ${vault.t(I18N_KEYS.WorkspaceVaultEyebrow)}`
-      : scope === ManageSectionScope.Vault
-        ? `${identityName} / ${vaultLabel}`
-        : vault.t(I18N_KEYS.WorkspaceManageIdentity),
-  )
+  const barEyebrow = $derived.by(() => {
+    if (section !== WorkspaceSection.Vault && scope !== ManageSectionScope.Vault)
+      return vault.t(I18N_KEYS.WorkspaceManageIdentity)
+    const breadcrumb: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.WorkspaceScopeBreadcrumb,
+      replacements: { identity: identityName, scope: section === WorkspaceSection.Vault ? vault.t(I18N_KEYS.WorkspaceVaultEyebrow) : vaultLabel },
+    }
+    return vault.t(breadcrumb)
+  })
   /** Sync opened to add a provider ("Add a sync provider" in Manage): the
    * page is that task, and its Back leaves it. */
   const addingProvider = $derived(

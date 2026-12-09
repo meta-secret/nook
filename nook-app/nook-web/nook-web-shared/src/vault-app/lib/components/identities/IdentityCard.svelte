@@ -6,6 +6,7 @@ Opening a vault is the unlock: while locked, the selected vault's unlock
 panel sits inside the card, which then spans the full row.
 -->
 <script lang="ts">
+  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
   import type { Snippet } from 'svelte'
   import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
@@ -359,13 +360,14 @@ panel sits inside the card, which then spans the full row.
   )
   const keysLine = $derived.by(() => {
     const countRequest: Parameters<typeof vault.t>[0] = {
-      key:
-        card.keyCount === 1
-          ? I18N_KEYS.WorkspaceCardKeyCountSingular
-          : I18N_KEYS.WorkspaceCardKeyCountPlural,
+      key: vault_count_message_key(VaultCountMessage.KeyringKeys, card.keyCount),
       replacements: { count: String(card.keyCount) },
     }
-    return `${vault.t(kindKey)} · ${vault.t(countRequest)}`
+    const summary: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.WorkspaceKeyKindSummary,
+      replacements: { kind: vault.t(kindKey), quantity: vault.t(countRequest) },
+    }
+    return vault.t(summary)
   })
 
   const statusLabel = $derived.by(() => {

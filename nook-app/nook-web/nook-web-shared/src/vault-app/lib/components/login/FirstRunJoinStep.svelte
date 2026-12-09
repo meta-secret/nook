@@ -5,6 +5,7 @@ Devices page, where it sees this browser's device id; the same id shows
 here to compare. There is no polling: Check again reads the answer.
 -->
 <script lang="ts">
+  import { DeviceIdLabel } from "$lib/components/settings/device-id-label";
   import { Lock, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
@@ -95,7 +96,7 @@ here to compare. There is no polling: Check again reads the answer.
         class="font-mono text-sm break-all text-foreground"
         data-testid="first-run-join-device"
       >
-        {vault.t(I18N_KEYS.DevicesCardDevicePrefix)}{vault.deviceId}
+        {vault.t(DeviceIdLabel.message(vault.deviceId))}
       </p>
     </div>
   </div>

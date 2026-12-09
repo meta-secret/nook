@@ -114,7 +114,7 @@
       }
     }}
   >
-    {locale.toUpperCase()}
+    <span class="uppercase">{locale}</span>
   </button>
 
   {#if open}

@@ -511,9 +511,7 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
         'src="' + tag.path + 'archived-chooser-navigation.js"',
       ),
     );
-    assert.ok(
-      mountedShell.includes('data-nook-archive-tag="' + tag.value + '"'),
-    );
+    assert.ok(mountedShell.includes(`data-nook-archive-tag="${tag.value}"`));
     assert.ok(
       mountedShell.includes('data-nook-chooser-paths="/releases/,/releases/ru"'),
     );
