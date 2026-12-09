@@ -10,6 +10,7 @@ use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
+    ffi::OsStr,
     fmt::Write,
     fs,
     path::{Path, PathBuf},
@@ -157,27 +158,36 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
     ])
 }
 
+fn require_tool_version(tool: &OsStr, expected: &str) -> Result<(), Box<dyn Error>> {
+    let name = tool.to_string_lossy();
+    let output = Command::new(tool)
+        .arg("--version")
+        .output()
+        .map_err(|error| {
+            format!("could not run {name} --version (expected {expected}): {error}")
+        })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if output.status.success()
+        && stdout
+            .strip_prefix(expected)
+            .is_some_and(|rest| rest.starts_with(' '))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "pre-engine generation requires {expected}; {name} --version returned {}\nstdout: {}\nstderr: {}",
+        output.status, stdout.trim_end(), String::from_utf8_lossy(&output.stderr).trim_end()
+    ).into())
+}
+
 /// Compile just the startup ABI into JavaScript, a checked-in output available
 /// even when the browser cannot instantiate or download the primary WASM engine.
 pub(crate) fn selector_outputs(root: &Path) -> Outputs {
     let temp = tempfile::tempdir()?;
     let wasm = temp.path().join("pre_engine.wasm");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let tool = Command::new("wasm2js").arg("--version").output()?;
-    if !tool.status.success()
-        || !String::from_utf8_lossy(&tool.stdout).starts_with("wasm2js version 131 ")
-    {
-        return Err("pre-engine generation requires Binaryen wasm2js version 131".into());
-    }
-    let version = Command::new(&rustc).arg("--version").output()?;
-    if !version.status.success()
-        || !String::from_utf8_lossy(&version.stdout).starts_with("rustc 1.97.0 ")
-    {
-        return Err(
-            "pre-engine generation requires Rust 1.97.0 with the wasm32-unknown-unknown target"
-                .into(),
-        );
-    }
+    require_tool_version(OsStr::new("wasm2js"), "wasm2js version 131")?;
+    require_tool_version(&rustc, "rustc 1.97.0")?;
     let output = Command::new(rustc)
         .current_dir(root)
         .args([
@@ -228,6 +238,18 @@ pub(crate) fn selector_outputs(root: &Path) -> Outputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_mismatch_reports_tool_output_and_status() {
+        let cargo = OsStr::new(env!("CARGO"));
+        let diagnostic = require_tool_version(cargo, "cargo 0.0.0")
+            .unwrap_err()
+            .to_string();
+        assert!(diagnostic.contains("requires cargo 0.0.0"));
+        assert!(diagnostic.contains("--version returned"));
+        assert!(diagnostic.contains("stdout: cargo "));
+        assert!(diagnostic.contains("stderr:"));
+    }
 
     fn fixture(locale: &Messages, russian: &Messages, html: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().expect("fixture root");
