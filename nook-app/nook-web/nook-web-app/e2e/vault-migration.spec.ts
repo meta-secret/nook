@@ -611,6 +611,7 @@ catalogTest(
     await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
+    await more.click()
     const localized = releases
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
