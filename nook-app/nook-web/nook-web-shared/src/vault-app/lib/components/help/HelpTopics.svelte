@@ -70,6 +70,10 @@
       toggle.focus()
     }
   }
+  const resultSummary = $derived<Parameters<typeof vault.t>[0]>({
+    key: I18N_KEYS.HelpResultSummary,
+    replacements: { count: String(resultCount) },
+  });
 </script>
 
 <nav
@@ -88,7 +92,7 @@
     onkeydown={closeTopics}
   >
     {#if resultCount}
-      <span>{vault.t(I18N_KEYS.HelpResults)} · {resultCount}</span>
+      <span>{vault.t(resultSummary)}</span>
     {:else}
       {vault.t(I18N_KEYS.HelpTopics)}
     {/if}

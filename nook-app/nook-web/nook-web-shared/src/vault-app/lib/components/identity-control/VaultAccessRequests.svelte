@@ -5,6 +5,7 @@ device it recognizes, which wraps the vault keys to that device, or denies
 it.
 -->
 <script lang="ts">
+  import { DeviceIdLabel } from "$lib/components/settings/device-id-label";
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Check, KeyRound, X } from '@lucide/svelte'
   import ManageSection from '$lib/components/settings/ManageSection.svelte'
@@ -86,7 +87,7 @@ it.
         </span>
         <div class="min-w-0">
           <p class="nk-row-title font-mono text-sm">
-            {vault.t(I18N_KEYS.DevicesCardDevicePrefix)}{join.deviceId}
+            {vault.t(DeviceIdLabel.message(join.deviceId))}
           </p>
           <p class="nk-spec mt-1">{requestedLine(join.requestedAt)}</p>
         </div>

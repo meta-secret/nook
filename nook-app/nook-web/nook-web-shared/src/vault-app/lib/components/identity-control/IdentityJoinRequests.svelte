@@ -5,6 +5,7 @@ approves a device it recognizes, which gives it every vault of the identity,
 or denies it. Rust lists only requests this installation can answer.
 -->
 <script lang="ts">
+  import { DeviceIdLabel } from "$lib/components/settings/device-id-label";
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Check, UserPlus, X } from '@lucide/svelte'
   import type { IdentityJoinRequestView } from '$app-wasm'
@@ -85,7 +86,7 @@ or denies it. Rust lists only requests this installation can answer.
         <div class="min-w-0">
           <p class="nk-row-title text-sm">{deviceName(request)}</p>
           <p class="nk-spec mt-1 font-mono">
-            {vault.t(I18N_KEYS.DevicesCardDevicePrefix)}{request.appId}
+            {vault.t(DeviceIdLabel.message(request.appId))}
           </p>
           <p class="nk-spec mt-1">{requestedLine(request.requestedAt)}</p>
         </div>

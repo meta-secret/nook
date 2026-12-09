@@ -22,11 +22,15 @@ export class CurrentDeviceName {
     else if (ua.includes("Mac")) os = "Mac";
     else if (ua.includes("Linux")) os = "Linux";
 
-    let browser = "Browser";
+    let browser = t(I18N_KEYS.DevicesCardBrowserGeneric);
     if (ua.includes("Edg")) browser = "Edge";
     else if (ua.includes("Firefox")) browser = "Firefox";
     else if (ua.includes("Chrome")) browser = "Chrome";
     else if (ua.includes("Safari")) browser = "Safari";
-    return `${browser} ${t(I18N_KEYS.DevicesCardOn)} ${os}`;
+    const message: Parameters<typeof t>[0] = {
+      key: I18N_KEYS.DevicesCardBrowserOnOs,
+      replacements: { browser, os },
+    };
+    return t(message);
   }
 }

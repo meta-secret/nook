@@ -1,3 +1,5 @@
+import { CurrentDeviceName } from '$lib/components/settings/current-device-name'
+import { DeviceIdLabel } from '$lib/components/settings/device-id-label'
 import { VaultLocaleActions } from '$lib/vault/locale'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -74,6 +76,29 @@ describe('locale', () => {
         localStorage.setItem('nook_locale', previous)
       else localStorage.removeItem('nook_locale')
       document.documentElement.lang = language
+    }
+  })
+
+  test('device labels use catalog word order and preserve the supplied ID literally', () => {
+    const state = VaultStateTestFixture.create()
+    const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Firefox Linux' })
+    try {
+      const device = { t: state.t }
+      for (const [locale, browser, label] of [
+        ['en', 'Firefox on Linux', 'Device {id}'],
+        ['ru', 'Firefox на Linux', 'Устройство {id}'],
+      ] as const) {
+        state.locale = locale
+        state.translations = get_translation_catalog(locale)
+        expect(new CurrentDeviceName(device).text).toBe(browser)
+        expect(state.t(DeviceIdLabel.message('{id}'))).toBe(label)
+      }
+      state.translations = JSON.stringify({ devices_card: { browser_on_os: '{os} / {browser}' } })
+      expect(new CurrentDeviceName(device).text).toBe('Linux / Firefox')
+    } finally {
+      if (original) Object.defineProperty(navigator, 'userAgent', original)
+      else Reflect.deleteProperty(navigator, 'userAgent')
     }
   })
 
