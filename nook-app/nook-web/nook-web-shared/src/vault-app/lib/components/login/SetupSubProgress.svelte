@@ -121,7 +121,9 @@
     color: var(--setup-quiet);
     font-size: 0.8125rem;
     line-height: 1.35;
-    overflow-wrap: anywhere;
+    /* Break a word only when it cannot fit its column at all: `anywhere`
+       shrinks the min-content width and splits labels like "Passphrase". */
+    overflow-wrap: break-word;
   }
   /* One continuous track in the architecture's ruler language: unfilled
      ground is ticks, done segments are solid, the current one is filled in
@@ -180,8 +182,9 @@
   }
   .caption {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.4rem;
+    gap: 0.15rem 0.4rem;
   }
   .caption :global(.caption-icon) {
     align-self: center;
