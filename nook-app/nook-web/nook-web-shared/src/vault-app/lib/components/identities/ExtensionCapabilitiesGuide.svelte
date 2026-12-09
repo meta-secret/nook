@@ -132,6 +132,8 @@
   .moment-head {
     display: flex;
     align-items: center;
+    /* The last moment has no arrow; keep its head as tall as the others. */
+    min-height: 0.75rem;
     gap: 0.375rem;
     color: var(--muted-foreground);
   }
