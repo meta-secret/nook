@@ -122,6 +122,10 @@
   .guide :global(.locations) {
     padding-bottom: 8px;
   }
+  /* In the flow the step captions name each place; one label per node. */
+  .guide :global(.location-label) {
+    display: none;
+  }
   .step-navigation,
   .setup-panel h2,
   .actions {
