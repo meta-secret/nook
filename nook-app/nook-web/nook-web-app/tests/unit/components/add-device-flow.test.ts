@@ -489,6 +489,7 @@ describe('add a device', () => {
     ).mockResolvedValue(ok(undefined))
     const { view } = renderFlow('member', true, mount)
     await fireEvent.click(await view.findByTestId('authorized-accounts-add-open'))
+    expect(view.getByTestId('authorized-accounts-share-hint')).toBeTruthy()
     const email = view.getByTestId('authorized-account-email-input')
     expect(document.activeElement).toBe(email)
     await fireEvent.keyDown(email, { key: 'Escape' })

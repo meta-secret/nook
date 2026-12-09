@@ -126,6 +126,16 @@ device invite; the guided invite can also add the account it is about to invite.
     }
   }
 
+  /** The Google account this browser signed in with: the person setting up. */
+  function isSelf(account: AuthorizedAccount): boolean {
+    if (panel.kind !== PanelStateKind.Ready) return false
+    const access = panel.access
+    return (
+      access.source === AuthorizedAccountsSource.GoogleDrive &&
+      access.accountHint.toLowerCase() === account.email.toLowerCase()
+    )
+  }
+
   function removeLabel(account: AuthorizedAccount): string {
     const removeArgs: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.AuthorizedAccountsRemove,
@@ -330,6 +340,13 @@ device invite; the guided invite can also add the account it is about to invite.
             {vault.t(I18N_KEYS.AddDeviceAccountAccessNeeded)}
           </p>
         {/if}
+        <p class="share-hint" data-testid="authorized-accounts-share-hint">
+          {vault.t(
+            isICloud
+              ? I18N_KEYS.AddDeviceShareHintIcloud
+              : I18N_KEYS.AddDeviceShareHintDrive,
+          )}
+        </p>
         <div
           class="account-tiles"
           {...accounts.length
@@ -347,6 +364,8 @@ device invite; the guided invite can also add the account it is about to invite.
                   selection.kind === SharedJoinerSelectionKind.Selected &&
                   selection.email === account.email}
                 disabled={!allowed || disabled}
+                aria-labelledby="{fieldId}-{account.accessId}-email"
+                aria-describedby="{fieldId}-{account.accessId}-role"
                 data-testid="authorized-account-pick-{account.email}"
                 onchange={() => pick(account)}
               />
@@ -354,8 +373,11 @@ device invite; the guided invite can also add the account it is about to invite.
                 >{account.email.charAt(0).toUpperCase()}</span
               >
               <span class="account-text">
-                <span>{account.email}</span>
-                {#if !allowed}<small>{accessLabel(account)}</small>{/if}
+                <span id="{fieldId}-{account.accessId}-email">{account.email}</span>
+                <small id="{fieldId}-{account.accessId}-role" class="account-role"
+                  >{accessLabel(account)}{#if isSelf(account)}
+                    · {vault.t(I18N_KEYS.AddDeviceAccountYou)}{/if}</small
+                >
               </span>
               <span class="account-check" aria-hidden="true"
                 ><Check size={14} strokeWidth={2.5} /></span
@@ -711,6 +733,15 @@ device invite; the guided invite can also add the account it is about to invite.
     gap: 0.1rem;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .account-text .account-role {
+    font: 500 0.625rem/1.4 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .share-hint {
+    max-width: 62ch;
+    line-height: 1.45;
   }
   .account-check {
     display: grid;

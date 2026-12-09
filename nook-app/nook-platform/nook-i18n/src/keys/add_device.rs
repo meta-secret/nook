@@ -6,6 +6,7 @@ use std::fmt;
 pub enum AddDeviceKey {
     AccountAccessNeeded,
     AccountLabel,
+    AccountYou,
     AddAccount,
     BackToCloud,
     BackToCloudLabel,
@@ -45,6 +46,8 @@ pub enum AddDeviceKey {
     ReceiverOpened,
     Recipient,
     Regenerate,
+    ShareHintDrive,
+    ShareHintIcloud,
     SharingPreview,
     ShowLink,
     SingleDevice,
@@ -59,6 +62,7 @@ impl AddDeviceKey {
         match self {
             Self::AccountAccessNeeded => "add_device.account_access_needed",
             Self::AccountLabel => "add_device.account_label",
+            Self::AccountYou => "add_device.account_you",
             Self::AddAccount => "add_device.add_account",
             Self::BackToCloud => "add_device.back_to_cloud",
             Self::BackToCloudLabel => "add_device.back_to_cloud_label",
@@ -98,6 +102,8 @@ impl AddDeviceKey {
             Self::ReceiverOpened => "add_device.receiver_opened",
             Self::Recipient => "add_device.recipient",
             Self::Regenerate => "add_device.regenerate",
+            Self::ShareHintDrive => "add_device.share_hint_drive",
+            Self::ShareHintIcloud => "add_device.share_hint_icloud",
             Self::SharingPreview => "add_device.sharing_preview",
             Self::ShowLink => "add_device.show_link",
             Self::SingleDevice => "add_device.single_device",
