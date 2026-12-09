@@ -82,10 +82,12 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(
     view
       .getByTestId('guided-inventory-backup')
-      .classList.contains('device-setup-primary'),
+      .classList.contains('lead'),
   ).toBe(true)
   expect(view.queryByText(en.first_run.or)).toBeFalsy()
-  expect(view.queryByText(en.cloud_inventory.choose_keyring)).toBeFalsy()
+  expect(view.getByTestId('guided-inventory-empty').textContent).toBe(
+    en.cloud_inventory.none_yet,
+  )
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
   await fireEvent.click(
@@ -161,7 +163,7 @@ test.each([en, ru])(
     expect(
       view
         .getByTestId('guided-inventory-backup')
-        .classList.contains('device-setup-secondary'),
+        .classList.contains('alt'),
     ).toBe(true)
     const membership = within(group)
     expect(group.hasAttribute('open')).toBe(false)
@@ -535,7 +537,7 @@ test.each([en, ru])(
     const groups = await view.findByTestId('setup-identity-list')
     expect(
       view.getByRole('heading', {
-        name: locale.cloud_inventory.choose_keyring + ' 1',
+        name: locale.cloud_inventory.in_drive + ' 1',
       }),
     ).toBeTruthy()
     const divider = view.getByText(locale.first_run.or)

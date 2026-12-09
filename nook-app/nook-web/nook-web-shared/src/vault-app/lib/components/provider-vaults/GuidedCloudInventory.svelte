@@ -7,7 +7,7 @@
   import { SetupDraftForm, SetupDraftViews } from '../setup-draft-view'
   import { GithubDraftText } from '$lib/components/github-provider-setup-state'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
-  import { ArrowRight, Plus, RefreshCw } from '@lucide/svelte'
+  import { ChevronRight, Plus, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
@@ -148,6 +148,12 @@
     return matches.length ? 'referenced' : 'local'
   })
   const creatingKeyring = $derived(!newShare && localKeyring === 'new')
+  const inDrive = $derived(
+    draft.type === 'oauth-file' && draft.preset === 'google-drive',
+  )
+  const settled = $derived(
+    !connectionPending && !waiting && (choices ? choices.isOk() : false),
+  )
   const localActionLabel = $derived.by(() => {
     if (newShare) return vault.t(I18N_KEYS.CloudInventoryCreateIcloudShare)
     switch (localKeyring) {
@@ -344,30 +350,37 @@
       {@attach focusHeadingOnEntry}
       id="guided-inventory-title"
       data-testid="guided-inventory-title"
-      class="flex min-w-0 items-baseline gap-2 text-xl font-semibold tracking-tight"
+      class="inventory-caption"
       tabindex="-1"
     >
       <span class="min-w-0"
         >{vault.t(
-          listed.length && !connectionPending && !waiting
-            ? I18N_KEYS.CloudInventoryChooseKeyring
-            : I18N_KEYS.CloudInventoryTitle,
+          inDrive
+            ? I18N_KEYS.CloudInventoryInDrive
+            : I18N_KEYS.CloudInventoryInCloud,
         )}</span
       >
-      {#if listed.length && !connectionPending && !waiting}
-        <span class="inventory-count">{listed.length}</span>
+      {#if settled}
+        <span aria-hidden="true">·</span>
+        {#if listed.length}
+          <span class="inventory-count">{listed.length}</span>
+        {:else}
+          <span role="status" data-testid="guided-inventory-empty"
+            >{vault.t(I18N_KEYS.CloudInventoryNoneYet)}</span
+          >
+        {/if}
       {/if}
     </h3>
     {#if result && result.kind !== GuidedInventoryKind.Unaddressed && !waiting && !connectionPending}
       <button
         type="button"
-        class="device-setup-secondary"
+        class="inventory-refresh"
         data-testid="guided-inventory-refresh"
         {disabled}
         aria-label={vault.t(I18N_KEYS.StatusBarRefresh)}
         onclick={() => void read(source)}
       >
-        <RefreshCw size={16} aria-hidden="true" />
+        <RefreshCw size={14} aria-hidden="true" />
       </button>
     {/if}
   </div>
@@ -419,9 +432,8 @@
     <p role="status" data-testid="guided-inventory-unaddressed">
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
     </p>
-  {:else if choices && choices.isOk()}
-    {#if choices.value.length}
-      <div class="keyrings" data-testid="setup-identity-list">
+  {:else if choices && choices.isOk() && choices.value.length}
+    <div class="slot keyrings" data-testid="setup-identity-list">
         {#each choices.value as choice (choice.identity.identityId)}
           <GuidedInventoryKeyring
             {vault}
@@ -437,12 +449,7 @@
             onCheck={check}
           />
         {/each}
-      </div>
-    {:else}
-      <p role="status" data-testid="guided-inventory-empty">
-        {vault.t(I18N_KEYS.CloudInventoryEmpty)}
-      </p>
-    {/if}
+    </div>
   {/if}
   {#if failure}<p
       role="alert"
@@ -454,33 +461,48 @@
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
     {#if listed.length}<OptionDivider {vault} />{/if}
-    <button
-      type="button"
-      class:local-keyring-path={listed.length > 0}
-      class={listed.length
-        ? 'sync-action device-setup-secondary'
-        : 'sync-action device-setup-primary'}
-      data-testid="guided-inventory-backup"
-      {disabled}
-      onclick={selectNew}
-    >
-      {#if localKeyring === 'new' || newShare}
-        <Plus size={18} aria-hidden="true" class="shrink-0" />
-      {:else}
-        <RefreshCw size={18} aria-hidden="true" class="shrink-0" />
-      {/if}
-      <span class="min-w-0">
-        <strong>{localActionLabel}</strong>
-        {#if localContext}
-          <span class="local-vault-name">{localContext}</span>
-        {/if}
-      </span>
-      {#if listed.length && !creatingKeyring}<ArrowRight
-          size={18}
+    <div class:slot={!listed.length}>
+      <button
+        type="button"
+        class={listed.length ? 'create-card alt' : 'create-card lead'}
+        data-testid="guided-inventory-backup"
+        aria-labelledby={creatingKeyring
+          ? 'guided-inventory-create-title'
+          : undefined}
+        aria-describedby={creatingKeyring
+          ? 'guided-inventory-create-hint'
+          : undefined}
+        {disabled}
+        onclick={selectNew}
+      >
+        <span class="create-icon">
+          {#if localKeyring === 'new' || newShare}
+            <Plus size={listed.length ? 18 : 22} aria-hidden="true" />
+          {:else}
+            <RefreshCw size={listed.length ? 16 : 20} aria-hidden="true" />
+          {/if}
+        </span>
+        <span class="create-text">
+          <strong id="guided-inventory-create-title">{localActionLabel}</strong>
+          {#if localContext}
+            <span class="local-vault-name">{localContext}</span>
+          {:else if creatingKeyring}
+            <span id="guided-inventory-create-hint"
+              >{vault.t(
+                inDrive
+                  ? I18N_KEYS.CloudInventoryCreateHintDrive
+                  : I18N_KEYS.CloudInventoryCreateHintCloud,
+              )}</span
+            >
+          {/if}
+        </span>
+        <ChevronRight
+          class="create-chevron"
+          size={listed.length ? 16 : 18}
           aria-hidden="true"
-          class="ml-auto shrink-0"
-        />{/if}
-    </button>
+        />
+      </button>
+    </div>
   {/if}
   {#if onEdit && !waiting}<button
       type="button"
@@ -520,39 +542,137 @@
     }
   }
 
-  .sync-action {
+  .inventory-caption {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.65rem;
-    overflow-wrap: anywhere;
-  }
-  .local-vault-name {
-    display: block;
-    font-size: 0.875rem;
-    font-weight: 400;
-    line-height: 1.4;
-  }
-  .sync-action:focus-visible {
-    outline: 2px solid var(--setup-ink);
-    outline-offset: 2px;
-  }
-  .guided-cloud-inventory button.local-keyring-path {
-    justify-content: start;
-    padding: 0.8rem 1rem;
-    text-align: start;
-    color: var(--setup-ink);
-    border: 1px solid var(--input);
-    text-decoration: none;
+    min-width: 0;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    color: var(--setup-quiet);
+    font: 500 0.6875rem/1.4 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
   .inventory-count {
+    color: var(--setup-ink);
+  }
+  .guided-cloud-inventory button.inventory-refresh {
+    display: grid;
+    place-items: center;
     flex: none;
+    width: 2rem;
+    min-height: 2rem;
+    border-radius: var(--radius);
     color: var(--setup-quiet);
-    font: 0.875rem/1 var(--font-mono);
-    letter-spacing: normal;
+    transition: color 120ms;
+  }
+  .inventory-refresh:hover:enabled {
+    color: var(--setup-ink);
+  }
+  .inventory-refresh:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+  }
+  .inventory-refresh:disabled {
+    opacity: 0.5;
+  }
+  .slot {
+    padding: 0.5rem;
+    border: 1px dashed var(--setup-dim);
+    border-radius: var(--radius);
   }
   .keyrings {
-    border-top: 1px solid var(--setup-rule);
+    display: grid;
+    gap: 0.5rem;
+  }
+  .keyrings :global(.keyring) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .keyrings :global(.keyring:not([open])) {
+    background: var(--card);
+  }
+  .create-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.875rem;
+    width: 100%;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--foreground);
+    text-align: start;
+    transition: border-color 120ms, background-color 120ms;
+  }
+  .create-card.lead {
+    border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
+    background: var(--card);
+  }
+  .create-card:hover:enabled {
+    border-color: var(--muted-foreground);
+    background: var(--accent);
+  }
+  .create-card.lead:hover:enabled {
+    border-color: var(--primary);
+    background: var(--card);
+  }
+  .create-card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .create-card:disabled {
+    opacity: 0.55;
+  }
+  .create-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius);
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .lead .create-icon {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .create-text {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .create-text strong {
+    color: var(--foreground);
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .create-card.alt {
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+  }
+  .alt .create-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .alt .create-text {
+    font-size: 0.75rem;
+  }
+  .alt .create-text strong {
+    font-size: 0.9375rem;
+  }
+  .create-card :global(.create-chevron) {
+    color: var(--muted-foreground);
+    transition: transform 120ms, color 120ms;
+  }
+  .create-card:hover:enabled :global(.create-chevron) {
+    color: var(--foreground);
+    transform: translateX(2px);
   }
   .guided-cloud-inventory :global(button) {
     min-height: 44px;
