@@ -29,7 +29,7 @@
     : ''
 </script>
 
-<div class="grid min-w-0 grid-cols-[minmax(0,max-content)_max-content] items-center gap-x-3 gap-y-2">
+<div class="grid min-w-0 grid-cols-[minmax(0,max-content)_minmax(0,max-content)] items-center gap-x-3 gap-y-2">
   {#if simpleReleaseArchive.supported}
     <nav class="min-w-0" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
       <a
