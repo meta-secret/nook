@@ -12,7 +12,9 @@
     "node_provider": "Your cloud",
     "node_joiner": "New device",
     "this_device": "This device",
-    "instruction": "On your other device, create a join link in step 3 and paste it here.",
+    "instruction": "On a device that already has your keyring, choose Add device and copy the join link. Or scan its QR code with this device's camera.",
+    "link_placeholder": "Paste the join link",
+    "passphrase_hint": "Enter the one-time passphrase shown on your other device. It stays valid only for this invite.",
     "link_label": "Invite link",
     "link_received": "Invite link received",
     "passphrase_label": "One-time passphrase",
@@ -60,7 +62,13 @@
     "unlock_invite": "Unlock link",
     "back_vaults": "Back to vaults",
     "retry": "Retry",
-    "save_failed": "Couldn’t finish syncing this vault to this device. Try again."
+    "save_failed": "Couldn’t finish syncing this vault to this device. Try again.",
+    "progress": "Join this device",
+    "step_link": "Link",
+    "step_protect": "Protect",
+    "step_passphrase": "Passphrase",
+    "step_cloud": "Cloud",
+    "step_sync": "Sync"
   },
   "access_check": {
     "title": "Check access",

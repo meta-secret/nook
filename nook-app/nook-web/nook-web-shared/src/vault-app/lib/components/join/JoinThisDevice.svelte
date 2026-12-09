@@ -25,7 +25,7 @@
     EnrollmentPresentation,
     type EnrollmentCloud,
   } from './enrollment-presentation'
-  import { ReceiverStage } from './receiver-stage'
+  import { ReceiverJoinStep, ReceiverStage } from './receiver-stage'
   import InviteProviderKeys from './InviteProviderKeys.svelte'
 
   let {
@@ -72,6 +72,12 @@
       ? ReceiverStage.Unavailable
       : ReceiverStage.Connect,
   )
+  const joinStep = $derived.by((): ReceiverJoinStep => {
+    if (!direct || !valid) return ReceiverJoinStep.Link
+    if (!vault.deviceProtectionReady) return ReceiverJoinStep.Protect
+    if (clouds.length) return ReceiverJoinStep.Cloud
+    return ReceiverJoinStep.Passphrase
+  })
 
   $effect.pre(() => {
     const request = vault.inviteKeyRequest
@@ -209,7 +215,13 @@
 {/snippet}
 
 <section data-testid="join-this-device">
-  <ReceiverSetupGuide {vault} {stage} fromInvite={direct && valid}>
+  <ReceiverSetupGuide
+    {vault}
+    {stage}
+    fromInvite={direct && valid}
+    {joinStep}
+    pending={busy}
+  >
     {#snippet navigation()}
       {#if direct && valid && !vault.deviceProtectionReady && offerProtection}
         <SetupDockBack
@@ -296,15 +308,20 @@
         />
       </div>
     {:else if !direct || valid}
-      <form class="setup-dock-row" data-testid="join-form" onsubmit={unlock}>
+      <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
             {vault.t(
               direct ? I18N_KEYS.AddDeviceReceiverOpened : I18N_KEYS.JoinTitle,
             )}
           </h2>
-          {#if direct && alreadyConfigured}
-            <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
+          {#if direct}
+            <p>{vault.t(I18N_KEYS.JoinPassphraseHint)}</p>
+            {#if alreadyConfigured}
+              <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
+            {/if}
+          {:else}
+            <p>{vault.t(I18N_KEYS.JoinInstruction)}</p>
           {/if}
         </div>
         <div class="setup-dock-controls">
@@ -339,12 +356,15 @@
                 ? { 'aria-describedby': 'join-unavailable-hint' }
                 : {}}
               oninput={() => (attempted = false)}
+              placeholder={vault.t(I18N_KEYS.JoinLinkPlaceholder)}
+              spellcheck="false"
+              autocapitalize="none"
               autocomplete="off"
               data-testid="enrollment-code-input"
             />
           {/if}
           <button
-            class="device-setup-primary"
+            class="device-setup-primary join-submit"
             type="submit"
             disabled={busy ||
               !joinCode ||
@@ -375,3 +395,33 @@
     {/if}
   </ReceiverSetupGuide>
 </section>
+
+<style>
+  /* The link and passphrase read like the sender's passphrase field: one
+     strong field with a titanium edge, then the step's action at its side. */
+  .join-step label {
+    color: var(--setup-quiet);
+    font-size: 0.8125rem;
+  }
+  .join-step :global(.device-setup-input) {
+    min-height: 3.25rem;
+    padding-inline: 1rem;
+    border-inline-start: 2px solid var(--primary);
+    background: var(--card);
+    font: 0.9375rem var(--font-mono);
+  }
+  .join-step :global(.device-setup-input::placeholder) {
+    color: var(--setup-quiet);
+    font-family: var(--font-sans, inherit);
+  }
+  .join-step .join-submit {
+    justify-self: start;
+    min-width: 12rem;
+    margin-top: 0.25rem;
+    padding-inline: 1.5rem;
+  }
+  .join-step [role='alert'] {
+    color: var(--destructive);
+    font-size: 0.875rem;
+  }
+</style>

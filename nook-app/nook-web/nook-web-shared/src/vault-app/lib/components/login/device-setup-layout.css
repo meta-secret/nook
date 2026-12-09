@@ -87,6 +87,15 @@
   align-items: start;
   gap: 0.25rem clamp(1rem, 4vw, 2.5rem);
 }
+/* Joining a device reads top to bottom like the sender's cloud step: the
+   question and its explanation, then the field and action. */
+.device-setup-layout.receiving .setup-dock-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.device-setup-layout.receiving .setup-dock-controls {
+  max-width: 36rem;
+}
 .device-setup-layout .setup-dock-context {
   min-width: 0;
   overflow-wrap: anywhere;

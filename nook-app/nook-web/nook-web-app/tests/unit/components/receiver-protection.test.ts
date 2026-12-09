@@ -165,6 +165,11 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   const { vault, view, decrypt, use } = receiving()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   await tick()
+  const currentStep = () =>
+    view
+      .getByTestId('receiver-join-progress')
+      .querySelector('[aria-current="step"]')?.textContent
+  expect(currentStep()).toContain(vault.t(I18N_KEYS.ReceiverStepPassphrase))
   const field = view.getByTestId('enrollment-password-input')
   await fireEvent.input(field, { target: { value: 'incorrect' } })
   decrypt.mockReturnValueOnce(
@@ -181,6 +186,7 @@ test('protected receiver decrypts only after entering the phrase and submits onl
       view.getByTestId('receiver-connect-cloud'),
     ),
   )
+  expect(currentStep()).toContain(vault.t(I18N_KEYS.ReceiverStepCloud))
   expect(use).not.toHaveBeenCalled()
   vault.isInviteBusy = true
   await tick()

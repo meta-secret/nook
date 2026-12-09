@@ -1,6 +1,7 @@
 <script lang="ts">
   import { VaultCountMessage, vault_count_message_key } from "$app-wasm"
   import { onMount, tick, untrack } from 'svelte'
+  import { Vault } from '@lucide/svelte'
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import { SvelteSet } from 'svelte/reactivity'
   import { provider_setup_name_key } from '$app-wasm'
@@ -16,7 +17,11 @@
   import SetupDockBack from '../login/SetupDockBack.svelte'
   import ReceiverSetupGuide from './ReceiverSetupGuide.svelte'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
-  import { ReceiverStage, ReceiverTransferPhase } from './receiver-stage'
+  import {
+    ReceiverJoinStep,
+    ReceiverStage,
+    ReceiverTransferPhase,
+  } from './receiver-stage'
 
   let {
     vault,
@@ -325,7 +330,14 @@
 {/snippet}
 
 <section data-testid="receiver-offline-copy">
-  <ReceiverSetupGuide {vault} {stage} {fromInvite} navigation={backControl}>
+  <ReceiverSetupGuide
+    {vault}
+    {stage}
+    {fromInvite}
+    joinStep={ReceiverJoinStep.Sync}
+    pending={receiving || working}
+    navigation={backControl}
+  >
     <h2 class="sr-only" tabindex="-1" bind:this={heading}>
       {vault.t(
         stage === ReceiverStage.Saved
@@ -337,15 +349,16 @@
     </h2>
     {#if !receiving && !transfer && (grants.length > 1 || (picked && !target && grants.length))}
       <fieldset
-        class="grid w-full gap-2"
+        class="vault-choice"
         disabled={working}
         data-testid="receiver-vault-choice"
       >
         <legend>{vault.t(I18N_KEYS.ReceiverChooseVault)}</legend>
         {#each grants as grant (grant.storeId)}
-          <label class="flex gap-2 items-center">
+          <label class="vault-option">
             <input
               type="radio"
+              class="sr-only"
               name="received-vault"
               value={grant.storeId}
               checked={grant.storeId === target?.storeId}
@@ -354,7 +367,11 @@
                 error = ''
               }}
             />
-            <span>{label(grant.storeId)}</span>
+            <span class="vault-mark" aria-hidden="true"
+              ><Vault size={16} strokeWidth={1.75} /></span
+            >
+            <span class="vault-name">{label(grant.storeId)}</span>
+            <span class="vault-radio" aria-hidden="true"></span>
           </label>
         {/each}
       </fieldset>
@@ -470,3 +487,78 @@
     {/snippet}
   </ReceiverSetupGuide>
 </section>
+
+<style>
+  /* One vault to copy here: the same single-choice list as the sender's
+     "Who joins", with the picked row on the titanium edge. */
+  .vault-choice {
+    display: grid;
+    width: 100%;
+    max-width: 36rem;
+    min-width: 0;
+    gap: 0;
+  }
+  .vault-choice legend {
+    margin-bottom: 0.5rem;
+    color: var(--setup-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .vault-option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.875rem;
+    min-height: 3.25rem;
+    margin-top: -1px;
+    padding: 0.5rem 1rem 0.5rem 0.75rem;
+    border: 1px solid var(--setup-dim);
+    border-inline-start: 2px solid var(--setup-dim);
+    background: var(--setup-canvas);
+    color: var(--setup-ink);
+    cursor: pointer;
+  }
+  .vault-choice legend + .vault-option {
+    margin-top: 0;
+  }
+  .vault-option:hover {
+    background: var(--setup-action);
+  }
+  .vault-option:has(input:checked) {
+    border-inline-start-color: var(--primary);
+    background: var(--setup-action);
+  }
+  .vault-option:has(input:focus-visible) {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: -2px;
+  }
+  .vault-mark {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    background: var(--setup-action);
+  }
+  .vault-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .vault-radio {
+    display: grid;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1px solid var(--setup-quiet);
+  }
+  .vault-radio::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+  .vault-option:has(input:checked) .vault-radio {
+    border-color: var(--setup-ink);
+  }
+  .vault-option:has(input:checked) .vault-radio::after {
+    background: var(--setup-ink);
+  }
+</style>
