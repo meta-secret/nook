@@ -9,7 +9,7 @@
     Vault,
     KeyRound,
   } from '@lucide/svelte'
-  import { translate_key, type NookAppLocale } from '$app-wasm'
+  import { configured_vault_translate_key, type NookAppLocale } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import {
     DeviceCheckPhase,
@@ -90,7 +90,7 @@
   let query = $state('')
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
-  const t = (key: I18nKey) => translate_key(panel ? panel.locale : locale, key)
+  const t = (key: I18nKey) => configured_vault_translate_key(panel ? panel.locale : locale, key)
   const returnHref = ApplicationPath.current.link(
     simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
   )

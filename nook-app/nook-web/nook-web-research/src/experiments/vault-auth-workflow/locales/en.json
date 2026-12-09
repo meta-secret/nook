@@ -1,0 +1,11 @@
+{
+  "choose_sentinel_interface": "Choose Sentinel interface",
+  "choose_vault_kind": "Choose Simple or Sentinel",
+  "confirm_vault_identity": "Confirm vault identity",
+  "create_locally": "Create locally",
+  "create_or_configure": "Create or configure",
+  "initialize_device": "Initialize this device (passkey)",
+  "name_vault": "Name vault",
+  "unlock_existing_vault": "Unlock existing vault",
+  "unlock_with_passkey": "Unlock with passkey"
+}

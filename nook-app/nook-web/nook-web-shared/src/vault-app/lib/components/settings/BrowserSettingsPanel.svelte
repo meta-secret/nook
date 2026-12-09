@@ -5,31 +5,20 @@ speaks here, and wiping everything Nook keeps in this browser.
 <script lang="ts">
   import BrowserDataCleanup from "./BrowserDataCleanup.svelte";
   import GenerationCleanup from "./GenerationCleanup.svelte";
-  import { LocaleCatalogSource } from "$lib/vault/locale";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { Globe, Trash2 } from "@lucide/svelte";
   import {
     configured_vault_application_is_simple,
-    parse_app_locale,
-    supported_app_locale_code,
-    NookAppLocaleParse,
+    supported_app_locales,
+    type NookAppLocale,
   } from "$app-wasm";
   import type { VaultState } from "$lib/vault.svelte";
 
-  type LocaleChoice = { readonly code: string; readonly label: string };
-  const LOCALES: readonly LocaleChoice[] = [
-    { code: "en", label: "English" },
-    { code: "ru", label: "Русский" },
-  ];
+  const LOCALES = supported_app_locales();
 
-  function chooseLocale(code: string): void {
-    const parsed = parse_app_locale(code);
-    if (parsed === NookAppLocaleParse.Unsupported) return;
+  function chooseLocale(newLocale: NookAppLocale): void {
     const localeRequest: Parameters<typeof vault.updateLocale>[0] = {
-      newLocale: supported_app_locale_code(parsed),
-      catalogSource: vault.hasManager
-        ? LocaleCatalogSource.Engine
-        : LocaleCatalogSource.Bundled,
+      newLocale,
     };
     void vault.updateLocale(localeRequest).then((updated) => {
       if (updated.isErr()) vault.errorMsg = vault.t(updated.error.translationKey);
@@ -67,17 +56,17 @@ speaks here, and wiping everything Nook keeps in this browser.
       aria-label={vault.t(I18N_KEYS.SettingsLanguage)}
       data-testid="language-choice"
     >
-      {#each LOCALES as choice (choice.code)}
+      {#each LOCALES as choice (choice.value)}
         <button
           type="button"
           role="radio"
-          aria-checked={vault.locale === choice.code}
+          aria-checked={vault.locale === choice.value}
           class="px-4 py-2 text-sm font-medium transition-colors {vault.locale ===
-          choice.code
+          choice.value
             ? 'bg-foreground text-background'
             : 'text-muted-foreground hover:bg-accent hover:text-foreground'}"
-          data-testid="language-choice-{choice.code}"
-          onclick={() => chooseLocale(choice.code)}
+          data-testid="language-choice-{choice.value}"
+          onclick={() => chooseLocale(choice.value)}
         >
           {choice.label}
         </button>

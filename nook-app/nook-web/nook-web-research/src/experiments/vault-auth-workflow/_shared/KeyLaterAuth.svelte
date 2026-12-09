@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Check, Fingerprint, Timer } from '@lucide/svelte'
   import ScenarioBar from '../../nook-auth/_shared/ScenarioBar.svelte'
-  import { VaultAuthStepMessage } from './vault-auth-workflow-messages'
   import {
     VaultAuthWorkflowState,
     Presence,
@@ -61,7 +60,7 @@
               <p
                 class={`text-lg ${index === step ? 'font-semibold' : 'text-[#666]'}`}
               >
-                {new VaultAuthStepMessage(label).text}
+                {label}
               </p>
 
               {#if presence === Presence.Empty && index === step && step === 0}

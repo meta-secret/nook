@@ -1,3 +1,5 @@
+import { VaultLocaleActions } from '$lib/vault/locale'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { beforeAll, describe, expect, test } from 'vitest'
 import initNookWasm, {
@@ -47,6 +49,31 @@ describe('locale', () => {
     for (const key of Object.keys(english)) {
       expect(russian[key], `ru:${key}`).toBeTypeOf('string')
       expect(russian[key], `ru:${key}`).not.toBe('')
+    }
+  })
+
+  test('vault resolves the saved language before browser preferences and renders the selected catalog', async () => {
+    const previous = localStorage.getItem('nook_locale')
+    const language = document.documentElement.lang
+    const state = VaultStateTestFixture.create()
+    state.browserLocale = NookBrowserLocale.from_tags(['fr-FR', 'ru-RU'])
+    const actions = new VaultLocaleActions(state)
+    try {
+      localStorage.setItem('nook_locale', 'en')
+      expect(actions.preferredLocale()._unsafeUnwrap()).toBe('en')
+      localStorage.setItem('nook_locale', 'de')
+      const newLocale = actions.preferredLocale()._unsafeUnwrap()
+      expect(newLocale).toBe('ru')
+      const request = { newLocale }
+      expect((await actions.updateLocale(request)).isOk()).toBe(true)
+      expect(document.documentElement.lang).toBe('ru')
+      expect(localStorage.getItem('nook_locale')).toBe('ru')
+      expect(state.t(I18N_KEYS.CommonBack)).toBe('Назад')
+    } finally {
+      if (typeof previous === 'string')
+        localStorage.setItem('nook_locale', previous)
+      else localStorage.removeItem('nook_locale')
+      document.documentElement.lang = language
     }
   })
 
