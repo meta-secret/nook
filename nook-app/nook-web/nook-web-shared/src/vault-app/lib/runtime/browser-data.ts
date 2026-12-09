@@ -4,6 +4,7 @@ import {
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import { ApplicationRoutePresentation } from "$lib/content/legal";
+import { WorkspaceLocation, WorkspaceRoute } from "$lib/app/workspace-route";
 import { browserLogRuntime } from "$lib/runtime/log";
 
 const LOCAL_DATA_RESET_CHANNEL = "nook-local-data-reset";
@@ -570,8 +571,9 @@ class BrowserDataLifecycle {
     if (outcome.isErr()) return err(outcome.error);
     if (reloaded.isErr()) return err(reloaded.error);
     try {
+      // A cleared browser starts over at device setup, not the landing page.
       this.browser.window.location.replace(
-        new ApplicationRoutePresentation("/").appPath(),
+        new WorkspaceLocation(WorkspaceRoute.Setup).path,
       );
     } catch {
       return err(new VaultStorageFailure(VaultStorageFailureKind.ReloadFailed));
