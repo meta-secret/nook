@@ -15,7 +15,7 @@
   }: {
     check: DeviceCheck
     onbrowse: () => void
-    t: (key: I18nKey) => string
+    t: (key: I18nKey, replacements?: Readonly<Record<string, string>>) => string
   } = $props()
   const kinds = simpleReleaseArchive.compatibilityKinds
   const selectedGroup = $derived(
@@ -46,9 +46,11 @@
 
 <span aria-live="polite" aria-atomic="true" class="sr-only">
   {#if selectedGroup}
-    {t(formatLabel(selectedGroup))}. {t(stateLabel(selectedGroup))}. {t(
-      contentsLabel(selectedGroup),
-    )}.
+    {t(K.CompatibilitySummary, {
+      format: t(formatLabel(selectedGroup)),
+      state: t(stateLabel(selectedGroup)),
+      contents: t(contentsLabel(selectedGroup)),
+    })}
   {/if}
 </span>
 {#if selectedGroup}
@@ -59,7 +61,7 @@
     {#if 'release' in selectedGroup.guidance.latest}
       {@const latest = selectedGroup.guidance.latest.release}
       <p class="mt-1 text-sm">
-        <strong>{t(K.CompatibilityGuideLatest)} {latest.tag}</strong><br />
+        <strong>{t(K.CompatibilityGuideLatestTag, { tag: latest.tag })}</strong><br />
         {t(
           latest.status === kinds.direct
             ? simpleReleaseArchive.directLabel(selectedGroup.contents)
@@ -81,8 +83,7 @@
           href={reader.path}
           data-testid="matching-reader"
         >
-          {t(K.CompatibilityGuideOpen)}
-          {reader.tag}
+          {t(K.CompatibilityGuideOpenTag, { tag: reader.tag })}
           <ArrowUpRight class="size-4" aria-hidden="true" />
         </a>
       {:else}
