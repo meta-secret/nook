@@ -90,17 +90,13 @@ impl NookVaultManager {
             .union_identity_log_with_current_provider(&identity_id)
             .await?;
         if log.is_empty() {
-            return Err(NookError::Database(
-                "No identity was found at this provider. Ask for a new code.".to_owned(),
-            ));
+            return Err(NookError::InviteKeyringNotVisible);
         }
         let state = IdentityControlState::project(&log)?;
         match ReplicatedIdentityStanding::of(&state, app_key.app_id()) {
             ReplicatedIdentityStanding::ActiveMember => return Ok(()),
             ReplicatedIdentityStanding::Revoked => {
-                return Err(NookError::Database(
-                    "This installation was removed from the identity.".to_owned(),
-                ));
+                return Err(NookError::InstallationRemoved);
             }
             ReplicatedIdentityStanding::PendingJoin | ReplicatedIdentityStanding::NotListed => {}
         }
@@ -110,12 +106,9 @@ impl NookVaultManager {
         {
             return Err(NookError::InviteAlreadyUsed);
         }
-        let issued = log.issued_invite_now(&invite.invite_id).ok_or_else(|| {
-            NookError::Database(
-                "This invite has not reached the sync provider. Try again, or ask for a new code."
-                    .to_owned(),
-            )
-        })?;
+        let issued = log
+            .issued_invite_now(&invite.invite_id)
+            .ok_or(NookError::InviteNotPublished)?;
         // An unreadable expiry counts as expired.
         let expires_at = Date::parse(issued.expires_at.as_str());
         if expires_at.is_nan() || Date::now() > expires_at {
@@ -141,9 +134,7 @@ impl NookVaultManager {
         let bytes = event.serialize_storage_yaml()?;
         let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
         if inserted.status != IdentityEventInsertStatus::Applied {
-            return Err(NookError::Database(
-                "The identity log did not accept this invite.".to_owned(),
-            ));
+            return Err(NookError::InviteNotAccepted);
         }
         NookDatabase::save_identity_events(IdentityLogWrite {
             identity_id: &identity_id,
@@ -156,9 +147,7 @@ impl NookVaultManager {
         match merged.invite_claimant(&invite.invite_id) {
             Some(claimant) if claimant == app_key.app_id() => Ok(()),
             Some(_) => Err(NookError::InviteAlreadyUsed),
-            None => Err(NookError::Database(
-                "The synced identity log did not accept this invite.".to_owned(),
-            )),
+            None => Err(NookError::InviteNotAccepted),
         }
     }
 }

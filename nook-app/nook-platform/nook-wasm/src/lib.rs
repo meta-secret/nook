@@ -314,6 +314,23 @@ pub enum NookError {
     #[error("{}", keys::JoinKey::InviteAlreadyUsed)]
     InviteAlreadyUsed,
 
+    /// The joining account reads no identity at the invite's provider: it
+    /// cannot see the shared keyring there.
+    #[error("{}", keys::JoinKey::InviteKeyringNotVisible)]
+    InviteKeyringNotVisible,
+
+    /// The identity log at the provider does not hold the issued invite yet.
+    #[error("{}", keys::JoinKey::InviteNotPublished)]
+    InviteNotPublished,
+
+    /// The identity log rejected, or did not keep, this device's join.
+    #[error("{}", keys::JoinKey::InviteNotAccepted)]
+    InviteNotAccepted,
+
+    /// The identity log revoked this installation.
+    #[error("{}", keys::JoinKey::InstallationRemoved)]
+    InstallationRemoved,
+
     #[error("Drive error: {0}")]
     Drive(String),
 

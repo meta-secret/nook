@@ -136,6 +136,14 @@ impl ProviderFailureMessageRequest {
         ]
         .into_iter()
         .any(|key| key.as_str() == message)
+            || [
+                keys::JoinKey::InviteKeyringNotVisible,
+                keys::JoinKey::InviteNotPublished,
+                keys::JoinKey::InviteNotAccepted,
+                keys::JoinKey::InstallationRemoved,
+            ]
+            .into_iter()
+            .any(|key| key.as_str() == message)
         {
             return message;
         }
@@ -296,6 +304,27 @@ mod tests {
             ),
         ] {
             assert_eq!(ProviderFailureCause::classify(message), cause, "{message}");
+        }
+    }
+
+    #[test]
+    fn invite_join_refusals_show_their_own_message() {
+        for key in [
+            keys::JoinKey::InviteKeyringNotVisible,
+            keys::JoinKey::InviteNotPublished,
+            keys::JoinKey::InviteNotAccepted,
+            keys::JoinKey::InstallationRemoved,
+        ] {
+            let refused = ProviderFailureMessageRequest {
+                message: key.as_str().to_owned(),
+                operation_failed_key: "operation.failed".to_owned(),
+            };
+            assert_eq!(refused.translation_key(), key.as_str());
+            let embedded = ProviderFailureMessageRequest {
+                message: format!("Drive error: {}", key.as_str()),
+                operation_failed_key: "operation.failed".to_owned(),
+            };
+            assert_eq!(embedded.translation_key(), "operation.failed");
         }
     }
 

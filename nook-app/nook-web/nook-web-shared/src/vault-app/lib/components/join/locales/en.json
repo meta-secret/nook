@@ -2,6 +2,10 @@
   "join": {
     "invite_expired": "This link has expired. Ask the other device for a new invite link.",
     "invite_already_used": "This link was already used on another device. Ask the other device for a new invite link.",
+    "invite_keyring_not_visible": "This account can't see the keyring in the cloud. Sign in with the account the invite was shared with, or share the cloud with this account on the other device.",
+    "invite_not_published": "This invite hasn't reached the cloud yet. Keep the other device open until it syncs, then try again.",
+    "invite_not_accepted": "The keyring didn't accept this invite. Ask the other device for a new invite link.",
+    "installation_removed": "This device was removed from the keyring. Ask the other device for a new invite link.",
     "google_popup_blocked": "Allow the Google sign-in window, then try again.",
     "google_cancelled": "Google sign-in was cancelled. You can try again.",
     "use_saved_account": "Continue with the saved account",
