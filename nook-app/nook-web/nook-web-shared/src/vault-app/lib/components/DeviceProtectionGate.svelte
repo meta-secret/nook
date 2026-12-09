@@ -721,7 +721,7 @@
   }
   .passkey-choices {
     display: grid;
-    width: min(100%, 30rem);
+    width: 100%;
     margin: 1.25rem 0 0;
     gap: 0.75rem;
   }
