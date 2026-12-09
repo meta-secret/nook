@@ -1,6 +1,6 @@
 <!-- What the browser extension does, inside its own setup item: autologin
      leads, told as the three moments of a sign-in, and the other powers
-     follow as quieter rows. Everything here needs the extension. -->
+     follow on one quiet line. Everything here needs the extension. -->
 <script lang="ts">
   import { ArrowRight, Dices, KeyRound, LogIn, Save } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -14,26 +14,14 @@
     I18N_KEYS.IdentityProtectionExtensionSignedIn,
   ]
   const powers = [
-    {
-      title: I18N_KEYS.IdentityProtectionExtensionSaveTitle,
-      detail: I18N_KEYS.IdentityProtectionExtensionSaveDetail,
-      icon: Save,
-    },
-    {
-      title: I18N_KEYS.IdentityProtectionExtensionGenerateTitle,
-      detail: I18N_KEYS.IdentityProtectionExtensionGenerateDetail,
-      icon: Dices,
-    },
-    {
-      title: I18N_KEYS.IdentityProtectionExtensionPasskeyTitle,
-      detail: I18N_KEYS.IdentityProtectionExtensionPasskeyDetail,
-      icon: KeyRound,
-    },
+    { title: I18N_KEYS.IdentityProtectionExtensionSaveTitle, icon: Save },
+    { title: I18N_KEYS.IdentityProtectionExtensionGenerateTitle, icon: Dices },
+    { title: I18N_KEYS.IdentityProtectionExtensionPasskeyTitle, icon: KeyRound },
   ]
 </script>
 
-<ul class="powers" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionPowers)}>
-  <li class="power autologin" data-testid="extension-autologin">
+<div class="powers">
+  <div class="autologin" data-testid="extension-autologin">
     <LogIn class="power-icon size-4" aria-hidden="true" />
     <div class="power-copy">
       <span class="power-title">{vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle)}</span>
@@ -49,41 +37,36 @@
         {/each}
       </ol>
     </div>
-  </li>
-  {#each powers as power (power.title)}
-    <li class="power">
-      <power.icon class="power-icon size-4" aria-hidden="true" />
-      <div class="power-copy">
-        <span class="power-title">{vault.t(power.title)}</span>
-        <span class="power-detail">{vault.t(power.detail)}</span>
-      </div>
-    </li>
-  {/each}
-</ul>
+  </div>
+  <ul class="also" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionPowers)}>
+    {#each powers as power (power.title)}
+      <li><power.icon class="size-3.5 shrink-0" aria-hidden="true" />{vault.t(power.title)}</li>
+    {/each}
+  </ul>
+</div>
 
 <style>
   .powers {
     display: grid;
-    gap: 0.25rem;
+    gap: 0.625rem;
     margin-top: 0.75rem;
     container: powers / inline-size;
   }
-  /* Every row shares one icon column: the framed autologin row and the
-     plain rows below keep their icons on the same edge. */
-  .power {
+  /* Autologin is why most people install the extension: it leads in a
+     framed row with the titanium edge, told as the sign-in itself. */
+  .autologin {
     display: grid;
     grid-template-columns: 1rem minmax(0, 1fr);
     align-items: start;
     gap: 0.75rem;
-    padding: 0.625rem 0.875rem 0.625rem calc(0.875rem + 2px);
-    overflow-wrap: break-word;
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--border);
+    border-inline-start: 2px solid var(--primary);
+    background: var(--muted);
   }
-  .power:not(.autologin) + .power {
-    border-top: 1px solid var(--border);
-  }
-  .power :global(.power-icon) {
+  .autologin :global(.power-icon) {
     margin-top: 0.125rem;
-    color: var(--muted-foreground);
+    color: var(--primary);
   }
   .power-copy {
     display: grid;
@@ -92,28 +75,8 @@
   }
   .power-title {
     color: var(--foreground);
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-  .power-detail {
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    line-height: 1.45;
-  }
-  /* Autologin is why most people install the extension: it leads in a
-     framed row with the titanium edge, told as the sign-in itself. */
-  .autologin {
-    padding-block: 0.875rem;
-    padding-inline-start: 0.875rem;
-    border: 1px solid var(--border);
-    border-inline-start: 2px solid var(--primary);
-    background: var(--muted);
-  }
-  .autologin :global(.power-icon) {
-    color: var(--primary);
-  }
-  .autologin .power-title {
     font-size: 0.875rem;
+    font-weight: 600;
   }
   /* Three equal moments on one ruler: number, a rule to the next moment,
      then the moment itself under it. */
@@ -121,12 +84,12 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
-    margin-top: 0.5rem;
+    margin-top: 0.375rem;
   }
   .moments li {
     display: grid;
     align-content: start;
-    gap: 0.375rem;
+    gap: 0.25rem;
     min-width: 0;
   }
   .moment-head {
@@ -154,6 +117,20 @@
     color: var(--foreground);
     font-size: 0.8125rem;
     line-height: 1.4;
+  }
+  /* The other powers: names only, on one line that wraps when narrow. */
+  .also {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem 1.25rem;
+    padding-inline-start: calc(0.875rem + 2px);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+  .also li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   @container powers (width < 30rem) {
     .moments {
