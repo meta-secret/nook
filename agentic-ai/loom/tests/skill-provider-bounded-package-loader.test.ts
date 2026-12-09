@@ -37,24 +37,33 @@ test('leaves direct finite external package loaders unchanged', async () => {
 });
 
 test('specializes only closed tracked local data modules', async () => {
-  const path = 'nook-app/nook-web/nook-web-app/scripts/generate-i18n-keys.mjs';
-  const modulePath = 'nook-app/nook-web/nook-web-app/src/landing/messages.js';
+  const path = 'scripts/load.mjs';
+  const modulePath = 'data/messages.js';
+  const source = [
+    "import { readFile } from 'node:fs/promises';",
+    "import { resolve } from 'node:path';",
+    "const dataPath = resolve('data/messages.js');",
+    'async function load() {',
+    "  const data = await readFile(dataPath, 'utf8');",
+    "  const url = `data:text/javascript;base64,${Buffer.from(data).toString('base64')}`;",
+    '  return await import(url);',
+    '}',
+  ].join('\n');
   const sources = new Map<string, string>([
-    [path, await Bun.file(join(REPOSITORY_ROOT, path)).text()],
-    [modulePath, await Bun.file(join(REPOSITORY_ROOT, modulePath)).text()],
+    [path, source],
+    [modulePath, "export const message = 'Ready';"],
   ]);
-  const [defaulted2 = ''] = [sources.get(path)];
   const inspection = {
     path,
     roots: new Set<string>(),
-    source: defaulted2,
+    source,
     sources,
   };
   const specialized =
     await SkillProviderBoundedPackageLoaderScenario.specializeBoundedLocalDataLoaders(
       inspection,
     );
-  expect(specialized).toContain("await import('../src/landing/messages.js')");
+  expect(specialized).toContain("await import('../data/messages.js')");
   const sourceInspection = {
     allowUnprovenComputedDataAccess: true as const,
     filePath: path,

@@ -95,7 +95,7 @@ trait LogApi {
 ## 6. Maximize Reuse via Rust
 
 - **Rust-First Domain Assets:** Domain rules live in their portable Rust owner (`nook-auth2` or `nook-core`).
-- Cross-cutting assets such as i18n localization dictionaries and translation utilities live in the dependency-light `nook-app-common` crate.
+- Features own their categorized English and Russian messages. The portable `nook-i18n` crate assembles the bundled catalogs and provides translation utilities.
 - We plan to build CLI tools and mobile clients in the future.
 - Implementing these features in Rust ensures they can be shared across platforms.
 - Relying on TypeScript or other frontend-specific implementations for domain logic or localized resources makes sharing impossible.

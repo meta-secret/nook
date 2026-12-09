@@ -963,12 +963,6 @@ dependencies = [
 [[package]]
 name = "nook-app-common"
 version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "tsify",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "nook-auth2"
@@ -985,6 +979,7 @@ dependencies = [
  "hkdf",
  "nook-app-common",
  "nook-authenticator-domain",
+ "nook-i18n",
  "pbkdf2",
  "percent-encoding",
  "semver",
@@ -1015,6 +1010,17 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "nook-auth2",
+]
+
+[[package]]
+name = "nook-i18n"
+version = "1.0.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]

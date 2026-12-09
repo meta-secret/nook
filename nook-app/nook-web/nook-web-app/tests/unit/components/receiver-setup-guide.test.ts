@@ -1,7 +1,6 @@
 import { render, within } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
 import { ReceiverStage } from '$lib/components/join/receiver-stage'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'

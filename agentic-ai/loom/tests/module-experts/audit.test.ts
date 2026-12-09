@@ -221,6 +221,7 @@ describe('module expert audit', () => {
       'nook-app/nook-platform/nook-companion-core',
       'nook-app/nook-platform/nook-core',
       'nook-app/nook-platform/nook-event-log',
+      'nook-app/nook-platform/nook-i18n',
       'nook-app/nook-platform/nook-replication',
     ]);
     const acceptedArgs: AuditModuleExpertSnapshotScopesArgs = {

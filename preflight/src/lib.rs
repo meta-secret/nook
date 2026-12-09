@@ -164,6 +164,12 @@ impl RustBoundarySources<'_> {
         )?;
         violations.extend(RustBoundarySources::violations_in_tree(
             root,
+            Path::new("nook-app/nook-platform/nook-i18n/src"),
+            "rs",
+            BROWSER_RUST_MARKERS,
+        )?);
+        violations.extend(RustBoundarySources::violations_in_tree(
+            root,
             Path::new("nook-app/nook-platform/nook-core/src"),
             "rs",
             BROWSER_RUST_MARKERS,

@@ -1,6 +1,6 @@
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test, type Page } from './fixtures'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   assertVaultReady,

@@ -27,8 +27,7 @@ import {
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import { FirstRunActions } from '$lib/vault/first-run'
 import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
 import {
   IdentityActionOutcome,

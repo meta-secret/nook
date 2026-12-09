@@ -36,7 +36,6 @@ const EXCLUDED_REPOSITORY_PREFIXES: &[&str] = &[
     "nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm",
     "nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm",
     crate::wasm_web_sources::NEXT_WASM_PACKAGE,
-    "nook-app/nook-platform/nook-app-common/src/generated",
 ];
 
 #[derive(Debug, Eq, PartialEq)]

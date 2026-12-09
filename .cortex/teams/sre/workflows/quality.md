@@ -75,7 +75,7 @@ Use this workflow for quality, CI, and deployment changes.
 6. Preserve these gates unless the task explicitly changes them:
    - `cd nook-app/nook-platform && cargo fmt --all -- --check`
    - `clippy::all` and `clippy::pedantic` are enabled in every Rust project's
-     manifest. Native lint covers `nook-app-common`,
+     manifest. Native lint covers `nook-app-common`, `nook-i18n`,
      `nook-authenticator-domain`, `nook-auth2`, `nook-replication`,
      `nook-event-log`, `nook-companion-core`, and `nook-core`. WASM lint covers
      `nook-companion-wasm` and `nook-wasm` for `wasm32-unknown-unknown`.
@@ -516,7 +516,7 @@ Use this workflow for quality, CI, and deployment changes.
     - Package-specific hosted native, WASM, Dylint, and preflight lanes are the coverage enforcement points; reporting never substitutes for those gates.
 20. **Coverage cache preservation:** Warm the full portable coverage graph with
     one `cargo llvm-cov nextest --no-report` Docker invocation. The graph
-    includes `nook-app-common`, `nook-authenticator-domain`, `nook-auth2`,
+    includes `nook-app-common`, `nook-i18n`, `nook-authenticator-domain`, `nook-auth2`,
     `nook-replication`, `nook-event-log`, `nook-companion-core`, and
     `nook-core`. Subsequent source-level coverage commands must use `--no-clean`
     so they reuse and extend that instrumented target.
