@@ -16,6 +16,7 @@
     onselect: (value: NookAppLocale) => boolean | Promise<boolean>
   } = $props()
 
+  const selected = $derived(LOCALES.find((option) => option.value === locale))
   let open = $state(false)
   let root: HTMLDivElement
   let trigger: HTMLButtonElement
@@ -114,7 +115,7 @@
       }
     }}
   >
-    <span class="uppercase">{locale}</span>
+    {selected?.displayCode}
   </button>
 
   {#if open}
