@@ -728,7 +728,7 @@
   .choice-card {
     display: grid;
     border: 1px solid var(--border);
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
     background: var(--card);
     color: var(--foreground);
     overflow: hidden;
@@ -736,8 +736,6 @@
   }
   .create-card {
     border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
-    background: linear-gradient(180deg, color-mix(in oklab, var(--primary) 7%, var(--card)), var(--card));
-    box-shadow: 0 1px 0 color-mix(in oklab, var(--foreground) 6%, transparent) inset;
   }
   .create-card:has(.choice-main:hover:enabled) {
     border-color: var(--primary);
@@ -765,7 +763,7 @@
     place-items: center;
     width: 2.75rem;
     height: 2.75rem;
-    border-radius: 0.375rem;
+    border-radius: var(--radius);
     background: var(--primary);
     color: var(--primary-foreground);
   }
