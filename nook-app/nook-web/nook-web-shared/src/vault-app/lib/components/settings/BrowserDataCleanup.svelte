@@ -30,7 +30,7 @@
 
 {#if confirming}
   <div
-    class="nk-banner grid w-full min-w-0 gap-3 border-l-destructive bg-destructive/5 p-4"
+    class="nk-banner col-span-full grid w-full min-w-0 gap-3 border-l-destructive bg-destructive/5 p-4"
     data-testid="delete-local-vault-confirmation"
   >
     <p class="text-sm font-medium text-foreground">
