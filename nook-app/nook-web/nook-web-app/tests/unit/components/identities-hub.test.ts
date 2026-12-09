@@ -172,6 +172,7 @@ test('a locked keyring offers browser cleanup only after explicit confirmation',
   expect(props.vault.isAuthenticated).toBe(false)
   expect(view.queryByRole('button', { name: en.settings.cleanup })).toBeFalsy()
   await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(view.getByTestId('keyring-more-options'))
   await fireEvent.click(cleanup())
   expect(view.getByText(en.settings.delete_local_confirm)).toBeTruthy()
   await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))

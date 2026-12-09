@@ -643,9 +643,10 @@ export async function expectSetupLocked(page: Page) {
   await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
     'Unlock this device',
   )
-  await expect(gate.getByRole('button')).toHaveCount(2)
-  const cleanup = gate.getByRole('button', { name: 'Cleanup', exact: true })
-  await expect(cleanup).toBeEnabled()
+  await expect(gate.getByTestId('keyring-more-options')).toHaveAccessibleName(
+    'More options',
+  )
+  await expect(gate.getByTestId('delete-local-vault-button')).toBeHidden()
   const unlock = gate.getByTestId('setup-unlock-device')
   await expect(unlock).toHaveAccessibleName('Unlock')
   await expect(unlock).toBeEnabled()
