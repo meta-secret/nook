@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { Trash2 } from '@lucide/svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import { Button } from '$lib/components/ui/button'
+  import type { VaultState } from '$lib/vault.svelte'
+  import { focusAfterRender } from '../login/focus-after-render'
+
+  let { vault, picker = false }: { vault: VaultState; picker?: boolean } = $props()
+  let confirming = $state(false)
+  let attempted = $state(false)
+  const triggerId = $props.id()
+  const cancelId = triggerId + '-cancel'
+
+  function open() {
+    attempted = false
+    confirming = true
+    void focusAfterRender(cancelId)
+  }
+
+  function cancel() {
+    confirming = false
+    void focusAfterRender(triggerId)
+  }
+
+  async function confirmDeletion() {
+    attempted = true
+    await vault.deleteLocalBrowserData()
+  }
+</script>
+
+{#if confirming}
+  <div
+    class="nk-banner grid gap-3 border-l-destructive bg-destructive/5 p-4"
+    data-testid="delete-local-vault-confirmation"
+  >
+    <p class="text-sm font-medium text-foreground">
+      {vault.t(I18N_KEYS.SettingsDeleteLocalConfirm)}
+    </p>
+    {#if attempted && vault.errorMsg}
+      <p class="text-sm text-destructive" role="alert">{vault.errorMsg}</p>
+    {/if}
+    <div class="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        disabled={vault.isSaving || vault.isInitializing}
+        data-testid="delete-local-vault-confirm"
+        onclick={confirmDeletion}
+      >
+        <Trash2 class="size-3.5" />
+        {vault.isSaving
+          ? vault.t(I18N_KEYS.SettingsDeletingLocal)
+          : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={vault.isSaving}
+        id={cancelId}
+        data-testid="delete-local-vault-cancel"
+        onclick={cancel}
+      >
+        {vault.t(I18N_KEYS.CommonCancel)}
+      </Button>
+    </div>
+  </div>
+{:else}
+  <Button
+    type="button"
+    variant="outline"
+    size="sm"
+    class="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'w-full justify-start' : 'justify-self-start'}"
+    disabled={vault.isInitializing || vault.isSaving}
+    id={triggerId}
+    data-testid="delete-local-vault-button"
+    onclick={open}
+  >
+    <Trash2 class="size-3.5" />
+    {vault.t(picker ? I18N_KEYS.SettingsCleanup : I18N_KEYS.SettingsDeleteLocalButton)}
+  </Button>
+{/if}

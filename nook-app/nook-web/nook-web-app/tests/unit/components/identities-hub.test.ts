@@ -162,6 +162,29 @@ test('only the current keyring renders, with distinct choices for matching label
   expect(chooser.getAttribute('aria-expanded')).toBe('false')
 })
 
+test('a locked keyring offers browser cleanup only after explicit confirmation', async () => {
+  const { view, props } = workspace()
+  props.vault.isInitializing = false
+  const erase = vi
+    .spyOn(props.vault, 'deleteLocalBrowserData')
+    .mockResolvedValue()
+  const cleanup = () => view.getByRole('button', { name: en.settings.cleanup })
+  expect(props.vault.isAuthenticated).toBe(false)
+  expect(view.queryByRole('button', { name: en.settings.cleanup })).toBeFalsy()
+  await fireEvent.click(view.getByTestId('identity-switcher'))
+  await fireEvent.click(cleanup())
+  expect(view.getByText(en.settings.delete_local_confirm)).toBeTruthy()
+  await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))
+  expect(document.activeElement).toBe(cleanup())
+  expect(erase).not.toHaveBeenCalled()
+  await fireEvent.click(cleanup())
+  await fireEvent.click(
+    view.getByRole('button', { name: en.settings.delete_local_confirm_button }),
+  )
+  expect(erase).toHaveBeenCalledOnce()
+  expect(props.onUseIdentity).not.toHaveBeenCalled()
+})
+
 test('a remote preview does not switch the session and can be dismissed', async () => {
   const { view, props, current, remote } = workspace()
   const chooser = view.getByTestId('identity-switcher')

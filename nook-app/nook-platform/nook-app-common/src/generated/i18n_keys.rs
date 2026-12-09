@@ -2759,6 +2759,7 @@ pub const SESSION_IDLE_WARNING: &str = "session.idle_warning";
 pub const SETTINGS_ACTIVE_PROVIDER: &str = "settings.active_provider";
 pub const SETTINGS_ADD_PROVIDER: &str = "settings.add_provider";
 pub const SETTINGS_ADD_SYNC_PROVIDER: &str = "settings.add_sync_provider";
+pub const SETTINGS_CLEANUP: &str = "settings.cleanup";
 pub const SETTINGS_DANGER_ZONE: &str = "settings.danger_zone";
 pub const SETTINGS_DELETE_LOCAL_BUTTON: &str = "settings.delete_local_button";
 pub const SETTINGS_DELETE_LOCAL_CONFIRM: &str = "settings.delete_local_confirm";

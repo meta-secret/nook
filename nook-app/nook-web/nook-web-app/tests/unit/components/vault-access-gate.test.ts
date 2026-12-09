@@ -2,8 +2,18 @@ import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { tick } from 'svelte'
-import { DeviceProtectionStatus, get_translation_catalog } from '$app-wasm'
+import {
+  DeviceProtectionStatus,
+  get_translation_catalog,
+  NookVaultManager,
+} from '$app-wasm'
 import { ok } from 'neverthrow'
+import {
+  browserDataLifecycle,
+  LocalBrowserDataDeletionOutcome,
+  LocalDataRecoverySupportOutcome,
+  NookDatabaseCleanupOutcome,
+} from '$lib/runtime/browser-data'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import {
   EnrollmentCloudAccess,
@@ -385,5 +395,39 @@ describe('vault access gate', () => {
       'Provider startup failed',
     )
     expect(view.queryAllByTestId('login-gate')).toHaveLength(0)
+  })
+
+  test('a failed startup can clear browser data without an active manager', async () => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(enLocale)
+    vault.errorMsg = 'Local catalog unavailable'
+    vault.isInitializing = false
+    expect(vault.hasManager).toBe(false)
+    const erase = vi
+      .spyOn(NookVaultManager.prototype, 'delete_local_browser_data')
+      .mockResolvedValue()
+    vi.spyOn(
+      browserDataLifecycle,
+      'requireLocalDataRecoverySupport',
+    ).mockReturnValue(ok(LocalDataRecoverySupportOutcome.Available))
+    vi.spyOn(browserDataLifecycle, 'deleteLocalBrowserData').mockImplementation(
+      async (clearDatabases) => {
+        const result = await clearDatabases()
+        expect(result._unsafeUnwrap()).toBe(NookDatabaseCleanupOutcome.Cleared)
+        return ok(LocalBrowserDataDeletionOutcome.Cleared)
+      },
+    )
+    const view = gate(vault, false)
+    await fireEvent.click(
+      view.getByRole('button', { name: enLocale.settings.cleanup }),
+    )
+    expect(erase).not.toHaveBeenCalled()
+    await fireEvent.click(
+      view.getByRole('button', {
+        name: enLocale.settings.delete_local_confirm_button,
+      }),
+    )
+    await waitFor(() => expect(erase).toHaveBeenCalledOnce())
+    expect(vault.hasManager).toBe(false)
   })
 })

@@ -635,7 +635,7 @@ export async function openVaultPanelAndUnlock(page: Page, storeId = '') {
   }
 }
 
-/** The protected setup page exposes one way to unlock and no vault identities. */
+/** The locked setup offers unlock and confirmed browser cleanup before showing identities. */
 export async function expectSetupLocked(page: Page) {
   const gate = page.getByTestId('setup-locked-device')
   await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -643,7 +643,9 @@ export async function expectSetupLocked(page: Page) {
   await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
     'Unlock this device',
   )
-  await expect(gate.getByRole('button')).toHaveCount(1)
+  await expect(gate.getByRole('button')).toHaveCount(2)
+  const cleanup = gate.getByRole('button', { name: 'Cleanup', exact: true })
+  await expect(cleanup).toBeEnabled()
   const unlock = gate.getByTestId('setup-unlock-device')
   await expect(unlock).toHaveAccessibleName('Unlock')
   await expect(unlock).toBeEnabled()

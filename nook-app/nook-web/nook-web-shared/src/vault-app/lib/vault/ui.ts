@@ -12,7 +12,7 @@ import {
   NookDatabaseCleanupOutcome,
   RemoteLocalBrowserDataDeletionOutcome,
 } from "$lib/runtime/browser-data";
-import { set_vault_session_locked } from "$app-wasm";
+import { NookVaultManager, set_vault_session_locked } from "$app-wasm";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import { WorkspaceRoute, WorkspaceLocation } from "$lib/app/workspace-route";
 
@@ -190,8 +190,7 @@ export class VaultWorkspaceActions {
 
   async deleteLocalData(): Promise<void> {
     const state = this.state;
-    if (!state.hasManager || state.isSaving || state.localDataDeletionStarted)
-      return;
+    if (state.isSaving || state.localDataDeletionStarted) return;
     state.errorMsg = "";
     state.dismissSuccess();
     state.isSaving = true;
@@ -201,11 +200,6 @@ export class VaultWorkspaceActions {
         state.errorMsg = state.t(supported.error.translationKey);
         return;
       }
-      const admitted = state.admitManager();
-      if (admitted.isErr()) {
-        state.errorMsg = state.t(admitted.error.translationKey);
-        return;
-      }
       await state.waitForStorageChain();
       state.stopIdleSessionTracking();
       state.stopVaultSync();
@@ -213,7 +207,17 @@ export class VaultWorkspaceActions {
       const deletion = await browserDataLifecycle.deleteLocalBrowserData(
         async () => {
           try {
-            await admitted.value.delete_local_browser_data();
+            const admitted = state.admitManager();
+            // A damaged local catalog can stop startup before it opens a manager.
+            // A fresh manager can erase storage without reading that catalog.
+            const manager = admitted.isOk()
+              ? admitted.value
+              : new NookVaultManager();
+            try {
+              await manager.delete_local_browser_data();
+            } finally {
+              if (admitted.isErr()) manager.free();
+            }
             return storageOk(NookDatabaseCleanupOutcome.Cleared);
           } catch {
             return storageErr(

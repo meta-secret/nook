@@ -13,6 +13,7 @@
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import { InviteDestination } from '$lib/components/join/receiver-stage'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
+  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
     ExtensionConnectIntentKind,
@@ -181,6 +182,8 @@
   /** An identity unlocked without a vault opened one of its pages. */
   const identityPages = new IdentityPages(untrack(() => vault))
 
+  const startupWithoutManager = $derived(!vault.hasManager && !vault.isInitializing)
+
   function identityTransitionPending(): boolean {
     return vault.identityTransitionPending
   }
@@ -194,7 +197,7 @@
 </script>
 
 <div class="space-y-6">
-  {#if showAccessGate || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
+  {#if showAccessGate || startupWithoutManager || vault.errorMsg || sentinelInvitationOpen() || identityTransitionPending()}
     {#if vault.enrollmentFromUrlPending}
       {#key vault.prefillEnrollmentCode}
         {#key vault.deviceProtectionReady ? vault.sessionEpoch : 'locked'}
@@ -274,6 +277,8 @@
         onCreateSentinelGenesisPublicKeyAnnouncement={onCreateSentinelParticipantKey}
         onCreateSentinelGenesisParticipantResponse={onCreateSentinelParticipantResponse}
       />
+    {:else if startupWithoutManager}
+      <BrowserDataCleanup {vault} picker />
     {/if}
     <VaultStatusBar
       {vault}
