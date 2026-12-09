@@ -273,12 +273,14 @@ impl TranslationCatalog {
     pub fn translate_with_replacements<K: TranslationKey>(
         request: TranslateWithReplacementsRequest<'_, K>,
     ) -> String {
-        Self::translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
-            catalog_json: request.catalog_json,
-            locale: request.locale,
-            replacements: request.replacements,
-            key: request.key.as_str(),
-        })
+        CatalogApplication::Full.translate_with_replacements_dynamic(
+            TranslateWithReplacementsRequest {
+                catalog_json: request.catalog_json,
+                locale: request.locale,
+                replacements: request.replacements,
+                key: request.key.as_str(),
+            },
+        )
     }
 
     /// Accepts translation paths supplied at runtime.
@@ -286,7 +288,7 @@ impl TranslationCatalog {
     pub fn translate_with_replacements_dynamic(
         request: TranslateWithReplacementsRequest<'_, &str>,
     ) -> String {
-        CatalogApplication::Full.translate_with_replacements_dynamic(request)
+        CatalogApplication::Full.translate_with_legacy_replacements(request)
     }
 }
 
@@ -545,6 +547,35 @@ mod tests {
                 key: ProviderPickerKey::GoogleDrive
             }),
             ProviderPickerKey::GoogleDrive.as_str()
+        );
+    }
+
+    #[test]
+    fn typed_templates_preserve_inserted_text_and_legacy_dynamic_calls_keep_ordered_replacement() {
+        let catalog_json = r#"{"common":{"back":"{participant} — {vault}"}}"#;
+        let replacements = [
+            ("participant".to_owned(), "{vault}".to_owned()),
+            ("vault".to_owned(), "Home".to_owned()),
+        ];
+        assert_eq!(
+            TranslationCatalog::translate_with_replacements(TranslateWithReplacementsRequest {
+                catalog_json,
+                locale: "en",
+                key: CommonKey::Back,
+                replacements: &replacements,
+            }),
+            "{vault} — Home"
+        );
+        assert_eq!(
+            TranslationCatalog::translate_with_replacements_dynamic(
+                TranslateWithReplacementsRequest {
+                    catalog_json,
+                    locale: "en",
+                    key: CommonKey::Back.as_str(),
+                    replacements: &replacements,
+                }
+            ),
+            "Home — Home"
         );
     }
 
