@@ -296,14 +296,13 @@
 
 <style>
   .keyring {
-    border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--border));
+    border-left: 2px solid var(--primary);
     border-radius: var(--radius);
     background: var(--card);
-    transition: border-color 120ms;
+    transition: background-color 120ms;
   }
-  .keyring:hover,
-  .keyring[open] {
-    border-color: var(--primary);
+  .keyring > summary:hover {
+    background: color-mix(in oklab, var(--card), var(--foreground) 5%);
   }
   .keyring > summary {
     display: grid;
@@ -325,11 +324,11 @@
   .keyring-mark {
     display: grid;
     place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 2.5rem;
+    height: 2.5rem;
     border-radius: var(--radius);
-    background: var(--primary);
-    color: var(--primary-foreground);
+    background: var(--muted);
+    color: var(--foreground);
   }
   .identity {
     display: grid;
@@ -369,16 +368,12 @@
   .chevron-box {
     display: grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    width: 1.5rem;
     color: var(--muted-foreground);
-    transition: color 120ms, border-color 120ms;
+    transition: color 120ms;
   }
   summary:hover .chevron-box {
     color: var(--foreground);
-    border-color: var(--muted-foreground);
   }
   .chevron-box :global(.chevron) {
     transition: transform 150ms;
@@ -388,7 +383,7 @@
   }
   .keyring-details {
     padding: 0.875rem 1rem 1rem;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--setup-rule);
     container-type: inline-size;
   }
   .membership-actions {

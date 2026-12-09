@@ -433,7 +433,7 @@
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
     </p>
   {:else if choices && choices.isOk() && choices.value.length}
-    <div class="slot keyrings" data-testid="setup-identity-list">
+    <div class="keyrings" data-testid="setup-identity-list">
         {#each choices.value as choice (choice.identity.identityId)}
           <GuidedInventoryKeyring
             {vault}
@@ -461,8 +461,7 @@
   <IdentityJoinKeyGate {vault} onRequested={() => read(source)} />
   {#if !connectionPending && !waiting && result && (newShare || (choices && choices.isOk()))}
     {#if listed.length}<OptionDivider {vault} />{/if}
-    <div class:slot={!listed.length}>
-      <button
+    <button
         type="button"
         class={listed.length ? 'create-card alt' : 'create-card lead'}
         data-testid="guided-inventory-backup"
@@ -502,7 +501,6 @@
           aria-hidden="true"
         />
       </button>
-    </div>
   {/if}
   {#if onEdit && !waiting}<button
       type="button"
@@ -576,11 +574,6 @@
   .inventory-refresh:disabled {
     opacity: 0.5;
   }
-  .slot {
-    padding: 0.5rem;
-    border: 1px dashed var(--setup-dim);
-    border-radius: var(--radius);
-  }
   .keyrings {
     display: grid;
     gap: 0.5rem;
@@ -592,24 +585,20 @@
     gap: 0.875rem;
     width: 100%;
     padding: 0.875rem 1rem;
-    border: 1px solid var(--border);
+    border: 0;
+    border-left: 2px solid transparent;
     border-radius: var(--radius);
     background: transparent;
     color: var(--foreground);
     text-align: start;
-    transition: border-color 120ms, background-color 120ms;
+    transition: background-color 120ms, border-color 120ms;
   }
   .create-card.lead {
-    border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
+    border-left-color: var(--primary);
     background: var(--card);
   }
   .create-card:hover:enabled {
-    border-color: var(--muted-foreground);
-    background: var(--accent);
-  }
-  .create-card.lead:hover:enabled {
-    border-color: var(--primary);
-    background: var(--card);
+    background: color-mix(in oklab, var(--card), var(--foreground) 5%);
   }
   .create-card:focus-visible {
     outline: 2px solid var(--ring);
@@ -621,15 +610,11 @@
   .create-icon {
     display: grid;
     place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 2.5rem;
+    height: 2.5rem;
     border-radius: var(--radius);
     background: var(--muted);
     color: var(--foreground);
-  }
-  .lead .create-icon {
-    background: var(--primary);
-    color: var(--primary-foreground);
   }
   .create-text {
     display: grid;
@@ -647,17 +632,25 @@
   }
   .create-card.alt {
     gap: 0.75rem;
-    padding: 0.625rem 1rem;
+    padding: 0.5rem 1rem;
   }
   .alt .create-icon {
-    width: 2.25rem;
-    height: 2.25rem;
+    width: 2rem;
+    height: 2rem;
+    border: 1px dashed var(--setup-dim);
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+  .alt:hover:enabled .create-icon {
+    border-style: solid;
+    color: var(--foreground);
   }
   .alt .create-text {
     font-size: 0.75rem;
   }
   .alt .create-text strong {
     font-size: 0.9375rem;
+    font-weight: 500;
   }
   .create-card :global(.create-chevron) {
     color: var(--muted-foreground);
