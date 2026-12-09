@@ -2778,6 +2778,7 @@ pub const SETTINGS_DEVICES: &str = "settings.devices";
 pub const SETTINGS_DEVICES_DESC: &str = "settings.devices_desc";
 pub const SETTINGS_IMPORT_EXPORT: &str = "settings.import_export";
 pub const SETTINGS_LANGUAGE: &str = "settings.language";
+pub const SETTINGS_MORE_OPTIONS: &str = "settings.more_options";
 pub const SETTINGS_NEW_NAME_PLACEHOLDER: &str = "settings.new_name_placeholder";
 pub const SETTINGS_PUBLIC_KEY: &str = "settings.public_key";
 pub const SETTINGS_QR_INSTRUCTIONS: &str = "settings.qr_instructions";

@@ -69,15 +69,15 @@
 {:else}
   <Button
     type="button"
-    variant="outline"
+    variant={picker ? 'ghost' : 'outline'}
     size="sm"
-    class="min-h-11 w-fit max-w-full justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+    class="min-h-11 w-fit max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'h-auto gap-2 px-2 text-start whitespace-normal' : 'border-destructive/40'}"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"
     onclick={open}
   >
-    <Trash2 class="size-3.5" />
+    <Trash2 class="size-4 shrink-0" aria-hidden="true" />
     {vault.t(picker ? I18N_KEYS.SettingsCleanup : I18N_KEYS.SettingsDeleteLocalButton)}
   </Button>
 {/if}
