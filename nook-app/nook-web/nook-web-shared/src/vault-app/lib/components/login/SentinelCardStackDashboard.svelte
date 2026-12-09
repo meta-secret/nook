@@ -67,6 +67,11 @@
 
   const t: VaultState["t"] = (request) => vault.t(request);
 
+  const currentParticipant = $derived<Parameters<typeof t>[0]>({
+    key: I18N_KEYS.LoginSentinelCardStackNamedParticipant,
+    replacements: { name: t(I18N_KEYS.LoginSentinelCardStackThisDevice), number: "01" },
+  });
+
   function rosterLabel(key: I18nKey) {
     const request: Parameters<typeof t>[0] = {
       key,
@@ -353,8 +358,7 @@
             </span>
             <span class="min-w-0">
               <b class="block truncate text-sm">
-                {t(I18N_KEYS.LoginSentinelCardStackThisDevice)} ·
-                {t(I18N_KEYS.LoginSentinelCardStackParticipant)} 01
+                {t(currentParticipant)}
               </b>
               <span
                 class="mt-1 block truncate font-mono text-[10px] text-muted-foreground"
