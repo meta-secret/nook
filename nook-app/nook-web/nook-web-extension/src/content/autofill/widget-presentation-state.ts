@@ -1,4 +1,7 @@
-import { type WebsiteLoginMatchAvailability } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import {
+  type WidgetLoginMatches,
+  type WidgetLoginDescription,
+} from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   BROWSER_MESSAGE_KEYS,
   type BrowserMessageKey,
@@ -55,10 +58,12 @@ export type WidgetVaultPresentation =
   | { readonly kind: WidgetVaultPresentationKind.Locked }
   | {
       readonly kind: WidgetVaultPresentationKind.NoMatchingCredential
+      readonly description: WidgetLoginDescription
       readonly count: 0
     }
   | {
       readonly kind: WidgetVaultPresentationKind.CredentialAvailable
+      readonly description: WidgetLoginDescription
       readonly count: number
     }
   | { readonly kind: WidgetVaultPresentationKind.Unavailable }
@@ -89,7 +94,7 @@ export class SavedLoginPresentation {
 
 export type WidgetVaultPresentationProjectionArgs = {
   readonly vaultConnection: PilotVaultConnection
-  readonly loginMatches: WebsiteLoginMatchAvailability
+  readonly loginMatches: WidgetLoginMatches
 }
 
 /** Owns the browser-facing projection of Rust login-match availability. */
@@ -135,10 +140,12 @@ export class WidgetVaultPresentationProjection {
         return loginMatches.count === 0
           ? {
               kind: WidgetVaultPresentationKind.NoMatchingCredential,
+              description: loginMatches.description,
               count: 0,
             }
           : {
               kind: WidgetVaultPresentationKind.CredentialAvailable,
+              description: loginMatches.description,
               count: loginMatches.count,
             }
       default:
@@ -160,11 +167,8 @@ export function savedLoginDescriptionKey(
     case WidgetVaultPresentationKind.Locked:
       return BROWSER_MESSAGE_KEYS.WidgetUnlockThenContinue
     case WidgetVaultPresentationKind.NoMatchingCredential:
-      return BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription
     case WidgetVaultPresentationKind.CredentialAvailable:
-      return presentation.count === 1
-        ? BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription
-        : BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription
+      return presentation.description
     case WidgetVaultPresentationKind.Unavailable:
       return BROWSER_MESSAGE_KEYS.WidgetLoginUnavailableDescription
   }

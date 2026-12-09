@@ -118,7 +118,7 @@ pub use authentication_workflow_response::{
     AuthenticationWorkflowSnapshotResponseWire, AuthenticationWorkflowSnapshotWire,
     WebsiteLoginMatchAvailability, WebsiteLoginMatchAvailabilityKind,
     WebsiteLoginMatchAvailabilityWire, WebsiteLoginMatchAvailabilityWithCountWire,
-    WebsiteLoginMatchAvailabilityWithoutCountWire,
+    WebsiteLoginMatchAvailabilityWithoutCountWire, WidgetLoginDescription, WidgetLoginMatches,
 };
 pub use authenticator_backup_attach_response::{
     AuthenticatorBackupAttachResponse, AuthenticatorBackupAttachResponseDecodeError,
