@@ -40,6 +40,7 @@ Every place that offers "Add a device" opens this.
     backLabel,
     onOpenSync,
     onBackToCloud,
+    onCloudStep,
     skipLabel,
     selectedCloud = '',
     deviceCount = 0,
@@ -58,6 +59,8 @@ Every place that offers "Add a device" opens this.
     /** Add a sync provider so the identity has a cloud copy. */
     onOpenSync: () => void
     onBackToCloud?: () => void
+    /** Leave this guided invite for the cloud step it followed. */
+    onCloudStep?: () => void
     /** Only setup offers an immediate exit to its existing Done destination. */
     skipLabel?: string
     selectedCloud?: string
@@ -198,15 +201,13 @@ Every place that offers "Add a device" opens this.
   })
 </script>
 
-{#snippet cloudBack()}
-  {#if onBackToCloud}
-    <SetupDockBack
-      label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
-      testId="setup-back-to-cloud"
-      disabled={isBusy}
-      onBack={onBackToCloud}
-    />
-  {/if}
+{#snippet cloudBack(back: () => void)}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+    testId="setup-back-to-cloud"
+    disabled={isBusy}
+    onBack={back}
+  />
 {/snippet}
 
 {#snippet done()}
@@ -214,7 +215,7 @@ Every place that offers "Add a device" opens this.
     type="button"
     variant={guidedMount ? 'ghost' : 'default'}
     class={guidedMount
-      ? 'device-setup-secondary'
+      ? 'device-setup-primary min-h-11 px-6'
       : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
     data-testid="add-device-done"
     onclick={() => leave(onBack)}
@@ -403,7 +404,9 @@ Every place that offers "Add a device" opens this.
     >
       {#snippet navigation()}
         {#if onBackToCloud}
-          {@render cloudBack()}
+          {@render cloudBack(onBackToCloud)}
+        {:else if onCloudStep}
+          {@render cloudBack(onCloudStep)}
         {:else if !showSkip}
           <SetupDockBack
             label={returnLabel}

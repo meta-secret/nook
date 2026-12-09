@@ -288,4 +288,11 @@ export class GuidedKeyringInviteActions {
     this.vault.guidedKeyringInvite = false;
     new WorkspaceLocation(WorkspaceRoute.Identities).navigate();
   }
+
+  /** Return to the cloud step the invite followed. */
+  backToCloud(): void {
+    this.vault.clearEnrollmentCode();
+    this.vault.guidedKeyringInvite = false;
+    WorkspaceLocation.cloudSetup.navigate();
+  }
 }

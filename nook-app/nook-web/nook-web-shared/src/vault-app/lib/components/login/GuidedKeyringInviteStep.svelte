@@ -77,6 +77,7 @@
       {selectedCloud}
       deviceCount={activeMember.deviceCount}
       onBack={() => actions.leave()}
+      onCloudStep={() => actions.backToCloud()}
       onOpenSync={manageAccounts}
       onManageAccounts={manageAccounts}
     />

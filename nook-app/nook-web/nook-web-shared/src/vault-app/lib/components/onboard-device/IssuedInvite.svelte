@@ -143,9 +143,7 @@
 </script>
 
 {#snippet issuedPhrase()}
-  <div
-    class="flex flex-wrap items-center justify-between gap-x-3 border border-border bg-background px-3 py-2"
-  >
+  <div class="phrase-field">
     <div class="min-w-0">
       <span
         bind:this={phrase}
@@ -155,7 +153,7 @@
     </div>
     <button
       type="button"
-      class="device-setup-secondary inline-flex min-h-9 items-center gap-2 text-xs font-medium"
+      class="phrase-copy"
       data-testid="onboard-copy-passphrase-btn"
       aria-label={vault.t(
         copied === CopiedInviteField.Phrase
@@ -303,13 +301,13 @@
       {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
     </p>
     {@render issuedPhrase()}
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="invite-finish">
       {@render done()}
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         data-testid="onboard-clear-code-btn"
-        class="device-setup-secondary"
+        class="new-invite"
         onclick={onNewInvite}
       >
         <RefreshCw size={16} aria-hidden="true" />{vault.t(
@@ -321,10 +319,71 @@
 </ol>
 
 <style>
-  .phrase-instruction {
+  .phrase-instruction,
+  .phrase-field,
+  .invite-finish {
     margin-inline-start: var(--invite-inset);
+  }
+  .phrase-instruction {
     font-size: 0.875rem;
     color: var(--setup-quiet, var(--muted-foreground));
+  }
+  .phrase-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    border-left: 2px solid var(--primary);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .phrase-field :global(.nk-passphrase) {
+    font-size: 1rem;
+    letter-spacing: 0.01em;
+  }
+  .phrase-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: border-color 120ms, color 120ms;
+  }
+  .phrase-copy:hover {
+    border-color: var(--muted-foreground);
+    color: var(--foreground);
+  }
+  .phrase-copy:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .invite-finish {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block-start: 0.25rem;
+  }
+  .invite-finish :global(.new-invite) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding-inline: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-decoration: none;
+  }
+  .invite-finish :global(.new-invite:hover) {
+    color: var(--foreground);
+    background: transparent;
   }
   .issued-account {
     display: grid;
