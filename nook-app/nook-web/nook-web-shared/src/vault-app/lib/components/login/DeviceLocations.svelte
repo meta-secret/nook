@@ -214,6 +214,16 @@
   }
   .locations:not(.compact) .connector {
     gap: 0;
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
+  }
+  .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
+    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
+  }
+  .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
+  }
+  .locations.receiving .connector:nth-child(2) {
+    margin-inline: 14px;
   }
   .locations:not(.compact) .connector:nth-child(4) {
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
