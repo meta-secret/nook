@@ -346,28 +346,7 @@ class DockerizedRustContract {
   formatterContext(): void {
     const temporary = mkdtempSync(join(tmpdir(), "nook-format-context-"));
     try {
-      const formatterRoot = join(temporary, "formatter");
-      mkdirSync(formatterRoot);
-      for (const file of [
-        "package.json",
-        "bun.lock",
-        "format.sh",
-        "prettier-default.json",
-        "prettier-shared-typescript.json",
-        "prettier-web.json",
-        "prettier-skill.json",
-      ]) {
-        writeFileSync(
-          join(formatterRoot, file),
-          this.read(join(".github/formatting", file)),
-        );
-      }
-      const install = spawnSync(
-        "bun",
-        ["install", "--frozen-lockfile", "--ignore-scripts"],
-        { cwd: formatterRoot, encoding: "utf8" },
-      );
-      expect(install.status, install.stderr).toBe(0);
+      const formatterRoot = join(this.root, ".github/formatting");
       const shared =
         "nook-app/nook-web/nook-web-shared/src/vault-app/fixture.ts";
       const skill =
