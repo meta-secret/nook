@@ -47,6 +47,16 @@ tasks:
         --out-dir "../../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next"
         -- --locked --features next-vault-generation
 
+  wasm:build:native:
+    desc: Build both WASM packages on the host with the incremental dev profile (seconds after the first build; no Docker, no tests).
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    cmds:
+      - rm -f "{{.WEB_SHARED_ROOT}}/src/vault-app/lib/nook-wasm/.wasm-source-sha256" "{{.WEB_SHARED_ROOT}}/src/extension/nook-companion-wasm/.wasm-source-sha256"
+      - cd "{{.PLATFORM_ROOT}}" && wasm-pack build nook-wasm --dev --target web --out-dir "../../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm" --out-name nook_wasm
+      - cd "{{.PLATFORM_ROOT}}" && wasm-pack build nook-companion-wasm --dev --target web --out-dir "../../nook-web/nook-web-shared/src/extension/nook-companion-wasm" --out-name nook_companion_wasm
+      - echo no-opt > "{{.WEB_SHARED_ROOT}}/src/vault-app/lib/nook-wasm/nook-wasm-build-mode"
+
   _wasm:build:fast:
     desc: Alias for _wasm:build (default dev mode skips wasm-opt).
     cmds:

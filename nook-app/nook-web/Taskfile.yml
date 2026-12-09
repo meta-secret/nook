@@ -256,6 +256,19 @@ tasks:
     cmds:
       - task: docker:web:dev:fast
 
+  web:dev:native:
+    desc: Start the trusted-HTTPS Svelte dev server on the host (no Docker, no tests). Rebuild WASM with `task wasm:build:native`.
+    deps:
+      - web:https:setup
+      - wasm:build:native
+    env:
+      VITE_BASE: "{{.VITE_BASE}}"
+      NOOK_LOCAL_HTTPS: "1"
+      NOOK_LOCAL_HTTPS_CERT_PATH: "{{.LOCAL_HTTPS_DIR}}/localhost.pem"
+      NOOK_LOCAL_HTTPS_KEY_PATH: "{{.LOCAL_HTTPS_DIR}}/localhost-key.pem"
+    cmds:
+      - cd "{{.WEB_ROOT}}" && bun install --frozen-lockfile && bun run dev
+
   web:https:setup:
     desc: Generate localhost TLS material in Docker and trust its CA on the host.
     deps:
