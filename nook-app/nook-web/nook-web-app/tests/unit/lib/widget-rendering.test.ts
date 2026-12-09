@@ -1,6 +1,7 @@
 /// <reference types="chrome" />
 
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 import {
   AuthenticationWorkflowAction,
   classify_authentication_authenticator_setup_batch,
@@ -95,7 +96,11 @@ class SavedLoginWidgetFixture {
     WidgetOpeningFailureFixture.TransportError,
   ]
   static readonly existingMatches: ReadonlyArray<WidgetMatchFixture> = [
-    { kind: 'ready', count: 1 },
+    {
+      kind: 'ready',
+      count: 1,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
+    },
     { kind: 'locked' },
     { kind: 'unavailable' },
   ]
@@ -386,7 +391,11 @@ describe('saved-login empty state', () => {
       workflow,
       facts,
       factsBindingToken: 'approved-observation',
-      loginMatches: { kind: 'ready', count: 0 },
+      loginMatches: {
+        kind: 'ready',
+        count: 0,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
+      },
       savedLoginActionAvailable: false,
       vaultConnection: { kind: PilotVaultConnectionKind.Connected },
     }
@@ -444,7 +453,11 @@ describe('saved-login empty state', () => {
         workflow,
         facts,
         factsBindingToken: 'approved-observation',
-        loginMatches: { kind: 'ready', count: 0 },
+        loginMatches: {
+          kind: 'ready',
+          count: 0,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
+        },
         savedLoginActionAvailable: false,
         vaultConnection: { kind: PilotVaultConnectionKind.Connected },
       }
@@ -540,7 +553,13 @@ describe('saved-login empty state', () => {
 
 describe('passkey workflow saved-login fallback', () => {
   test('renders and invokes saved login for ready matches', async () => {
-    await renderPasskeyWidget({ loginMatches: { kind: 'ready', count: 2 } })
+    await renderPasskeyWidget({
+      loginMatches: {
+        kind: 'ready',
+        count: 2,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+      },
+    })
 
     const savedLogin = savedLoginButton()
     if (savedLogin) savedLogin.click()
@@ -565,7 +584,14 @@ describe('passkey workflow saved-login fallback', () => {
       Parameters<
         typeof authenticationWidgetRenderer.renderWidget
       >[0]['loginMatches']
-    > = [{ kind: 'ready', count: 0 }, { kind: 'unavailable' }]
+    > = [
+      {
+        kind: 'ready',
+        count: 0,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
+      },
+      { kind: 'unavailable' },
+    ]
     for (const loginMatches of unavailableMatches) {
       document.body.replaceChildren()
       await renderPasskeyWidget({ loginMatches })
@@ -578,7 +604,13 @@ describe('passkey workflow saved-login fallback', () => {
       kind: 'open',
       request: { approval: {} },
     }
-    await renderPasskeyWidget({ loginMatches: { kind: 'ready', count: 2 } })
+    await renderPasskeyWidget({
+      loginMatches: {
+        kind: 'ready',
+        count: 2,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+      },
+    })
     const primary = document.querySelector<HTMLButtonElement>(
       'button[data-primary="true"]',
     )
