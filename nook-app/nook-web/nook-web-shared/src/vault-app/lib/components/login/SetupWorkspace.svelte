@@ -118,6 +118,10 @@
   .setup-panel {
     margin-top: 0;
   }
+  /* Step captions belong to the diagram: keep them tight under it. */
+  .guide :global(.locations) {
+    padding-bottom: 8px;
+  }
   .step-navigation,
   .setup-panel h2,
   .actions {
@@ -127,7 +131,7 @@
   .step-navigation {
     display: flex;
     align-items: center;
-    margin-block: 0.5rem 0.75rem;
+    margin-block: 1.75rem 0.75rem;
   }
   .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
