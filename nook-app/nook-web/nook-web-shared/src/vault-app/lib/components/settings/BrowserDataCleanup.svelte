@@ -28,27 +28,25 @@
   }
 </script>
 
-{#if confirming && picker}
-  <!-- In the menu the trigger turns into the confirmation; closing the menu cancels. -->
-  <div class="grid w-full min-w-0 gap-2" data-testid="delete-local-vault-confirmation">
-    <Button
-      type="button"
-      variant="destructive"
-      class="min-h-11 w-full justify-start gap-2.5 px-2.5"
-      disabled={vault.isSaving || vault.isInitializing}
-      id={cancelId}
-      data-testid="delete-local-vault-confirm"
-      onclick={confirmDeletion}
-    >
-      <Trash2 class="size-4 shrink-0" aria-hidden="true" />
-      {vault.isSaving
-        ? vault.t(I18N_KEYS.SettingsDeletingLocal)
-        : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
-    </Button>
-    {#if attempted && vault.errorMsg}
-      <p class="px-2.5 text-sm text-destructive" role="alert">{vault.errorMsg}</p>
-    {/if}
-  </div>
+{#if picker}
+  <!-- In the menu the item is the action: one click clears this browser. -->
+  <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    class="h-auto min-h-11 w-full max-w-full justify-start gap-2.5 rounded-md px-2.5 py-2 text-start whitespace-normal text-destructive hover:bg-destructive/10 hover:text-destructive"
+    disabled={vault.isInitializing || vault.isSaving}
+    data-testid="delete-local-vault-confirm"
+    onclick={confirmDeletion}
+  >
+    <Trash2 class="size-4 shrink-0" aria-hidden="true" />
+    {vault.isSaving
+      ? vault.t(I18N_KEYS.SettingsDeletingLocal)
+      : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
+  </Button>
+  {#if attempted && vault.errorMsg}
+    <p class="px-2.5 pb-1 text-sm text-destructive" role="alert">{vault.errorMsg}</p>
+  {/if}
 {:else if confirming}
   <div
     class="nk-banner col-span-full grid w-full min-w-0 gap-3 border-l-destructive bg-destructive/5 p-4"
@@ -90,15 +88,15 @@
 {:else}
   <Button
     type="button"
-    variant={picker ? 'ghost' : 'outline'}
+    variant="outline"
     size="sm"
-    class="min-h-11 max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'h-auto w-full justify-start gap-2.5 rounded-md px-2.5 py-2 text-start whitespace-normal' : 'w-fit border-destructive/40'}"
+    class="min-h-11 max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive w-fit border-destructive/40"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"
     onclick={open}
   >
     <Trash2 class="size-4 shrink-0" aria-hidden="true" />
-    {vault.t(picker ? I18N_KEYS.SettingsCleanup : I18N_KEYS.SettingsDeleteLocalButton)}
+    {vault.t(I18N_KEYS.SettingsDeleteLocalButton)}
   </Button>
 {/if}

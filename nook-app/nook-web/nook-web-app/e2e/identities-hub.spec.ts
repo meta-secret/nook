@@ -107,16 +107,7 @@ test.describe('identities hub', () => {
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('identity-switcher').click()
     await page.getByTestId('keyring-more-options').click()
-    const cleanup = page.getByRole('button', {
-      name: enLocale.settings.cleanup,
-      exact: true,
-    })
-    await cleanup.click()
-    // Closing the menu cancels the pending cleanup.
-    await page.getByTestId('keyring-more-options').click()
     expect(await listLocalVaultEntries(page)).toEqual(vaults)
-    await page.getByTestId('keyring-more-options').click()
-    await cleanup.click()
     await Promise.all([
       page.waitForURL((url) => url.pathname === '/setup'),
       page.getByTestId('delete-local-vault-confirm').click(),
