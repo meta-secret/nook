@@ -1012,6 +1012,10 @@ RUN cargo fmt --all -- --check
 # Validate every committed locale projection against the authored sources. The
 # early-loading selector additionally uses the wasm32 target and Binaryen.
 FROM rust-base AS i18n-codegen-check
+# The checked-in selector is byte-for-byte reproducible with this compiler patch.
+ENV RUSTUP_TOOLCHAIN=1.97.0
+RUN rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal \
+      --component clippy,rustfmt,llvm-tools-preview --target wasm32-unknown-unknown
 WORKDIR /meta-secret/nook
 COPY tools/i18n-codegen tools/i18n-codegen
 COPY nook-app nook-app
@@ -1020,9 +1024,10 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     cargo fmt --manifest-path tools/i18n-codegen/Cargo.toml -- --check \
     && cargo clippy --manifest-path tools/i18n-codegen/Cargo.toml --locked --all-targets -- -D warnings \
     && cargo run --manifest-path tools/i18n-codegen/Cargo.toml --locked -- check \
-    && cargo run --manifest-path tools/i18n-codegen/Cargo.toml --locked -- check-selector \
+    && cargo llvm-cov test --locked -p nook-i18n-codegen --manifest-path tools/i18n-codegen/Cargo.toml --no-report \
+    && cargo llvm-cov run --locked --manifest-path tools/i18n-codegen/Cargo.toml --no-report -- check-selector \
     && floor="$(jq -er '.package_lines_percent["nook-i18n-codegen"] | numbers' nook-app/nook-platform/nook-core/coverage-floor.json)" \
-    && cargo llvm-cov test --locked -p nook-i18n-codegen --manifest-path tools/i18n-codegen/Cargo.toml --fail-under-lines "$floor" \
+    && cargo llvm-cov report -p nook-i18n-codegen --manifest-path tools/i18n-codegen/Cargo.toml --fail-under-lines "$floor" \
     && nook-sccache-report i18n-codegen-check \
     && install -D /dev/null /opt/nook/i18n-codegen-checked
 
