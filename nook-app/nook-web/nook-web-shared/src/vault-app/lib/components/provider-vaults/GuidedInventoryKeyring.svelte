@@ -327,7 +327,7 @@
     width: 2.5rem;
     height: 2.5rem;
     border-radius: var(--radius);
-    background: var(--muted);
+    background: var(--background);
     color: var(--foreground);
   }
   .identity {
@@ -381,18 +381,24 @@
   .keyring[open] .chevron-box :global(.chevron) {
     transform: rotate(180deg);
   }
+  /* Details nest under the keyring name, aligned with its text column. */
   .keyring-details {
-    padding: 0.875rem 1rem 1rem;
-    border-top: 1px solid var(--setup-rule);
+    display: grid;
+    gap: 0.75rem;
+    padding: 0 1rem 1rem 4.375rem;
     container-type: inline-size;
+  }
+  @media (max-width: 30rem) {
+    .keyring-details {
+      padding-inline-start: 1rem;
+    }
   }
   .membership-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    justify-content: flex-end;
+    justify-content: flex-start;
     align-items: center;
-    margin-top: 0.75rem;
   }
   .membership-actions:empty {
     display: none;
@@ -400,8 +406,8 @@
   .standing {
     color: var(--setup-quiet);
     overflow-wrap: anywhere;
-    margin-block-end: 0.5rem;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
   .keyring-details button.membership {
     display: inline-flex;
@@ -409,7 +415,8 @@
     justify-content: center;
     gap: 0.5rem;
     width: auto;
-    padding-inline: 0.75rem;
+    min-height: 2.5rem;
+    padding-inline: 1rem;
     font-size: 0.875rem;
   }
   @container (max-width: 24rem) {
