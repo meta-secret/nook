@@ -71,7 +71,7 @@
     type="button"
     variant={picker ? 'ghost' : 'outline'}
     size="sm"
-    class="min-h-11 w-fit max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'h-auto gap-2 px-2 text-start whitespace-normal' : 'border-destructive/40'}"
+    class="min-h-11 max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'h-auto w-full justify-start gap-2.5 rounded-md px-2.5 py-2 text-start whitespace-normal' : 'w-fit border-destructive/40'}"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"
