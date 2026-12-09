@@ -19,7 +19,7 @@ import {
   AuthenticationWorkflowAction,
   AuthenticationWorkflowKind,
   type AuthenticationPageObservationFacts,
-  type WebsiteLoginMatchAvailability,
+  type WidgetLoginMatches,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 
 import {
@@ -83,7 +83,7 @@ type RenderWidgetArgs = {
   snapshot: AuthenticationWorkflowSnapshotView
   workflow: PasswordFormObservation
   facts: AuthenticationPageObservationFacts
-  loginMatches: WebsiteLoginMatchAvailability
+  loginMatches: WidgetLoginMatches
   vaultConnection: PilotVaultConnection
   factsBindingToken: string | false
   savedLoginActionAvailable: boolean
