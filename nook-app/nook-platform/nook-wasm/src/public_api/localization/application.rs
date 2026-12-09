@@ -8,7 +8,7 @@ use nook_i18n::{
     CatalogApplication, ResolveErrorMessageRequest, SupportedAppLocale,
     TranslateFromCatalogRequest, TranslateWithReplacementsRequest,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
@@ -19,6 +19,22 @@ impl ConfiguredVaultApplication {
             VaultApplication::Sentinel => CatalogApplication::Sentinel,
             VaultApplication::Extension => CatalogApplication::Extension,
             VaultApplication::UnifiedDevelopment => CatalogApplication::Full,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NookStoredLocale {
+    Missing,
+    Saved { value: String },
+}
+
+impl NookStoredLocale {
+    fn value(&self) -> Option<&str> {
+        match self {
+            Self::Missing => None,
+            Self::Saved { value } => Some(value),
         }
     }
 }
@@ -58,11 +74,11 @@ pub fn supported_app_locales() -> Result<Ts<NookLocaleOptions>, JsError> {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn resolve_preferred_app_locale(
-    saved: Option<String>,
+    saved: &Ts<NookStoredLocale>,
     tags: Vec<String>,
 ) -> Result<Ts<NookAppLocale>, JsError> {
     Ok(
-        SupportedAppLocale::preferred(saved.as_deref(), tags.iter().map(String::as_str))
+        SupportedAppLocale::preferred(saved.decode()?.value(), tags.iter().map(String::as_str))
             .encode()?,
     )
 }
