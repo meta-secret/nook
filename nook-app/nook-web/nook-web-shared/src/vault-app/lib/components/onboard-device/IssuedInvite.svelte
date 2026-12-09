@@ -333,10 +333,9 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem 0.75rem;
-    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    gap: 0.375rem 0.75rem;
+    padding: 0.375rem 0.375rem 0.375rem 1rem;
     border-left: 2px solid var(--primary);
-    border-radius: var(--radius);
     background: var(--card);
   }
   .phrase-field :global(.nk-passphrase) {
@@ -347,10 +346,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    min-height: 2.25rem;
-    padding-inline: 0.75rem;
+    min-height: 2.75rem;
+    padding-inline: 1rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     font-weight: 500;
@@ -375,8 +373,8 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    min-height: 2.5rem;
-    padding-inline: 0.5rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     text-decoration: none;
