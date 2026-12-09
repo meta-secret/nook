@@ -15,7 +15,6 @@ device invite; the guided invite can also add the account it is about to invite.
   } from './authorized-accounts-panel-state'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import {
-    Check,
     RefreshCw,
     UserMinus,
     UserPlus,
@@ -347,71 +346,66 @@ device invite; the guided invite can also add the account it is about to invite.
               : I18N_KEYS.AddDeviceShareHintDrive,
           )}
         </p>
-        <div
-          class="account-tiles"
-          {...accounts.length
-            ? { 'data-testid': 'authorized-accounts-list' }
-            : {}}
-        >
-          {#each accounts as account (account.accessId)}
-            {@const allowed = invitable(account)}
-            <label class="account-tile" class:blocked={!allowed}>
-              <input
-                type="radio"
-                class="sr-only"
-                name="{fieldId}-account"
-                checked={allowed &&
-                  selection.kind === SharedJoinerSelectionKind.Selected &&
-                  selection.email === account.email}
-                disabled={!allowed || disabled}
-                aria-labelledby="{fieldId}-{account.accessId}-email"
-                aria-describedby="{fieldId}-{account.accessId}-role"
-                data-testid="authorized-account-pick-{account.email}"
-                onchange={() => pick(account)}
-              />
-              <span class="account-initial" aria-hidden="true"
-                >{account.email.charAt(0).toUpperCase()}</span
-              >
-              <span class="account-text">
-                <span id="{fieldId}-{account.accessId}-email">{account.email}</span>
-                <small id="{fieldId}-{account.accessId}-role" class="account-role"
-                  >{accessLabel(account)}{#if isSelf(account)}
-                    · {vault.t(I18N_KEYS.AddDeviceAccountYou)}{/if}</small
+        {#if accounts.length}
+          <div class="account-list" data-testid="authorized-accounts-list">
+            {#each accounts as account (account.accessId)}
+              {@const allowed = invitable(account)}
+              <label class="account-row" class:blocked={!allowed}>
+                <input
+                  type="radio"
+                  class="sr-only"
+                  name="{fieldId}-account"
+                  checked={allowed &&
+                    selection.kind === SharedJoinerSelectionKind.Selected &&
+                    selection.email === account.email}
+                  disabled={!allowed || disabled}
+                  aria-labelledby="{fieldId}-{account.accessId}-email"
+                  aria-describedby="{fieldId}-{account.accessId}-role"
+                  data-testid="authorized-account-pick-{account.email}"
+                  onchange={() => pick(account)}
+                />
+                <span class="account-initial" aria-hidden="true"
+                  >{account.email.charAt(0).toUpperCase()}</span
                 >
-              </span>
-              <span class="account-check" aria-hidden="true"
-                ><Check size={14} strokeWidth={2.5} /></span
-              >
-            </label>
-          {/each}
-          {#if isICloud}
-            <button
-              type="button"
-              class="account-tile add-tile"
-              disabled={busy || disabled}
-              data-testid="authorized-accounts-manage-icloud"
-              onclick={() => void manageICloud()}
-            >
-              <span class="account-initial" aria-hidden="true"
-                ><UserPlus size={16} /></span
-              >
-              {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
-            </button>
-          {:else if !addingAccount}
-            <button
-              type="button"
-              class="account-tile add-tile"
-              disabled={busy || disabled}
-              data-testid="authorized-accounts-add-open"
-              onclick={() => void openAdd()}
-            >
-              <span class="account-initial" aria-hidden="true"
-                ><UserPlus size={16} /></span
-              >
-              {vault.t(I18N_KEYS.AddDeviceAddAccount)}
-            </button>
-          {/if}
-        </div>
+                <span class="account-text">
+                  <span id="{fieldId}-{account.accessId}-email"
+                    >{account.email}</span
+                  >
+                  <small
+                    id="{fieldId}-{account.accessId}-role"
+                    class="account-role"
+                    >{accessLabel(account)}{#if isSelf(account)}
+                      · {vault.t(I18N_KEYS.AddDeviceAccountYou)}{/if}</small
+                  >
+                </span>
+                <span class="account-radio" aria-hidden="true"></span>
+              </label>
+            {/each}
+          </div>
+        {/if}
+        {#if isICloud}
+          <button
+            type="button"
+            class="add-person"
+            disabled={busy || disabled}
+            data-testid="authorized-accounts-manage-icloud"
+            onclick={() => void manageICloud()}
+          >
+            <UserPlus size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
+          </button>
+        {:else if !addingAccount}
+          <button
+            type="button"
+            class="add-person"
+            disabled={busy || disabled}
+            data-testid="authorized-accounts-add-open"
+            onclick={() => void openAdd()}
+          >
+            <UserPlus size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AddDeviceAddAccount)}
+          </button>
+        {/if}
         {#if addingAccount && !isICloud}
           <div
             class="add-account"
@@ -674,49 +668,47 @@ device invite; the guided invite can also add the account it is about to invite.
     gap: 0.625rem;
     min-width: 0;
   }
-  /* Accounts sit on the panel as pickable tiles: no field, no dropdown. */
-  .account-tiles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+  /* One choice among the people with access: a full-width list of equal
+     rows. The picked person carries the titanium edge of the passphrase field. */
+  .account-list {
+    display: grid;
     min-width: 0;
-  }
-  .account-tile {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    max-width: 100%;
-    min-height: 3.25rem;
-    padding: 0.5rem 1rem 0.5rem 0.5rem;
     border: 1px solid var(--setup-dim);
     background: var(--setup-canvas);
+  }
+  .account-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.875rem;
+    min-height: 3.5rem;
+    padding: 0.5rem 1rem 0.5rem 0.75rem;
+    border-inline-start: 2px solid transparent;
     color: var(--setup-ink);
     cursor: pointer;
-    transition:
-      border-color 120ms,
-      background-color 120ms;
+    transition: background-color 120ms;
   }
-  .account-tile:hover:not(.blocked) {
-    border-color: var(--setup-quiet);
+  .account-row + .account-row {
+    border-top: 1px solid var(--setup-rule);
+  }
+  .account-row:hover:not(.blocked) {
     background: var(--setup-action);
   }
-  .account-tile:has(input:checked) {
-    border-color: var(--setup-ink);
+  .account-row:has(input:checked) {
+    border-inline-start-color: var(--primary);
     background: var(--setup-action);
   }
-  .account-tile:has(input:focus-visible) {
+  .account-row:has(input:focus-visible) {
     outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
-  .account-tile.blocked {
+  .account-row.blocked {
     cursor: not-allowed;
-    opacity: 0.6;
+    color: var(--setup-quiet);
   }
   .account-initial {
     display: grid;
     place-items: center;
-    flex: none;
     width: 2.25rem;
     height: 2.25rem;
     background: var(--setup-action);
@@ -724,9 +716,12 @@ device invite; the guided invite can also add the account it is about to invite.
     font-weight: 600;
     clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
   }
-  .account-tile:has(input:checked) .account-initial {
+  .account-row:has(input:checked) .account-initial {
     background: var(--setup-ink);
     color: var(--setup-canvas);
+  }
+  .account-row.blocked .account-initial {
+    opacity: 0.5;
   }
   .account-text {
     display: grid;
@@ -743,42 +738,57 @@ device invite; the guided invite can also add the account it is about to invite.
     max-width: 62ch;
     line-height: 1.45;
   }
-  .account-check {
+  /* A single-choice mark: a square with a filled core, not a checkbox tick. */
+  .account-radio {
     display: grid;
     place-items: center;
-    flex: none;
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 1px solid var(--setup-dim);
-    color: transparent;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1px solid var(--setup-quiet);
   }
-  .account-tile:has(input:checked) .account-check {
-    border-color: var(--setup-signal);
-    background: var(--setup-signal);
-    color: var(--setup-canvas);
-  }
-  /* The add slot reads as an empty tile: dashed, quieter than an account. */
-  .add-tile {
-    border-style: dashed;
+  .account-radio::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
     background: transparent;
+  }
+  .account-row:has(input:checked) .account-radio {
+    border-color: var(--setup-ink);
+  }
+  .account-row:has(input:checked) .account-radio::after {
+    background: var(--setup-ink);
+  }
+  .account-row.blocked .account-radio {
+    border-style: dashed;
+    opacity: 0.5;
+  }
+  /* Adding a person is the secondary action: quieter and smaller than a row. */
+  .add-person {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    justify-self: start;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem 1rem;
+    border: 1px dashed var(--setup-dim);
     color: var(--setup-quiet);
     font-size: 0.875rem;
+    transition:
+      border-color 120ms,
+      color 120ms;
   }
-  .add-tile:enabled:hover {
+  .add-person:enabled:hover {
     border-style: solid;
+    border-color: var(--setup-quiet);
     color: var(--setup-ink);
   }
-  .add-tile:focus-visible {
+  .add-person:focus-visible {
     outline: 2px solid var(--setup-signal);
     outline-offset: 2px;
   }
-  .add-tile:disabled {
+  .add-person:disabled {
     cursor: not-allowed;
     opacity: 0.55;
-  }
-  .add-tile .account-initial {
-    background: transparent;
-    color: inherit;
   }
   .add-account {
     display: grid;
