@@ -503,8 +503,6 @@ export const I18N_KEYS = {
   DeviceProtectionExistingPasskeyAlternative: 'device_protection.existing_passkey_alternative',
   DeviceProtectionExistingPasskeyAlternativeAction: 'device_protection.existing_passkey_alternative_action',
   DeviceProtectionExistingPasskeyHint: 'device_protection.existing_passkey_hint',
-  DeviceProtectionFirstRunCreateHint: 'device_protection.first_run_create_hint',
-  DeviceProtectionFirstRunExistingHint: 'device_protection.first_run_existing_hint',
   DeviceProtectionMigrationDescription: 'device_protection.migration_description',
   DeviceProtectionModeAntiHackerDescription: 'device_protection.mode_anti_hacker_description',
   DeviceProtectionModeAntiHackerTitle: 'device_protection.mode_anti_hacker_title',
