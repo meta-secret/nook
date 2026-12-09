@@ -1,12 +1,9 @@
-import {
-  StoredAppLocaleInputKind,
-  StoredAppLocaleParseKind,
-  type StoredAppLocaleInput,
-  type NookAppLocale,
-  extensionWasmRuntime,
-} from './nook-wasm'
+import { type NookAppLocale, extensionWasmRuntime } from './nook-wasm'
 
-import { translate_from_catalog } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import {
+  translate_extension_key,
+  translate_extension_key_with_replacements,
+} from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 
 import {
   I18N_KEYS,
@@ -75,8 +72,6 @@ export type ExtensionI18n = {
   t: (request: ExtensionTranslationRequest) => string
 }
 
-type ExtensionLanguageTagCandidates = string[]
-
 /** Owns this browser host’s resources and interaction lifecycle. */
 class ExtensionLocaleCatalog {
   constructor(private readonly browser: typeof globalThis) {}
@@ -85,14 +80,11 @@ class ExtensionLocaleCatalog {
     return { kind: ExtensionTranslationRequestKind.Plain, key }
   }
 
-  private readSavedLocale(): StoredAppLocaleInput {
+  private readSavedLocale(): string {
     try {
-      const value = this.browser.localStorage.getItem(NOOK_LOCALE_STORAGE_KEY)
-      return value
-        ? { kind: StoredAppLocaleInputKind.Stored, value }
-        : { kind: StoredAppLocaleInputKind.Missing }
+      return this.browser.localStorage.getItem(NOOK_LOCALE_STORAGE_KEY) ?? ''
     } catch {
-      return { kind: StoredAppLocaleInputKind.Missing }
+      return ''
     }
   }
 
@@ -116,31 +108,15 @@ class ExtensionLocaleCatalog {
     ].flatMap((language) => (typeof language === 'string' ? [language] : []))
   }
 
-  private uniqueLanguageTags(tags: ExtensionLanguageTagCandidates): string[] {
-    return [...new Set(tags)]
-  }
-
   async resolveExtensionLocale(): Promise<NookAppLocale> {
-    const savedLocale = await extensionWasmRuntime.parseStoredAppLocale(
-      this.readSavedLocale(),
-    )
-    if (savedLocale.kind === StoredAppLocaleParseKind.Supported) {
-      return savedLocale.locale
-    }
-
-    const languageTagCandidates: ExtensionLanguageTagCandidates = [
-      ...this.chromeUiLanguages(),
-      ...this.navigatorLanguages(),
-    ]
-    return extensionWasmRuntime.selectExtensionAppLocale(
-      this.uniqueLanguageTags(languageTagCandidates),
-    )
+    return extensionWasmRuntime.selectExtensionAppLocale({
+      saved: this.readSavedLocale(),
+      languages: [...this.chromeUiLanguages(), ...this.navigatorLanguages()],
+    })
   }
 
   async initializeExtensionI18n(): Promise<ExtensionI18n> {
     const locale = await this.resolveExtensionLocale()
-    const catalog =
-      await extensionWasmRuntime.getResolvedTranslationCatalog(locale)
 
     if ('document' in this.browser) {
       this.browser.document.documentElement.lang = locale
@@ -149,17 +125,15 @@ class ExtensionLocaleCatalog {
     return {
       locale,
       t(request) {
-        let text = translate_from_catalog(catalog, locale, request.key)
-        if (
-          request.kind === ExtensionTranslationRequestKind.WithReplacements ||
-          request.kind ===
-            ExtensionTranslationRequestKind.SelectedWithReplacements
-        ) {
-          for (const [name, value] of Object.entries(request.replacements)) {
-            text = text.replaceAll(`{${name}}`, value)
-          }
+        if ('replacements' in request) {
+          return translate_extension_key_with_replacements(
+            locale,
+            request.key,
+            Object.keys(request.replacements),
+            Object.values(request.replacements),
+          )
         }
-        return text
+        return translate_extension_key(locale, request.key)
       },
     }
   }

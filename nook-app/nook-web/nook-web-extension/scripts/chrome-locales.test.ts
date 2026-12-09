@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildChromeLocales } from './chrome-locales'
+import { copyChromeLocales } from './chrome-locales'
 
 type ChromeMessage = { readonly message: string }
 type ChromeMessageFields = { readonly message: typeof Schema.String }
@@ -71,14 +71,7 @@ class PilotChromeLocalesFixture {
   }
 
   private buildAndAssert(distDir: string) {
-    const request: Parameters<typeof buildChromeLocales>[0] = {
-      appCommonLocalesRoot: join(
-        import.meta.dir,
-        '../../../nook-platform/nook-app-common/locales',
-      ),
-      distDir,
-    }
-    return Effect.tryPromise(() => buildChromeLocales(request)).pipe(
+    return Effect.tryPromise(() => copyChromeLocales(distDir)).pipe(
       Effect.andThen(
         Effect.forEach(PilotChromeLocalesFixture.locales, (locale) => {
           const assertion: PilotLocaleAssertion = { ...locale, distDir }

@@ -146,14 +146,14 @@ class WorkflowUi {
   }
 
   translatedMessage(key: BrowserMessageKey): string {
-    return chrome.i18n.getMessage(key) || 'Nook'
+    return chrome.i18n.getMessage(key)
   }
 
   translatedMessageWithSubstitution({
     key,
     substitution,
   }: TranslatedMessageWithSubstitutionArgs): string {
-    return chrome.i18n.getMessage(key, substitution) || 'Nook'
+    return chrome.i18n.getMessage(key, substitution)
   }
 
   async loadPilotVaultConnection(): Promise<PilotVaultConnection> {

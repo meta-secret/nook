@@ -8,7 +8,7 @@ import {
 } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import packageJson from '../package.json'
-import { buildChromeLocales } from './chrome-locales'
+import { copyChromeLocales } from './chrome-locales'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
 import { extensionVaultTargetFromEnvironment } from './vault-target'
 import {
@@ -31,13 +31,6 @@ const projectRoot = resolve(import.meta.dir, '..')
 const webGroupRoot = resolve(projectRoot, '..')
 const webRoot = join(webGroupRoot, 'nook-web-app')
 const sharedRoot = join(webGroupRoot, 'nook-web-shared')
-const appCommonLocalesRoot = join(
-  webGroupRoot,
-  '..',
-  'nook-platform',
-  'nook-app-common',
-  'locales',
-)
 const distDir = join(projectRoot, 'dist')
 // NOOK_EXTENSION_VAULT names the one Simple vault this build pairs with.
 const vaultTarget = extensionVaultTargetFromEnvironment()
@@ -274,7 +267,7 @@ await Promise.all([
   buildSveltePage(ExtensionPageBuild.Pages),
   buildSveltePage(ExtensionPageBuild.LoginPicker),
   buildSveltePage(ExtensionPageBuild.PersonalPicker),
-  buildChromeLocales({ appCommonLocalesRoot, distDir }),
+  copyChromeLocales(distDir),
 ])
 
 const manifestArgs: CreateExtensionManifestArgs = {
