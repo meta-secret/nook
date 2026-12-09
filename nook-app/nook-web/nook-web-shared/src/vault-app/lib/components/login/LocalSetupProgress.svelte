@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { Check, LoaderCircle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -10,6 +11,7 @@
     completedThrough = 0,
     pending = false,
     pendingLabel = '',
+    navigation,
   }: {
     vault: VaultState
     current: 1 | 2 | 3
@@ -17,6 +19,8 @@
     completedThrough?: number
     pending?: boolean
     pendingLabel?: string
+    /** Back control that shares the row with the sub-step progress. */
+    navigation?: Snippet
   } = $props()
   const labels = $derived([
     vault.t(I18N_KEYS.FirstRunGuideProtectDevice),
@@ -29,7 +33,7 @@
   ])
 </script>
 
-<ol
+{#snippet progress()}<ol
   class="local-progress"
   class:choosing={choosingStorage}
   role="list"
@@ -59,9 +63,48 @@
         >{/if}
     </li>
   {/each}
-</ol>
+</ol>{/snippet}
+
+{#if navigation}
+  <div class="local-progress-row">
+    <nav
+      class="step-navigation"
+      aria-label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
+      data-testid="setup-navigation"
+    >
+      {@render navigation()}
+    </nav>
+    {@render progress()}
+  </div>
+{:else}
+  {@render progress()}
+{/if}
 
 <style>
+  .local-progress-row {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.75rem, 2.5vw, 1.25rem);
+    width: 100%;
+  }
+  .step-navigation {
+    flex: none;
+  }
+  .step-navigation :global(.setup-dock-back) {
+    border: 1px dashed var(--setup-dim);
+    padding-inline: 0.875rem;
+  }
+  .step-navigation :global(.setup-dock-back:enabled:hover) {
+    background: var(--setup-action);
+    border-color: var(--setup-ink);
+  }
+  .step-navigation :global(.setup-dock-back:disabled) {
+    opacity: 0.55;
+  }
+  .local-progress-row .local-progress {
+    flex: 1;
+    min-width: 0;
+  }
   .local-progress {
     display: grid;
     width: 100%;

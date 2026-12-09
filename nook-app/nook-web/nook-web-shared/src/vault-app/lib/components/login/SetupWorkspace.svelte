@@ -354,11 +354,11 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  .actions:has(> :global(.local-progress)) {
+  .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
     border-top: 0;
     padding-top: 0.5rem;
   }
-  .actions.anchored:not(:has(> :global(.local-progress)))::before {
+  .actions.anchored:not(:has(> :global(:is(.local-progress, .local-progress-row))))::before {
     content: '';
     position: absolute;
     --underline-width: min(40px, var(--marker));

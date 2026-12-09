@@ -94,21 +94,23 @@
   }
 </script>
 
+{#snippet backControl()}
+  <SetupDockBack
+    label={vault.t(
+      visible === 1
+        ? I18N_KEYS.WorkspaceBackToIdentities
+        : I18N_KEYS.CommonBack,
+    )}
+    testId="setup-local-back"
+    disabled={busy}
+    onBack={back}
+  />
+{/snippet}
+
 <DeviceSetupGuide {vault} step={1} localReady={current === 3}>
-  {#snippet navigation()}
-    <SetupDockBack
-      label={vault.t(
-        visible === 1
-          ? I18N_KEYS.WorkspaceBackToIdentities
-          : I18N_KEYS.CommonBack,
-      )}
-      testId="setup-local-back"
-      disabled={busy}
-      onBack={back}
-    />
-  {/snippet}
   <LocalSetupProgress
     {vault}
+    navigation={backControl}
     current={visible}
     {choosingStorage}
     completedThrough={current === 3 ? 3 : 1}
