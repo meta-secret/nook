@@ -36,6 +36,7 @@ const wasmCrates = [
   'nook-companion-wasm',
   'nook-companion-core',
   'nook-app-common',
+  'nook-i18n',
   'nook-core',
   'nook-authenticator-domain',
   'nook-auth2',
@@ -76,6 +77,22 @@ const runStep = async (
   )
   return exitCode === 0
 }
+
+const generateLocaleResources = (): Promise<boolean> =>
+  runStep('Generate Rust localization resources', () =>
+    Bun.spawn(
+      [
+        'cargo',
+        'run',
+        '--locked',
+        '--manifest-path',
+        join(repoRoot, 'tools/i18n-codegen/Cargo.toml'),
+        '--',
+        'generate',
+      ],
+      { stdout: 'inherit', stderr: 'inherit' },
+    ),
+  )
 
 const buildWasm = (): Promise<boolean> =>
   runStep('WASM (dev, no wasm-opt)', () =>
@@ -406,8 +423,8 @@ const launchBrowser = async (): Promise<void> => {
   )
 }
 
-type PendingWork = { rust: boolean; extension: boolean }
-const pending: PendingWork = { rust: false, extension: false }
+type PendingWork = { locales: boolean; rust: boolean; extension: boolean }
+const pending: PendingWork = { locales: false, rust: false, extension: false }
 // Queue edits made during the initial build and browser launch.
 let building = true
 enum DebounceKind {
@@ -422,10 +439,13 @@ let debounce: Debounce = { kind: DebounceKind.Idle }
 const drain = async (): Promise<void> => {
   if (building) return
   building = true
-  while (pending.rust || pending.extension) {
-    const rust = pending.rust
+  while (pending.locales || pending.rust || pending.extension) {
+    const locales = pending.locales
+    const rust = pending.rust || locales
+    pending.locales = false
     pending.rust = false
     pending.extension = false
+    if (locales && !(await generateLocaleResources())) continue
     const wasmOk = rust ? await buildWasm() : true
     if (wasmOk && (await buildExtension())) {
       await reloadExtension().catch((error: unknown) =>
@@ -440,6 +460,7 @@ const drain = async (): Promise<void> => {
 }
 
 const schedule = (work: Partial<PendingWork>): void => {
+  pending.locales ||= work.locales === true
   pending.rust ||= work.rust === true
   pending.extension ||= work.extension === true
   if (debounce.kind === DebounceKind.Scheduled) clearTimeout(debounce.timer)
@@ -450,6 +471,32 @@ const schedule = (work: Partial<PendingWork>): void => {
 }
 
 const watchSources = (): void => {
+  watch(join(repoRoot, 'nook-app'), { recursive: true }, (_event, fileName) => {
+    if (!fileName) return
+    const segments = fileName.split(sep)
+    if (
+      segments.includes('node_modules') ||
+      segments.includes('target') ||
+      segments.includes('dist')
+    )
+      return
+    const locale =
+      segments.at(-2) === 'locales' &&
+      /^(en|ru)\.json$/.test(segments.at(-1) ?? '')
+    if (
+      locale ||
+      fileName === join('nook-platform', 'nook-i18n', 'catalogs.rs')
+    )
+      schedule({ locales: true })
+  })
+  watch(
+    join(repoRoot, 'tools', 'i18n-codegen'),
+    { recursive: true },
+    (_event, fileName) => {
+      if (fileName && !fileName.split(sep).includes('target'))
+        schedule({ locales: true })
+    },
+  )
   watch(platformRoot, { recursive: true }, (_event, fileName) => {
     if (!fileName) return
     const [crate = ''] = fileName.split(sep)
@@ -477,7 +524,7 @@ const watchSources = (): void => {
 watchSources()
 // Returning browser tabs reconnect immediately. Serve the shell only once its
 // generated bindings and Rust translation catalog are ready.
-if (!(await buildWasm())) process.exit(1)
+if (!(await generateLocaleResources()) || !(await buildWasm())) process.exit(1)
 const vite = startVite()
 const localS3 = startLocalS3()
 // The local S3 server finishes its own shutdown before the loop exits, so its
@@ -504,7 +551,7 @@ if (!(await buildExtension())) {
 }
 await launchBrowser()
 building = false
-if (pending.rust || pending.extension) await drain()
+if (pending.locales || pending.rust || pending.extension) await drain()
 log(
   'Watching for changes — keys: [r] rebuild all, [e] rebuild extension, [q] quit',
 )

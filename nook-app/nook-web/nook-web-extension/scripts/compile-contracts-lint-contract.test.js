@@ -32,9 +32,6 @@ afterAll(() => {
 const extensionPackagePath = fileURLToPath(
   new URL('../package.json', import.meta.url),
 )
-const i18nGeneratorPath = fileURLToPath(
-  new URL('../../nook-web-app/scripts/generate-i18n-keys.mjs', import.meta.url),
-)
 const namedSuccessContractTestPath = fileURLToPath(
   new URL('./named-success-contract.test.js', import.meta.url),
 )
@@ -99,10 +96,6 @@ describe('focused compile-contract lint configs', () => {
     const packageSource = readFileSync(extensionPackagePath, 'utf8')
     expect(packageSource).toContain(
       "--ignore-pattern '**/__compile-contracts-*/**'",
-    )
-    const i18nGeneratorSource = readFileSync(i18nGeneratorPath, 'utf8')
-    expect(i18nGeneratorSource).toContain(
-      "entry.name.startsWith('__compile-contracts-')",
     )
     const namedSuccessContractTestSource = readFileSync(
       namedSuccessContractTestPath,

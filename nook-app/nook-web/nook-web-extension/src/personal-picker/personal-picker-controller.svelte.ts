@@ -1,4 +1,5 @@
 import { Effect, Schema } from 'effect'
+import { BROWSER_MESSAGE_KEYS } from '../lib/browser-message-keys'
 import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
 import {
   PersonalFillMessageType,
@@ -18,14 +19,17 @@ import {
  * The picker's Chrome message names, generated from the shared locale
  * catalog. Reading them through chrome.i18n keeps WASM out of this page.
  */
-export enum PersonalPickerMessage {
-  Title = 'personalPickerTitle',
-  Description = 'personalPickerDescription',
-  Unnamed = 'personalPickerUnnamed',
-  Loading = 'personalPickerLoading',
-  NoResults = 'personalPickerNoResults',
-  Failed = 'personalPickerFailed',
-}
+export const PersonalPickerMessage = {
+  Title: BROWSER_MESSAGE_KEYS.PersonalPickerTitle,
+  Description: BROWSER_MESSAGE_KEYS.PersonalPickerDescription,
+  Unnamed: BROWSER_MESSAGE_KEYS.PersonalPickerUnnamed,
+  Loading: BROWSER_MESSAGE_KEYS.PersonalPickerLoading,
+  NoResults: BROWSER_MESSAGE_KEYS.PersonalPickerNoResults,
+  Failed: BROWSER_MESSAGE_KEYS.PersonalPickerFailed,
+} as const
+
+export type PersonalPickerMessage =
+  (typeof PersonalPickerMessage)[keyof typeof PersonalPickerMessage]
 
 export enum PersonalPickerActivity {
   Loading = 'loading',

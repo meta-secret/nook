@@ -419,9 +419,8 @@ tasks:
       - bash "{{.EXTENSION_ROOT}}/scripts/hosted-extension.test.sh"
 
   _extension:lint:parallel:
-    desc: Verify generated translation keys and lint the browser extension.
+    desc: Lint the browser extension.
     cmds:
-      - cd "{{.EXTENSION_ROOT}}" && node ../nook-web-app/scripts/generate-i18n-keys.mjs --check
       - cd "{{.EXTENSION_ROOT}}" && bun run lint
 
   _extension:typecheck:

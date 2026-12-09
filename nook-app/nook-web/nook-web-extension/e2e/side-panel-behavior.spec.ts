@@ -5,7 +5,7 @@ import type {
   SiteSecretSection,
 } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import enLocale from '../../nook-web-shared/src/vault-app/lib/extension/locales/en.json' with { type: 'json' }
 import {
   SidePanelCodeFillKind,
   SidePanelLoginFillKind,

@@ -1,0 +1,566 @@
+{
+  "passkeyAccountLabel": {
+    "message": "Account"
+  },
+  "passkeyCheckFailed": {
+    "message": "Nook couldn't check its passkeys."
+  },
+  "passkeyChecking": {
+    "message": "Checking Nook…"
+  },
+  "passkeyChooseAccount": {
+    "message": "Choose an account"
+  },
+  "passkeyClose": {
+    "message": "Close"
+  },
+  "passkeyContinueAction": {
+    "message": "Continue"
+  },
+  "passkeyLabel": {
+    "message": "Passkey"
+  },
+  "passkeyLocked": {
+    "message": "Nook is locked. Unlock Nook to continue."
+  },
+  "passkeyNoMatch": {
+    "message": "None of your Nook passkeys is one this site asked for. A passkey you just saved may still be waiting for the site's approval."
+  },
+  "passkeyNoVault": {
+    "message": "No connected Nook vault keeps passkeys yet."
+  },
+  "passkeyPromptLabel": {
+    "message": "Nook passkey"
+  },
+  "passkeySaveAction": {
+    "message": "Save passkey"
+  },
+  "passkeySaveFailed": {
+    "message": "Nook couldn't save this passkey. Try again from the site."
+  },
+  "passkeySaveTitle": {
+    "message": "Save a passkey for $1?"
+  },
+  "passkeySaveToLabel": {
+    "message": "Save to"
+  },
+  "passkeySavedDetail": {
+    "message": "Saved in $1. Nook offers it the next time you sign in."
+  },
+  "passkeySavedTitle": {
+    "message": "Passkey saved"
+  },
+  "passkeySaving": {
+    "message": "Saving passkey…"
+  },
+  "passkeySigningIn": {
+    "message": "Signing in…"
+  },
+  "passkeyUnlockAction": {
+    "message": "Unlock Nook"
+  },
+  "passkeyUnlockWaiting": {
+    "message": "Unlock Nook in the side panel, then select Continue."
+  },
+  "passkeyUseAnother": {
+    "message": "Use another passkey"
+  },
+  "passkeyUseBrowser": {
+    "message": "Use browser or security key"
+  },
+  "passkeyUseFailed": {
+    "message": "Nook couldn't sign in with this passkey. Try again from the site."
+  },
+  "passkeyUseTitle": {
+    "message": "Sign in to $1 with a passkey"
+  },
+  "personalPickerDescription": {
+    "message": "The record you pick fills only the fields of this form."
+  },
+  "personalPickerFailed": {
+    "message": "Nook could not load or fill this record. Unlock the extension and try again."
+  },
+  "personalPickerLoading": {
+    "message": "Loading saved records…"
+  },
+  "personalPickerNoResults": {
+    "message": "No saved records of this kind. Add one in Nook."
+  },
+  "personalPickerTitle": {
+    "message": "Choose a record"
+  },
+  "personalPickerUnnamed": {
+    "message": "Untitled record"
+  },
+  "widgetAddAuthenticator": {
+    "message": "Add 2FA in vault"
+  },
+  "widgetAddFromPage": {
+    "message": "Add 2FA from this page"
+  },
+  "widgetAuthenticatorDescription": {
+    "message": "Nook can generate a current code from an authenticator saved in your vault."
+  },
+  "widgetAuthenticatorFillFailed": {
+    "message": "Nook could not fill this 2FA code. Unlock Nook and try again."
+  },
+  "widgetAuthenticatorFilled": {
+    "message": "The code is filled. Review the site and submit it manually."
+  },
+  "widgetAuthenticatorPickerCanceled": {
+    "message": "2FA selection canceled. Choose Fill 2FA code to try again."
+  },
+  "widgetAuthenticatorPickerOpened": {
+    "message": "Choose a 2FA item in the Nook side panel. You can search all 2FA items in your vault."
+  },
+  "widgetAuthenticatorStep": {
+    "message": "2FA with Nook"
+  },
+  "widgetAuthenticatorTitle": {
+    "message": "Fill your 2FA code"
+  },
+  "widgetAuthenticatorUnlock": {
+    "message": "Nook is locked. Unlock it in the Nook side panel, then fill your 2FA code there."
+  },
+  "widgetAuthenticatorWorking": {
+    "message": "Looking for saved 2FA codes…"
+  },
+  "widgetBackupCancel": {
+    "message": "Cancel"
+  },
+  "widgetBackupChooseAuthenticator": {
+    "message": "Choose which authenticator should receive these codes."
+  },
+  "widgetBackupConfirm": {
+    "message": "Save backup codes"
+  },
+  "widgetBackupDescription": {
+    "message": "Nook can capture recovery codes from this page after you approve and review every candidate."
+  },
+  "widgetBackupEmpty": {
+    "message": "Nook could not find recovery-code candidates on this page. Paste them below to continue."
+  },
+  "widgetBackupFailed": {
+    "message": "Nook could not save these backup codes. Unlock Nook and try again."
+  },
+  "widgetBackupModeMerge": {
+    "message": "Merge with existing codes"
+  },
+  "widgetBackupModeReplace": {
+    "message": "Replace existing codes"
+  },
+  "widgetBackupPaste": {
+    "message": "Paste backup codes"
+  },
+  "widgetBackupReview": {
+    "message": "Review, edit, or remove codes before saving."
+  },
+  "widgetBackupSaved": {
+    "message": "Backup codes saved to the selected authenticator."
+  },
+  "widgetBackupTitle": {
+    "message": "Save backup codes"
+  },
+  "widgetBackupWorking": {
+    "message": "Looking for recovery codes…"
+  },
+  "widgetChecklistAttention": {
+    "message": "Sign-in failed"
+  },
+  "widgetChecklistCheckResult": {
+    "message": "Check result"
+  },
+  "widgetChecklistComplete": {
+    "message": "Sign-in confirmed"
+  },
+  "widgetChecklistFillDone": {
+    "message": "Current login step filled"
+  },
+  "widgetChecklistFillFailed": {
+    "message": "Login could not be filled"
+  },
+  "widgetChecklistFillLogin": {
+    "message": "Fill login"
+  },
+  "widgetChecklistFillReady": {
+    "message": "Ready to fill the current login step"
+  },
+  "widgetChecklistFillWorking": {
+    "message": "Filling the current login step"
+  },
+  "widgetChecklistInactive": {
+    "message": "You are in control"
+  },
+  "widgetChecklistLabel": {
+    "message": "Sign-in steps"
+  },
+  "widgetChecklistReady": {
+    "message": "Ready when you are"
+  },
+  "widgetChecklistResultAttention": {
+    "message": "Sign-in could not be confirmed. Check the page."
+  },
+  "widgetChecklistResultDone": {
+    "message": "The site confirmed sign-in"
+  },
+  "widgetChecklistResultPending": {
+    "message": "Waiting for form submission"
+  },
+  "widgetChecklistResultWaiting": {
+    "message": "Waiting for the site’s response"
+  },
+  "widgetChecklistSiteMessage": {
+    "message": "Message from the site"
+  },
+  "widgetChecklistSubmitDone": {
+    "message": "Form submission observed"
+  },
+  "widgetChecklistSubmitForm": {
+    "message": "Submit form"
+  },
+  "widgetChecklistSubmitManual": {
+    "message": "Review and submit the form yourself"
+  },
+  "widgetChecklistSubmitPending": {
+    "message": "Waiting for login to be filled"
+  },
+  "widgetChecklistSubmitReady": {
+    "message": "Ready to submit the filled form"
+  },
+  "widgetChecklistSubmitRejected": {
+    "message": "Form was not submitted"
+  },
+  "widgetChecklistSubmitWorking": {
+    "message": "Submitting the filled form"
+  },
+  "widgetChecklistWaiting": {
+    "message": "Waiting"
+  },
+  "widgetChecklistWorking": {
+    "message": "Working"
+  },
+  "widgetChooseAccount": {
+    "message": "Choose which login to use."
+  },
+  "widgetChooseAuthenticator": {
+    "message": "Choose which authenticator to use."
+  },
+  "widgetCollapse": {
+    "message": "Collapse Nook"
+  },
+  "widgetConnectFirstAction": {
+    "message": "Connect vault"
+  },
+  "widgetConnectFirstDescription": {
+    "message": "Nook fills and saves logins only from a connected vault."
+  },
+  "widgetConnectFirstFailed": {
+    "message": "Nook could not open the connect page. Select Connect vault to try again."
+  },
+  "widgetConnectFirstOpened": {
+    "message": "Finish connecting in the Nook tab. This page updates when you are done."
+  },
+  "widgetConnectFirstTitle": {
+    "message": "Connect Nook to your vault"
+  },
+  "widgetContinue": {
+    "message": "Sign in"
+  },
+  "widgetCreatePasskey": {
+    "message": "Create passkey"
+  },
+  "widgetCreatePasskeyWorking": {
+    "message": "Starting the site passkey registration…"
+  },
+  "widgetDismiss": {
+    "message": "Dismiss Nook"
+  },
+  "widgetEnrollAccount": {
+    "message": "Account"
+  },
+  "widgetEnrollAlgorithm": {
+    "message": "Algorithm"
+  },
+  "widgetEnrollAmbiguous": {
+    "message": "Choose which authenticator to import."
+  },
+  "widgetEnrollCancel": {
+    "message": "Cancel"
+  },
+  "widgetEnrollCandidateQr": {
+    "message": "QR code $1"
+  },
+  "widgetEnrollCandidateSetupKey": {
+    "message": "Setup key $1"
+  },
+  "widgetEnrollConfirm": {
+    "message": "Continue enrollment"
+  },
+  "widgetEnrollDescription": {
+    "message": "Nook can capture a visible authenticator QR or setup key after you approve. Nothing is scanned in the background."
+  },
+  "widgetEnrollDigits": {
+    "message": "Digits"
+  },
+  "widgetEnrollFailed": {
+    "message": "Nook could not finish enrollment. Unlock Nook and try again, or cancel and continue manually."
+  },
+  "widgetEnrollIssuer": {
+    "message": "Service"
+  },
+  "widgetEnrollNoQr": {
+    "message": "Nook could not find a readable authenticator QR or setup key on this page."
+  },
+  "widgetEnrollOrigin": {
+    "message": "Page origin"
+  },
+  "widgetEnrollPeriod": {
+    "message": "Period"
+  },
+  "widgetEnrollPreview": {
+    "message": "Review this authenticator before continuing enrollment. Nook encrypts it only after the site verifies success."
+  },
+  "widgetEnrollSaved": {
+    "message": "Authenticator saved to your vault."
+  },
+  "widgetEnrollStaging": {
+    "message": "Staging the authenticator in Nook memory…"
+  },
+  "widgetEnrollTitle": {
+    "message": "Add 2FA from this page"
+  },
+  "widgetEnrollUnlock": {
+    "message": "Unlock Nook in the Nook tab, return to the site, then retry this Nook Pilot action."
+  },
+  "widgetEnrollVerifyFilled": {
+    "message": "Verification code filled. Submit on the site — Nook saves only after verified success."
+  },
+  "widgetEnrollVerifyPending": {
+    "message": "Complete verification on the site. Nook will fill the code when the field appears and save only after verified success."
+  },
+  "widgetEnrollWorking": {
+    "message": "Looking for a visible authenticator QR or setup key…"
+  },
+  "widgetExpand": {
+    "message": "Expand Nook"
+  },
+  "widgetFillAuthenticator": {
+    "message": "Fill 2FA code"
+  },
+  "widgetFillFailed": {
+    "message": "Nook could not fill this login. Check it in your vault from the Nook toolbar button, then try again."
+  },
+  "widgetFilledManual": {
+    "message": "Credentials are filled. Review the site and submit the form manually."
+  },
+  "widgetFillingTitle": {
+    "message": "Filling your login"
+  },
+  "widgetGateDescription": {
+    "message": "Skip the site's login chrome. Nook fills your credentials and continues sign-in for you."
+  },
+  "widgetGateDismiss": {
+    "message": "Not now"
+  },
+  "widgetGateStep": {
+    "message": "Sign in"
+  },
+  "widgetGateTitle": {
+    "message": "Continue through Nook"
+  },
+  "widgetGeneratePassword": {
+    "message": "Generate password"
+  },
+  "widgetGeneratePasswordFailed": {
+    "message": "Nook could not generate a password. Close Nook and continue manually."
+  },
+  "widgetGeneratePasswordWorking": {
+    "message": "Generating a strong password…"
+  },
+  "widgetGeneratedPasswordFilled": {
+    "message": "A new password is filled. Review the site, complete any checkpoints, and submit."
+  },
+  "widgetLoginDescription": {
+    "message": "Nook detected a login step and is ready to continue with your approval."
+  },
+  "widgetLoginMatchCount": {
+    "message": "Matching saved logins: $1"
+  },
+  "widgetLoginMultipleDescription": {
+    "message": "Multiple saved logins match this site. Sign in shows the choices here. Nook fills and submits only after you choose one."
+  },
+  "widgetLoginNoMatchDescription": {
+    "message": "Add a login for this site in your Nook vault."
+  },
+  "widgetLoginNoMatchTitle": {
+    "message": "No saved login for this site"
+  },
+  "widgetLoginPickerCanceled": {
+    "message": "Login selection canceled. Select Sign in to try again."
+  },
+  "widgetLoginPickerOpened": {
+    "message": "Choose a saved login below. Nook fills and submits only after you choose one."
+  },
+  "widgetLoginSingleDescription": {
+    "message": "One saved login matches this site. Nothing is filled or submitted until you select Sign in; that fills and submits it."
+  },
+  "widgetLoginTitle": {
+    "message": "Ready to sign in"
+  },
+  "widgetLoginUnavailable": {
+    "message": "Saved logins could not be checked"
+  },
+  "widgetLoginUnavailableDescription": {
+    "message": "Nook could not check saved logins. Check your vault in Nook, then return and select Sign in again."
+  },
+  "widgetManualDescription": {
+    "message": "Nook cannot safely automate this step. You remain in control."
+  },
+  "widgetManualTitle": {
+    "message": "Manual checkpoint"
+  },
+  "widgetNoAuthenticator": {
+    "message": "There is no 2FA code saved in your vault yet."
+  },
+  "widgetNoMatch": {
+    "message": "No saved login matches this site yet. Add one in your vault from the Nook toolbar button."
+  },
+  "widgetNoVaultDescription": {
+    "message": "Your keyring is connected, but it has no vault yet. Create one in Nook to fill and save logins."
+  },
+  "widgetNoVaultOpened": {
+    "message": "Create a vault in the Nook tab, then come back to this page."
+  },
+  "widgetNoVaultStatus": {
+    "message": "No vault yet"
+  },
+  "widgetNoVaultTitle": {
+    "message": "Create a vault to use Nook here"
+  },
+  "widgetOpenNook": {
+    "message": "Open Nook"
+  },
+  "widgetOpenNookFailed": {
+    "message": "Nook could not open your vault. Select Open Nook to try again."
+  },
+  "widgetOpenVault": {
+    "message": "Open vault"
+  },
+  "widgetPasskeyCeremonyStarted": {
+    "message": "Continue in the Nook passkey prompt. Nook never creates or uses a passkey silently."
+  },
+  "widgetPasskeyControlMissing": {
+    "message": "Nook could not find a passkey button on this page. Close Nook and continue manually."
+  },
+  "widgetPasswordChangeDescription": {
+    "message": "Nook can generate a strong replacement password. Current password stays yours to enter. Save updates only after verified success."
+  },
+  "widgetPasswordChangeTitle": {
+    "message": "Password change detected"
+  },
+  "widgetPersonalAddressTitle": {
+    "message": "Fill an address"
+  },
+  "widgetPersonalCardTitle": {
+    "message": "Fill a card"
+  },
+  "widgetPersonalDescription": {
+    "message": "Choose a saved record in Nook. Nothing is filled until you pick one."
+  },
+  "widgetPersonalPersonTitle": {
+    "message": "Fill your details"
+  },
+  "widgetPersonalPickerTitle": {
+    "message": "Choose personal data"
+  },
+  "widgetPilotLabel": {
+    "message": "Nook Pilot"
+  },
+  "widgetSaveBackupCodes": {
+    "message": "Save backup codes"
+  },
+  "widgetSaveLogin": {
+    "message": "Save login"
+  },
+  "widgetSaveLoginDescription": {
+    "message": "Nook can store this sign-in for next time. Secrets stay in your vault."
+  },
+  "widgetSaveLoginFailed": {
+    "message": "Nook could not save this login. Unlock Nook and try again."
+  },
+  "widgetSaveLoginNotNow": {
+    "message": "Not now"
+  },
+  "widgetSaveLoginSavedDescription": {
+    "message": "Nook stored this login. Nook can sign in with it next time."
+  },
+  "widgetSaveLoginSavedTitle": {
+    "message": "Login saved"
+  },
+  "widgetSaveLoginTitle": {
+    "message": "Save this login?"
+  },
+  "widgetSavedAuthenticator": {
+    "message": "Saved 2FA $1"
+  },
+  "widgetSavedLogin": {
+    "message": "Saved login $1"
+  },
+  "widgetSignupDescription": {
+    "message": "Nook can generate a strong password for this signup. After the site verifies success, Nook can save the login with your approval."
+  },
+  "widgetSignupTitle": {
+    "message": "Signup detected"
+  },
+  "widgetSubmitted": {
+    "message": "Credentials were submitted. Nook is waiting for the site response."
+  },
+  "widgetTakeOver": {
+    "message": "Take over"
+  },
+  "widgetTotpDescription": {
+    "message": "Nook detected a second-factor step. Continue manually while guided code fill is unavailable."
+  },
+  "widgetTotpTitle": {
+    "message": "Verification code requested"
+  },
+  "widgetUnlock": {
+    "message": "Unlock"
+  },
+  "widgetUnlockFirstTitle": {
+    "message": "Unlock Nook to continue"
+  },
+  "widgetUnlockThenContinue": {
+    "message": "Nook is locked. Unlock it in the Nook side panel, then fill your login there."
+  },
+  "widgetUpdateLogin": {
+    "message": "Update login"
+  },
+  "widgetUpdateLoginDescription": {
+    "message": "Nook found a saved login for this site. Update the password with your approval."
+  },
+  "widgetUpdateLoginTitle": {
+    "message": "Update this login?"
+  },
+  "widgetUsePasskey": {
+    "message": "Use passkey"
+  },
+  "widgetUsePasskeyWorking": {
+    "message": "Starting the site passkey sign-in…"
+  },
+  "widgetVaultConnected": {
+    "message": "Vault connected"
+  },
+  "widgetVaultLocked": {
+    "message": "locked"
+  },
+  "widgetVaultNotConnected": {
+    "message": "Vault not connected"
+  },
+  "widgetVerifyingTitle": {
+    "message": "Verifying sign-in"
+  },
+  "widgetWorking": {
+    "message": "Looking up a matching login…"
+  }
+}
