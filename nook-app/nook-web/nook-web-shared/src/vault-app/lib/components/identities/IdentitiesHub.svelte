@@ -404,7 +404,7 @@
     class={[
       'grid w-full min-w-0 divide-border border border-border bg-background',
       displayed
-        ? 'grid-cols-[1fr_1fr_1.28fr_auto] divide-x @md:grid-cols-[1fr_1fr_1fr_auto]'
+        ? 'grid-cols-[1fr_1fr_1.28fr] divide-x @md:grid-cols-3'
         : 'max-w-[22rem] grid-cols-1 divide-y',
     ]}
     data-testid="keyring-actions"
@@ -459,13 +459,9 @@
       <ShieldCheck class="size-4" aria-hidden="true" />
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
-    {#if displayed}{@render utilitiesMenu(KeyringUtilitiesLayout.ActionBar)}{/if}
   </div>
-  {#if !displayed}{@render utilitiesMenu(KeyringUtilitiesLayout.Corner)}{/if}
-{/snippet}
-
-{#snippet utilitiesMenu(layout: KeyringUtilitiesLayout)}
-  <KeyringUtilities {vault} {layout} active={versionsOpen}
+  <KeyringUtilities {vault} active={versionsOpen}
+    layout={displayed ? KeyringUtilitiesLayout.Inline : KeyringUtilitiesLayout.Corner}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
 {/snippet}
 

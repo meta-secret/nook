@@ -394,16 +394,13 @@ test.describe('persistent workspace routing', () => {
     await expect(versions).toHaveCount(0)
     const switcher = page.getByTestId('identity-switcher')
     await switcher.press('Enter')
-    const more = page.getByTestId('keyring-more-options')
-    await page.getByTestId('access-check-open-btn').focus()
-    await page.keyboard.press('Tab')
-    await expect(more).toBeFocused()
-    await more.press('Enter')
+    await expect(page.getByTestId('keyring-more-options')).toHaveCount(0)
     if (await versions.count()) {
       await expect(versions).toHaveAccessibleName(
         /Nook versions v\d+\.\d+\.\d+/,
       )
       await expect(versions).toHaveAttribute('href', '/releases/')
+      await page.getByTestId('access-check-open-btn').focus()
       await page.keyboard.press('Tab')
       await expect(versions).toBeFocused()
       await versions.press('Enter')

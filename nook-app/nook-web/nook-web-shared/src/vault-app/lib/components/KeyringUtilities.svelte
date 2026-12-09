@@ -14,11 +14,9 @@
     active?: boolean
   } = $props()
 
-  const panelId = $props.id()
-  const bar = $derived(layout === KeyringUtilitiesLayout.ActionBar)
   let expanded = $state(false)
-  let root: HTMLDivElement
-  let trigger: HTMLButtonElement
+  let root: HTMLDetailsElement
+  let trigger: HTMLElement
   const actionOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'ghost',
     size: 'sm',
@@ -54,61 +52,53 @@
 
 <svelte:document onkeydown={closeOnEscape} onpointerdown={closeOutside} onfocusin={closeOutside} />
 
-<div
-  bind:this={root}
-  class={bar ? 'contents' : ['relative min-w-0', expanded && 'z-40']}
->
-  <button
-    type="button"
+{#snippet versions()}
+  {#if simpleReleaseArchive.supported}
+    <nav class="min-w-0 py-0.5" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
+      <a
+        class={actionStyle}
+        href={simpleReleaseArchive.localizedHref(vault.locale)}
+        onclick={open}
+        aria-current={active ? 'page' : 'false'}
+        data-testid="dashboard-nook-versions"
+      >
+        <Tag class="size-4 shrink-0" aria-hidden="true" />
+        <span class="whitespace-nowrap">{vault.t(I18N_KEYS.ReleaseCatalogVersions)}</span>
+        <span class="ms-auto text-end text-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid="keyring-options-version">
+          {version ? 'v' + version : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
+        </span>
+      </a>
+    </nav>
+  {/if}
+{/snippet}
+
+{#if layout === KeyringUtilitiesLayout.Inline}
+  <div class="grid min-w-0 grid-cols-1 gap-x-2 @md:grid-cols-2" data-testid="keyring-utilities">
+    {@render versions()}
+    <div class="min-w-0 py-0.5"><BrowserDataCleanup {vault} picker /></div>
+  </div>
+{:else}
+<details bind:this={root} bind:open={expanded} class="relative min-w-0 open:z-40">
+  <summary
     bind:this={trigger}
-    class={[
-      'flex cursor-pointer items-center justify-center text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
-      bar
-        ? 'min-h-11 w-11 self-stretch text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 aria-expanded:bg-accent aria-expanded:text-foreground'
-        : 'ms-auto size-11 rounded-md border border-border',
-    ]}
+    class="ms-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-md border border-border text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
     aria-label={vault.t(I18N_KEYS.SettingsMoreOptions)}
-    aria-expanded={expanded}
-    aria-controls={panelId}
     title={vault.t(I18N_KEYS.SettingsMoreOptions)}
     data-testid="keyring-more-options"
-    onclick={() => (expanded = !expanded)}
   >
     <Ellipsis class="size-5" aria-hidden="true" />
-  </button>
+  </summary>
   <div
-    id={panelId}
-    hidden={!expanded}
-    class={[
-      'grid max-h-[65dvh] grid-cols-1 divide-y divide-border overflow-y-auto bg-popover px-2 py-1 text-popover-foreground',
-      bar
-        ? 'col-span-full border-t border-border'
-        : 'options-popover absolute end-0 top-full z-50 mt-1.5 w-72 max-w-[var(--keyring-popover-max-width,100%)] rounded-md border border-border shadow-lg',
-    ]}
+    class="options-popover absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-72 max-w-[var(--keyring-popover-max-width,100%)] grid-cols-1 divide-y divide-border overflow-y-auto rounded-md border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
     data-testid="keyring-options-popover"
   >
-    {#if simpleReleaseArchive.supported}
-      <nav class="min-w-0 py-0.5" aria-label={vault.t(I18N_KEYS.WorkspaceNavLabel)}>
-        <a
-          class={actionStyle}
-          href={simpleReleaseArchive.localizedHref(vault.locale)}
-          onclick={open}
-          aria-current={active ? 'page' : 'false'}
-          data-testid="dashboard-nook-versions"
-        >
-          <Tag class="size-4 shrink-0" aria-hidden="true" />
-          <span class="whitespace-nowrap">{vault.t(I18N_KEYS.ReleaseCatalogVersions)}</span>
-          <span class="ms-auto text-end text-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid="keyring-options-version">
-            {version ? 'v' + version : vault.t(I18N_KEYS.ReleaseCatalogVersionUnavailable)}
-          </span>
-        </a>
-      </nav>
-    {/if}
+    {@render versions()}
     {#if expanded}
       <div class="min-w-0 py-0.5"><BrowserDataCleanup {vault} picker /></div>
     {/if}
   </div>
-</div>
+</details>
+{/if}
 
 <style>
   /* The card silhouette clips overlays. Expand its switcher so the confirmation

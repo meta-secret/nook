@@ -106,7 +106,6 @@ test.describe('identities hub', () => {
     const vaults = await listLocalVaultEntries(page)
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('identity-switcher').click()
-    await page.getByTestId('keyring-more-options').click()
     expect(await listLocalVaultEntries(page)).toEqual(vaults)
     await Promise.all([
       page.waitForURL((url) => url.pathname === '/setup'),

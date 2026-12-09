@@ -171,7 +171,7 @@ test('a locked keyring clears this browser from its menu in one action', async (
   expect(props.vault.isAuthenticated).toBe(false)
   expect(view.queryByRole('button', { name })).toBeFalsy()
   await fireEvent.click(view.getByTestId('identity-switcher'))
-  await fireEvent.click(view.getByTestId('keyring-more-options'))
+  expect(view.queryByTestId('keyring-more-options')).toBeFalsy()
   expect(erase).not.toHaveBeenCalled()
   await fireEvent.click(view.getByRole('button', { name }))
   expect(erase).toHaveBeenCalledOnce()

@@ -1,7 +1,7 @@
-/** Where the keyring utilities menu sits in its host. */
+/** Where the keyring utilities sit in their host. */
 export enum KeyringUtilitiesLayout {
-  /** A standalone square trigger whose menu floats below it. */
+  /** A standalone ⋯ trigger whose menu floats below it. */
   Corner = 'corner',
-  /** The last cell of a keyring action bar; its menu opens as a full row. */
-  ActionBar = 'action-bar',
+  /** Listed directly under a keyring card's actions, without a menu. */
+  Inline = 'inline',
 }
