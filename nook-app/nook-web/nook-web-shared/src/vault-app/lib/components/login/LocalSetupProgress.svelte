@@ -45,19 +45,25 @@
     {@const active = number === current}
     {@const complete =
       number <= completedThrough || number < current || current === 3}
-    <li aria-current={active ? 'step' : 'false'} class:complete>
-      <span class="segment" aria-hidden="true">
-        <span class="number">{number}</span>
-        <span class="line"></span>
-        {#if complete}
-          <Check size={13} strokeWidth={2.5} />
-        {:else if active && pending}
-          <LoaderCircle size={13} class="motion-safe:animate-spin" />
-        {/if}
+    <li
+      aria-current={active ? 'step' : 'false'}
+      class:complete
+      class:pending={active && pending}
+    >
+      <span class="track" aria-hidden="true"><span class="fill"></span></span>
+      <span class="caption">
+        {#if complete}<Check
+            class="caption-icon"
+            size={13}
+            strokeWidth={2.5}
+            aria-hidden="true"
+          />{:else if active && pending}<LoaderCircle
+            class="caption-icon motion-safe:animate-spin"
+            size={13}
+            aria-hidden="true"
+          />{/if}<span class="step-number" aria-hidden="true">0{number}</span
+        >{active && pending && pendingLabel ? pendingLabel : label}
       </span>
-      <span class="caption"
-        >{active && pending && pendingLabel ? pendingLabel : label}</span
-      >
       {#if complete}<span class="sr-only"
           >({vault.t(I18N_KEYS.FirstRunGuideComplete)})</span
         >{/if}
@@ -109,7 +115,7 @@
     display: grid;
     width: 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: clamp(0.5rem, 2vw, 1rem);
+    gap: 4px;
     list-style: none;
   }
   .choosing {
@@ -117,33 +123,62 @@
   }
   li {
     min-width: 0;
+    display: grid;
+    gap: 0.5rem;
     color: var(--setup-quiet);
     font-size: 0.8125rem;
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .segment {
+  /* One continuous track: done segments are full, the current one is half
+     filled in the signal colour, later ones are empty. */
+  .track {
+    position: relative;
+    display: block;
+    height: 4px;
+    overflow: hidden;
+    background: var(--setup-rule);
+  }
+  .fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0;
+    background: var(--setup-ink);
+    transition: width 320ms ease-out;
+  }
+  .complete .fill {
+    width: 100%;
+  }
+  li[aria-current='step'] .fill {
+    width: 50%;
+    background: var(--setup-emphasis, var(--setup-ink));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pending .fill {
+      animation: progress-pulse 1.2s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes progress-pulse {
+    from {
+      width: 35%;
+    }
+    to {
+      width: 80%;
+    }
+  }
+  .caption {
     display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    margin-bottom: 0.25rem;
+    align-items: baseline;
+    gap: 0.4rem;
   }
-  .number {
-    display: grid;
-    place-items: center;
-    width: 1.2rem;
-    height: 1.2rem;
-    border: 1px solid var(--setup-rule);
-    border-radius: 50%;
+  .caption :global(.caption-icon) {
+    align-self: center;
+    flex: none;
+  }
+  .step-number {
     font: 0.6875rem/1 var(--font-mono);
-  }
-  .line {
-    flex: 1;
-    border-top: 1px dashed var(--setup-rule);
-  }
-  .complete .line,
-  li[aria-current='step'] .line {
-    border-top: 2px solid currentColor;
+    letter-spacing: 0.04em;
+    opacity: 0.7;
   }
   .complete {
     color: var(--setup-ink);
@@ -151,10 +186,5 @@
   li[aria-current='step'] {
     color: var(--setup-ink);
     font-weight: 650;
-  }
-  li[aria-current='step'] .number {
-    color: var(--setup-canvas);
-    border-color: var(--setup-emphasis, var(--setup-ink));
-    background: var(--setup-emphasis, var(--setup-ink));
   }
 </style>
