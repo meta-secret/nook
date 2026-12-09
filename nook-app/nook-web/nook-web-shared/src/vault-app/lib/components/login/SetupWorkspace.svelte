@@ -4,6 +4,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
 
   let {
     vault,
@@ -43,7 +44,8 @@
   style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} />
+  {#snippet utilities()}<KeyringUtilities {vault} />{/snippet}
+  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
