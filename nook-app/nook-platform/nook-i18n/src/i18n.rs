@@ -6,9 +6,6 @@ use crate::{AppLocale, TranslationKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const EN_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/complete-en.json"));
-const RU_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/complete-ru.json"));
-
 /// Locale that can be selected and persisted by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 pub enum SupportedAppLocale {
@@ -218,10 +215,7 @@ impl AppLocale {
 impl AppLocale {
     #[must_use]
     pub fn get_translation_catalog(locale: &str) -> &'static str {
-        match locale {
-            "ru" | "ru-RU" => RU_JSON,
-            _ => EN_JSON,
-        }
+        CatalogApplication::Full.catalog(SupportedAppLocale::catalog_locale(locale))
     }
 }
 
@@ -422,7 +416,8 @@ mod tests {
 
         let mut variants: Vec<_> = CATEGORY_PATHS.iter().flat_map(|paths| paths()).collect();
         variants.sort_unstable();
-        for bundle in [EN_JSON, RU_JSON] {
+        for locale in ["en", "ru"] {
+            let bundle = AppLocale::get_translation_catalog(locale);
             let catalog = TranslationCatalog::parse(bundle)?;
             let mut leaves = Vec::new();
             collect_paths(&catalog.document, "", &mut leaves);
