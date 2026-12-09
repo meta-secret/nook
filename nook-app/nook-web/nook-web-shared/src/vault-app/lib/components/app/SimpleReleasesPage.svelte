@@ -11,8 +11,7 @@
   } from '@lucide/svelte'
   import {
     configured_vault_translate_key,
-    configured_vault_translate_with_replacements,
-    configured_vault_translation_catalog,
+    configured_vault_translate_key_with_replacements,
     type NookAppLocale,
   } from '$app-wasm'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
@@ -96,11 +95,9 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const activeLocale = $derived(panel ? panel.locale : locale)
-  const translations = $derived(configured_vault_translation_catalog(activeLocale))
   function t(key: I18nKey, replacements?: Readonly<Record<string, string>>): string {
     if (!replacements) return configured_vault_translate_key(activeLocale, key)
-    return configured_vault_translate_with_replacements(
-      translations,
+    return configured_vault_translate_key_with_replacements(
       activeLocale,
       key,
       Object.keys(replacements),
