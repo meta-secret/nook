@@ -501,7 +501,7 @@
                   data-testid="device-protection-use-existing-choice"
                   onclick={useExisting}
                 >
-                  <span class="choice-icon"><KeyRound size={22} aria-hidden="true" /></span>
+                  <span class="choice-icon"><KeyRound size={18} aria-hidden="true" /></span>
                   <span class="choice-text">
                     <strong id={enrollmentId + '-existing'}>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
                     <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
@@ -812,7 +812,8 @@
     transform: rotate(180deg);
   }
   .existing-card {
-    padding: 1rem;
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
     background: transparent;
   }
   .existing-card:hover:enabled {
@@ -820,10 +821,15 @@
     background: var(--accent);
   }
   .existing-card .choice-icon {
+    width: 2.25rem;
+    height: 2.25rem;
     background: var(--muted);
     color: var(--foreground);
   }
   .existing-card .choice-text strong {
     font-size: 0.9375rem;
+  }
+  .existing-card .choice-text {
+    font-size: 0.75rem;
   }
 </style>

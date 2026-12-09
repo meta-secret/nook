@@ -63,14 +63,14 @@
         <OptionDivider {vault} />
         <button
           type="button"
-          class="storage-card"
+          class="storage-card alt"
           data-testid="setup-open-vault"
           aria-labelledby="setup-local-title"
           aria-describedby="setup-local-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.LocalVault)}
         >
-          <span class="storage-icon"><Smartphone size={22} aria-hidden="true" /></span>
+          <span class="storage-icon"><Smartphone size={18} aria-hidden="true" /></span>
           <span class="storage-text">
             <strong id="setup-local-title">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</strong>
             <span id="setup-local-benefit">{vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}</span>
@@ -147,6 +147,20 @@
     color: var(--foreground);
     font-size: 1rem;
     font-weight: 600;
+  }
+  .storage-card.alt {
+    gap: 0.75rem;
+    padding: 0.625rem 1rem;
+  }
+  .alt .storage-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .alt .storage-text {
+    font-size: 0.75rem;
+  }
+  .alt .storage-text strong {
+    font-size: 0.9375rem;
   }
   .storage-card :global(.storage-chevron) {
     color: var(--muted-foreground);
