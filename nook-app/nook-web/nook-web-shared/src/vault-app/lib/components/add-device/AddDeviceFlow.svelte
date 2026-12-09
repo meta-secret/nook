@@ -361,9 +361,6 @@ Every place that offers "Add a device" opens this.
             issueRequest: Parameters<OnboardDeviceProps['onIssueCode']>[0],
           ) => vault.issueEnrollmentCode(issueRequest)}
           onClearCode={() => vault.clearEnrollmentCode()}
-          {...guidedMount
-            ? {}
-            : { onManageAccounts: () => leave(onManageAccounts) }}
           onAddS3Key={addS3Key}
         />
       {/if}

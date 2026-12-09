@@ -647,7 +647,7 @@ describe('add a device', () => {
     ).toBe(true)
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     expect(
-      view.queryByRole('button', { name: 'Use another account' }),
+      view.queryByTestId('authorized-accounts-manage-link'),
     ).toBeFalsy()
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   })

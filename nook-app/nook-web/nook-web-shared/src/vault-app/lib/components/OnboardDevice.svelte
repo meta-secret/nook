@@ -60,7 +60,6 @@
     manualJoin,
     done,
     setupLabel,
-    onManageAccounts,
     onAddS3Key,
   }: {
     vault: VaultState
@@ -78,8 +77,6 @@
     setupLabel?: string
     done: Snippet
     /** Opens the Sync page, where a provider's accounts are authorized. */
-    /** Authorize another account outside this flow. Setup has no such detour. */
-    onManageAccounts?: () => void
     /** Opens the Sync page with this S3 provider's Add key form. */
     onAddS3Key: (providerId: string) => void
   } = $props()
@@ -617,7 +614,6 @@
                       }
                     }
                     disabled={isBusy || isGenerating}
-                    {...onManageAccounts ? { onManageAccounts } : {}}
                   />
                 {/if}
               {/each}

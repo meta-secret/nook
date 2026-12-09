@@ -6,7 +6,6 @@ use std::fmt;
 pub enum AddDeviceKey {
     AccountAccessNeeded,
     AccountLabel,
-    AnotherAccount,
     BackToCloud,
     BackToCloudLabel,
     ChooseAccount,
@@ -60,7 +59,6 @@ impl AddDeviceKey {
         match self {
             Self::AccountAccessNeeded => "add_device.account_access_needed",
             Self::AccountLabel => "add_device.account_label",
-            Self::AnotherAccount => "add_device.another_account",
             Self::BackToCloud => "add_device.back_to_cloud",
             Self::BackToCloudLabel => "add_device.back_to_cloud_label",
             Self::ChooseAccount => "add_device.choose_account",

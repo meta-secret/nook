@@ -47,7 +47,6 @@ for a device invite; accounts are managed on the Sync page it links to.
     pickerOpen = $bindable(false),
     selection = $bindable(SharedJoinerSelections.NONE),
     disabled = false,
-    onManageAccounts,
   }: {
     vault: VaultState
     /** The saved provider whose shared target lists the accounts. */
@@ -62,7 +61,6 @@ for a device invite; accounts are managed on the Sync page it links to.
     selection: SharedJoinerSelection
     disabled?: boolean
     /** Where a picker sends the user to authorize another account. */
-    onManageAccounts?: () => void
   } = $props()
 
   let panel = $state<PanelState>({ kind: PanelStateKind.Loading })
@@ -399,19 +397,6 @@ for a device invite; accounts are managed on the Sync page it links to.
             {/each}
           </div>
         {/if}
-        {#if onManageAccounts}
-          <div class="account-tools">
-            <button
-              type="button"
-              class="device-setup-secondary"
-              {disabled}
-              data-testid="authorized-accounts-manage-link"
-              onkeydown={closePicker}
-              onclick={onManageAccounts}
-              >{vault.t(I18N_KEYS.AddDeviceAnotherAccount)}</button
-            >
-          </div>
-        {/if}
       </div>
     </fieldset>
   {:else}
@@ -539,16 +524,7 @@ for a device invite; accounts are managed on the Sync page it links to.
       {/if}
 
       {#if selectable}
-        {#if onManageAccounts}
-          <button
-            type="button"
-            class="min-w-0 max-w-full justify-self-start text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            data-testid="authorized-accounts-manage-link"
-            onclick={onManageAccounts}
-          >
-            {vault.t(I18N_KEYS.AuthorizedAccountsManageLink)}
-          </button>
-        {/if}
+        <!-- An invite only picks among accounts that already have access. -->
       {:else if isICloud}
         <Button
           type="button"
@@ -667,17 +643,6 @@ for a device invite; accounts are managed on the Sync page it links to.
   }
   .account-retry {
     justify-self: start;
-  }
-  .account-tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0 1rem;
-  }
-  .account-tools button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
   }
   .guided-accounts label {
     display: flex;

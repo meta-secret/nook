@@ -147,7 +147,6 @@
     "other_body": "These apps open {identity} with keys that stay on their own devices."
   },
   "authorized_accounts": {
-    "manage_link": "Allow another account in cloud settings",
     "title": "Authorized accounts",
     "drive_description": "Accounts that can open this folder.",
     "icloud_description": "iCloud accounts in this vault's share. A new device signs in with one of them.",
@@ -231,7 +230,6 @@
     "cloud_title": "Connect your cloud first",
     "cloud_missing": "Your devices use your cloud to sync encrypted changes. Then you can invite another device.",
     "cloud_action": "Connect your cloud",
-    "another_account": "Use another account",
     "recipient": "Recipient",
     "account_label": "Account on the other device",
     "generate_invite": "Generate invite link",
