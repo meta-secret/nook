@@ -88,6 +88,7 @@
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
+  <div class="mb-2"><KeyringUtilities {vault} /></div>
   <header>
     <VaultPictogram kind={PictogramKind.Device} />
     <div>
@@ -158,7 +159,6 @@
       {/if}
     {/if}
   </div>
-  <div class="mt-3"><KeyringUtilities {vault} /></div>
 </section>
 
 <style>
