@@ -191,7 +191,7 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     && task loom:cortex-audit
 
 FROM loom-verify AS repository-policy
-RUN task preflight:format-contract \
+RUN task preflight:format-contract:prepared \
     && task loom:cortex-audit \
     && bun test ./infra/contracts/registry-cache-descriptor.test.ts
 # The full preflight/coverage solve is shared with preflight-test, not repeated.
@@ -207,7 +207,7 @@ FROM policy-source AS loom-contracts
 RUN cargo test --locked --manifest-path preflight/Cargo.toml --test loom_contracts
 
 FROM loom-verify AS repository-policy-untrusted
-RUN task preflight:format-contract \
+RUN task preflight:format-contract:prepared \
     && cargo test --locked --manifest-path preflight/Cargo.toml --test source_file_size --test repository_languages --test loom_contracts \
     && cargo test --locked --manifest-path preflight/Cargo.toml --test core_ownership typescript_ \
     && task loom:cortex-audit

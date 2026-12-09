@@ -1,3 +1,4 @@
+import releaseRoutes from '../../nook-app/nook-web/nook-web-shared/config/generated-release-routes.json' with { type: 'json' };
 import { archivedFormat, currentFormat } from './simple-vault-format.ts';
 import { requireSimpleRelease } from './simple-release-version.ts';
 import {
@@ -103,6 +104,10 @@ function hasPackagedReader(directory: string, row: CatalogEntry): boolean {
 }
 
 const escapedFile = /[^A-Za-z0-9_.,@+=/ -]/;
+const chooserFiles = new Set([
+  './releases/',
+  ...releaseRoutes.map((route) => './releases/' + route.file),
+]);
 const archiveSiteControls = new Set([
   '_worker.js',
   '_routes.json',
@@ -114,9 +119,7 @@ function checkMember(file: string): void {
   if (
     !file.startsWith('./') ||
     (file.startsWith('./releases/') &&
-      !['./releases/', './releases/index.html', './releases/ru.html'].includes(
-        file,
-      )) ||
+      !chooserFiles.has(file)) ||
     file === './releases' ||
     escapedFile.test(file) ||
     file
@@ -141,6 +144,7 @@ function mountChooser(directory: string, tag: ReleaseTag): void {
     new URL('./' + adapter, import.meta.url),
     join(directory, adapter),
   );
+  const chooserPaths = releaseRoutes.map((route) => '/releases/' + route.suffix).join(',');
   const marker = '<meta name="nook-app-kind" content="simple"';
   for (const file of globSync('**/*.html', {
     cwd: directory,
@@ -153,17 +157,15 @@ function mountChooser(directory: string, tag: ReleaseTag): void {
         path,
         html.replace(
           marker,
-          `<script type="module" data-nook-archive-tag="${tag.value}" src="${tag.path}${adapter}"></script>\n    ${marker}`,
+          `<script type="module" data-nook-archive-tag="${tag.value}" data-nook-chooser-paths="${chooserPaths}" src="${tag.path}${adapter}"></script>\n    ${marker}`,
         ),
       );
     }
   }
   // Bookmarks, copied links and middle clicks can reach either archived alias
   // without executing its workspace. These documents do not boot archived JS.
-  for (const [file, destination] of [
-    ['index.html', '/releases/'],
-    ['ru.html', '/releases/ru'],
-  ] as const) {
+  for (const { file, suffix } of releaseRoutes) {
+    const destination = '/releases/' + suffix;
     writeFileSync(
       join(aliases, file),
       `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${destination}">\n`,

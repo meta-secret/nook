@@ -8,13 +8,14 @@ use crate::manager::search_catalog::extension_hint::{
     ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
 };
 use crate::{NookError, NookImportResult};
+use nook_core::BitwardenExportAccess;
 use nook_core::{
     ApplePasswordsExportInput, DashlaneExport, GoogleAuthenticatorMigrationInput,
     OnePasswordExport, PasswordManagerExport, PasswordManagerSource, ProtonPassImportInput,
 };
-use nook_core::{BitwardenExportAccess, i18n_keys};
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{SecretImportUnsupportedRecordCount, SymmetricKey, VaultOperation, VaultType};
+use nook_i18n::keys;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -92,7 +93,7 @@ impl NookVaultManager {
     // could reject the file. Decode a safe integer without truncation.
     fn checked_export_length(size: f64) -> Result<usize, JsError> {
         serde_wasm_bindgen::from_value(size.into())
-            .map_err(|_| JsError::new(i18n_keys::PASSWORD_IMPORT_EXPORT_TOO_LARGE))
+            .map_err(|_| JsError::new(keys::PasswordImportKey::ExportTooLarge.as_str()))
     }
 
     async fn import_csv_or_kdbx(
@@ -107,7 +108,7 @@ impl NookVaultManager {
             password: password.as_str(),
         }
         .plan()
-        .map_err(|error| JsError::new(error.translation_key()))?;
+        .map_err(|error| JsError::new(error.translation_key().as_str()))?;
         drop(password);
         drop(export);
         let source = match source {
@@ -228,7 +229,7 @@ impl NookVaultManager {
     )]
     pub fn check_proton_pass_size(size: f64) -> Result<(), JsError> {
         ProtonPassImportInput::check_file_size(Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key()))
+            .map_err(|error| JsError::new(error.translation_key().as_str()))
     }
 
     /// Bytes needed to distinguish KDBX from CSV.
@@ -257,7 +258,7 @@ impl NookVaultManager {
     pub fn check_password_manager_size(prefix: Vec<u8>, size: f64) -> Result<(), JsError> {
         let prefix = Zeroizing::new(prefix);
         PasswordManagerExport::check_file_size(&prefix, Self::checked_export_length(size)?)
-            .map_err(|error| JsError::new(error.translation_key()))
+            .map_err(|error| JsError::new(error.translation_key().as_str()))
     }
 
     /// Import supported entries from a plaintext or password-protected encrypted
@@ -491,7 +492,7 @@ impl NookVaultManager {
         let plan = ProtonPassImportInput::from_bytes(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await
-            .map_err(|error| JsError::new(error.translation_key()))?;
+            .map_err(|error| JsError::new(error.translation_key().as_str()))?;
         drop(password);
         drop(export);
         self.commit_secret_import(
@@ -687,25 +688,25 @@ mod secret_import_browser_tests {
                 manager
                     .import_proton_pass(b"-----BEGIN PGP MESSAGE-----".to_vec(), String::new())
                     .await,
-                i18n_keys::PASSWORD_IMPORT_PASSWORD_REQUIRED,
+                keys::PasswordImportKey::PasswordRequired.as_str(),
             ),
             (
                 manager
                     .import_proton_pass(malformed.clone(), "fixture".to_owned())
                     .await,
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+                keys::PasswordImportKey::InvalidExport.as_str(),
             ),
             (
                 manager
                     .import_keeper(malformed.clone(), "fixture".to_owned())
                     .await,
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+                keys::PasswordImportKey::InvalidExport.as_str(),
             ),
             (
                 manager
                     .import_keepassxc(malformed, "fixture".to_owned())
                     .await,
-                i18n_keys::PASSWORD_IMPORT_INVALID_EXPORT,
+                keys::PasswordImportKey::InvalidExport.as_str(),
             ),
         ] {
             let Err(error) = result else {

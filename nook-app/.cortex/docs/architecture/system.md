@@ -47,9 +47,12 @@ flowchart TD
     subgraph RustPlatform["Rust Platform Crates"]
         Wasm --> Core["nook-core<br/>(secrets, sessions, sync policy, crypto)"]
         Core --> EventLog["nook-event-log<br/>(signed events, authorization, projection)"]
-        Core --> Common["nook-app-common<br/>(shared leaf primitives and localization)"]
+        Core --> Common["nook-app-common<br/>(versioned types)"]
+        Core --> I18n["nook-i18n<br/>(catalogs and translation)"]
+        Wasm --> I18n
         EventLog --> Auth2["nook-auth2<br/>(identity and vault authorization)"]
         EventLog --> Replication["nook-replication<br/>(causal DAG mechanics)"]
+        Auth2 --> I18n
         Auth2 --> Common
     end
 ```
@@ -57,7 +60,7 @@ flowchart TD
 ### Dependency Enforcements
 
 1. **No Circular Dependencies:** `nook-core` must not depend on `nook-wasm` or `nook-web`. `nook-wasm` must not depend on `nook-web`.
-2. **Platform Portability:** `nook-app-common`, `nook-auth2`, `nook-replication`, `nook-event-log`, and `nook-core` compile on native and `wasm32-unknown-unknown`.
+2. **Platform Portability:** `nook-app-common`, `nook-i18n`, `nook-auth2`, `nook-replication`, `nook-event-log`, and `nook-core` compile on native and `wasm32-unknown-unknown`.
 
 - No browser APIs in these crates.
 - Simple domain DTOs/enums may carry `wasm-bindgen` annotations so web callers use the same typed core models.
@@ -139,7 +142,8 @@ Detailed package design, module breakdowns, and service boundaries live in
 
 ### Rust Platform Tier
 
-- **`nook-app-common` (Shared Leaf Primitives):** Owns localization catalogs, translation behavior, and leaf primitives shared across portable crates.
+- **`nook-app-common` (Shared Leaf Primitives):** Owns descriptors for independently versioned persisted types.
+- **`nook-i18n` (Localization):** Owns the translation runtime and assembles locale bundles from feature-owned messages.
 - **`nook-auth2` (Identity & Authorization):** Owns logical identities, app-key derivation, passkey PRF wrapping, and per-vault DEK authorization envelopes.
 - **`nook-replication` (Replication Mechanics):** Owns causal DAG index calculations, topological event ordering, and provider-agnostic replica repair.
 - **`nook-event-log` (Signed Vault History):** Owns content-addressed event encoding, Ed25519 signatures, authorization graphs, and encrypted projection state.
@@ -295,6 +299,8 @@ YAML payload sections:
 
 ## 6. Testing Strategy
 
+- **`nook-i18n`**
+  - **Tests:** `task rust:coverage:check`
 - **`nook-app-common`**
   - **Tests:** `task rust:coverage:check`
 - **`nook-authenticator-domain`**

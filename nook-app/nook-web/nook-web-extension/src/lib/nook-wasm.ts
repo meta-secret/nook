@@ -16,21 +16,16 @@ import {
   build_passkey_recovery_request_options,
   configure_vault_application,
   default_password_generation_options,
-  default_translation_catalog,
   DeviceMode,
   decode_extension_session_status_details,
   decode_extension_session_device_response,
   type ExtensionSessionDeviceWire,
   generate_password,
-  get_translation_catalog,
   type NookIdentityConnectionStart,
-  NookAppLocaleParse,
-  parse_app_locale,
-  resolve_app_locale_from_tags,
-  resolve_translation_catalog,
-  supported_app_locale_code,
+  resolve_preferred_app_locale,
   VaultApplication,
   type NookAppLocale,
+  type NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
   type ExtensionSessionQueue,
@@ -56,6 +51,7 @@ type ExtensionWasmStartup =
 export type {
   ExtensionSessionDeviceWire,
   NookAppLocale,
+  NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 
 export {
@@ -63,24 +59,6 @@ export {
   ExtensionSessionDeviceProtectionStatusWire as DeviceProtectionStatus,
 }
 export type { NookIdentityConnectionStart }
-
-export enum StoredAppLocaleInputKind {
-  Missing = 'missing',
-  Stored = 'stored',
-}
-
-export type StoredAppLocaleInput =
-  | { kind: StoredAppLocaleInputKind.Missing }
-  | { kind: StoredAppLocaleInputKind.Stored; value: string }
-
-export enum StoredAppLocaleParseKind {
-  Unsupported = 'unsupported',
-  Supported = 'supported',
-}
-
-export type StoredAppLocaleParse =
-  | { kind: StoredAppLocaleParseKind.Unsupported }
-  | { kind: StoredAppLocaleParseKind.Supported; locale: NookAppLocale }
 
 type ExtensionControlPayload = { queue: ExtensionSessionQueue }
 
@@ -204,16 +182,10 @@ export type CreateExtensionPasskeyArgs = {
   deviceMode: DeviceMode
 }
 
-export type ExtensionAppLocaleCandidates = string[]
-
-enum WasmCatalogReadKind {
-  Available = 'available',
-  Unavailable = 'unavailable',
+export type ExtensionAppLocalePreferences = {
+  readonly saved: NookStoredLocale
+  readonly languages: string[]
 }
-
-type WasmCatalogRead =
-  | { kind: WasmCatalogReadKind.Available; catalog: string }
-  | { kind: WasmCatalogReadKind.Unavailable }
 
 const missingRuntimeReply = Symbol('missing extension reply')
 
@@ -749,46 +721,11 @@ class ExtensionWasmRuntime {
     return generate_password(default_password_generation_options())
   }
 
-  async parseStoredAppLocale(
-    input: StoredAppLocaleInput,
-  ): Promise<StoredAppLocaleParse> {
-    await this.ensureNookWasm()
-    if (input.kind === StoredAppLocaleInputKind.Missing) {
-      return { kind: StoredAppLocaleParseKind.Unsupported }
-    }
-    const parsed = parse_app_locale(input.value)
-    return parsed === NookAppLocaleParse.Unsupported
-      ? { kind: StoredAppLocaleParseKind.Unsupported }
-      : {
-          kind: StoredAppLocaleParseKind.Supported,
-          locale: supported_app_locale_code(parsed),
-        }
-  }
-
   async selectExtensionAppLocale(
-    tags: ExtensionAppLocaleCandidates,
+    request: ExtensionAppLocalePreferences,
   ): Promise<NookAppLocale> {
     await this.ensureNookWasm()
-    return resolve_app_locale_from_tags(tags)
-  }
-
-  async getResolvedTranslationCatalog(locale: NookAppLocale): Promise<string> {
-    await this.ensureNookWasm()
-    const catalog = this.readWasmCatalog(locale)
-    return catalog.kind === WasmCatalogReadKind.Available
-      ? resolve_translation_catalog(locale, catalog.catalog)
-      : default_translation_catalog(locale)
-  }
-
-  private readWasmCatalog(locale: NookAppLocale): WasmCatalogRead {
-    try {
-      return {
-        kind: WasmCatalogReadKind.Available,
-        catalog: get_translation_catalog(locale),
-      }
-    } catch {
-      return { kind: WasmCatalogReadKind.Unavailable }
-    }
+    return resolve_preferred_app_locale(request.saved, request.languages)
   }
 }
 

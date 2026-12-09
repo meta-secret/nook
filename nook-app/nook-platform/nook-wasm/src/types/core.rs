@@ -271,7 +271,7 @@ impl NookProviderReplicationCapability {
     #[wasm_bindgen(getter, js_name = labelKey)]
     #[must_use]
     pub fn label_key(&self) -> String {
-        self.0.label_translation_key().to_owned()
+        self.0.label_translation_key().as_str().to_owned()
     }
 
     /// Whether the provider replicates vaults of `replication`.

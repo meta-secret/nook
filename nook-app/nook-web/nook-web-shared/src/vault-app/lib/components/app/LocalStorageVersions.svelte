@@ -8,6 +8,7 @@
     type CompatibilityGroup,
     type DeviceCheck,
   } from '$lib/app/release-archive'
+  import type { CatalogTranslationRequest } from '$lib/vault/translation'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
   let {
@@ -21,7 +22,7 @@
     oncheck: () => void
     onselect: (selection: number) => void
     onbrowse: () => void
-    t: (key: I18nKey) => string
+    t: (request: CatalogTranslationRequest) => string
   } = $props()
   const selectedGroup = $derived(
     check.phase === DeviceCheckPhase.Complete &&
@@ -40,6 +41,16 @@
         ? K.CompatibilityChecking
         : K.ReleaseCatalogUndetermined,
   )
+  function copySummary(group: CompatibilityGroup): string {
+    const request: CatalogTranslationRequest = {
+      key: K.CompatibilityCopySummary,
+      replacements: {
+        format: t(group.format === copyKinds.baseline ? K.CompatibilityBaseline : K.CompatibilityIsolated),
+        state: t(stateLabels.get(group.state) || K.CompatibilityUnconfirmed),
+      },
+    }
+    return t(request)
+  }
   function keyringVersion(group: CompatibilityGroup): string {
     const storage = group.keyringStorage
     if (storage.status === StorageObservationStatus.Observed)
@@ -49,13 +60,11 @@
     if (storage.status === StorageObservationStatus.Unversioned)
       return t(K.ReleaseCatalogKeyringUnversioned)
     if (storage.status === StorageObservationStatus.Unsupported) {
-      return (
-        t(K.ReleaseCatalogUnknownStorageVersion) +
-        ' · ' +
-        t(K.ReleaseCatalogEnvelopeVersion) +
-        ' ' +
-        storage.envelopeVersion
-      )
+      const request: CatalogTranslationRequest = {
+        key: K.ReleaseCatalogUnsupportedEnvelope,
+        replacements: { version: String(storage.envelopeVersion) },
+      }
+      return t(request)
     }
     return t(
       group.contents === copyKinds.keyring ||
@@ -113,18 +122,7 @@
               checked={index === check.selection}
               onchange={() => onselect(index)}
             />
-            <span
-              >{t(
-                item.format === copyKinds.baseline
-                  ? K.CompatibilityBaseline
-                  : K.CompatibilityIsolated,
-              )}
-              <span class="text-xs text-muted-foreground"
-                >· {t(
-                  stateLabels.get(item.state) || K.CompatibilityUnconfirmed,
-                )}</span
-              ></span
-            >
+            <span>{copySummary(item)}</span>
           </label>
         {/each}
       </div>
@@ -167,11 +165,7 @@
         <div class="col-span-full flex flex-wrap gap-x-2 text-sm">
           <dt>{t(K.CompatibilityChooseCopy)}</dt>
           <dd>
-            {t(
-              group.format === copyKinds.baseline
-                ? K.CompatibilityBaseline
-                : K.CompatibilityIsolated,
-            )} · {t(stateLabels.get(group.state) || K.CompatibilityUnconfirmed)}
+            {copySummary(group)}
           </dd>
         </div>
       {/if}

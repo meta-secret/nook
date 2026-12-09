@@ -66,6 +66,13 @@ tasks:
     desc: Verify shared formatter and Dockerized CI contracts.
     dir: "{{.REPO_ROOT}}"
     cmds:
+      - bun install --cwd "{{.REPO_ROOT}}/.github/formatting" --frozen-lockfile --ignore-scripts
+      - task: preflight:format-contract:prepared
+
+  preflight:format-contract:prepared:
+    desc: Check formatting contracts with the installed formatter dependencies.
+    dir: "{{.REPO_ROOT}}"
+    cmds:
       - bash "{{.REPO_ROOT}}/.github/formatting/format-host-apply.test.sh"
       - bun test "{{.REPO_ROOT}}/infra/contracts/dockerized-rust.test.ts"
       - bun test "{{.REPO_ROOT}}/infra/contracts/pr-preview-parallel.test.ts" "{{.REPO_ROOT}}/infra/contracts/main-producer-parallel.test.ts"

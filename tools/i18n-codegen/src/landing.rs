@@ -1,0 +1,361 @@
+//! Prepare browser rendering data at build time. Markup refers to the same
+//! stable keys as the feature-owned English and Russian source catalogs.
+mod catalog;
+#[path = "../../../nook-app/nook-platform/nook-i18n/src/locale_option.rs"]
+mod locale_option;
+use crate::render::{HEADER, pascal_case, typescript_string};
+use catalog::Messages;
+use locale_option::LocaleOption;
+use regex::Regex;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    ffi::OsStr,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+type Outputs = Result<Vec<(PathBuf, String)>, Box<dyn Error>>;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RenderTarget {
+    attribute: String,
+    selector: String,
+    text: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LandingView {
+    labels: BTreeMap<String, String>,
+    targets: Vec<RenderTarget>,
+}
+
+const APP: &str = "nook-app/nook-web/nook-web-app";
+const SELECTOR_JS: &str = "nook-app/nook-web/nook-web-shared/src/generated/pre-engine.js";
+const LABELS: &[&str] = &[
+    "meta.title",
+    "meta.description",
+    "extension.unavailable",
+    "extension.loading",
+    "extension.add_store",
+    "extension.download_zip",
+    "extension.install_status",
+    "github.link_label",
+    "github.stars_accessible",
+    "theme.switch_dark",
+    "theme.switch_light",
+    "crypto.term_detail",
+];
+
+fn placeholders(template: &str) -> Result<BTreeSet<&str>, Box<dyn Error>> {
+    let mut names = BTreeSet::new();
+    let mut text = template;
+    while let Some((prefix, tail)) = text.split_once('{') {
+        let (name, rest) = tail.split_once('}').ok_or("unclosed landing placeholder")?;
+        if prefix.contains('}') || name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            return Err(format!("invalid landing placeholder in {template}").into());
+        }
+        names.insert(name);
+        text = rest;
+    }
+    if text.contains('}') {
+        return Err(format!("stray closing brace in {template}").into());
+    }
+    Ok(names)
+}
+
+pub(crate) fn outputs(root: &Path) -> Outputs {
+    let landing = root.join(APP).join("src/landing");
+    let catalogs = ["en", "ru"].map(|code| -> Result<Messages, Box<dyn Error>> {
+        let bytes = fs::read(landing.join("locales").join(format!("{code}.json")))?;
+        Ok(catalog::read(&bytes)?)
+    });
+    let [en, ru] = catalogs;
+    let (en, ru) = (en?, ru?);
+    if !en.keys().eq(ru.keys()) {
+        return Err("English and Russian landing keys differ".into());
+    }
+
+    let mut keys = format!("{HEADER}\nexport const LANDING_MESSAGE_KEYS = {{\n");
+    let mut variants = BTreeSet::new();
+    for key in en.keys() {
+        let name = pascal_case(key);
+        if !variants.insert(name.clone()) {
+            return Err(format!("duplicate landing key variant {name}").into());
+        }
+        writeln!(keys, "  {name}: {},", typescript_string(key))?;
+        let expected: &[&str] = match key.as_str() {
+            "extension.install_status" => &["channel", "version"],
+            "github.stars_accessible" => &["count"],
+            "crypto.term_detail" => &["detail", "term"],
+            _ => &[],
+        };
+        for message in [&en[key], &ru[key]] {
+            if !placeholders(message)?
+                .into_iter()
+                .eq(expected.iter().copied())
+            {
+                return Err(format!("unexpected landing placeholders for {key}").into());
+            }
+        }
+    }
+    keys.push_str("} as const\n\nexport type LandingMessageKey =\n  (typeof LANDING_MESSAGE_KEYS)[keyof typeof LANDING_MESSAGE_KEYS]\n");
+
+    keys.push_str("\nexport const LANDING_LOCALE_OPTIONS = [\n");
+    for option in [LocaleOption::ENGLISH, LocaleOption::RUSSIAN] {
+        writeln!(
+            keys,
+            "  {{ code: {}, name: {}, label: {} }},",
+            typescript_string(option.code),
+            typescript_string(option.autonym),
+            typescript_string(&option.code.to_ascii_uppercase()),
+        )?;
+    }
+    keys.push_str("] as const\n");
+
+    let markup = fs::read_to_string(root.join(APP).join("index.html"))?;
+    let marker = Regex::new(r#"\b(data-i18n(?:-html|-aria-label|-detail)?)="([^"]+)""#)?;
+    let targets = marker
+        .captures_iter(&markup)
+        .map(|capture| (capture[1].to_owned(), capture[2].to_owned()))
+        .collect::<BTreeSet<_>>();
+
+    let mut views = BTreeMap::new();
+    for (code, messages) in [("en", &en), ("ru", &ru)] {
+        let mut rendered = Vec::new();
+        for (attribute, key) in &targets {
+            let text = messages
+                .get(key)
+                .ok_or_else(|| format!("unknown landing markup key {key}"))?;
+            rendered.push(RenderTarget {
+                attribute: attribute.clone(),
+                selector: format!("[{attribute}=\"{key}\"]"),
+                text: text.clone(),
+            });
+        }
+        let mut labels = BTreeMap::new();
+        for key in LABELS {
+            let text = messages
+                .get(*key)
+                .ok_or_else(|| format!("missing landing label {key}"))?;
+            labels.insert(pascal_case(key), text.clone());
+        }
+        views.insert(
+            code,
+            LandingView {
+                labels,
+                targets: rendered,
+            },
+        );
+    }
+    let views = format!("{}\n", serde_json::to_string_pretty(&views)?);
+    Ok(vec![
+        (landing.join("generated-message-keys.ts"), keys),
+        (landing.join("generated-views.json"), views),
+    ])
+}
+
+fn require_tool_version(tool: &OsStr, expected: &str) -> Result<(), Box<dyn Error>> {
+    let name = tool.to_string_lossy();
+    let output = Command::new(tool)
+        .arg("--version")
+        .output()
+        .map_err(|error| {
+            format!("could not run {name} --version (expected {expected}): {error}")
+        })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if output.status.success()
+        && stdout
+            .strip_prefix(expected)
+            .is_some_and(|rest| rest.starts_with(' '))
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "pre-engine generation requires {expected}; {name} --version returned {}\nstdout: {}\nstderr: {}",
+        output.status, stdout.trim_end(), String::from_utf8_lossy(&output.stderr).trim_end()
+    ).into())
+}
+
+/// Compile just the startup ABI into JavaScript, a checked-in output available
+/// even when the browser cannot instantiate or download the primary WASM engine.
+pub(crate) fn selector_outputs(root: &Path) -> Outputs {
+    let temp = tempfile::tempdir()?;
+    let wasm = temp.path().join("pre_engine.wasm");
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    require_tool_version(OsStr::new("wasm2js"), "wasm2js version 131")?;
+    require_tool_version(&rustc, "rustc 1.97.0")?;
+    let output = Command::new(rustc)
+        .current_dir(root)
+        .args([
+            "--target",
+            "wasm32-unknown-unknown",
+            "--edition=2024",
+            "--crate-type=cdylib",
+            "-Copt-level=z",
+            "-Cpanic=abort",
+            "-Clto=fat",
+            "-Clink-arg=-s",
+            "-Clink-arg=-zstack-size=16384",
+            "tools/i18n-codegen/src/landing/pre_engine.rs",
+            "-o",
+        ])
+        .arg(&wasm)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "could not compile pre-engine Rust: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let output = Command::new("wasm2js")
+        .arg(wasm)
+        .args(["--enable-bulk-memory", "-Oz", "--emscripten"])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "could not emit pre-engine JS: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let javascript = String::from_utf8(output.stdout)?;
+    let body = javascript
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let module = format!(
+        "{HEADER}\n// Compiled from landing/pre_engine.rs with Rust 1.97.0 and Binaryen 131.\n{body}\nexport {{ instantiate }}\nexport const BrowserLocale = {{ English: 'en', Russian: 'ru' }}\nexport const browserLocales = [BrowserLocale.English, BrowserLocale.Russian]\n"
+    );
+    Ok(vec![(root.join(SELECTOR_JS), module)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_mismatch_reports_tool_output_and_status() {
+        let cargo = OsStr::new(env!("CARGO"));
+        let diagnostic = require_tool_version(cargo, "cargo 0.0.0")
+            .unwrap_err()
+            .to_string();
+        assert!(diagnostic.contains("requires cargo 0.0.0"));
+        assert!(diagnostic.contains("--version returned"));
+        assert!(diagnostic.contains("stdout: cargo "));
+        assert!(diagnostic.contains("stderr:"));
+    }
+
+    fn fixture(locale: &Messages, russian: &Messages, html: &str) -> tempfile::TempDir {
+        let root = tempfile::tempdir().expect("fixture root");
+        let app = root.path().join(APP);
+        let locales = app.join("src/landing/locales");
+        fs::create_dir_all(&locales).expect("create landing locales");
+        for (name, data) in [("en", locale), ("ru", russian)] {
+            fs::write(
+                locales.join(format!("{name}.json")),
+                serde_json::to_vec(data).unwrap(),
+            )
+            .unwrap();
+        }
+        fs::write(app.join("index.html"), html).unwrap();
+        root
+    }
+
+    fn messages() -> Messages {
+        let mut messages: Messages = LABELS
+            .iter()
+            .map(|key| ((*key).to_owned(), (*key).to_owned()))
+            .collect();
+        for (key, template) in [
+            ("extension.install_status", "{channel} · {version}"),
+            ("github.stars_accessible", "{count}"),
+            ("crypto.term_detail", "{term}: {detail}"),
+        ] {
+            messages.insert(key.to_owned(), template.to_owned());
+        }
+        messages
+    }
+
+    #[test]
+    fn duplicate_and_invalid_source_keys_are_rejected() {
+        for source in [
+            r#"{"hero.title":"a","hero.title":"b"}"#,
+            r#"{"hero..title":"a"}"#,
+            r#"{"hero.title":""}"#,
+            r#"{"hero.title":true}"#,
+            r#"{"hero.title":"value"}true"#,
+        ] {
+            assert!(catalog::read(source.as_bytes()).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn language_gaps_and_variant_name_collisions_fail_generation() {
+        let en = messages();
+        let mut ru = en.clone();
+        ru.remove("meta.title");
+        assert!(
+            outputs(fixture(&en, &ru, "").path())
+                .unwrap_err()
+                .to_string()
+                .contains("keys differ")
+        );
+
+        let mut colliding = en;
+        colliding.insert("meta_title".to_owned(), "duplicate variant".to_owned());
+        assert!(
+            outputs(fixture(&colliding, &colliding, "").path())
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate landing key variant")
+        );
+    }
+
+    #[test]
+    fn malformed_or_inconsistent_format_placeholders_fail_generation() {
+        for text in [
+            "{channel}",
+            "{channel}{version",
+            "{wrong!}",
+            "{channel}} {version}",
+            "{}",
+        ] {
+            let en = messages();
+            let mut ru = en.clone();
+            ru.insert("extension.install_status".to_owned(), text.to_owned());
+            assert!(outputs(fixture(&en, &ru, "").path()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn renders_each_known_markup_target_and_rejects_unknown_paths() {
+        let en = messages();
+        let mut ru = en.clone();
+        ru.insert("meta.title".to_owned(), "Русский заголовок".to_owned());
+        let root = fixture(&en, &ru, r#"<h1 data-i18n="meta.title"></h1>"#);
+        let generated = outputs(root.path()).unwrap();
+        let views = generated
+            .iter()
+            .find(|(p, _)| p.ends_with("generated-views.json"))
+            .unwrap();
+        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1).unwrap();
+        assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
+        assert_eq!(
+            views["ru"].targets[0].selector,
+            r#"[data-i18n="meta.title"]"#
+        );
+        let missing = fixture(&en, &ru, r#"<h1 data-i18n="missing.key"></h1>"#);
+        assert!(
+            outputs(missing.path())
+                .unwrap_err()
+                .to_string()
+                .contains("unknown landing markup key")
+        );
+    }
+}

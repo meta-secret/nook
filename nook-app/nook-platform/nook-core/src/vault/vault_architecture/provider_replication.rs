@@ -10,7 +10,8 @@
 
 use super::{ReplicationType, VaultArchitecture};
 use crate::errors::{ValidationError, ValidationResult};
-use crate::{OAuthFilePreset, ProviderKind, i18n_keys};
+use crate::{OAuthFilePreset, ProviderKind};
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -92,12 +93,10 @@ impl ProviderReplicationCapability {
     /// The translation key of the label a provider picker shows for this
     /// capability: personal and shared replication, or personal only.
     #[must_use]
-    pub const fn label_translation_key(&self) -> &'static str {
+    pub const fn label_translation_key(&self) -> keys::ProviderPickerKey {
         match self.shared {
-            SharedReplication::Supported(_) => {
-                i18n_keys::PROVIDER_PICKER_CAPABILITY_PERSONAL_SHARED
-            }
-            SharedReplication::Unsupported => i18n_keys::PROVIDER_PICKER_CAPABILITY_PERSONAL_ONLY,
+            SharedReplication::Supported(_) => keys::ProviderPickerKey::CapabilityPersonalShared,
+            SharedReplication::Unsupported => keys::ProviderPickerKey::CapabilityPersonalOnly,
         }
     }
 
@@ -155,7 +154,7 @@ mod tests {
         ] {
             assert_eq!(
                 kind.replication_capability().label_translation_key(),
-                i18n_keys::PROVIDER_PICKER_CAPABILITY_PERSONAL_ONLY
+                keys::ProviderPickerKey::CapabilityPersonalOnly
             );
         }
         for preset in [OAuthFilePreset::GoogleDrive, OAuthFilePreset::ICloud] {
@@ -163,7 +162,7 @@ mod tests {
                 ProviderKind::OauthFile(preset)
                     .replication_capability()
                     .label_translation_key(),
-                i18n_keys::PROVIDER_PICKER_CAPABILITY_PERSONAL_SHARED
+                keys::ProviderPickerKey::CapabilityPersonalShared
             );
         }
     }

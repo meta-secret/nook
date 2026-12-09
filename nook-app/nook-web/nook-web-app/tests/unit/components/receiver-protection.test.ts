@@ -17,8 +17,7 @@ import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 
 afterEach(() => vi.restoreAllMocks())
 

@@ -10,8 +10,7 @@ import GuidedCloudDock from '$lib/components/login/GuidedCloudDock.svelte'
 import { SETUP_CLOUD_SERVICES } from '$lib/components/login/setup-cloud-service'
 import { ProviderConnectionPhase } from '$lib/vault/provider-connection-progress'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 
 test.each([en, ru])(
   'keeps the selected service and vault visible across upload and retry',

@@ -826,6 +826,20 @@ catalogTest(
     )
     const original = rows.nth(2)
     await expect(original).toContainText('Original Simple release')
+    const language = page.getByTestId('header-language-select')
+    await language.click()
+    await page.getByRole('option', { name: 'Русский' }).click()
+    await expect(
+      page.getByRole('button', { name: 'Все версии (103)' }),
+    ).toBeVisible()
+    await expect(original.getByRole('link')).toHaveAccessibleName(
+      'Открыть Nook v3.0.1',
+    )
+    await expect(original.locator('summary')).toHaveAccessibleName(
+      'v3.0.1 · Git-коммит',
+    )
+    await language.click()
+    await page.getByRole('option', { name: 'English' }).click()
     const source = original.locator('details')
     await source.locator('summary').press('Enter')
     await expect(source.locator('code')).toHaveText(historical.commit)

@@ -56,7 +56,7 @@ pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, wasm_bindgen::JsError> {
     let kind = kind.decode()?;
-    Ok(kind.connected_toast_key().to_owned())
+    Ok(kind.connected_toast_key().as_str().to_owned())
 }
 
 /// The name a setup heading gives a provider; this browser's own store takes
@@ -76,7 +76,8 @@ pub fn provider_setup_name_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{OAuthFilePreset, ProviderKind, ProviderSetupNameRequest, i18n_keys};
+    use nook_core::{OAuthFilePreset, ProviderKind, ProviderSetupNameRequest};
+    use nook_i18n::keys;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -106,7 +107,7 @@ mod tests {
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(
             provider_connected_toast_key(&icloud)?,
-            i18n_keys::TOASTS_GOOGLE_DRIVE_CONNECTED
+            keys::ToastsKey::GoogleDriveConnected.as_str()
         );
         let name = |kind| {
             Tsify::into_ts(&ProviderSetupNameRequest {
@@ -116,7 +117,7 @@ mod tests {
         };
         assert_eq!(
             provider_setup_name_key(&name(ProviderKind::OauthFile(OAuthFilePreset::ICloud))?)?,
-            i18n_keys::PROVIDER_PICKER_ICLOUD
+            keys::ProviderPickerKey::Icloud.as_str()
         );
         assert_eq!(
             provider_setup_name_key(&name(ProviderKind::Local)?)?,

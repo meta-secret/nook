@@ -14,18 +14,5 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(raw_numeric_public_api))]
 
-mod generated;
-mod i18n;
-
-pub use generated::i18n_keys;
-pub use i18n::{AppLocale, SupportedAppLocale};
-
-pub use i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
-    ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
-    TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
-    TranslationLookup,
-};
-
 mod versioned;
 pub use versioned::{Versioned, VersionedObject};

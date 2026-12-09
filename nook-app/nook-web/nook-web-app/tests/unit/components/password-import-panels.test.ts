@@ -17,8 +17,7 @@ import {
 } from '$app-wasm'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
 import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
 import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'

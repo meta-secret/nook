@@ -82,6 +82,7 @@ fn focused_build_images_seal_source_and_dependency_artifacts() {
     ] {
         let stage = RepositoryFixture::docker_stage(&dockerfile, &format!("nook-rust-{label}"));
         assert!(stage.contains("COPY nook-app/nook-platform/nook-app-common nook-app-common"));
+        assert!(stage.contains("COPY nook-app/nook-platform/nook-i18n nook-i18n"));
         assert!(stage.contains("COPY nook-app/nook-platform/nook-auth2 nook-auth2"));
         assert!(stage.contains("COPY nook-app/nook-platform/nook-core nook-core"));
         let compile = stage

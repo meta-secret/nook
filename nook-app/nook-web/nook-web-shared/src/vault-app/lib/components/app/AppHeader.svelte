@@ -8,7 +8,6 @@
     VaultType,
     simple_vault_app_url,
   } from '$app-wasm'
-  import { LocaleCatalogSource } from '$lib/vault/locale'
   import type { NookAppLocale } from '$app-wasm'
   import HeaderLanguageSelect from '$lib/components/HeaderLanguageSelect.svelte'
   import NookLogo from '$lib/components/NookLogo.svelte'
@@ -48,7 +47,6 @@
   async function selectLocale(newLocale: NookAppLocale) {
     const request: Parameters<typeof vault.updateLocale>[0] = {
       newLocale,
-      catalogSource: vault.hasManager ? LocaleCatalogSource.Engine : LocaleCatalogSource.Bundled,
     }
     const updated = await vault.updateLocale(request)
     if (updated.isErr()) {

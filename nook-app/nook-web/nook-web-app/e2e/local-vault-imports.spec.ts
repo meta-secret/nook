@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 import protonPasskey from '../../../nook-platform/nook-core/src/secrets/fixtures/synthetic_proton_passkey.json' with { type: 'json' }
 import { expect, test } from './fixtures'
 import {

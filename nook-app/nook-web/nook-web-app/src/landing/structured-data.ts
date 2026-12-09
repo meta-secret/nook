@@ -1,9 +1,7 @@
 import { Effect, Schema } from 'effect'
 
-export enum LandingLocale {
-  English = 'en',
-  Russian = 'ru',
-}
+import { BrowserLocale as LandingLocale } from '../../../nook-web-shared/src/generated/pre-engine.js'
+export { LandingLocale }
 
 const landingContextSchema = Schema.optional(Schema.String)
 const landingTypeSchema = Schema.optional(Schema.String)

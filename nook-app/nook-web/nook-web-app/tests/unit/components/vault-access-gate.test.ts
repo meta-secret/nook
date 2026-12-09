@@ -24,8 +24,7 @@ import {
   IdentityDirectorySelectionKind,
 } from '$lib/components/devices-access/identity-directory-view'
 import type { VaultState } from '$lib/vault.svelte'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ruLocale from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'

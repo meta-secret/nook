@@ -125,10 +125,10 @@ export class SecretItemView {
         const words = item.seedWordCount;
         if (words !== 12 && words !== 24) return label;
         const wordsArgs: Parameters<typeof vault.t>[0] = {
-          key: I18N_KEYS.VaultFieldsWordsCount,
-          replacements: { count: String(words) },
+          key: I18N_KEYS.VaultFieldsSeedPhraseSummary,
+          replacements: { label, count: String(words) },
         };
-        return `${label} · ${vault.t(wordsArgs)}`;
+        return vault.t(wordsArgs);
       }
       case SecretType.Authenticator:
         return item.account.trim() || item.issuer.trim();

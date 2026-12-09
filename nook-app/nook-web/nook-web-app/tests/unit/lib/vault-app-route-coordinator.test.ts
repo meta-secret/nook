@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { simpleReleaseArchive } from '$lib/app/release-archive'
 import { VaultAppRouteCoordinator } from '$lib/app/vault-app-route-coordinator.svelte'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -46,5 +47,18 @@ test('the unified development app keeps the release chooser public on client nav
     expect(routes.releasesPage).toBe(true)
   } finally {
     window.history.replaceState({}, '', previous)
+  }
+})
+
+test('public chooser preserves the language of historical Russian bookmarks', () => {
+  const original = window.location.href
+  try {
+    window.history.replaceState({}, '', '/releases/ru.html')
+    expect(simpleReleaseArchive.matches).toBe(true)
+    expect(simpleReleaseArchive.locale).toBe('ru')
+    expect(simpleReleaseArchive.localizedHref('ru')).toBe('/releases/ru')
+    expect(simpleReleaseArchive.localizedHref('en')).toBe('/releases/')
+  } finally {
+    window.history.replaceState({}, '', original)
   }
 })

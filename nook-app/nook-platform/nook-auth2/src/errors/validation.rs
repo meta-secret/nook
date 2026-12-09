@@ -1,6 +1,6 @@
 //! Input validation and prefixed vault identifier errors.
 
-use nook_app_common::i18n_keys;
+use nook_i18n::keys;
 use thiserror::Error;
 
 pub type ValidationResult<T> = Result<T, ValidationError>;
@@ -41,7 +41,7 @@ const ERRORS_VALIDATION_LOCAL_FOLDER_HANDLE_INVALID: &str =
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ValidationError {
-    #[error("{}:{mode}", i18n_keys::ERRORS_VALIDATION_UNKNOWN_STORAGE_MODE)]
+    #[error("{}:{mode}", keys::ErrorsKey::ValidationUnknownStorageMode)]
     UnknownStorageMode { mode: String },
 
     #[error("{}:{mode}", ERRORS_VALIDATION_UNKNOWN_DEVICE_MODE)]
@@ -50,27 +50,24 @@ pub enum ValidationError {
     #[error("{}:{vault_type}", ERRORS_VALIDATION_UNKNOWN_VAULT_TYPE)]
     UnknownVaultType { vault_type: String },
 
-    #[error(
-        "{}:{application}",
-        i18n_keys::ERRORS_VALIDATION_UNKNOWN_VAULT_APPLICATION
-    )]
+    #[error("{}:{application}", keys::ErrorsKey::ValidationUnknownVaultApplication)]
     UnknownVaultApplication { application: String },
 
     #[error(
         "{}:{application}:{vault_type}",
-        i18n_keys::ERRORS_VALIDATION_VAULT_APPLICATION_TYPE_MISMATCH
+        keys::ErrorsKey::ValidationVaultApplicationTypeMismatch
     )]
     VaultApplicationTypeMismatch {
         application: String,
         vault_type: String,
     },
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SENTINEL_EXTENSION_FORBIDDEN)]
+    #[error("{}", keys::ErrorsKey::ValidationSentinelExtensionForbidden)]
     SentinelExtensionForbidden,
 
     #[error(
         "{}:{application}",
-        i18n_keys::ERRORS_VALIDATION_EXTENSION_APPROVAL_APPLICATION_FORBIDDEN
+        keys::ErrorsKey::ValidationExtensionApprovalApplicationForbidden
     )]
     ExtensionApprovalApplicationForbidden { application: String },
 
@@ -93,142 +90,139 @@ pub enum ValidationError {
     #[error("{}", ERRORS_VALIDATION_INVALID_SENTINEL_POLICY)]
     InvalidSentinelPolicy,
 
-    #[error(
-        "{}",
-        i18n_keys::ERRORS_VALIDATION_SENTINEL_VAULT_HAS_FULL_KEY_ENVELOPES
-    )]
+    #[error("{}", keys::ErrorsKey::ValidationSentinelVaultHasFullKeyEnvelopes)]
     SentinelVaultHasFullKeyEnvelopes,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SIMPLE_VAULT_HAS_SENTINEL_SHARES)]
+    #[error("{}", keys::ErrorsKey::ValidationSimpleVaultHasSentinelShares)]
     SimpleVaultHasSentinelShares,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_INVALID_SENTINEL_SHARE_SET)]
+    #[error("{}", keys::ErrorsKey::ValidationInvalidSentinelShareSet)]
     InvalidSentinelShareSet,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_GITHUB_PAT_EMPTY)]
+    #[error("{}", keys::ErrorsKey::ValidationGithubPatEmpty)]
     GithubPatEmpty,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_GITHUB_REPO_LENGTH)]
+    #[error("{}", keys::ErrorsKey::ValidationGithubRepoLength)]
     GithubRepoLength,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_GITHUB_REPO_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationGithubRepoInvalid)]
     GithubRepoInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_GITHUB_REPO_CHARS)]
+    #[error("{}", keys::ErrorsKey::ValidationGithubRepoChars)]
     GithubRepoChars,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_OAUTH_ACCESS_TOKEN_EMPTY)]
+    #[error("{}", keys::ErrorsKey::ValidationOauthAccessTokenEmpty)]
     OauthAccessTokenEmpty,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SHARED_JOINER_IDENTITY_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationSharedJoinerIdentityRequired)]
     SharedJoinerIdentityRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SHARED_JOINER_IDENTITY_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSharedJoinerIdentityInvalid)]
     SharedJoinerIdentityInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SHARED_STORAGE_TARGET_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationSharedStorageTargetRequired)]
     SharedStorageTargetRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SHARED_STORAGE_TARGET_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSharedStorageTargetInvalid)]
     SharedStorageTargetInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHORIZED_ACCOUNT_MISSING)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthorizedAccountMissing)]
     AuthorizedAccountMissing,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHORIZED_ACCOUNT_READ_ONLY)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthorizedAccountReadOnly)]
     AuthorizedAccountReadOnly,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHORIZED_ACCOUNT_EXISTS)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthorizedAccountExists)]
     AuthorizedAccountExists,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHORIZED_ACCOUNT_OWNER)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthorizedAccountOwner)]
     AuthorizedAccountOwner,
 
     /// Several My Drive folders carry the vault-folder name; Nook does not guess.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_GOOGLE_DRIVE_VAULT_FOLDER_AMBIGUOUS)]
+    #[error("{}", keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous)]
     GoogleDriveVaultFolderAmbiguous,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_JOINER_ACCOUNT_MISMATCH)]
+    #[error("{}", keys::ErrorsKey::ValidationJoinerAccountMismatch)]
     JoinerAccountMismatch,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ENDPOINT_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3EndpointRequired)]
     S3EndpointRequired,
 
     /// Not an `http://` or `https://` origin: a scheme, a host, and a port.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ENDPOINT_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3EndpointInvalid)]
     S3EndpointInvalid,
 
     /// Plain `http://` to a host other than `localhost`, `127.0.0.1`, or `[::1]`.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ENDPOINT_INSECURE)]
+    #[error("{}", keys::ErrorsKey::ValidationS3EndpointInsecure)]
     S3EndpointInsecure,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_REGION_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3RegionRequired)]
     S3RegionRequired,
 
     /// Whitespace or a control character.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_REGION_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3RegionInvalid)]
     S3RegionInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_BUCKET_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3BucketRequired)]
     S3BucketRequired,
 
     /// A `/`, whitespace, or a control character.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_BUCKET_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3BucketInvalid)]
     S3BucketInvalid,
 
     /// An empty, `.`, or `..` segment, or a control character.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_KEY_PREFIX_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3KeyPrefixInvalid)]
     S3KeyPrefixInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_ID_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3AccessKeyIdRequired)]
     S3AccessKeyIdRequired,
 
     /// A key the provider saves already, as its own or as a spare.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_ID_DUPLICATE)]
+    #[error("{}", keys::ErrorsKey::ValidationS3AccessKeyIdDuplicate)]
     S3AccessKeyIdDuplicate,
 
     /// An invite names a spare key the provider no longer saves.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_NOT_SAVED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3AccessKeyNotSaved)]
     S3AccessKeyNotSaved,
 
     /// Whitespace or a control character.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_ACCESS_KEY_ID_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3AccessKeyIdInvalid)]
     S3AccessKeyIdInvalid,
 
     /// Carries no part of the rejected secret.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_SECRET_ACCESS_KEY_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationS3SecretAccessKeyRequired)]
     S3SecretAccessKeyRequired,
 
     /// An S3 provider or invite has no usable connection.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_S3_STORAGE_TARGET_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationS3StorageTargetInvalid)]
     S3StorageTargetInvalid,
 
     /// A provider credential is blank. Carries no part of the rejected text.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PROVIDER_SECRET_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationProviderSecretRequired)]
     ProviderSecretRequired,
 
     /// A personal invite would carry a credential still sealed at rest.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PROVIDER_CREDENTIAL_SEALED)]
+    #[error("{}", keys::ErrorsKey::ValidationProviderCredentialSealed)]
     ProviderCredentialSealed,
 
     /// An invite's key or token is of a kind its provider does not use.
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_ENROLLMENT_CREDENTIAL_MISMATCH)]
+    #[error("{}", keys::ErrorsKey::ValidationEnrollmentCredentialMismatch)]
     EnrollmentCredentialMismatch,
 
     /// A stored local-folder row names no folder handle: damaged data.
     #[error("{}", ERRORS_VALIDATION_LOCAL_FOLDER_HANDLE_INVALID)]
     LocalFolderHandleInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SECRET_DATA_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationSecretDataRequired)]
     SecretDataRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SECRET_ID_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationSecretIdRequired)]
     SecretIdRequired,
 
     #[error("{}", ERRORS_VALIDATION_SECRET_ID_INVALID)]
     SecretIdInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SECRET_ID_RESERVED)]
+    #[error("{}", keys::ErrorsKey::ValidationSecretIdReserved)]
     SecretIdReserved,
 
     #[error("{}", ERRORS_VALIDATION_STORE_ID_INVALID)]
@@ -243,100 +237,94 @@ pub enum ValidationError {
     #[error("{}", ERRORS_VALIDATION_DEVICE_ID_INVALID)]
     DeviceIdInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_BIP39_EMPTY)]
+    #[error("{}", keys::ErrorsKey::ValidationBip39Empty)]
     Bip39Empty,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_BIP39_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationBip39Invalid)]
     Bip39Invalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_ISSUER_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorIssuerRequired)]
     AuthenticatorIssuerRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_SECRET_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorSecretInvalid)]
     AuthenticatorSecretInvalid,
 
-    #[error(
-        "{}",
-        i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_ISSUER_CATALOG_INVALID
-    )]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorIssuerCatalogInvalid)]
     AuthenticatorIssuerCatalogInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_DIGITS_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorDigitsInvalid)]
     AuthenticatorDigitsInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_PERIOD_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorPeriodInvalid)]
     AuthenticatorPeriodInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_URI_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorUriInvalid)]
     AuthenticatorUriInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_AUTHENTICATOR_BACKUP_CODES_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationAuthenticatorBackupCodesInvalid)]
     AuthenticatorBackupCodesInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_CREDIT_CARD_TITLE_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationCreditCardTitleRequired)]
     CreditCardTitleRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_CREDIT_CARD_NUMBER_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationCreditCardNumberInvalid)]
     CreditCardNumberInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_CREDIT_CARD_EXPIRATION_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationCreditCardExpirationInvalid)]
     CreditCardExpirationInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_CREDIT_CARD_CVV_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationCreditCardCvvInvalid)]
     CreditCardCvvInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PERSONAL_DATA_TEXT_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationPersonalDataTextInvalid)]
     PersonalDataTextInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PERSON_NAME_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationPersonNameRequired)]
     PersonNameRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PERSON_BIRTH_DATE_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationPersonBirthDateInvalid)]
     PersonBirthDateInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PERSON_EMAIL_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationPersonEmailInvalid)]
     PersonEmailInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_PERSON_PHONE_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationPersonPhoneInvalid)]
     PersonPhoneInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_ADDRESS_LINE1_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationAddressLine1Required)]
     AddressLine1Required,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_IDENTITY_DOCUMENT_NUMBER_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentNumberRequired)]
     IdentityDocumentNumberRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_IDENTITY_DOCUMENT_DATE_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentDateInvalid)]
     IdentityDocumentDateInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_IDENTITY_DOCUMENT_SSN_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentSsnInvalid)]
     IdentityDocumentSsnInvalid,
 
-    #[error(
-        "{}",
-        i18n_keys::ERRORS_VALIDATION_IDENTITY_DOCUMENT_EXPIRY_BEFORE_ISSUE
-    )]
+    #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentExpiryBeforeIssue)]
     IdentityDocumentExpiryBeforeIssue,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_INTERNATIONAL_ACCOUNT_IBAN_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationInternationalAccountIbanRequired)]
     InternationalAccountIbanRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_INTERNATIONAL_ACCOUNT_IBAN_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationInternationalAccountIbanInvalid)]
     InternationalAccountIbanInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_SWIFT_BIC_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationSwiftBicInvalid)]
     SwiftBicInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_DOMESTIC_ACCOUNT_NUMBER_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationDomesticAccountNumberRequired)]
     DomesticAccountNumberRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_DOMESTIC_ACCOUNT_NUMBER_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationDomesticAccountNumberInvalid)]
     DomesticAccountNumberInvalid,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_ROUTING_NUMBER_REQUIRED)]
+    #[error("{}", keys::ErrorsKey::ValidationRoutingNumberRequired)]
     RoutingNumberRequired,
 
-    #[error("{}", i18n_keys::ERRORS_VALIDATION_ROUTING_NUMBER_INVALID)]
+    #[error("{}", keys::ErrorsKey::ValidationRoutingNumberInvalid)]
     RoutingNumberInvalid,
 
     #[error("{}", ERRORS_VALIDATION_SYMMETRIC_KEY_INVALID)]

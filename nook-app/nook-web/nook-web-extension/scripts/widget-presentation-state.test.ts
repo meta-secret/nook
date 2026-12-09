@@ -1,8 +1,7 @@
 import { AuthenticationObservationFixture } from './authentication-observation-fixture'
 import { describe, expect, test } from 'bun:test'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
-import type { AuthenticationWorkflowRoutingResponse } from '../src/background/service-worker/authentication-workflow-routing'
-import { type WebsiteLoginMatchAvailability } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
+import { type WidgetLoginMatches } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   PilotVaultConnectionKind,
   pilotVaultConnectionFromSetupState,
@@ -42,7 +41,7 @@ const readySetup: ExtensionReadySetupState = {
 }
 
 type WidgetRoutingPresentationCase = {
-  response: AuthenticationWorkflowRoutingResponse
+  loginMatches: WidgetLoginMatches
   expected: WidgetVaultPresentation
 }
 
@@ -76,7 +75,11 @@ describe('authentication widget vault presentation', () => {
 
     const projection = new WidgetVaultPresentationProjection({
       vaultConnection,
-      loginMatches: { kind: 'ready', count: 1 },
+      loginMatches: {
+        kind: 'ready',
+        count: 1,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
+      },
     })
     expect(projection.state()).toEqual({
       kind: WidgetVaultPresentationKind.Unavailable,
@@ -87,9 +90,10 @@ describe('authentication widget vault presentation', () => {
   })
 
   test('keeps an unconnected vault distinct from runtime availability', () => {
-    const loginMatches: WebsiteLoginMatchAvailability = {
+    const loginMatches: WidgetLoginMatches = {
       kind: 'ready',
       count: 1,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
     }
     const projectionRequest: WidgetVaultPresentationProjectionArgs = {
       vaultConnection: { kind: PilotVaultConnectionKind.NotConnected },
@@ -120,10 +124,10 @@ describe('authentication widget vault presentation', () => {
   })
 
   test('projects a locked session separately from an unavailable session', () => {
-    const lockedMatches: WebsiteLoginMatchAvailability = {
+    const lockedMatches: WidgetLoginMatches = {
       kind: 'locked',
     }
-    const unavailableMatches: WebsiteLoginMatchAvailability = {
+    const unavailableMatches: WidgetLoginMatches = {
       kind: 'unavailable',
     }
 
@@ -148,13 +152,15 @@ describe('authentication widget vault presentation', () => {
   })
 
   test('distinguishes no matching credentials from an available credential', () => {
-    const noMatch: WebsiteLoginMatchAvailability = {
+    const noMatch: WidgetLoginMatches = {
       kind: 'ready',
       count: 0,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
     }
-    const available: WebsiteLoginMatchAvailability = {
+    const available: WidgetLoginMatches = {
       kind: 'ready',
       count: 1,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
     }
 
     const noMatchRequest: WidgetVaultPresentationProjectionArgs = {
@@ -166,6 +172,7 @@ describe('authentication widget vault presentation', () => {
     ).toEqual({
       kind: WidgetVaultPresentationKind.NoMatchingCredential,
       count: 0,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
     })
     const availableRequest: WidgetVaultPresentationProjectionArgs = {
       vaultConnection: connectedVault,
@@ -176,13 +183,18 @@ describe('authentication widget vault presentation', () => {
     ).toEqual({
       kind: WidgetVaultPresentationKind.CredentialAvailable,
       count: 1,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
     })
   })
 
   test('preserves the number of matching logins without projecting labels', () => {
     const projection = new WidgetVaultPresentationProjection({
       vaultConnection: connectedVault,
-      loginMatches: { kind: 'ready', count: 3 },
+      loginMatches: {
+        kind: 'ready',
+        count: 3,
+        description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
+      },
     })
 
     const presentation = projection.state()
@@ -190,6 +202,7 @@ describe('authentication widget vault presentation', () => {
     expect(presentation).toEqual({
       kind: WidgetVaultPresentationKind.CredentialAvailable,
       count: 3,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
     })
     expect(presentation).not.toHaveProperty('vaultName')
     expect(JSON.stringify(presentation)).not.toContain('alice@nook.test')
@@ -216,6 +229,7 @@ describe('authentication widget vault presentation', () => {
         presentation: {
           kind: WidgetVaultPresentationKind.NoMatchingCredential,
           count: 0,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
         },
         expected: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
       },
@@ -223,6 +237,7 @@ describe('authentication widget vault presentation', () => {
         presentation: {
           kind: WidgetVaultPresentationKind.CredentialAvailable,
           count: 1,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
         },
         expected: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
       },
@@ -230,6 +245,7 @@ describe('authentication widget vault presentation', () => {
         presentation: {
           kind: WidgetVaultPresentationKind.CredentialAvailable,
           count: 2,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
         },
         expected: BROWSER_MESSAGE_KEYS.WidgetLoginMultipleDescription,
       },
@@ -247,24 +263,21 @@ describe('authentication widget vault presentation', () => {
   test('maps typed routing outcomes to locked and no-match widget states', () => {
     const routingCases: ReadonlyArray<WidgetRoutingPresentationCase> = [
       {
-        response: {
-          workflow: { ok: true },
-          loginMatches: { kind: 'locked' },
-          selectedFacts: { state: 'notApplicable' },
-        },
+        loginMatches: { kind: 'locked' },
         expected: {
           kind: WidgetVaultPresentationKind.Locked,
         },
       },
       {
-        response: {
-          workflow: { ok: true },
-          loginMatches: { kind: 'ready', count: 0 },
-          selectedFacts: { state: 'notApplicable' },
+        loginMatches: {
+          kind: 'ready',
+          count: 0,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
         },
         expected: {
           kind: WidgetVaultPresentationKind.NoMatchingCredential,
           count: 0,
+          description: BROWSER_MESSAGE_KEYS.WidgetLoginNoMatchDescription,
         },
       },
     ]
@@ -272,7 +285,7 @@ describe('authentication widget vault presentation', () => {
     for (const routingCase of routingCases) {
       const projectionRequest: WidgetVaultPresentationProjectionArgs = {
         vaultConnection: connectedVault,
-        loginMatches: routingCase.response.loginMatches,
+        loginMatches: routingCase.loginMatches,
       }
       const presentation = new WidgetVaultPresentationProjection(
         projectionRequest,
@@ -297,9 +310,10 @@ describe('authentication widget vault presentation', () => {
       approvalRequirement: 'explicit-user-approval',
       savedLoginCapability: 'fill-saved-login',
     }
-    const loginMatches: WebsiteLoginMatchAvailability = {
+    const loginMatches: WidgetLoginMatches = {
       kind: 'ready',
       count: 1,
+      description: BROWSER_MESSAGE_KEYS.WidgetLoginSingleDescription,
     }
     const vaultPresentation = new WidgetVaultPresentationProjection({
       vaultConnection: connectedVault,

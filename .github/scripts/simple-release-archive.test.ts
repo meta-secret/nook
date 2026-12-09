@@ -333,8 +333,6 @@ class ArchiveFixture {
     for (const file of [
       'release-manifest.json',
       '.github/scripts/simple-release-link-worker.js',
-      'nook-app/nook-platform/nook-app-common/locales/en.json',
-      'nook-app/nook-platform/nook-app-common/locales/ru.json',
     ])
       cpSync(join(source, file), file);
     execFileSync('git', ['init', '--quiet']);
@@ -513,8 +511,9 @@ void test('stage restores pinned bytes for every retained tag and keeps the base
         'src="' + tag.path + 'archived-chooser-navigation.js"',
       ),
     );
+    assert.ok(mountedShell.includes(`data-nook-archive-tag="${tag.value}"`));
     assert.ok(
-      mountedShell.includes('data-nook-archive-tag="' + tag.value + '"'),
+      mountedShell.includes('data-nook-chooser-paths="/releases/,/releases/ru"'),
     );
     assert.equal(
       readFileSync(

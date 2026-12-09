@@ -80,7 +80,7 @@ fn every_enforced_package_has_an_independent_hosted_failure_decision() -> anyhow
             "{package} has no hosted coverage command"
         );
     }
-    let portable = "nook-app-common nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core";
+    let portable = "nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core";
     assert!(product.contains(&format!("for package in {portable}; do")));
     assert!(platform_tasks.contains(&format!("packages=\"{portable}\"")));
     assert!(product.contains(".package_lines_percent[$package]"));
@@ -355,10 +355,11 @@ fn native_coverage_leaves_declare_profiles_objects_and_junit() -> anyhow::Result
         leaves
             .matches("cargo llvm-cov nextest --locked --no-report")
             .count(),
-        7
+        8
     );
     for package in [
         "nook-app-common",
+        "nook-i18n",
         "nook-authenticator-domain",
         "nook-auth2",
         "nook-replication",
@@ -428,6 +429,7 @@ fn terminal_native_coverage_cleanup_preserves_reports_and_failure_gates() -> any
     assert!(!native.contains("llvm-cov nextest") && !native.contains("cargo test"));
     for stage in [
         "common",
+        "i18n",
         "authenticator",
         "auth2",
         "replication",

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import enLocale from '../../nook-web-shared/src/vault-app/lib/extension/locales/en.json' with { type: 'json' }
 import { LocalS3Identity } from '../scripts/local-s3'
 import {
   PairedVaultsMessageType,

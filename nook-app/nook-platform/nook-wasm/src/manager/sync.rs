@@ -14,8 +14,9 @@ use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
 use nook_core::{
     ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
-    StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument, i18n_keys,
+    StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument,
 };
+use nook_i18n::keys;
 use std::mem;
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -30,7 +31,7 @@ impl NookVaultManager {
     ) -> Result<NookActiveVaultSelectionState, JsError> {
         let selected = StoreId::parse(store_id)?;
         let id = selected.as_str();
-        let refused = || JsError::new(i18n_keys::ERRORS_VAULT_SELECTION_FAILED);
+        let refused = || JsError::new(keys::ErrorsKey::VaultSelectionFailed.as_str());
         let app_key = self.unlocked_app_key()?;
         if !self.vault.store_id.is_empty() && self.vault.store_id != id {
             return Err(refused());

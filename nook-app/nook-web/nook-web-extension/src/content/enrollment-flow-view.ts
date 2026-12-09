@@ -223,7 +223,10 @@ class EnrollmentFlowRenderer {
     for (const [key, value] of rows) {
       const line = this.browser.document.createElement('p')
       line.className = 'description'
-      line.textContent = `${host.translatedMessage(key)}: ${value}`
+      line.textContent = this.browser.chrome.i18n.getMessage(
+        BROWSER_MESSAGE_KEYS.WidgetEnrollDetail,
+        [host.translatedMessage(key), value],
+      )
       details.append(line)
     }
     container.append(details)

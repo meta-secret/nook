@@ -54,7 +54,7 @@ import {
   ProviderDraftFixture,
   ProviderFixtureCredentials,
 } from '../provider-fixtures'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../../fixtures/locales'
 
 // Browser session storage is unavailable to WASM in this test environment.
 vi.mock('$app-wasm', async (importOriginal) => ({

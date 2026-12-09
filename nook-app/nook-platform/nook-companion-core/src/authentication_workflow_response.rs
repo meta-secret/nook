@@ -185,8 +185,49 @@ pub struct AuthenticationWorkflowRoutingResponseWire {
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticationWorkflowRoutingResponse {
     pub workflow: AuthenticationWorkflowSnapshotResponse,
-    pub login_matches: WebsiteLoginMatchAvailability,
+    pub login_matches: WidgetLoginMatches,
     pub selected_facts: AuthenticationWorkflowSelectedFacts,
+}
+
+/// Ready matches carry the Chrome message identifier selected by the offscreen runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WidgetLoginMatches {
+    Ready {
+        count: AuthenticationSavedLoginAccountCount,
+        description: WidgetLoginDescription,
+    },
+    Locked,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+pub enum WidgetLoginDescription {
+    #[serde(rename = "widgetLoginNoMatchDescription")]
+    NoMatch,
+    #[serde(rename = "widgetLoginSingleDescription")]
+    Single,
+    #[serde(rename = "widgetLoginMultipleDescription")]
+    Multiple,
+}
+
+impl From<WebsiteLoginMatchAvailability> for WidgetLoginMatches {
+    fn from(availability: WebsiteLoginMatchAvailability) -> Self {
+        match availability {
+            WebsiteLoginMatchAvailability::Ready { count } => {
+                let description = if count.is_zero() {
+                    WidgetLoginDescription::NoMatch
+                } else if count == 1.into() {
+                    WidgetLoginDescription::Single
+                } else {
+                    WidgetLoginDescription::Multiple
+                };
+                Self::Ready { count, description }
+            }
+            WebsiteLoginMatchAvailability::Locked => Self::Locked,
+            WebsiteLoginMatchAvailability::Unavailable => Self::Unavailable,
+        }
+    }
 }
 
 impl Serialize for AuthenticationWorkflowSnapshotResponseKind {
@@ -328,7 +369,7 @@ impl AuthenticationWorkflowRoutingResponse {
         };
         Ok(Self {
             workflow: runtime.workflow,
-            login_matches: runtime.login_matches,
+            login_matches: runtime.login_matches.into(),
             selected_facts,
         })
     }
@@ -337,6 +378,25 @@ impl AuthenticationWorkflowRoutingResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widget_descriptions_distinguish_no_match_one_and_multiple() -> anyhow::Result<()> {
+        for (count, key) in [
+            (0, "widgetLoginNoMatchDescription"),
+            (1, "widgetLoginSingleDescription"),
+            (2, "widgetLoginMultipleDescription"),
+            (21, "widgetLoginMultipleDescription"),
+        ] {
+            let output = WidgetLoginMatches::from(WebsiteLoginMatchAvailability::Ready {
+                count: count.into(),
+            });
+            assert_eq!(
+                serde_json::to_value(output)?,
+                serde_json::json!({"kind":"ready", "count":count, "description":key})
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn routing_response_atomically_requires_bounded_selected_facts() -> anyhow::Result<()> {

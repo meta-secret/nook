@@ -104,7 +104,7 @@ adding a device live on the Devices page around this list.
       head: 6,
       tail: 4,
     };
-    return `${vault.t(I18N_KEYS.DevicesCardDevicePrefix)}${new DeviceIdLabel(idRequest).text}`;
+    return vault.t(DeviceIdLabel.message(new DeviceIdLabel(idRequest).text));
   }
 
   function beginRename(member: IdentityMemberView) {

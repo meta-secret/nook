@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import enLocale from '../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../../tests/fixtures/locales'
 import { createLocalE2eGoogleDriveVaultStub } from '../drive-stub'
 import { parseVaultYamlSnapshot } from '../vault-yaml'
 import { DEFAULT_GITHUB_REPO, GITHUB_CONNECT_TIMEOUT_MS } from './environment'

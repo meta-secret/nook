@@ -14,7 +14,7 @@ import EnrollmentGrantAccess from '$lib/components/join/EnrollmentGrantAccess.sv
 import { EnrollmentCloudAccess } from '$lib/components/join/enrollment-presentation'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en } from '../../fixtures/locales'
 
 afterEach(() => vi.restoreAllMocks())
 

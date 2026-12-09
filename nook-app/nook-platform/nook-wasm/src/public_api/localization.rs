@@ -1,5 +1,10 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+mod application;
+mod presentation;
+pub use application::*;
+pub use presentation::*;
+
 use crate::types::NookAppLocale;
 use crate::{
     NookAuthenticationOutcomeObservation, NookAuthenticationOutcomeVerdict,
@@ -8,18 +13,18 @@ use crate::{
 };
 use crate::{TypedInput, TypedOutput};
 use nook_core::AuthenticationWorkflowMatch;
-use nook_core::SupportedAppLocale;
-use nook_core::{
-    AppLocale, ProviderFailureCause, ProviderFailureCode, ProviderFailureMessageRequest,
-    VaultRecoveryErrorKind,
-};
 use nook_core::{IdentityHealth, IdentityHealthAssessment};
 use nook_core::{
+    ProviderFailureCause, ProviderFailureCode, ProviderFailureMessageRequest,
+    VaultRecoveryErrorKind,
+};
+use nook_i18n::{AppLocale, SupportedAppLocale};
+use nook_i18n::{
     LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveErrorMessageRequest,
     ResolveTranslationCatalogRequest, TranslateFromCatalogRequest, TranslateRequest,
     TranslateWithReplacementsRequest, TranslationCatalog,
 };
-use nook_core::{TranslationCatalogSource, TranslationLookup};
+use nook_i18n::{TranslationCatalogSource, TranslationLookup};
 use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -31,8 +36,8 @@ pub enum NookAppLocaleParse {
     Russian,
 }
 
-impl From<nook_core::AppLocale> for NookAppLocaleParse {
-    fn from(locale: nook_core::AppLocale) -> Self {
+impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
+    fn from(locale: nook_i18n::AppLocale) -> Self {
         match locale {
             AppLocale::English => Self::English,
             AppLocale::Russian => Self::Russian,
@@ -44,7 +49,7 @@ impl From<nook_core::AppLocale> for NookAppLocaleParse {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn translate_key(locale: &str, key: &str) -> String {
-    TranslationCatalog::translate(TranslateRequest {
+    TranslationCatalog::translate_dynamic(TranslateRequest {
         locale,
         key,
     })
@@ -204,7 +209,7 @@ pub fn supported_app_locale_code(
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn lookup_translation(catalog_json: &str, key: &str) -> Result<String, wasm_bindgen::JsError> {
-    match TranslationCatalog::lookup_translation(LookupTranslationRequest {
+    match TranslationCatalog::lookup_translation_dynamic(LookupTranslationRequest {
         catalog_json,
         key,
     }) {
@@ -218,7 +223,7 @@ pub fn supported_app_locale_code(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn translate_from_catalog(catalog_json: &str, locale: &str, key: &str) -> String {
-    TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+    TranslationCatalog::translate_from_catalog_dynamic(TranslateFromCatalogRequest {
         catalog_json,
         locale,
         key,
@@ -238,7 +243,7 @@ pub fn supported_app_locale_code(
         .into_iter()
         .zip(replacement_values)
         .collect::<Vec<_>>();
-    TranslationCatalog::translate_with_replacements(TranslateWithReplacementsRequest {
+    TranslationCatalog::translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
         catalog_json,
         locale,
         key,
@@ -287,7 +292,7 @@ pub fn supported_app_locale_code(
 #[allow(unused_imports)]
 mod tests {
     use super::*;
-    use nook_core::i18n_keys;
+    use nook_i18n::keys;
     use tsify::Tsify;
     use wasm_bindgen::JsError;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -322,7 +327,7 @@ mod tests {
             let shown = provider_failure_translation_key(&Tsify::into_ts(
                 &ProviderFailureMessageRequest {
                     message: message.clone(),
-                    operation_failed_key: i18n_keys::PROVIDER_SETUP_S3_LIST_FAILED.to_owned(),
+                    operation_failed_key: keys::ProviderSetupKey::S3ListFailed.as_str().to_owned(),
                 },
             )?)?;
             assert_eq!(shown, message);
@@ -335,9 +340,9 @@ mod tests {
         let shown =
             provider_failure_translation_key(&Tsify::into_ts(&ProviderFailureMessageRequest {
                 message: other.to_owned(),
-                operation_failed_key: i18n_keys::PROVIDER_SETUP_S3_LIST_FAILED.to_owned(),
+                operation_failed_key: keys::ProviderSetupKey::S3ListFailed.as_str().to_owned(),
             })?)?;
-        assert_eq!(shown, i18n_keys::PROVIDER_SETUP_S3_LIST_FAILED);
+        assert_eq!(shown, keys::ProviderSetupKey::S3ListFailed.as_str());
         Ok(())
     }
 

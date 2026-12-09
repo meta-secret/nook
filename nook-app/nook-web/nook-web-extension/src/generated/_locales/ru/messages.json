@@ -1,0 +1,578 @@
+{
+  "passkeyAccountLabel": {
+    "message": "Аккаунт"
+  },
+  "passkeyCheckFailed": {
+    "message": "Nook не удалось проверить свои passkey."
+  },
+  "passkeyChecking": {
+    "message": "Проверяем Nook…"
+  },
+  "passkeyChooseAccount": {
+    "message": "Выберите аккаунт"
+  },
+  "passkeyClose": {
+    "message": "Закрыть"
+  },
+  "passkeyContinueAction": {
+    "message": "Продолжить"
+  },
+  "passkeyLabel": {
+    "message": "Passkey"
+  },
+  "passkeyLocked": {
+    "message": "Nook заблокирован. Разблокируйте Nook, чтобы продолжить."
+  },
+  "passkeyNoMatch": {
+    "message": "Ни один passkey в Nook не подходит для этого запроса сайта. Только что сохранённый passkey может ещё ждать подтверждения сайтом."
+  },
+  "passkeyNoVault": {
+    "message": "Ни один подключённый сейф Nook пока не хранит passkey."
+  },
+  "passkeyPromptLabel": {
+    "message": "Passkey Nook"
+  },
+  "passkeySaveAction": {
+    "message": "Сохранить passkey"
+  },
+  "passkeySaveFailed": {
+    "message": "Nook не удалось сохранить этот passkey. Попробуйте ещё раз на сайте."
+  },
+  "passkeySaveTitle": {
+    "message": "Сохранить passkey для $1?"
+  },
+  "passkeySaveToLabel": {
+    "message": "Сохранить в"
+  },
+  "passkeySavedDetail": {
+    "message": "Сохранён в $1. Nook предложит его при следующем входе."
+  },
+  "passkeySavedTitle": {
+    "message": "Passkey сохранён"
+  },
+  "passkeySaving": {
+    "message": "Сохраняем passkey…"
+  },
+  "passkeySigningIn": {
+    "message": "Выполняем вход…"
+  },
+  "passkeyUnlockAction": {
+    "message": "Разблокировать Nook"
+  },
+  "passkeyUnlockWaiting": {
+    "message": "Разблокируйте Nook в боковой панели, затем нажмите «Продолжить»."
+  },
+  "passkeyUseAnother": {
+    "message": "Использовать другой passkey"
+  },
+  "passkeyUseBrowser": {
+    "message": "Использовать браузер или ключ безопасности"
+  },
+  "passkeyUseFailed": {
+    "message": "Nook не удалось войти с этим passkey. Попробуйте ещё раз на сайте."
+  },
+  "passkeyUseTitle": {
+    "message": "Войти на $1 с passkey"
+  },
+  "personalPickerDescription": {
+    "message": "Выбранная запись заполнит только поля этой формы."
+  },
+  "personalPickerFailed": {
+    "message": "Nook не удалось загрузить или заполнить эту запись. Разблокируйте расширение и попробуйте снова."
+  },
+  "personalPickerLoading": {
+    "message": "Загружаем сохранённые записи…"
+  },
+  "personalPickerNoResults": {
+    "message": "Нет сохранённых записей этого типа. Добавьте запись в Nook."
+  },
+  "personalPickerTitle": {
+    "message": "Выберите запись"
+  },
+  "personalPickerUnnamed": {
+    "message": "Запись без названия"
+  },
+  "widgetAddAuthenticator": {
+    "message": "Добавить 2FA в сейф"
+  },
+  "widgetAddFromPage": {
+    "message": "Добавить 2FA с этой страницы"
+  },
+  "widgetAuthenticatorDescription": {
+    "message": "Nook может создать текущий код из аутентификатора, сохранённого в сейфе."
+  },
+  "widgetAuthenticatorFillFailed": {
+    "message": "Nook не удалось заполнить код 2FA. Разблокируйте Nook и попробуйте снова."
+  },
+  "widgetAuthenticatorFilled": {
+    "message": "Код заполнен. Проверьте страницу и отправьте его вручную."
+  },
+  "widgetAuthenticatorPickerCanceled": {
+    "message": "Выбор 2FA отменён. Нажмите «Заполнить код 2FA», чтобы повторить попытку."
+  },
+  "widgetAuthenticatorPickerOpened": {
+    "message": "Выберите элемент 2FA в боковой панели Nook. Доступен поиск по всем элементам 2FA в сейфе."
+  },
+  "widgetAuthenticatorStep": {
+    "message": "2FA через Nook"
+  },
+  "widgetAuthenticatorTitle": {
+    "message": "Заполнить код 2FA"
+  },
+  "widgetAuthenticatorUnlock": {
+    "message": "Nook заблокирован. Разблокируйте его в боковой панели Nook и заполните там код 2FA."
+  },
+  "widgetAuthenticatorWorking": {
+    "message": "Ищем сохранённые коды 2FA…"
+  },
+  "widgetBackupCancel": {
+    "message": "Отмена"
+  },
+  "widgetBackupChooseAuthenticator": {
+    "message": "Выберите аутентификатор для этих кодов."
+  },
+  "widgetBackupConfirm": {
+    "message": "Сохранить резервные коды"
+  },
+  "widgetBackupDescription": {
+    "message": "Nook может сохранить коды восстановления с этой страницы после согласия и проверки каждого кандидата."
+  },
+  "widgetBackupEmpty": {
+    "message": "Nook не нашёл кандидатов кодов на этой странице. Вставьте их ниже, чтобы продолжить."
+  },
+  "widgetBackupFailed": {
+    "message": "Nook не смог сохранить резервные коды. Разблокируйте Nook и попробуйте снова."
+  },
+  "widgetBackupModeMerge": {
+    "message": "Объединить с существующими кодами"
+  },
+  "widgetBackupModeReplace": {
+    "message": "Заменить существующие коды"
+  },
+  "widgetBackupPaste": {
+    "message": "Вставить резервные коды"
+  },
+  "widgetBackupReview": {
+    "message": "Проверьте, измените или удалите коды перед сохранением."
+  },
+  "widgetBackupSaved": {
+    "message": "Резервные коды сохранены в выбранный аутентификатор."
+  },
+  "widgetBackupTitle": {
+    "message": "Сохранить резервные коды"
+  },
+  "widgetBackupWorking": {
+    "message": "Ищем коды восстановления…"
+  },
+  "widgetChecklistAttention": {
+    "message": "Не удалось войти"
+  },
+  "widgetChecklistCheckResult": {
+    "message": "Проверить результат"
+  },
+  "widgetChecklistComplete": {
+    "message": "Вход подтверждён"
+  },
+  "widgetChecklistFillDone": {
+    "message": "Текущий шаг входа заполнен"
+  },
+  "widgetChecklistFillFailed": {
+    "message": "Не удалось заполнить логин"
+  },
+  "widgetChecklistFillLogin": {
+    "message": "Заполнить логин"
+  },
+  "widgetChecklistFillReady": {
+    "message": "Текущий шаг входа готов к заполнению"
+  },
+  "widgetChecklistFillWorking": {
+    "message": "Заполняем текущий шаг входа"
+  },
+  "widgetChecklistInactive": {
+    "message": "Управление у вас"
+  },
+  "widgetChecklistLabel": {
+    "message": "Шаги входа"
+  },
+  "widgetChecklistReady": {
+    "message": "Готово к началу"
+  },
+  "widgetChecklistResultAttention": {
+    "message": "Не удалось подтвердить вход. Проверьте страницу."
+  },
+  "widgetChecklistResultDone": {
+    "message": "Сайт подтвердил вход"
+  },
+  "widgetChecklistResultPending": {
+    "message": "Ожидаем отправки формы"
+  },
+  "widgetChecklistResultWaiting": {
+    "message": "Ожидаем ответа сайта"
+  },
+  "widgetChecklistSiteMessage": {
+    "message": "Сообщение сайта"
+  },
+  "widgetChecklistSubmitDone": {
+    "message": "Отправка формы зафиксирована"
+  },
+  "widgetChecklistSubmitForm": {
+    "message": "Отправить форму"
+  },
+  "widgetChecklistSubmitManual": {
+    "message": "Проверьте и отправьте форму самостоятельно"
+  },
+  "widgetChecklistSubmitPending": {
+    "message": "Ожидаем заполнения логина"
+  },
+  "widgetChecklistSubmitReady": {
+    "message": "Заполненная форма готова к отправке"
+  },
+  "widgetChecklistSubmitRejected": {
+    "message": "Форма не отправлена"
+  },
+  "widgetChecklistSubmitWorking": {
+    "message": "Отправляем заполненную форму"
+  },
+  "widgetChecklistWaiting": {
+    "message": "Ожидание"
+  },
+  "widgetChecklistWorking": {
+    "message": "Выполняется"
+  },
+  "widgetChooseAccount": {
+    "message": "Выберите, какой вход использовать."
+  },
+  "widgetChooseAuthenticator": {
+    "message": "Выберите аутентификатор."
+  },
+  "widgetCollapse": {
+    "message": "Свернуть Nook"
+  },
+  "widgetConnectFirstAction": {
+    "message": "Подключить сейф"
+  },
+  "widgetConnectFirstDescription": {
+    "message": "Nook заполняет и сохраняет входы только из подключённого сейфа."
+  },
+  "widgetConnectFirstFailed": {
+    "message": "Nook не удалось открыть страницу подключения. Нажмите «Подключить сейф», чтобы попробовать снова."
+  },
+  "widgetConnectFirstOpened": {
+    "message": "Завершите подключение во вкладке Nook. Страница обновится, когда вы закончите."
+  },
+  "widgetConnectFirstTitle": {
+    "message": "Подключите Nook к сейфу"
+  },
+  "widgetContinue": {
+    "message": "Войти"
+  },
+  "widgetCreatePasskey": {
+    "message": "Создать ключ доступа"
+  },
+  "widgetCreatePasskeyWorking": {
+    "message": "Запускаем регистрацию ключа доступа на сайте…"
+  },
+  "widgetDismiss": {
+    "message": "Скрыть Nook"
+  },
+  "widgetEnrollAccount": {
+    "message": "Аккаунт"
+  },
+  "widgetEnrollAlgorithm": {
+    "message": "Алгоритм"
+  },
+  "widgetEnrollAmbiguous": {
+    "message": "Выберите, какой аутентификатор импортировать."
+  },
+  "widgetEnrollCancel": {
+    "message": "Отмена"
+  },
+  "widgetEnrollCandidateQr": {
+    "message": "QR-код $1"
+  },
+  "widgetEnrollCandidateSetupKey": {
+    "message": "Ключ настройки $1"
+  },
+  "widgetEnrollConfirm": {
+    "message": "Продолжить регистрацию"
+  },
+  "widgetEnrollDescription": {
+    "message": "Nook может считать видимый QR или ключ настройки аутентификатора после вашего согласия. Фонового сканирования нет."
+  },
+  "widgetEnrollDetail": {
+    "message": "$1: $2"
+  },
+  "widgetEnrollDigits": {
+    "message": "Цифры"
+  },
+  "widgetEnrollFailed": {
+    "message": "Nook не удалось завершить регистрацию. Разблокируйте Nook и попробуйте снова или продолжите вручную."
+  },
+  "widgetEnrollIssuer": {
+    "message": "Сервис"
+  },
+  "widgetEnrollNoQr": {
+    "message": "Nook не нашёл читаемый QR или ключ настройки аутентификатора на этой странице."
+  },
+  "widgetEnrollOrigin": {
+    "message": "Источник страницы"
+  },
+  "widgetEnrollPeriod": {
+    "message": "Период"
+  },
+  "widgetEnrollPreview": {
+    "message": "Проверьте аутентификатор перед продолжением. Nook зашифрует его только после успешной проверки сайта."
+  },
+  "widgetEnrollSaved": {
+    "message": "Аутентификатор сохранён в хранилище."
+  },
+  "widgetEnrollStaging": {
+    "message": "Сохраняем аутентификатор во временной памяти Nook…"
+  },
+  "widgetEnrollTitle": {
+    "message": "Добавить 2FA с этой страницы"
+  },
+  "widgetEnrollUnlock": {
+    "message": "Разблокируйте Nook во вкладке Nook, вернитесь на сайт и повторите это действие Nook Pilot."
+  },
+  "widgetEnrollVerifyFilled": {
+    "message": "Код проверки заполнен. Отправьте форму на сайте — Nook сохранит только после подтверждённого успеха."
+  },
+  "widgetEnrollVerifyPending": {
+    "message": "Завершите проверку на сайте. Nook заполнит код, когда появится поле, и сохранит только после подтверждённого успеха."
+  },
+  "widgetEnrollWorking": {
+    "message": "Ищем видимый QR или ключ настройки аутентификатора…"
+  },
+  "widgetExpand": {
+    "message": "Развернуть Nook"
+  },
+  "widgetExpandWithContext": {
+    "message": "Развернуть Nook: $1"
+  },
+  "widgetFillAuthenticator": {
+    "message": "Заполнить код 2FA"
+  },
+  "widgetFillFailed": {
+    "message": "Nook не удалось заполнить этот вход. Проверьте его в сейфе через кнопку Nook на панели браузера и повторите."
+  },
+  "widgetFilledManual": {
+    "message": "Данные входа заполнены. Проверьте страницу и отправьте форму вручную."
+  },
+  "widgetFillingTitle": {
+    "message": "Заполняем данные входа"
+  },
+  "widgetGateDescription": {
+    "message": "Не взаимодействуйте с формой сайта. Nook заполнит учетные данные и продолжит вход за вас."
+  },
+  "widgetGateDismiss": {
+    "message": "Не сейчас"
+  },
+  "widgetGateStep": {
+    "message": "Вход"
+  },
+  "widgetGateTitle": {
+    "message": "Продолжить через Nook"
+  },
+  "widgetGeneratePassword": {
+    "message": "Сгенерировать пароль"
+  },
+  "widgetGeneratePasswordFailed": {
+    "message": "Nook не удалось сгенерировать пароль. Продолжите вручную."
+  },
+  "widgetGeneratePasswordWorking": {
+    "message": "Генерируем надёжный пароль…"
+  },
+  "widgetGeneratedPasswordFilled": {
+    "message": "Новый пароль заполнен. Проверьте сайт, завершите контрольные шаги и отправьте форму."
+  },
+  "widgetLoginDescription": {
+    "message": "Nook обнаружил этап входа и готов продолжить после вашего подтверждения."
+  },
+  "widgetLoginMatchCount": {
+    "message": "Совпадений с сохранёнными входами: $1"
+  },
+  "widgetLoginMultipleDescription": {
+    "message": "Для этого сайта найдены сохранённые входы. Кнопка «Войти» покажет варианты здесь. Nook заполнит и отправит форму только после того, как вы выберете вход."
+  },
+  "widgetLoginNoMatchDescription": {
+    "message": "Добавьте вход для этого сайта в свой сейф Nook."
+  },
+  "widgetLoginNoMatchTitle": {
+    "message": "Для этого сайта нет сохранённого входа"
+  },
+  "widgetLoginPickerCanceled": {
+    "message": "Выбор входа отменён. Нажмите «Войти», чтобы повторить попытку."
+  },
+  "widgetLoginPickerOpened": {
+    "message": "Выберите сохранённый вход ниже. Nook заполнит и отправит форму только после того, как вы выберете вход."
+  },
+  "widgetLoginSingleDescription": {
+    "message": "Для этого сайта найден сохранённый вход. Nook не заполнит и не отправит форму, пока вы не нажмёте «Войти». После нажатия Nook заполнит форму и отправит её."
+  },
+  "widgetLoginTitle": {
+    "message": "Готово ко входу"
+  },
+  "widgetLoginUnavailable": {
+    "message": "Не удалось проверить сохранённые входы"
+  },
+  "widgetLoginUnavailableDescription": {
+    "message": "Nook не удалось проверить сохранённые входы. Проверьте сейф в Nook, вернитесь на сайт и снова нажмите «Войти»."
+  },
+  "widgetManualDescription": {
+    "message": "Nook не может безопасно автоматизировать этот этап. Управление остается у вас."
+  },
+  "widgetManualTitle": {
+    "message": "Ручной этап"
+  },
+  "widgetNoAuthenticator": {
+    "message": "В вашем сейфе пока нет сохранённого кода 2FA."
+  },
+  "widgetNoMatch": {
+    "message": "Для этого сайта пока нет сохраненного входа. Откройте сейф, чтобы добавить его."
+  },
+  "widgetNoVaultDescription": {
+    "message": "Ваша личность подключена, но в ней пока нет сейфа. Создайте его в Nook, чтобы заполнять и сохранять входы."
+  },
+  "widgetNoVaultOpened": {
+    "message": "Создайте сейф во вкладке Nook, затем вернитесь на эту страницу."
+  },
+  "widgetNoVaultStatus": {
+    "message": "Сейфа пока нет"
+  },
+  "widgetNoVaultTitle": {
+    "message": "Создайте сейф, чтобы использовать Nook здесь"
+  },
+  "widgetOpenNook": {
+    "message": "Открыть Nook"
+  },
+  "widgetOpenNookFailed": {
+    "message": "Не удалось открыть сейф Nook. Нажмите «Открыть Nook», чтобы попробовать снова."
+  },
+  "widgetOpenVault": {
+    "message": "Открыть сейф"
+  },
+  "widgetPasskeyCeremonyStarted": {
+    "message": "Продолжите в окне ключа доступа Nook. Nook никогда не создаёт и не использует ключ доступа молча."
+  },
+  "widgetPasskeyControlMissing": {
+    "message": "Nook не нашёл кнопку ключа доступа на этой странице. Продолжите вручную."
+  },
+  "widgetPasswordChangeDescription": {
+    "message": "Nook может сгенерировать новый пароль. Текущий пароль вводите сами. Обновление сохранится только после проверенного успеха."
+  },
+  "widgetPasswordChangeTitle": {
+    "message": "Обнаружена смена пароля"
+  },
+  "widgetPersonalAddressTitle": {
+    "message": "Заполнить адрес"
+  },
+  "widgetPersonalCardTitle": {
+    "message": "Заполнить данные карты"
+  },
+  "widgetPersonalDescription": {
+    "message": "Выберите сохранённую запись в Nook. Поля заполнятся только после выбора."
+  },
+  "widgetPersonalPersonTitle": {
+    "message": "Заполнить личные данные"
+  },
+  "widgetPersonalPickerTitle": {
+    "message": "Выбор личных данных"
+  },
+  "widgetPilotLabel": {
+    "message": "Nook Pilot"
+  },
+  "widgetProgressBadge": {
+    "message": "$1/$2"
+  },
+  "widgetProgressLabel": {
+    "message": "Nook Pilot · $1/$2"
+  },
+  "widgetSaveBackupCodes": {
+    "message": "Сохранить резервные коды"
+  },
+  "widgetSaveLogin": {
+    "message": "Сохранить вход"
+  },
+  "widgetSaveLoginDescription": {
+    "message": "Nook может сохранить эти данные для следующего раза. Секреты остаются в сейфе."
+  },
+  "widgetSaveLoginFailed": {
+    "message": "Nook не удалось сохранить этот вход. Разблокируйте Nook и попробуйте снова."
+  },
+  "widgetSaveLoginNotNow": {
+    "message": "Не сейчас"
+  },
+  "widgetSaveLoginSavedDescription": {
+    "message": "Nook сохранил этот вход. В следующий раз Nook сможет войти с ним."
+  },
+  "widgetSaveLoginSavedTitle": {
+    "message": "Вход сохранён"
+  },
+  "widgetSaveLoginTitle": {
+    "message": "Сохранить этот вход?"
+  },
+  "widgetSavedAuthenticator": {
+    "message": "Сохранённый 2FA $1"
+  },
+  "widgetSavedLogin": {
+    "message": "Сохранённый вход $1"
+  },
+  "widgetSignupDescription": {
+    "message": "Nook может сгенерировать надёжный пароль для регистрации. После успешной проверки сайта Nook может сохранить вход с вашего согласия."
+  },
+  "widgetSignupTitle": {
+    "message": "Обнаружена регистрация"
+  },
+  "widgetSubmitted": {
+    "message": "Учетные данные отправлены. Nook ожидает ответ сайта."
+  },
+  "widgetTakeOver": {
+    "message": "Продолжить вручную"
+  },
+  "widgetTotpDescription": {
+    "message": "Nook обнаружил второй фактор. Продолжите вручную, пока управляемое заполнение кода недоступно."
+  },
+  "widgetTotpTitle": {
+    "message": "Запрошен код подтверждения"
+  },
+  "widgetUnlock": {
+    "message": "Разблокировать"
+  },
+  "widgetUnlockFirstTitle": {
+    "message": "Разблокируйте Nook, чтобы продолжить"
+  },
+  "widgetUnlockThenContinue": {
+    "message": "Nook заблокирован. Разблокируйте его в боковой панели Nook и заполните там вход."
+  },
+  "widgetUpdateLogin": {
+    "message": "Обновить вход"
+  },
+  "widgetUpdateLoginDescription": {
+    "message": "Nook нашёл сохранённый вход для этого сайта. Обновите пароль с вашего согласия."
+  },
+  "widgetUpdateLoginTitle": {
+    "message": "Обновить этот вход?"
+  },
+  "widgetUsePasskey": {
+    "message": "Использовать ключ доступа"
+  },
+  "widgetUsePasskeyWorking": {
+    "message": "Запускаем вход с ключом доступа на сайте…"
+  },
+  "widgetVaultConnected": {
+    "message": "Сейф подключён"
+  },
+  "widgetVaultLocked": {
+    "message": "заблокировано"
+  },
+  "widgetVaultNotConnected": {
+    "message": "Сейф не подключен"
+  },
+  "widgetVerifyingTitle": {
+    "message": "Проверяем вход"
+  },
+  "widgetWorking": {
+    "message": "Ищем подходящий вход…"
+  }
+}

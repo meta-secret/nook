@@ -1,7 +1,7 @@
 import { render } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import EnrollmentQrCode from '$lib/components/EnrollmentQrCode.svelte'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../../fixtures/locales'
 
 test('switches between a Sentinel QR and the copy fallback as the payload changes', async () => {
   const props = {
