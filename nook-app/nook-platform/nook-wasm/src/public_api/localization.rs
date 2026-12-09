@@ -2,8 +2,8 @@
 
 mod application;
 mod presentation;
-pub use presentation::*;
 pub use application::*;
+pub use presentation::*;
 
 use crate::types::NookAppLocale;
 use crate::{
