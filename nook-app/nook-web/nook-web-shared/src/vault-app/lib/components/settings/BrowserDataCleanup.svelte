@@ -30,7 +30,7 @@
 
 {#if confirming}
   <div
-    class="nk-banner grid gap-3 border-l-destructive bg-destructive/5 p-4"
+    class="nk-banner col-span-full grid w-full min-w-0 gap-3 border-l-destructive bg-destructive/5 p-4"
     data-testid="delete-local-vault-confirmation"
   >
     <p class="text-sm font-medium text-foreground">
@@ -69,15 +69,15 @@
 {:else}
   <Button
     type="button"
-    variant="outline"
+    variant={picker ? 'ghost' : 'outline'}
     size="sm"
-    class="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'w-full justify-start' : 'justify-self-start'}"
+    class="min-h-11 max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive {picker ? 'h-auto w-full justify-start gap-2.5 rounded-md px-2.5 py-2 text-start whitespace-normal' : 'w-fit border-destructive/40'}"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"
     onclick={open}
   >
-    <Trash2 class="size-3.5" />
+    <Trash2 class="size-4 shrink-0" aria-hidden="true" />
     {vault.t(picker ? I18N_KEYS.SettingsCleanup : I18N_KEYS.SettingsDeleteLocalButton)}
   </Button>
 {/if}

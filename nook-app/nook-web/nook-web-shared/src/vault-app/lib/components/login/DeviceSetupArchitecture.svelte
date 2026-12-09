@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import {
     CircleQuestionMark,
     Cloud,
@@ -11,10 +12,11 @@
   import './device-setup-layout.css'
 
   let {
+    utilities,
     vault,
     receiving = false,
     fromInvite = false,
-  }: { vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
+  }: { utilities?: Snippet; vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
   const explanationId = $props.id()
   let expanded = $state(false)
 </script>
@@ -30,7 +32,7 @@
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
-  <figcaption>
+  <figcaption class:has-utilities={!!utilities}>
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
@@ -50,6 +52,7 @@
       >
         <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
       </button>
+      {#if utilities}<div class="heading-utilities">{@render utilities()}</div>{/if}
     </div>
     <div class="explanation" id={explanationId} hidden={!expanded}>
       <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
@@ -102,6 +105,22 @@
   .caption-header::before {
     content: '';
     flex: 0 0 44px;
+  }
+  .has-utilities {
+    width: 100%;
+  }
+  .has-utilities .caption-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(90px, 1fr);
+  }
+  .has-utilities .help,
+  .heading-utilities {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .heading-utilities {
+    justify-self: end;
+    --keyring-popover-max-width: calc(100vw - 2rem);
   }
   h1 {
     text-wrap: balance;

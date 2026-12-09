@@ -13,7 +13,7 @@
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import { InviteDestination } from '$lib/components/join/receiver-stage'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import LoginGate from '$lib/components/LoginGate.svelte'
   import {
     ExtensionConnectIntentKind,
@@ -278,7 +278,7 @@
         onCreateSentinelGenesisParticipantResponse={onCreateSentinelParticipantResponse}
       />
     {:else if startupWithoutManager}
-      <BrowserDataCleanup {vault} picker />
+      <KeyringUtilities {vault} />
     {/if}
     <VaultStatusBar
       {vault}

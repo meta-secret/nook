@@ -126,6 +126,10 @@ test.describe('persistent workspace routing', () => {
     const unlock = await expectSetupLocked(page)
     await expect(page.getByRole('main')).not.toContainText(name)
     await expect(page.getByRole('main')).not.toContainText(storeId)
+    const locked = page.getByTestId('setup-locked-device')
+    await locked.getByTestId('keyring-more-options').click()
+    await locked.getByTestId('delete-local-vault-button').click()
+    await locked.getByRole('button', { name: 'Cancel', exact: true }).click()
     await unlock.click()
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
@@ -390,12 +394,16 @@ test.describe('persistent workspace routing', () => {
     await expect(versions).toHaveCount(0)
     const switcher = page.getByTestId('identity-switcher')
     await switcher.press('Enter')
+    const more = page.getByTestId('keyring-more-options')
+    await page.getByTestId('access-check-open-btn').focus()
+    await page.keyboard.press('Tab')
+    await expect(more).toBeFocused()
+    await more.press('Enter')
     if (await versions.count()) {
       await expect(versions).toHaveAccessibleName(
         /Nook versions v\d+\.\d+\.\d+/,
       )
       await expect(versions).toHaveAttribute('href', '/releases/')
-      await page.getByTestId('access-check-open-btn').focus()
       await page.keyboard.press('Tab')
       await expect(versions).toBeFocused()
       await versions.press('Enter')

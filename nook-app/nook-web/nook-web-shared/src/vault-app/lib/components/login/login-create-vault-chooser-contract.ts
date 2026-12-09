@@ -1,3 +1,4 @@
+import type { Snippet } from "svelte";
 import type { EnrollmentCodeUseRequest } from "$lib/app/app-interaction-types";
 import type {
   NookSentinelGenesisDelivery,
@@ -24,6 +25,7 @@ export type SentinelGenesisParticipation = {
 };
 
 export type LoginCreateVaultChooserProps = {
+  utilities?: Snippet;
   vault: VaultState;
   appKind: VaultApplication;
   isVerifying: boolean;

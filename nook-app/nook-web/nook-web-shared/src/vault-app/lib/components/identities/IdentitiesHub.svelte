@@ -1,7 +1,6 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
-  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
-  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
@@ -141,7 +140,7 @@
     identityPrompt?: Snippet
     /** First-vault setup. It belongs to the current identity, or to the
      * identity about to be created when this browser has none yet. */
-    vaultSetup?: Snippet
+    vaultSetup?: Snippet<[utilities?: Snippet]>
     /** Open the setup at once (an invitation or a ceremony in progress). */
     vaultSetupOpen?: boolean
     /** Plain vault list, shown only when no identity card lists the vaults. */
@@ -275,9 +274,7 @@
 
   async function focusVersions() {
     await tick()
-    const link = document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
-    const target = link || document.getElementById(switcherId)
-    target?.focus()
+    simpleReleaseArchive.focusEntry()
   }
 
   function closeVersions() {
@@ -462,9 +459,8 @@
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
   </div>
-  <DashboardVersions {vault} active={versionsOpen}
+  <KeyringUtilities {vault} active={versionsOpen}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
-  <BrowserDataCleanup {vault} picker />
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -589,9 +585,10 @@
   {/if}
 
   {#if firstRun && vaultSetup}
-    {@render vaultSetup()}
-    <DashboardVersions {vault} />
-    <BrowserDataCleanup {vault} picker />
+    {#snippet utilities()}
+      <KeyringUtilities {vault} />
+    {/snippet}
+    <div>{@render vaultSetup(utilities)}</div>
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
     <div class="grid min-w-0 grid-cols-1">
       <IdentityDraftCard {vault}>
@@ -613,7 +610,7 @@
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
-      <BrowserDataCleanup {vault} picker />
+      <KeyringUtilities {vault} />
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
       {#if !displayed}
         {@render keyringActions(() => {})}

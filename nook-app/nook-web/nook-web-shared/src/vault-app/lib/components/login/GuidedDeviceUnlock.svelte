@@ -1,6 +1,5 @@
 <script lang="ts">
-  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
-  import DashboardVersions from '$lib/components/DashboardVersions.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { onMount, tick } from 'svelte'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -89,6 +88,7 @@
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
+  <div class="mb-2"><KeyringUtilities {vault} /></div>
   <header>
     <VaultPictogram kind={PictogramKind.Device} />
     <div>
@@ -159,8 +159,6 @@
       {/if}
     {/if}
   </div>
-  <DashboardVersions {vault} compact />
-  <BrowserDataCleanup {vault} picker />
 </section>
 
 <style>
