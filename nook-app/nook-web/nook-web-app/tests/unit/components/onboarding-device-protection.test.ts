@@ -231,10 +231,15 @@ test('changing passkey options invokes neither ceremony until the create action 
     en,
     DeviceProtectionGateFrame.FirstRun,
   )
-  const options = view.getByTestId('device-protection-options')
-  expect(options.hasAttribute('open')).toBe(false)
-  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
-  expect(options.hasAttribute('open')).toBe(true)
+  const options = view.getByRole('button', {
+    name: en.device_protection.options,
+  })
+  expect(options.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.click(options)
+  expect(options.getAttribute('aria-expanded')).toBe('true')
+  expect(options.getAttribute('aria-controls')).toBe(
+    view.getByTestId('device-protection-options').id,
+  )
   await fireEvent.click(
     view.getByRole('radio', {
       name: new RegExp(en.device_protection.mode_anti_hacker_title),
