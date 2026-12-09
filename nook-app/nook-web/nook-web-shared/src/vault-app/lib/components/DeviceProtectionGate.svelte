@@ -462,11 +462,12 @@
                     class="choice-main"
                     disabled={vault.isVerifying}
                     aria-describedby={enrollmentId + '-create-hint'}
+                    aria-labelledby={enrollmentId + '-new'}
                     data-testid="device-protection-setup-btn"
                   >
                     <span class="choice-icon"><Fingerprint size={22} aria-hidden="true" /></span>
                     <span class="choice-text">
-                      <strong>{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</strong>
+                      <strong id={enrollmentId + '-new'}>{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</strong>
                       <span id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</span>
                     </span>
                     <ChevronRight class="choice-chevron" size={18} aria-hidden="true" />
@@ -489,19 +490,20 @@
                     </div>
                   </div>
                 </form>
-                <div class="choice-or" aria-hidden="true"><span>{vault.t(I18N_KEYS.FirstRunOr)}</span></div>
+                <OptionDivider {vault} />
                 <button
                   type="button"
                   bind:this={existingChoice}
                   class="choice-card choice-main existing-card"
                   disabled={vault.isVerifying}
+                  aria-labelledby={enrollmentId + '-existing'}
                   aria-describedby={enrollmentId + '-existing-hint'}
                   data-testid="device-protection-use-existing-choice"
                   onclick={useExisting}
                 >
                   <span class="choice-icon"><KeyRound size={22} aria-hidden="true" /></span>
                   <span class="choice-text">
-                    <strong>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
+                    <strong id={enrollmentId + '-existing'}>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
                     <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
                   </span>
                   <ChevronRight class="choice-chevron" size={16} aria-hidden="true" />
@@ -808,21 +810,6 @@
   }
   .passkey-options[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
-  }
-  .choice-or {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 0.75rem;
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-  }
-  .choice-or::before,
-  .choice-or::after {
-    content: "";
-    height: 1px;
-    background: var(--border);
   }
   .existing-card {
     padding: 1rem;

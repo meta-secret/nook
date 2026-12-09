@@ -11,7 +11,7 @@ create a new one.
 
 <div class="flex items-center gap-3" aria-hidden="true">
   <span class="h-px flex-1 bg-border"></span>
-  <span class="nk-spec tracking-[0.2em] uppercase" class:prominent>
+  <span class="text-xs text-muted-foreground uppercase" class:prominent>
     {vault.t(I18N_KEYS.FirstRunOr)}
   </span>
   <span class="h-px flex-1 bg-border"></span>
