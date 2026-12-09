@@ -11,7 +11,6 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
-  import ExtensionSignInStory from './ExtensionSignInStory.svelte'
   import type { VaultState } from '$lib/vault.svelte'
 
   let {
@@ -23,6 +22,7 @@
     onImport,
     importVaultName,
     importChooser,
+    syncSummary = '',
     onClose,
   }: {
     vault: VaultState
@@ -34,10 +34,18 @@
     onImport?: () => void
     importVaultName?: string
     importChooser?: { id: string; expanded: boolean }
+    /** Where the keyring syncs, for example the cloud and its account. */
+    syncSummary?: string
     onClose: () => void
   } = $props()
 
   const panelId = $props.id()
+  /** The extension's sign-in, told inline: no diagram inside a side panel. */
+  const storyMoments = [
+    I18N_KEYS.IdentityProtectionExtensionVisitSite,
+    I18N_KEYS.IdentityProtectionExtensionChooseSignIn,
+    I18N_KEYS.IdentityProtectionExtensionSignedIn,
+  ]
   const steps = $derived(health.checklist.filter(
     (step) => step.task !== NookIdentityProtectionTask.BrowserExtension,
   ))
@@ -154,12 +162,11 @@
     </div>
     <button
       type="button"
-      class="nk-icon-btn flex-none"
-      aria-label={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
-      title={vault.t(I18N_KEYS.IdentityOverviewClosePanel)}
+      class="hide-guide"
       data-testid="identity-protection-close"
       onclick={onClose}
     >
+      {vault.t(I18N_KEYS.IdentityProtectionHideSetup)}
       <X class="size-4" aria-hidden="true" />
     </button>
   </header>
@@ -169,6 +176,10 @@
       {@const done = step.state === NookIdentityProtectionTaskState.Done}
       {@const blocked = step.state === NookIdentityProtectionTaskState.Blocked}
       {@const lead = index === leadIndex}
+      {@const summary =
+        done && step.task === NookIdentityProtectionTask.CopyOutsideBrowser
+          ? syncSummary
+          : ''}
       <li
         class="step"
         data-testid="identity-protection-step"
@@ -195,6 +206,21 @@
             </h3>
             {#if !done}
               <span class="detail">{taskDetail(step)}</span>
+            {:else if summary}
+              <span class="detail" data-testid="identity-protection-sync-summary"
+                >{summary}</span
+              >
+            {/if}
+            {#if done && step.action !== NookIdentityNextStep.Done}
+              <button
+                type="button"
+                class="quiet-link"
+                data-testid="identity-protection-add-another"
+                disabled={busy}
+                onclick={() => onAction(step.action)}
+              >
+                {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
+              </button>
             {/if}
           </div>
           {#if lead}
@@ -209,18 +235,6 @@
               {actionLabel(step.action)}
               <ArrowRight aria-hidden="true" />
             </Button>
-          {:else if done && step.action !== NookIdentityNextStep.Done}
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              class="h-auto min-h-9 min-w-0 justify-self-start px-0 whitespace-normal wrap-anywhere text-muted-foreground underline"
-              data-testid="identity-protection-add-another"
-              disabled={busy}
-              onclick={() => onAction(step.action)}
-            >
-              {vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync)}
-            </Button>
           {/if}
         </div>
       </li>
@@ -228,7 +242,7 @@
   </ol>
 
   {#if extension || onImport}
-    <section class="grid gap-3 border-t border-border pt-4" aria-labelledby={`${panelId}-anytime`}>
+    <section class="anytime" aria-labelledby={`${panelId}-anytime`}>
       <div>
         <h3 class="text-sm font-semibold" id={`${panelId}-anytime`}>
           {vault.t(I18N_KEYS.IdentityProtectionAnytimeTitle)}
@@ -237,49 +251,51 @@
           <p class="detail">{vault.t(I18N_KEYS.IdentityProtectionAnytimeDetail)}</p>
         {/if}
       </div>
-      <ul class="grid gap-3">
+      <ul class="extras">
         {#if extension}
           {@const extensionAction = extension.action}
           {@const done = extension.state === NookIdentityProtectionTaskState.Done}
-          <li class="step" data-testid="identity-protection-step" data-task="extension" data-state={done ? 'done' : 'open'}>
-            {#if done}
-              <span class="marker" aria-hidden="true"><Check class="size-4" /></span>
+          <li class="step extra" data-testid="identity-protection-step" data-task="extension" data-state={done ? 'done' : 'open'}>
+            <span class="marker" aria-hidden="true">
+              {#if done}<Check class="size-4" />{:else}<Puzzle class="size-3.5" />{/if}
+            </span>
+            <div class="step-body">
               <div class="step-copy">
-                <span class="step-title">{taskTitle(extension)}</span>
-                <span class="detail">{taskDetail(extension)}</span>
+                <span class="step-title">
+                  {taskTitle(extension)}
+                  {#if !done}<span class="tag">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>{/if}
+                </span>
+                <span class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</span>
+                {#if !done && extensionAction === NookIdentityNextStep.InstallExtension}
+                  <ol class="story" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionWhy)}>
+                    {#each storyMoments as moment, index (moment)}
+                      <li>{#if index}<ArrowRight class="size-3 shrink-0" aria-hidden="true" />{/if}{vault.t(moment)}</li>
+                    {/each}
+                  </ol>
+                {/if}
               </div>
-            {:else}
-              <div class="col-span-full grid min-w-0 gap-3 rounded-lg border border-border bg-muted/20 p-3">
-                <div class="grid gap-1">
-                  <h4 class="step-title">
-                    <Puzzle class="size-4 shrink-0" aria-hidden="true" />
-                    {taskTitle(extension)}
-                    <span class="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground">
-                      {vault.t(I18N_KEYS.IdentityProtectionRecommended)}
-                    </span>
-                  </h4>
-                  <p class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</p>
-                </div>
-                <ExtensionSignInStory {vault} />
+              {#if !done}
                 <Button
                   type="button"
                   size="sm"
-                  class="h-auto min-h-10 max-w-full justify-self-start whitespace-normal"
+                  variant="outline"
+                  class="h-auto min-h-9 min-w-0 whitespace-normal wrap-anywhere"
                   data-testid="identity-protection-later-action"
                   aria-describedby={`${panelId}-extension`}
                   disabled={busy}
                   onclick={() => onAction(extensionAction)}
                 >
                   {actionLabel(extension.action)}
-                  <ArrowRight aria-hidden="true" />
                 </Button>
-                <ExtensionCapabilitiesGuide {vault} />
-              </div>
-            {/if}
+              {/if}
+            </div>
           </li>
+          {#if !done}
+            <li class="extra-guide"><ExtensionCapabilitiesGuide {vault} /></li>
+          {/if}
         {/if}
         {#if onImport}
-          <li class="step">
+          <li class="step extra">
             <button
               type="button"
               class="row-action"
@@ -316,6 +332,90 @@
 <style>
   .guide {
     container-type: inline-size;
+  }
+  /* Closing hides the guide; the keyring row reopens it. */
+  .hide-guide {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding-inline: 0.625rem 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    transition: color 120ms;
+  }
+  .hide-guide:hover {
+    color: var(--foreground);
+  }
+  .hide-guide:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .quiet-link {
+    justify-self: start;
+    min-height: 2rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .quiet-link:enabled:hover {
+    color: var(--foreground);
+  }
+  .quiet-link:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .quiet-link:disabled {
+    opacity: 0.5;
+  }
+  /* Optional extras: one flat list of rows, no card inside the panel. */
+  .anytime {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .extras {
+    display: grid;
+  }
+  .extras > li {
+    padding-block: 0.75rem;
+  }
+  .extras > li:first-child {
+    padding-top: 0.25rem;
+  }
+  .extras > li + li:not(.extra-guide) {
+    border-top: 1px solid var(--border);
+  }
+  .extras > .extra-guide {
+    padding-block: 0;
+  }
+  /* The guide's icon sits in the marker column, its title on the text edge. */
+  .extra-guide :global(summary) {
+    padding-inline-start: 0.5rem;
+    gap: 1.25rem;
+  }
+  .tag {
+    color: var(--success);
+    font: 500 0.625rem/1.4 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .story {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-top: 0.25rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+  .story li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   .step {
     position: relative;

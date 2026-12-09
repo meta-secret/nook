@@ -1700,6 +1700,7 @@ export const I18N_KEYS = {
   IdentityProtectionExtensionTitle: 'identity_protection.extension_title',
   IdentityProtectionExtensionVisitSite: 'identity_protection.extension_visit_site',
   IdentityProtectionExtensionWhy: 'identity_protection.extension_why',
+  IdentityProtectionHideSetup: 'identity_protection.hide_setup',
   IdentityProtectionImportPasswords: 'identity_protection.import_passwords',
   IdentityProtectionPanelTitle: 'identity_protection.panel_title',
   IdentityProtectionRecommended: 'identity_protection.recommended',

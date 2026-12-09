@@ -10,6 +10,10 @@ panel sits inside the card, which then spans the full row.
   import type { Snippet } from 'svelte'
   import type { ProtectionSelection } from './protection-step'
   import IdentityProtectionPanel from './IdentityProtectionPanel.svelte'
+  import {
+    localizeProviderLabel,
+    localizedProviderStorageDetail,
+  } from '$lib/auth/providers'
   import LockedIdentityPanel from './LockedIdentityPanel.svelte'
   import { focusAfterRender } from '../login/focus-after-render'
   import VaultPanel from './VaultPanel.svelte'
@@ -133,6 +137,27 @@ panel sits inside the card, which then spans the full row.
   } = $props()
 
   const live = $derived(card.status === IdentityCardStatus.Unlocked)
+  /** Where the open keyring syncs, named on its done sync step. */
+  const syncSummary = $derived(
+    live
+      ? vault.identityControl.mounts
+          .map((mount) => {
+            const title: Parameters<typeof localizeProviderLabel>[0] = {
+              label: mount.label,
+              t: vault.t,
+            }
+            const detail: Parameters<typeof localizedProviderStorageDetail>[0] =
+              { provider: mount, t: vault.t }
+            return [
+              localizeProviderLabel(title),
+              localizedProviderStorageDetail(detail),
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          })
+          .join(', ')
+      : '',
+  )
   /** Unlock the identity alone. With a
    * vault's panel open beside the card, that vault then opens in place, as a
    * click on its row would, so the panel offers its actions. */
@@ -846,6 +871,7 @@ panel sits inside the card, which then spans the full row.
         identityName={card.label ||
           vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
         {busy}
+        {syncSummary}
         onAction={protect}
         onClose={closeGuide}
         {...onManageVault && setupTargets.length

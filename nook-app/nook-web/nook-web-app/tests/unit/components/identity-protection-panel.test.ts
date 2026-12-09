@@ -89,11 +89,16 @@ describe('identity protection checklist', () => {
     ).toHaveLength(0)
   })
 
-  test('a kept copy offers another provider quietly until a second device joins', async () => {
+  test('a kept copy names its cloud and offers another provider quietly until a second device joins', async () => {
+    const summary = 'Google Drive · owner@example.test'
     const view = renderPanel(
       assess_identity_health(1, 1, 1, 3, NOT_OFFERED, NOT_JOINED),
+      { syncSummary: summary },
     )
 
+    expect(
+      view.getByTestId('identity-protection-sync-summary').textContent,
+    ).toBe(summary)
     const another = view.getByTestId('identity-protection-add-another')
     expect(another.textContent).toContain(
       view.vault.t(I18N_KEYS.IdentityProtectionActionAddAnotherSync),
