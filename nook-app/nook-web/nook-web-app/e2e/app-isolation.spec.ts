@@ -110,54 +110,68 @@ test('exposes only the project capability and rejects the opposite vault type', 
   )
 })
 
-test('keeps onboarding utilities and status aligned on desktop and phone', async ({
+test('opens and dismisses the onboarding options popover on desktop and phone', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   const bounds = (locator: Locator) =>
     locator.evaluate((element) => {
       const { left, right, top, bottom } = element.getBoundingClientRect()
-      return { left, right, top, bottom }
+      return {
+        left,
+        right,
+        top: top + window.scrollY,
+        bottom: bottom + window.scrollY,
+      }
     })
   const welcome = page.getByTestId('first-vault-start')
-  const versions = page.getByTestId('dashboard-nook-versions')
-  const more = page.getByTestId('keyring-more-options')
-  const cleanup = page.getByTestId('delete-local-vault-button')
+  const hub = page.getByTestId('identities-hub')
+  const more = hub.getByTestId('keyring-more-options')
+  const popover = hub.getByTestId('keyring-options-popover')
+  const versions = popover.getByTestId('dashboard-nook-versions')
+  const cleanup = popover.getByTestId('delete-local-vault-button')
   const status = page.getByTestId('vault-status-bar')
   await expect(more).toHaveAccessibleName('More options')
+  await expect(more).toHaveText('')
   await expect(status).toBeVisible()
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect(versions).toBeHidden()
-    await expect(cleanup).toBeHidden()
-    const [panel, disclosure, footer] = await Promise.all([
+    await expect(popover).toBeHidden()
+    const [panel, trigger, title, footer] = await Promise.all([
       bounds(welcome),
       bounds(more),
+      bounds(welcome.getByRole('heading', { level: 1 })),
       bounds(status),
     ])
-    expect(disclosure.left).toBeCloseTo(panel.left, 0)
-    expect(disclosure.top).toBeGreaterThanOrEqual(panel.bottom)
-    expect(footer.top).toBeGreaterThanOrEqual(disclosure.bottom)
+    expect(trigger.right).toBeCloseTo(panel.right, 0)
+    expect(trigger.top).toBeLessThan(title.top)
     await more.press('Enter')
+    await expect(popover).toBeVisible()
     await expect(cleanup).toHaveAccessibleName('Clear browser data…')
-    await expect(versions).toBeVisible()
-    const [release, erase] = await Promise.all([
-      bounds(versions),
+    const version = versions.getByTestId('keyring-options-version')
+    await expect(version).toHaveText(/\S/)
+    const [menu, label, build, erase] = await Promise.all([
+      bounds(popover),
+      bounds(versions.getByText('Nook versions', { exact: true })),
+      bounds(version),
       bounds(cleanup),
     ])
-    expect(release.left).toBeGreaterThan(disclosure.left)
-    expect(erase.left).toBeCloseTo(release.left, 0)
-    expect(release.right).toBeLessThanOrEqual(panel.right)
-    expect(erase.right).toBeLessThanOrEqual(panel.right)
-    expect(release.top).toBeGreaterThanOrEqual(disclosure.bottom)
-    expect(erase.top).toBeGreaterThanOrEqual(release.bottom)
-    expect((await bounds(status)).top).toBeGreaterThanOrEqual(erase.bottom)
-    expect(footer.left).toBeGreaterThanOrEqual(panel.left)
-    expect(footer.right).toBeLessThanOrEqual(panel.right)
+    expect(menu.right).toBeCloseTo(trigger.right, 0)
+    expect(menu.top).toBeGreaterThanOrEqual(trigger.bottom)
+    expect(menu.left).toBeGreaterThanOrEqual(panel.left)
+    expect(build.left).toBeGreaterThanOrEqual(label.right)
+    expect(erase.top).toBeGreaterThanOrEqual(label.bottom)
+    expect(await bounds(status)).toEqual(footer)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width)
-    await more.press('Enter')
+    await versions.focus()
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
+    await expect(more).toBeFocused()
+    await more.click()
+    await status.click()
+    await expect(popover).toBeHidden()
   }
   await more.click()
   await cleanup.click()
