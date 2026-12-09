@@ -77,10 +77,7 @@ pub fn resolve_preferred_app_locale(
     saved: &Ts<NookStoredLocale>,
     tags: Vec<String>,
 ) -> Result<Ts<NookAppLocale>, JsError> {
-    Ok(
-        SupportedAppLocale::preferred(saved.decode()?.value(), tags.iter().map(String::as_str))
-            .encode()?,
-    )
+    Ok(SupportedAppLocale::preferred(saved.decode()?.value(), tags).encode()?)
 }
 
 #[wasm_bindgen]
