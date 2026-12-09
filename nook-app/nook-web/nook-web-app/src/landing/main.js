@@ -3,7 +3,10 @@ import {
   canOfferExtensionInstallation,
   COMPACT_VIEWPORT,
 } from '../../../nook-web-shared/src/vault-app/lib/extension/installation-environment'
-import { LANDING_MESSAGE_KEYS } from './generated-message-keys'
+import {
+  LANDING_MESSAGE_KEYS,
+  LANDING_LOCALE_OPTIONS,
+} from './generated-message-keys'
 import './shell-and-hero.css'
 import './vault-visual.css'
 import './product-sections.css'
@@ -24,10 +27,7 @@ import {
   loadingExtensionMetadata,
   unavailableExtensionMetadata,
 } from './extension-metadata-state'
-import {
-  LandingLocale as LandingLocaleEnum,
-  localizeLandingStructuredData,
-} from './structured-data'
+import { localizeLandingStructuredData } from './structured-data'
 
 /** @typedef {import('./structured-data').LandingLocale} LandingLocale */
 /** @typedef {'dark' | 'light'} LandingTheme */
@@ -71,14 +71,6 @@ class LandingDocument {
     }
     return elements
   }
-
-  /** @returns {LandingLocale} */
-  static locale() {
-    const locale = document.documentElement.lang
-    if (locale === LandingLocaleEnum.English) return LandingLocaleEnum.English
-    if (locale === LandingLocaleEnum.Russian) return LandingLocaleEnum.Russian
-    throw new Error('Invalid landing locale.')
-  }
 }
 
 const cryptoTerms = LandingDocument.elements('.crypto-term')
@@ -105,13 +97,14 @@ const landingColorScheme = matchMedia('(prefers-color-scheme: dark)')
 let extensionMetadataState = loadingExtensionMetadata()
 let githubStarsState = githubStarsNotLoaded()
 let followsSystemTheme = true
+let activeLocale = resolveLandingLocale()
 
 /** @param {HTMLElement} term */
 function cryptoTermLabel(term) {
   const detail = term.dataset.detail
   if (!detail) throw new Error('Landing term metadata is unavailable.')
   return preEngineText.format({
-    template: landingViews[LandingDocument.locale()].labels.CryptoTermDetail,
+    template: landingViews[activeLocale].labels.CryptoTermDetail,
     values: { term: term.textContent.trim(), detail },
   })
 }
@@ -216,7 +209,7 @@ function validateExtensionMetadata(metadata) {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateExtensionInstallState(locale = LandingDocument.locale()) {
+function updateExtensionInstallState(locale = activeLocale) {
   const { labels } = landingViews[locale]
   if (extensionMetadataState.kind === ExtensionMetadataStateKind.Unavailable) {
     extensionInstallStatus.textContent = labels.ExtensionUnavailable
@@ -284,7 +277,7 @@ async function loadExtensionMetadata() {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateGitHubStars(locale = LandingDocument.locale()) {
+function updateGitHubStars(locale = activeLocale) {
   const { labels } = landingViews[locale]
   if (githubStarsState.kind === GitHubStarsStateKind.NotLoaded) {
     githubStarsCount.textContent = '—'
@@ -361,6 +354,7 @@ async function loadGitHubStars() {
  * @param {boolean} [persist]
  */
 function applyLandingLocale(locale, persist = false) {
+  activeLocale = locale
   const { labels } = landingViews[locale]
   document.documentElement.lang = locale
   document.title = labels.MetaTitle
@@ -433,7 +427,7 @@ function applyLandingLocale(locale, persist = false) {
 }
 
 /** @param {LandingLocale} [locale] */
-function updateThemeToggleLabel(locale = LandingDocument.locale()) {
+function updateThemeToggleLabel(locale = activeLocale) {
   const messageKey =
     document.documentElement.dataset.theme === 'dark'
       ? LANDING_MESSAGE_KEYS.ThemeSwitchLight
@@ -472,24 +466,22 @@ try {
   followsSystemTheme = true
 }
 
-applyLandingLocale(resolveLandingLocale())
+const localeSwitch = LandingDocument.element('.locale-switch')
+for (const option of LANDING_LOCALE_OPTIONS) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.lang = option.code
+  button.dataset.locale = option.code
+  button.textContent = option.label
+  button.setAttribute('aria-label', option.name)
+  button.addEventListener('click', () => applyLandingLocale(option.code, true))
+  localeSwitch.append(button)
+}
+
+applyLandingLocale(activeLocale)
 compactViewport.addEventListener('change', updateExtensionPromotions)
 updateExtensionPromotions()
 void loadGitHubStars()
-
-for (const button of LandingDocument.elements('[data-locale]')) {
-  button.addEventListener('click', () => {
-    const locale = button.dataset.locale
-    if (locale === LandingLocaleEnum.English) {
-      applyLandingLocale(LandingLocaleEnum.English, true)
-      return
-    }
-    if (locale !== LandingLocaleEnum.Russian) {
-      throw new Error('Invalid landing locale control.')
-    }
-    applyLandingLocale(LandingLocaleEnum.Russian, true)
-  })
-}
 
 themeToggle.addEventListener('click', () => {
   const nextTheme =

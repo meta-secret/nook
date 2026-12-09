@@ -286,10 +286,7 @@ impl SupportedAppLocale {
 
     #[must_use]
     pub const fn autonym(self) -> &'static str {
-        match self {
-            Self::English => "English",
-            Self::Russian => "Русский",
-        }
+        self.option().autonym
     }
 }
 

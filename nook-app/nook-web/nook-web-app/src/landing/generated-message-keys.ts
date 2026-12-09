@@ -75,3 +75,8 @@ export const LANDING_MESSAGE_KEYS = {
 
 export type LandingMessageKey =
   (typeof LANDING_MESSAGE_KEYS)[keyof typeof LANDING_MESSAGE_KEYS]
+
+export const LANDING_LOCALE_OPTIONS = [
+  { code: 'en', name: 'English', label: 'EN' },
+  { code: 'ru', name: 'Русский', label: 'RU' },
+] as const

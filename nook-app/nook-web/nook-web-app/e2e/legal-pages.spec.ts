@@ -293,6 +293,11 @@ test.describe('legal pages', () => {
     await page.goto(`${PUBLIC_SITE_PATH}/`)
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    const russian = page.getByRole('button', { name: 'Русский', exact: true })
+    const english = page.getByRole('button', { name: 'English', exact: true })
+    await expect(russian).toHaveAttribute('lang', 'ru')
+    await expect(russian).toHaveAttribute('aria-pressed', 'true')
+    await expect(english).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('h1')).toHaveText('Ключи,не аккаунты.')
     await expect(page).toHaveTitle('Nook — Ключи, не аккаунты')
     await expect(page.locator('.lead')).toContainText(
@@ -327,7 +332,9 @@ test.describe('legal pages', () => {
       'Shamir Secret Sharing лежит в основе',
     )
 
-    await page.getByRole('button', { name: 'English' }).click()
+    await english.click()
+    await expect(english).toHaveAttribute('aria-pressed', 'true')
+    await expect(russian).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.locator('h1')).toHaveText('Keys,not accounts.')
     await expect
