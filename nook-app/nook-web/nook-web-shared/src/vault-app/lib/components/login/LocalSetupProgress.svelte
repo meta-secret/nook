@@ -115,7 +115,7 @@
     display: grid;
     width: 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
+    gap: 6px;
     list-style: none;
   }
   .choosing {
@@ -130,28 +130,47 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  /* One continuous track: done segments are full, the current one is half
-     filled in the signal colour, later ones are empty. */
+  /* One continuous track in the architecture's ruler language: unfilled
+     ground is ticks, done segments are solid, the current one is filled in
+     the signal colour up to a glowing edge. */
   .track {
+    --signal: var(--setup-emphasis, #fc6701);
     position: relative;
     display: block;
-    height: 4px;
-    overflow: hidden;
-    background: var(--setup-rule);
+    height: 9px;
+    background: repeating-linear-gradient(
+        90deg,
+        var(--setup-rule) 0 1px,
+        transparent 1px 6px
+      )
+      center / 100% 9px no-repeat;
   }
   .fill {
     position: absolute;
-    inset: 0 auto 0 0;
+    left: 0;
+    top: 3px;
+    height: 3px;
     width: 0;
     background: var(--setup-ink);
     transition: width 320ms ease-out;
   }
   .complete .fill {
     width: 100%;
+    background: var(--setup-quiet);
   }
   li[aria-current='step'] .fill {
     width: 50%;
-    background: var(--setup-emphasis, var(--setup-ink));
+    background: var(--signal);
+  }
+  li[aria-current='step'] .fill::after {
+    content: '';
+    position: absolute;
+    right: -1px;
+    top: -3px;
+    width: 2px;
+    height: 9px;
+    background: var(--signal);
+    box-shadow: 0 0 8px 1px var(--signal);
   }
   @media (prefers-reduced-motion: no-preference) {
     .pending .fill {
@@ -181,7 +200,7 @@
     opacity: 0.7;
   }
   .complete {
-    color: var(--setup-ink);
+    color: var(--setup-quiet);
   }
   li[aria-current='step'] {
     color: var(--setup-ink);
