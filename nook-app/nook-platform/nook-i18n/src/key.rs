@@ -1,3 +1,6 @@
+#[cfg(test)]
+use std::fmt::Display;
+
 /// A built-in translation key with a stable, locale-independent catalog path.
 ///
 /// ```
@@ -14,46 +17,19 @@
 /// ```
 pub trait TranslationKey: Copy {
     fn as_str(self) -> &'static str;
+
+    #[cfg(test)]
+    fn catalog_paths() -> Vec<&'static str>
+    where
+        Self: strum::VariantArray + Display,
+    {
+        Self::VARIANTS
+            .iter()
+            .map(|&key| {
+                let path = key.as_str();
+                assert_eq!(key.to_string(), path);
+                path
+            })
+            .collect()
+    }
 }
-
-/// Generate each category from a single exhaustive list of variants and wire paths.
-macro_rules! category_keys {
-    ($name:ident { $($variant:ident => $path:literal,)+ }) => {
-        use std::fmt;
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub enum $name { $($variant,)+ }
-
-        impl $name {
-            #[must_use]
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $path,)+ }
-            }
-
-            #[cfg(test)]
-            pub(crate) fn catalog_paths() -> Vec<&'static str> {
-                [$(Self::$variant,)+]
-                    .into_iter()
-                    .map(|key| {
-                        let path = $crate::TranslationKey::as_str(key);
-                        assert_eq!(key.to_string(), path);
-                        path
-                    })
-                    .collect()
-            }
-        }
-
-        impl $crate::TranslationKey for $name {
-            fn as_str(self) -> &'static str {
-                self.as_str()
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(self.as_str())
-            }
-        }
-    };
-}
-pub(crate) use category_keys;

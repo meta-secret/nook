@@ -179,6 +179,9 @@ pub use category_vault_migration::VaultMigrationKey;
 pub use category_workspace::WorkspaceKey;
 
 #[cfg(test)]
+use crate::TranslationKey;
+
+#[cfg(test)]
 pub(crate) const CATEGORY_PATHS: &[fn() -> Vec<&'static str>] = &[
     AccessCheckKey::catalog_paths,
     AddDeviceKey::catalog_paths,

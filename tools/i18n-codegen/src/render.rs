@@ -198,23 +198,52 @@ fn rust(root: &Path, keys: &Messages) -> Result<Vec<Output>, Box<dyn Error>> {
     let mut index = format!("{HEADER}\n");
     let mut exports = String::new();
     let mut tests = String::from(
-        "#[cfg(test)]\npub(crate) const CATEGORY_PATHS: &[fn() -> Vec<&'static str>] = &[\n",
+        "#[cfg(test)]\nuse crate::TranslationKey;\n\n#[cfg(test)]\npub(crate) const CATEGORY_PATHS: &[fn() -> Vec<&'static str>] = &[\n",
     );
     let mut outputs = Vec::new();
     let directory = root.join(CATEGORY_DIR);
     for (category, leaves) in categories {
         unique_names(leaves.iter().copied())?;
         let name = format!("{}Key", pascal_case(category));
-        let mut contents = format!("{HEADER}\ncrate::key::category_keys!({name} {{\n");
+        let mut contents = format!(
+            "{HEADER}\nuse std::fmt;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[cfg_attr(test, derive(strum::VariantArray))]\npub enum {name} {{\n"
+        );
+        let mut arms = String::new();
         for leaf in leaves {
             let variant = pascal_case(leaf);
             if !variant.starts_with(|c: char| c.is_ascii_uppercase()) || variant == "Self" {
                 return Err(format!("invalid Rust variant {category}.{leaf}").into());
             }
+            writeln!(contents, "    {variant},")?;
             let path = format!("{category}.{leaf}");
-            writeln!(contents, "    {variant} => {path:?},")?;
+            let arm = format!("            Self::{variant} => {path:?},");
+            if arm.len() <= 100 {
+                writeln!(arms, "{arm}")?;
+            } else {
+                writeln!(
+                    arms,
+                    "            Self::{variant} => {{\n                {path:?}\n            }}"
+                )?;
+            }
         }
-        contents.push_str("});\n");
+        // A large catalog still has a single exhaustive key-to-path mapping.
+        let table_lint = if arms.lines().count() + 2 > 100 {
+            "    #[allow(clippy::too_many_lines)] // Exhaustive generated catalog mapping.\n"
+        } else {
+            ""
+        };
+        writeln!(
+            contents,
+            "}}\n\nimpl {name} {{\n{table_lint}    #[must_use]\n    pub const fn as_str(self) -> &'static str {{\n        match self {{\n{arms}        }}\n    }}\n}}"
+        )?;
+        writeln!(
+            contents,
+            "\nimpl crate::TranslationKey for {name} {{\n    fn as_str(self) -> &'static str {{\n        self.as_str()\n    }}\n}}"
+        )?;
+        writeln!(
+            contents,
+            "\nimpl fmt::Display for {name} {{\n    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        formatter.write_str(self.as_str())\n    }}\n}}"
+        )?;
         outputs.push((directory.join(format!("{category}.rs")), contents));
         let module = format!("category_{category}");
         writeln!(index, "#[path = \"keys/{category}.rs\"]\nmod {module};")?;
