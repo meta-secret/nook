@@ -283,9 +283,7 @@ test('a locally registered passkey unlocks the original credential and keeps res
     .mockResolvedValue()
   await fireEvent.click(view.getByText(en.device_protection.recovery_action))
   expect(recovery.hasAttribute('open')).toBe(true)
-  expect(recovery.textContent).toContain(
-    en.device_protection.recovery_removes,
-  )
+  expect(recovery.textContent).toContain(en.device_protection.recovery_removes)
   expect(recovery.textContent).toContain(en.device_protection.recovery_keeps)
   // Opening the setup panel is the deliberate step; its button resets at once.
   await fireEvent.click(view.getByTestId('device-protection-recovery-btn'))

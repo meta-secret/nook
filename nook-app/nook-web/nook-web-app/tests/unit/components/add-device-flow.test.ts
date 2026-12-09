@@ -167,7 +167,9 @@ describe('add a device', () => {
       view.getByTestId('setup-guide').querySelectorAll('ol > li'),
     )
     expect(
-      guideSteps.findIndex((item) => item.getAttribute('aria-current') === 'step'),
+      guideSteps.findIndex(
+        (item) => item.getAttribute('aria-current') === 'step',
+      ),
     ).toBe(2)
     expect(view.queryByTestId('add-device-skip')).toBeFalsy()
     expect(view.queryByTestId('setup-prepare-invite')).toBeFalsy()
@@ -477,7 +479,12 @@ describe('add a device', () => {
         accounts: {
           accounts: [
             { accessId: '1', email: owner, role: 'owner', status: 'active' },
-            { accessId: '2', email: partner, role: 'writer', status: 'invited' },
+            {
+              accessId: '2',
+              email: partner,
+              role: 'writer',
+              status: 'invited',
+            },
           ],
         },
         tokens: {
@@ -491,7 +498,9 @@ describe('add a device', () => {
       'adoptGoogleProviderTokens',
     ).mockResolvedValue(ok(OAuthOperationOutcome.GoogleTokensApplied))
     const { view } = renderFlow('member', true, mount)
-    await fireEvent.click(await view.findByTestId('authorized-accounts-add-open'))
+    await fireEvent.click(
+      await view.findByTestId('authorized-accounts-add-open'),
+    )
     expect(view.getByTestId('authorized-accounts-share-hint')).toBeTruthy()
     const email = view.getByTestId('authorized-account-email-input')
     expect(document.activeElement).toBe(email)
@@ -501,9 +510,12 @@ describe('add a device', () => {
     await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
       target: { value: partner },
     })
-    await fireEvent.keyDown(view.getByTestId('authorized-account-email-input'), {
-      key: 'Enter',
-    })
+    await fireEvent.keyDown(
+      view.getByTestId('authorized-account-email-input'),
+      {
+        key: 'Enter',
+      },
+    )
     expect(add).toHaveBeenCalledWith({ access, email: partner })
     const picked = await view.findByRole('radio', { name: partner })
     expect(picked.matches(':checked')).toBe(true)
@@ -683,9 +695,7 @@ describe('add a device', () => {
         .hasAttribute('disabled'),
     ).toBe(true)
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
-    expect(
-      view.queryByTestId('authorized-accounts-manage-link'),
-    ).toBeFalsy()
+    expect(view.queryByTestId('authorized-accounts-manage-link')).toBeFalsy()
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
   })
 

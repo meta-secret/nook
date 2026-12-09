@@ -561,9 +561,9 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(IdentityCard, props)
-    expect(view.getByTestId('identity-protection-import').textContent).toContain(
-      'Cloud',
-    )
+    expect(
+      view.getByTestId('identity-protection-import').textContent,
+    ).toContain('Cloud')
   })
 
   test('without a local vault there is no import destination', () => {

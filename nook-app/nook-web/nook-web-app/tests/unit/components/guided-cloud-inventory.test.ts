@@ -80,9 +80,7 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
   expect(
-    view
-      .getByTestId('guided-inventory-backup')
-      .classList.contains('lead'),
+    view.getByTestId('guided-inventory-backup').classList.contains('lead'),
   ).toBe(true)
   expect(view.queryByText(en.first_run.or)).toBeFalsy()
   expect(view.getByTestId('guided-inventory-empty').textContent).toBe(
@@ -161,9 +159,7 @@ test.each([en, ru])(
     vault.translations = JSON.stringify(locale)
     const group = await view.findByTestId('setup-identity')
     expect(
-      view
-        .getByTestId('guided-inventory-backup')
-        .classList.contains('slot'),
+      view.getByTestId('guided-inventory-backup').classList.contains('slot'),
     ).toBe(true)
     const membership = within(group)
     const toggle = membership.getByTestId('inventory-keyring-toggle')

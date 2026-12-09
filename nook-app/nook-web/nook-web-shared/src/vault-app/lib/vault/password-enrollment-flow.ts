@@ -220,9 +220,7 @@ export class PasswordEnrollmentActions {
     try {
       draft = enrollmentProvider.provider_draft();
     } catch (failure) {
-      return storageErr(
-        InviteJoinFailure.native(failure),
-      );
+      return storageErr(InviteJoinFailure.native(failure));
     }
     const connection = draft_storage_args(draft);
     switch (connection.state) {
@@ -340,9 +338,7 @@ export class PasswordEnrollmentActions {
         }
       }
     } catch (failure) {
-      return storageErr(
-        InviteJoinFailure.native(failure),
-      );
+      return storageErr(InviteJoinFailure.native(failure));
     }
   }
 
@@ -426,9 +422,7 @@ export class PasswordEnrollmentActions {
     try {
       grant = enrollmentProvider.provider_draft();
     } catch (failure) {
-      return storageErr(
-        InviteJoinFailure.native(failure),
-      );
+      return storageErr(InviteJoinFailure.native(failure));
     }
     switch (grant.type) {
       case "oauth-file": {
