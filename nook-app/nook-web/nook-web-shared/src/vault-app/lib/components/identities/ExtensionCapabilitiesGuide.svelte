@@ -1,75 +1,134 @@
+<!-- What the browser extension does, inside its own setup item: autologin
+     leads, told as the three moments of a sign-in, and the other powers
+     follow as quieter rows. Everything here needs the extension. -->
 <script lang="ts">
-  import { ArrowRight, BookOpen, ChevronDown, Contact, Dices, Ellipsis, KeyRound, ShieldCheck, Vault } from '@lucide/svelte'
+  import { ArrowRight, Dices, KeyRound, LogIn, Save } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
 
   let { vault }: { vault: VaultState } = $props()
 
-  const features = [
+  const moments = [
+    I18N_KEYS.IdentityProtectionExtensionVisitSite,
+    I18N_KEYS.IdentityProtectionExtensionChooseSignIn,
+    I18N_KEYS.IdentityProtectionExtensionSignedIn,
+  ]
+  const powers = [
     {
       title: I18N_KEYS.IdentityProtectionExtensionSaveTitle,
       detail: I18N_KEYS.IdentityProtectionExtensionSaveDetail,
-      source: Contact,
-      result: Vault,
+      icon: Save,
     },
     {
       title: I18N_KEYS.IdentityProtectionExtensionGenerateTitle,
       detail: I18N_KEYS.IdentityProtectionExtensionGenerateDetail,
-      source: Dices,
-      result: Ellipsis,
+      icon: Dices,
     },
     {
       title: I18N_KEYS.IdentityProtectionExtensionPasskeyTitle,
       detail: I18N_KEYS.IdentityProtectionExtensionPasskeyDetail,
-      source: KeyRound,
-      result: ShieldCheck,
+      icon: KeyRound,
     },
   ]
 </script>
 
-<details class="min-w-0 border-t border-border">
-  <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-    <BookOpen class="size-4 shrink-0" aria-hidden="true" />
-    <span>{vault.t(I18N_KEYS.IdentityProtectionExtensionMoreTitle)}</span>
-    <ChevronDown class="indicator ms-auto size-4 shrink-0" aria-hidden="true" />
-  </summary>
-  <div>
-    {#each features as feature (feature.title)}
-      <figure class="feature">
-        <div class="diagram" aria-hidden="true">
-          <feature.source class="size-4" />
-          <ArrowRight class="size-3 opacity-60" />
-          <feature.result class="size-4" />
-        </div>
-        <figcaption class="grid min-w-0 content-center gap-0.5">
-          <h5 class="text-sm font-semibold text-foreground">{vault.t(feature.title)}</h5>
-          <p class="text-xs leading-snug text-muted-foreground">{vault.t(feature.detail)}</p>
-        </figcaption>
-      </figure>
-    {/each}
-  </div>
-</details>
+<ul class="powers" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionPowers)}>
+  <li class="power autologin" data-testid="extension-autologin">
+    <LogIn class="power-icon size-4" aria-hidden="true" />
+    <div class="power-copy">
+      <span class="power-title">{vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle)}</span>
+      <ol class="moments" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionAutologinTitle)}>
+        {#each moments as moment, index (moment)}
+          <li>
+            {#if index}<ArrowRight class="moment-arrow size-3" aria-hidden="true" />{/if}
+            <span class="moment-number" aria-hidden="true">0{index + 1}</span>
+            {vault.t(moment)}
+          </li>
+        {/each}
+      </ol>
+    </div>
+  </li>
+  {#each powers as power (power.title)}
+    <li class="power">
+      <power.icon class="power-icon size-4" aria-hidden="true" />
+      <div class="power-copy">
+        <span class="power-title">{vault.t(power.title)}</span>
+        <span class="power-detail">{vault.t(power.detail)}</span>
+      </div>
+    </li>
+  {/each}
+</ul>
 
 <style>
-  summary::-webkit-details-marker { display: none; }
-  details[open] :global(.indicator) { transform: rotate(180deg); }
-  .feature {
+  .powers {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0.75rem;
-    padding-block: 0.5rem;
-    overflow-wrap: anywhere;
+    margin-top: 0.75rem;
   }
-  .feature + .feature { border-top: 1px solid var(--border); }
-  .diagram {
-    display: flex;
-    align-items: center;
-    gap: 0.125rem;
-    padding: 0.375rem;
-    border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    background: var(--muted);
+  .power {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem;
+    padding-block: 0.625rem;
+    overflow-wrap: break-word;
+  }
+  .power + .power {
+    border-top: 1px solid var(--border);
+  }
+  .power :global(.power-icon) {
+    margin-top: 0.125rem;
     color: var(--muted-foreground);
+  }
+  .power-copy {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .power-title {
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .power-detail {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+  /* Autologin is why most people install the extension: it leads in a
+     framed row with the titanium edge, told as the sign-in itself. */
+  .autologin {
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--border);
+    border-inline-start: 2px solid var(--primary);
+    background: var(--muted);
+  }
+  .autologin :global(.power-icon) {
+    color: var(--primary);
+  }
+  .autologin .power-title {
+    font-size: 0.875rem;
+  }
+  .moments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.5rem;
+    margin-top: 0.25rem;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+  }
+  .moments li {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+  .moments :global(.moment-arrow) {
+    align-self: center;
+    color: var(--muted-foreground);
+  }
+  .moment-number {
+    color: var(--muted-foreground);
+    font: 0.6875rem/1 var(--font-mono);
+    letter-spacing: 0.04em;
   }
 </style>

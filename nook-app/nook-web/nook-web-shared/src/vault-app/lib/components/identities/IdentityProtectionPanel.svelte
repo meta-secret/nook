@@ -40,12 +40,6 @@
   } = $props()
 
   const panelId = $props.id()
-  /** The extension's sign-in, told inline: no diagram inside a side panel. */
-  const storyMoments = [
-    I18N_KEYS.IdentityProtectionExtensionVisitSite,
-    I18N_KEYS.IdentityProtectionExtensionChooseSignIn,
-    I18N_KEYS.IdentityProtectionExtensionSignedIn,
-  ]
   const steps = $derived(health.checklist.filter(
     (step) => step.task !== NookIdentityProtectionTask.BrowserExtension,
   ))
@@ -266,13 +260,7 @@
                   {#if !done}<span class="tag">{vault.t(I18N_KEYS.IdentityProtectionRecommended)}</span>{/if}
                 </span>
                 <span class="detail" id={`${panelId}-extension`}>{taskDetail(extension)}</span>
-                {#if !done && extensionAction === NookIdentityNextStep.InstallExtension}
-                  <ol class="story" aria-label={vault.t(I18N_KEYS.IdentityProtectionExtensionWhy)}>
-                    {#each storyMoments as moment, index (moment)}
-                      <li>{#if index}<ArrowRight class="size-3 shrink-0" aria-hidden="true" />{/if}{vault.t(moment)}</li>
-                    {/each}
-                  </ol>
-                {/if}
+                {#if !done}<ExtensionCapabilitiesGuide {vault} />{/if}
               </div>
               {#if !done}
                 <Button
@@ -290,9 +278,6 @@
               {/if}
             </div>
           </li>
-          {#if !done}
-            <li class="extra-guide"><ExtensionCapabilitiesGuide {vault} /></li>
-          {/if}
         {/if}
         {#if onImport}
           <li class="step extra">
@@ -386,36 +371,14 @@
   .extras > li:first-child {
     padding-top: 0.25rem;
   }
-  .extras > li + li:not(.extra-guide) {
+  .extras > li + li {
     border-top: 1px solid var(--border);
-  }
-  .extras > .extra-guide {
-    padding-block: 0;
-  }
-  /* The guide's icon sits in the marker column, its title on the text edge. */
-  .extra-guide :global(summary) {
-    padding-inline-start: 0.5rem;
-    gap: 1.25rem;
   }
   .tag {
     color: var(--success);
     font: 500 0.625rem/1.4 var(--font-mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
-  }
-  .story {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
-    margin-top: 0.25rem;
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-  }
-  .story li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
   }
   .step {
     position: relative;
