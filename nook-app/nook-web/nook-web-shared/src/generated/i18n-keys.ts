@@ -2415,6 +2415,7 @@ export const I18N_KEYS = {
   SettingsDevicesDesc: 'settings.devices_desc',
   SettingsImportExport: 'settings.import_export',
   SettingsLanguage: 'settings.language',
+  SettingsMoreOptions: 'settings.more_options',
   SettingsNewNamePlaceholder: 'settings.new_name_placeholder',
   SettingsPublicKey: 'settings.public_key',
   SettingsQrInstructions: 'settings.qr_instructions',

@@ -1,6 +1,5 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
-  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
@@ -275,9 +274,7 @@
 
   async function focusVersions() {
     await tick()
-    const link = document.querySelector<HTMLElement>('[data-testid="dashboard-nook-versions"]')
-    const target = link || document.getElementById(switcherId)
-    target?.focus()
+    simpleReleaseArchive.focusEntry()
   }
 
   function closeVersions() {
@@ -613,7 +610,7 @@
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
-      <BrowserDataCleanup {vault} picker />
+      <KeyringUtilities {vault} />
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
       {#if !displayed}
         {@render keyringActions(() => {})}

@@ -111,6 +111,18 @@ class SimpleReleaseArchive {
     return locale === "ru" ? this.href + "ru" : this.href;
   }
 
+  focusEntry(): void {
+    const link = document.querySelector<HTMLAnchorElement>(
+      '[data-testid="dashboard-nook-versions"]',
+    );
+    const disclosure = link?.closest("details");
+    if (disclosure) disclosure.open = true;
+    const target =
+      link ||
+      document.querySelector<HTMLElement>('[data-testid="identity-switcher"]');
+    target?.focus();
+  }
+
   open = (event: MouseEvent): void => {
     if (
       ApplicationPath.current.releaseMount ||
