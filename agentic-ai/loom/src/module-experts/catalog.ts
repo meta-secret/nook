@@ -349,6 +349,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/protection-step.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/identity-switch.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identities/identity-directory-loader.svelte.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/IdentityDevicesPanel.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/IdentityJoinRequests.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/IdentityKeysPage.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/IdentityOverviewPanel.svelte',
@@ -484,6 +485,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/add-secret/personal-data-form-state.svelte.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/VaultListToolbar.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/personal-data-slots.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/content/help.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/secret-sections.ts',
 ] as const;
 
