@@ -216,8 +216,9 @@ fn rust(root: &Path, keys: &Messages) -> Result<Vec<Output>, Box<dyn Error>> {
         }
         contents.push_str("});\n");
         outputs.push((directory.join(format!("{category}.rs")), contents));
-        writeln!(index, "mod {category};")?;
-        writeln!(exports, "pub use {category}::{name};")?;
+        let module = format!("category_{category}");
+        writeln!(index, "#[path = \"keys/{category}.rs\"]\nmod {module};")?;
+        writeln!(exports, "pub use {module}::{name};")?;
         writeln!(tests, "    {name}::catalog_paths,")?;
     }
     writeln!(index, "\n{exports}\n{tests}];")?;
@@ -286,6 +287,60 @@ mod tests {
             .find(|(path, _)| path.ends_with("sample.rs"))
             .ok_or("sample output")?;
         assert!(category.contains(r#"SayHello => "sample.say\"hello","#));
+        Ok(())
+    }
+
+    #[test]
+    fn rust_keyword_categories_compile_and_keep_their_public_keys() -> Result<(), Box<dyn Error>> {
+        let root = tempfile::tempdir()?;
+        let categories = ["type", "ref", "match", "self", "gen"];
+        let messages = categories
+            .into_iter()
+            .map(|category| (format!("{category}.title"), "Title".to_owned()))
+            .collect();
+        let generated = rust(root.path(), &messages)?;
+        let source = root
+            .path()
+            .join(CATEGORY_DIR)
+            .parent()
+            .ok_or("missing crate root")?
+            .to_owned();
+        std::fs::create_dir_all(source.join("keys"))?;
+        for (path, contents) in generated {
+            std::fs::write(path, contents)?;
+        }
+        std::fs::write(
+            source.join("key.rs"),
+            include_str!("../../../nook-app/nook-platform/nook-i18n/src/key.rs"),
+        )?;
+        let mut fixture =
+            String::from("mod key; pub use key::TranslationKey; mod keys; fn main() {\n");
+        for category in categories {
+            writeln!(
+                fixture,
+                "assert_eq!(keys::{}Key::Title.as_str(), \"{category}.title\");",
+                pascal_case(category)
+            )?;
+        }
+        fixture.push('}');
+        let main = source.join("main.rs");
+        std::fs::write(&main, fixture)?;
+        let binary = root
+            .path()
+            .join(format!("keyword-fixture{}", std::env::consts::EXE_SUFFIX));
+        let compiled =
+            std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+                .arg("--edition=2024")
+                .arg(main)
+                .arg("-o")
+                .arg(&binary)
+                .output()?;
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        assert!(std::process::Command::new(binary).status()?.success());
         Ok(())
     }
 
