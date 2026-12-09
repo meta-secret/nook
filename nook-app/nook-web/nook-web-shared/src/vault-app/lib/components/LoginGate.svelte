@@ -18,7 +18,7 @@
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
-  import { onDestroy, onMount, tick, untrack } from 'svelte'
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
@@ -661,8 +661,9 @@
   })
 </script>
 
-{#snippet vaultSetupPanel()}
+{#snippet vaultSetupPanel(utilities?: Snippet)}
   <LoginCreateVaultChooser
+    {...utilities ? { utilities } : {}}
     bind:returning
     {vault}
     {appKind}
@@ -685,7 +686,8 @@
     onConnectStorage={beginWelcomeRecovery}
   />
 {/snippet}
-{#snippet newVaultPanel()}
+{#snippet newVaultPanel(utilities?: Snippet)}
+  {#if utilities}<div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">{@render utilities()}</div>{/if}
   <LoginNewVaultPanel
     {vault}
     {isVerifying}

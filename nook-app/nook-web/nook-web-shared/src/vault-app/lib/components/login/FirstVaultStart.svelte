@@ -1,5 +1,6 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -17,6 +18,7 @@
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   let {
+    utilities,
     vault,
     isBusy,
     isVerifying,
@@ -25,6 +27,7 @@
     onConnectStorage,
     onUseEnrollmentCode,
   }: {
+    utilities?: Snippet
     vault: VaultState
     isBusy: boolean
     isVerifying: boolean
@@ -79,6 +82,9 @@
   }
 </script>
 
+{#if utilities && (returning || joining)}
+  <div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">{@render utilities()}</div>
+{/if}
 {#if joining && onUseEnrollmentCode}
   <JoinThisDevice
     {vault}
@@ -96,7 +102,7 @@
   />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
-    <DeviceSetupArchitecture {vault} />
+    <DeviceSetupArchitecture {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
       <button
         type="button"
