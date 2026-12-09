@@ -57,6 +57,38 @@ test.describe('local vault Apple / Safari imports', () => {
     await expect(duplicate).toContainText('2 duplicates')
   })
 
+  test('keeps the CSV import under the pointer when the success notice disappears', async ({
+    page,
+  }) => {
+    await openPasswordManagerImport(page, 'apple-passwords')
+    await page.getByTestId('apple-passwords-csv-file').setInputFiles({
+      name: 'Passwords.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.test,alice,example,,',
+      ),
+    })
+    const submit = page.getByTestId('apple-passwords-import-submit')
+    await expect(submit).toBeEnabled()
+    await page.evaluate(() => {
+      window.__nookVault?.showSuccess('Vault loaded.')
+    })
+    const notice = page.getByTestId('app-success')
+    await expect(notice).toBeVisible()
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    )
+    await submit.hover()
+    await page.mouse.down()
+    // Dismiss exactly between press and release, as the success timer can.
+    await page.evaluate(() => window.__nookVault?.dismissSuccess())
+    await expect(notice).toBeHidden()
+    await page.mouse.up()
+    await expect(
+      page.getByTestId('apple-passwords-import-result'),
+    ).toContainText('Imported 1 items')
+  })
+
   test('imports Safari browsing-data ZIP passwords', async ({ page }) => {
     const exportCsv = [
       'Title,URL,Username,Password,Notes,OTPAuth',

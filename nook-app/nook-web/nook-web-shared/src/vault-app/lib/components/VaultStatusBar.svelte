@@ -44,6 +44,13 @@
     onDismissError?: () => void
   } = $props()
 
+  // Once shown, keep the success row in flow. Removing it when the timer
+  // expires can clamp the page scroll between pointer press and release.
+  let reserveSuccessRow = $state(false)
+  $effect(() => {
+    if (successMsg) reserveSuccessRow = true
+  })
+
   let now = $state(Date.now())
 
   $effect(() => {
@@ -275,14 +282,16 @@
       {/if}
     </div>
 
-    {#if successMsg}
+    {#if successMsg || reserveSuccessRow}
       <div
+        class:invisible={!successMsg}
+        inert={!successMsg}
         class="nk-banner nk-banner-success flex items-center gap-2 px-2.5 py-1.5 font-sans text-xs text-foreground"
         role="status"
         data-testid="app-success"
       >
         <ShieldCheck class="size-3.5 shrink-0 text-success" />
-        <span class="min-w-0 flex-1 truncate">{successMsg}</span>
+        <span class="min-h-lh min-w-0 flex-1 truncate">{successMsg}</span>
         {#if onDismissSuccess}
           <button
             type="button"
