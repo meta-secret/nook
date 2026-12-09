@@ -163,14 +163,16 @@ class NativeBuildLog {
 
   measuredFloorFailure(tests: readonly NativeStep[]): MeasuredFloorFailure {
     assert.notEqual(this.exitStatus(), 0);
-    for (const step of this.steps(NativeStage.Coverage)) {
+    const coverageSteps = this.steps(NativeStage.Coverage);
+    for (const step of coverageSteps) {
       assert.equal(step.state, NativeStepState.Failed);
     }
     // Read the actual final LLVM package table; do not combine percentages.
-    const totals = Array.from(this.text.matchAll(/^#[0-9]+\s+[0-9.]+\s+TOTAL\b[^\n]*/gm));
+    const totals = Array.from(this.text.matchAll(/^(#[0-9]+)\s+[0-9.]+\s+TOTAL\b[^\n]*/gm))
+      .filter((match) => coverageSteps.some((step) => step.vertex === match[1]));
     assert.equal(totals.length, Object.values(NativeTestPackage).length, "all actual package floor reports must complete");
     for (const row of totals.slice(-1)) {
-      const percentages = Array.from(row.join("").matchAll(/[0-9]+(?:\.[0-9]+)?%/g));
+      const percentages = Array.from(row[0].matchAll(/[0-9]+(?:\.[0-9]+)?%/g));
       for (const percentage of percentages.slice(2, 3)) {
         const measured = Number(percentage.join("").replace("%", ""));
         assert(Number.isFinite(measured) && measured < 100);

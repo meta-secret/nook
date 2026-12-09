@@ -143,6 +143,7 @@ FROM rust-dylint-product-deps AS rust-dylint-native
 
 WORKDIR /meta-secret/nook
 COPY nook-app/nook-platform/ nook-app/nook-platform/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 
 WORKDIR /meta-secret/nook/nook-app/nook-platform
 RUN find \
@@ -195,6 +196,7 @@ ARG FUZZ_SECONDS=20
 
 WORKDIR /meta-secret/nook
 COPY nook-app/nook-platform/ nook-app/nook-platform/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 
 WORKDIR /meta-secret/nook/nook-app/nook-platform
 ENV RUSTUP_TOOLCHAIN=${DYLINT_NIGHTLY}
