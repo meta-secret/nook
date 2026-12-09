@@ -55,7 +55,6 @@
       start={first}
       aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
       {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
-      style:--tick-focus={(axis - 1) * 50 + '%'}
     >
       {#each labels as label, index (index)}
         {@const number = first + index}
@@ -222,44 +221,6 @@
     bottom: -2px;
     background: var(--setup-canvas);
     border-radius: 50%;
-  }
-  .steps::before {
-    content: '';
-    position: absolute;
-    pointer-events: none;
-    inset-inline: var(--source-axis) var(--destination-inset);
-    top: calc(var(--marker) / 2 - 7px);
-    height: 14px;
-    --tick-spacing: 8px;
-    background:
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-ink) 0 1px,
-          transparent 1px calc(6 * var(--tick-spacing))
-        )
-        center / 100% 14px no-repeat,
-      repeating-linear-gradient(
-          90deg,
-          var(--setup-signal) 0 1px,
-          transparent 1px var(--tick-spacing)
-        )
-        center / 100% 7px no-repeat;
-    opacity: 0.4;
-  }
-  .receiving .steps::before {
-    inset-inline: calc(var(--receiver-device) / 2)
-      calc(var(--receiver-cloud) / 2);
-  }
-  .steps:has([aria-current='step'])::before {
-    opacity: 1;
-    mask-image: linear-gradient(
-      90deg,
-      #0002 calc(var(--tick-focus) - 85%),
-      #0004 calc(var(--tick-focus) - 45%),
-      #000 var(--tick-focus),
-      #0004 calc(var(--tick-focus) + 45%),
-      #0002 calc(var(--tick-focus) + 85%)
-    );
   }
   .steps li {
     position: relative;

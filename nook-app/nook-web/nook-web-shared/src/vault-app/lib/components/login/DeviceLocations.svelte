@@ -193,6 +193,28 @@
     height: 1px;
     background: var(--setup-rule);
   }
+  /* Progress ruler: the journey runs along the architecture's own links. */
+  .locations:not(.compact) .connector::before,
+  .locations:not(.compact) .connector::after {
+    --tick-spacing: 8px;
+    height: 14px;
+    background:
+      repeating-linear-gradient(
+          90deg,
+          var(--setup-ink) 0 1px,
+          transparent 1px calc(6 * var(--tick-spacing))
+        )
+        center / 100% 14px no-repeat,
+      repeating-linear-gradient(
+          90deg,
+          var(--setup-signal) 0 1px,
+          transparent 1px var(--tick-spacing)
+        )
+        center / 100% 7px no-repeat;
+  }
+  .locations:not(.compact) .connector:nth-child(4) {
+    opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
+  }
   @media (max-width: 380px) {
     .locations:not(.receiving) .connector :global(svg) {
       width: 14px;
