@@ -577,6 +577,9 @@ pub const DEVICE_PROTECTION_EXISTING_PASSKEY_ALTERNATIVE: &str =
 pub const DEVICE_PROTECTION_EXISTING_PASSKEY_ALTERNATIVE_ACTION: &str =
     "device_protection.existing_passkey_alternative_action";
 pub const DEVICE_PROTECTION_EXISTING_PASSKEY_HINT: &str = "device_protection.existing_passkey_hint";
+pub const DEVICE_PROTECTION_FIRST_RUN_CREATE_HINT: &str = "device_protection.first_run_create_hint";
+pub const DEVICE_PROTECTION_FIRST_RUN_EXISTING_HINT: &str =
+    "device_protection.first_run_existing_hint";
 pub const DEVICE_PROTECTION_MIGRATION_DESCRIPTION: &str = "device_protection.migration_description";
 pub const DEVICE_PROTECTION_MODE_ANTI_HACKER_DESCRIPTION: &str =
     "device_protection.mode_anti_hacker_description";
