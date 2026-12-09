@@ -2,9 +2,11 @@ import {
   browserLocales,
   instantiate,
   type BrowserLocale,
+  type PreEngineImports,
+  type PreEngineInstance,
 } from "./generated/pre-engine.js";
 
-type LocaleInputs = {
+export type PreEngineLocaleRequest = {
   readonly stored: string;
   readonly languages: readonly string[];
 };
@@ -25,22 +27,27 @@ class PreEngineText {
     return text;
   }
 
-  private readonly rust = instantiate({
-    host: {
-      input_len: (index) => this.input(index).length,
-      read_unit: (index, offset) => this.input(index).charCodeAt(offset),
-      append_range: (index, start, end) => {
-        this.output += this.input(index).slice(start, end);
-      },
-    },
-  });
+  private readonly rust: PreEngineInstance;
 
-  landingLocale(request: LocaleInputs): BrowserLocale {
+  constructor() {
+    const imports: PreEngineImports = {
+      host: {
+        input_len: (index) => this.input(index).length,
+        read_unit: (...[index, offset]) => this.input(index).charCodeAt(offset),
+        append_range: (...[index, start, end]) => {
+          this.output += this.input(index).slice(start, end);
+        },
+      },
+    };
+    this.rust = instantiate(imports);
+  }
+
+  landingLocale(request: PreEngineLocaleRequest): BrowserLocale {
     this.inputs = [request.stored, ...request.languages];
     return browserLocales[this.rust.landing_locale(this.inputs.length)];
   }
 
-  startupLocale(request: LocaleInputs): BrowserLocale {
+  startupLocale(request: PreEngineLocaleRequest): BrowserLocale {
     this.inputs = [request.stored, ...request.languages];
     return browserLocales[this.rust.startup_locale(this.inputs.length)];
   }

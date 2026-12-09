@@ -3,6 +3,8 @@ export const lintIgnorePatterns = [
   "**/dist/**",
   "**/dist-prod/**",
   "**/node_modules/**",
+  // The Rust selector drift check verifies this exact Binaryen output.
+  "nook-web-shared/src/generated/pre-engine.js",
   "nook-web-shared/src/vault-app/lib/nook-wasm*/**",
   "nook-web-shared/src/extension/nook-companion-wasm/**",
 ];
