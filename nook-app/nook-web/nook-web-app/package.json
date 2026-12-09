@@ -79,7 +79,8 @@
     "vite": "8.3.5",
     "vitest": "5.0.5",
     "wrangler": "4.156.0",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "4.6.7"
   },
   "dependencies": {
     "@lucide/svelte": "1.64.0",

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { z } from 'zod'
 import {
   I18N_KEYS,
   type I18nKey,
@@ -29,32 +30,30 @@ const binary = resolve(
 )
 initSync({ module: readFileSync(binary) })
 
-function isGroup(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && Boolean(value) && !Array.isArray(value)
-}
-
-function assertFixtureCatalog(
-  value: unknown,
-  locale: string,
-): asserts value is Catalog<I18nKey> {
+function missingKey(value: unknown): I18nKey | undefined {
   for (const path of Object.values(I18N_KEYS)) {
     let leaf: unknown = value
     for (const segment of path.split('.')) {
-      if (!isGroup(leaf))
-        throw new Error(`Missing ${locale} fixture key ${path}`)
-      leaf = leaf[segment]
+      if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) return path
+      leaf = Reflect.get(leaf, segment)
     }
-    if (typeof leaf !== 'string') {
-      throw new Error(`Missing ${locale} fixture key ${path}`)
-    }
+    if (typeof leaf !== 'string') return path
   }
+  return undefined
 }
+
+const fixtureCatalog = z.custom<Catalog<I18nKey>>(
+  (value) => missingKey(value) === undefined,
+  {
+    error: (issue) =>
+      `Missing or invalid fixture key ${missingKey(issue.input)}`,
+  },
+)
 
 function fixture(language: NookAppLocaleParse): Catalog<I18nKey> {
   const locale = supported_app_locale_code(language)
   const document: unknown = JSON.parse(get_translation_catalog(locale))
-  assertFixtureCatalog(document, locale)
-  return document
+  return fixtureCatalog.parse(document)
 }
 
 export const en = fixture(NookAppLocaleParse.English)
