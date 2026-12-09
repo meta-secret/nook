@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Trash2, TriangleAlert } from '@lucide/svelte'
+  import { Trash2 } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -29,43 +29,25 @@
 </script>
 
 {#if confirming && picker}
-  <div
-    class="grid w-full min-w-0 gap-3 px-1 py-2.5"
-    data-testid="delete-local-vault-confirmation"
-  >
-    <p class="flex gap-2.5 text-sm leading-snug text-foreground">
-      <TriangleAlert class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-      <span>{vault.t(I18N_KEYS.SettingsDeleteLocalConfirm)}</span>
-    </p>
+  <!-- In the menu the trigger turns into the confirmation; closing the menu cancels. -->
+  <div class="grid w-full min-w-0 gap-2" data-testid="delete-local-vault-confirmation">
+    <Button
+      type="button"
+      variant="destructive"
+      class="min-h-11 w-full justify-start gap-2.5 px-2.5"
+      disabled={vault.isSaving || vault.isInitializing}
+      id={cancelId}
+      data-testid="delete-local-vault-confirm"
+      onclick={confirmDeletion}
+    >
+      <Trash2 class="size-4 shrink-0" aria-hidden="true" />
+      {vault.isSaving
+        ? vault.t(I18N_KEYS.SettingsDeletingLocal)
+        : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
+    </Button>
     {#if attempted && vault.errorMsg}
-      <p class="text-sm text-destructive" role="alert">{vault.errorMsg}</p>
+      <p class="px-2.5 text-sm text-destructive" role="alert">{vault.errorMsg}</p>
     {/if}
-    <div class="grid grid-cols-2 gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        class="min-h-10 w-full"
-        disabled={vault.isSaving}
-        id={cancelId}
-        data-testid="delete-local-vault-cancel"
-        onclick={cancel}
-      >
-        {vault.t(I18N_KEYS.CommonCancel)}
-      </Button>
-      <Button
-        type="button"
-        variant="destructive"
-        class="min-h-10 w-full whitespace-normal"
-        disabled={vault.isSaving || vault.isInitializing}
-        data-testid="delete-local-vault-confirm"
-        onclick={confirmDeletion}
-      >
-        <Trash2 class="size-4 shrink-0" aria-hidden="true" />
-        {vault.isSaving
-          ? vault.t(I18N_KEYS.SettingsDeletingLocal)
-          : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
-      </Button>
-    </div>
   </div>
 {:else if confirming}
   <div

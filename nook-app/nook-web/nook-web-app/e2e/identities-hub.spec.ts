@@ -112,11 +112,13 @@ test.describe('identities hub', () => {
       exact: true,
     })
     await cleanup.click()
-    await page.getByTestId('delete-local-vault-cancel').click()
+    // Closing the menu cancels the pending cleanup.
+    await page.getByTestId('keyring-more-options').click()
     expect(await listLocalVaultEntries(page)).toEqual(vaults)
+    await page.getByTestId('keyring-more-options').click()
     await cleanup.click()
     await Promise.all([
-      page.waitForURL((url) => url.pathname === '/'),
+      page.waitForURL((url) => url.pathname === '/setup'),
       page.getByTestId('delete-local-vault-confirm').click(),
     ])
     expect(await listLocalVaultEntries(page)).toEqual([])
