@@ -360,9 +360,13 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
+  /* A thin rule, not empty space, separates the map from the step. */
   .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
-    border-top: 0;
-    padding-top: 0.5rem;
+    margin-top: 0;
+    padding-top: 1rem;
+  }
+  .guide :global(.locations) {
+    padding-bottom: 14px;
   }
   .actions.anchored:not(:has(> :global(:is(.local-progress, .local-progress-row))))::before {
     content: '';
