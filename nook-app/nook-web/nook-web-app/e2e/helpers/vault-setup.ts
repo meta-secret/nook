@@ -107,12 +107,10 @@ export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   await expect(
     page.getByTestId('device-protection-create-workflow'),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const options = page.getByTestId('device-protection-options')
-  if (
-    (await options.isVisible()) &&
-    !(await options.evaluate((element) => element.hasAttribute('open')))
-  ) {
-    await page.getByTestId('device-protection-options-toggle').click()
+  const options = page.getByTestId('device-protection-options-toggle')
+  const label = page.getByTestId('device-protection-label-input')
+  if ((await options.isVisible()) && !(await label.isVisible())) {
+    await options.click()
   }
 }
 
