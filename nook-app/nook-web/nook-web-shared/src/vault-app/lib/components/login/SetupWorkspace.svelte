@@ -41,6 +41,9 @@
 <div
   class="guide device-setup-layout"
   class:receiving
+  class:complete
+  class:local-ready={localReady}
+  data-at={axis}
   style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
@@ -119,8 +122,35 @@
     margin-top: 0;
   }
   /* Step captions belong to the diagram: keep them tight under it. */
-  .guide :global(.locations) {
-    padding-bottom: 8px;
+  /* Progress lives on the architecture labels: "my device", "my cloud"
+     stay visible while the current place is underlined and passed ones
+     are checked. The step list remains for assistive technology. */
+  .steps {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .guide :global(.location-label) {
+    padding-bottom: 0.3rem;
+    border-bottom: 2px solid transparent;
+  }
+  .guide:not(.complete)[data-at='1'] :global(.source .location-label),
+  .guide:not(.complete):not(.receiving)[data-at='2']
+    :global(.cloud .location-label),
+  .guide:not(.complete)[data-at='3'] :global(.location:last-child .location-label) {
+    color: var(--setup-ink);
+    font-weight: 600;
+    border-bottom-color: var(--setup-emphasis, #fc6701);
+  }
+  .guide.complete :global(.location-label)::before,
+  .guide.local-ready :global(.source .location-label)::before,
+  .guide:is([data-at='2'], [data-at='3']) :global(.source .location-label)::before,
+  .guide:not(.receiving)[data-at='3'] :global(.cloud .location-label)::before {
+    content: '✓ ';
+    color: var(--setup-ink);
   }
   .step-navigation,
   .setup-panel h2,
