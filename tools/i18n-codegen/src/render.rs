@@ -211,7 +211,8 @@ fn rust(root: &Path, keys: &Messages) -> Result<Vec<Output>, Box<dyn Error>> {
             if !variant.starts_with(|c: char| c.is_ascii_uppercase()) || variant == "Self" {
                 return Err(format!("invalid Rust variant {category}.{leaf}").into());
             }
-            writeln!(contents, "    {variant} => \"{category}.{leaf}\",")?;
+            let path = format!("{category}.{leaf}");
+            writeln!(contents, "    {variant} => {path:?},")?;
         }
         contents.push_str("});\n");
         outputs.push((directory.join(format!("{category}.rs")), contents));
@@ -272,6 +273,19 @@ mod tests {
             .find(|(path, _)| path.ends_with("login.rs"))
             .ok_or("missing login category")?;
         assert!(category.contains("NewVaultDisplayName => \"login.new_vault.displayName\","));
+        Ok(())
+    }
+
+    #[test]
+    fn quoted_segments_remain_literal_catalog_paths_in_generated_rust() -> Result<(), Box<dyn Error>>
+    {
+        let keys = Messages::from([(r#"sample.say"hello"#.to_owned(), String::new())]);
+        let outputs = rust(Path::new("/checkout"), &keys)?;
+        let (_, category) = outputs
+            .iter()
+            .find(|(path, _)| path.ends_with("sample.rs"))
+            .ok_or("sample output")?;
+        assert!(category.contains(r#"SayHello => "sample.say\"hello","#));
         Ok(())
     }
 
