@@ -5,6 +5,7 @@
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
 
   let {
     vault,
@@ -47,7 +48,7 @@
   style:--column={axis}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
-  {#snippet utilities()}<KeyringUtilities {vault} />{/snippet}
+  {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
   <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
   <svelte:element
     this={navigation ? 'nav' : 'div'}

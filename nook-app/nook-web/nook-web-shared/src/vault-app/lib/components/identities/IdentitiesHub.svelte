@@ -1,6 +1,7 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
@@ -403,7 +404,7 @@
     class={[
       'grid w-full min-w-0 divide-border border border-border bg-background',
       displayed
-        ? 'grid-cols-[1fr_1fr_1.28fr] divide-x @md:grid-cols-3'
+        ? 'grid-cols-[1fr_1fr_1.28fr_auto] divide-x @md:grid-cols-[1fr_1fr_1fr_auto]'
         : 'max-w-[22rem] grid-cols-1 divide-y',
     ]}
     data-testid="keyring-actions"
@@ -458,8 +459,13 @@
       <ShieldCheck class="size-4" aria-hidden="true" />
       <span class="min-w-0">{vault.t(displayed ? I18N_KEYS.WorkspaceSwitchCheck : I18N_KEYS.AccessCheckOpen)}</span>
     </Button>
+    {#if displayed}{@render utilitiesMenu(KeyringUtilitiesLayout.ActionBar)}{/if}
   </div>
-  <KeyringUtilities {vault} active={versionsOpen}
+  {#if !displayed}{@render utilitiesMenu(KeyringUtilitiesLayout.Corner)}{/if}
+{/snippet}
+
+{#snippet utilitiesMenu(layout: KeyringUtilitiesLayout)}
+  <KeyringUtilities {vault} {layout} active={versionsOpen}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
 {/snippet}
 
@@ -586,7 +592,7 @@
 
   {#if firstRun && vaultSetup}
     {#snippet utilities()}
-      <KeyringUtilities {vault} />
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
     {/snippet}
     <div>{@render vaultSetup(utilities)}</div>
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
@@ -610,7 +616,7 @@
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
-      <KeyringUtilities {vault} />
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
       {#if !displayed}
         {@render keyringActions(() => {})}

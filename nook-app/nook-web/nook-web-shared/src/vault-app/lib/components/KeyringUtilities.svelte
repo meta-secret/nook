@@ -5,16 +5,20 @@
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { VaultState } from '$lib/vault.svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
+  import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
 
-  let { vault, onOpen, active = false }: {
+  let { vault, layout, onOpen, active = false }: {
     vault: VaultState
+    layout: KeyringUtilitiesLayout
     onOpen?: () => void
     active?: boolean
   } = $props()
 
+  const panelId = $props.id()
+  const bar = $derived(layout === KeyringUtilitiesLayout.ActionBar)
   let expanded = $state(false)
-  let root: HTMLDetailsElement
-  let trigger: HTMLElement
+  let root: HTMLDivElement
+  let trigger: HTMLButtonElement
   const actionOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'ghost',
     size: 'sm',
@@ -50,18 +54,37 @@
 
 <svelte:document onkeydown={closeOnEscape} onpointerdown={closeOutside} onfocusin={closeOutside} />
 
-<details bind:this={root} bind:open={expanded} class="relative min-w-0 open:z-40">
-  <summary
+<div
+  bind:this={root}
+  class={bar ? 'contents' : ['relative min-w-0', expanded && 'z-40']}
+>
+  <button
+    type="button"
     bind:this={trigger}
-    class="ms-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-md border border-border text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+    class={[
+      'flex cursor-pointer items-center justify-center text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
+      bar
+        ? 'min-h-11 w-11 self-stretch text-muted-foreground hover:text-foreground focus-visible:-outline-offset-2 aria-expanded:bg-accent aria-expanded:text-foreground'
+        : 'ms-auto size-11 rounded-md border border-border',
+    ]}
     aria-label={vault.t(I18N_KEYS.SettingsMoreOptions)}
+    aria-expanded={expanded}
+    aria-controls={panelId}
     title={vault.t(I18N_KEYS.SettingsMoreOptions)}
     data-testid="keyring-more-options"
+    onclick={() => (expanded = !expanded)}
   >
     <Ellipsis class="size-5" aria-hidden="true" />
-  </summary>
+  </button>
   <div
-    class="options-popover absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-72 max-w-[var(--keyring-popover-max-width,100%)] grid-cols-1 divide-y divide-border overflow-y-auto rounded-md border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
+    id={panelId}
+    hidden={!expanded}
+    class={[
+      'grid max-h-[65dvh] grid-cols-1 divide-y divide-border overflow-y-auto bg-popover px-2 py-1 text-popover-foreground',
+      bar
+        ? 'col-span-full border-t border-border'
+        : 'options-popover absolute end-0 top-full z-50 mt-1.5 w-72 max-w-[var(--keyring-popover-max-width,100%)] rounded-md border border-border shadow-lg',
+    ]}
     data-testid="keyring-options-popover"
   >
     {#if simpleReleaseArchive.supported}
@@ -85,7 +108,7 @@
       <div class="min-w-0 py-0.5"><BrowserDataCleanup {vault} picker /></div>
     {/if}
   </div>
-</details>
+</div>
 
 <style>
   /* The card silhouette clips overlays. Expand its switcher so the confirmation

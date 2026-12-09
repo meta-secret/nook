@@ -1,5 +1,6 @@
 <script lang="ts">
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import { onMount, tick } from 'svelte'
   import { RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -88,7 +89,7 @@
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
-  <div class="mb-2"><KeyringUtilities {vault} /></div>
+  <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
   <header>
     <VaultPictogram kind={PictogramKind.Device} />
     <div>
