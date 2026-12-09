@@ -26,14 +26,7 @@ impl SupportedAppLocale {
         }
     }
     pub fn resolve<'a>(tags: impl IntoIterator<Item = &'a str>) -> Self {
-        let preferred = AppLocale::preferred(
-            AppLocale::Unsupported,
-            tags.into_iter().map(AppLocale::resolve_app_locale_from_tag),
-        );
-        match preferred {
-            AppLocale::Russian => Self::Russian,
-            AppLocale::English | AppLocale::Unsupported => Self::English,
-        }
+        Self::preferred(None, tags)
     }
 }
 impl TryFrom<AppLocale> for SupportedAppLocale {
