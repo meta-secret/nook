@@ -6,7 +6,7 @@
 import { watch } from 'node:fs'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import type { Subprocess } from 'bun'
 import { extensionIdFromManifestKey } from './channel-identity'
 
@@ -482,7 +482,7 @@ const watchSources = (): void => {
       return
     const locale =
       segments.at(-2) === 'locales' &&
-      /^(en|ru)\.json$/.test(segments.at(-1) ?? '')
+      /^(en|ru)\.json$/.test(basename(fileName))
     if (
       locale ||
       fileName === join('nook-platform', 'nook-i18n', 'catalogs.rs')

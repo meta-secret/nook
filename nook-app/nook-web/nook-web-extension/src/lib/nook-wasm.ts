@@ -25,6 +25,7 @@ import {
   resolve_preferred_app_locale,
   VaultApplication,
   type NookAppLocale,
+  type NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
   type ExtensionSessionQueue,
@@ -50,6 +51,7 @@ type ExtensionWasmStartup =
 export type {
   ExtensionSessionDeviceWire,
   NookAppLocale,
+  NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 
 export {
@@ -181,7 +183,7 @@ export type CreateExtensionPasskeyArgs = {
 }
 
 type ExtensionAppLocalePreferences = {
-  readonly saved: string
+  readonly saved: NookStoredLocale
   readonly languages: string[]
 }
 

@@ -299,6 +299,9 @@
   "widgetEnrollDescription": {
     "message": "Nook can capture a visible authenticator QR or setup key after you approve. Nothing is scanned in the background."
   },
+  "widgetEnrollDetail": {
+    "message": "$1: $2"
+  },
   "widgetEnrollDigits": {
     "message": "Digits"
   },
@@ -343,6 +346,9 @@
   },
   "widgetExpand": {
     "message": "Expand Nook"
+  },
+  "widgetExpandWithContext": {
+    "message": "Expand Nook: $1"
   },
   "widgetFillAuthenticator": {
     "message": "Fill 2FA code"
@@ -475,6 +481,12 @@
   },
   "widgetPilotLabel": {
     "message": "Nook Pilot"
+  },
+  "widgetProgressBadge": {
+    "message": "$1/$2"
+  },
+  "widgetProgressLabel": {
+    "message": "Nook Pilot · $1/$2"
   },
   "widgetSaveBackupCodes": {
     "message": "Save backup codes"

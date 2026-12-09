@@ -1,4 +1,8 @@
-import { type NookAppLocale, extensionWasmRuntime } from './nook-wasm'
+import {
+  type NookAppLocale,
+  type NookStoredLocale,
+  extensionWasmRuntime,
+} from './nook-wasm'
 
 import {
   translate_extension_key,
@@ -80,11 +84,12 @@ class ExtensionLocaleCatalog {
     return { kind: ExtensionTranslationRequestKind.Plain, key }
   }
 
-  private readSavedLocale(): string {
+  private readSavedLocale(): NookStoredLocale {
     try {
-      return this.browser.localStorage.getItem(NOOK_LOCALE_STORAGE_KEY) ?? ''
+      const value = this.browser.localStorage.getItem(NOOK_LOCALE_STORAGE_KEY)
+      return value ? { kind: 'saved', value } : { kind: 'missing' }
     } catch {
-      return ''
+      return { kind: 'missing' }
     }
   }
 

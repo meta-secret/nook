@@ -299,6 +299,9 @@
   "widgetEnrollDescription": {
     "message": "Nook может считать видимый QR или ключ настройки аутентификатора после вашего согласия. Фонового сканирования нет."
   },
+  "widgetEnrollDetail": {
+    "message": "$1: $2"
+  },
   "widgetEnrollDigits": {
     "message": "Цифры"
   },
@@ -343,6 +346,9 @@
   },
   "widgetExpand": {
     "message": "Развернуть Nook"
+  },
+  "widgetExpandWithContext": {
+    "message": "Развернуть Nook: $1"
   },
   "widgetFillAuthenticator": {
     "message": "Заполнить код 2FA"
@@ -475,6 +481,12 @@
   },
   "widgetPilotLabel": {
     "message": "Nook Pilot"
+  },
+  "widgetProgressBadge": {
+    "message": "$1/$2"
+  },
+  "widgetProgressLabel": {
+    "message": "Nook Pilot · $1/$2"
   },
   "widgetSaveBackupCodes": {
     "message": "Сохранить резервные коды"

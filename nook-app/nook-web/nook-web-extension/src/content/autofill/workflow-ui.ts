@@ -3,8 +3,6 @@ import {
   type BrowserMessageKey,
 } from '../../lib/browser-message-keys'
 
-import { CompactProgressState } from '../../lib/auth-widget-policy'
-
 import { AuthenticationWorkflowKind } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 
 import { extensionPairingStateLoader } from '../../lib/pairing-state'
@@ -102,7 +100,24 @@ class WorkflowUi {
   constructor(private readonly ui: WorkflowUiContext) {}
 
   progressLabel({ currentStep, totalSteps }: ProgressLabelArgs): string {
-    return `${this.translatedMessage(BROWSER_MESSAGE_KEYS.WidgetPilotLabel)} · ${currentStep}/${totalSteps}`
+    return chrome.i18n.getMessage(BROWSER_MESSAGE_KEYS.WidgetProgressLabel, [
+      String(currentStep),
+      String(totalSteps),
+    ])
+  }
+
+  progressBadge({ currentStep, totalSteps }: ProgressLabelArgs): string {
+    return chrome.i18n.getMessage(BROWSER_MESSAGE_KEYS.WidgetProgressBadge, [
+      String(currentStep),
+      String(totalSteps),
+    ])
+  }
+
+  expandLabel(context: string): string {
+    return chrome.i18n.getMessage(
+      BROWSER_MESSAGE_KEYS.WidgetExpandWithContext,
+      context,
+    )
   }
 
   setFlightProgress({
@@ -112,34 +127,25 @@ class WorkflowUi {
     totalSteps,
     titleKey,
   }: SetFlightProgressArgs): void {
-    const nookTypedArgs0_0: Parameters<typeof this.progressLabel>[0] = {
+    const progress: Parameters<typeof this.progressLabel>[0] = {
       currentStep,
       totalSteps,
     }
-    step.textContent = this.progressLabel(nookTypedArgs0_0)
+    step.textContent = this.progressLabel(progress)
     title.textContent = this.translatedMessage(titleKey)
     const root = step.getRootNode()
     if (root instanceof ShadowRoot) {
-      const compactProgressArgs: ConstructorParameters<
-        typeof CompactProgressState
-      >[0] = {
-        pilotLabel: this.translatedMessage(
-          BROWSER_MESSAGE_KEYS.WidgetPilotLabel,
-        ),
-        currentStep,
-        totalSteps,
-      }
-      const compact = new CompactProgressState(compactProgressArgs)
       const collapsedProgress = root.querySelector<HTMLElement>(
         '.collapsed-progress',
       )
       const collapsedLaunch =
         root.querySelector<HTMLButtonElement>('.collapsed-launch')
-      if (collapsedProgress) collapsedProgress.textContent = compact.badge
+      if (collapsedProgress)
+        collapsedProgress.textContent = this.progressBadge(progress)
       if (collapsedLaunch) {
         collapsedLaunch.setAttribute(
           'aria-label',
-          `${this.translatedMessage(BROWSER_MESSAGE_KEYS.WidgetExpand)}: ${compact.accessibleLabel}`,
+          this.expandLabel(step.textContent),
         )
       }
     }
