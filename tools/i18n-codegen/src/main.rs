@@ -110,9 +110,7 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>>
         return Ok(());
     }
     let catalogs = Catalogs::load(&root.join("nook-app"))?;
-    let english = catalogs.compose(Application::Complete, Locale::En);
-    let russian = catalogs.compose(Application::Complete, Locale::Ru);
-    let mut outputs = CatalogOutputs::render(&root, &english, &russian)?;
+    let mut outputs = CatalogOutputs::render(&root, &catalogs)?;
     outputs.files.extend(landing::outputs(&root)?);
     outputs.files.extend(web_surfaces::outputs(&root)?);
     let extension_dir = root.join("nook-app/nook-web/nook-web-extension/src");

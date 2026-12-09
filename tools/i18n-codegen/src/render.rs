@@ -1,3 +1,4 @@
+use crate::catalogs::{Application, Catalogs, Locale};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -154,16 +155,20 @@ const BOOTSTRAP: &[(&str, &str)] = &[
     ("migrationCheckFailed", "vault_migration.check_failed"),
 ];
 
-fn bootstrap(english: &Messages, russian: &Messages) -> Result<String, Box<dyn Error>> {
+fn bootstrap(catalogs: &Catalogs, application: Application) -> Result<String, Box<dyn Error>> {
     let mut out = format!(
         "{HEADER}\n// The Rust-owned locale catalogs are the source of truth.\nexport const BOOTSTRAP_MESSAGES = {{\n"
     );
-    for (locale, messages) in [("en", english), ("ru", russian)] {
-        writeln!(out, "  {locale}: {{")?;
+    for locale in [Locale::En, Locale::Ru] {
+        let messages = catalogs.compose(application, locale);
+        let code = locale.code();
+        writeln!(out, "  {code}: {{")?;
         for (name, key) in BOOTSTRAP {
-            let value = messages
-                .get(*key)
-                .ok_or_else(|| format!("missing bootstrap key {key} in {locale}"))?;
+            let value = key
+                .split('.')
+                .try_fold(&messages, |node, part| node.get(part))
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("missing {application:?} bootstrap key {key} in {code}"))?;
             writeln!(out, "    {name}: {},", typescript_string(value))?;
         }
         out.push_str("  },\n");
@@ -225,25 +230,22 @@ pub(crate) struct CatalogOutputs {
 }
 
 impl CatalogOutputs {
-    pub(crate) fn render(
-        root: &Path,
-        english: &Value,
-        russian: &Value,
-    ) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn render(root: &Path, catalogs: &Catalogs) -> Result<Self, Box<dyn Error>> {
         let mut en = Messages::new();
-        let mut ru = Messages::new();
-        flatten(english, "", &mut en)?;
-        flatten(russian, "", &mut ru)?;
-        if en.keys().ne(ru.keys()) {
-            let missing_en: Vec<_> = ru.keys().filter(|key| !en.contains_key(*key)).collect();
-            let missing_ru: Vec<_> = en.keys().filter(|key| !ru.contains_key(*key)).collect();
-            return Err(format!("locale key mismatch; missing from en: {missing_en:?}; missing from ru: {missing_ru:?}").into());
-        }
+        flatten(
+            &catalogs.compose(Application::Complete, Locale::En),
+            "",
+            &mut en,
+        )?;
         unique_names(en.keys().map(String::as_str))?;
         let shared = root.join("nook-app/nook-web/nook-web-shared/src/generated");
         let mut files = rust(root, &en)?;
         files.push((shared.join("i18n-keys.ts"), typescript(&en)?));
-        files.push((shared.join("bootstrap-messages.ts"), bootstrap(&en, &ru)?));
+        let simple = bootstrap(catalogs, Application::Simple)?;
+        if simple != bootstrap(catalogs, Application::Sentinel)? {
+            return Err("vault shells disagree on their shared startup messages".into());
+        }
+        files.push((shared.join("bootstrap-messages.ts"), simple));
         Ok(Self {
             files,
             keys: en.into_keys().collect(),
