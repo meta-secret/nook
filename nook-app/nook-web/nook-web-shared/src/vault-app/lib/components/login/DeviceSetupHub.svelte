@@ -610,7 +610,7 @@
         ]}
         current={naming ? 3 : configuring ? 2 : 1}
         testId="cloud-setup-progress"
-        pending={connecting || preparing}
+        pending={connecting || preparing || inventoryBusy}
         navigation={configuring ? cloudBack : pickerBack}
       />
       {#if configuring}
