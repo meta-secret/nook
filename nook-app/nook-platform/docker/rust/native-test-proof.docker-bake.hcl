@@ -2,6 +2,7 @@
 target "_native-test-cold" {
   no-cache-filter = [
     "builder-native-common-test",
+    "builder-native-i18n-test",
     "builder-native-authenticator-test",
     "builder-native-replication-test",
     "builder-native-auth2-test",

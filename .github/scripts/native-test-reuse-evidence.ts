@@ -12,6 +12,7 @@ enum NativeStepState {
 
 enum NativeStage {
   Common = "builder-native-common-test",
+  I18n = "builder-native-i18n-test",
   Authenticator = "builder-native-authenticator-test",
   Replication = "builder-native-replication-test",
   Auth2 = "builder-native-auth2-test",
@@ -34,6 +35,7 @@ enum NativeProofCase {
 
 enum NativeTestPackage {
   Common = "nook-app-common",
+  I18n = "nook-i18n",
   Authenticator = "nook-authenticator-domain",
   Replication = "nook-replication",
   Auth2 = "nook-auth2",
@@ -166,7 +168,7 @@ class NativeBuildLog {
     }
     // Read the actual final LLVM package table; do not combine percentages.
     const totals = Array.from(this.text.matchAll(/^#[0-9]+\s+[0-9.]+\s+TOTAL\b[^\n]*/gm));
-    assert.equal(totals.length, 7, "all seven actual package floor reports must complete");
+    assert.equal(totals.length, Object.values(NativeTestPackage).length, "all actual package floor reports must complete");
     for (const row of totals.slice(-1)) {
       const percentages = Array.from(row.join("").matchAll(/[0-9]+(?:\.[0-9]+)?%/g));
       for (const percentage of percentages.slice(2, 3)) {
@@ -201,6 +203,7 @@ class NativeBuildLog {
 class NativeTestReuseEvidence {
   private readonly leaves: readonly NativeLeaf[] = [
     { stage: NativeStage.Common, package: NativeTestPackage.Common },
+    { stage: NativeStage.I18n, package: NativeTestPackage.I18n },
     { stage: NativeStage.Authenticator, package: NativeTestPackage.Authenticator },
     { stage: NativeStage.Replication, package: NativeTestPackage.Replication },
     { stage: NativeStage.Auth2, package: NativeTestPackage.Auth2 },
@@ -263,6 +266,7 @@ class NativeTestReuseEvidence {
     for (const step of replication) {
       switch (step.stage) {
         case NativeStage.Common:
+        case NativeStage.I18n:
         case NativeStage.Authenticator:
         case NativeStage.Auth2:
           assert.equal(step.state, NativeStepState.Cached, step.stage);
