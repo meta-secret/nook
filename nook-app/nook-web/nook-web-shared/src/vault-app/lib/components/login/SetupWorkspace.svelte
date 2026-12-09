@@ -354,8 +354,8 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  /* A short dotted mark, in the diagram's own dot language, separates the
-     map from the step without ruling across the page. */
+  /* A centred hairline that fades out separates the map from the step
+     without ruling across the page. */
   .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
     margin-top: 0;
     padding-top: 1.25rem;
@@ -366,9 +366,16 @@
     position: absolute;
     top: 0;
     left: 50%;
-    width: 3rem;
+    width: min(18rem, 40%);
+    height: 1px;
     transform: translateX(-50%);
-    border-top: 2px dotted var(--setup-dim);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--setup-dim) 30%,
+      var(--setup-dim) 70%,
+      transparent
+    );
   }
   .guide :global(.locations) {
     padding-bottom: 14px;
