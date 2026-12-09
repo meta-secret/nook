@@ -12,11 +12,19 @@
   import './device-setup-layout.css'
 
   let {
+    leading,
     utilities,
     vault,
     receiving = false,
     fromInvite = false,
-  }: { utilities?: Snippet; vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
+  }: {
+    /** Step navigation that sits opposite the utilities in the title row. */
+    leading?: Snippet
+    utilities?: Snippet
+    vault: VaultState
+    receiving?: boolean
+    fromInvite?: boolean
+  } = $props()
   const explanationId = $props.id()
   let expanded = $state(false)
 </script>
@@ -32,7 +40,7 @@
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
-  <figcaption class:has-utilities={!!utilities}>
+  <figcaption class:has-utilities={!!utilities || !!leading}>
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
@@ -52,6 +60,7 @@
       >
         <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
       </button>
+      {#if leading}<div class="heading-leading">{@render leading()}</div>{/if}
       {#if utilities}<div class="heading-utilities">{@render utilities()}</div>{/if}
     </div>
     <div class="explanation" id={explanationId} hidden={!expanded}>
@@ -117,6 +126,19 @@
   .heading-utilities {
     grid-column: 3;
     grid-row: 1;
+  }
+  .heading-leading {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    min-width: 0;
+  }
+  @media (width < 36rem) {
+    .heading-leading {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-top: 0.75rem;
+    }
   }
   .heading-utilities {
     justify-self: end;
