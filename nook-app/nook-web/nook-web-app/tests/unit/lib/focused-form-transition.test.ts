@@ -11,6 +11,7 @@ vi.mock('../../../../nook-web-shared/src/extension/companion-ready', () => {
 
 vi.hoisted(() => {
   vi.stubGlobal('chrome', {
+    i18n: { getMessage: (key: string) => key },
     runtime: {
       id: '',
       getURL: (path: string) => `chrome-extension://fixture/${path}`,

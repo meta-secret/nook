@@ -235,6 +235,9 @@ vi.mock(
       translatedMessage: (key: string) => key,
       progressLabel: ({ currentStep, totalSteps }: WidgetProgressFixture) =>
         `widgetPilotLabel · ${currentStep}/${totalSteps}`,
+      progressBadge: ({ currentStep, totalSteps }: WidgetProgressFixture) =>
+        `${currentStep}/${totalSteps}`,
+      expandLabel: (context: string) => context,
       vaultConnectionLabel: () => 'vault-status',
     },
   }),
