@@ -182,7 +182,7 @@ export type CreateExtensionPasskeyArgs = {
   deviceMode: DeviceMode
 }
 
-type ExtensionAppLocalePreferences = {
+export type ExtensionAppLocalePreferences = {
   readonly saved: NookStoredLocale
   readonly languages: string[]
 }

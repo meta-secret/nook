@@ -1,4 +1,5 @@
 import {
+  type ExtensionAppLocalePreferences,
   type NookAppLocale,
   type NookStoredLocale,
   extensionWasmRuntime,
@@ -114,10 +115,11 @@ class ExtensionLocaleCatalog {
   }
 
   async resolveExtensionLocale(): Promise<NookAppLocale> {
-    return extensionWasmRuntime.selectExtensionAppLocale({
+    const preferences: ExtensionAppLocalePreferences = {
       saved: this.readSavedLocale(),
       languages: [...this.chromeUiLanguages(), ...this.navigatorLanguages()],
-    })
+    }
+    return extensionWasmRuntime.selectExtensionAppLocale(preferences)
   }
 
   async initializeExtensionI18n(): Promise<ExtensionI18n> {
