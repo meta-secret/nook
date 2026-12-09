@@ -6,6 +6,7 @@
     type CompatibilityGroup,
     type DeviceCheck,
   } from '$lib/app/release-archive'
+  import type { CatalogTranslationRequest } from '$lib/vault/translation'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
   let {
@@ -15,7 +16,7 @@
   }: {
     check: DeviceCheck
     onbrowse: () => void
-    t: (key: I18nKey, replacements?: Readonly<Record<string, string>>) => string
+    t: (request: CatalogTranslationRequest) => string
   } = $props()
   const kinds = simpleReleaseArchive.compatibilityKinds
   const selectedGroup = $derived(
@@ -46,11 +47,15 @@
 
 <span aria-live="polite" aria-atomic="true" class="sr-only">
   {#if selectedGroup}
-    {t(K.CompatibilitySummary, {
-      format: t(formatLabel(selectedGroup)),
-      state: t(stateLabel(selectedGroup)),
-      contents: t(contentsLabel(selectedGroup)),
-    })}
+    {@const summary: CatalogTranslationRequest = {
+      key: K.CompatibilitySummary,
+      replacements: {
+        format: t(formatLabel(selectedGroup)),
+        state: t(stateLabel(selectedGroup)),
+        contents: t(contentsLabel(selectedGroup)),
+      },
+    }}
+    {t(summary)}
   {/if}
 </span>
 {#if selectedGroup}
@@ -60,8 +65,12 @@
   >
     {#if 'release' in selectedGroup.guidance.latest}
       {@const latest = selectedGroup.guidance.latest.release}
+      {@const latestLabel: CatalogTranslationRequest = {
+        key: K.CompatibilityGuideLatestTag,
+        replacements: { tag: latest.tag },
+      }}
       <p class="mt-1 text-sm">
-        <strong>{t(K.CompatibilityGuideLatestTag, { tag: latest.tag })}</strong><br />
+        <strong>{t(latestLabel)}</strong><br />
         {t(
           latest.status === kinds.direct
             ? simpleReleaseArchive.directLabel(selectedGroup.contents)
@@ -78,12 +87,16 @@
     <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
       {#if 'release' in selectedGroup.guidance.directReader}
         {@const reader = selectedGroup.guidance.directReader.release}
+        {@const readerLabel: CatalogTranslationRequest = {
+          key: K.CompatibilityGuideOpenTag,
+          replacements: { tag: reader.tag },
+        }}
         <a
           class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
           href={reader.path}
           data-testid="matching-reader"
         >
-          {t(K.CompatibilityGuideOpenTag, { tag: reader.tag })}
+          {t(readerLabel)}
           <ArrowUpRight class="size-4" aria-hidden="true" />
         </a>
       {:else}
