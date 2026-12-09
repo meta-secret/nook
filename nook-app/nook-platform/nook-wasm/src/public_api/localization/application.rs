@@ -137,6 +137,27 @@ pub fn configured_vault_translate_key(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
+pub fn configured_vault_translate_key_with_replacements(
+    locale: &Ts<NookAppLocale>,
+    key: &str,
+    names: Vec<String>,
+    values: Vec<String>,
+) -> Result<String, JsError> {
+    let replacements = names.into_iter().zip(values).collect::<Vec<_>>();
+    Ok(
+        ConfiguredVaultApplication::catalog_application().translate_key_with_replacements(
+            locale.decode()?,
+            key,
+            &replacements,
+        ),
+    )
+}
+
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
 pub fn configured_vault_translate_from_catalog(
     catalog_json: &str,
     locale: &Ts<NookAppLocale>,
@@ -219,16 +240,12 @@ pub fn translate_extension_key_with_replacements(
     names: Vec<String>,
     values: Vec<String>,
 ) -> Result<String, JsError> {
-    let locale = locale.decode()?;
     let replacements = names.into_iter().zip(values).collect::<Vec<_>>();
     Ok(
-        CatalogApplication::Extension.translate_with_replacements_dynamic(
-            TranslateWithReplacementsRequest {
-                catalog_json: CatalogApplication::Extension.catalog(locale),
-                locale: locale.code(),
-                key,
-                replacements: &replacements,
-            },
+        CatalogApplication::Extension.translate_key_with_replacements(
+            locale.decode()?,
+            key,
+            &replacements,
         ),
     )
 }
