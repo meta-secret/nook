@@ -136,9 +136,4 @@
   [data-state='complete'] .row-content {
     margin-block-start: 0.25rem;
   }
-  .invite-row.handoff .row-content,
-  .invite-row:last-child .row-content {
-    margin-inline-start: calc(-1 * var(--invite-inset));
-    margin-block-start: 0.2rem;
-  }
 </style>

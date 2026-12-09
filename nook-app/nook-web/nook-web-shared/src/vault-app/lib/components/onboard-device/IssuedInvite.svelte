@@ -319,11 +319,6 @@
 </ol>
 
 <style>
-  .phrase-instruction,
-  .phrase-field,
-  .invite-finish {
-    margin-inline-start: var(--invite-inset);
-  }
   .phrase-instruction {
     font-size: 0.875rem;
     color: var(--setup-quiet, var(--muted-foreground));
@@ -407,7 +402,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    margin-inline-start: var(--invite-inset);
     font-size: 0.875rem;
     color: var(--setup-quiet, var(--muted-foreground));
   }
