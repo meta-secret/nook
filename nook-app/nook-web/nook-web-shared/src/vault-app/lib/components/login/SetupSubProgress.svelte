@@ -188,6 +188,8 @@
     flex: none;
   }
   .step-number {
+    flex: none;
+    white-space: nowrap;
     font: 0.6875rem/1 var(--font-mono);
     letter-spacing: 0.04em;
     opacity: 0.7;
