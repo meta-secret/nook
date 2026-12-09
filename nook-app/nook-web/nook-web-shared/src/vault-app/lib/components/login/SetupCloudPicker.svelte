@@ -227,16 +227,17 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     align-items: stretch;
-    gap: clamp(0.25rem, 1vw, 0.6rem);
+    gap: clamp(0.4rem, 1.5vw, 0.75rem);
   }
   .service {
     display: grid;
     grid-template-rows: auto 1fr;
-    justify-items: center;
+    justify-items: stretch;
     align-items: start;
-    gap: 0.4rem;
+    gap: 0.5rem;
     min-width: 0;
     padding-block: 0.25rem;
+    text-align: center;
     font-size: 0.78rem;
     font-weight: 550;
     line-height: 1.2;
@@ -265,8 +266,8 @@
     display: grid;
     place-items: center;
     position: relative;
-    width: min(3rem, 100%);
-    height: 3rem;
+    width: 100%;
+    height: 4rem;
     border: 1px solid var(--input);
     background: var(--setup-canvas);
   }
