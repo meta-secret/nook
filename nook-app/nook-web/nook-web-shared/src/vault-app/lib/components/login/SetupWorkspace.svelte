@@ -48,23 +48,12 @@
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} />{/snippet}
-  {#snippet leading()}
-    <nav
-      class="step-navigation"
-      aria-labelledby="{guideId}-step-{step}"
-      data-testid="setup-navigation"
-    >
-      {@render navigation?.()}
-    </nav>
-  {/snippet}
-  <DeviceSetupArchitecture
-    {vault}
-    {receiving}
-    {fromInvite}
-    {utilities}
-    {...navigation ? { leading } : {}}
-  />
-  <div class="setup-panel">
+  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
+  <svelte:element
+    this={navigation ? 'nav' : 'div'}
+    class="setup-panel"
+    {...navigation ? { 'aria-labelledby': `${guideId}-step-${step}` } : {}}
+  >
     {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
     <ol
       class="steps"
@@ -87,7 +76,12 @@
         </li>
       {/each}
     </ol>
-  </div>
+    {#if navigation}
+      <div class="step-navigation" data-testid="setup-navigation">
+        {@render navigation()}
+      </div>
+    {/if}
+  </svelte:element>
   {#if children || membership || vaultActions}
     <div
       class="actions"
@@ -158,6 +152,7 @@
     content: '✓ ';
     color: var(--setup-ink);
   }
+  .step-navigation,
   .setup-panel h2,
   .actions {
     width: min(100%, var(--setup-max-width));
@@ -166,7 +161,7 @@
   .step-navigation {
     display: flex;
     align-items: center;
-    min-width: 0;
+    margin-block: 1.25rem 0.5rem;
   }
   .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
@@ -185,13 +180,12 @@
   .step-navigation :global(.setup-skip:disabled) {
     opacity: 0.55;
   }
+  /* Back is a quiet link, not a control competing with the step. */
   .step-navigation :global(.setup-dock-back) {
-    border: 1px dashed var(--setup-dim);
-    padding-inline: 0.875rem;
+    min-height: 2rem;
+    padding-inline: 0;
   }
   .step-navigation :global(.setup-dock-back:enabled:hover) {
-    background: var(--setup-action);
-    border-color: var(--setup-ink);
     color: var(--setup-ink);
   }
   .step-navigation :global(.setup-dock-back:disabled) {
@@ -211,6 +205,9 @@
     .step-navigation:has(:global(.setup-skip:not(:only-child))) :global(svg) {
       flex-shrink: 0;
     }
+  }
+  .setup-panel:has(.step-navigation) + .actions {
+    margin-top: 0;
   }
   .setup-panel h2 {
     margin-block: 0 var(--setup-row-gap);
