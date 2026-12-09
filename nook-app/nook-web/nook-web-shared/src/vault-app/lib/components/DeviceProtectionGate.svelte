@@ -5,6 +5,8 @@
   import {
     ArrowDown,
     ChevronDown,
+    ChevronRight,
+    Fingerprint,
     KeyRound,
     Plus,
     ShieldCheck,
@@ -454,26 +456,33 @@
                     if (!vault.isVerifying) void createPasskey()
                   }}
                 >
-                  <div class="passkey-create-actions">
-                    <button
-                      type="submit"
-                      class="device-setup-primary create-passkey"
-                      disabled={vault.isVerifying}
-                      data-testid="device-protection-setup-btn"
-                    >{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</button>
-                    <button
-                      type="button"
-                      class="device-setup-secondary passkey-options"
-                      aria-controls={enrollmentId}
-                      aria-expanded={enrolling}
-                      disabled={vault.isVerifying}
-                      data-testid="device-protection-options-toggle"
-                      onclick={() => (enrolling = !enrolling)}
-                    >
-                      {vault.t(I18N_KEYS.DeviceProtectionOptions)}
-                      <ChevronDown size={14} aria-hidden="true" />
-                    </button>
-                  </div>
+                  <button
+                    type="submit"
+                    class="passkey-action create-passkey"
+                    disabled={vault.isVerifying}
+                    aria-labelledby={enrollmentId + '-new'}
+                    aria-describedby={enrollmentId + '-create-hint'}
+                    data-testid="device-protection-setup-btn"
+                  >
+                    <span class="action-icon"><Fingerprint size={20} aria-hidden="true" /></span>
+                    <span class="action-text">
+                      <strong id={enrollmentId + '-new'}>{vault.t(I18N_KEYS.DeviceProtectionSetupAction)}</strong>
+                      <span id={enrollmentId + '-create-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunCreateHint)}</span>
+                    </span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="device-setup-secondary passkey-options"
+                    aria-controls={enrollmentId}
+                    aria-expanded={enrolling}
+                    disabled={vault.isVerifying}
+                    data-testid="device-protection-options-toggle"
+                    onclick={() => (enrolling = !enrolling)}
+                  >
+                    {vault.t(I18N_KEYS.DeviceProtectionOptions)}
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
                   <div id={enrollmentId} hidden={!enrolling} data-testid="device-protection-options">
                     <div class="grid gap-3 pt-3">{@render enrollmentFields()}</div>
                   </div>
@@ -482,11 +491,20 @@
                 <button
                   type="button"
                   bind:this={existingChoice}
-                  class="device-setup-secondary existing-passkey"
+                  class="passkey-action existing-passkey"
                   disabled={vault.isVerifying}
+                  aria-labelledby={enrollmentId + '-existing'}
+                  aria-describedby={enrollmentId + '-existing-hint'}
                   data-testid="device-protection-use-existing-choice"
                   onclick={useExisting}
-                >{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</button>
+                >
+                  <span class="action-icon"><KeyRound size={20} aria-hidden="true" /></span>
+                  <span class="action-text">
+                    <strong id={enrollmentId + '-existing'}>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
+                    <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
               </div>
             {:else if invited}
               <button
@@ -703,32 +721,74 @@
   .passkey-choices {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.6rem;
-    margin-top: 0.375rem;
+    width: min(100%, 27rem);
+    margin: 0.375rem auto 0;
+    gap: 0.5rem;
   }
-  .passkey-create-actions {
-    display: flex;
-    flex-wrap: wrap;
+  .passkey-choices form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .passkey-action {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: center;
-    gap: 0.25rem 0.75rem;
+    gap: 0.75rem;
+    min-height: 3.75rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--background);
+    color: var(--foreground);
+    text-align: start;
   }
-  button.device-setup-primary.create-passkey {
-    width: fit-content;
+  .passkey-action.create-passkey {
+    border-color: var(--muted-foreground);
+    background: var(--card);
+  }
+  .passkey-action:hover:enabled {
+    border-color: var(--foreground);
+    background: var(--accent);
+  }
+  .passkey-action:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .passkey-action:disabled {
+    opacity: 0.55;
+  }
+  .action-icon {
+    display: grid;
+    place-items: center;
+    width: 2.125rem;
+    height: 2.125rem;
+    border-radius: 0.25rem;
+    background: var(--muted);
+  }
+  .create-passkey .action-icon {
+    color: var(--background);
+    background: var(--foreground);
+  }
+  .action-text {
+    display: grid;
+    gap: 0.125rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .action-text strong {
+    color: var(--foreground);
+    font-size: 0.9375rem;
+    font-weight: 600;
   }
   .device-setup-secondary.passkey-options {
+    justify-self: end;
     padding-inline: 0.375rem;
     font-size: 0.8125rem;
     text-decoration: none;
   }
   .passkey-options[aria-expanded='true'] :global(svg) {
     transform: rotate(180deg);
-  }
-  .device-setup-secondary.existing-passkey {
-    justify-self: center;
-    padding-inline: 1rem;
-    border: 1px solid var(--input);
-    color: var(--foreground);
-    text-decoration: none;
   }
 </style>
