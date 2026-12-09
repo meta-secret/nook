@@ -2,6 +2,7 @@
 mod application;
 pub use application::CatalogApplication;
 
+use crate::locale_option::LocaleOption;
 use crate::{AppLocale, TranslationKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -15,8 +16,7 @@ pub enum SupportedAppLocale {
     Russian,
 }
 impl SupportedAppLocale {
-    const fn option(self) -> crate::locale_option::LocaleOption {
-        use crate::locale_option::LocaleOption;
+    const fn option(self) -> LocaleOption {
         match self {
             Self::English => LocaleOption::ENGLISH,
             Self::Russian => LocaleOption::RUSSIAN,
