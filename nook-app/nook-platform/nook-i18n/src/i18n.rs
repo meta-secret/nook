@@ -1,16 +1,13 @@
+#[path = "application.rs"]
+mod application;
+pub use application::CatalogApplication;
+
+use crate::{AppLocale, TranslationKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
-const EN_JSON: &str = include_str!("../locales/en.json");
-const RU_JSON: &str = include_str!("../locales/ru.json");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppLocale {
-    English,
-    Russian,
-    Unsupported,
-}
+const EN_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/complete-en.json"));
+const RU_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/complete-ru.json"));
 
 /// Locale that can be selected and persisted by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
@@ -29,9 +26,14 @@ impl SupportedAppLocale {
         }
     }
     pub fn resolve<'a>(tags: impl IntoIterator<Item = &'a str>) -> Self {
-        tags.into_iter()
-            .find_map(|tag| Self::try_from(AppLocale::resolve_app_locale_from_tag(tag)).ok())
-            .unwrap_or(Self::English)
+        let preferred = AppLocale::preferred(
+            AppLocale::Unsupported,
+            tags.into_iter().map(AppLocale::resolve_app_locale_from_tag),
+        );
+        match preferred {
+            AppLocale::Russian => Self::Russian,
+            AppLocale::English | AppLocale::Unsupported => Self::English,
+        }
     }
 }
 impl TryFrom<AppLocale> for SupportedAppLocale {
@@ -85,25 +87,25 @@ impl TranslationNode {
 
 /// Named values required by `TranslationCatalog::lookup_translation`.
 #[derive(Clone, Copy)]
-pub struct LookupTranslationRequest<'a> {
+pub struct LookupTranslationRequest<'a, K> {
     pub catalog_json: &'a str,
-    pub key: &'a str,
+    pub key: K,
 }
 
 /// Named values required by `TranslationCatalog::translate_from_catalog`.
 #[derive(Clone, Copy)]
-pub struct TranslateFromCatalogRequest<'a> {
+pub struct TranslateFromCatalogRequest<'a, K> {
     pub catalog_json: &'a str,
     pub locale: &'a str,
-    pub key: &'a str,
+    pub key: K,
 }
 
 /// Named values required by `TranslationCatalog::translate_with_replacements`.
 #[derive(Clone, Copy)]
-pub struct TranslateWithReplacementsRequest<'a> {
+pub struct TranslateWithReplacementsRequest<'a, K> {
     pub catalog_json: &'a str,
     pub locale: &'a str,
-    pub key: &'a str,
+    pub key: K,
     pub replacements: &'a [(String, String)],
 }
 
@@ -147,9 +149,9 @@ pub struct ResolveTranslationCatalogRequest<'a> {
 
 /// Named values required by `TranslationCatalog::translate`.
 #[derive(Clone, Copy)]
-pub struct TranslateRequest<'a> {
+pub struct TranslateRequest<'a, K> {
     pub locale: &'a str,
-    pub key: &'a str,
+    pub key: K,
 }
 
 /// Named values required by `TranslationCatalog::lookup_key`.
@@ -175,7 +177,12 @@ impl TranslationCatalog {
         serde_json::from_str(catalog_json).map(|document| Self { document })
     }
     #[must_use]
-    pub fn lookup(&self, key: &str) -> TranslationLookup {
+    pub fn lookup(&self, key: impl TranslationKey) -> TranslationLookup {
+        self.lookup_dynamic(key.as_str())
+    }
+
+    #[must_use]
+    pub fn lookup_dynamic(&self, key: &str) -> TranslationLookup {
         let mut current = &self.document;
         for part in key.split('.') {
             let TranslationNode::Group(group) = current else {
@@ -199,45 +206,8 @@ impl TranslationCatalog {
 
 impl AppLocale {
     #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Russian => "ru",
-            Self::Unsupported => "unsupported",
-        }
-    }
-
-    #[must_use]
     pub const fn is_supported(self) -> bool {
         !matches!(self, Self::Unsupported)
-    }
-}
-
-/// Returns a supported app locale for exact stored locale values.
-impl AppLocale {
-    #[must_use]
-    pub fn parse_app_locale(value: &str) -> AppLocale {
-        match value {
-            "en" => AppLocale::English,
-            "ru" => AppLocale::Russian,
-            _ => AppLocale::Unsupported,
-        }
-    }
-}
-
-/// Maps a BCP 47 language tag to a supported app locale, if any.
-impl AppLocale {
-    #[must_use]
-    pub fn resolve_app_locale_from_tag(tag: &str) -> AppLocale {
-        let normalized = tag.trim().to_lowercase().replace('_', "-");
-        if normalized.is_empty() {
-            return AppLocale::Unsupported;
-        }
-
-        match normalized.split('-').next() {
-            Some(language) => AppLocale::parse_app_locale(language),
-            None => AppLocale::Unsupported,
-        }
     }
 }
 
@@ -265,7 +235,20 @@ impl AppLocale {
 /// Looks up a string key in a JSON translation catalog.
 impl TranslationCatalog {
     #[must_use]
-    pub fn lookup_translation(request: LookupTranslationRequest<'_>) -> TranslationLookup {
+    pub fn lookup_translation<K: TranslationKey>(
+        request: LookupTranslationRequest<'_, K>,
+    ) -> TranslationLookup {
+        Self::lookup_translation_dynamic(LookupTranslationRequest {
+            catalog_json: request.catalog_json,
+            key: request.key.as_str(),
+        })
+    }
+
+    /// Accepts translation paths supplied at runtime.
+    #[must_use]
+    pub fn lookup_translation_dynamic(
+        request: LookupTranslationRequest<'_, &str>,
+    ) -> TranslationLookup {
         let LookupTranslationRequest { catalog_json, key } = request;
         TranslationCatalog::lookup_key(LookupKeyRequest {
             json_str: catalog_json,
@@ -277,28 +260,22 @@ impl TranslationCatalog {
 /// Translates a key from a resolved catalog, with fallback to English if not found.
 impl TranslationCatalog {
     #[must_use]
-    pub fn translate_from_catalog(request: TranslateFromCatalogRequest<'_>) -> String {
-        let TranslateFromCatalogRequest {
-            catalog_json,
-            locale,
-            key,
-        } = request;
-        if let TranslationLookup::Found(val) =
-            TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
-        {
-            return val;
-        }
-        if locale == "en" {
-            key.to_string()
-        } else {
-            match TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: EN_JSON,
-                key,
-            }) {
-                TranslationLookup::Found(value) => value,
-                TranslationLookup::Missing | TranslationLookup::InvalidCatalog => key.to_owned(),
-            }
-        }
+    pub fn translate_from_catalog<K: TranslationKey>(
+        request: TranslateFromCatalogRequest<'_, K>,
+    ) -> String {
+        Self::translate_from_catalog_dynamic(TranslateFromCatalogRequest {
+            catalog_json: request.catalog_json,
+            locale: request.locale,
+            key: request.key.as_str(),
+        })
+    }
+
+    /// Accepts translation paths supplied at runtime.
+    #[must_use]
+    pub fn translate_from_catalog_dynamic(
+        request: TranslateFromCatalogRequest<'_, &str>,
+    ) -> String {
+        CatalogApplication::Full.translate_from_catalog_dynamic(request)
     }
 }
 
@@ -306,22 +283,23 @@ impl TranslationCatalog {
 /// the resulting message.
 impl TranslationCatalog {
     #[must_use]
-    pub fn translate_with_replacements(request: TranslateWithReplacementsRequest<'_>) -> String {
-        let TranslateWithReplacementsRequest {
-            catalog_json,
-            locale,
-            key,
-            replacements,
-        } = request;
-        let mut message = TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
-            catalog_json,
-            locale,
-            key,
-        });
-        for (name, value) in replacements {
-            message = message.replace(&format!("{{{name}}}"), value);
-        }
-        message
+    pub fn translate_with_replacements<K: TranslationKey>(
+        request: TranslateWithReplacementsRequest<'_, K>,
+    ) -> String {
+        Self::translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
+            catalog_json: request.catalog_json,
+            locale: request.locale,
+            replacements: request.replacements,
+            key: request.key.as_str(),
+        })
+    }
+
+    /// Accepts translation paths supplied at runtime.
+    #[must_use]
+    pub fn translate_with_replacements_dynamic(
+        request: TranslateWithReplacementsRequest<'_, &str>,
+    ) -> String {
+        CatalogApplication::Full.translate_with_replacements_dynamic(request)
     }
 }
 
@@ -329,38 +307,7 @@ impl TranslationCatalog {
 impl TranslationCatalog {
     #[must_use]
     pub fn resolve_error_message(request: ResolveErrorMessageRequest<'_>) -> String {
-        let ResolveErrorMessageRequest {
-            catalog_json,
-            locale,
-            message,
-        } = request;
-        let stripped = ["GitHub error:", "Drive error:", "Database error:"]
-            .into_iter()
-            .fold(message, |current, prefix| {
-                match TranslationCatalog::strip_prefix_ignore_ascii_case(TranslationPrefix {
-                    value: current,
-                    prefix,
-                }) {
-                    TranslationPrefixMatch::Unmatched => current,
-                    TranslationPrefixMatch::Remainder(tail) => tail.trim_start(),
-                }
-            })
-            .trim();
-        if stripped.starts_with("errors.") {
-            return TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
-                catalog_json,
-                locale,
-                key: stripped,
-            });
-        }
-        if message.starts_with("errors.") {
-            return TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
-                catalog_json,
-                locale,
-                key: message,
-            });
-        }
-        message.to_owned()
+        CatalogApplication::Full.resolve_error_message(request)
     }
 }
 
@@ -406,32 +353,25 @@ impl TranslationCatalog {
     pub fn resolve_translation_catalog(
         request: ResolveTranslationCatalogRequest<'_>,
     ) -> serde_json::Result<String> {
-        let ResolveTranslationCatalogRequest {
-            locale,
-            wasm_catalog_json,
-        } = request;
-        let bundled = AppLocale::get_translation_catalog(locale);
-        match wasm_catalog_json {
-            TranslationCatalogSource::Supplied(wasm_catalog) if wasm_catalog == bundled => {
-                Ok(bundled.to_owned())
-            }
-            TranslationCatalogSource::Supplied(wasm_catalog) => {
-                TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
-                    base_json: wasm_catalog,
-                    overlay_json: bundled,
-                })
-            }
-            TranslationCatalogSource::Bundled => Ok(bundled.to_owned()),
-        }
+        CatalogApplication::Full.resolve_translation_catalog(request)
     }
 }
 
 /// Translates a key for the given locale, with fallback to English if not found.
 impl TranslationCatalog {
     #[must_use]
-    pub fn translate(request: TranslateRequest<'_>) -> String {
+    pub fn translate<K: TranslationKey>(request: TranslateRequest<'_, K>) -> String {
+        Self::translate_dynamic(TranslateRequest {
+            locale: request.locale,
+            key: request.key.as_str(),
+        })
+    }
+
+    /// Accepts translation paths supplied at runtime.
+    #[must_use]
+    pub fn translate_dynamic(request: TranslateRequest<'_, &str>) -> String {
         let TranslateRequest { locale, key } = request;
-        TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+        TranslationCatalog::translate_from_catalog_dynamic(TranslateFromCatalogRequest {
             catalog_json: AppLocale::get_translation_catalog(locale),
             locale,
             key,
@@ -441,26 +381,8 @@ impl TranslationCatalog {
 
 impl TranslationCatalog {
     fn lookup_key(request: LookupKeyRequest<'_>) -> TranslationLookup {
-        // Mounted components repeatedly look up labels in the same bundled catalog.
-        // Only embedded public data lives in these process-wide caches.
-        static EN: LazyLock<serde_json::Result<TranslationCatalog>> =
-            LazyLock::new(|| TranslationCatalog::parse(EN_JSON));
-        static RU: LazyLock<serde_json::Result<TranslationCatalog>> =
-            LazyLock::new(|| TranslationCatalog::parse(RU_JSON));
         let LookupKeyRequest { json_str, key } = request;
-        let custom;
-        let parsed = if json_str == EN_JSON {
-            &*EN
-        } else if json_str == RU_JSON {
-            &*RU
-        } else {
-            custom = Self::parse(json_str);
-            &custom
-        };
-        match parsed {
-            Ok(catalog) => catalog.lookup(key),
-            Err(_) => TranslationLookup::InvalidCatalog,
-        }
+        CatalogApplication::Full.lookup_catalog(json_str, key)
     }
 }
 
@@ -484,35 +406,70 @@ impl TranslationCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n_keys;
+    use crate::keys::*;
+
+    #[test]
+    fn category_variants_cover_each_bundled_leaf_once() -> serde_json::Result<()> {
+        fn collect_paths(node: &TranslationNode, prefix: &str, paths: &mut Vec<String>) {
+            match node {
+                TranslationNode::Text(_) => paths.push(prefix.to_owned()),
+                TranslationNode::Group(children) => {
+                    for (segment, child) in children {
+                        let path = if prefix.is_empty() {
+                            segment.clone()
+                        } else {
+                            format!("{prefix}.{segment}")
+                        };
+                        collect_paths(child, &path, paths);
+                    }
+                }
+                _ => panic!("bundled translation must be a string: {prefix}"),
+            }
+        }
+
+        let mut variants: Vec<_> = CATEGORY_PATHS.iter().flat_map(|paths| paths()).collect();
+        variants.sort_unstable();
+        for bundle in [EN_JSON, RU_JSON] {
+            let catalog = TranslationCatalog::parse(bundle)?;
+            let mut leaves = Vec::new();
+            collect_paths(&catalog.document, "", &mut leaves);
+            leaves.sort_unstable();
+            assert_eq!(variants, leaves);
+            assert!(matches!(
+                catalog.lookup(CommonKey::Back),
+                TranslationLookup::Found(_)
+            ));
+        }
+        Ok(())
+    }
 
     #[test]
     fn test_lookup_existing_keys() {
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "en",
-                key: i18n_keys::COMMON_BACK
+                key: CommonKey::Back
             }),
             "Back"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "ru",
-                key: i18n_keys::COMMON_BACK
+                key: CommonKey::Back
             }),
             "Назад"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "en",
-                key: i18n_keys::ONBOARD_DEVICE_SENTINEL_READINESS_COUNT
+                key: OnboardDeviceKey::SentinelReadinessCount
             }),
             "{ready} of {required} participants ready"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "ru",
-                key: i18n_keys::ONBOARD_DEVICE_SENTINEL_READINESS_LABEL
+                key: OnboardDeviceKey::SentinelReadinessLabel
             }),
             "Готовность участников"
         );
@@ -522,7 +479,7 @@ mod tests {
     fn test_fallback_to_english() {
         // Test key that exists in English but not in Russian (if we hypothetically added one)
         assert_eq!(
-            TranslationCatalog::translate(TranslateRequest {
+            TranslationCatalog::translate_dynamic(TranslateRequest {
                 locale: "ru",
                 key: "nonexistent.key.path"
             }),
@@ -535,14 +492,14 @@ mod tests {
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "en",
-                key: i18n_keys::VAULT_SECRET_COUNT
+                key: VaultKey::SecretCount
             }),
             "Secrets: {count}"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "ru",
-                key: i18n_keys::VAULT_SECRET_COUNT
+                key: VaultKey::SecretCount
             }),
             "секретов: {count}"
         );
@@ -576,7 +533,7 @@ mod tests {
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: AppLocale::get_translation_catalog("en"),
-                key: i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                key: ProviderPickerKey::GoogleDrive
             }),
             TranslationLookup::Found("Google Drive".to_owned())
         );
@@ -589,7 +546,7 @@ mod tests {
             TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
                 catalog_json: stale_ru,
                 locale: "ru",
-                key: i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                key: ProviderPickerKey::GoogleDrive
             }),
             "Google Drive"
         );
@@ -597,9 +554,9 @@ mod tests {
             TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
                 catalog_json: stale_ru,
                 locale: "en",
-                key: i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                key: ProviderPickerKey::GoogleDrive
             }),
-            i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+            ProviderPickerKey::GoogleDrive.as_str()
         );
     }
 
@@ -609,18 +566,20 @@ mod tests {
             TranslationCatalog::translate_with_replacements(TranslateWithReplacementsRequest {
                 catalog_json: AppLocale::get_translation_catalog("en"),
                 locale: "en",
-                key: i18n_keys::VAULT_SECRET_COUNT,
+                key: VaultKey::SecretCount,
                 replacements: &[("count".to_owned(), "3".to_owned())]
             }),
             "Secrets: 3"
         );
         assert_eq!(
-            TranslationCatalog::translate_with_replacements(TranslateWithReplacementsRequest {
-                catalog_json: r#"{"message":"{value} {value}"}"#,
-                locale: "en",
-                key: "message",
-                replacements: &[("value".to_owned(), "first".to_owned())]
-            }),
+            TranslationCatalog::translate_with_replacements_dynamic(
+                TranslateWithReplacementsRequest {
+                    catalog_json: r#"{"message":"{value} {value}"}"#,
+                    locale: "en",
+                    key: "message",
+                    replacements: &[("value".to_owned(), "first".to_owned())]
+                }
+            ),
             // A message that names a value twice shows it both times.
             "first first"
         );
@@ -655,21 +614,21 @@ mod tests {
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: &merged,
-                key: i18n_keys::PROVIDER_PICKER_THIS_DEVICE
+                key: ProviderPickerKey::ThisDevice
             }),
             TranslationLookup::Found("Это устройство".to_owned())
         );
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: &merged,
-                key: i18n_keys::PROVIDER_PICKER_GITHUB
+                key: ProviderPickerKey::Github
             }),
             TranslationLookup::Found("GitHub updated".to_owned())
         );
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: &merged,
-                key: i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                key: ProviderPickerKey::GoogleDrive
             }),
             TranslationLookup::Found("Google Drive".to_owned())
         );
@@ -687,14 +646,14 @@ mod tests {
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: &resolved,
-                key: i18n_keys::PROVIDER_PICKER_GOOGLE_DRIVE
+                key: ProviderPickerKey::GoogleDrive
             }),
             TranslationLookup::Found("Google Drive".to_owned())
         );
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
                 catalog_json: &resolved,
-                key: i18n_keys::PROVIDER_PICKER_THIS_DEVICE
+                key: ProviderPickerKey::ThisDevice
             }),
             TranslationLookup::Found("Это устройство".to_owned())
         );
@@ -724,21 +683,21 @@ mod tests {
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "en",
-                key: i18n_keys::EXTENSION_POPUP_PASSWORD_FIELDS
+                key: ExtensionKey::PopupPasswordFields
             }),
             "Password fields"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "ru",
-                key: i18n_keys::EXTENSION_POPUP_PASSWORD_FIELDS
+                key: ExtensionKey::PopupPasswordFields
             }),
             "Поля пароля"
         );
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
                 locale: "ru",
-                key: i18n_keys::EXTENSION_SETUP_PROFILE_TITLE
+                key: ExtensionKey::SetupProfileTitle
             }),
             "Расширение Nook - этот профиль браузера"
         );
@@ -748,7 +707,7 @@ mod tests {
             TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
                 catalog_json: stale_ru,
                 locale: "ru",
-                key: i18n_keys::EXTENSION_POPUP_SUGGESTED_PASSWORD
+                key: ExtensionKey::PopupSuggestedPassword
             }),
             "Suggested password"
         );
@@ -756,29 +715,7 @@ mod tests {
 
     #[test]
     fn test_import_source_labels_do_not_repeat_the_import_action() {
-        let sources = [
-            (
-                i18n_keys::APPLE_PASSWORDS_IMPORT_SOURCE,
-                "Safari / Apple Passwords",
-            ),
-            (
-                i18n_keys::CHROME_PASSWORDS_IMPORT_SOURCE,
-                "Chrome or another browser",
-            ),
-            (i18n_keys::DASHLANE_IMPORT_SOURCE, "Dashlane"),
-            (
-                i18n_keys::GOOGLE_AUTHENTICATOR_IMPORT_SOURCE,
-                "Google Authenticator",
-            ),
-            (i18n_keys::BITWARDEN_IMPORT_SOURCE, "Bitwarden"),
-            (i18n_keys::KEEPASSXC_IMPORT_SOURCE, "KeePassXC"),
-            (i18n_keys::LASTPASS_IMPORT_SOURCE, "LastPass"),
-            (i18n_keys::ONEPASSWORD_IMPORT_SOURCE, "1Password"),
-            (i18n_keys::PROTON_PASS_IMPORT_SOURCE, "Proton Pass"),
-            (i18n_keys::KEEPER_IMPORT_SOURCE, "Keeper"),
-        ];
-
-        for (key, expected) in sources {
+        fn assert_source(key: impl TranslationKey, expected: &str) {
             assert_eq!(
                 TranslationCatalog::translate(TranslateRequest { locale: "en", key }),
                 expected
@@ -792,6 +729,19 @@ mod tests {
                     .starts_with("Импорт из ")
             );
         }
+        assert_source(ApplePasswordsImportKey::Source, "Safari / Apple Passwords");
+        assert_source(
+            ChromePasswordsImportKey::Source,
+            "Chrome or another browser",
+        );
+        assert_source(DashlaneImportKey::Source, "Dashlane");
+        assert_source(GoogleAuthenticatorImportKey::Source, "Google Authenticator");
+        assert_source(BitwardenImportKey::Source, "Bitwarden");
+        assert_source(KeepassxcImportKey::Source, "KeePassXC");
+        assert_source(LastpassImportKey::Source, "LastPass");
+        assert_source(OnepasswordImportKey::Source, "1Password");
+        assert_source(ProtonPassImportKey::Source, "Proton Pass");
+        assert_source(KeeperImportKey::Source, "Keeper");
     }
 
     #[test]
@@ -848,15 +798,15 @@ mod tests {
         )?;
         let catalog = TranslationCatalog::parse(&merged)?;
         assert_eq!(
-            catalog.lookup("custom.text"),
+            catalog.lookup_dynamic("custom.text"),
             TranslationLookup::Found("kept".to_owned())
         );
         assert_eq!(
-            catalog.lookup("custom.added"),
+            catalog.lookup_dynamic("custom.added"),
             TranslationLookup::Found("new".to_owned())
         );
         for key in ["number", "flag", "empty", "replace", "custom.array"] {
-            assert_eq!(catalog.lookup(key), TranslationLookup::Missing);
+            assert_eq!(catalog.lookup_dynamic(key), TranslationLookup::Missing);
         }
         // The exact wire round trip proves non-text nodes were preserved,
         // rather than merely ignored by lookup.

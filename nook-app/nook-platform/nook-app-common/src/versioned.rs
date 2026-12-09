@@ -49,3 +49,23 @@ impl VersionedObject {
         self.rust_type
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ExampleRecord;
+
+    impl Versioned for ExampleRecord {
+        const ID: &'static str = "example.record";
+        const VERSION: &'static str = "2";
+    }
+
+    #[test]
+    fn descriptor_carries_the_persisted_identity_and_concrete_rust_type() {
+        let descriptor = ExampleRecord::descriptor();
+        assert_eq!(descriptor.id(), "example.record");
+        assert_eq!(descriptor.version(), "2");
+        assert_eq!(descriptor.rust_type(), type_name::<ExampleRecord>());
+    }
+}
