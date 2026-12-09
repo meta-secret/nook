@@ -61,7 +61,7 @@
     <Ellipsis class="size-5" aria-hidden="true" />
   </summary>
   <div
-    class="absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-64 max-w-[var(--keyring-popover-max-width,100%)] grid-cols-1 divide-y divide-border overflow-y-auto rounded-[10px] border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
+    class="options-popover absolute end-0 top-full z-50 mt-1.5 grid max-h-[65dvh] w-64 max-w-[var(--keyring-popover-max-width,100%)] grid-cols-1 divide-y divide-border overflow-y-auto rounded-[10px] border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
     data-testid="keyring-options-popover"
   >
     {#if simpleReleaseArchive.supported}
@@ -86,3 +86,12 @@
     {/if}
   </div>
 </details>
+
+<style>
+  /* The card silhouette clips overlays. Expand its switcher so the confirmation
+     and both actions stay inside the frame. */
+  :global(.nk-identity-card-frame) .options-popover {
+    position: static;
+    margin-inline-start: auto;
+  }
+</style>
