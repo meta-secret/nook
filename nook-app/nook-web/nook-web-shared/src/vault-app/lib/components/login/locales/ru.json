@@ -249,7 +249,10 @@
       "description_create": "Сейф хранит собственные секреты и синхронизируется через провайдеры этой связки ключей.",
       "close": "Закрыть"
     },
-    "choose_vault_hint": "Выберите сейф на карточке связки ключей, чтобы открыть его."
+    "choose_vault_hint": "Выберите сейф на карточке связки ключей, чтобы открыть его.",
+    "sentinel_terminal_vault_line": "◆ Название сейфа  {name}",
+    "sentinel_terminal_phase_line": "Статус сессии  {phase}",
+    "sentinel_genesis_numbered_participant": "Участник {number}"
   },
   "login_wizard": {
     "connection_step": "Подключение",

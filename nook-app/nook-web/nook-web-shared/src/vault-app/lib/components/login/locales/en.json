@@ -249,7 +249,10 @@
       "description_create": "A vault holds its own secrets and syncs through this keyring’s providers.",
       "close": "Close"
     },
-    "choose_vault_hint": "Choose a vault on a keyring card to unlock it."
+    "choose_vault_hint": "Choose a vault on a keyring card to unlock it.",
+    "sentinel_terminal_vault_line": "◆ Vault name  {name}",
+    "sentinel_terminal_phase_line": "Session status  {phase}",
+    "sentinel_genesis_numbered_participant": "Participant {number}"
   },
   "login_wizard": {
     "connection_step": "Connection",

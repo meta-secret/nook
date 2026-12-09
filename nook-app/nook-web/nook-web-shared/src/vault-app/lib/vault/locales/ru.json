@@ -166,7 +166,8 @@
       "home_phone": "Домашний телефон",
       "work_phone": "Рабочий телефон",
       "document_issuer": "Кем выдан",
-      "membership_organization": "Организация"
+      "membership_organization": "Организация",
+      "seed_phrase_summary": "{label} · {count} слов"
     },
     "status": {
       "synced": "Синхронизировано",

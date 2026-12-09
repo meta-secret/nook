@@ -144,7 +144,10 @@
     "section_overview": "Обзор",
     "section_overview_description": "Что хранит эта связка ключей, где хранятся копии и где она открывается.",
     "section_devices_description": "Приложения этой связки ключей, запросы на подключение и добавление нового приложения.",
-    "nav_group_parts": "Связка ключей"
+    "nav_group_parts": "Связка ключей",
+    "device_summary": "Устройства · {count}",
+    "key_kind_summary": "{kind} · {quantity}",
+    "scope_breadcrumb": "{identity} / {scope}"
   },
   "status_bar": {
     "synced": "Синхронизировано",
@@ -282,7 +285,15 @@
     "migration": "Впервые поддерживает обновление формата хранилища",
     "search": "Поиск по версии",
     "no_matches": "По вашему запросу версий не найдено.",
-    "more": "Показать ещё версии"
+    "more": "Показать ещё версии",
+    "envelope_with_version": "Версия оболочки {version}",
+    "migration_summary": "Впервые поддерживает обновление формата хранилища · {from} → {to}",
+    "source_for_tag": "{tag} · Git-коммит",
+    "observed_version": "{label} {version}",
+    "version_upgrade": "{version} → {target}",
+    "open_for_tag": "Открыть Nook {tag}",
+    "unsupported_envelope": "Неизвестная версия формата · Версия оболочки {version}",
+    "archive_count": "Все версии ({count})"
   },
   "compatibility": {
     "browse": "Сбросить результат",
@@ -343,6 +354,11 @@
     "direct_vault": "Читает ваше хранилище в текущем формате.",
     "direct_keyring": "Читает вашу связку ключей в текущем формате.",
     "direct_both": "Читает ваше хранилище и связку ключей в их текущих форматах.",
-    "target_vault_schema": "Целевая версия формата хранилища"
+    "target_vault_schema": "Целевая версия формата хранилища",
+    "summary": "{format}. {state}. {contents}.",
+    "copy_summary": "{format} · {state}",
+    "guide_latest_tag": "Последняя версия Nook {tag}",
+    "guide_open_tag": "Открыть подходящую версию {tag}",
+    "target_schema_version": "Целевая версия формата хранилища {version}"
   }
 }

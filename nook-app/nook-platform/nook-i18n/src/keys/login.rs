@@ -139,6 +139,7 @@ pub enum LoginKey {
     SentinelGenesisJoinShareRequestPlaceholder,
     SentinelGenesisJoinShareTitle,
     SentinelGenesisJoinTitle,
+    SentinelGenesisNumberedParticipant,
     SentinelGenesisParticipantCount,
     SentinelGenesisParticipantCountHint,
     SentinelGenesisParticipantImportFailed,
@@ -201,10 +202,12 @@ pub enum LoginKey {
     SentinelTerminalFooter,
     SentinelTerminalGuided,
     SentinelTerminalParticipantOne,
+    SentinelTerminalPhaseLine,
     SentinelTerminalStartQuestion,
     SentinelTerminalStatus,
     SentinelTerminalThresholdQuestion,
     SentinelTerminalTotalQuestion,
+    SentinelTerminalVaultLine,
     SwitchVault,
     UnlockBtn,
     UnlockKeys,
@@ -419,6 +422,9 @@ impl LoginKey {
             }
             Self::SentinelGenesisJoinShareTitle => "login.sentinel_genesis_join_share_title",
             Self::SentinelGenesisJoinTitle => "login.sentinel_genesis_join_title",
+            Self::SentinelGenesisNumberedParticipant => {
+                "login.sentinel_genesis_numbered_participant"
+            }
             Self::SentinelGenesisParticipantCount => "login.sentinel_genesis_participant_count",
             Self::SentinelGenesisParticipantCountHint => {
                 "login.sentinel_genesis_participant_count_hint"
@@ -529,10 +535,12 @@ impl LoginKey {
             Self::SentinelTerminalFooter => "login.sentinel_terminal_footer",
             Self::SentinelTerminalGuided => "login.sentinel_terminal_guided",
             Self::SentinelTerminalParticipantOne => "login.sentinel_terminal_participant_one",
+            Self::SentinelTerminalPhaseLine => "login.sentinel_terminal_phase_line",
             Self::SentinelTerminalStartQuestion => "login.sentinel_terminal_start_question",
             Self::SentinelTerminalStatus => "login.sentinel_terminal_status",
             Self::SentinelTerminalThresholdQuestion => "login.sentinel_terminal_threshold_question",
             Self::SentinelTerminalTotalQuestion => "login.sentinel_terminal_total_question",
+            Self::SentinelTerminalVaultLine => "login.sentinel_terminal_vault_line",
             Self::SwitchVault => "login.switch_vault",
             Self::UnlockBtn => "login.unlock_btn",
             Self::UnlockKeys => "login.unlock_keys",

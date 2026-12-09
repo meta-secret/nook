@@ -223,7 +223,8 @@
       "example_site": "example.com",
       "other_domain": "example.org",
       "chromium": "Браузеры на Chromium"
-    }
+    },
+    "result_summary": "Найденные темы · {count}"
   },
   "legal": {
     "privacy_policy": "Политика конфиденциальности",
