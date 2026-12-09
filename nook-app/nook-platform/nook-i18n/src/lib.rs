@@ -17,6 +17,7 @@ mod i18n;
 mod key;
 pub mod keys;
 mod language_preference;
+mod locale_option;
 pub mod release_routes;
 
 pub use i18n::CatalogApplication;

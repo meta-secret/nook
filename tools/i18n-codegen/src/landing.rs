@@ -1,8 +1,11 @@
 //! Prepare browser rendering data at build time. Markup refers to the same
 //! stable keys as the feature-owned English and Russian source catalogs.
 mod catalog;
+#[path = "../../../nook-app/nook-platform/nook-i18n/src/locale_option.rs"]
+mod locale_option;
 use crate::render::{HEADER, pascal_case, typescript_string};
 use catalog::Messages;
+use locale_option::LocaleOption;
 use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,6 +17,19 @@ use std::{
 };
 
 type Outputs = Result<Vec<(PathBuf, String)>, Box<dyn Error>>;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RenderTarget {
+    attribute: String,
+    selector: String,
+    text: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LandingView {
+    labels: BTreeMap<String, String>,
+    targets: Vec<RenderTarget>,
+}
 
 const APP: &str = "nook-app/nook-web/nook-web-app";
 const SELECTOR_JS: &str = "nook-app/nook-web/nook-web-shared/src/generated/pre-engine.js";
@@ -87,6 +103,18 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
     }
     keys.push_str("} as const\n\nexport type LandingMessageKey =\n  (typeof LANDING_MESSAGE_KEYS)[keyof typeof LANDING_MESSAGE_KEYS]\n");
 
+    keys.push_str("\nexport const LANDING_LOCALE_OPTIONS = [\n");
+    for option in [LocaleOption::ENGLISH, LocaleOption::RUSSIAN] {
+        writeln!(
+            keys,
+            "  {{ code: {}, name: {}, label: {} }},",
+            typescript_string(option.code),
+            typescript_string(option.autonym),
+            typescript_string(&option.code.to_ascii_uppercase()),
+        )?;
+    }
+    keys.push_str("] as const\n");
+
     let markup = fs::read_to_string(root.join(APP).join("index.html"))?;
     let marker = Regex::new(r#"\b(data-i18n(?:-html|-aria-label|-detail)?)="([^"]+)""#)?;
     let targets = marker
@@ -101,20 +129,25 @@ pub(crate) fn outputs(root: &Path) -> Outputs {
             let text = messages
                 .get(key)
                 .ok_or_else(|| format!("unknown landing markup key {key}"))?;
-            rendered.push(serde_json::json!({
-                "attribute": attribute, "selector": format!("[{attribute}=\"{key}\"]"), "text": text
-            }));
+            rendered.push(RenderTarget {
+                attribute: attribute.clone(),
+                selector: format!("[{attribute}=\"{key}\"]"),
+                text: text.clone(),
+            });
         }
         let mut labels = BTreeMap::new();
         for key in LABELS {
             let text = messages
                 .get(*key)
                 .ok_or_else(|| format!("missing landing label {key}"))?;
-            labels.insert(pascal_case(key), text);
+            labels.insert(pascal_case(key), text.clone());
         }
         views.insert(
             code,
-            serde_json::json!({"labels": labels, "targets": rendered}),
+            LandingView {
+                labels,
+                targets: rendered,
+            },
         );
     }
     let views = format!("{}\n", serde_json::to_string_pretty(&views)?);
@@ -289,10 +322,10 @@ mod tests {
             .iter()
             .find(|(p, _)| p.ends_with("generated-views.json"))
             .unwrap();
-        let views: serde_json::Value = serde_json::from_str(&views.1).unwrap();
-        assert_eq!(views["ru"]["targets"][0]["text"], "Русский заголовок");
+        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1).unwrap();
+        assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
         assert_eq!(
-            views["ru"]["targets"][0]["selector"],
+            views["ru"].targets[0].selector,
             r#"[data-i18n="meta.title"]"#
         );
         let missing = fixture(&en, &ru, r#"<h1 data-i18n="missing.key"></h1>"#);

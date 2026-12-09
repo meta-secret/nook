@@ -15,12 +15,17 @@ pub enum SupportedAppLocale {
     Russian,
 }
 impl SupportedAppLocale {
+    const fn option(self) -> crate::locale_option::LocaleOption {
+        use crate::locale_option::LocaleOption;
+        match self {
+            Self::English => LocaleOption::ENGLISH,
+            Self::Russian => LocaleOption::RUSSIAN,
+        }
+    }
+
     #[must_use]
     pub const fn code(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Russian => "ru",
-        }
+        self.option().code
     }
     pub fn resolve<'a>(tags: impl IntoIterator<Item = &'a str>) -> Self {
         Self::preferred(None, tags)
