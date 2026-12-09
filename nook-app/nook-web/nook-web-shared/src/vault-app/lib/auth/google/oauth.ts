@@ -76,6 +76,9 @@ type GoogleTokenResponse = {
   error_description?: string;
 };
 
+/** A GIS answer, then each scope it must carry. */
+type GoogleGrantedScopes = [GoogleTokenResponse, ...string[]];
+
 /** One GIS answer and the scope string its token client requested. */
 type GoogleTokenAnswer = {
   readonly response: GoogleTokenResponse;
@@ -139,10 +142,7 @@ declare global {
           initTokenClient: (config: GoogleTokenClientConfig) => TokenClient;
           /** Whether the answer carries every scope: Google lets the account
            * untick a requested scope on its consent screen. */
-          hasGrantedAllScopes: (
-            response: GoogleTokenResponse,
-            ...scopes: string[]
-          ) => boolean;
+          hasGrantedAllScopes: (...answer: GoogleGrantedScopes) => boolean;
         };
       };
     };
@@ -318,8 +318,10 @@ class GoogleOAuthSession {
     const config: GoogleTokenClientConfig = {
       client_id: clientId,
       scope: key,
-      callback: (response) =>
-        complete(this.tokensFromResponse({ response, scope: key })),
+      callback: (response) => {
+        const answer: GoogleTokenAnswer = { response, scope: key };
+        complete(this.tokensFromResponse(answer));
+      },
       error_callback: (failure) =>
         complete(
           err(
@@ -379,12 +381,8 @@ class GoogleOAuthSession {
       return err(new OAuthFailure(OAuthFailureKind.GoogleResponse));
     // A token without a requested scope cannot do the work it was asked
     // for: without drive.readonly a joiner cannot see the shared keyring.
-    if (
-      !window.google?.accounts.oauth2.hasGrantedAllScopes(
-        response,
-        ...scope.split(" "),
-      )
-    )
+    const granted: GoogleGrantedScopes = [response, ...scope.split(" ")];
+    if (!window.google?.accounts.oauth2.hasGrantedAllScopes(...granted))
       return err(new OAuthFailure(OAuthFailureKind.GoogleScopeDenied));
     // Date construction parses external GIS protocol data at this boundary.
     try {

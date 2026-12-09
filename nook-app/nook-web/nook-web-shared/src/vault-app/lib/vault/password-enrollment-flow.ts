@@ -68,18 +68,30 @@ const log = browserLogRuntime.createLogger("invite-join");
 /** Rust's loggable cause of a failure the app chose itself. */
 const APP_FAILURE_CAUSE = "app";
 
-/** Why an invite could not reach its provider: the chosen message and, for a
- * native failure, Rust's loggable cause (never the native message). */
+/** Why an invite could not reach its provider: the chosen message and the
+ * failure's loggable cause, `app` for one the app chose itself. */
 class InviteJoinFailure {
-  constructor(
-    readonly translationKey: string,
-    readonly cause: string = APP_FAILURE_CAUSE,
-  ) {}
+  readonly cause: string = APP_FAILURE_CAUSE;
 
-  static native(failure: unknown): InviteJoinFailure {
-    const classified = new NativeVaultStorageFailure(failure);
-    return new InviteJoinFailure(classified.translationKey, classified.cause);
+  constructor(readonly translationKey: string) {}
+}
+
+/** A native failure Rust classified: its message key and cause, never the
+ * native message itself. */
+class NativeInviteJoinFailure extends InviteJoinFailure {
+  override readonly cause: string;
+
+  constructor(classified: VaultStorageFailure) {
+    super(classified.translationKey);
+    this.cause = classified.cause;
   }
+}
+
+/** The join failure a caught native failure stands for. */
+function nativeJoinFailure<NativeCause>(
+  failure: NativeCause,
+): InviteJoinFailure {
+  return new NativeInviteJoinFailure(new NativeVaultStorageFailure(failure));
 }
 
 /** The join step a failure stopped at, named in the warning log. */
@@ -95,6 +107,13 @@ enum InviteJoinStep {
 }
 
 type JoinFailure = { readonly translationKey: string; readonly cause: string };
+
+/** What the warning log records about a failed join: no native message. */
+type InviteJoinLogContext = {
+  readonly step: InviteJoinStep;
+  readonly cause: string;
+  readonly message_key: string;
+};
 
 type InviteConnection = {
   readonly draft: ProviderDraft;
@@ -220,7 +239,7 @@ export class PasswordEnrollmentActions {
     try {
       draft = enrollmentProvider.provider_draft();
     } catch (failure) {
-      return storageErr(InviteJoinFailure.native(failure));
+      return storageErr(nativeJoinFailure(failure));
     }
     const connection = draft_storage_args(draft);
     switch (connection.state) {
@@ -338,7 +357,7 @@ export class PasswordEnrollmentActions {
         }
       }
     } catch (failure) {
-      return storageErr(InviteJoinFailure.native(failure));
+      return storageErr(nativeJoinFailure(failure));
     }
   }
 
@@ -422,7 +441,7 @@ export class PasswordEnrollmentActions {
     try {
       grant = enrollmentProvider.provider_draft();
     } catch (failure) {
-      return storageErr(InviteJoinFailure.native(failure));
+      return storageErr(nativeJoinFailure(failure));
     }
     switch (grant.type) {
       case "oauth-file": {
@@ -606,17 +625,22 @@ export class PasswordEnrollmentActions {
     );
   }
 
-  /** Show a join failure and log its step and cause, never its message. */
-  private fail(step: InviteJoinStep, failure: JoinFailure): void {
-    log.warnWithContext({
-      message: "invite join failed",
-      serializedContext: JSON.stringify({
+  /** Show a join failure at `step` and log its step and cause, never its
+   * message. */
+  private failAt(step: InviteJoinStep): (failure: JoinFailure) => void {
+    return (failure) => {
+      const context: InviteJoinLogContext = {
         step,
         cause: failure.cause,
         message_key: failure.translationKey,
-      }),
-    });
-    this.state.errorMsg = this.state.t(failure.translationKey);
+      };
+      const warning: Parameters<typeof log.warnWithContext>[0] = {
+        message: "invite join failed",
+        serializedContext: JSON.stringify(context),
+      };
+      log.warnWithContext(warning);
+      this.state.errorMsg = this.state.t(failure.translationKey);
+    };
   }
 
   async connectWithEnrollmentCode({
@@ -648,7 +672,7 @@ export class PasswordEnrollmentActions {
       try {
         payload = decrypt_enrollment_payload(code, password);
       } catch (failure) {
-        this.fail(InviteJoinStep.Decrypt, InviteJoinFailure.native(failure));
+        this.failAt(InviteJoinStep.Decrypt)(nativeJoinFailure(failure));
         return;
       }
       try {
@@ -671,7 +695,7 @@ export class PasswordEnrollmentActions {
           };
           const planned = this.inviteProviderPlan(planRequest);
           if (planned.isErr()) {
-            this.fail(InviteJoinStep.Plan, planned.error);
+            this.failAt(InviteJoinStep.Plan)(planned.error);
             return;
           }
           const plan = planned.value;
@@ -701,7 +725,7 @@ export class PasswordEnrollmentActions {
           const storageArgs = await this.inviteStorageArgs(accessRequest);
           if (!current()) return;
           if (storageArgs.isErr()) {
-            this.fail(InviteJoinStep.Access, storageArgs.error);
+            this.failAt(InviteJoinStep.Access)(storageArgs.error);
             return;
           }
           const enrollmentStorageArgs = storageArgs.value.connection;
@@ -709,7 +733,7 @@ export class PasswordEnrollmentActions {
           const identityInitialization = await state.initDeviceIdentity();
           if (!current()) return;
           if (identityInitialization.isErr()) {
-            this.fail(InviteJoinStep.Identity, identityInitialization.error);
+            this.failAt(InviteJoinStep.Identity)(identityInitialization.error);
             return;
           }
 
@@ -760,7 +784,7 @@ export class PasswordEnrollmentActions {
               state.loginEnrollmentCode = "";
               state.enrollmentFromUrlPending = true;
             }
-            this.fail(InviteJoinStep.Join, joined.error);
+            this.failAt(InviteJoinStep.Join)(joined.error);
             return;
           }
           const cloud = provider_draft_kind(storageArgs.value.draft);
@@ -776,14 +800,14 @@ export class PasswordEnrollmentActions {
           const savedProvider = await persistence.ensureProviderSaved(save);
           if (!current()) return;
           if (savedProvider.isErr()) {
-            this.fail(InviteJoinStep.SaveProvider, savedProvider.error);
+            this.failAt(InviteJoinStep.SaveProvider)(savedProvider.error);
             return;
           }
           const savedOthers =
             await this.saveOtherInviteProviders(accessRequest);
           if (!current()) return;
           if (savedOthers.isErr()) {
-            this.fail(InviteJoinStep.SaveOtherProviders, savedOthers.error);
+            this.failAt(InviteJoinStep.SaveOtherProviders)(savedOthers.error);
             return;
           }
           state.receivedVaultAccess = {
@@ -799,7 +823,7 @@ export class PasswordEnrollmentActions {
           const followed =
             await state.identityControl.followInviteJoin(identityLabel);
           if (current() && followed.isErr()) {
-            this.fail(InviteJoinStep.Follow, followed.error);
+            this.failAt(InviteJoinStep.Follow)(followed.error);
           }
         } finally {
           for (const enrollmentProvider of enrollmentProviders)
