@@ -2193,6 +2193,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "strum",
  "tsify",
  "wasm-bindgen",
 ]
