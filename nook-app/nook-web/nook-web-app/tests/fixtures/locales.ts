@@ -6,8 +6,10 @@ import {
   type I18nKey,
 } from '../../../nook-web-shared/src/generated/i18n-keys'
 import {
+  NookAppLocaleParse,
   get_translation_catalog,
   initSync,
+  supported_app_locale_code,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js'
 
 type FirstSegment<Path extends string> = Path extends `${infer First}.${string}`
@@ -48,11 +50,12 @@ function assertFixtureCatalog(
   }
 }
 
-function fixture(locale: 'en' | 'ru'): Catalog<I18nKey> {
+function fixture(language: NookAppLocaleParse): Catalog<I18nKey> {
+  const locale = supported_app_locale_code(language)
   const document: unknown = JSON.parse(get_translation_catalog(locale))
   assertFixtureCatalog(document, locale)
   return document
 }
 
-export const en = fixture('en')
-export const ru = fixture('ru')
+export const en = fixture(NookAppLocaleParse.English)
+export const ru = fixture(NookAppLocaleParse.Russian)
