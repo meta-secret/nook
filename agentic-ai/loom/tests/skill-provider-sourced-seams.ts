@@ -178,7 +178,7 @@ const AUDITED_RUNTIME_SOURCES = new Map([
   ],
   [
     'infra/contracts/dockerized-rust.test.ts',
-    'e0506e75a21eb439a22b8b35ebb78b42d96e006f68b1c8694eac5425490aef68',
+    '6204d55f79480db45caade23955fab18dcb5596de977de8321a013524048a784',
   ],
   [
     'infra/contracts/dockerized-rust-cache-registry.test.ts',
