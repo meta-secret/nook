@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
   import DashboardVersions from '$lib/components/DashboardVersions.svelte'
   import { onMount, tick } from 'svelte'
   import { RefreshCw } from '@lucide/svelte'
@@ -159,6 +160,7 @@
     {/if}
   </div>
   <DashboardVersions {vault} compact />
+  <BrowserDataCleanup {vault} picker />
 </section>
 
 <style>

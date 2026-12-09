@@ -1,5 +1,6 @@
 <!-- One keyring workspace. The complete directory remains available for switching and recovery. -->
 <script lang="ts">
+  import BrowserDataCleanup from '../settings/BrowserDataCleanup.svelte'
   import DashboardVersions from '$lib/components/DashboardVersions.svelte'
 
   import SimpleReleasesPage from '$lib/components/app/SimpleReleasesPage.svelte'
@@ -463,6 +464,7 @@
   </div>
   <DashboardVersions {vault} active={versionsOpen}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
+  <BrowserDataCleanup {vault} picker />
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}
@@ -589,6 +591,7 @@
   {#if firstRun && vaultSetup}
     {@render vaultSetup()}
     <DashboardVersions {vault} />
+    <BrowserDataCleanup {vault} picker />
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
     <div class="grid min-w-0 grid-cols-1">
       <IdentityDraftCard {vault}>
@@ -610,6 +613,7 @@
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>
+      <BrowserDataCleanup {vault} picker />
     {:else if loader.state.kind === IdentityDirectoryLoadKind.Ready}
       {#if !displayed}
         {@render keyringActions(() => {})}

@@ -3,6 +3,7 @@ This browser's own settings, apart from any identity: the language Nook
 speaks here, and wiping everything Nook keeps in this browser.
 -->
 <script lang="ts">
+  import BrowserDataCleanup from "./BrowserDataCleanup.svelte";
   import GenerationCleanup from "./GenerationCleanup.svelte";
   import { LocaleCatalogSource } from "$lib/vault/locale";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
@@ -14,9 +15,6 @@ speaks here, and wiping everything Nook keeps in this browser.
     NookAppLocaleParse,
   } from "$app-wasm";
   import type { VaultState } from "$lib/vault.svelte";
-  import { Button } from "$lib/components/ui/button";
-
-  let deleteConfirmationOpen = $state(false);
 
   type LocaleChoice = { readonly code: string; readonly label: string };
   const LOCALES: readonly LocaleChoice[] = [
@@ -108,52 +106,6 @@ speaks here, and wiping everything Nook keeps in this browser.
         </p>
       </div>
     </div>
-    {#if deleteConfirmationOpen}
-      <div
-        class="nk-banner grid gap-3 border-l-destructive bg-destructive/5 p-4"
-        data-testid="delete-local-vault-confirmation"
-      >
-        <p class="text-sm font-medium text-foreground">
-          {vault.t(I18N_KEYS.SettingsDeleteLocalConfirm)}
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            disabled={vault.isSaving}
-            data-testid="delete-local-vault-confirm"
-            onclick={() => void vault.deleteLocalBrowserData()}
-          >
-            <Trash2 class="size-3.5" />
-            {vault.isSaving
-              ? vault.t(I18N_KEYS.SettingsDeletingLocal)
-              : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={vault.isSaving}
-            data-testid="delete-local-vault-cancel"
-            onclick={() => (deleteConfirmationOpen = false)}
-          >
-            {vault.t(I18N_KEYS.CommonCancel)}
-          </Button>
-        </div>
-      </div>
-    {:else}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        class="justify-self-start border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-        data-testid="delete-local-vault-button"
-        onclick={() => (deleteConfirmationOpen = true)}
-      >
-        <Trash2 class="size-3.5" />
-        {vault.t(I18N_KEYS.SettingsDeleteLocalButton)}
-      </Button>
-    {/if}
+    <BrowserDataCleanup {vault} />
   </section>
 </div>
