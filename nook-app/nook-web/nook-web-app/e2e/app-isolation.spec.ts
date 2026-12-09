@@ -137,14 +137,25 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
-    const [panel, trigger, title, footer] = await Promise.all([
+    const [panel, trigger, title, help, footer] = await Promise.all([
       bounds(welcome),
       bounds(more),
-      bounds(welcome.getByRole('heading', { level: 1 })),
+      bounds(
+        welcome.getByRole('heading', { name: 'Keys, not accounts', level: 1 }),
+      ),
+      bounds(welcome.getByRole('button', { name: 'How Nook works' })),
       bounds(status),
     ])
     expect(trigger.right).toBeCloseTo(panel.right, 0)
-    expect(trigger.top).toBeLessThan(title.top)
+    expect(title.right).toBeLessThanOrEqual(help.left)
+    expect(help.right).toBeLessThanOrEqual(trigger.left)
+    const triggerCenter = (trigger.top + trigger.bottom) / 2
+    for (const neighbor of [title, help]) {
+      const center = (neighbor.top + neighbor.bottom) / 2
+      expect(Math.abs(center - triggerCenter)).toBeLessThan(
+        (neighbor.bottom - neighbor.top) / 8,
+      )
+    }
     await more.press('Enter')
     await expect(popover).toBeVisible()
     await expect(cleanup).toHaveAccessibleName('Clear browser data…')
