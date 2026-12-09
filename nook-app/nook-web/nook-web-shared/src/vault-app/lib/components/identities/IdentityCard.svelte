@@ -259,7 +259,8 @@ panel sits inside the card, which then spans the full row.
       (row) => row.state === IdentityVaultRowState.Open,
     )
     if (open) return [open]
-    if (vault.isAuthenticated) return []
+    // Another keyring's open vault does not hide import here: the
+    // workspace switches to the chosen vault before it opens Import.
     return card.vaults.filter(
       (row) => row.state === IdentityVaultRowState.Available,
     )

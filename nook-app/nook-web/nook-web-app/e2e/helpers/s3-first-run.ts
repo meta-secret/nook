@@ -107,7 +107,6 @@ export async function addS3FromProtection(
   const protection = page.getByTestId('identity-protection-toggle')
   await expect(protection).toContainText('0 of 3 done')
   await expect(protection).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByTestId('identity-protection-import')).toHaveCount(0)
   await page.getByTestId('identity-protection-action').click()
   await page.getByTestId('provider-option-s3').click()
   await expect(page.getByTestId('s3-setup')).toBeVisible()

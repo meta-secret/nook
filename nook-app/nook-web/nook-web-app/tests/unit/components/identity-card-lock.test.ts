@@ -520,6 +520,31 @@ describe('setup guide on the active keyring', () => {
     })
   })
 
+  test('an open vault in another keyring keeps import offered for this keyring', async () => {
+    const base = guide()
+    base.vault.isAuthenticated = true
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          {
+            storeId: 'store-here',
+            label: 'Home',
+            state: IdentityVaultRowState.Available,
+          },
+        ],
+      },
+    }
+    const view = render(IdentityCard, props)
+    await fireEvent.click(view.getByTestId('identity-protection-import'))
+    expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
+      identityId: props.card.identityId,
+      storeId: 'store-here',
+      section: WorkspaceSection.Import,
+    })
+  })
+
   test('without a local vault there is no import destination', () => {
     const base = guide()
     const props: Props = { ...base, card: { ...base.card, vaults: [] } }
