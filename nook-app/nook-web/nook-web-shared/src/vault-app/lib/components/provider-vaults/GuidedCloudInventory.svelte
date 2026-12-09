@@ -579,11 +579,11 @@
   .inventory-refresh:disabled {
     opacity: 0.5;
   }
-  /* The cloud as a key rack: keyrings side by side, new keyring as the empty slot. */
+  /* The cloud as a key rack: one keyring tag per row, new keyring as the empty slot. */
   .keyrings {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-    gap: 0.75rem;
+    gap: 0.5rem;
+    container: keyrings / inline-size;
   }
   /* Both create states are key tags: the frame fill is the edge, ::before the face. */
   .create-card {
@@ -638,12 +638,10 @@
   .create-card.slot {
     --nk-edge: color-mix(in oklab, var(--border) 70%, transparent);
     --nk-face: var(--background);
-    grid-template-columns: minmax(0, 1fr);
-    align-content: center;
-    justify-items: start;
-    gap: 0.75rem;
-    min-height: 9rem;
-    padding: 1rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.875rem;
+    padding: 0.75rem 1.5rem 0.75rem 0.75rem;
     border: 0;
     background: var(--nk-edge);
   }
@@ -668,17 +666,9 @@
   .slot .create-text {
     font-size: 0.75rem;
   }
-  @media (max-width: 30rem) {
-    .create-card.slot {
-      grid-template-columns: auto minmax(0, 1fr);
-      align-items: center;
-      min-height: 0;
-      padding: 0.625rem 1rem;
-    }
-    .slot .create-icon {
-      width: 2rem;
-      height: 2rem;
-    }
+  .slot .create-icon {
+    width: 2.75rem;
+    height: 2.75rem;
   }
   .create-card :global(.create-chevron) {
     color: var(--muted-foreground);

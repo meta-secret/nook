@@ -206,18 +206,11 @@
   data-identity-id={choice.identity.identityId}
   data-setup={choice.setup.kind}
 >
-  <div class="tag-body">
-    <div class="tag-top">
-      <span class="relative inline-flex flex-none" aria-hidden="true">
-        <span class="nk-monogram">{monogram}</span>
-        <span class="nk-key-badge"><Fingerprint class="size-3" /></span>
-      </span>
-      {#if tagStatus !== 'none'}
-        <span class="tag-status" data-status={tagStatus}
-          >{vault.t(statusKey[tagStatus])}</span
-        >
-      {/if}
-    </div>
+  <span class="tag-mark relative inline-flex flex-none" aria-hidden="true">
+    <span class="nk-monogram">{monogram}</span>
+    <span class="nk-key-badge"><Fingerprint class="size-3" /></span>
+  </span>
+  <div class="tag-main">
     <span class="identity">
       {#if idFirst}{@render identifier()}{/if}
       {#if showName}
@@ -227,19 +220,6 @@
       {/if}
       {#if !idFirst}{@render identifier()}{/if}
     </span>
-    {#if discovering && canRequest}
-      <p class="standing" id={headingId}>
-        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
-      </p>
-    {:else if explainStanding}
-      <p
-        class="standing"
-        id={headingId}
-        data-testid="provider-identity-standing"
-      >
-        {standing}
-      </p>
-    {/if}
     <button
       type="button"
       class="vault-toggle"
@@ -256,6 +236,70 @@
       </span>
       {#if count}<ChevronDown size={14} class="chevron" aria-hidden="true" />{/if}
     </button>
+  </div>
+  <div class="tag-side">
+    {#if tagStatus !== 'none'}
+      <span class="tag-status" data-status={tagStatus}
+        >{vault.t(statusKey[tagStatus])}</span
+      >
+    {/if}
+    <div class="membership-actions">
+      {#if usable}
+        {@render useKeyring()}
+      {:else if continuation && !discovering}
+        {@const pick = continuation}
+        <button
+          type="button"
+          class="tag-action lead"
+          {disabled}
+          data-testid="setup-identity-continue"
+          onclick={() => void onDecide(pick)}
+        >
+          <span>{text.decision(pick)}</span>
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      {/if}
+      {#if waiting}
+        <button
+          type="button"
+          class="tag-action"
+          {disabled}
+          aria-describedby={headingId}
+          data-testid="setup-identity-check"
+          onclick={() => decide('finishJoining')}
+        >
+          <span>{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</span>
+          <RefreshCw size={15} aria-hidden="true" />
+        </button>
+      {:else if canRequest}
+        <button
+          type="button"
+          class="tag-action"
+          {disabled}
+          {...discovering ? { 'aria-describedby': headingId } : {}}
+          data-testid="setup-identity-join"
+          onclick={() => decide('askToJoin')}
+        >
+          <span>{vault.t(I18N_KEYS.CloudInventoryRequestJoin)}</span>
+          <Send size={15} aria-hidden="true" />
+        </button>
+      {/if}
+    </div>
+  </div>
+  <div class="tag-extra">
+    {#if discovering && canRequest}
+      <p class="standing" id={headingId}>
+        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
+      </p>
+    {:else if explainStanding}
+      <p
+        class="standing"
+        id={headingId}
+        data-testid="provider-identity-standing"
+      >
+        {standing}
+      </p>
+    {/if}
     {#if count}
       <div id={vaultsId} hidden={!vaultsOpen}>
         <GuidedInventoryVaults
@@ -279,80 +323,81 @@
       {/if}
     {/if}
   </div>
-  <div class="membership-actions">
-    {#if usable}
-      {@render useKeyring()}
-    {:else if continuation && !discovering}
-      {@const pick = continuation}
-      <button
-        type="button"
-        class="tag-action lead"
-        {disabled}
-        data-testid="setup-identity-continue"
-        onclick={() => void onDecide(pick)}
-      >
-        <span>{text.decision(pick)}</span>
-        <ArrowRight size={16} aria-hidden="true" />
-      </button>
-    {/if}
-    {#if waiting}
-      <button
-        type="button"
-        class="tag-action"
-        {disabled}
-        aria-describedby={headingId}
-        data-testid="setup-identity-check"
-        onclick={() => decide('finishJoining')}
-      >
-        <span>{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</span>
-        <RefreshCw size={15} aria-hidden="true" />
-      </button>
-    {:else if canRequest}
-      <button
-        type="button"
-        class="tag-action"
-        {disabled}
-        {...discovering ? { 'aria-describedby': headingId } : {}}
-        data-testid="setup-identity-join"
-        onclick={() => decide('askToJoin')}
-      >
-        <span>{vault.t(I18N_KEYS.CloudInventoryRequestJoin)}</span>
-        <Send size={15} aria-hidden="true" />
-      </button>
-    {/if}
-  </div>
 </article>
 
 <style>
+  /* A key tag laid out as a list row: mark | identity | status + action. */
   .key-tag {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'mark main side'
+      'extra extra extra';
+    align-items: center;
+    column-gap: 0.875rem;
     min-width: 0;
+    padding: 0.75rem 1.5rem 0.75rem 0.75rem;
   }
   .key-tag.ready {
     --nk-edge: color-mix(in oklab, var(--primary) 55%, var(--border));
   }
-  .tag-body {
-    display: grid;
-    flex: 1;
-    align-content: start;
-    gap: 0.75rem;
-    padding: 1rem 1rem 0.875rem;
+  .tag-mark {
+    grid-area: mark;
+  }
+  .tag-main {
+    grid-area: main;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.25rem 1rem;
     min-width: 0;
   }
-  .tag-top {
+  .tag-side {
+    grid-area: side;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
+    gap: 0.875rem;
+    min-width: 0;
+  }
+  .tag-extra {
+    grid-area: extra;
+    display: grid;
     gap: 0.5rem;
-    padding-inline-end: 1.25rem;
+    min-width: 0;
+    padding: 0.625rem 0 0 calc(2.75rem + 0.875rem);
+  }
+  .tag-extra:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+  @container keyrings (max-width: 34rem) {
+    .key-tag {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        'mark main'
+        'side side'
+        'extra extra';
+      row-gap: 0.625rem;
+      padding-right: 0.75rem;
+    }
+    .tag-main {
+      padding-right: 1rem;
+    }
+    .tag-side {
+      justify-content: space-between;
+    }
+    .tag-side:not(:has(.membership-actions > *)) {
+      justify-content: flex-start;
+    }
+    .tag-extra {
+      padding: 0;
+    }
   }
   .tag-status {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
     min-width: 0;
-    text-align: end;
     overflow-wrap: anywhere;
     color: var(--muted-foreground);
     font: 500 0.625rem var(--font-mono);
@@ -378,7 +423,7 @@
   }
   .identity {
     display: grid;
-    gap: 0.3rem;
+    gap: 0.2rem;
     min-width: 0;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
@@ -387,7 +432,7 @@
   }
   .identity .primary {
     color: var(--foreground);
-    font-size: 1.0625rem;
+    font-size: 1rem;
     font-weight: 600;
   }
   .identity-id {
@@ -406,11 +451,10 @@
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  .vault-toggle {
+  .key-tag button.vault-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    justify-self: start;
     min-height: 2rem;
     color: var(--muted-foreground);
     font: 0.75rem var(--font-mono);
@@ -434,31 +478,33 @@
     transform: rotate(180deg);
   }
   .membership-actions {
-    display: grid;
-    margin: 0 1px 1px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
   }
   .membership-actions:empty {
     display: none;
   }
-  .tag-action {
-    display: flex;
+  .key-tag button.tag-action {
+    display: inline-flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.625rem;
     min-height: 2.75rem;
-    padding-inline: 1rem;
-    border-top: 1px solid var(--border);
+    padding-inline: 0.875rem;
+    border: 1px solid var(--border);
     color: var(--foreground);
     font-size: 0.875rem;
     font-weight: 500;
-    text-align: start;
+    white-space: nowrap;
     transition: background-color 120ms;
   }
   .tag-action:enabled:hover {
     background: var(--accent);
   }
-  .tag-action.lead {
-    border-top-color: transparent;
+  .key-tag button.tag-action.lead {
+    border-color: transparent;
     background: var(--primary);
     color: var(--primary-foreground);
     font-weight: 600;
@@ -466,12 +512,17 @@
   .tag-action.lead:enabled:hover {
     background: color-mix(in oklab, var(--primary), var(--foreground) 12%);
   }
-  .tag-action + :global(.tag-action) {
-    border-top: 1px solid var(--border);
+  @container keyrings (max-width: 34rem) {
+    .membership-actions {
+      flex: 1;
+    }
+    .key-tag button.tag-action {
+      flex: 1;
+    }
   }
   .tag-action:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: -3px;
+    outline-offset: 2px;
   }
   .tag-action:disabled {
     opacity: 0.55;
