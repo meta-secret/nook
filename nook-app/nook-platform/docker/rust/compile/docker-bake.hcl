@@ -83,6 +83,7 @@ target "build-compile" {
   contexts = {
     rust-base = "target:rust-base"
     web-base  = "target:web-base"
+    i18n-catalog-inputs = "target:i18n-catalog-inputs"
   }
   args       = compile_solve_args
   cache-from = compile_source_cache_from

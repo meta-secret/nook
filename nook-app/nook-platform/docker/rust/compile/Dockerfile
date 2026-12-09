@@ -108,6 +108,7 @@ RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
     && cargo build --locked -p nook-app-common
 
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-i18n/ nook-i18n/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 RUN --mount=type=secret,id=sccache_runtime_mode,required=true \
     --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
@@ -164,6 +165,7 @@ FROM compile-wasm-dependencies AS compile-wasm-shared-source
 
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-app-common/ nook-app-common/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-i18n/ nook-i18n/
+COPY --from=i18n-catalog-inputs / /meta-secret/nook/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-authenticator-domain/ nook-authenticator-domain/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-auth2/ nook-auth2/
 COPY --exclude=tests --exclude=examples --exclude=.cortex nook-app/nook-platform/nook-replication/ nook-replication/
@@ -370,11 +372,6 @@ RUN cd nook-app/nook-web/nook-web-research && node_modules/.bin/vite build
 # The commit is deliberately introduced at the narrow extension packaging
 # boundary. It varies for every head and must not invalidate type checks or the
 # preceding site/application builds when product sources are unchanged.
-# Extension packaging reads exactly these locale catalogs from outside the web
-# workspace. Introduce them at this boundary so locale edits do not invalidate
-# the preceding web compilers.
-COPY nook-app/nook-platform/nook-i18n/locales/en.json nook-app/nook-platform/nook-i18n/locales/en.json
-COPY nook-app/nook-platform/nook-i18n/locales/ru.json nook-app/nook-platform/nook-i18n/locales/ru.json
 # Empty selects the default vault target owned by companion WASM.
 ARG NOOK_EXTENSION_VAULT=
 ARG NOOK_EXTENSION_CHANNEL=production
