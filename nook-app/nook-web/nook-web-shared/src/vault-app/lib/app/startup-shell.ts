@@ -1,4 +1,7 @@
-import { preEngineText } from "../../../pre-engine-text";
+import {
+  preEngineText,
+  type PreEngineLocaleRequest,
+} from "../../../pre-engine-text";
 import {
   BOOTSTRAP_MESSAGES,
   type BootstrapLocale,
@@ -32,12 +35,13 @@ export class VaultStartupShell {
   }
 
   private startupLocale(): BootstrapLocale {
-    return preEngineText.startupLocale({
+    const preferences: PreEngineLocaleRequest = {
       stored: this.storedValue(LOCALE_STORAGE_KEY),
       languages: navigator.languages.length
         ? navigator.languages
         : [navigator.language],
-    });
+    };
+    return preEngineText.startupLocale(preferences);
   }
 
   private applyStartupColorMode(): void {
