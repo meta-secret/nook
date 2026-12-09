@@ -1,0 +1,17 @@
+[
+  {
+    "file": "index.html",
+    "paths": [
+      "/releases"
+    ],
+    "suffix": ""
+  },
+  {
+    "file": "ru.html",
+    "paths": [
+      "/releases/ru",
+      "/releases/ru.html"
+    ],
+    "suffix": "ru"
+  }
+]

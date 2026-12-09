@@ -1,3 +1,4 @@
+import releaseRoutes from "../nook-web-shared/config/generated-release-routes.json" with { type: "json" };
 import { createHash } from "node:crypto";
 
 import { readFileSync } from "node:fs";
@@ -108,8 +109,7 @@ const simpleSpaOptions: VaultSpaOptions = {
   ],
   outputAliases: [
     ...VAULT_WORKSPACE_OUTPUT_ALIASES,
-    "releases/index",
-    "releases/ru",
+    ...releaseRoutes.map(({ file }) => "releases/" + file.replace(/\.html$/, "")),
     "app-logs",
     "extension-connect",
     "logs",

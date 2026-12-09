@@ -1,5 +1,5 @@
 import {
-  get_translation_catalog,
+  configured_vault_translation_catalog,
   NookBrowserLocale,
   NookClientRunModeUtil,
   NookRuntimeConfig,
@@ -45,7 +45,7 @@ export class VaultRuntimeState {
   );
 
   locale = $state<NookAppLocale>("en");
-  translations = $state(get_translation_catalog("en"));
+  translations = $state(configured_vault_translation_catalog("en"));
 
   private errorMessageState = $state("");
   private errorMessageRevisionState = $state(0);

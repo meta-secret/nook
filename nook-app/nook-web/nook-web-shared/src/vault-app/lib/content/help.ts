@@ -1,3 +1,4 @@
+import { help_search_text } from "$app-wasm";
 import { I18N_KEYS, type I18nKey } from "../../../generated/i18n-keys";
 import { HELP_EXPORT_FORMATS } from "./help-data";
 
@@ -552,10 +553,6 @@ export function helpGroups({
   }));
 }
 
-function searchable(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replaceAll("ё", "е");
-}
-
 enum MatchRank {
   Body,
   TitleWords,
@@ -569,12 +566,12 @@ export function searchHelp({
   groups,
   query,
 }: HelpSearchRequest): readonly HelpGroup[] {
-  const phrase = searchable(query).trim().replace(/\s+/gu, " ");
+  const phrase = help_search_text(query).trim().replace(/\s+/gu, " ");
   if (!phrase) return groups;
   const terms = phrase.split(" ");
 
   function rank(article: HelpArticle): MatchRank {
-    const title = searchable(article.title);
+    const title = help_search_text(article.title);
     if (title === phrase) return MatchRank.ExactTitle;
     if (title.startsWith(phrase)) return MatchRank.TitlePrefix;
     if (title.includes(phrase)) return MatchRank.TitlePhrase;
@@ -587,7 +584,7 @@ export function searchHelp({
   const results: RankedGroup[] = [];
   for (const group of groups) {
     const matches = group.articles.filter((article) => {
-      const content = searchable(
+      const content = help_search_text(
         [
           group.title,
           article.title,

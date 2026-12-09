@@ -1,8 +1,4 @@
-import {
-  LocaleCatalogSource,
-  SavedAppLocaleKind,
-  VaultLocaleActions,
-} from "$lib/vault/locale";
+import { VaultLocaleActions } from "$lib/vault/locale";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
@@ -89,20 +85,13 @@ export class VaultInitializationActions {
     if (!state.isVerifying) state.errorMsg = "";
     try {
       try {
-        const savedLocale = new VaultLocaleActions(state).savedAppLocale();
-        if (savedLocale.isErr()) {
-          state.errorMsg = state.t(savedLocale.error.translationKey);
+        const preferred = new VaultLocaleActions(state).preferredLocale();
+        if (preferred.isErr()) {
+          state.errorMsg = state.t(preferred.error.translationKey);
           return;
         }
-        const localeState = savedLocale.value;
-        const browserLocale = state.browserLocale.app_locale();
-        const locale =
-          localeState.kind === SavedAppLocaleKind.Supported
-            ? localeState.locale
-            : browserLocale;
         const initialLocaleArgs: Parameters<typeof state.updateLocale>[0] = {
-          newLocale: locale,
-          catalogSource: LocaleCatalogSource.Bundled,
+          newLocale: preferred.value,
         };
         const initialLocale = await state.updateLocale(initialLocaleArgs);
         if (initialLocale.isErr()) {
@@ -132,15 +121,6 @@ export class VaultInitializationActions {
           };
           state.errorMsg = state.t(tArgs);
           state.deviceProtectionStatus = DeviceProtectionStatus.Error;
-          return;
-        }
-        const updateLocaleArgs: Parameters<typeof state.updateLocale>[0] = {
-          newLocale: locale,
-          catalogSource: LocaleCatalogSource.Engine,
-        };
-        const updatedLocale = await state.updateLocale(updateLocaleArgs);
-        if (updatedLocale.isErr()) {
-          state.errorMsg = state.t(updatedLocale.error.translationKey);
           return;
         }
         const protectionStatus = await state.enqueueStorage(async () => {

@@ -16,8 +16,8 @@ import {
   NookManualProviderSyncState,
   VaultEditDecision,
   provider_label_by_id,
-  resolve_error_message,
-  translate_with_replacements,
+  configured_vault_resolve_error_message,
+  configured_vault_translate_with_replacements,
 } from "$app-wasm";
 import {
   activeVaultScope,
@@ -376,14 +376,18 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
   }
 
   resolveErrorMessage(message: string): string {
-    return resolve_error_message(this.translations, this.locale, message);
+    return configured_vault_resolve_error_message(
+      this.translations,
+      this.locale,
+      message,
+    );
   }
 
   t = (request: TranslationRequest): string => {
     const entries = Object.entries(
       new TranslationMessage(request).translationReplacements(),
     );
-    return translate_with_replacements(
+    return configured_vault_translate_with_replacements(
       this.translations,
       this.locale,
       new TranslationMessage(request).translationKey(),

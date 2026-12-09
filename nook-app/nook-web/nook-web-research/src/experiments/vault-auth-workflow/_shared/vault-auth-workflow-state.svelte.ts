@@ -1,4 +1,4 @@
-import { VaultAuthStepKey } from './vault-auth-workflow-messages'
+import { VAULT_AUTH_STEPS } from './generated-step-labels'
 import { DemoVaultPresence as Presence } from '../../nook-auth/_shared/nook-auth-state'
 
 export { DemoVaultPresence as Presence } from '../../nook-auth/_shared/nook-auth-state'
@@ -139,33 +139,33 @@ export class VaultAuthWorkflowState {
     return { ui, vaultName: this.vaultName.trim() }
   }
 
-  get steps(): VaultAuthStepKey[] {
+  get steps(): string[] {
     if (this.presence === Presence.Existing) {
       return [
-        VaultAuthStepKey.UnlockExistingVault,
-        VaultAuthStepKey.ConfirmVaultIdentity,
-        VaultAuthStepKey.UnlockWithPasskey,
+        VAULT_AUTH_STEPS.UnlockExistingVault,
+        VAULT_AUTH_STEPS.ConfirmVaultIdentity,
+        VAULT_AUTH_STEPS.UnlockWithPasskey,
       ]
     }
     if (this.path === VaultPath.Simple) {
       return [
-        VaultAuthStepKey.NameVault,
-        VaultAuthStepKey.ChooseVaultKind,
-        VaultAuthStepKey.CreateLocally,
+        VAULT_AUTH_STEPS.NameVault,
+        VAULT_AUTH_STEPS.ChooseVaultKind,
+        VAULT_AUTH_STEPS.CreateLocally,
       ]
     }
     if (this.path === VaultPath.Sentinel) {
       return [
-        VaultAuthStepKey.NameVault,
-        VaultAuthStepKey.ChooseVaultKind,
-        VaultAuthStepKey.ChooseSentinelInterface,
-        VaultAuthStepKey.InitializeDevice,
+        VAULT_AUTH_STEPS.NameVault,
+        VAULT_AUTH_STEPS.ChooseVaultKind,
+        VAULT_AUTH_STEPS.ChooseSentinelInterface,
+        VAULT_AUTH_STEPS.InitializeDevice,
       ]
     }
     return [
-      VaultAuthStepKey.NameVault,
-      VaultAuthStepKey.ChooseVaultKind,
-      VaultAuthStepKey.CreateOrConfigure,
+      VAULT_AUTH_STEPS.NameVault,
+      VAULT_AUTH_STEPS.ChooseVaultKind,
+      VAULT_AUTH_STEPS.CreateOrConfigure,
     ]
   }
 

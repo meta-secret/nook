@@ -1,12 +1,14 @@
 // Published SPAs intercept even same-origin chooser links with pushState.
 // Keep native link activation when an old build points at its private chooser.
-const mountedChooser = new URL('releases/', import.meta.url).pathname;
+const archiveScript = document.querySelector('script[data-nook-archive-tag]');
+const paths = archiveScript?.getAttribute('data-nook-chooser-paths') || '';
+const chooserLinks = new Map(
+  paths.split(',').filter(Boolean).map((path) => [new URL('.' + path, import.meta.url).pathname, path]),
+);
 
 // Staging supplies the tag after checking this archive's release.json and source
 // identity. The SPA recreates its header when the workspace changes.
-const tag = document
-  .querySelector('script[data-nook-archive-tag]')
-  ?.getAttribute('data-nook-archive-tag');
+const tag = archiveScript?.getAttribute('data-nook-archive-tag');
 const app = document.getElementById('app');
 if (app && tag) {
   const style = document.createElement('style');
@@ -52,10 +54,9 @@ document.addEventListener(
     const link = event.target.closest('a[href]');
     if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin)
       return;
-    if (link.pathname === mountedChooser) link.pathname = '/releases/';
-    else if (link.pathname === mountedChooser + 'ru')
-      link.pathname = '/releases/ru';
-    else return;
+    const destination = chooserLinks.get(link.pathname);
+    if (!destination) return;
+    link.pathname = destination;
     event.stopPropagation();
   },
   true,

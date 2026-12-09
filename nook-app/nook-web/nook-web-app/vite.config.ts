@@ -1,3 +1,4 @@
+import releaseRoutes from '../nook-web-shared/config/generated-release-routes.json' with { type: 'json' }
 import { defineConfig, type Plugin } from 'vitest/config'
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -124,9 +125,7 @@ function routeSpaRequestsToApp(
     const devReleaseChooser =
       appKind === 'unified-development' &&
       serveReleaseChooser &&
-      (normalizedPath === '/releases' ||
-        normalizedPath === '/releases/ru' ||
-        normalizedPath === '/releases/ru.html')
+      releaseRoutes.some(({ paths }) => paths.includes(normalizedPath))
     if (appSpaPaths.has(normalizedPath) || devReleaseChooser) {
       request.url = `/app/index.html${suffix}`
     }
