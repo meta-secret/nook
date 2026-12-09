@@ -10,9 +10,6 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(raw_numeric_public_api))]
 
-#[cfg(test)]
-#[path = "../catalogs.rs"]
-mod catalogs;
 mod i18n;
 mod key;
 pub mod keys;
