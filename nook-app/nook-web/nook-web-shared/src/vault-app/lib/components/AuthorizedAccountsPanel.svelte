@@ -831,9 +831,15 @@ device invite; the guided invite can also add the account it is about to invite.
     place-items: center;
     flex: none;
     width: 2.75rem;
+    border: 1px solid var(--setup-dim);
+    background: var(--setup-canvas);
     color: var(--setup-quiet);
+    transition:
+      border-color 120ms ease,
+      color 120ms ease;
   }
   .add-cancel:hover:enabled {
+    border-color: var(--setup-ink);
     color: var(--setup-ink);
   }
   .add-cancel:focus-visible {
