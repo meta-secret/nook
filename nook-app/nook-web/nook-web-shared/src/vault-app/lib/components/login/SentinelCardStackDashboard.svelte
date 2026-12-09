@@ -415,7 +415,7 @@
           {/if}
 
           {#each participants.slice(1) as participant, index (participant.deviceId)}
-            {@const participantLabel = { key: I18N_KEYS.LoginSentinelCardStackNamedParticipant, replacements: { name: participant.label || participant.deviceId, number: String(index + 2).padStart(2, "0") } }}
+            {@const participantMessage: Parameters<typeof t>[0] = { key: I18N_KEYS.LoginSentinelCardStackNamedParticipant, replacements: { name: participant.label || participant.deviceId, number: String(index + 2).padStart(2, "0") } }}
             <button
               class={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition ${selected === index + 1 ? "border-primary bg-accent shadow-[0_0_30px_color-mix(in_srgb,var(--primary)_8%,transparent)]" : "border-foreground/5 border-l-border bg-secondary/85"}`}
               onclick={() => (selected = index + 1)}
@@ -427,7 +427,7 @@
               </span>
               <span class="min-w-0">
                 <b class="block truncate text-sm">
-                  {t(participantLabel)}
+                  {t(participantMessage)}
                 </b>
                 <span
                   class="mt-1 block truncate font-mono text-[10px] text-muted-foreground"
@@ -954,7 +954,7 @@
               {t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
             </p>
             {#each memberDeliveries as delivery, index (delivery.deviceId)}
-              {@const participantLabel = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
+              {@const participantMessage: Parameters<typeof t>[0] = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
               <div
                 class="grid gap-4 border border-foreground/10 bg-card p-4 sm:grid-cols-[120px_1fr]"
                 data-testid="sentinel-genesis-delivery"
@@ -967,7 +967,7 @@
                 />
                 <div class="space-y-2">
                   <p class="text-sm font-semibold">
-                    {t(participantLabel)}
+                    {t(participantMessage)}
                   </p>
                   <textarea
                     class="min-h-20 w-full border border-foreground/15 bg-background p-3 font-mono text-xs text-foreground"

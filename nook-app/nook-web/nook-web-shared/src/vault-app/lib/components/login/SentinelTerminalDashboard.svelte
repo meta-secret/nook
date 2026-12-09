@@ -451,7 +451,7 @@
                 {vault.t(I18N_KEYS.LoginSentinelGenesisDeliveryDescription)}
               </p>
               {#each memberDeliveries as delivery, index (delivery.deviceId)}
-              {@const participantLabel = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
+              {@const participantMessage: Parameters<typeof vault.t>[0] = { key: I18N_KEYS.LoginSentinelGenesisNumberedParticipant, replacements: { number: String(index + 2) } }}
                 <div class="mt-4 grid gap-3 sm:grid-cols-[110px_1fr]">
                   <EnrollmentQrCode
                     enrollmentLink={delivery.payload}
@@ -463,7 +463,7 @@
                   />
                   <div>
                     <p class="text-xs">
-                      {vault.t(participantLabel)}
+                      {vault.t(participantMessage)}
                     </p>
                     <textarea
                       class="mt-2 min-h-20 w-full border border-border bg-card p-3 text-xs"
