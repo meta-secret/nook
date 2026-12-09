@@ -1,3 +1,4 @@
+import { preEngineText } from "../../../pre-engine-text";
 import {
   BOOTSTRAP_MESSAGES,
   type BootstrapLocale,
@@ -31,14 +32,12 @@ export class VaultStartupShell {
   }
 
   private startupLocale(): BootstrapLocale {
-    const savedLocale = this.storedValue(LOCALE_STORAGE_KEY);
-    if (savedLocale === "en" || savedLocale === "ru") return savedLocale;
-    const languageTags = navigator.languages.length
-      ? navigator.languages
-      : [navigator.language];
-    return languageTags.some((tag) => tag.toLowerCase().startsWith("ru"))
-      ? "ru"
-      : "en";
+    return preEngineText.startupLocale({
+      stored: this.storedValue(LOCALE_STORAGE_KEY),
+      languages: navigator.languages.length
+        ? navigator.languages
+        : [navigator.language],
+    });
   }
 
   private applyStartupColorMode(): void {
