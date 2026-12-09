@@ -252,7 +252,8 @@
     "choose_vault_hint": "Choose a vault on a keyring card to unlock it.",
     "sentinel_terminal_vault_line": "◆ Vault name  {name}",
     "sentinel_terminal_phase_line": "Session status  {phase}",
-    "sentinel_genesis_numbered_participant": "Participant {number}"
+    "sentinel_genesis_numbered_participant": "Participant {number}",
+    "sentinel_card_stack_named_participant": "{name} · Participant {number}"
   },
   "login_wizard": {
     "connection_step": "Connection",

@@ -1,5 +1,7 @@
 //! Localized display forms selected by the vault and its paired applications.
-use crate::keys::{SettingsKey, StatusBarKey, WorkspaceKey};
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
+use crate::keys::{FirstRunKey, IdentityKeysKey, SettingsKey, StatusBarKey, WorkspaceKey};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -8,6 +10,8 @@ pub enum VaultCountMessage {
     KeyringKeys,
     Devices,
     SyncProviders,
+    LinkedDevices,
+    IdentityKeys,
 }
 
 impl VaultCountMessage {
@@ -22,6 +26,10 @@ impl VaultCountMessage {
     )]
     pub fn translation_key(self, count: u32) -> &'static str {
         match (self, count) {
+            (Self::LinkedDevices, 1) => FirstRunKey::GuideDeviceLinked.as_str(),
+            (Self::LinkedDevices, _) => FirstRunKey::GuideDevicesLinked.as_str(),
+            (Self::IdentityKeys, 1) => IdentityKeysKey::CountOne.as_str(),
+            (Self::IdentityKeys, _) => IdentityKeysKey::CountMany.as_str(),
             (Self::KeyringKeys, 1) => WorkspaceKey::CardKeyCountSingular.as_str(),
             (Self::KeyringKeys, _) => WorkspaceKey::CardKeyCountPlural.as_str(),
             (Self::Devices, 1) => SettingsKey::DeviceCountSingular.as_str(),
@@ -36,6 +44,37 @@ impl VaultCountMessage {
 mod tests {
     use super::VaultCountMessage;
     use crate::{CatalogApplication, SupportedAppLocale};
+
+    #[test]
+    fn device_sync_and_identity_counts_keep_each_legacy_form() {
+        use VaultCountMessage::{Devices, IdentityKeys, LinkedDevices, SyncProviders};
+        for (kind, one, other) in [
+            (
+                Devices,
+                "settings.device_count_singular",
+                "settings.device_count_plural",
+            ),
+            (
+                IdentityKeys,
+                "identity_keys.count_one",
+                "identity_keys.count_many",
+            ),
+            (
+                LinkedDevices,
+                "first_run.guide.device_linked",
+                "first_run.guide.devices_linked",
+            ),
+            (
+                SyncProviders,
+                "status_bar.sync_providers_singular",
+                "status_bar.sync_providers_plural",
+            ),
+        ] {
+            assert_eq!(kind.translation_key(0), other);
+            assert_eq!(kind.translation_key(1), one);
+            assert_eq!(kind.translation_key(2), other);
+        }
+    }
 
     #[test]
     fn key_count_retains_the_locales_existing_one_and_other_forms() {

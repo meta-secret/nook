@@ -78,6 +78,7 @@ crate::key::category_keys!(LoginKey {
     SentinelCardStackKeysMissing => "login.sentinel_card_stack_keys_missing",
     SentinelCardStackKeysReceived => "login.sentinel_card_stack_keys_received",
     SentinelCardStackModuleIdentity => "login.sentinel_card_stack_module_identity",
+    SentinelCardStackNamedParticipant => "login.sentinel_card_stack_named_participant",
     SentinelCardStackNeeded => "login.sentinel_card_stack_needed",
     SentinelCardStackOrderDetails => "login.sentinel_card_stack_order_details",
     SentinelCardStackParticipant => "login.sentinel_card_stack_participant",
