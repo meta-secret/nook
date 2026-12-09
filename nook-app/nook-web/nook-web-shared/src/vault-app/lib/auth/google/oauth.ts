@@ -76,6 +76,12 @@ type GoogleTokenResponse = {
   error_description?: string;
 };
 
+/** One GIS answer and the scope string its token client requested. */
+type GoogleTokenAnswer = {
+  readonly response: GoogleTokenResponse;
+  readonly scope: string;
+};
+
 type GoogleTokenClientFailure = {
   readonly type: string;
 };
@@ -131,6 +137,12 @@ declare global {
       accounts: {
         oauth2: {
           initTokenClient: (config: GoogleTokenClientConfig) => TokenClient;
+          /** Whether the answer carries every scope: Google lets the account
+           * untick a requested scope on its consent screen. */
+          hasGrantedAllScopes: (
+            response: GoogleTokenResponse,
+            ...scopes: string[]
+          ) => boolean;
         };
       };
     };
@@ -306,7 +318,8 @@ class GoogleOAuthSession {
     const config: GoogleTokenClientConfig = {
       client_id: clientId,
       scope: key,
-      callback: (response) => complete(this.tokensFromResponse(response)),
+      callback: (response) =>
+        complete(this.tokensFromResponse({ response, scope: key })),
       error_callback: (failure) =>
         complete(
           err(
@@ -350,9 +363,10 @@ class GoogleOAuthSession {
       () => GoogleOAuthInitializationOutcome.Initialized,
     );
   }
-  private tokensFromResponse(
-    response: GoogleTokenResponse,
-  ): Result<GoogleOAuthTokens, OAuthFailure> {
+  private tokensFromResponse({
+    response,
+    scope,
+  }: GoogleTokenAnswer): Result<GoogleOAuthTokens, OAuthFailure> {
     if (response.error)
       return err(
         new OAuthFailure(
@@ -363,6 +377,15 @@ class GoogleOAuthSession {
       );
     if (!response.access_token)
       return err(new OAuthFailure(OAuthFailureKind.GoogleResponse));
+    // A token without a requested scope cannot do the work it was asked
+    // for: without drive.readonly a joiner cannot see the shared keyring.
+    if (
+      !window.google?.accounts.oauth2.hasGrantedAllScopes(
+        response,
+        ...scope.split(" "),
+      )
+    )
+      return err(new OAuthFailure(OAuthFailureKind.GoogleScopeDenied));
     // Date construction parses external GIS protocol data at this boundary.
     try {
       const expiresIn =

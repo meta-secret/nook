@@ -2210,6 +2210,7 @@ export const I18N_KEYS = {
   ProviderSetupGoogleConnectionSubtitle: 'provider_setup.google_connection_subtitle',
   ProviderSetupGoogleFolderExisting: 'provider_setup.google_folder_existing',
   ProviderSetupGoogleOauthUnconfigured: 'provider_setup.google_oauth_unconfigured',
+  ProviderSetupGoogleScopeDenied: 'provider_setup.google_scope_denied',
   ProviderSetupGoogleSharedCreateFailed: 'provider_setup.google_shared_create_failed',
   ProviderSetupGoogleSharedSignInFirst: 'provider_setup.google_shared_sign_in_first',
   ProviderSetupGoogleSignInRetry: 'provider_setup.google_sign_in_retry',

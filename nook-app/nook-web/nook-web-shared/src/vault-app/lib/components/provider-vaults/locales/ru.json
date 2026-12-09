@@ -69,6 +69,7 @@
     "google_signing_in": "Открываем вход Google…",
     "google_signed_in_as": "Вошли как {account}",
     "google_shared_sign_in_first": "Войдите через Google, прежде чем настраивать папку сейфа.",
+    "google_scope_denied": "Google выдал Nook не все запрошенные разрешения. Войдите снова и оставьте отмеченными все пункты Google Диска.",
     "google_shared_create_failed": "Не удалось открыть или создать папку сейфа в Google Drive.",
     "google_folder_existing": "Nook нашёл вашу папку «{folder}» в Google Диске и синхронизирует в ней сейфы этой связки ключей рядом с уже лежащими там сейфами. Синхронизация только добавляет новые зашифрованные записи и никогда не перезаписывает данные в папке.",
     "google_change_account": "Сменить аккаунт",

@@ -69,6 +69,7 @@
     "google_signing_in": "Opening Google sign-in…",
     "google_signed_in_as": "Signed in as {account}",
     "google_shared_sign_in_first": "Sign in with Google before configuring the vault folder.",
+    "google_scope_denied": "Google didn't give Nook every permission it asked for. Sign in again and keep all the Google Drive boxes ticked.",
     "google_shared_create_failed": "Could not open or create the Google Drive vault folder.",
     "google_folder_existing": "Nook found your “{folder}” folder in Google Drive and syncs this keyring’s vaults in it, beside any other vaults already there. Syncing only adds new encrypted records; it never overwrites the data there.",
     "google_change_account": "Change account",
