@@ -489,7 +489,7 @@
                     </div>
                   </div>
                 </form>
-                <div class="choice-or"><OptionDivider {vault} /></div>
+                <div class="choice-or" aria-hidden="true"><span>{vault.t(I18N_KEYS.FirstRunOr)}</span></div>
                 <button
                   type="button"
                   bind:this={existingChoice}
@@ -499,7 +499,7 @@
                   data-testid="device-protection-use-existing-choice"
                   onclick={useExisting}
                 >
-                  <span class="choice-icon"><KeyRound size={18} aria-hidden="true" /></span>
+                  <span class="choice-icon"><KeyRound size={22} aria-hidden="true" /></span>
                   <span class="choice-text">
                     <strong>{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</strong>
                     <span id={enrollmentId + '-existing-hint'}>{vault.t(I18N_KEYS.DeviceProtectionFirstRunExistingHint)}</span>
@@ -721,8 +721,8 @@
   }
   .passkey-choices {
     display: grid;
-    width: min(100%, 27rem);
-    margin: 0.5rem auto 0;
+    width: min(100%, 30rem);
+    margin: 1.25rem 0 0;
     gap: 0.75rem;
   }
   .choice-card {
@@ -812,10 +812,22 @@
     transform: rotate(180deg);
   }
   .choice-or {
-    padding-inline: 0.25rem;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+  }
+  .choice-or::before,
+  .choice-or::after {
+    content: "";
+    height: 1px;
+    background: var(--border);
   }
   .existing-card {
-    padding: 0.75rem 1rem;
+    padding: 1rem;
     background: transparent;
   }
   .existing-card:hover:enabled {
@@ -823,8 +835,6 @@
     background: var(--accent);
   }
   .existing-card .choice-icon {
-    width: 2.25rem;
-    height: 2.25rem;
     background: var(--muted);
     color: var(--foreground);
   }
