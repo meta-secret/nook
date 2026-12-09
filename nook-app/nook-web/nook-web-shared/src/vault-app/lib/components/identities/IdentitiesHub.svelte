@@ -400,6 +400,7 @@
   {@const alignment = displayed
     ? 'flex-col gap-1 px-1 py-2 text-xs @2xl:flex-row @2xl:gap-2 @2xl:text-sm'
     : 'justify-start gap-3 px-3 py-2 text-left'}
+  <div class="grid min-w-0">
   <div
     class={[
       'grid w-full min-w-0 divide-border border border-border bg-background',
@@ -463,6 +464,7 @@
   <KeyringUtilities {vault} active={versionsOpen}
     layout={displayed ? KeyringUtilitiesLayout.Inline : KeyringUtilitiesLayout.Corner}
     {...displayed && !ApplicationPath.current.releaseMount ? { onOpen: openVersions } : {}} />
+  </div>
 {/snippet}
 
 {#snippet unlockedIdentityOverview(storeId: string)}

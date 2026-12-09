@@ -73,9 +73,9 @@
 {/snippet}
 
 {#if layout === KeyringUtilitiesLayout.Inline}
-  <div class="grid min-w-0 grid-cols-1 gap-x-2 @md:grid-cols-2" data-testid="keyring-utilities">
+  <div class="utility-cells" data-testid="keyring-utilities">
     {@render versions()}
-    <div class="min-w-0 py-0.5"><BrowserDataCleanup {vault} picker /></div>
+    <div class="min-w-0"><BrowserDataCleanup {vault} picker /></div>
   </div>
 {:else}
 <details bind:this={root} bind:open={expanded} class="relative min-w-0 open:z-40">
@@ -101,6 +101,41 @@
 {/if}
 
 <style>
+  /* A second row of cells joined under the keyring card's action bar. */
+  .utility-cells {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    min-width: 0;
+    margin-top: -1px;
+    border: 1px solid var(--border);
+    background: var(--background);
+  }
+  .utility-cells > :global(* + *) {
+    border-inline-start: 1px solid var(--border);
+  }
+  .utility-cells :global(:is(a, button)) {
+    min-height: 2.75rem;
+    height: 100%;
+    border-radius: 0;
+    padding-inline: 0.875rem;
+    font-size: 0.8125rem;
+  }
+  .utility-cells :global(:is(a, button):focus-visible) {
+    outline-offset: -2px;
+  }
+  .utility-cells :global([data-testid='keyring-options-version']) {
+    font: 0.75rem var(--font-mono);
+  }
+  @container (max-width: 28rem) {
+    .utility-cells {
+      grid-auto-flow: row;
+    }
+    .utility-cells > :global(* + *) {
+      border-inline-start: 0;
+      border-top: 1px solid var(--border);
+    }
+  }
   /* The card silhouette clips overlays. Expand its switcher so the confirmation
      and both actions stay inside the frame. */
   :global(.nk-identity-card-frame) .options-popover {
