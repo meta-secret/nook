@@ -275,15 +275,22 @@ test('a locally registered passkey unlocks the original credential and keeps res
   expect(recovery.hasAttribute('open')).toBe(false)
   const confirm = vi.fn(() => false)
   vi.stubGlobal('confirm', confirm)
-  const reset = vi.spyOn(
-    DeviceProtectionRecoveryActions.prototype,
-    'resetDeviceProtectionForRecovery',
-  )
+  const reset = vi
+    .spyOn(
+      DeviceProtectionRecoveryActions.prototype,
+      'resetDeviceProtectionForRecovery',
+    )
+    .mockResolvedValue()
   await fireEvent.click(view.getByText(en.device_protection.recovery_action))
   expect(recovery.hasAttribute('open')).toBe(true)
+  expect(recovery.textContent).toContain(
+    en.device_protection.recovery_removes,
+  )
+  expect(recovery.textContent).toContain(en.device_protection.recovery_keeps)
+  // Opening the setup panel is the deliberate step; its button resets at once.
   await fireEvent.click(view.getByTestId('device-protection-recovery-btn'))
-  expect(confirm).toHaveBeenCalledWith(en.device_protection.recovery_confirm)
-  expect(reset).not.toHaveBeenCalled()
+  expect(confirm).not.toHaveBeenCalled()
+  expect(reset).toHaveBeenCalledOnce()
   await fireEvent.click(
     view.getByRole('button', { name: en.first_run.guide.unlock_passkey }),
   )
