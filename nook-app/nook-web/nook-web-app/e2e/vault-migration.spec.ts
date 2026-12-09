@@ -569,6 +569,8 @@ catalogTest(
     const sourceTarget = await source.boundingBox()
     expect(sourceTarget?.width).toBeGreaterThanOrEqual(44)
     expect(sourceTarget?.height).toBeGreaterThanOrEqual(44)
+    const more = page.getByTestId('keyring-more-options')
+    await more.click()
     await expect(releases).toBeVisible()
     await releases.click()
     await expect(
@@ -597,6 +599,7 @@ catalogTest(
     await createLocalVaultOnLogin(page, 'Release navigation vault')
     await page.getByTestId('header-identities-btn').click()
     await page.getByTestId('identity-switcher').click()
+    await more.click()
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     await releases.click()
@@ -608,11 +611,13 @@ catalogTest(
     await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
+    await more.click()
     const localized = releases
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
     await page.getByTestId('identity-switcher').click()
+    await more.click()
     await localized.click()
     await expect(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),
@@ -924,6 +929,7 @@ catalogTest(
     await page.goto(mount + '/')
     const archivedStart = await page.evaluate(() => performance.timeOrigin)
     const entry = page.getByTestId('dashboard-nook-versions')
+    await page.getByTestId('keyring-more-options').click()
     await expect(entry).toHaveAccessibleName('Nook versions ' + tag)
     await expect(entry).toHaveAttribute('href', '/releases/')
     await entry.click()
@@ -969,6 +975,7 @@ catalogTest(
     await english.press('Enter')
     await expect(page).toHaveURL(new URL('/releases/', baseURL).href)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
+    await page.getByTestId('keyring-more-options').click()
     await expect(page.getByTestId('dashboard-nook-versions')).toBeVisible()
     await expect(page).toHaveURL(new URL('/vault', baseURL).href)
   },

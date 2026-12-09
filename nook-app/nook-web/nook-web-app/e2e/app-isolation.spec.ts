@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
 import { expect, test } from './fixtures'
 import {
@@ -107,6 +108,94 @@ test('exposes only the project capability and rejects the opposite vault type', 
   expect(error).toContain(
     I18N_KEYS.ErrorsValidationVaultApplicationTypeMismatch,
   )
+})
+
+test('opens and dismisses the onboarding options popover on desktop and phone', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  const bounds = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect()
+      return {
+        left,
+        right,
+        top: top + window.scrollY,
+        bottom: bottom + window.scrollY,
+      }
+    })
+  const welcome = page.getByTestId('first-vault-start')
+  const hub = page.getByTestId('identities-hub')
+  const more = hub.getByTestId('keyring-more-options')
+  const popover = hub.getByTestId('keyring-options-popover')
+  const versions = popover.getByTestId('dashboard-nook-versions')
+  const cleanup = popover.getByTestId('delete-local-vault-button')
+  const status = page.getByTestId('vault-status-bar')
+  await expect(more).toHaveAccessibleName('More options')
+  await expect(more).toHaveText('')
+  await expect(status).toBeVisible()
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(popover).toBeHidden()
+    const [panel, trigger, title, help, footer] = await Promise.all([
+      bounds(welcome),
+      bounds(more),
+      bounds(
+        welcome.getByRole('heading', { name: 'Keys, not accounts', level: 1 }),
+      ),
+      bounds(welcome.getByRole('button', { name: 'How Nook works' })),
+      bounds(status),
+    ])
+    expect(trigger.right).toBeCloseTo(panel.right, 0)
+    expect(title.right).toBeLessThanOrEqual(help.left)
+    expect(help.right).toBeLessThanOrEqual(trigger.left)
+    const triggerCenter = (trigger.top + trigger.bottom) / 2
+    for (const neighbor of [title, help]) {
+      const center = (neighbor.top + neighbor.bottom) / 2
+      expect(Math.abs(center - triggerCenter)).toBeLessThan(
+        (neighbor.bottom - neighbor.top) / 8,
+      )
+    }
+    await more.press('Enter')
+    await expect(popover).toBeVisible()
+    await expect(cleanup).toHaveAccessibleName('Clear browser data…')
+    const version = versions.getByTestId('keyring-options-version')
+    await expect(version).toHaveText(/\S/)
+    const [menu, label, build, erase] = await Promise.all([
+      bounds(popover),
+      bounds(versions.getByText('Nook versions', { exact: true })),
+      bounds(version),
+      bounds(cleanup),
+    ])
+    expect(menu.right).toBeCloseTo(trigger.right, 0)
+    expect(menu.top).toBeGreaterThanOrEqual(trigger.bottom)
+    expect(menu.left).toBeGreaterThanOrEqual(panel.left)
+    expect(build.left).toBeGreaterThanOrEqual(label.right)
+    expect(erase.top).toBeGreaterThanOrEqual(label.bottom)
+    expect(await bounds(status)).toEqual(footer)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width)
+    await versions.focus()
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
+    await expect(more).toBeFocused()
+    await more.click()
+    await status.click()
+    await expect(popover).toBeHidden()
+  }
+  await more.click()
+  await cleanup.click()
+  const confirm = page.getByTestId('delete-local-vault-confirmation')
+  await expect(
+    confirm.getByRole('button', { name: 'Delete all local data' }),
+  ).toBeEnabled()
+  const [panel, warning] = await Promise.all([bounds(welcome), bounds(confirm)])
+  expect(warning.left).toBeGreaterThanOrEqual(panel.left)
+  expect(warning.right).toBeLessThanOrEqual(panel.right)
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(cleanup).toBeFocused()
+  await openReturningVaultRoutes(page)
 })
 
 test('keeps extension routing and local session behavior app-specific', async ({

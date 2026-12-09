@@ -106,6 +106,7 @@ test.describe('identities hub', () => {
     const vaults = await listLocalVaultEntries(page)
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('identity-switcher').click()
+    await page.getByTestId('keyring-more-options').click()
     const cleanup = page.getByRole('button', {
       name: enLocale.settings.cleanup,
       exact: true,
