@@ -92,16 +92,24 @@ test.describe('identities hub', () => {
     await connectLocalVault(page)
   })
 
-  test('cleans this browser from the locked keyring menu on a phone', async ({ page }) => {
+  test('cleans this browser from the locked keyring menu on a phone', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openIdentitiesPage(page)
     await page.getByTestId('header-mobile-tools-btn').click()
     await page.getByTestId('header-mobile-lock-vault-btn').click()
-    await expect(page.getByTestId('identity-card')).toHaveAttribute('data-status', 'locked')
+    await expect(page.getByTestId('identity-card')).toHaveAttribute(
+      'data-status',
+      'locked',
+    )
     const vaults = await listLocalVaultEntries(page)
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('identity-switcher').click()
-    const cleanup = page.getByRole('button', { name: enLocale.settings.cleanup, exact: true })
+    const cleanup = page.getByRole('button', {
+      name: enLocale.settings.cleanup,
+      exact: true,
+    })
     await cleanup.click()
     await page.getByTestId('delete-local-vault-cancel').click()
     expect(await listLocalVaultEntries(page)).toEqual(vaults)

@@ -210,7 +210,9 @@ export class VaultWorkspaceActions {
             const admitted = state.admitManager();
             // A damaged local catalog can stop startup before it opens a manager.
             // A fresh manager can erase storage without reading that catalog.
-            const manager = admitted.isOk() ? admitted.value : new NookVaultManager();
+            const manager = admitted.isOk()
+              ? admitted.value
+              : new NookVaultManager();
             try {
               await manager.delete_local_browser_data();
             } finally {
