@@ -351,6 +351,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+    min-width: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
     color: var(--muted-foreground);
     font: 500 0.625rem var(--font-mono);
     letter-spacing: 0.08em;
@@ -358,6 +361,7 @@
   }
   .tag-status::before {
     content: '';
+    flex: none;
     width: 6px;
     height: 6px;
     border: 1px solid currentColor;
