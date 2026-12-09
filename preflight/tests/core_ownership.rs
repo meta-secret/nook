@@ -124,40 +124,55 @@ fn event_log_crate_keeps_the_portable_dependency_direction() -> anyhow::Result<(
 }
 
 #[test]
-fn shared_application_primitives_have_one_leaf_crate() -> anyhow::Result<()> {
+fn shared_primitives_and_localization_have_separate_leaf_crates() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let common =
-        fs::read_to_string(root.join("nook-app/nook-platform/nook-app-common/Cargo.toml"))?;
-    for forbidden in [
-        "nook-auth2 =",
-        "nook-replication =",
-        "nook-event-log =",
-        "nook-core =",
-        "nook-wasm =",
-        "web-sys =",
-        "js-sys =",
+    let platform = root.join("nook-app/nook-platform");
+    for leaf in ["nook-app-common", "nook-i18n"] {
+        let manifest = fs::read_to_string(platform.join(leaf).join("Cargo.toml"))?;
+        for forbidden in [
+            "nook-app-common =",
+            "nook-i18n =",
+            "nook-auth2 =",
+            "nook-replication =",
+            "nook-event-log =",
+            "nook-core =",
+            "nook-wasm =",
+            "web-sys =",
+            "js-sys =",
+        ] {
+            assert!(
+                !manifest.contains(forbidden),
+                "{leaf} must remain a dependency-light leaf and not depend on {forbidden}"
+            );
+        }
+    }
+    for consumer in [
+        "nook-auth2",
+        "nook-core",
+        "nook-wasm",
+        "nook-companion-core",
     ] {
+        let manifest = fs::read_to_string(platform.join(consumer).join("Cargo.toml"))?;
         assert!(
-            !common.contains(forbidden),
-            "nook-app-common must remain a dependency-light leaf and not depend on {forbidden}"
+            manifest.contains("nook-i18n ="),
+            "{consumer} must consume the localization API"
+        );
+        if consumer != "nook-companion-core" {
+            assert!(
+                manifest.contains("nook-app-common ="),
+                "{consumer} must consume the shared versioned types"
+            );
+        }
+    }
+    for asset in ["locales/en.json", "locales/ru.json", "src/lib.rs"] {
+        assert!(
+            platform.join("nook-i18n").join(asset).is_file(),
+            "missing localization asset: {asset}"
         );
     }
-
-    for consumer in ["nook-auth2", "nook-core"] {
-        let manifest =
-            fs::read_to_string(root.join(format!("nook-app/nook-platform/{consumer}/Cargo.toml")))?;
-        assert!(
-            manifest.contains("nook-app-common ="),
-            "{consumer} must consume shared application primitives from nook-app-common"
-        );
-    }
-
-    assert!(
-        root.join("nook-app/nook-platform/nook-app-common/src/generated/i18n_keys.rs")
-            .is_file(),
-        "nook-app-common must own the single generated Rust translation-key registry"
-    );
     for obsolete in [
+        "nook-app/nook-platform/nook-app-common/src/generated/i18n_keys.rs",
+        "nook-app/nook-platform/nook-app-common/locales",
         "nook-app/nook-platform/nook-core/src/generated/i18n_keys.rs",
         "nook-app/nook-platform/nook-auth2/src/generated/i18n_keys.rs",
         "nook-app/nook-platform/nook-core/locales/en.json",

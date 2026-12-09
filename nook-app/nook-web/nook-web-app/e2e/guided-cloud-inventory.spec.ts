@@ -1,6 +1,6 @@
 import { ok } from 'node:assert/strict'
 import { test, expect, type Page } from './fixtures'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createFirstRunKey,

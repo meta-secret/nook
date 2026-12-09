@@ -42,6 +42,11 @@
         "version": "1.0.0"
       },
       {
+        "name": "nook-i18n",
+        "manifest": "nook-app/nook-platform/nook-i18n/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
         "name": "nook-replication",
         "manifest": "nook-app/nook-platform/nook-replication/Cargo.toml",
         "version": "1.0.0"

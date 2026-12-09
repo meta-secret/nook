@@ -248,14 +248,17 @@ nook-vault-simple / nook-vault-sentinel / nook-web-extension
   │    │    ├─> nook-event-log
   │    │    │    ├─> nook-auth2
   │    │    │    └─> nook-replication
+  │    │    ├─> nook-i18n
   │    │    └─> nook-app-common
   │    └─> nook-companion-core
   │         ├─> nook-authenticator-domain
+  │         ├─> nook-i18n
   │         └─> nook-event-log
   └─> nook-companion-wasm   size-sensitive extension policy bridge
        └─> nook-companion-core
 
 nook-auth2 ─┬─> nook-authenticator-domain
+            ├─> nook-i18n
             └─> nook-app-common
 ```
 
@@ -264,7 +267,8 @@ nook-auth2 ─┬─> nook-authenticator-domain
 
 | Package                     | Role                                                                                                                                                              |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nook-app-common`           | Dependency-light shared Rust primitives, locale catalogs, translation behavior, and the single generated Rust i18n key registry                                   |
+| `nook-app-common`           | Versioned persisted-type declarations and descriptors |
+| `nook-i18n`                 | Shared localization API, bundle assembly and runtime translation for feature-owned catalogs |
 | `nook-authenticator-domain` | Dependency-light closed values for passkey protection, TOTP metadata, and backup-code update policy shared across authentication, vault, and extension boundaries |
 | `nook-auth2`                | Portable identity and key access: identity directories, local keyring invariants, app keys, age envelopes, and recovery helpers                                  |
 | `nook-replication`          | Portable replication: causal DAG indexing, append-only replica sets, outbox and repair planning                                                                   |

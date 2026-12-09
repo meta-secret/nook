@@ -47,6 +47,7 @@ const DESIGN_TASTE_FRONTEND_SKILL_PATH =
 const EXTENSION_RELEASE_SECURITY_SKILL_PATH =
   '.cortex/teams/security/dynamic-skills/browser-extension-release-security.md';
 const RESEARCH_ROOT = 'nook-app/nook-web/nook-web-research';
+const I18N_ROOT = 'nook-app/nook-platform/nook-i18n';
 const APP_COMMON_ROOT = 'nook-app/nook-platform/nook-app-common';
 const AUTH2_ROOT = 'nook-app/nook-platform/nook-auth2';
 const AUTHENTICATOR_DOMAIN_ROOT =
@@ -143,6 +144,7 @@ export const INTERNAL_API_EXPERT_RUST_BOUNDARY_SCOPE_PATHS = [
   COMPANION_CORE_ROOT,
   CORE_ROOT,
   EVENT_LOG_ROOT,
+  I18N_ROOT,
   REPLICATION_ROOT,
 ] as const;
 
@@ -597,15 +599,18 @@ export const MODULE_EXPERT_CATALOG: readonly ModuleExpertProfile[] = [
   {
     name: 'app_common_expert',
     description:
-      'Read-only expert for nook-app-common localization and dependency-light shared primitives.',
+      'Read-only expert for shared versioned types in nook-app-common and localization in nook-i18n.',
     boundaryScopePaths: [],
     canonicalContextPaths: MODULE_EXPERT_CANONICAL_CONTEXT_PATHS,
     allowedContextPaths: [],
-    moduleRoots: [APP_COMMON_ROOT],
+    moduleRoots: [APP_COMMON_ROOT, I18N_ROOT],
     scopePaths: [],
     generatedScopePaths: [],
     excludedPaths: [],
-    publicEntryPoints: ['nook-app/nook-platform/nook-app-common/src/lib.rs'],
+    publicEntryPoints: [
+      'nook-app/nook-platform/nook-app-common/src/lib.rs',
+      'nook-app/nook-platform/nook-i18n/src/lib.rs',
+    ],
     authorityPaths: [PACKAGE_AUTHORITY_PATH, EXPERT_AUTHORITY_PATH],
     skillPaths: [MODULE_EXPERT_SKILL_PATH],
     validationSelectors: ['rust:test', 'rust:lint'],

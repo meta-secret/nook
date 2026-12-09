@@ -1,7 +1,6 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
-import enLocale from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ruLocale from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'

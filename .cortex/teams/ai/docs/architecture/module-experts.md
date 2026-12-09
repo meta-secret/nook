@@ -107,7 +107,7 @@ owns expert dispatch, handoffs, continuation, retry, join, and completion.
 
 ### `app_common_expert`
 
-- **Module root:** `nook-app/nook-platform/nook-app-common`.
+- **Module roots:** `nook-app/nook-platform/nook-app-common` for versioned types and `nook-app/nook-platform/nook-i18n` for localization.
 - **Dependencies:** No Nook crate dependency.
 - **Consumers:** `auth2_expert` and `core_expert`.
 - **Entry point:** `src/lib.rs`.

@@ -22,7 +22,7 @@ import {
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en } from '../../fixtures/locales'
 
 function entry(storeId: string): NookLocalVaultEntry {
   return {

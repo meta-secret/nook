@@ -4,8 +4,7 @@ import { IdentityDirectoryLoader } from '$lib/components/identities/identity-dir
 import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
 import { KeyringRecoveryKind } from '$lib/vault/identity-join-wait'
 import { GuidedInventoryKind } from '$lib/vault/guided-cloud-inventory'
-import en from '../../../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
-import ru from '../../../../../nook-platform/nook-app-common/locales/ru.json' with { type: 'json' }
+import { en, ru } from '../../fixtures/locales'
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import {

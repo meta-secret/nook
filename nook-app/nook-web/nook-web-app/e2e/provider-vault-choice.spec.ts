@@ -25,7 +25,7 @@ import {
   waitForSyncRemoteState,
   type LocalFileSyncE2eTarget,
 } from './sync-provider'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 
 /** Open the Google Drive setup from settings and sign in, stopping at the
  * Connect & sync step where the Nook folder's vaults are listed. */

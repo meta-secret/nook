@@ -1989,12 +1989,6 @@ dependencies = [
 [[package]]
 name = "nook-app-common"
 version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "tsify",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "nook-auth2"
@@ -2011,6 +2005,7 @@ dependencies = [
  "hkdf",
  "nook-app-common",
  "nook-authenticator-domain",
+ "nook-i18n",
  "pbkdf2",
  "percent-encoding",
  "semver",
@@ -2040,10 +2035,10 @@ name = "nook-companion-core"
 version = "1.0.0"
 dependencies = [
  "derive_more",
- "nook-app-common",
  "nook-auth2",
  "nook-authenticator-domain",
  "nook-event-log",
+ "nook-i18n",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -2084,6 +2079,7 @@ dependencies = [
  "nook-authenticator-domain",
  "nook-companion-core",
  "nook-event-log",
+ "nook-i18n",
  "p256",
  "pbkdf2",
  "percent-encoding",
@@ -2153,6 +2149,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nook-i18n"
+version = "1.0.0"
+dependencies = [
+ "flate2",
+ "serde",
+ "serde_json",
+ "tsify",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "nook-replication"
 version = "1.0.0"
 
@@ -2177,6 +2184,7 @@ dependencies = [
  "nook-auth2",
  "nook-companion-core",
  "nook-core",
+ "nook-i18n",
  "passkey-types",
  "reqwest",
  "rexie",

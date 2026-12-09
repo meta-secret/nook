@@ -3,6 +3,7 @@
   "policy": "Each testable first-party Rust package independently meets the line floor.",
   "enforced_packages": [
     "nook-app-common",
+    "nook-i18n",
     "nook-authenticator-domain",
     "nook-auth2",
     "nook-replication",
@@ -12,11 +13,13 @@
     "nook-companion-wasm",
     "nook-wasm",
     "nook-format-registry",
+    "nook-i18n-codegen",
     "nook-preflight",
     "nook_domain_api"
   ],
   "package_lines_percent": {
     "nook-app-common": 90.0,
+    "nook-i18n": 90.0,
     "nook-authenticator-domain": 90.0,
     "nook-auth2": 90.0,
     "nook-replication": 90.0,
@@ -26,6 +29,7 @@
     "nook-companion-wasm": 90.0,
     "nook-wasm": 81.2,
     "nook-format-registry": 90.0,
+    "nook-i18n-codegen": 90.0,
     "nook-preflight": 90.0,
     "nook_domain_api": 90.0
   },

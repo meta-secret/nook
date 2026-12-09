@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import enLocale from '../../../nook-platform/nook-app-common/locales/en.json' with { type: 'json' }
+import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
 import {
   connectLocalVault,
