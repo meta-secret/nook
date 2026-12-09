@@ -15,7 +15,7 @@
 <div class="locations" class:receiving class:compact>
   {#snippet connector()}
     <span class="connector" aria-hidden="true"
-      ><ArrowRightLeft size={24} strokeWidth={2} /></span
+      >{#if compact}<ArrowRightLeft size={24} strokeWidth={2} />{/if}</span
     >
   {/snippet}
   <div class="location source">
@@ -211,6 +211,9 @@
           transparent 1px var(--tick-spacing)
         )
         center / 100% 7px no-repeat;
+  }
+  .locations:not(.compact) .connector {
+    gap: 0;
   }
   .locations:not(.compact) .connector:nth-child(4) {
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
