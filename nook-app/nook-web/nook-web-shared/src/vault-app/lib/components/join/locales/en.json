@@ -16,7 +16,7 @@
     "node_provider": "Your cloud",
     "node_joiner": "New device",
     "this_device": "This device",
-    "instruction": "On a device that already has your keyring, choose Add device and copy the join link. Or scan its QR code with this device's camera.",
+    "instruction": "On your other device, choose Add device and copy the join link. Or scan its QR code with this device’s camera.",
     "link_placeholder": "Paste the join link",
     "passphrase_hint": "Enter the one-time passphrase shown on your other device. It stays valid only for this invite.",
     "link_label": "Invite link",

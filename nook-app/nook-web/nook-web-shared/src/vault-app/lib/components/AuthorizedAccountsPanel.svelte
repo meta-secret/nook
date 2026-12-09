@@ -353,7 +353,7 @@ device invite; the guided invite can also add the account it is about to invite.
               <label class="account-row" class:blocked={!allowed}>
                 <input
                   type="radio"
-                  class="sr-only"
+                  class="row-input"
                   name="{fieldId}-account"
                   checked={allowed &&
                     selection.kind === SharedJoinerSelectionKind.Selected &&
@@ -676,8 +676,20 @@ device invite; the guided invite can also add the account it is about to invite.
     border: 1px solid var(--setup-dim);
     background: var(--setup-canvas);
   }
+  /* The radio covers its whole row, invisible: a click or tap anywhere on
+     the row lands on the input itself. */
+  .row-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
   .account-row {
     display: grid;
+    position: relative;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.875rem;

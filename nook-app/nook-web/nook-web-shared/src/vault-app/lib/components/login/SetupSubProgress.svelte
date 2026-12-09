@@ -58,7 +58,7 @@
             size={13}
             aria-hidden="true"
           />{/if}<span class="step-number" aria-hidden="true">0{number}</span
-        >{active && pending && pendingLabel ? pendingLabel : caption}
+        ><span class="caption-text">{active && pending && pendingLabel ? pendingLabel : caption}</span>
       </span>
       {#if complete}<span class="sr-only"
           >({vault.t(I18N_KEYS.FirstRunGuideComplete)})</span
@@ -106,6 +106,9 @@
   .local-progress-row .local-progress {
     flex: 1;
     min-width: 0;
+  }
+  .local-progress {
+    container: sub-progress / inline-size;
   }
   .local-progress {
     display: grid;
@@ -185,6 +188,22 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.15rem 0.4rem;
+  }
+  /* A label may shrink below its longest word only when nothing else fits. */
+  .caption-text {
+    min-width: 0;
+  }
+  /* Too narrow for every label: the other steps keep their numbers and
+     marks, and only the current step names itself. */
+  @container sub-progress (width < 30rem) {
+    li:not([aria-current='step']) .caption-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
   .caption :global(.caption-icon) {
     align-self: center;

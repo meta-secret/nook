@@ -599,7 +599,7 @@ catalogTest(
     await createLocalVaultOnLogin(page, 'Release navigation vault')
     await page.getByTestId('header-identities-btn').click()
     await page.getByTestId('identity-switcher').click()
-    await more.click()
+    // A shown keyring lists its utilities inline, without the ⋯ menu.
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     await releases.click()
@@ -611,13 +611,11 @@ catalogTest(
     await expect(page.getByTestId('header-lock-vault-btn')).toBeVisible()
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
-    await more.click()
     const localized = releases
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
     await page.getByTestId('identity-switcher').click()
-    await more.click()
     await localized.click()
     await expect(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),

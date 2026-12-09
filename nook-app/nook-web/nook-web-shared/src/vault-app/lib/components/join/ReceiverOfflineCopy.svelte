@@ -358,7 +358,7 @@
           <label class="vault-option">
             <input
               type="radio"
-              class="sr-only"
+              class="row-input"
               name="received-vault"
               value={grant.storeId}
               checked={grant.storeId === target?.storeId}
@@ -504,8 +504,20 @@
     font-size: 0.9375rem;
     font-weight: 600;
   }
+  /* The radio covers its whole row, invisible: a click or tap anywhere on
+     the row lands on the input itself. */
+  .row-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
   .vault-option {
     display: grid;
+    position: relative;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.875rem;
