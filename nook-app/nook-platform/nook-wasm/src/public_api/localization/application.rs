@@ -222,6 +222,7 @@ pub fn translate_extension_key_with_replacements(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
+#[must_use]
 pub fn is_release_route(relative_path: &str) -> bool {
     ReleaseRoute::from_relative_path(relative_path).is_some()
 }
@@ -231,6 +232,7 @@ pub fn is_release_route(relative_path: &str) -> bool {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
+#[must_use]
 pub fn help_search_text(text: &str) -> String {
     let folded: String = js_sys::JsString::from(text)
         .normalize("NFKC")

@@ -157,6 +157,7 @@ impl CatalogApplication {
         self.english_fallback(locale, key)
     }
 
+    #[must_use]
     pub fn translate_with_replacements_dynamic(
         self,
         request: TranslateWithReplacementsRequest<'_, &str>,
@@ -297,6 +298,18 @@ mod tests {
     use super::*;
     use crate::keys::{CommonKey, ExtensionKey, VaultMigrationKey};
     use serde_json::json;
+
+    #[cfg(nook_shared_vault_catalogs)]
+    #[test]
+    fn identical_vault_compositions_share_the_decoded_buffer() {
+        use std::ptr;
+        for locale in SupportedAppLocale::ALL {
+            assert!(ptr::eq(
+                CatalogApplication::Simple.catalog(locale),
+                CatalogApplication::Sentinel.catalog(locale),
+            ));
+        }
+    }
 
     #[test]
     fn scoped_catalogs_and_their_fallbacks_only_offer_owned_messages() {
