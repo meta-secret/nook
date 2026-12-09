@@ -140,7 +140,7 @@
     identityPrompt?: Snippet
     /** First-vault setup. It belongs to the current identity, or to the
      * identity about to be created when this browser has none yet. */
-    vaultSetup?: Snippet
+    vaultSetup?: Snippet<[utilities?: Snippet]>
     /** Open the setup at once (an invitation or a ceremony in progress). */
     vaultSetupOpen?: boolean
     /** Plain vault list, shown only when no identity card lists the vaults. */
@@ -585,12 +585,10 @@
   {/if}
 
   {#if firstRun && vaultSetup}
-    <div>
-      <div class="mx-auto mb-2 w-full max-w-[var(--setup-max-width)]">
-        <KeyringUtilities {vault} />
-      </div>
-      {@render vaultSetup()}
-    </div>
+    {#snippet utilities()}
+      <KeyringUtilities {vault} />
+    {/snippet}
+    <div>{@render vaultSetup(utilities)}</div>
   {:else if vaultSetup && setupHost.kind === VaultSetupHostKind.Draft}
     <div class="grid min-w-0 grid-cols-1">
       <IdentityDraftCard {vault}>
