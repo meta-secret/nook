@@ -8,6 +8,7 @@
     type CompatibilityGroup,
     type DeviceCheck,
   } from '$lib/app/release-archive'
+  import type { CatalogTranslationRequest } from '$lib/vault/translation'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
 
   let {
@@ -21,7 +22,7 @@
     oncheck: () => void
     onselect: (selection: number) => void
     onbrowse: () => void
-    t: (key: I18nKey, replacements?: Readonly<Record<string, string>>) => string
+    t: (request: CatalogTranslationRequest) => string
   } = $props()
   const selectedGroup = $derived(
     check.phase === DeviceCheckPhase.Complete &&
@@ -41,14 +42,14 @@
         : K.ReleaseCatalogUndetermined,
   )
   function copySummary(group: CompatibilityGroup): string {
-    return t(K.CompatibilityCopySummary, {
-      format: t(
-        group.format === copyKinds.baseline
-          ? K.CompatibilityBaseline
-          : K.CompatibilityIsolated,
-      ),
-      state: t(stateLabels.get(group.state) || K.CompatibilityUnconfirmed),
-    })
+    const request: CatalogTranslationRequest = {
+      key: K.CompatibilityCopySummary,
+      replacements: {
+        format: t(group.format === copyKinds.baseline ? K.CompatibilityBaseline : K.CompatibilityIsolated),
+        state: t(stateLabels.get(group.state) || K.CompatibilityUnconfirmed),
+      },
+    }
+    return t(request)
   }
   function keyringVersion(group: CompatibilityGroup): string {
     const storage = group.keyringStorage
@@ -59,9 +60,11 @@
     if (storage.status === StorageObservationStatus.Unversioned)
       return t(K.ReleaseCatalogKeyringUnversioned)
     if (storage.status === StorageObservationStatus.Unsupported) {
-      return t(K.ReleaseCatalogUnsupportedEnvelope, {
-        version: String(storage.envelopeVersion),
-      })
+      const request: CatalogTranslationRequest = {
+        key: K.ReleaseCatalogUnsupportedEnvelope,
+        replacements: { version: String(storage.envelopeVersion) },
+      }
+      return t(request)
     }
     return t(
       group.contents === copyKinds.keyring ||

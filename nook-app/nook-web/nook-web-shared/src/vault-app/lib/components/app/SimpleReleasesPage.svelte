@@ -14,6 +14,7 @@
     configured_vault_translate_key_with_replacements,
     type NookAppLocale,
   } from '$app-wasm'
+  import type { CatalogTranslationRequest } from '$lib/vault/translation'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import {
     DeviceCheckPhase,
@@ -95,8 +96,9 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const activeLocale = $derived(panel ? panel.locale : locale)
-  function t(key: I18nKey, replacements?: Readonly<Record<string, string>>): string {
-    if (!replacements) return configured_vault_translate_key(activeLocale, key)
+  function t(request: CatalogTranslationRequest): string {
+    if (typeof request === 'string') return configured_vault_translate_key(activeLocale, request)
+    const { key, replacements } = request
     return configured_vault_translate_key_with_replacements(
       activeLocale,
       key,
@@ -200,6 +202,10 @@
               )
             : milestones}
           {#if complete.length > milestones.length}
+            {@const archiveCount: CatalogTranslationRequest = {
+              key: K.ReleaseCatalogArchiveCount,
+              replacements: { count: String(complete.length) },
+            }}
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-semibold">
                 {t(
@@ -221,7 +227,7 @@
               >
                 {allVersions
                   ? t(K.ReleaseCatalogMilestones)
-                  : t(K.ReleaseCatalogArchiveCount, { count: String(complete.length) })}
+                  : t(archiveCount)}
                 <ChevronDown
                   class={allVersions ? 'size-3.5 rotate-180' : 'size-3.5'}
                   aria-hidden="true"
@@ -256,6 +262,17 @@
               <ul class="grid gap-2">
                 {#each allVersions ? matching.slice(0, limit) : matching as release (release.tag)}
                   {@const compatibility = compatibilityRows.get(release.tag)}
+                  {@const sourceLabel: CatalogTranslationRequest = {
+                    key: K.ReleaseCatalogSourceForTag,
+                    replacements: { tag: release.tag },
+                  }}
+                  {@const migrationSummary: CatalogTranslationRequest | false = release.migration.kind === kinds.boundary && {
+                    key: K.ReleaseCatalogMigrationSummary,
+                    replacements: {
+                      from: t(formatLabel(release.migration.from)),
+                      to: t(formatLabel(release.migration.to)),
+                    },
+                  }}
                   {@const compatibilityId = compatibility
                     ? 'compatibility-' + release.tag
                     : ''}
@@ -297,6 +314,10 @@
                         {/if}
                       </div>
                       {#if !release.active && compatibility?.status !== compatibilityKinds.incompatible && !(selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
+                        {@const openLabel: CatalogTranslationRequest = {
+                          key: K.ReleaseCatalogOpenForTag,
+                          replacements: { tag: release.tag },
+                        }}
                         <a
                           href={release.path}
                           referrerpolicy="no-referrer"
@@ -307,7 +328,7 @@
                           ]
                             .filter(Boolean)
                             .join(' ')}
-                          aria-label={t(K.ReleaseCatalogOpenForTag, { tag: release.tag })}
+                          aria-label={t(openLabel)}
                           class="release-open"
                         >
                           {t(K.ReleaseCatalogOpen)}
@@ -350,78 +371,88 @@
                           {/if}
                           <span class="mt-1.5 flex flex-wrap gap-1.5 text-xs">
                             {#if selectedGroup.vaultStorage.status === StorageObservationStatus.Observed}
-                              {@const version = 'version' in compatibility.migrationTarget
-                                ? t(K.ReleaseCatalogVersionUpgrade, {
-                                    version: selectedGroup.vaultStorage.version,
-                                    target: compatibility.migrationTarget.version,
-                                  })
-                                : selectedGroup.vaultStorage.version}
+                              {@const upgrade: CatalogTranslationRequest | false = 'version' in compatibility.migrationTarget && {
+                                key: K.ReleaseCatalogVersionUpgrade,
+                                replacements: {
+                                  version: selectedGroup.vaultStorage.version,
+                                  target: compatibility.migrationTarget.version,
+                                },
+                              }}
+                              {@const version = upgrade ? t(upgrade) : selectedGroup.vaultStorage.version}
+                              {@const schema: CatalogTranslationRequest = {
+                                key: K.ReleaseCatalogObservedVersion,
+                                replacements: { label: t(K.ReleaseCatalogVaultSchema), version },
+                              }}
+                              {@const writer: CatalogTranslationRequest = {
+                                key: K.ReleaseCatalogObservedVersion,
+                                replacements: { label: t(K.ReleaseCatalogWriterVault), version },
+                              }}
                               <span class="format-fact">
                                 <Vault aria-hidden="true" class="size-3.5 shrink-0" />
-                                <span class="sr-only">{t(K.ReleaseCatalogObservedVersion, {
-                                  label: t(K.ReleaseCatalogVaultSchema), version,
-                                })}</span>
-                                <span aria-hidden="true">{t(K.ReleaseCatalogObservedVersion, {
-                                  label: t(K.ReleaseCatalogWriterVault), version,
-                                })}</span>
+                                <span class="sr-only">{t(schema)}</span>
+                                <span aria-hidden="true">{t(writer)}</span>
                               </span>
                             {:else if 'version' in compatibility.migrationTarget}
+                              {@const targetSchema: CatalogTranslationRequest = {
+                                key: K.CompatibilityTargetSchemaVersion,
+                                replacements: { version: compatibility.migrationTarget.version },
+                              }}
                               <span class="format-fact"
                                 ><Vault
                                   aria-hidden="true"
                                   class="size-3.5 shrink-0"
                                 /><span
-                                  >{t(K.CompatibilityTargetSchemaVersion, {
-                                    version: compatibility.migrationTarget.version,
-                                  })}</span
+                                  >{t(targetSchema)}</span
                                 ></span
                               >
                             {/if}
                             {#if selectedGroup.keyringStorage.status === StorageObservationStatus.Observed}
+                              {@const version = selectedGroup.keyringStorage.version}
+                              {@const schema: CatalogTranslationRequest = {
+                                key: K.ReleaseCatalogObservedVersion,
+                                replacements: { label: t(K.ReleaseCatalogKeyringSchema), version },
+                              }}
+                              {@const writer: CatalogTranslationRequest = {
+                                key: K.ReleaseCatalogObservedVersion,
+                                replacements: { label: t(K.ReleaseCatalogWriterKeyring), version },
+                              }}
                               <span class="format-fact"
                                 ><KeyRound
                                   aria-hidden="true"
                                   class="size-3.5 shrink-0"
-                                /><span class="sr-only">{t(K.ReleaseCatalogObservedVersion, {
-                                  label: t(K.ReleaseCatalogKeyringSchema),
-                                  version: selectedGroup.keyringStorage.version,
-                                })}</span>
-                                <span aria-hidden="true">{t(K.ReleaseCatalogObservedVersion, {
-                                  label: t(K.ReleaseCatalogWriterKeyring),
-                                  version: selectedGroup.keyringStorage.version,
-                                })}</span></span
+                                /><span class="sr-only">{t(schema)}</span>
+                                <span aria-hidden="true">{t(writer)}</span></span
                               >
                             {:else if selectedGroup.keyringStorage.status === StorageObservationStatus.Unsupported}
+                              {@const envelope: CatalogTranslationRequest = {
+                                key: K.ReleaseCatalogEnvelopeWithVersion,
+                                replacements: { version: String(selectedGroup.keyringStorage.envelopeVersion) },
+                              }}
                               <span class="format-fact"
                                 ><KeyRound
                                   aria-hidden="true"
                                   class="size-3.5 shrink-0"
                                 /><span
-                                  >{t(K.ReleaseCatalogEnvelopeWithVersion, {
-                                    version: String(selectedGroup.keyringStorage.envelopeVersion),
-                                  })}</span
+                                  >{t(envelope)}</span
                                 ></span
                               >
                             {/if}
                           </span>
                         </span>
                       {/if}
-                      {#if release.migration.kind === kinds.boundary && !compatibility}
+                      {#if migrationSummary && !compatibility}
                         <span
                           id={formatId}
                           class="block border-t border-border px-3 py-2 text-sm text-muted-foreground"
                         >
-                          {t(K.ReleaseCatalogMigrationSummary, {
-                            from: t(formatLabel(release.migration.from)),
-                            to: t(formatLabel(release.migration.to)),
-                          })}
+                          {t(migrationSummary)}
                         </span>
                       {/if}
                     {/snippet}
                     {@render migrationNote()}
                     <details class="group">
                       <summary
-                        aria-label={t(K.ReleaseCatalogSourceForTag, { tag: release.tag })}
+                        aria-label={t(sourceLabel)}
                         class="absolute right-1 top-1 flex min-h-11 w-11 cursor-pointer list-none items-center justify-center text-muted-foreground rounded-md group-open:bg-muted group-open:text-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
                       >
                         <Info class="size-4" aria-hidden="true" />
@@ -429,12 +460,9 @@
                       <div
                         class="border-t border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground"
                       >
-                        {#if release.migration.kind === kinds.boundary && compatibility}
+                        {#if migrationSummary && compatibility}
                           <p class="mb-2">
-                            {t(K.ReleaseCatalogMigrationSummary, {
-                              from: t(formatLabel(release.migration.from)),
-                              to: t(formatLabel(release.migration.to)),
-                            })}
+                            {t(migrationSummary)}
                           </p>
                         {/if}
                         {t(K.ReleaseCatalogSource)}
