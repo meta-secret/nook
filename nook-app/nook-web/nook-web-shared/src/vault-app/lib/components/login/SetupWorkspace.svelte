@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { ArrowDown, Check } from '@lucide/svelte'
+  import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
@@ -62,15 +62,9 @@
         {@const done =
           complete || number < step || (number === 1 && localReady)}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          {#if current}<ArrowDown
-              class="step-pointer"
-              size={20}
-              aria-hidden="true"
-            />{/if}
-          <span class="marker" aria-hidden="true">
-            0{number}{#if done}<Check size={13} class="badge" />{/if}
-          </span>
-          <span class="step-label" id="{guideId}-step-{number}">{label}</span>
+          <span class="step-label" id="{guideId}-step-{number}"
+            >{#if done}<Check size={14} class="badge" aria-hidden="true" />{/if}{label}</span
+          >
           {#if done}<span class="sr-only"
               >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
             >{/if}
@@ -120,7 +114,7 @@
     background: var(--setup-canvas);
   }
   .setup-panel {
-    margin-top: var(--setup-row-gap);
+    margin-top: 0;
   }
   .step-navigation,
   .setup-panel h2,
@@ -214,13 +208,11 @@
     align-self: end;
     text-align: end;
   }
-  .marker :global(.badge) {
+  .step-label :global(.badge) {
+    display: inline;
+    margin-inline-end: 0.3rem;
+    vertical-align: -2px;
     color: var(--setup-ink);
-    position: absolute;
-    right: -2px;
-    bottom: -2px;
-    background: var(--setup-canvas);
-    border-radius: 50%;
   }
   .steps li {
     position: relative;
@@ -235,46 +227,13 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
-  .guide:not(.receiving) .steps li:first-child {
-    --step-axis: var(--source-axis);
-  }
-  .guide:not(.receiving) .steps li:last-child {
-    --step-axis: calc(100% - var(--destination-inset));
-  }
-  .steps li :global(.step-pointer) {
-    position: absolute;
-    left: var(--step-axis, 50%);
-    bottom: calc(100% + 6px);
-    transform: translateX(-50%);
-    color: var(--setup-quiet);
-    pointer-events: none;
-  }
-  .marker {
-    align-self: start;
-    margin-left: calc(var(--step-axis, 50%) - var(--marker) / 2);
-    box-shadow: 0 0 0 6px var(--setup-canvas);
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: var(--marker);
-    height: var(--marker);
-    border-radius: 50%;
-    border: 1px solid var(--setup-rule);
-    background: var(--setup-canvas);
-    font: 400 0.82rem var(--font-mono);
-  }
   .steps [aria-current] {
     color: var(--setup-ink);
     font-weight: 560;
   }
-  .steps [aria-current='step'] .marker {
-    border: 2px solid var(--setup-emphasis, #fc6701);
-    background: var(--setup-signal);
-    color: var(--setup-canvas);
-  }
-  .done .marker {
-    border-color: var(--setup-quiet);
-    color: var(--setup-ink);
+  .steps [aria-current='step'] .step-label {
+    padding-bottom: 0.3rem;
+    border-bottom: 2px solid var(--setup-emphasis, #fc6701);
   }
   .vault-footer {
     display: grid;
