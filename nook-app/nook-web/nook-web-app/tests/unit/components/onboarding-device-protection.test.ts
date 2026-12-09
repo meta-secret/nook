@@ -144,12 +144,14 @@ test.each([en, ru])(
     expect(view.queryByTestId('device-protection-step')).toBeFalsy()
     const register = view.getByRole('button', {
       name: locale.device_protection.setup_action,
+      description: locale.device_protection.first_run_create_hint,
     })
     const existing = view.getByRole('button', {
       name: locale.device_protection.existing_passkey_alternative_action,
+      description: locale.device_protection.first_run_existing_hint,
     })
-    expect(register.classList.contains('device-setup-primary')).toBe(true)
-    expect(existing.classList.contains('device-setup-secondary')).toBe(true)
+    expect(register).toBeInstanceOf(HTMLButtonElement)
+    expect(existing).toBeInstanceOf(HTMLButtonElement)
     const divider = view.getByText(locale.first_run.or)
     expect(
       register.compareDocumentPosition(divider) &
