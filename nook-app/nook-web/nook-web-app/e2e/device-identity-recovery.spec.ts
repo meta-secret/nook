@@ -365,7 +365,6 @@ nativeTest.describe('native device passkey ceremonies', () => {
       )
       expect(authenticator.registrations()).toBe(0)
 
-      await page.getByTestId('device-protection-create-new-choice').click()
       await page.getByTestId('device-protection-setup-btn').click()
       await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -402,9 +401,6 @@ nativeTest.describe('native device passkey ceremonies', () => {
       ]) {
         await openProtection(page, url)
         await expect(page.getByRole('alert')).toHaveCount(0)
-        if (action === 'device-protection-setup-btn') {
-          await page.getByTestId('device-protection-create-new-choice').click()
-        }
         await page.getByTestId(action).click()
         await expect(page.getByRole('alert')).toHaveText(
           /blocked passkeys at this address.*localhost.*same port/i,
