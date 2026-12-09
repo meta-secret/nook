@@ -253,9 +253,15 @@ impl SupportedAppLocale {
 
     /// A saved application code takes precedence over ordered host language tags.
     pub fn preferred<'a>(saved: Option<&str>, tags: impl IntoIterator<Item = &'a str>) -> Self {
-        saved
-            .and_then(|value| Self::try_from(AppLocale::parse_app_locale(value)).ok())
-            .unwrap_or_else(|| Self::resolve(tags))
+        let saved = saved.map_or(AppLocale::Unsupported, AppLocale::parse_app_locale);
+        let selected = AppLocale::preferred(
+            saved,
+            tags.into_iter().map(AppLocale::resolve_app_locale_from_tag),
+        );
+        match selected {
+            AppLocale::Russian => Self::Russian,
+            AppLocale::English | AppLocale::Unsupported => Self::English,
+        }
     }
 
     #[must_use]
