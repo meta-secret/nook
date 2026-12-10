@@ -173,13 +173,15 @@ pub(super) struct Item {
     pub key_rotation: u32,
     #[serde(rename = "FolderID")]
     pub folder: Option<String>,
-    pub item_key: Option<String>,
+    #[serde(rename = "ItemKey")]
+    pub wrapped_key: Option<String>,
     pub content: String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub(super) struct Folders {
-    pub folders: Vec<Folder>,
+    #[serde(rename = "Folders")]
+    pub entries: Vec<Folder>,
     pub last_token: Option<String>,
     pub total: Option<usize>,
 }
@@ -191,7 +193,8 @@ pub(super) struct Folder {
     #[serde(rename = "ParentFolderID")]
     pub parent: Option<String>,
     pub key_rotation: u32,
-    pub folder_key: String,
+    #[serde(rename = "FolderKey")]
+    pub wrapped_key: String,
     pub content_format_version: u32,
     pub content: String,
 }
