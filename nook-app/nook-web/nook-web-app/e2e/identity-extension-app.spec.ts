@@ -157,6 +157,17 @@ class VaultAppsInventoryScenario {
     }
   }
 
+  /** An open vault names this browser after its browser and OS, "Chrome on
+   * Linux"; a keyring with no vault keeps the generic name. */
+  private get browserAppName(): RegExp {
+    switch (this.request.keyring) {
+      case KeyringSetup.WithVault:
+        return /Chrome on \w+/
+      case KeyringSetup.WithoutVault:
+        return /Nook in this browser/
+    }
+  }
+
   run = Effect.fnUntraced(function* (this: VaultAppsInventoryScenario) {
     const { page, browser, keyring } = this.request
     yield* Effect.promise(() => new ManualPasskeyScenario(page).prepare())
@@ -208,9 +219,7 @@ class VaultAppsInventoryScenario {
     }
     yield* Effect.promise(() => openKeysPage(page))
     const keys = page.getByTestId('identity-keys')
-    yield* Effect.promise(() =>
-      expect(keys).toContainText('Nook in this browser'),
-    )
+    yield* Effect.promise(() => expect(keys).toContainText(this.browserAppName))
     yield* Effect.promise(() => expect(keys).toContainText('Nook Extension'))
 
     // After a reload the identity unlocks again and still lists both apps.
@@ -222,9 +231,7 @@ class VaultAppsInventoryScenario {
     )
     yield* this.unlockAfterReload()
     yield* Effect.promise(() => openKeysPage(page))
-    yield* Effect.promise(() =>
-      expect(keys).toContainText('Nook in this browser'),
-    )
+    yield* Effect.promise(() => expect(keys).toContainText(this.browserAppName))
     yield* Effect.promise(() => expect(keys).toContainText('Nook Extension'))
   })
 }
