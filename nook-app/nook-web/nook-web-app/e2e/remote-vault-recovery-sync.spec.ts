@@ -8,6 +8,7 @@ import {
   createFirstRunKey,
   nameFirstVault,
   ManagePage,
+  openVaultPage,
   openManagePage,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   disableLoginAutoUnlock,
@@ -44,6 +45,11 @@ async function connectBackup(page: Page, target: LocalFileSyncE2eTarget) {
   await guide
     .getByTestId('add-device-skip')
     .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  // Skipping the device invite leads to the keyrings; the vault opens there.
+  await expect(page.getByTestId('identities-workspace')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await openVaultPage(page)
   await disableLoginAutoUnlock(page)
   await waitForLoadedSyncProviders(page)
 }

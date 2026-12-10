@@ -148,6 +148,10 @@ test('backs up the first local vault from its checklist and reopens the same vau
   expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
   await guide.getByTestId('add-device-skip').click()
+  // Skipping the device invite leads to the keyrings; the vault opens there.
+  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page).toHaveURL(/\/identities$/)
+  await openVaultPage(page)
   await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
   expect(await openStoreId(page)).toBe(storeId)
 
@@ -561,7 +565,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await disableLoginAutoUnlock(reader)
     await reader.reload()
     await (await expectSetupLocked(reader)).click()
-    await expect(storage).toBeVisible(timeout)
+    await passExtensionStep(reader)
     await discover()
     await use.click()
     await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
