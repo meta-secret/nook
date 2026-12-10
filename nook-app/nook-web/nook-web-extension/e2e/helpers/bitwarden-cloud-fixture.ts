@@ -6,6 +6,7 @@ import { extensionSessionDocument } from '../../src/lib/extension-session-docume
 export const fixtureAccount = {
   email: 'alice@example.com',
   clientId: 'user.7bdd08a2-280d-4dd0-8c5f-1987b22c3010',
+  otherClientId: 'user.91b5997c-c1fb-4315-a99c-42c27d6e9fb0',
   clientSecret: 'synthetic-client-secret',
   masterPassword: 'test-vault-password',
 }
@@ -54,7 +55,8 @@ function fixtureResponse(
     if (
       form.get('grant_type') === 'client_credentials' &&
       form.get('scope') === 'api' &&
-      form.get('client_id') === fixtureAccount.clientId &&
+      (form.get('client_id') === fixtureAccount.clientId ||
+        form.get('client_id') === fixtureAccount.otherClientId) &&
       form.get('client_secret') === fixtureAccount.clientSecret
     ) {
       return JSON.stringify({
