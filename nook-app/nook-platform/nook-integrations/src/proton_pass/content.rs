@@ -1,5 +1,5 @@
 //! Independent reader of the login subset of Proton Pass item-v1.proto.
-//! https://github.com/ProtonMail/WebClients/blob/main/packages/pass/types/protobuf/protos/item-v1.proto
+//! <https://github.com/ProtonMail/WebClients/blob/main/packages/pass/types/protobuf/protos/item-v1.proto>
 
 use super::ProtonImportError as Error;
 use nook_core::LoginSecret;
@@ -54,7 +54,7 @@ impl LoginContent {
         {
             return Ok(None);
         }
-        Ok(Some(login.take_secret(metadata, stable_id)))
+        login.take_secret(metadata, stable_id).map(Some)
     }
 }
 
@@ -123,14 +123,18 @@ struct Rule {
 }
 
 impl Login {
-    fn take_secret(&mut self, metadata: &mut Metadata, stable_id: &str) -> LoginSecret {
+    fn take_secret(
+        &mut self,
+        metadata: &mut Metadata,
+        stable_id: &str,
+    ) -> Result<LoginSecret, Error> {
         // Even the default rule can constrain protocol/port on the user's
         // device. Keep these values for display only. Notes do not contribute
         // to Nook fingerprints, so distinguish reused credentials by item.
         // Titles can change without changing the identity of the source login.
         let mut website_url = String::from("Proton Pass · ");
         for byte in Sha256::digest(stable_id.as_bytes()) {
-            let _ = write!(website_url, "{byte:02x}");
+            write!(website_url, "{byte:02x}").map_err(|_| Error::InvalidResponse)?;
         }
         let mut notes = mem::take(&mut metadata.note);
         if !notes.is_empty() {
@@ -154,21 +158,22 @@ impl Login {
         // The legacy list is a lossy projection when structured rules exist.
         if self.rules.is_empty() {
             for (index, url) in self.urls.iter().enumerate() {
-                let _ = write!(notes, "\n- url[{}]: ", index + 1);
+                write!(notes, "\n- url[{}]: ", index + 1).map_err(|_| Error::InvalidResponse)?;
                 notes.push_str(url);
             }
         } else {
             for (index, rule) in self.rules.iter().enumerate() {
-                let _ = write!(notes, "\n- url[{}] (mode {}): ", index + 1, rule.mode);
+                write!(notes, "\n- url[{}] (mode {}): ", index + 1, rule.mode)
+                    .map_err(|_| Error::InvalidResponse)?;
                 notes.push_str(&rule.url);
             }
         }
-        LoginSecret {
+        Ok(LoginSecret {
             website_url,
             username,
             password: mem::take(&mut self.password),
             notes,
-        }
+        })
     }
 }
 
