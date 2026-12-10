@@ -95,7 +95,7 @@ function renderFlow(
       ? {
           onBackToCloud: vi.fn(),
           preferredMountId: mount.id,
-          skipLabel: vault.t(I18N_KEYS.AddDeviceSkipToVault),
+          skipLabel: vault.t(I18N_KEYS.AddDeviceSkipToKeyrings),
         }
       : {}),
     onBack: vi.fn(),

@@ -433,10 +433,10 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   await createFirstCloudVault(page, 'Citadel')
   const createdWrites = await skipInvite(
     page,
-    enLocale.add_device.skip_to_vault,
+    enLocale.add_device.skip_to_keyrings,
   )
-  await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
-  await expect(page).toHaveURL(/\/vault$/)
+  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page).toHaveURL(/\/identities$/)
   const storeId = await openStoreId(page)
   expect(createdWrites).toEqual([])
   await page.reload()

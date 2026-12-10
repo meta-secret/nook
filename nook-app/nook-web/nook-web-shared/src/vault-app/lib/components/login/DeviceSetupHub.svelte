@@ -197,6 +197,11 @@
     onManageAccounts()
   }
 
+  function skipToKeyrings(): void {
+    vault.clearEnrollmentCode()
+    vault.openSection(WorkspaceSection.Identities)
+  }
+
   function syncCloudIntent(): void {
     const next = WorkspaceLocation.current(WorkspaceRoute.Setup).cloudPicker
     const leavingConsent =
@@ -724,14 +729,14 @@
   {:else}
     <AddDeviceFlow
       {vault}
-      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToVault)}
+      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToKeyrings)}
       {vaultName}
       {identityName}
       {deviceCount}
       {selectedCloud}
       preferredMountId={selected.id}
       onBackToCloud={editCloud}
-      onBack={onOpenVault}
+      onBack={skipToKeyrings}
       onOpenSync={editCloud}
       onManageAccounts={leaveForAccounts}
     />
