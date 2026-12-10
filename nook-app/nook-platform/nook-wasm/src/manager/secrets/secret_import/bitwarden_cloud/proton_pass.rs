@@ -9,7 +9,7 @@ use nook_core::SecretImportUnsupportedRecordCount;
 use nook_i18n::keys;
 use nook_integrations::proton_pass::{ProtonImport, ProtonImportPlan, ProtonRequest};
 use std::mem;
-use wasm_bindgen::{JsError, JsValue};
+use wasm_bindgen::JsError;
 use web_sys::{AbortSignal, Headers, RequestInit, Window};
 use zeroize::Zeroizing;
 
@@ -112,7 +112,7 @@ impl NookVaultManager {
         &mut self,
         source: NookProtonPassCloudImport,
         signal: &AbortSignal,
-    ) -> Result<NookImportResult, JsValue> {
+    ) -> Result<NookImportResult, JsError> {
         let NookProtonPassCloudImport {
             destination,
             mut plan,
@@ -148,7 +148,6 @@ impl NookVaultManager {
                     plan.skipped_deleted,
                 )
             })
-            .map_err(Into::into)
     }
 }
 
