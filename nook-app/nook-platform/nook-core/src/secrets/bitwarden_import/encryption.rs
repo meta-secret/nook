@@ -59,16 +59,15 @@ pub(super) struct EncryptedBitwardenExport {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct BitwardenKdf {
-    #[serde(alias = "kdf")]
-    kdf_type: u32,
-    #[serde(alias = "iterations")]
-    kdf_iterations: u32,
-    #[serde(default, alias = "memory")]
-    kdf_memory: BitwardenArgonParameter,
-    #[serde(default, alias = "parallelism")]
-    kdf_parallelism: BitwardenArgonParameter,
+    #[serde(rename = "kdfType", alias = "kdf")]
+    algorithm: u32,
+    #[serde(rename = "kdfIterations", alias = "iterations")]
+    iterations: u32,
+    #[serde(default, rename = "kdfMemory", alias = "memory")]
+    memory: BitwardenArgonParameter,
+    #[serde(default, rename = "kdfParallelism", alias = "parallelism")]
+    parallelism: BitwardenArgonParameter,
 }
 
 enum CheckedBitwardenKdf {
@@ -119,8 +118,8 @@ impl BitwardenKdf {
         salt: &str,
         password: &str,
     ) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
-        if matches!((self.kdf_type, &self.kdf_memory), (1, BitwardenArgonParameter::Declared(memory)) if *memory > 128)
-            || (self.kdf_type == 0 && self.kdf_iterations < 100_000)
+        if matches!((self.algorithm, &self.memory), (1, BitwardenArgonParameter::Declared(memory)) if *memory > 128)
+            || (self.algorithm == 0 && self.iterations < 100_000)
         {
             return Err(BitwardenImportError::encrypted(
                 "Unsupported direct-import KDF parameters.",
@@ -129,14 +128,14 @@ impl BitwardenKdf {
         self.derive_key(salt, password)
     }
     fn checked_kdf(&self) -> Result<CheckedBitwardenKdf, BitwardenImportError> {
-        match self.kdf_type {
+        match self.algorithm {
             0 => {
                 let iterations = BitwardenKdfRange {
                     name: "PBKDF2 iterations",
                     minimum: MIN_PBKDF2_ITERATIONS,
                     maximum: MAX_PBKDF2_ITERATIONS,
                 }
-                .validate(self.kdf_iterations)?;
+                .validate(self.iterations)?;
                 Ok(CheckedBitwardenKdf::Pbkdf2(iterations))
             }
             1 => {
@@ -145,19 +144,19 @@ impl BitwardenKdf {
                     minimum: MIN_ARGON2_MEMORY_MIB,
                     maximum: MAX_ARGON2_MEMORY_MIB,
                 }
-                .validate(self.kdf_memory.required("Argon2 memory")?)?;
+                .validate(self.memory.required("Argon2 memory")?)?;
                 let iterations = BitwardenKdfRange {
                     name: "Argon2 iterations",
                     minimum: MIN_ARGON2_ITERATIONS,
                     maximum: MAX_ARGON2_ITERATIONS,
                 }
-                .validate(self.kdf_iterations)?;
+                .validate(self.iterations)?;
                 let parallelism = BitwardenKdfRange {
                     name: "Argon2 parallelism",
                     minimum: 1,
                     maximum: MAX_ARGON2_PARALLELISM,
                 }
-                .validate(self.kdf_parallelism.required("Argon2 parallelism")?)?;
+                .validate(self.parallelism.required("Argon2 parallelism")?)?;
                 let memory_cost_kib = memory_mib.checked_mul(1_024).ok_or_else(|| {
                     BitwardenImportError::encrypted("Argon2 memory is too large.")
                 })?;
@@ -476,10 +475,10 @@ mod tests {
             ),
         ] {
             let mut export = EncryptedBitwardenExport::fixture()?;
-            export.kdf.kdf_type = 1;
-            export.kdf.kdf_memory = memory;
-            export.kdf.kdf_iterations = iterations;
-            export.kdf.kdf_parallelism = parallelism;
+            export.kdf.algorithm = 1;
+            export.kdf.memory = memory;
+            export.kdf.iterations = iterations;
+            export.kdf.parallelism = parallelism;
             match export.check(BitwardenExportAccess::PasswordProvided("password")) {
                 Err(BitwardenImportError::InvalidEncryptedExport(message)) => {
                     assert_eq!(message, expected);
@@ -497,10 +496,10 @@ mod tests {
             password_protected: true,
             salt: "test_key".to_owned(),
             kdf: super::BitwardenKdf {
-                kdf_type: 1,
-                kdf_iterations: 4,
-                kdf_memory: BitwardenArgonParameter::Declared(32),
-                kdf_parallelism: BitwardenArgonParameter::Declared(2),
+                algorithm: 1,
+                iterations: 4,
+                memory: BitwardenArgonParameter::Declared(32),
+                parallelism: BitwardenArgonParameter::Declared(2),
             },
             enc_key_validation: String::new(),
             data: String::new(),
