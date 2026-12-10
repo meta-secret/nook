@@ -156,13 +156,26 @@ describe('SecretDetailRow login card title', () => {
     )
   })
 
-  test('keeps the website when the username is empty', () => {
+  test('does not repeat a website that is only the heading again', () => {
+    for (const url of [
+      'https://google.com',
+      'https://www.google.com/',
+      'Google.com',
+    ]) {
+      const view = renderCollapsed(loginItem(url, 'google.com', 'ffffff'))
+
+      expect(factTexts(view)).toEqual(['ffffff'])
+      view.unmount()
+    }
+  })
+
+  test('shows a path or another subdomain the heading leaves out', () => {
     const view = renderCollapsed(
-      loginItem('https://example.com', 'example.com', ''),
+      loginItem('https://accounts.google.com/signin', 'google.com', ''),
     )
 
     expect(view.queryByTestId('secret-row-fact-username')).not.toBeTruthy()
-    expect(factTexts(view)).toEqual(['example.com'])
+    expect(factTexts(view)).toEqual(['accounts.google.com/signin'])
   })
 })
 

@@ -262,7 +262,7 @@ export class SecretItemView {
           { field: SecretRowFactField.Username, text: item.username.trim() },
           {
             field: SecretRowFactField.Website,
-            text: SecretItemView.bareUrl(item.websiteUrl),
+            text: this.websiteDetail(),
           },
         ];
       case SecretType.CreditCard:
@@ -391,6 +391,22 @@ export class SecretItemView {
         return I18N_KEYS.VaultFieldsFileSize;
       case SecretRowFactField.Summary:
         return this.typeLabelKey;
+    }
+  }
+
+  /** The login's address when it says more than the host in the heading:
+   * a path, or another subdomain. */
+  private websiteDetail(): string {
+    const { item } = this.subject;
+    const host = item.websiteHost.trim();
+    const url = SecretItemView.bareUrl(item.websiteUrl);
+    if (!host) return "";
+    switch (url.toLowerCase()) {
+      case host:
+      case `www.${host}`:
+        return "";
+      default:
+        return url;
     }
   }
 
