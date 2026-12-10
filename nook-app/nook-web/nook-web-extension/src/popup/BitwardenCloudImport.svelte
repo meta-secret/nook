@@ -34,7 +34,7 @@
     vaults: PairedVaultSummary[]
   } = $props()
 
-  type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]
+  type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]['input']
   type ImportResponse = Awaited<ReturnType<typeof bitwardenCloudImport.run>>
   let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
   let vaultStoreId = $state('')
@@ -106,7 +106,10 @@
         clientSecret: clientSecret.take(),
         masterPassword: masterPassword.take(),
       }
-      const result = await bitwardenCloudImport.run(request, lifetime.signal)
+      const result = await bitwardenCloudImport.run({
+        input: request,
+        signal: lifetime.signal,
+      })
       if (!lifetime.signal.aborted) outcome = result
     } catch {
       if (!lifetime.signal.aborted)
