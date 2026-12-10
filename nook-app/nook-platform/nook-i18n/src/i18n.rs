@@ -703,6 +703,25 @@ mod tests {
     }
 
     #[test]
+    fn direct_import_title_uses_the_extension_catalog_and_english_fallback() {
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "ru",
+                key: DirectImportKey::ProtonPassTitle
+            }),
+            "Импорт из Proton Pass"
+        );
+        assert_eq!(
+            TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+                catalog_json: "{}",
+                locale: "ru",
+                key: DirectImportKey::ProtonPassTitle
+            }),
+            "Import from Proton Pass"
+        );
+    }
+
+    #[test]
     fn test_extension_catalog_keys_and_english_fallback() {
         assert_eq!(
             TranslationCatalog::translate(TranslateRequest {
