@@ -141,7 +141,9 @@ impl ImportConsent {
                 region,
                 credentials,
             } => Ok((region, credentials)),
-            _ => Err(NookBitwardenCloudFailure::failure()),
+            ImportPurpose::ProtonPassReadOnlyImport { .. } => {
+                Err(NookBitwardenCloudFailure::failure())
+            }
         }
     }
 
@@ -153,7 +155,7 @@ impl ImportConsent {
     ) -> Result<CredentialText, JsError> {
         match Self::open_purpose(sealed, recipient, destination, now_ms)? {
             ImportPurpose::ProtonPassReadOnlyImport { token } => Ok(token),
-            _ => Err(NookBitwardenCloudFailure::failure()),
+            ImportPurpose::BitwardenCloudImport { .. } => Err(NookBitwardenCloudFailure::failure()),
         }
     }
 }
