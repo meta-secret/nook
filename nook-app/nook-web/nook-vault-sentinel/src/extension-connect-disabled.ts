@@ -1,3 +1,4 @@
+import type { DirectImportIntent } from "$web-shared/extension/companion-launcher-message";
 import { I18N_KEYS } from "../../nook-web-shared/src/generated/i18n-keys";
 
 import type { ExtensionConnectRequestFor } from "$web-shared/extension/extension-connect-types";
@@ -86,6 +87,10 @@ export const extensionConnectionBrowser = {
     throw new Error(I18N_KEYS.ErrorsValidationSentinelExtensionForbidden);
   },
   openInstalledExtension,
+  async openDirectImport(intent: DirectImportIntent): Promise<boolean> {
+    void intent;
+    return false;
+  },
   openExtensionSidePanel,
   async deliverExtensionPairingApproval(
     _request: ExtensionPairingApprovalDelivery,
