@@ -58,7 +58,7 @@ test.each([en, ru])(
     expect(benefits.map((item) => item.textContent?.trim())).toEqual([
       labels.guide.extension_sign_in,
       labels.guide.extension_save,
-      labels.guide.extension_own_key,
+      labels.guide.extension_right_site,
     ])
     expect(
       benefitList.compareDocumentPosition(install) &

@@ -1291,7 +1291,7 @@ export const I18N_KEYS = {
   FirstRunGuideExtensionBenefit: 'first_run.guide.extension_benefit',
   FirstRunGuideExtensionInstall: 'first_run.guide.extension_install',
   FirstRunGuideExtensionLater: 'first_run.guide.extension_later',
-  FirstRunGuideExtensionOwnKey: 'first_run.guide.extension_own_key',
+  FirstRunGuideExtensionRightSite: 'first_run.guide.extension_right_site',
   FirstRunGuideExtensionSave: 'first_run.guide.extension_save',
   FirstRunGuideExtensionSignIn: 'first_run.guide.extension_sign_in',
   FirstRunGuideExtensionSkip: 'first_run.guide.extension_skip',

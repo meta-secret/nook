@@ -441,7 +441,7 @@
       "extension_later": "Install the browser extension later from your keyring.",
       "extension_sign_in": "Signs you in on sites: passwords, 2FA codes, passkeys",
       "extension_save": "Offers to save new logins as you sign in",
-      "extension_own_key": "Its own device key — revoke it anytime",
+      "extension_right_site": "Fills only on the site you saved it for, never on look-alikes",
       "use_local": "Use this device only",
       "discover_benefit": "Find your keyrings or create a new one to sync across devices.",
       "create_cloud_vault": "Create vault & sync",

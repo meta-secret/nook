@@ -6,10 +6,10 @@ install it, then choose where the keyring is kept. -->
     ArrowUpRight,
     ChevronRight,
     Cloud,
-    KeyRound,
     LogIn,
     Puzzle,
     Save,
+    ShieldCheck,
     Smartphone,
   } from '@lucide/svelte'
   import FirstRunVaultStep from './FirstRunVaultStep.svelte'
@@ -58,7 +58,7 @@ install it, then choose where the keyring is kept. -->
   const extensionBenefits = [
     { key: I18N_KEYS.FirstRunGuideExtensionSignIn, icon: LogIn },
     { key: I18N_KEYS.FirstRunGuideExtensionSave, icon: Save },
-    { key: I18N_KEYS.FirstRunGuideExtensionOwnKey, icon: KeyRound },
+    { key: I18N_KEYS.FirstRunGuideExtensionRightSite, icon: ShieldCheck },
   ] as const
 
   function passExtension(): void {
