@@ -45,7 +45,9 @@
     "importing": "Импорт…",
     "failed": "Не удалось импортировать данные Bitwarden: {error}",
     "result_imported": "Импортировано записей: {count}.",
-    "result_skipped": "Пропущено неподдерживаемых или неполных элементов: {unsupported}; дубликатов: {duplicates}."
+    "result_skipped": "Пропущено неподдерживаемых или неполных элементов: {unsupported}; дубликатов: {duplicates}.",
+    "open_extension": "Импортировать напрямую через расширение Nook",
+    "extension_unavailable": "Не удалось открыть расширение Nook. Проверьте, что оно доступно в этом браузере."
   },
   "keepassxc_import": {
     "source": "KeePassXC",

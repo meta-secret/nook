@@ -326,6 +326,31 @@ describe('external companion routing', () => {
     expect(sendResponse).toHaveBeenCalledWith({ ok: true })
   })
 
+  test('opens only the credential-free import screen from the trusted Simple Vault', async () => {
+    openCompanionLauncher.mockClear()
+    const { ExternalCompanionRouter } =
+      await import('../src/background/service-worker/external-companion-routing')
+    const { ExtensionSessionLifecycle } =
+      await import('../src/background/service-worker/session-lifecycle')
+    const sendResponse = mock(() => {})
+    const request = {
+      dependencies: externalDependencies,
+      message: {
+        type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
+        payload: { intent: OpenCompanionLauncherIntent.BitwardenImport },
+      },
+      sender: { id: 'simple-vault', url: 'https://simple.example.test/' },
+      sendResponse,
+    }
+    expect(await new ExternalCompanionRouter(request).route()).toBe(true)
+    await flushResponses()
+    expect(openCompanionLauncher).toHaveBeenCalledWith({
+      intent: OpenCompanionLauncherIntent.BitwardenImport,
+      source: ExtensionSessionLifecycle.directEntrySource(),
+    })
+    expect(sendResponse).toHaveBeenCalledWith({ ok: true })
+  })
+
   test('refreshes cached surfaces after an external pairing import', async () => {
     const importPairingAfterCompanionReady = mock(() =>
       Promise.resolve({ ok: true as const, eventCount: 1 }),
