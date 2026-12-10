@@ -19,6 +19,8 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { requireButtonElement, requireInputElement } from '../test-dom-helpers'
 import { en, ru } from '../../fixtures/locales'
 import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
+import { extensionSetupBrowser } from '$lib/app/extension-setup'
+import { extensionConnectionBrowser } from '$lib/extension/connect'
 import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
 import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'
 import GoogleAuthenticatorImportPanel from '$lib/components/GoogleAuthenticatorImportPanel.svelte'
@@ -99,13 +101,24 @@ test('follows the extension appearing and leaving while the Bitwarden panel stay
     isSaving: false,
     onImport: async () => importResult(),
   })
-  expect(view.queryByTestId('bitwarden-cloud-open')).toBeFalsy()
+  const installer = vi.spyOn(extensionSetupBrowser, 'openExtensionInstaller').mockResolvedValue()
+  const launcher = vi.spyOn(extensionConnectionBrowser, 'openBitwardenImport').mockResolvedValue(true)
+  onTestFinished(() => { installer.mockRestore(); launcher.mockRestore() })
+  const direct = view.getByTestId('bitwarden-cloud-open')
+  await fireEvent.click(direct)
+  expect(view.getByTestId('bitwarden-cloud-extension-required')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('bitwarden-cloud-install'))
+  expect(installer).toHaveBeenCalledOnce()
+  expect(launcher).not.toHaveBeenCalled()
 
   document.documentElement.setAttribute(presence, 'abcdefghijklmnopabcdefghijklmnop')
-  await view.findByTestId('bitwarden-cloud-open')
+  await waitFor(() => expect(view.queryByTestId('bitwarden-cloud-install')).toBeFalsy())
+  await fireEvent.click(direct)
+  expect(launcher).toHaveBeenCalledOnce()
 
   document.documentElement.removeAttribute(presence)
-  await waitFor(() => expect(view.queryByTestId('bitwarden-cloud-open')).toBeFalsy())
+  await view.findByTestId('bitwarden-cloud-install')
+  expect(view.getByTestId('bitwarden-cloud-open')).toBe(direct)
 })
 
 describe('passkey import feedback', () => {

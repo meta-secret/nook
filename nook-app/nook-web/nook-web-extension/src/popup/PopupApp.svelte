@@ -356,8 +356,8 @@
   }
 </script>
 
-{#if showToolbarMenu && launcherIntent === OpenCompanionLauncherIntent.BitwardenImport}
-  <BitwardenCloudImport {i18n} vaults={vaults.kind === PairedVaultsLoadKind.Ready ? vaults.connections.vaults.filter((vault) => vault.deviceId === activeDeviceId) : []} />
+{#if showToolbarMenu && launcherIntent === OpenCompanionLauncherIntent.BitwardenImport && pairingCandidate.kind === PairingCandidateKind.Selected}
+  <BitwardenCloudImport {i18n} device={pairingCandidate.device} vaults={vaults.kind === PairedVaultsLoadKind.Ready ? vaults.connections.vaults.filter((vault) => vault.deviceId === activeDeviceId) : []} />
 {:else if showToolbarMenu}
   <main class="toolbar-menu" data-testid="extension-toolbar-menu">
     <header class="companion-header">

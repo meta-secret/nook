@@ -342,7 +342,7 @@
     },
     "bitwarden_cloud": {
       "title": "Import from Bitwarden Cloud",
-      "description": "Import personal logins from Bitwarden accounts that use V1 encryption. Nook decrypts them in this extension. V2 encryption, organization and deleted items, attachments, and passkeys are unsupported.",
+      "description": "Import personal logins from Bitwarden accounts that use V1 encryption. Nook decrypts them in this extension. V2 encryption, organization, archived and deleted items, attachments, and passkeys are unsupported.",
       "destination": "Destination Nook vault",
       "region": "Bitwarden account region",
       "region_us": "United States (.com)",
@@ -360,7 +360,9 @@
       "skipped": "Skipped {duplicates} duplicates, {organization} organization items, {deleted} deleted items and {unsupported} unsupported items.",
       "no_vault": "Pair a Nook vault with the unlocked extension identity to import personal logins.",
       "none_imported": "No personal logins were imported. Only items with supported V1 encryption can be copied.",
-      "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault."
+      "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault.",
+      "session_ended": "Your Nook session changed. Start a new import to check the unlocked identity again.",
+      "restart": "Start a new import"
     }
   }
 }

@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
+  import {
+    extensionWasmRuntime,
+    ExtensionSessionDeviceStateKind,
+    type ExtensionSessionDeviceWire,
+  } from '../lib/nook-wasm'
+  import { ImportSession } from './import-session'
   import {
     I18N_KEYS,
     type I18nKey,
@@ -16,8 +23,10 @@
   let {
     i18n,
     vaults,
+    device,
   }: {
     i18n: ExtensionI18n
+    device: ExtensionSessionDeviceWire
     vaults: PairedVaultSummary[]
   } = $props()
 
@@ -29,7 +38,31 @@
   const clientId = new ImportInput()
   const clientSecret = new ImportInput()
   const masterPassword = new ImportInput()
+  let session = $state<'checking' | 'ready' | 'ended'>('checking')
   let submitting = $state(false)
+  onMount(() => {
+    const request: ConstructorParameters<typeof ImportSession>[0] = {
+      hasCurrentDevice: async () => {
+        const active = await extensionWasmRuntime.extensionSessionDevice()
+        return (
+          active.kind === ExtensionSessionDeviceStateKind.Active &&
+          active.device.deviceId === device.deviceId &&
+          active.device.devicePublicKey === device.devicePublicKey &&
+          active.device.deviceSigningPublicKey === device.deviceSigningPublicKey
+        )
+      },
+      confirmed: () => {
+        session = 'ready'
+      },
+      ended: () => {
+        clearFields()
+        vaultStoreId = ''
+        outcome = false
+        session = 'ended'
+      },
+    }
+    return new ImportSession(request).follow()
+  })
   let outcome = $state<ImportResponse | false>(false)
   const destination = $derived(
     vaults.find((vault) => vault.vaultStoreId === vaultStoreId),
@@ -53,7 +86,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (!destination || submitting) return
+    if (session !== 'ready' || !destination || submitting) return
     submitting = true
     outcome = false
     try {
@@ -99,16 +132,21 @@
   }
 </script>
 
-<svelte:window onpagehide={clearFields} />
-
 <main class="device-setup">
   <h1>{t(I18N_KEYS.ExtensionBitwardenCloudTitle)}</h1>
   <p class="companion-description">
     {t(I18N_KEYS.ExtensionBitwardenCloudDescription)}
   </p>
-  {#if vaults.length === 0}
+  {#if session === 'ended'}
+    <p role="status" data-testid="bitwarden-cloud-session-ended">
+      {t(I18N_KEYS.ExtensionBitwardenCloudSessionEnded)}
+    </p>
+    <button type="button" onclick={() => window.location.reload()}
+      >{t(I18N_KEYS.ExtensionBitwardenCloudRestart)}</button
+    >
+  {:else if session === 'ready' && vaults.length === 0}
     <p role="status">{t(I18N_KEYS.ExtensionBitwardenCloudNoVault)}</p>
-  {:else}
+  {:else if session === 'ready'}
     <form
       autocomplete="off"
       onsubmit={submit}
@@ -229,7 +267,7 @@
       </button>
     </form>
   {/if}
-  {#if outcome && outcome.kind === 'Imported'}
+  {#if session === 'ready' && outcome && outcome.kind === 'Imported'}
     <div
       role="status"
       data-testid="bitwarden-cloud-result"
@@ -243,11 +281,11 @@
       </p>
       <p>{skippedMessage(outcome)}</p>
     </div>
-  {:else if outcome && outcome.kind === 'UnsupportedEncryption'}
+  {:else if session === 'ready' && outcome && outcome.kind === 'UnsupportedEncryption'}
     <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
       {t(I18N_KEYS.ExtensionBitwardenCloudUnsupportedEncryption)}
     </p>
-  {:else if outcome}
+  {:else if session === 'ready' && outcome}
     <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
       {t(I18N_KEYS.ExtensionBitwardenCloudFailed)}
     </p>
