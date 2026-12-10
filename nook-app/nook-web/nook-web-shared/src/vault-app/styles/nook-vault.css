@@ -399,7 +399,7 @@
   }
   .nk-vault-item {
     display: grid;
-    grid-template-columns: 2.25rem minmax(0, 1fr);
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.75rem;
     width: 100%;
@@ -407,6 +407,31 @@
     padding: 0.75rem 0.875rem;
     text-align: left;
     cursor: pointer;
+  }
+  /* Second line of a list row: each fact led by the glyph that names it. */
+  .nk-row-facts {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem 0.875rem;
+    min-width: 0;
+    margin-top: 0.125rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  .nk-row-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    min-width: 0;
+  }
+  .nk-row-fact > svg {
+    flex: none;
+    opacity: 0.7;
+  }
+  .nk-row-type {
+    align-self: start;
+    margin-top: 0.1875rem;
   }
   .nk-vault-item:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--muted) 50%, var(--card));

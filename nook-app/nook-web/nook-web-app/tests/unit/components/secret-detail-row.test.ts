@@ -95,6 +95,12 @@ function renderCollapsed(item: NookSecretListItem) {
   })
 }
 
+function factTexts(view: ReturnType<typeof renderCollapsed>): string[] {
+  return view
+    .queryAllByTestId('secret-row-fact-text')
+    .map((fact) => fact.textContent)
+}
+
 describe('SecretDetailRow authenticator recovery codes', () => {
   test('keeps legacy recovery codes masked until reveal, then displays them', async () => {
     const view = render(SecretDetailRow, authenticatorProps())
@@ -117,7 +123,7 @@ describe('SecretDetailRow authenticator recovery codes', () => {
 })
 
 describe('SecretDetailRow login card title', () => {
-  test('uses the domain as the heading and the account as secondary text', () => {
+  test('uses the domain as the heading, then the account and the website', () => {
     const view = renderCollapsed(
       loginItem('https://www.example.com/login', 'example.com'),
     )
@@ -125,8 +131,12 @@ describe('SecretDetailRow login card title', () => {
     expect(view.getByTestId('secret-row-heading').textContent).toBe(
       'example.com',
     )
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
+    expect(factTexts(view)).toEqual([
       'alice@example.com',
+      'www.example.com/login',
+    ])
+    expect(view.getByTestId('secret-row-type').textContent).toBe(
+      I18N_KEYS.VaultTypesLogin,
     )
   })
 
@@ -146,12 +156,13 @@ describe('SecretDetailRow login card title', () => {
     )
   })
 
-  test('omits the account subtitle when the username is empty', () => {
+  test('keeps the website when the username is empty', () => {
     const view = renderCollapsed(
       loginItem('https://example.com', 'example.com', ''),
     )
 
-    expect(view.queryByTestId('secret-row-account')).not.toBeTruthy()
+    expect(view.queryByTestId('secret-row-fact-username')).not.toBeTruthy()
+    expect(factTexts(view)).toEqual(['example.com'])
   })
 })
 
@@ -183,9 +194,7 @@ describe('SecretDetailRow list facts', () => {
       }),
     )
 
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
-      '•••• 4242 · 03/28 · Alice Doe',
-    )
+    expect(factTexts(view)).toEqual(['•••• 4242', '03/28', 'Alice Doe'])
   })
 
   test('adds the size of an attached file', () => {
@@ -199,9 +208,7 @@ describe('SecretDetailRow list facts', () => {
       }),
     )
 
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
-      'passport.pdf · 2.0 KB',
-    )
+    expect(factTexts(view)).toEqual(['passport.pdf', '2.0 KB'])
   })
 
   test('says when an API key expires', () => {
@@ -214,16 +221,15 @@ describe('SecretDetailRow list facts', () => {
       }),
     )
 
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
-      I18N_KEYS.VaultFieldsRowExpires,
-    )
+    expect(factTexts(view)).toEqual([I18N_KEYS.VaultFieldsRowExpires])
   })
 
   test('counts the recovery codes of an authenticator', () => {
     const view = renderCollapsed(authenticatorItem)
 
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
-      `alice@example.com · ${I18N_KEYS.VaultFieldsRowRecoveryCodes}`,
-    )
+    expect(factTexts(view)).toEqual([
+      'alice@example.com',
+      I18N_KEYS.VaultFieldsRowRecoveryCodes,
+    ])
   })
 })

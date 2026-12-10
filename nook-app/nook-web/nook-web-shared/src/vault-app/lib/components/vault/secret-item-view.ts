@@ -1,7 +1,14 @@
 import type { Component } from "svelte";
 import {
   Braces,
+  CalendarClock,
   CreditCard,
+  FileText,
+  HardDrive,
+  Hash,
+  Info,
+  LifeBuoy,
+  Link,
   Globe,
   IdCard,
   KeyRound,
@@ -26,7 +33,25 @@ export type SecretItemViewSubject = {
 };
 
 const MASK = "••••";
-const FACT_SEPARATOR = " · ";
+
+/** What a fact on the second line of a list row is about. */
+export enum SecretRowFactField {
+  Username = "username",
+  Website = "website",
+  CardNumber = "card-number",
+  Expiry = "expiry",
+  Cardholder = "cardholder",
+  Account = "account",
+  RecoveryCodes = "recovery-codes",
+  FileName = "file-name",
+  FileSize = "file-size",
+  Summary = "summary",
+}
+
+export type SecretRowFact = {
+  readonly field: SecretRowFactField;
+  readonly text: string;
+};
 
 /** What the leading tile of a list row shows. */
 export enum SecretRowGlyphKind {
@@ -224,25 +249,36 @@ export class SecretItemView {
     return { kind: SecretRowGlyphKind.Icon, icon: this.icon };
   }
 
-  /** Second line in the list: the facts that tell this item apart. */
-  get subtitle(): string {
-    return this.facts()
-      .filter((fact) => fact)
-      .join(FACT_SEPARATOR);
+  /** Second line in the list: labeled facts that tell this item apart. */
+  get facts(): readonly SecretRowFact[] {
+    return this.factCandidates().filter((fact) => fact.text);
   }
 
-  private facts(): readonly string[] {
+  private factCandidates(): readonly SecretRowFact[] {
     const { item, vault } = this.subject;
     switch (item.type) {
       case SecretType.Login:
-        return [item.username.trim()];
+        return [
+          { field: SecretRowFactField.Username, text: item.username.trim() },
+          {
+            field: SecretRowFactField.Website,
+            text: SecretItemView.bareUrl(item.websiteUrl),
+          },
+        ];
       case SecretType.CreditCard:
         return [
-          item.title.trim() && item.last4.trim()
-            ? `${MASK} ${item.last4.trim()}`
-            : "",
-          this.cardExpiration(),
-          item.cardholderName.trim(),
+          {
+            field: SecretRowFactField.CardNumber,
+            text:
+              item.title.trim() && item.last4.trim()
+                ? `${MASK} ${item.last4.trim()}`
+                : "",
+          },
+          { field: SecretRowFactField.Expiry, text: this.cardExpiration() },
+          {
+            field: SecretRowFactField.Cardholder,
+            text: item.cardholderName.trim(),
+          },
         ];
       case SecretType.Authenticator: {
         const codesArgs: Parameters<typeof vault.t>[0] = {
@@ -250,26 +286,49 @@ export class SecretItemView {
           replacements: { count: String(item.backupCodeCount) },
         };
         return [
-          item.issuer.trim() ? item.account.trim() : "",
-          item.backupCodeCount > 0 ? vault.t(codesArgs) : "",
+          {
+            field: SecretRowFactField.Account,
+            text: item.issuer.trim() ? item.account.trim() : "",
+          },
+          {
+            field: SecretRowFactField.RecoveryCodes,
+            text: item.backupCodeCount > 0 ? vault.t(codesArgs) : "",
+          },
         ];
       }
       case SecretType.Passkey:
-        return [item.rpId.trim() ? this.summary : ""];
+        return [
+          {
+            field: SecretRowFactField.Account,
+            text: item.rpId.trim() ? this.summary : "",
+          },
+        ];
       case SecretType.ApiKey: {
         const expiresAt = item.expiresAt.trim();
         const expiresArgs: Parameters<typeof vault.t>[0] = {
           key: I18N_KEYS.VaultFieldsRowExpires,
           replacements: { date: expiresAt },
         };
-        return [expiresAt ? vault.t(expiresArgs) : ""];
+        return [
+          {
+            field: SecretRowFactField.Expiry,
+            text: expiresAt ? vault.t(expiresArgs) : "",
+          },
+        ];
       }
       case SecretType.FileAttachment:
         return [
-          item.title.trim() && item.fileName.trim() !== item.title.trim()
-            ? item.fileName.trim()
-            : "",
-          item.sizeBytes > 0 ? formatFileSize(item.sizeBytes) : "",
+          {
+            field: SecretRowFactField.FileName,
+            text:
+              item.title.trim() && item.fileName.trim() !== item.title.trim()
+                ? item.fileName.trim()
+                : "",
+          },
+          {
+            field: SecretRowFactField.FileSize,
+            text: item.sizeBytes > 0 ? formatFileSize(item.sizeBytes) : "",
+          },
         ];
       case SecretType.SeedPhrase:
       case SecretType.SecureNote:
@@ -279,8 +338,68 @@ export class SecretItemView {
       case SecretType.IdentityDocument:
       case SecretType.InternationalAccount:
       case SecretType.DomesticAccount:
-        return [this.distinctSummary()];
+        return [
+          { field: SecretRowFactField.Summary, text: this.distinctSummary() },
+        ];
     }
+  }
+
+  /** Glyph that labels a fact on the second line of a row. */
+  static factIcon(field: SecretRowFactField): Component {
+    switch (field) {
+      case SecretRowFactField.Username:
+      case SecretRowFactField.Account:
+      case SecretRowFactField.Cardholder:
+        return UserRound;
+      case SecretRowFactField.Website:
+        return Link;
+      case SecretRowFactField.CardNumber:
+        return Hash;
+      case SecretRowFactField.Expiry:
+        return CalendarClock;
+      case SecretRowFactField.RecoveryCodes:
+        return LifeBuoy;
+      case SecretRowFactField.FileName:
+        return FileText;
+      case SecretRowFactField.FileSize:
+        return HardDrive;
+      case SecretRowFactField.Summary:
+        return Info;
+    }
+  }
+
+  /** Name of a fact for assistive technology and the hover hint. */
+  factLabelKey(field: SecretRowFactField): string {
+    switch (field) {
+      case SecretRowFactField.Username:
+        return I18N_KEYS.VaultFieldsUsername;
+      case SecretRowFactField.Website:
+        return I18N_KEYS.VaultFieldsWebsiteLabel;
+      case SecretRowFactField.CardNumber:
+        return I18N_KEYS.VaultFieldsCardNumber;
+      case SecretRowFactField.Expiry:
+        return I18N_KEYS.VaultFieldsExpiration;
+      case SecretRowFactField.Cardholder:
+        return I18N_KEYS.VaultFieldsCardholderName;
+      case SecretRowFactField.Account:
+        return I18N_KEYS.VaultFieldsAccount;
+      case SecretRowFactField.RecoveryCodes:
+        return I18N_KEYS.VaultFieldsBackupCodes;
+      case SecretRowFactField.FileName:
+        return I18N_KEYS.VaultFieldsFileName;
+      case SecretRowFactField.FileSize:
+        return I18N_KEYS.VaultFieldsFileSize;
+      case SecretRowFactField.Summary:
+        return this.typeLabelKey;
+    }
+  }
+
+  /** A website as people read it: without the scheme or a closing slash. */
+  private static bareUrl(url: string): string {
+    return url
+      .trim()
+      .replace(/^[a-z][a-z\d+.-]*:\/\//i, "")
+      .replace(/\/$/, "");
   }
 
   /** Card expiry as MM/YY, or whichever half is known. */

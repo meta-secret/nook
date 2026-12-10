@@ -497,9 +497,11 @@ test.describe('local vault', () => {
     await expect(loginGroup.getByTestId('secret-row-heading')).toHaveText(
       'login.example.com',
     )
-    await expect(loginGroup.getByTestId('secret-row-account')).toHaveText(
-      'alice',
-    )
+    await expect(
+      loginGroup
+        .getByTestId('secret-row-fact-username')
+        .getByTestId('secret-row-fact-text'),
+    ).toHaveText('alice')
     await expandSecretRow(page, 'alice')
     await expect(page.getByTestId('vault-group-login')).toContainText(
       'login.example.com',

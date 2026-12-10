@@ -101,17 +101,28 @@
           class="block truncate text-[0.9375rem] font-medium text-foreground"
           data-testid="secret-row-heading">{view.title}</span
         >
-        {#if view.subtitle}
-          <span
-            class="block truncate text-[0.8125rem] text-muted-foreground"
-            data-testid="secret-row-account">{view.subtitle}</span
-          >
-        {:else}
-          <span class="block truncate text-[0.8125rem] text-muted-foreground"
-            >{vault.t(view.typeLabelKey)}</span
-          >
+        {#if view.facts.length > 0}
+          <span class="nk-row-facts" data-testid="secret-row-facts">
+            {#each view.facts as fact (fact.field)}
+              {@const FactIcon = SecretItemView.factIcon(fact.field)}
+              {@const factLabel = vault.t(view.factLabelKey(fact.field))}
+              <span
+                class="nk-row-fact"
+                title={factLabel}
+                data-testid="secret-row-fact-{fact.field}"
+                ><FactIcon class="size-3" aria-hidden="true" /><span
+                  class="sr-only">{factLabel}:</span
+                ><span class="truncate" data-testid="secret-row-fact-text"
+                  >{fact.text}</span
+                ></span
+              >
+            {/each}
+          </span>
         {/if}
       </span>
+      <span class="nk-tag nk-row-type" data-testid="secret-row-type"
+        >{vault.t(view.typeLabelKey)}</span
+      >
     </button>
     {#if expanded}
       <SecretDetail
