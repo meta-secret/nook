@@ -118,6 +118,59 @@ test('the key shortcut opens only the selected Bitwarden web vault settings', ()
   )
 })
 
+test('multiple paired vaults require an explicit choice and seal only the chosen grant', async () => {
+  const first = {
+    vaultStoreId: 'store_default',
+    vaultName: 'Default',
+    deviceId: 'device',
+    identityLabel: 'Local',
+    isDefault: true,
+    fillsPasswords: true,
+    managesPasskeys: false,
+  }
+  const second = {
+    ...first,
+    vaultStoreId: 'store_selected',
+    vaultName: 'Selected',
+    isDefault: false,
+  }
+  const vaults = [first, second]
+  const observed: string[] = []
+  const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
+    async seal({ input }) {
+      observed.push(input.vaultStoreId)
+      return 'sealed'
+    },
+    async send(message) {
+      observed.push(message.payload.vaultStoreId)
+      return { kind: BitwardenCloudOutcome.Rejected }
+    },
+  }
+  const popup = new BitwardenPopupImport(dependencies)
+  const selection = { vaults, vaultStoreId: '' }
+  expect(popup.destination(selection)).toBeUndefined()
+  selection.vaultStoreId = second.vaultStoreId
+  const selected = popup.destination(selection)
+  expect(selected).toBe(second)
+  if (!selected) throw new Error('selected grant missing')
+  const input: BitwardenPopupInput = {
+    vaultStoreId: selected.vaultStoreId,
+    region: BitwardenCloudRegion.Us,
+    clientId: 'user.synthetic',
+    clientSecret: 'synthetic',
+    masterPassword: 'synthetic',
+  }
+  const request = { input, signal: new AbortController().signal }
+  await popup.run(request)
+  expect(observed).toEqual([second.vaultStoreId, second.vaultStoreId])
+  selection.vaults = [first]
+  expect(popup.destination(selection)).toBeUndefined()
+  selection.vaultStoreId = ''
+  expect(popup.destination(selection)).toBe(first)
+  selection.vaults = vaults
+  expect(popup.destination(selection)).toBeUndefined()
+})
+
 test('the popup broadcast carries only ciphertext and the selected destination', async () => {
   const input: BitwardenPopupInput = {
     region: BitwardenCloudRegion.Eu,
