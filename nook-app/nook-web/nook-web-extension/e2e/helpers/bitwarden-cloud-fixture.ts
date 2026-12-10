@@ -1,3 +1,4 @@
+import { Schema } from 'effect'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { extensionSessionDocument } from '../../src/lib/extension-session-document'
@@ -12,15 +13,33 @@ const fixtureToken = 'synthetic-vault-access-token'
 const identity = 'https://identity.bitwarden.com'
 const sync = 'https://api.bitwarden.com/sync?excludeDomains=true'
 
-type PausedRequest = {
-  requestId: string
-  request: {
-    url: string
-    method: string
-    headers: Record<string, string>
-    postData?: string
-  }
-}
+const pausedRequest = Schema.Struct({
+  requestId: Schema.String,
+  request: Schema.Struct({
+    url: Schema.String,
+    method: Schema.String,
+    headers: Schema.Record(Schema.String, Schema.String),
+    postData: Schema.optionalKey(Schema.String),
+  }),
+})
+type PausedRequest = typeof pausedRequest.Type
+
+const decodeTargets = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      url: Schema.String,
+      webSocketDebuggerUrl: Schema.optionalKey(Schema.String),
+    }),
+  ),
+)
+const decodeMessage = Schema.decodeUnknownSync(
+  Schema.Struct({
+    id: Schema.optionalKey(Schema.Number),
+    error: Schema.optionalKey(Schema.Unknown),
+    method: Schema.optionalKey(Schema.String),
+    params: Schema.optionalKey(Schema.Unknown),
+  }),
+)
 
 function fixtureResponse(
   request: PausedRequest['request'],
@@ -45,7 +64,7 @@ function fixtureResponse(
     }
   }
   if (url === identity + '/accounts/prelogin/password' && method === 'POST') {
-    if (JSON.parse(body).email === fixtureAccount.email) {
+    if (body === JSON.stringify({ email: fixtureAccount.email })) {
       return JSON.stringify({
         kdfSettings: { kdfType: 0, iterations: 100000 },
         salt: fixtureAccount.email,
@@ -74,9 +93,9 @@ export async function mockOffscreenBitwarden(options: {
     'utf8',
   )
   const [port] = portFile.split('\n')
-  const targets: { url: string; webSocketDebuggerUrl: string }[] = await (
-    await fetch('http://127.0.0.1:' + port + '/json/list')
-  ).json()
+  const targets = decodeTargets(
+    await (await fetch('http://127.0.0.1:' + port + '/json/list')).json(),
+  )
   const offscreen = targets.find(
     (target) =>
       target.url ===
@@ -85,7 +104,7 @@ export async function mockOffscreenBitwarden(options: {
         '/' +
         extensionSessionDocument,
   )
-  if (!offscreen)
+  if (!offscreen?.webSocketDebuggerUrl)
     throw new Error('The paired extension has no offscreen document')
   const socket = new WebSocket(offscreen.webSocketDebuggerUrl)
   const requests: string[] = []
@@ -105,7 +124,7 @@ export async function mockOffscreenBitwarden(options: {
       reject(new Error('Could not attach provider fixture')),
     )
     socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data))
+      const message = decodeMessage(JSON.parse(String(event.data)))
       if (message.id === 1) {
         if (message.error)
           reject(new Error('Could not enable provider interception'))
@@ -113,7 +132,11 @@ export async function mockOffscreenBitwarden(options: {
         return
       }
       if (message.method !== 'Fetch.requestPaused') return
-      const { request, requestId } = message.params as PausedRequest
+      if (!Schema.is(pausedRequest)(message.params)) {
+        rejectedRequests++
+        return
+      }
+      const { request, requestId } = message.params
       let body = '{}'
       let responseCode = 400
       try {
