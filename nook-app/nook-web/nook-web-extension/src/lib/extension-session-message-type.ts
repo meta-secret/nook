@@ -22,6 +22,7 @@ export const ExtensionSessionMessageType = {
   UpdateVault: 'nook:extension-session-update-vault',
   ExportVaultEventLog: 'ExportVaultEventLog',
   BitwardenImport: 'nook:extension-session-bitwarden-import',
+  ProtonPassImport: 'nook:extension-session-proton-pass-import',
   VaultSummary: 'nook:extension-session-vault-summary',
   ListPasskeys: 'nook:extension-session-list-passkeys',
   ListLogins: 'nook:extension-session-list-logins',

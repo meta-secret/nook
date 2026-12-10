@@ -1,8 +1,9 @@
 import {
+  PROTON_PASS_POPUP_IMPORT,
   BITWARDEN_POPUP_IMPORT,
   rejectedBitwardenImport,
 } from '../lib/bitwarden-import-wire'
-import { routeBitwardenImport } from './service-worker/bitwarden-cloud-import'
+import { routeCloudImport } from './service-worker/bitwarden-cloud-import'
 import { GoogleLoginContinuationMessageCodec } from '../lib/google-login-continuation-messages'
 import {
   PilotAttemptCodec,
@@ -546,12 +547,15 @@ class BackgroundRuntimeMessageRouter {
   route(): boolean {
     const { runtimeMessage, sender, sendResponse } = this.request
     const message = runtimeMessage
-    if (message.type === BITWARDEN_POPUP_IMPORT) {
-      const operation: Parameters<typeof routeBitwardenImport>[0] = {
+    if (
+      message.type === BITWARDEN_POPUP_IMPORT ||
+      message.type === PROTON_PASS_POPUP_IMPORT
+    ) {
+      const operation: Parameters<typeof routeCloudImport>[0] = {
         message,
         sender,
       }
-      void routeBitwardenImport(operation)
+      void routeCloudImport(operation)
         .then(sendResponse)
         .catch(() => sendResponse(rejectedBitwardenImport))
       return true

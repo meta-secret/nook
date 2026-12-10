@@ -266,6 +266,9 @@ const sensitiveSessionFields: Readonly<
   [ExtensionSessionMessageType.ActivateIdentity]: [],
   [ExtensionSessionMessageType.UpdateVault]: [],
   [ExtensionSessionMessageType.ExportVaultEventLog]: [],
+  [ExtensionSessionMessageType.ProtonPassImport]: [
+    ExtensionSessionSensitiveField.SealedInput,
+  ],
   [ExtensionSessionMessageType.BitwardenImport]: [
     ExtensionSessionSensitiveField.SealedInput,
   ],

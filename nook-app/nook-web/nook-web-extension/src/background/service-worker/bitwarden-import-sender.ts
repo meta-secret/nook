@@ -4,17 +4,22 @@ type ImportPopupSender = {
   popupUrl: string
 }
 
+enum ImportIntent {
+  Bitwarden = 'bitwarden-import',
+  ProtonPass = 'proton-pass-import',
+}
+
 /** Chrome supplies the installation, top frame and document URL for this check. */
-export function isBitwardenImportPopup({
-  sender,
-  runtimeId,
-  popupUrl,
-}: ImportPopupSender): boolean {
+function isImportPopup(
+  { sender, runtimeId, popupUrl }: ImportPopupSender,
+  intent: ImportIntent,
+): boolean {
   if (
     sender.id !== runtimeId ||
     sender.frameId !== 0 ||
     !sender.tab ||
-    !sender.url
+    !sender.url ||
+    !URL.canParse(sender.url)
   )
     return false
   const page = new URL(sender.url)
@@ -23,6 +28,15 @@ export function isBitwardenImportPopup({
     page.protocol === popup.protocol &&
     page.host === popup.host &&
     page.pathname === popup.pathname &&
-    page.searchParams.get('intent') === 'bitwarden-import'
+    page.searchParams.getAll('intent').length === 1 &&
+    page.searchParams.get('intent') === intent
   )
+}
+
+export function isBitwardenImportPopup(origin: ImportPopupSender): boolean {
+  return isImportPopup(origin, ImportIntent.Bitwarden)
+}
+
+export function isProtonPassImportPopup(origin: ImportPopupSender): boolean {
+  return isImportPopup(origin, ImportIntent.ProtonPass)
 }

@@ -65,3 +65,15 @@ export function readBitwardenImportResponse(
     return rejectedBitwardenImport
   }
 }
+
+export const PROTON_PASS_POPUP_IMPORT = 'nook:popup-proton-pass-import' as const
+
+type ProtonPassSessionImport = Extract<
+  ExtensionSessionRequest,
+  { type: typeof ExtensionSessionMessageType.ProtonPassImport }
+>
+
+export type ProtonPassImportMessage = {
+  type: typeof PROTON_PASS_POPUP_IMPORT
+  payload: Omit<ProtonPassSessionImport['payload'], 'queue'>
+}

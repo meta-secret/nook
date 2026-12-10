@@ -1,5 +1,9 @@
+import { ProtonPassPopupImport } from '../src/lib/proton-pass-popup-import'
 import { describe, expect, test } from 'bun:test'
-import { isBitwardenImportPopup } from '../src/background/service-worker/bitwarden-import-sender'
+import {
+  isBitwardenImportPopup,
+  isProtonPassImportPopup,
+} from '../src/background/service-worker/bitwarden-import-sender'
 import {
   BitwardenPopupImport,
   type BitwardenPopupInput,
@@ -7,6 +11,8 @@ import {
 import { BitwardenImportLifetime } from '../src/offscreen/bitwarden-import-lifetime'
 import {
   BITWARDEN_POPUP_IMPORT,
+  PROTON_PASS_POPUP_IMPORT,
+  type ProtonPassImportMessage,
   BitwardenCloudOutcome,
   BitwardenCloudRegion,
   type BitwardenCloudImportMessage,
@@ -252,4 +258,79 @@ test('pairing resets rotate imports only while the device remains unlocked', () 
   lifetime.finishVaultReset()
   expect(nextImport.aborted).toBe(true)
   expect(lifetime.signal.aborted).toBe(true)
+})
+
+test('a Proton Pass import requires its own top-level tab and a single intent', () => {
+  const proton = url('popup/index.html?intent=proton-pass-import')
+  const sender: chrome.runtime.MessageSender = {
+    id,
+    url: proton,
+    tab,
+    frameId: 0,
+  }
+  const origin = { sender, runtimeId: id, popupUrl: url('popup/index.html') }
+  expect(isProtonPassImportPopup(origin)).toBe(true)
+  expect(isBitwardenImportPopup(origin)).toBe(false)
+  const invalid: chrome.runtime.MessageSender[] = [
+    { ...sender, url: popup },
+    { ...sender, url: proton + '&intent=bitwarden-import' },
+    {
+      ...sender,
+      url: 'https://nokey.sh/popup/index.html?intent=proton-pass-import',
+    },
+    { ...sender, id: 'b'.repeat(32) },
+    { ...sender, frameId: 1 },
+    { id, url: proton, frameId: 0 },
+  ]
+  for (const other of invalid) {
+    expect(isProtonPassImportPopup({ ...origin, sender: other })).toBe(false)
+  }
+})
+
+test('Proton Pass sends only a sealed request and clears tokens even on cancellation', async () => {
+  const observed: ProtonPassImportMessage[] = []
+  const vaultStoreId = 'store_abcdefghijk'
+  const input = () => ({ vaultStoreId, token: 'synthetic-token' })
+  const pending = Promise.withResolvers<string>()
+  let attempts = 0
+  const dependencies: ConstructorParameters<typeof ProtonPassPopupImport>[0] = {
+    seal(fields) {
+      expect(fields.token).toBe('synthetic-token')
+      attempts++
+      return pending.promise
+    },
+    async send(message) {
+      observed.push(message)
+      return { kind: BitwardenCloudOutcome.Rejected }
+    },
+  }
+  const importer = new ProtonPassPopupImport(dependencies)
+  const cancelled = input()
+  await importer.run(cancelled, AbortSignal.abort())
+  expect(cancelled.token).toBe('')
+  expect(attempts).toBe(0)
+  const controller = new AbortController()
+  const interrupted = input()
+  const operation = importer.run(interrupted, controller.signal)
+  controller.abort()
+  pending.resolve('synthetic ciphertext')
+  await operation
+  expect(interrupted.token).toBe('')
+  expect(observed).toHaveLength(0)
+
+  const confirmed = input()
+  await importer.run(confirmed, new AbortController().signal)
+  expect(confirmed.token).toBe('')
+  expect(observed).toEqual([
+    {
+      type: PROTON_PASS_POPUP_IMPORT,
+      payload: { vaultStoreId, sealedInput: 'synthetic ciphertext' },
+    },
+  ])
+  expect(() =>
+    readBitwardenSealedInput({
+      ...input(),
+      sealedInput: 'synthetic ciphertext',
+    }),
+  ).toThrow()
 })
