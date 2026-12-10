@@ -13,7 +13,6 @@ const MAX_PRELOGIN_BYTES: usize = 16 * 1024;
 
 /// Provider payloads stay borrowed and are never persisted.
 pub struct BitwardenVaultSync<'a> {
-    pub email: &'a str,
     pub client_id: &'a str,
     pub master_password: &'a str,
     #[cfg_attr(
@@ -137,14 +136,15 @@ impl<'a> ProviderId<'a> {
 }
 
 impl Profile {
-    fn match_account(
-        &self,
-        email: &str,
-        client_id: &str,
-    ) -> Result<MatchedAccount, BitwardenDirectImportError> {
-        let email = email.trim().to_lowercase();
+    fn match_account(&self, client_id: &str) -> Result<MatchedAccount, BitwardenDirectImportError> {
+        if self.email.len() > 256 || self.email.chars().any(char::is_control) {
+            return Err(BitwardenDirectImportError::AccountMismatch);
+        }
+        let email = self.email.trim().to_lowercase();
         if ProviderId::parse(&self.id).is_none()
-            || self.email.trim().to_lowercase() != email
+            || email.len() > 256
+            || email.matches('@').count() != 1
+            || email.contains("..")
             || (nook_auth2::EnrollmentEmail { value: &email })
                 .check_plausibility()
                 .is_err()
@@ -195,7 +195,7 @@ impl BitwardenVaultSync<'_> {
         }
         let sync: Sync =
             serde_json::from_slice(self.sync_json).map_err(|_| Error::InvalidResponse)?;
-        let account = sync.profile.match_account(self.email, self.client_id)?;
+        let account = sync.profile.match_account(self.client_id)?;
         let wrapped = sync.profile.wrapped_key()?;
         let password = LocalMasterPassword::admit(self.master_password)?;
         let prelogin: Prelogin =
@@ -255,7 +255,6 @@ mod tests {
     impl BitwardenVaultSync<'_> {
         fn fixture() -> Self {
             Self {
-                email: " Alice@Example.com ",
                 client_id: "user.7bdd08a2-280d-4dd0-8c5f-1987b22c3010",
                 master_password: "test-vault-password",
                 prelogin_json: LEGACY,
@@ -365,7 +364,7 @@ mod tests {
     fn enforces_account_and_decryption_limits_before_performing_expensive_work() {
         for input in [
             BitwardenVaultSync {
-                email: "mallory@example.com",
+                client_id: "user.7bdd08a2-280d-4dd0-8c5f-1987b22c3011",
                 ..BitwardenVaultSync::fixture()
             },
             BitwardenVaultSync {
