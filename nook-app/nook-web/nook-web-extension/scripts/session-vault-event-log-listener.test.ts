@@ -138,6 +138,8 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.CreatePin:
       case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
+      case ExtensionSessionMessageType.BitwardenImport:
+      case ExtensionSessionMessageType.ProtonPassImport:
       case ExtensionSessionMessageType.JoinIdentity:
       case ExtensionSessionMessageType.ConnectIdentityVault:
       case ExtensionSessionMessageType.RefreshIdentityVaults:
@@ -207,6 +209,8 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.CreatePin:
       case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
+      case ExtensionSessionMessageType.BitwardenImport:
+      case ExtensionSessionMessageType.ProtonPassImport:
       case ExtensionSessionMessageType.JoinIdentity:
       case ExtensionSessionMessageType.ConnectIdentityVault:
       case ExtensionSessionMessageType.RefreshIdentityVaults:
