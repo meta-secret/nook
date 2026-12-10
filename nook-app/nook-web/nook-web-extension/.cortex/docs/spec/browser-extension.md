@@ -120,20 +120,28 @@ administer vault items.
 
 ### Direct Bitwarden Cloud import
 
-Simple Vault opens an extension-owned import tab. The user chooses a paired
-destination vault and the US or EU Bitwarden Cloud region. In the tab, the
-user enters their Bitwarden email, personal API client ID and secret, and
-master password, then confirms the import.
+Simple Vault always shows the direct import action in its Bitwarden panel.
+If the extension is missing, selecting the action offers installation.
+With the extension installed, the action opens an extension-owned import tab.
+The tab requires an unlocked identity with a paired destination. The user
+chooses the destination and US or EU Bitwarden Cloud region, enters their
+email, personal API client ID and secret, and master password, then confirms.
+A session change clears the form and requires a fresh import.
 
-The service worker accepts this operation from the top-level extension import
-tab. The offscreen Rust/WASM runtime checks the destination grant before
-contacting Bitwarden, authenticates with the personal API key, and downloads
-the encrypted vault directly from the chosen region. It checks the live grant
-again before using the master password locally to decrypt eligible personal
-V1 logins and commit them to the destination. Simple Vault receives encrypted
-vault events through the existing pairing bridge. The tab receives imported and skipped
-counts. The master password and decrypted source records stay in the
-extension. The personal API key goes directly to Bitwarden for sign-in.
+Before sending an extension message, the tab uses Rust/WASM to seal the
+credentials, region, and destination grant to the approved device's public
+key. The service worker accepts the sealed request only from the top-level
+import tab. The offscreen runtime checks the active recipient and grant,
+opens the request, and authenticates directly with Bitwarden using the
+personal API key. The master password stays local.
+
+The offscreen runtime rechecks the grant before decrypting supported V1
+personal logins and committing them to the destination. The
+[provider integration](../../../../../.cortex/docs/architecture/packages.md#external-provider-integrations-nook-integrations)
+runs in Rust/WASM. Simple Vault receives encrypted events through the pairing
+bridge. The tab reports counts for imported and skipped records. Unsupported
+encryption or unlock settings stop the import and direct the user to the
+Bitwarden JSON file option in Simple Vault.
 
 ## First Run And Approval
 
