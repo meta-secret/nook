@@ -43,6 +43,9 @@
     {vault.isSaving
       ? vault.t(I18N_KEYS.SettingsDeletingLocal)
       : vault.t(I18N_KEYS.SettingsDeleteLocalConfirmButton)}
+    <span class="ms-auto ps-2 font-mono text-xs opacity-70" aria-hidden="true"
+      >{vault.t(I18N_KEYS.SettingsThisBrowser)}</span
+    >
   </Button>
   {#if attempted && vault.errorMsg}
     <p class="px-2.5 pb-1 text-sm text-destructive" role="alert">{vault.errorMsg}</p>

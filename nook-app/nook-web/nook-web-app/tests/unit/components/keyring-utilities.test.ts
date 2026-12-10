@@ -9,35 +9,41 @@ function renderUtilities(layout: KeyringUtilitiesLayout) {
   return render(KeyringUtilities, { vault, layout })
 }
 
-/** The logs link opens the log viewer in a new tab, after data clearing. */
-function expectTrailingLogsLink(view: ReturnType<typeof renderUtilities>) {
+function follows(request: { earlier: Element; later: Element }): boolean {
+  return Boolean(
+    request.earlier.compareDocumentPosition(request.later) &
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  )
+}
+
+/** Logs shares the versions row and opens in a new tab; clearing this
+ * browser's data stands alone after that row. */
+function expectLayout(view: ReturnType<typeof renderUtilities>) {
+  const row = view.getByTestId('keyring-utilities')
   const logs = view.getByTestId('keyring-app-logs')
+  expect(row.contains(logs)).toBe(true)
   expect(logs.getAttribute('href')).toBe('/logs')
   expect(logs.getAttribute('target')).toBe('_blank')
   expect(logs.getAttribute('rel')).toBe('noopener')
-  const cleanup = view.getByTestId('delete-local-vault-confirm')
-  expect(
-    cleanup.compareDocumentPosition(logs) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy()
+
+  const cleanup = view.getByTestId('keyring-data-cleanup')
+  expect(row.contains(cleanup)).toBe(false)
+  expect(follows({ earlier: row, later: cleanup })).toBe(true)
+  expect(cleanup.contains(view.getByTestId('delete-local-vault-confirm'))).toBe(
+    true,
+  )
 }
 
 describe('keyring utilities', () => {
-  test('list app logs last, under the cells that lead', () => {
-    const view = renderUtilities(KeyringUtilitiesLayout.Inline)
-
-    expect(
-      view
-        .getByTestId('keyring-utilities')
-        .contains(view.getByTestId('keyring-app-logs')),
-    ).toBe(false)
-    expectTrailingLogsLink(view)
+  test('pair logs with versions and set data clearing apart', () => {
+    expectLayout(renderUtilities(KeyringUtilitiesLayout.Inline))
   })
 
-  test('end the options menu with app logs', async () => {
+  test('keep the same layout in the options menu', async () => {
     const view = renderUtilities(KeyringUtilitiesLayout.Corner)
 
     await fireEvent.click(view.getByTestId('keyring-more-options'))
 
-    expectTrailingLogsLink(view)
+    expectLayout(view)
   })
 })

@@ -36,6 +36,7 @@ pub enum SettingsKey {
     SaveName,
     SelectLanguage,
     ShowQr,
+    ThisBrowser,
     Title,
 }
 
@@ -75,6 +76,7 @@ impl SettingsKey {
             Self::SaveName => "settings.save_name",
             Self::SelectLanguage => "settings.select_language",
             Self::ShowQr => "settings.show_qr",
+            Self::ThisBrowser => "settings.this_browser",
             Self::Title => "settings.title",
         }
     }

@@ -2476,6 +2476,7 @@ export const I18N_KEYS = {
   SettingsSaveName: 'settings.save_name',
   SettingsSelectLanguage: 'settings.select_language',
   SettingsShowQr: 'settings.show_qr',
+  SettingsThisBrowser: 'settings.this_browser',
   SettingsTitle: 'settings.title',
   StatusBarHoursAgo: 'status_bar.hours_ago',
   StatusBarJustNow: 'status_bar.just_now',
