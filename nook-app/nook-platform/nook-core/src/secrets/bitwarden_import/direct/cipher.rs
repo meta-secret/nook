@@ -3,7 +3,7 @@ use super::super::{
     encryption::BitwardenEncryptionKey,
     items::{BitwardenUriUse, OpenedLoginFields},
 };
-use super::BitwardenDirectImportError as Error;
+use super::{BitwardenDirectImportError as Error, ProviderId};
 use crate::LoginSecret;
 use serde::{
     Deserialize, Deserializer,
@@ -44,6 +44,7 @@ impl<'de> Deserialize<'de> for CipherBatch {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Cipher {
+    id: Option<String>,
     #[serde(rename = "type")]
     kind: u32,
     organization_id: Option<String>,
@@ -114,6 +115,9 @@ impl Cipher {
         if login.fido2_credentials.is_some_and(|keys| !keys.is_empty()) {
             return Ok(CipherDisposition::Unsupported);
         }
+        let Some(id) = self.id.as_deref().and_then(ProviderId::parse) else {
+            return Ok(CipherDisposition::Unsupported);
+        };
         let item_key = self
             .key
             .as_deref()
@@ -159,6 +163,7 @@ impl Cipher {
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(CipherDisposition::Login(
             OpenedLoginFields {
+                non_fillable_label: id.non_fillable_label(),
                 name: mem::take(&mut *name),
                 notes: mem::take(&mut *notes),
                 username: mem::take(&mut *username),

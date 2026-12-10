@@ -110,6 +110,31 @@ impl<'a> LocalMasterPassword<'a> {
     }
 }
 
+/// Only canonical, non-nil provider UUIDs can enter a non-fillable identity label.
+struct ProviderId<'a>(&'a str);
+
+impl<'a> ProviderId<'a> {
+    fn parse(value: &'a str) -> Option<Self> {
+        (value.len() == 36
+            && value != "00000000-0000-0000-0000-000000000000"
+            && value.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            }))
+        .then_some(Self(value))
+    }
+
+    fn non_fillable_label(&self) -> String {
+        // The fixed space excludes both an absolute URL and a bare host. The
+        // stable ID keeps equal credentials on different sites distinct even
+        // after edits to a source title. Provider text stays in encrypted notes.
+        format!("Bitwarden · {}", self.0.to_ascii_lowercase())
+    }
+}
+
 impl Profile {
     fn match_account(
         &self,
@@ -117,16 +142,7 @@ impl Profile {
         client_id: &str,
     ) -> Result<MatchedAccount, BitwardenDirectImportError> {
         let email = email.trim().to_lowercase();
-        // Personal keys contain the provider's canonical hyphenated UUID.
-        let valid_id = self.id.len() == 36
-            && self.id.bytes().enumerate().all(|(i, b)| {
-                if matches!(i, 8 | 13 | 18 | 23) {
-                    b == b'-'
-                } else {
-                    b.is_ascii_hexdigit()
-                }
-            });
-        if !valid_id
+        if ProviderId::parse(&self.id).is_none()
             || self.email.trim().to_lowercase() != email
             || (nook_auth2::EnrollmentEmail { value: &email })
                 .check_plausibility()
@@ -221,8 +237,9 @@ impl BitwardenVaultSync<'_> {
 #[cfg(test)]
 mod tests {
     use super::{BitwardenDirectImportError as Error, BitwardenVaultSync, MAX_PRELOGIN_BYTES};
-    use crate::SecretValue;
+    use crate::{LoginHostMatch, LoginHostMatchRequest, SecretValue, SymmetricKey, WebsiteHost};
     use serde_json::Value;
+    use url::Url;
 
     // Independently generated with Node's PBKDF2, HMAC and AES-CBC. All values
     // originate in this synthetic fixture, including its account and item keys.
@@ -276,7 +293,7 @@ mod tests {
         let ciphers = sync
             .get_mut("ciphers")
             .ok_or_else(|| anyhow::anyhow!("missing fixture ciphers"))?;
-        *ciphers = serde_json::json!([{ "type": 1, "login": {}, "name": "2.LCwsLCwsLCwsLCwsLCwsLA==|v76/SIYhD91P9Cl2AtA20QmvghYWliGiO4L8HmTCw/0=|nz3urDw9VyBPnW774b4usZgcCsoQgxCbHW09EHiCm1A=" }]);
+        *ciphers = serde_json::json!([{ "id":"395a1d45-072c-44b2-8030-be5f73a81966", "type": 1, "login": {}, "name": "2.LCwsLCwsLCwsLCwsLCwsLA==|v76/SIYhD91P9Cl2AtA20QmvghYWliGiO4L8HmTCw/0=|nz3urDw9VyBPnW774b4usZgcCsoQgxCbHW09EHiCm1A=" }]);
         let data = serde_json::to_vec(&sync)?;
         let plan = BitwardenVaultSync {
             sync_json: &data,
@@ -286,7 +303,10 @@ mod tests {
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
-        assert!(login.website_url.is_empty());
+        assert_eq!(
+            login.website_url,
+            "Bitwarden · 395a1d45-072c-44b2-8030-be5f73a81966"
+        );
         assert_eq!(login.notes, "## Bitwarden\n- name: direct-key-login");
         Ok(())
     }
@@ -474,7 +494,10 @@ mod tests {
             let SecretValue::Login(login) = item else {
                 anyhow::bail!("expected a retained login")
             };
-            assert!(login.website_url.is_empty());
+            assert_eq!(
+                login.website_url,
+                "Bitwarden · 395a1d45-072c-44b2-8030-be5f73a81966"
+            );
             assert_eq!(login.password, "demo-password");
             assert!(login.notes.contains("uri[1]: https://example.com"));
             assert!(login.notes.contains("uri[2]: https://example.org"));
@@ -484,6 +507,105 @@ mod tests {
         };
         assert_eq!(mixed.website_url, "https://example.org");
         assert!(mixed.notes.contains("uri[1]: https://example.com"));
+        Ok(())
+    }
+
+    #[test]
+    fn identical_credentials_on_distinct_inherited_sites_retain_non_fillable_identities()
+    -> anyhow::Result<()> {
+        let mut sync: Value = serde_json::from_str(SYNC)?;
+        let original = sync
+            .pointer("/ciphers/0")
+            .ok_or_else(|| anyhow::anyhow!("missing fixture login"))?;
+        let mut left = original.clone();
+        let mut right = original.clone();
+        let sites = original
+            .pointer("/login/uris")
+            .and_then(Value::as_array)
+            .ok_or_else(|| anyhow::anyhow!("missing fixture sites"))?;
+        let [site_a, site_b] = sites.as_slice() else {
+            anyhow::bail!("expected two sites")
+        };
+        for (record, site, id) in [
+            (&mut left, site_a, "395a1d45-072c-44b2-8030-be5f73a81966"),
+            (&mut right, site_b, "395a1d45-072c-44b2-8030-be5f73a81967"),
+        ] {
+            *record
+                .get_mut("id")
+                .ok_or_else(|| anyhow::anyhow!("missing id"))? = id.into();
+            let uri = site
+                .get("uri")
+                .ok_or_else(|| anyhow::anyhow!("missing encrypted URI"))?;
+            *record
+                .pointer_mut("/login/uris")
+                .ok_or_else(|| anyhow::anyhow!("missing URIs"))? = serde_json::json!([{"uri":uri}]);
+        }
+        let mut malformed = left.clone();
+        *malformed
+            .get_mut("id")
+            .ok_or_else(|| anyhow::anyhow!("missing id"))? = "example.com@evil.test".into();
+        let mut missing = right.clone();
+        let removed_id = missing
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing cipher"))?
+            .remove("id");
+        assert!(removed_id.is_some());
+        *sync
+            .get_mut("ciphers")
+            .ok_or_else(|| anyhow::anyhow!("missing ciphers"))? =
+            serde_json::json!([left, right, malformed, missing]);
+        let data = serde_json::to_vec(&sync)?;
+        let import = || {
+            BitwardenVaultSync {
+                sync_json: &data,
+                ..BitwardenVaultSync::fixture()
+            }
+            .plan()
+        };
+        let first = import()?;
+        let repeat = import()?;
+        let key = SymmetricKey::parse(&"a".repeat(64))?;
+        let [left, right] = first.items.as_slice() else {
+            anyhow::bail!("expected two distinct accounts")
+        };
+        assert_eq!(usize::from(first.skipped_unsupported), 2);
+        assert_ne!(
+            left.import_fingerprint(&key)?,
+            right.import_fingerprint(&key)?
+        );
+        assert_ne!(
+            left.identity_fingerprint(&key)?,
+            right.identity_fingerprint(&key)?
+        );
+        assert_eq!(first.items.len(), repeat.items.len());
+        for ((item, again), site) in first
+            .items
+            .iter()
+            .zip(&repeat.items)
+            .zip(["https://example.com", "https://example.org"])
+        {
+            assert_eq!(
+                item.import_fingerprint(&key)?,
+                again.import_fingerprint(&key)?
+            );
+            assert_eq!(item.reconcile_import(again)?, *item);
+            let SecretValue::Login(login) = item else {
+                anyhow::bail!("expected login")
+            };
+            assert_eq!(login.username, "alice");
+            assert_eq!(login.password, "demo-password");
+            assert!(login.notes.contains(site));
+            assert!(WebsiteHost::normalize(&login.website_url).is_err());
+            assert!(Url::parse(&login.website_url).is_err());
+            assert_eq!(
+                LoginHostMatchRequest {
+                    website_url: &login.website_url,
+                    origin: site
+                }
+                .assess(),
+                LoginHostMatch::Unmatched
+            );
+        }
         Ok(())
     }
 
