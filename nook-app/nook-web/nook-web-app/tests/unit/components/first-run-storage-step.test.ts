@@ -50,7 +50,7 @@ test.each([en, ru])(
     expect(
       view.getByRole('heading', { name: labels.extension_title }),
     ).toBeTruthy()
-    expect(view.queryByTestId('first-run-storage-step')).toBeNull()
+    expect(view.queryAllByTestId('first-run-storage-step')).toHaveLength(0)
     const install = view.getByTestId('setup-extension-install')
     expect(install.textContent).toContain(labels.guide.extension_install)
     const benefitList = view.getByTestId('first-run-extension-benefits')
@@ -123,7 +123,7 @@ test('a detected extension shows as installed and continues to storage', async (
   expect(
     view.getByRole('heading', { name: en.first_run.extension_installed }),
   ).toBeTruthy()
-  expect(view.queryByTestId('setup-extension-install')).toBeNull()
+  expect(view.queryAllByTestId('setup-extension-install')).toHaveLength(0)
   const next = view.getByRole('button', {
     name: en.first_run.identity_continue,
   })
@@ -138,7 +138,7 @@ test('a browser that cannot install the extension chooses storage right after pr
   vi.spyOn(window, 'matchMedia').mockReturnValue(viewport)
   const vault = freshlyProtected()
   const view = render(FirstRunStorageStep, { vault })
-  expect(view.queryByTestId('first-run-extension-step')).toBeNull()
+  expect(view.queryAllByTestId('first-run-extension-step')).toHaveLength(0)
   expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
   const progress = progressCaptions(view.getByTestId('local-setup-progress'))
   expect(progress.all).toHaveLength(2)
