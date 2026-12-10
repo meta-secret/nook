@@ -215,6 +215,20 @@ impl BitwardenItem {
         let BitwardenLoginPayload::Login(login) = self.login else {
             return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
         };
+        ImportItemDisposition::Imported(SecretValue::Login(Self::login_fields(
+            &self.name,
+            self.notes,
+            self.fields,
+            login,
+        )))
+    }
+
+    fn login_fields(
+        name: &str,
+        notes: BitwardenText,
+        fields: Vec<BitwardenField>,
+        login: BitwardenLogin,
+    ) -> LoginSecret {
         let uris = login
             .uris
             .into_iter()
@@ -224,11 +238,11 @@ impl BitwardenItem {
         let website_url = uris
             .first()
             .cloned()
-            .unwrap_or_else(|| self.name.trim().to_owned());
+            .unwrap_or_else(|| name.trim().to_owned());
         let mut metadata = Vec::new();
         if let Ok(name) = (SourceLabelMetadata {
             key: "name",
-            label: &self.name,
+            label: name,
             website_url: &website_url,
         })
         .entry()
@@ -242,21 +256,16 @@ impl BitwardenItem {
                 .enumerate()
                 .map(|(index, uri)| (format!("uri[{}]", index + 2), uri)),
         );
-        metadata.extend(
-            BitwardenFields {
-                fields: self.fields,
-            }
-            .metadata(),
-        );
-        let mut notes = self.notes.0;
+        metadata.extend(BitwardenFields { fields }.metadata());
+        let mut notes = notes.0;
         BitwardenNotes { notes: &mut notes }.append(metadata);
 
-        ImportItemDisposition::Imported(SecretValue::Login(LoginSecret {
+        LoginSecret {
             website_url: website_url.trim().to_owned(),
             username: login.username.0,
             password: login.password.0,
             notes,
-        }))
+        }
     }
 }
 impl BitwardenItem {
@@ -341,6 +350,46 @@ impl BitwardenNotes<'_> {
             entries: metadata,
         }
         .append_to(self.notes);
+    }
+}
+
+/// Authenticated direct-import fields use the same ordering and fallback rules as a file import.
+pub(super) struct OpenedLoginFields {
+    pub(super) name: String,
+    pub(super) notes: String,
+    pub(super) username: String,
+    pub(super) password: String,
+    pub(super) totp: String,
+    pub(super) uris: Vec<String>,
+    pub(super) custom: Vec<(String, String)>,
+}
+
+impl OpenedLoginFields {
+    pub(super) fn into_login(self) -> LoginSecret {
+        BitwardenItem::login_fields(
+            &self.name,
+            BitwardenText(self.notes),
+            self.custom
+                .into_iter()
+                .map(|(name, value)| BitwardenField {
+                    name: BitwardenText(name),
+                    value: BitwardenText(value),
+                })
+                .collect(),
+            BitwardenLogin {
+                username: BitwardenText(self.username),
+                password: BitwardenText(self.password),
+                totp: BitwardenText(self.totp),
+                uris: self
+                    .uris
+                    .into_iter()
+                    .map(|uri| BitwardenUri {
+                        uri: BitwardenText(uri),
+                    })
+                    .collect(),
+                passkeys: BitwardenPasskeys::default(),
+            },
+        )
     }
 }
 

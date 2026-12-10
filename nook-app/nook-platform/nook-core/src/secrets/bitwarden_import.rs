@@ -4,6 +4,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Bitwarden export dispatch and typed import reports.
+mod direct;
+pub use direct::{BitwardenDirectImportError, BitwardenDirectImportPlan, BitwardenVaultSync};
 mod encryption;
 mod items;
 use crate::SecretValue;
