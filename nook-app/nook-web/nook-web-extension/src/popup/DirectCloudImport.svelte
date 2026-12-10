@@ -54,7 +54,6 @@
   >
   let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
   let vaultStoreId = $state('')
-  const email = new ImportInput()
   const clientId = new ImportInput()
   const clientSecret = new ImportInput()
   const masterPassword = new ImportInput()
@@ -89,6 +88,15 @@
 
   $effect(() => {
     if (vaultStoreId && !destination) lifetime.end()
+    if (
+      !proton &&
+      session === ImportSessionStage.Ready &&
+      !vaultStoreId &&
+      vaults.length === 1 &&
+      vaults[0]
+    ) {
+      vaultStoreId = vaults[0].vaultStoreId
+    }
   })
 
   function t(key: I18nKey): string {
@@ -97,7 +105,6 @@
 
   function clearFields(): void {
     token.clear()
-    email.clear()
     clientId.clear()
     clientSecret.clear()
     masterPassword.clear()
@@ -131,7 +138,6 @@
       const request: ImportRequest = {
         region,
         vaultStoreId: destination.vaultStoreId,
-        email: email.take(),
         clientId: clientId.take(),
         clientSecret: clientSecret.take(),
         masterPassword: masterPassword.take(),
@@ -214,22 +220,6 @@
     <p role="status">{t(I18N_KEYS.DirectImportNoVault)}</p>
   {:else if session === ImportSessionStage.Ready}
     <form autocomplete="off" onsubmit={submit} data-testid={`${testId}-form`}>
-      <fieldset disabled={submitting}>
-        <legend>{t(I18N_KEYS.DirectImportDestination)}</legend>
-        {#each vaults as vault (vault.vaultStoreId)}
-          <label class="choice">
-            <input
-              type="radio"
-              name="destination"
-              value={vault.vaultStoreId}
-              bind:group={vaultStoreId}
-              required
-              data-testid={`${testId}-destination`}
-            />
-            {vault.vaultName || t(I18N_KEYS.LoginVaultPickerUnnamed)}
-          </label>
-        {/each}
-      </fieldset>
       {#if proton}
         <label>
           {t(I18N_KEYS.DirectImportProtonPassToken)}
@@ -255,7 +245,7 @@
           {t(I18N_KEYS.DirectImportProtonPassHelp)}
         </a>
       {:else}
-        <fieldset disabled={submitting}>
+        <fieldset class="region" disabled={submitting}>
           <legend>{t(I18N_KEYS.ExtensionBitwardenCloudRegion)}</legend>
           <label class="choice">
             <input
@@ -278,18 +268,18 @@
             {t(I18N_KEYS.ExtensionBitwardenCloudRegionEu)}
           </label>
         </fieldset>
-        <label>
-          {t(I18N_KEYS.ExtensionBitwardenCloudEmail)}
-          <input
-            type="email"
-            required
-            disabled={submitting}
-            autocomplete="off"
-            spellcheck="false"
-            {@attach email.attach}
-            data-testid="bitwarden-cloud-email"
-          />
-        </label>
+        <div>
+          <a
+            href={bitwardenCloudImport.keysUrl(region)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="bitwarden-cloud-open-keys"
+            >{t(I18N_KEYS.ExtensionBitwardenCloudKeyHelp)}</a
+          >
+          <p class="companion-description">
+            {t(I18N_KEYS.ExtensionBitwardenCloudKeyInstructions)}
+          </p>
+        </div>
         <label>
           {t(I18N_KEYS.ExtensionBitwardenCloudClientId)}
           <input
@@ -313,13 +303,6 @@
             data-testid="bitwarden-cloud-client-secret"
           />
         </label>
-        <a
-          href="https://bitwarden.com/help/personal-api-key/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          {t(I18N_KEYS.ExtensionBitwardenCloudKeyHelp)}
-        </a>
         <label>
           {t(I18N_KEYS.ExtensionBitwardenCloudMasterPassword)}
           <input
@@ -335,6 +318,32 @@
         <p class="companion-description" id="master-password-hint">
           {t(I18N_KEYS.ExtensionBitwardenCloudMasterPasswordHint)}
         </p>
+      {/if}
+      {#if !proton && vaults.length === 1 && destination}
+        <div class="companion-description">
+          {t(I18N_KEYS.DirectImportDestination)}
+          <strong data-testid={`${testId}-destination`}
+            >{destination.vaultName ||
+              t(I18N_KEYS.LoginVaultPickerUnnamed)}</strong
+          >
+        </div>
+      {:else if proton || vaults.length > 1}
+        <fieldset disabled={submitting}>
+          <legend>{t(I18N_KEYS.DirectImportDestination)}</legend>
+          {#each vaults as vault (vault.vaultStoreId)}
+            <label class="choice">
+              <input
+                type="radio"
+                name="destination"
+                value={vault.vaultStoreId}
+                bind:group={vaultStoreId}
+                required
+                data-testid={`${testId}-destination`}
+              />
+              {vault.vaultName || t(I18N_KEYS.LoginVaultPickerUnnamed)}
+            </label>
+          {/each}
+        </fieldset>
       {/if}
       <button
         type="submit"
@@ -411,6 +420,16 @@
   legend {
     padding: 0 4px;
   }
+  .region {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+  strong {
+    display: block;
+    color: var(--foreground);
+    overflow-wrap: anywhere;
+  }
   .choice {
     display: flex;
     align-items: center;
@@ -418,6 +437,7 @@
   }
   .choice input {
     width: auto;
+    min-height: 0;
   }
   a {
     color: var(--foreground);
