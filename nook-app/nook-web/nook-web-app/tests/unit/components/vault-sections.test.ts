@@ -92,9 +92,9 @@ function filterTestIds(container: HTMLElement) {
 }
 
 /** Opens the type menu and lists its options' test ids. */
-async function typeMenuTestIds(view: ReturnType<typeof render>) {
-  await fireEvent.click(view.getByTestId('secret-type-filter'))
-  return within(view.getByTestId('secret-type-filter-options'))
+async function typeMenuTestIds(page: HTMLElement) {
+  await fireEvent.click(within(page).getByTestId('secret-type-filter'))
+  return within(within(page).getByTestId('secret-type-filter-options'))
     .getAllByRole('option')
     .map((option) => option.dataset.testid)
 }
@@ -142,7 +142,7 @@ describe('vault section switch', () => {
     expect(
       view.getByTestId('vault-section-secrets').getAttribute('aria-selected'),
     ).toBe('true')
-    expect(await typeMenuTestIds(view)).toEqual([
+    expect(await typeMenuTestIds(view.baseElement)).toEqual([
       'secret-type-filter-all',
       ...SECRETS_TYPES.map(
         (type) => `secret-type-filter-${secret_type_name(type)}`,
@@ -219,7 +219,7 @@ describe('vault section switch', () => {
         .getByTestId('vault-section-personal-data')
         .getAttribute('aria-selected'),
     ).toBe('true')
-    expect(await typeMenuTestIds(view)).toEqual([
+    expect(await typeMenuTestIds(view.baseElement)).toEqual([
       'secret-type-filter-all',
       ...PERSONAL_TYPES.map(
         (type) => `secret-type-filter-${secret_type_name(type)}`,
