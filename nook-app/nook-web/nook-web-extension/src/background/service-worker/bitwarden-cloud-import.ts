@@ -1,9 +1,9 @@
 import {
-  readBitwardenCloudInput,
+  readBitwardenSealedInput,
   readBitwardenImportResponse,
   rejectedBitwardenImport,
   type BitwardenCloudImportResponse,
-} from '../../lib/bitwarden-cloud-import'
+} from '../../lib/bitwarden-import-wire'
 import type { BrowserRuntimeMessage } from '../../lib/browser-runtime-message'
 import { ExtensionSessionMessageType } from '../../lib/extension-session-message-type'
 import {
@@ -27,7 +27,7 @@ export async function routeBitwardenImport(
     popupUrl: chrome.runtime.getURL('popup/index.html'),
   }
   if (!isBitwardenImportPopup(origin)) return rejectedBitwardenImport
-  const payload = readBitwardenCloudInput(request.message.payload)
+  const payload = readBitwardenSealedInput(request.message.payload)
   const sessionMessage: ExtensionSessionTransportRequest = {
     type: ExtensionSessionMessageType.BitwardenImport,
     payload: { ...payload, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
@@ -40,9 +40,6 @@ export async function routeBitwardenImport(
       () => rejectedBitwardenImport,
     )
   } finally {
-    sessionMessage.payload.email = ''
-    sessionMessage.payload.clientId = ''
-    sessionMessage.payload.clientSecret = ''
-    sessionMessage.payload.masterPassword = ''
+    sessionMessage.payload.sealedInput = ''
   }
 }

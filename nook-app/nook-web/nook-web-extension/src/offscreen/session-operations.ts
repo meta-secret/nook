@@ -161,6 +161,7 @@ type AuthenticatorCodeResponse = {
 }
 
 export type SessionOperationContext = {
+  bitwardenImportSignal: () => AbortSignal
   ensureWasm: () => ReturnType<typeof initNookWasm>
   getManager: () => Promise<NookVaultManager>
   activateSession: () => Promise<DeviceResult>
@@ -211,6 +212,7 @@ export async function handleSessionMessage({
       }
       case ExtensionSessionMessageType.BitwardenImport: {
         const request: Parameters<typeof importBitwardenCloud>[0] = {
+          signal: context.bitwardenImportSignal(),
           manager: await getManager(),
           payload: message.payload,
         }

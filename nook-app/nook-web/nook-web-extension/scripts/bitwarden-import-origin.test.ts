@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import { isBitwardenImportPopup } from '../src/background/service-worker/bitwarden-import-sender'
-import { readBitwardenImportResponse } from '../src/lib/bitwarden-cloud-import'
+import {
+  BitwardenPopupImport,
+  type BitwardenPopupInput,
+} from '../src/lib/bitwarden-popup-import'
+import { BitwardenImportLifetime } from '../src/offscreen/bitwarden-import-lifetime'
+import {
+  BITWARDEN_POPUP_IMPORT,
+  type BitwardenCloudImportMessage,
+  readBitwardenSealedInput,
+  readBitwardenImportResponse,
+} from '../src/lib/bitwarden-import-wire'
 
 const id = 'a'.repeat(32)
 const url = (page: string): string => `chrome-extension://${id}/${page}`
@@ -80,4 +90,94 @@ describe('user-initiated extension vault migration', () => {
       readBitwardenImportResponse({ ok: false, error: 'private data' }),
     ).toEqual({ kind: 'Rejected' })
   })
+})
+
+test('the popup broadcast carries only ciphertext and the selected destination', async () => {
+  const input: BitwardenPopupInput = {
+    region: 'Eu',
+    vaultStoreId: 'store_abcdefghijk',
+    email: 'synthetic@example.com',
+    clientId: 'user.synthetic',
+    clientSecret: 'example-key',
+    masterPassword: 'example-password',
+  }
+  const sealedInput = 'synthetic ciphertext supplied by the local sealer'
+  const observed: BitwardenCloudImportMessage[] = []
+  const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
+    async seal(fields) {
+      expect(fields.clientSecret).toBe('example-key')
+      expect(fields.masterPassword).toBe('example-password')
+      return sealedInput
+    },
+    async send(message) {
+      observed.push(message)
+      expect(input.clientSecret).toBe('')
+      return { kind: 'Rejected' }
+    },
+  }
+  await new BitwardenPopupImport(dependencies).run(input)
+  expect(observed).toEqual([
+    {
+      type: BITWARDEN_POPUP_IMPORT,
+      payload: { vaultStoreId: input.vaultStoreId, sealedInput },
+    },
+  ])
+  expect(input.masterPassword).toBe('')
+})
+
+test('failed sealing clears the form credentials and never starts transmission', async () => {
+  const input: BitwardenPopupInput = {
+    region: 'Us',
+    vaultStoreId: 'store_abcdefghijk',
+    email: 'synthetic@example.com',
+    clientId: 'user.synthetic',
+    clientSecret: 'example-key',
+    masterPassword: 'example-password',
+  }
+  let deliveries = 0
+  const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
+    async seal() {
+      throw new Error('test sealer failure')
+    },
+    async send() {
+      deliveries++
+      return { kind: 'Rejected' }
+    },
+  }
+  const outcome = await new BitwardenPopupImport(dependencies).run(input)
+  expect(outcome).toEqual({ kind: 'Rejected' })
+  expect(deliveries).toBe(0)
+  expect(input.email).toBe('')
+  expect(input.clientId).toBe('')
+  expect(input.clientSecret).toBe('')
+  expect(input.masterPassword).toBe('')
+})
+
+test('an import signal cannot survive a device lock or a later unlock', () => {
+  const lifetime = new BitwardenImportLifetime()
+  expect(lifetime.signal.aborted).toBe(true)
+  lifetime.activate()
+  const pending = lifetime.signal
+  expect(pending.aborted).toBe(false)
+  lifetime.revoke()
+  lifetime.activate()
+  expect(pending.aborted).toBe(true)
+  expect(lifetime.signal.aborted).toBe(false)
+})
+
+test('the worker rejects old credential-bearing popup payloads', () => {
+  const sealed = {
+    vaultStoreId: 'store_abcdefghijk',
+    sealedInput: 'test ciphertext',
+  }
+  expect(readBitwardenSealedInput(sealed)).toEqual(sealed)
+  expect(() =>
+    readBitwardenSealedInput({ ...sealed, masterPassword: 'test password' }),
+  ).toThrow()
+  expect(() =>
+    readBitwardenSealedInput({
+      vaultStoreId: 'store_abcdefghijk',
+      email: 'test@example.com',
+    }),
+  ).toThrow()
 })

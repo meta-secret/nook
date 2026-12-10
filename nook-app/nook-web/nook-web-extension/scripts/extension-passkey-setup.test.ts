@@ -28,6 +28,7 @@ class ExtensionPasskeySetupFixture {
 
   context(): SessionOperationContext {
     return {
+      bitwardenImportSignal: () => AbortSignal.abort(),
       ensureWasm: async () => {
         throw new Error('Setup must use the retained manager')
       },
