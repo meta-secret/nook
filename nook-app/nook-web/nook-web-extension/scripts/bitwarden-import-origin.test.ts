@@ -229,3 +229,27 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
   expect(unlocking.clientSecret).toBe('')
   expect(deliveries).toBe(0)
 })
+
+test('pairing resets rotate imports only while the device remains unlocked', () => {
+  const lifetime = new BitwardenImportLifetime()
+  lifetime.beginVaultReset()
+  lifetime.finishVaultReset()
+  expect(lifetime.signal.aborted).toBe(true)
+
+  lifetime.activate()
+  const previous = lifetime.signal
+  // Both synchronous receipt and the queued handler observe the same reset.
+  lifetime.beginVaultReset()
+  lifetime.beginVaultReset()
+  expect(previous.aborted).toBe(true)
+  lifetime.finishVaultReset()
+  const nextImport = lifetime.signal
+  expect(nextImport.aborted).toBe(false)
+  expect(previous.aborted).toBe(true)
+
+  lifetime.beginVaultReset()
+  lifetime.revoke()
+  lifetime.finishVaultReset()
+  expect(nextImport.aborted).toBe(true)
+  expect(lifetime.signal.aborted).toBe(true)
+})
