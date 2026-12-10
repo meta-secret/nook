@@ -27,6 +27,7 @@ use web_sys::{
 use zeroize::Zeroizing;
 
 mod envelope;
+mod proton_pass;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -122,9 +123,27 @@ impl CloudWriteAdmission {
     }
 }
 
-/// A destination admitted by the unlocked extension manager before contacting Bitwarden.
-pub(super) struct NookBitwardenImportDestination {
+/// A destination admitted by the unlocked extension manager before contacting a provider.
+pub(super) struct NookCloudImportDestination {
     grant: BitwardenImportGrant,
+}
+
+impl NookCloudImportDestination {
+    async fn extension_window(&self) -> Result<Window, JsError> {
+        let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
+        if window
+            .location()
+            .protocol()
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
+            != "chrome-extension:"
+        {
+            return Err(NookBitwardenCloudFailure::failure());
+        }
+        self.grant
+            .revalidate(&ExtensionPairingDatabase::read_all().await?)
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
+        Ok(window)
+    }
 }
 
 /// An access token is never retained in a snapshot.
@@ -156,14 +175,16 @@ impl From<NookBitwardenCloudRegion> for Region {
     }
 }
 
-enum ImportResource {
+enum ImportResource<'a> {
+    ProtonPass(&'a nook_integrations::proton_pass::ProtonRequest),
     Manifest,
     Cloud(NookBitwardenCloudRegion, Endpoint),
 }
 
-impl ImportResource {
+impl ImportResource<'_> {
     fn request(&self, init: &RequestInit, signal: &AbortSignal) -> Result<Request, JsError> {
         let (method, url) = match *self {
+            Self::ProtonPass(request) => (request.method(), request.url()),
             Self::Manifest => ("GET", "/manifest.json"),
             Self::Cloud(region, endpoint) => (endpoint.method(), endpoint.url(region.into())),
         };
@@ -191,6 +212,7 @@ impl ImportResource {
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let request = self.request(init, signal)?;
         let byte_limit = match self {
+            Self::ProtonPass(request) => usize::from(request.byte_limit()),
             Self::Manifest => 64 * 1024,
             Self::Cloud(_, endpoint) => usize::from(endpoint.byte_limit()),
         };
@@ -245,7 +267,7 @@ struct ExtensionVersion {
     version: String,
 }
 
-impl NookBitwardenCloudImport {
+impl ExtensionVersion {
     // Offscreen documents cannot call chrome.runtime.getManifest().
     async fn installed_version(window: &Window, signal: &AbortSignal) -> Result<String, JsError> {
         let manifest = ImportResource::Manifest
@@ -264,6 +286,9 @@ impl NookBitwardenCloudImport {
         }
         Ok(version)
     }
+}
+
+impl NookBitwardenCloudImport {
     /// Fetch encrypted personal vault data from the selected cloud region.
     /// This call has no access to the Bitwarden master password or destination keys.
     pub(super) async fn connect_js(
@@ -271,27 +296,16 @@ impl NookBitwardenCloudImport {
         email: String,
         client_id: String,
         client_secret: String,
-        destination: NookBitwardenImportDestination,
+        destination: NookCloudImportDestination,
         signal: &AbortSignal,
     ) -> Result<Self, JsError> {
         let email = Zeroizing::new(email);
         let client_id = Zeroizing::new(client_id);
         let client_secret = Zeroizing::new(client_secret);
-        let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
-        if window
-            .location()
-            .protocol()
-            .map_err(|_| NookBitwardenCloudFailure::failure())?
-            != "chrome-extension:"
-        {
-            return Err(NookBitwardenCloudFailure::failure());
-        }
+        let window = destination.extension_window().await?;
         let grant = destination.grant;
-        grant
-            .revalidate(&ExtensionPairingDatabase::read_all().await?)
-            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         let snapshot = EncryptedBitwardenSnapshot::download(
-            &Self::installed_version(&window, signal).await?,
+            &ExtensionVersion::installed_version(&window, signal).await?,
             &window,
             region,
             email,
@@ -414,7 +428,7 @@ impl EncryptedBitwardenSnapshot {
 }
 
 impl NookVaultManager {
-    async fn admit_bitwarden_destination(
+    async fn admit_cloud_destination(
         &mut self,
         grant: &BitwardenImportGrant,
     ) -> Result<(), JsError> {
@@ -437,16 +451,16 @@ impl NookVaultManager {
 
 impl NookVaultManager {
     /// Bind the user's destination to this protected extension device and its current approval.
-    pub(super) async fn authorize_bitwarden_import_js(
+    pub(super) async fn authorize_cloud_import(
         &mut self,
         expected_store_id: &str,
-    ) -> Result<NookBitwardenImportDestination, JsError> {
+    ) -> Result<NookCloudImportDestination, JsError> {
         let store_id = StoreId::parse(expected_store_id)?;
         let grant =
             BitwardenImportGrant::resolve(&ExtensionPairingDatabase::read_all().await?, &store_id)
                 .map_err(|_| NookBitwardenCloudFailure::failure())?;
-        self.admit_bitwarden_destination(&grant).await?;
-        Ok(NookBitwardenImportDestination { grant })
+        self.admit_cloud_destination(&grant).await?;
+        Ok(NookCloudImportDestination { grant })
     }
 
     /// Consume a source snapshot into the explicitly selected, currently authorized destination.
@@ -468,7 +482,7 @@ impl NookVaultManager {
                     .map_err(JsError::from)?,
             )
             .map_err(|_| NookBitwardenCloudFailure::failure())?;
-        self.admit_bitwarden_destination(&grant).await?;
+        self.admit_cloud_destination(&grant).await?;
         let mut plan = BitwardenVaultSync {
             email: &snapshot.email,
             client_id: &snapshot.client_id,
@@ -554,7 +568,7 @@ mod tests {
                 "/manifest.json",
                 &format!(r#"{{"version":"{version}"}}"#),
             )])?;
-            let actual = super::NookBitwardenCloudImport::installed_version(&window, &signal).await;
+            let actual = super::ExtensionVersion::installed_version(&window, &signal).await;
             assert_eq!(
                 actual.ok().as_deref(),
                 (version == "3.5.27").then_some(version)
@@ -708,7 +722,7 @@ mod tests {
         for activity in [Activity::Locked, Activity::Revoked, Activity::Authorized] {
             ExtensionPairingDatabase::write_all(&state).await?;
             let destination = manager
-                .authorize_bitwarden_import_js(store_id.as_str())
+                .authorize_cloud_import(store_id.as_str())
                 .await
                 .map_err(|err| anyhow::anyhow!("authorize fixture: {err:?}"))?;
             let controller = AbortController::new()
