@@ -109,6 +109,7 @@
     "row_hint": "Управление ключами",
     "details_heading": "Подробности",
     "providers_heading": "Провайдеры синхронизации",
+    "provider_connected": "Подключён",
     "view_all": "Все",
     "risk_local": "Нет облачной копии",
     "risk_one_device": "Один ключ устройства",

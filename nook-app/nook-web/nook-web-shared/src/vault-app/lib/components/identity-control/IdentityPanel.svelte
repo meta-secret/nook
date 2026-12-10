@@ -19,7 +19,6 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     Lock,
     MonitorSmartphone,
     Plus,
-    Settings2,
     SlidersHorizontal,
     TriangleAlert,
   } from "@lucide/svelte";
@@ -129,7 +128,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
       locale: vault.locale,
       labels: {
         lastSynced: vault.t(I18N_KEYS.AuthStorageLastSynced),
-        notSyncedYet: vault.t(I18N_KEYS.AuthStorageNotSyncedYet),
+        notSyncedYet: vault.t(I18N_KEYS.IdentityOverviewProviderConnected),
       },
     };
     return new ProviderSyncStatusView(statusRequest).text;
@@ -309,7 +308,9 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             </span>
           {/if}
         </span>
-        {#if vault.syncProviders.length > 0 || (needsCloud && onSetupCloud)}
+        {#if vault.syncProviders.length === 0 && needsCloud && onSetupCloud}
+          <!-- The cloud lead below opens setup; with no provider rows to
+               open, Manage is the way to every other provider type. -->
           <Button
             type="button"
             size="sm"
@@ -318,7 +319,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             data-testid="overview-open-sync"
             onclick={() => onOpen(WorkspaceSection.Sync)}
           >
-            <Settings2 class="size-4" aria-hidden="true" />
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
             {vault.t(I18N_KEYS.WorkspaceManage)}
           </Button>
         {/if}
@@ -327,21 +328,29 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
         <ul class="divide-y divide-border/60">
           {#each vault.syncProviders as provider (provider.id)}
             <li
-              class="flex min-h-11 min-w-0 items-center gap-3 px-2.5 py-2"
               data-testid="identity-panel-provider-{provider.provider.type}"
             >
-              <span class="nk-vault-icon" aria-hidden="true">
-                <Cloud class="size-4" />
-              </span>
-              <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-sm text-foreground"
-                  >{providerName(provider)}</span
-                >
-                <span class="truncate text-xs text-muted-foreground"
-                  >{providerStatus(provider)}</span
-                >
-              </span>
+              <button
+                type="button"
+                class="nk-vault-row"
+                data-testid="overview-open-sync"
+                onclick={() => onOpen(WorkspaceSection.Sync)}
+              >
+                <span class="nk-vault-icon" aria-hidden="true">
+                  <Cloud class="size-4" />
+                </span>
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="truncate text-sm text-foreground"
+                    >{providerName(provider)}</span
+                  >
+                  <span class="truncate text-xs text-muted-foreground"
+                    >{providerStatus(provider)}</span
+                  >
+                </span>
+                <ChevronRight class="nk-action-arrow size-4" aria-hidden="true" />
+              </button>
             </li>
+
           {/each}
         </ul>
       {/if}
@@ -395,25 +404,19 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
             </span>
           {/if}
         </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          class="shrink-0"
-          data-testid="overview-open-devices"
-          onclick={() => onOpen(WorkspaceSection.Devices)}
-        >
-          <Settings2 class="size-4" aria-hidden="true" />
-          {vault.t(I18N_KEYS.WorkspaceManage)}
-        </Button>
       </div>
       <ul class="divide-y divide-border/60">
         {#each devices as device, index (index)}
           <li
-            class="grid min-w-0 gap-1.5 px-2.5 py-2"
+            class="grid min-w-0 gap-1.5 py-1"
             data-testid="identity-panel-device"
           >
-            <div class="flex min-h-7 min-w-0 items-center gap-3">
+            <button
+              type="button"
+              class="nk-vault-row"
+              data-testid="overview-open-devices"
+              onclick={() => onOpen(WorkspaceSection.Devices)}
+            >
               <span class="nk-vault-icon" aria-hidden="true">
                 <MonitorSmartphone class="size-4" />
               </span>
@@ -432,7 +435,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
                   >{vault.t(I18N_KEYS.JoinThisDevice)}</span
                 >
               {/if}
-            </div>
+              <ChevronRight class="nk-action-arrow size-4" aria-hidden="true" />
+            </button>
             {#if device.apps.length > 1}
               <!-- Several apps on one device: each is a key of its own. -->
               <ul
@@ -490,10 +494,6 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
                 >
               </span>
             {:else}
-              <span
-                class="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline"
-                >{vault.t(I18N_KEYS.IdentityMenuAddDeviceHint)}</span
-              >
               <Plus class="size-4 flex-none" aria-hidden="true" />
             {/if}
           </span>

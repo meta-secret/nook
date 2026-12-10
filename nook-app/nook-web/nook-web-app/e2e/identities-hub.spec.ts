@@ -377,7 +377,7 @@ test.describe('an identity without a vault', () => {
     await solo.getByTestId('identity-overview-toggle').click()
     const overview = page.getByTestId('identity-overview')
     await expect(overview).toBeVisible()
-    await overview.getByTestId('overview-open-devices').click()
+    await overview.getByTestId('overview-open-devices').first().click()
     const devicesPage = page.locator(
       '[data-testid="identity-page"][data-page="devices"]',
     )

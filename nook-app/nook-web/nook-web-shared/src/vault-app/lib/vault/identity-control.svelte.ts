@@ -46,6 +46,7 @@ type MountVaultDeletion = {
 };
 import { IdentityStandingPresentation } from "$lib/components/identity-control/identity-standing";
 import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
+import { CurrentDeviceName } from "$lib/components/settings/current-device-name";
 import { browserLogRuntime } from "$lib/runtime/log";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
@@ -225,6 +226,28 @@ export class IdentityControlModel {
       providers: $state.snapshot(this.vault.providers),
       activeVaultStoreId: unselectedVaultScope(),
     };
+  }
+
+  /** Every device in the keyring shows the others its name. A browser that
+   * never got one, as the one that created the keyring, takes its browser
+   * and OS name, so the devices it invites do not see a raw key id. */
+  private async nameUnnamedInstallation(
+    manager: NookVaultManager,
+  ): Promise<void> {
+    const snapshot = await manager.identity_control_snapshot(
+      this.providersSnapshot(),
+    );
+    const member = snapshot.members.find(
+      (entry) => entry.isCurrentInstallation,
+    );
+    if (!member || member.label.trim()) return;
+    const nameRequest: ConstructorParameters<typeof CurrentDeviceName>[0] = {
+      t: this.vault.t,
+    };
+    await manager.rename_identity_member(
+      member.appId,
+      new CurrentDeviceName(nameRequest).text,
+    );
   }
 
   private async withManager<T>(
@@ -526,6 +549,7 @@ export class IdentityControlModel {
           throw new VaultStorageFailure(
             VaultStorageFailureKind.GenerationChanged,
           );
+        await this.nameUnnamedInstallation(manager);
         return manager.issue_identity_invite_code(input, passphrase);
       },
     };
@@ -794,6 +818,10 @@ export class IdentityControlModel {
     if (!this.vault.isAuthenticated) return this.loadSnapshot();
     const refreshed = await this.refresh();
     if (refreshed.isErr()) return refreshed;
+    const named = await this.withManager((manager) =>
+      this.nameUnnamedInstallation(manager),
+    );
+    if (named.isErr()) return err(named.error);
     const synced = await this.syncWithMounts();
     if (synced.isErr()) return synced;
     return this.reconcileOpenVault();

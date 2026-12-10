@@ -1660,6 +1660,7 @@ export const I18N_KEYS = {
   IdentityOverviewNeedsCloud: 'identity_overview.needs_cloud',
   IdentityOverviewOpensOn: 'identity_overview.opens_on',
   IdentityOverviewProtection: 'identity_overview.protection',
+  IdentityOverviewProviderConnected: 'identity_overview.provider_connected',
   IdentityOverviewProvidersHeading: 'identity_overview.providers_heading',
   IdentityOverviewResilienceHeading: 'identity_overview.resilience_heading',
   IdentityOverviewRiskLocal: 'identity_overview.risk_local',

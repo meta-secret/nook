@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import initNookWasm, {
   DeviceProtectionStatus,
+  NookVaultManager,
   type IdentityControlSnapshot,
 } from '$app-wasm'
 import {
@@ -302,6 +303,79 @@ describe('looking at an identity with no vault open', () => {
 
     expect(read).toHaveBeenCalledTimes(2)
     expect(created).not.toHaveBeenCalled()
+  })
+})
+
+describe('naming this browser in its keyring', () => {
+  function keyring(label: string): IdentityControlSnapshot {
+    return {
+      identityId: 'idn_home',
+      identityLabel: 'Home',
+      standing: 'member',
+      members: [
+        {
+          appId: 'app_here',
+          label,
+          isCurrentInstallation: true,
+          onCurrentDevice: true,
+          approvedBy: { kind: 'founder' },
+        },
+      ],
+      devices: [],
+      deviceCount: 1,
+      extensionOnThisDevice: 'notJoined',
+      joinRequests: [],
+      vaults: [],
+      mounts: [],
+      recoveryPassphrases: [],
+    }
+  }
+
+  function openKeyring(label: string) {
+    const vault = unlocked()
+    vault.isAuthenticated = true
+    const manager = new NookVaultManager()
+    VaultStateTestFixture.runStorageImmediately(vault)
+    vi.spyOn(vault, 'admitManager').mockReturnValue(ok(manager))
+    vi.spyOn(manager, 'identity_control_snapshot').mockResolvedValue(
+      keyring(label),
+    )
+    const rename = vi
+      .spyOn(manager, 'rename_identity_member')
+      .mockResolvedValue()
+    const completed = ok(IdentityActionOutcome.Completed)
+    vi.spyOn(vault.identityControl, 'refresh').mockResolvedValue(completed)
+    const sync = vi
+      .spyOn(vault.identityControl, 'syncWithMounts')
+      .mockResolvedValue(completed)
+    vi.spyOn(vault.identityControl, 'reconcileOpenVault').mockResolvedValue(
+      completed,
+    )
+    return { vault, rename, sync }
+  }
+
+  test('an unnamed browser takes its browser name before it publishes', async () => {
+    const { vault, rename, sync } = openKeyring('')
+
+    await vault.identityControl.followOpenVault()
+
+    expect(rename).toHaveBeenCalledOnce()
+    const [call] = rename.mock.calls
+    if (!call) throw new Error('Expected a rename')
+    const [appId, name] = call
+    expect(appId).toBe('app_here')
+    expect(name.trim()).not.toBe('')
+    expect(Math.min(...rename.mock.invocationCallOrder)).toBeLessThan(
+      Math.min(...sync.mock.invocationCallOrder),
+    )
+  })
+
+  test('a browser with a name keeps it', async () => {
+    const { vault, rename } = openKeyring('Work laptop')
+
+    await vault.identityControl.followOpenVault()
+
+    expect(rename).not.toHaveBeenCalled()
   })
 })
 
