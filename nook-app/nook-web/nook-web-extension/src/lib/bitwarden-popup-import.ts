@@ -17,7 +17,7 @@ export type BitwardenPopupInput = {
 }
 
 type PopupImportDependencies = {
-  seal: (input: BitwardenPopupInput) => Promise<string>
+  seal: (input: BitwardenPopupInput, signal: AbortSignal) => Promise<string>
   send: (message: BitwardenCloudImportMessage) => Promise<unknown>
 }
 
@@ -25,10 +25,14 @@ type PopupImportDependencies = {
 export class BitwardenPopupImport {
   constructor(private readonly dependencies: PopupImportDependencies) {}
 
-  async run(input: BitwardenPopupInput): Promise<BitwardenCloudImportResponse> {
+  async run(
+    input: BitwardenPopupInput,
+    signal: AbortSignal,
+  ): Promise<BitwardenCloudImportResponse> {
     try {
       const { vaultStoreId } = input
-      const sealedInput = await this.seal(input)
+      const sealedInput = await this.seal(input, signal)
+      signal.throwIfAborted()
       const message: BitwardenCloudImportMessage = {
         type: BITWARDEN_POPUP_IMPORT,
         payload: { vaultStoreId, sealedInput },
@@ -39,9 +43,13 @@ export class BitwardenPopupImport {
     }
   }
 
-  private async seal(input: BitwardenPopupInput): Promise<string> {
+  private async seal(
+    input: BitwardenPopupInput,
+    signal: AbortSignal,
+  ): Promise<string> {
     try {
-      return await this.dependencies.seal(input)
+      signal.throwIfAborted()
+      return await this.dependencies.seal(input, signal)
     } finally {
       input.email = ''
       input.clientId = ''

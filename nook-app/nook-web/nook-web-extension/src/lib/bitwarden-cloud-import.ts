@@ -7,8 +7,9 @@ import { BitwardenPopupImport } from './bitwarden-popup-import'
 import type { BitwardenCloudImportMessage } from './bitwarden-import-wire'
 
 const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
-  async seal(input) {
+  async seal(input, signal) {
     await extensionWasmRuntime.ensureNookWasm()
+    signal.throwIfAborted()
     return NookBitwardenImportEnvelope.seal_js(
       input.vaultStoreId,
       NookBitwardenCloudRegion[input.region],
