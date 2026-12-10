@@ -4,6 +4,7 @@
 
 #![allow(dead_code)] // Serde reads the private wire fields during concrete decoding.
 
+use super::bitwarden_import::BitwardenCloudImportPayload;
 use super::identity_membership::{
     ActivateIdentityPayload, BeginIdentityConnectionPayload, ConnectIdentityVaultPayload,
     JoinIdentityPayload, RefreshIdentityVaultsPayload,
@@ -404,6 +405,8 @@ pub enum ExtensionSessionRequest {
     #[serde(rename = "nook:extension-session-update-vault")]
     UpdateVault(UpdateVaultPayload),
     ExportVaultEventLog(ExportVaultEventLogPayload),
+    #[serde(rename = "nook:extension-session-bitwarden-import")]
+    BitwardenImport(BitwardenCloudImportPayload),
     #[serde(rename = "nook:extension-session-vault-summary")]
     VaultSummary(VaultSummaryPayload),
     #[serde(rename = "nook:extension-session-list-passkeys")]
@@ -518,6 +521,7 @@ impl Drop for ExtensionSessionRequestWire {
             | ExtensionSessionRequest::ActivateIdentity(_)
             | ExtensionSessionRequest::UpdateVault(_)
             | ExtensionSessionRequest::ExportVaultEventLog(_)
+            | ExtensionSessionRequest::BitwardenImport(_)
             | ExtensionSessionRequest::VaultSummary(_)
             | ExtensionSessionRequest::ListPasskeys(_)
             | ExtensionSessionRequest::ListLogins(_)
