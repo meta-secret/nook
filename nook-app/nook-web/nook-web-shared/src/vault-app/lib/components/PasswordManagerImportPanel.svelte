@@ -1,5 +1,8 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
+  import DirectImportLauncher from './DirectImportLauncher.svelte'
+  import { OpenCompanionLauncherIntent } from '$web-shared/extension/companion-launcher-message'
+  import { PASSWORD_IMPORT_PRESETS } from './password-manager-import-presets'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
   import { SecretFailurePresentation } from '$lib/vault/secret-operation-failure'
@@ -158,6 +161,10 @@
         {workflow.vault.t(messages.description)}
       </p>
     </div>
+  {/if}
+
+  {#if providerId === PASSWORD_IMPORT_PRESETS.ProtonPass.providerId}
+    <DirectImportLauncher vault={workflow.vault} {busy} intent={OpenCompanionLauncherIntent.ProtonPassImport} />
   {/if}
 
   <div class="space-y-3">

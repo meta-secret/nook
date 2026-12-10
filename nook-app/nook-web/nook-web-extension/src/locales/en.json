@@ -343,7 +343,6 @@
     "bitwarden_cloud": {
       "title": "Import from Bitwarden Cloud",
       "description": "Import personal logins from Bitwarden accounts that use V1 encryption. Nook decrypts them in this extension. V2 encryption, organization, archived and deleted items, attachments, and passkeys are unsupported.",
-      "destination": "Destination Nook vault",
       "region": "Bitwarden account region",
       "region_us": "United States (.com)",
       "region_eu": "European Union (.eu)",
@@ -358,11 +357,27 @@
       "failed": "Import failed. Check the region, personal API key and master password, and confirm that the destination vault is still paired and unlocked.",
       "complete": "Imported {count} personal logins.",
       "skipped": "Skipped {duplicates} duplicates, {organization} organization items, {deleted} deleted items and {unsupported} unsupported items.",
-      "no_vault": "Pair a Nook vault with the unlocked extension identity to import personal logins.",
       "none_imported": "No personal logins were imported. Only items with supported V1 encryption can be copied.",
-      "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault.",
+      "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault."
+    },
+    "direct_import": {
+      "destination": "Destination Nook vault",
       "session_ended": "Your Nook session changed. Start a new import to check the unlocked identity again.",
-      "restart": "Start a new import"
+      "restart": "Start a new import",
+      "no_vault": "Pair a Nook vault with the unlocked extension identity to import logins."
+    },
+    "proton_pass": {
+      "title": "Import from Proton Pass",
+      "description": "Nook decrypts logins locally from every vault the token can read. URLs and TOTP secrets go into encrypted notes and do not enable autofill. Nook skips deleted items, other item types, empty logins and logins with passkeys, custom fields or Android app rules. Attachments are excluded.",
+      "token": "Proton Pass access token",
+      "token_hint": "In Proton Pass, open Settings → Access tokens → New token. Select only the vaults you want to import. Viewer access is enough. Leave “Use for AI agent” off and paste the complete token here.",
+      "help": "How to create a Proton Pass access token",
+      "submit": "Import logins",
+      "progress": "Importing logins…",
+      "failed": "Import failed. Check that the access token is valid and can read the selected Proton Pass vaults, and that your Nook vault is paired and unlocked.",
+      "complete": "Imported {count} logins.",
+      "none_imported": "No logins were imported.",
+      "skipped": "Skipped {duplicates} duplicates, {deleted} deleted items and {unsupported} unsupported items."
     }
   }
 }

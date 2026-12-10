@@ -32,7 +32,7 @@
   } from './popup-app-state'
   import ExtensionDeviceProtection from './ExtensionDeviceProtection.svelte'
   import ConnectChain from './ConnectChain.svelte'
-  import BitwardenCloudImport from './BitwardenCloudImport.svelte'
+  import DirectCloudImport from './DirectCloudImport.svelte'
   import {
     DeviceProtectionPhase,
     DeviceProtectionPurposeKind,
@@ -356,8 +356,8 @@
   }
 </script>
 
-{#if showToolbarMenu && launcherIntent === OpenCompanionLauncherIntent.BitwardenImport && pairingCandidate.kind === PairingCandidateKind.Selected}
-  <BitwardenCloudImport {i18n} device={pairingCandidate.device} vaults={vaults.kind === PairedVaultsLoadKind.Ready ? vaults.connections.vaults.filter((vault) => vault.deviceId === activeDeviceId) : []} />
+{#if showToolbarMenu && (launcherIntent === OpenCompanionLauncherIntent.BitwardenImport || launcherIntent === OpenCompanionLauncherIntent.ProtonPassImport) && pairingCandidate.kind === PairingCandidateKind.Selected}
+  <DirectCloudImport intent={launcherIntent} {i18n} device={pairingCandidate.device} vaults={vaults.kind === PairedVaultsLoadKind.Ready ? vaults.connections.vaults.filter((vault) => vault.deviceId === activeDeviceId) : []} />
 {:else if showToolbarMenu}
   <main class="toolbar-menu" data-testid="extension-toolbar-menu">
     <header class="companion-header">

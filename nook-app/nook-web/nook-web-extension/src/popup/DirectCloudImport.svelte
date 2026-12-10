@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import {
+    OpenCompanionLauncherIntent,
+    type DirectImportIntent,
+  } from '../../../nook-web-shared/src/extension/companion-launcher-message'
+  import { protonPassImport } from '../lib/proton-pass-import'
+  import {
     extensionWasmRuntime,
     ExtensionSessionDeviceStateKind,
     type ExtensionSessionDeviceWire,
@@ -26,14 +31,21 @@
 
   let {
     i18n,
+    intent,
     vaults,
     device,
   }: {
     i18n: ExtensionI18n
+    intent: DirectImportIntent
     device: ExtensionSessionDeviceWire
     vaults: PairedVaultSummary[]
   } = $props()
 
+  const proton = $derived(
+    intent === OpenCompanionLauncherIntent.ProtonPassImport,
+  )
+  const testId = $derived(proton ? 'proton-pass' : 'bitwarden-cloud')
+  const token = new ImportInput()
   type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]
   type ImportResponse = Awaited<ReturnType<typeof bitwardenCloudImport.run>>
   let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
@@ -80,6 +92,7 @@
   }
 
   function clearFields(): void {
+    token.clear()
     email.clear()
     clientId.clear()
     clientSecret.clear()
@@ -98,6 +111,15 @@
     submitting = true
     outcome = false
     try {
+      if (proton) {
+        const request: Parameters<typeof protonPassImport.run>[0] = {
+          vaultStoreId: destination.vaultStoreId,
+          token: token.take(),
+        }
+        const result = await protonPassImport.run(request, lifetime.signal)
+        if (!lifetime.signal.aborted) outcome = result
+        return
+      }
       const request: ImportRequest = {
         region,
         vaultStoreId: destination.vaultStoreId,
@@ -119,7 +141,9 @@
   function importedMessage(count: number): string {
     const request: ExtensionTranslationRequest = {
       kind: ExtensionTranslationRequestKind.WithReplacements,
-      key: I18N_KEYS.ExtensionBitwardenCloudComplete,
+      key: proton
+        ? I18N_KEYS.ExtensionProtonPassComplete
+        : I18N_KEYS.ExtensionBitwardenCloudComplete,
       replacements: { count: String(count) },
     }
     return i18n.t(request)
@@ -128,6 +152,18 @@
   function skippedMessage(
     result: Extract<ImportResponse, { kind: BitwardenCloudOutcome.Imported }>,
   ): string {
+    if (proton) {
+      const request: ExtensionTranslationRequest = {
+        kind: ExtensionTranslationRequestKind.WithReplacements,
+        key: I18N_KEYS.ExtensionProtonPassSkipped,
+        replacements: {
+          duplicates: String(result.skippedDuplicates),
+          deleted: String(result.skippedDeleted),
+          unsupported: String(result.skippedUnsupported),
+        },
+      }
+      return i18n.t(request)
+    }
     const request: ExtensionTranslationRequest = {
       kind: ExtensionTranslationRequestKind.WithReplacements,
       key: I18N_KEYS.ExtensionBitwardenCloudSkipped,
@@ -143,27 +179,33 @@
 </script>
 
 <main class="device-setup">
-  <h1>{t(I18N_KEYS.ExtensionBitwardenCloudTitle)}</h1>
+  <h1>
+    {t(
+      proton
+        ? I18N_KEYS.ExtensionProtonPassTitle
+        : I18N_KEYS.ExtensionBitwardenCloudTitle,
+    )}
+  </h1>
   <p class="companion-description">
-    {t(I18N_KEYS.ExtensionBitwardenCloudDescription)}
+    {t(
+      proton
+        ? I18N_KEYS.ExtensionProtonPassDescription
+        : I18N_KEYS.ExtensionBitwardenCloudDescription,
+    )}
   </p>
   {#if session === ImportSessionStage.Ended}
-    <p role="status" data-testid="bitwarden-cloud-session-ended">
-      {t(I18N_KEYS.ExtensionBitwardenCloudSessionEnded)}
+    <p role="status" data-testid={`${testId}-session-ended`}>
+      {t(I18N_KEYS.ExtensionDirectImportSessionEnded)}
     </p>
     <button type="button" onclick={() => window.location.reload()}
-      >{t(I18N_KEYS.ExtensionBitwardenCloudRestart)}</button
+      >{t(I18N_KEYS.ExtensionDirectImportRestart)}</button
     >
   {:else if session === ImportSessionStage.Ready && vaults.length === 0}
-    <p role="status">{t(I18N_KEYS.ExtensionBitwardenCloudNoVault)}</p>
+    <p role="status">{t(I18N_KEYS.ExtensionDirectImportNoVault)}</p>
   {:else if session === ImportSessionStage.Ready}
-    <form
-      autocomplete="off"
-      onsubmit={submit}
-      data-testid="bitwarden-cloud-form"
-    >
+    <form autocomplete="off" onsubmit={submit} data-testid={`${testId}-form`}>
       <fieldset disabled={submitting}>
-        <legend>{t(I18N_KEYS.ExtensionBitwardenCloudDestination)}</legend>
+        <legend>{t(I18N_KEYS.ExtensionDirectImportDestination)}</legend>
         {#each vaults as vault (vault.vaultStoreId)}
           <label class="choice">
             <input
@@ -172,100 +214,134 @@
               value={vault.vaultStoreId}
               bind:group={vaultStoreId}
               required
-              data-testid="bitwarden-cloud-destination"
+              data-testid={`${testId}-destination`}
             />
             {vault.vaultName || t(I18N_KEYS.LoginVaultPickerUnnamed)}
           </label>
         {/each}
       </fieldset>
-      <fieldset disabled={submitting}>
-        <legend>{t(I18N_KEYS.ExtensionBitwardenCloudRegion)}</legend>
-        <label class="choice">
+      {#if proton}
+        <label>
+          {t(I18N_KEYS.ExtensionProtonPassToken)}
           <input
-            type="radio"
-            name="region"
-            value={BitwardenCloudRegion.Us}
-            bind:group={region}
-            data-testid="bitwarden-cloud-region-us"
+            type="password"
+            required
+            disabled={submitting}
+            autocomplete="off"
+            spellcheck="false"
+            {@attach token.attach}
+            aria-describedby="proton-pass-token-hint"
+            data-testid="proton-pass-token"
           />
-          {t(I18N_KEYS.ExtensionBitwardenCloudRegionUs)}
         </label>
-        <label class="choice">
+        <p class="companion-description" id="proton-pass-token-hint">
+          {t(I18N_KEYS.ExtensionProtonPassTokenHint)}
+        </p>
+        <a
+          href="https://proton.me/support/pass-access-tokens"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t(I18N_KEYS.ExtensionProtonPassHelp)}
+        </a>
+      {:else}
+        <fieldset disabled={submitting}>
+          <legend>{t(I18N_KEYS.ExtensionBitwardenCloudRegion)}</legend>
+          <label class="choice">
+            <input
+              type="radio"
+              name="region"
+              value={BitwardenCloudRegion.Us}
+              bind:group={region}
+              data-testid="bitwarden-cloud-region-us"
+            />
+            {t(I18N_KEYS.ExtensionBitwardenCloudRegionUs)}
+          </label>
+          <label class="choice">
+            <input
+              type="radio"
+              name="region"
+              value={BitwardenCloudRegion.Eu}
+              bind:group={region}
+              data-testid="bitwarden-cloud-region-eu"
+            />
+            {t(I18N_KEYS.ExtensionBitwardenCloudRegionEu)}
+          </label>
+        </fieldset>
+        <label>
+          {t(I18N_KEYS.ExtensionBitwardenCloudEmail)}
           <input
-            type="radio"
-            name="region"
-            value={BitwardenCloudRegion.Eu}
-            bind:group={region}
-            data-testid="bitwarden-cloud-region-eu"
+            type="email"
+            required
+            disabled={submitting}
+            autocomplete="off"
+            spellcheck="false"
+            {@attach email.attach}
+            data-testid="bitwarden-cloud-email"
           />
-          {t(I18N_KEYS.ExtensionBitwardenCloudRegionEu)}
         </label>
-      </fieldset>
-      <label>
-        {t(I18N_KEYS.ExtensionBitwardenCloudEmail)}
-        <input
-          type="email"
-          required
-          disabled={submitting}
-          autocomplete="off"
-          spellcheck="false"
-          {@attach email.attach}
-          data-testid="bitwarden-cloud-email"
-        />
-      </label>
-      <label>
-        {t(I18N_KEYS.ExtensionBitwardenCloudClientId)}
-        <input
-          type="text"
-          required
-          disabled={submitting}
-          autocomplete="off"
-          spellcheck="false"
-          {@attach clientId.attach}
-          data-testid="bitwarden-cloud-client-id"
-        />
-      </label>
-      <label>
-        {t(I18N_KEYS.ExtensionBitwardenCloudClientSecret)}
-        <input
-          type="password"
-          required
-          disabled={submitting}
-          autocomplete="off"
-          {@attach clientSecret.attach}
-          data-testid="bitwarden-cloud-client-secret"
-        />
-      </label>
-      <a
-        href="https://bitwarden.com/help/personal-api-key/"
-        target="_blank"
-        rel="noreferrer"
-      >
-        {t(I18N_KEYS.ExtensionBitwardenCloudKeyHelp)}
-      </a>
-      <label>
-        {t(I18N_KEYS.ExtensionBitwardenCloudMasterPassword)}
-        <input
-          type="password"
-          required
-          disabled={submitting}
-          autocomplete="off"
-          {@attach masterPassword.attach}
-          aria-describedby="master-password-hint"
-          data-testid="bitwarden-cloud-master-password"
-        />
-      </label>
-      <p class="companion-description" id="master-password-hint">
-        {t(I18N_KEYS.ExtensionBitwardenCloudMasterPasswordHint)}
-      </p>
+        <label>
+          {t(I18N_KEYS.ExtensionBitwardenCloudClientId)}
+          <input
+            type="text"
+            required
+            disabled={submitting}
+            autocomplete="off"
+            spellcheck="false"
+            {@attach clientId.attach}
+            data-testid="bitwarden-cloud-client-id"
+          />
+        </label>
+        <label>
+          {t(I18N_KEYS.ExtensionBitwardenCloudClientSecret)}
+          <input
+            type="password"
+            required
+            disabled={submitting}
+            autocomplete="off"
+            {@attach clientSecret.attach}
+            data-testid="bitwarden-cloud-client-secret"
+          />
+        </label>
+        <a
+          href="https://bitwarden.com/help/personal-api-key/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t(I18N_KEYS.ExtensionBitwardenCloudKeyHelp)}
+        </a>
+        <label>
+          {t(I18N_KEYS.ExtensionBitwardenCloudMasterPassword)}
+          <input
+            type="password"
+            required
+            disabled={submitting}
+            autocomplete="off"
+            {@attach masterPassword.attach}
+            aria-describedby="master-password-hint"
+            data-testid="bitwarden-cloud-master-password"
+          />
+        </label>
+        <p class="companion-description" id="master-password-hint">
+          {t(I18N_KEYS.ExtensionBitwardenCloudMasterPasswordHint)}
+        </p>
+      {/if}
       <button
         type="submit"
         disabled={!destination || submitting}
-        data-testid="bitwarden-cloud-submit"
+        data-testid={`${testId}-submit`}
       >
         {submitting
-          ? t(I18N_KEYS.ExtensionBitwardenCloudProgress)
-          : t(I18N_KEYS.ExtensionBitwardenCloudSubmit)}
+          ? t(
+              proton
+                ? I18N_KEYS.ExtensionProtonPassProgress
+                : I18N_KEYS.ExtensionBitwardenCloudProgress,
+            )
+          : t(
+              proton
+                ? I18N_KEYS.ExtensionProtonPassSubmit
+                : I18N_KEYS.ExtensionBitwardenCloudSubmit,
+            )}
       </button>
       <button
         type="button"
@@ -280,24 +356,32 @@
   {#if session === ImportSessionStage.Ready && outcome && outcome.kind === BitwardenCloudOutcome.Imported}
     <div
       role="status"
-      data-testid="bitwarden-cloud-result"
+      data-testid={`${testId}-result`}
       data-imported={outcome.imported}
       data-skipped-duplicates={outcome.skippedDuplicates}
     >
       <p>
         {outcome.imported === 0
-          ? t(I18N_KEYS.ExtensionBitwardenCloudNoneImported)
+          ? t(
+              proton
+                ? I18N_KEYS.ExtensionProtonPassNoneImported
+                : I18N_KEYS.ExtensionBitwardenCloudNoneImported,
+            )
           : importedMessage(outcome.imported)}
       </p>
       <p>{skippedMessage(outcome)}</p>
     </div>
-  {:else if session === ImportSessionStage.Ready && outcome && outcome.kind === BitwardenCloudOutcome.UnsupportedEncryption}
-    <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
+  {:else if session === ImportSessionStage.Ready && outcome && !proton && outcome.kind === BitwardenCloudOutcome.UnsupportedEncryption}
+    <p role="alert" class="error-message" data-testid={`${testId}-error`}>
       {t(I18N_KEYS.ExtensionBitwardenCloudUnsupportedEncryption)}
     </p>
   {:else if session === ImportSessionStage.Ready && outcome}
-    <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
-      {t(I18N_KEYS.ExtensionBitwardenCloudFailed)}
+    <p role="alert" class="error-message" data-testid={`${testId}-error`}>
+      {t(
+        proton
+          ? I18N_KEYS.ExtensionProtonPassFailed
+          : I18N_KEYS.ExtensionBitwardenCloudFailed,
+      )}
     </p>
   {/if}
 </main>

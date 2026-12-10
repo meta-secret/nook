@@ -24,7 +24,9 @@
     "unsupported_protection": "This protection method isn’t supported. Choose a file protected only by a password.",
     "file_password": "File password",
     "kdbx_hint": "Enter the database password for KDBX. Leave blank for CSV.",
-    "proton_hint": "Use the password you set when exporting. Leave blank for an unencrypted export."
+    "proton_hint": "Use the password you set when exporting. Leave blank for an unencrypted export.",
+    "extension_unavailable": "Could not open the Nook extension. Check that it is available in this browser.",
+    "installer_unavailable": "Could not open the extension installer. Try again."
   },
   "import_feedback": {
     "skipped_passkeys": "Skipped passkeys included in the unsupported count: {count}."
@@ -47,9 +49,7 @@
     "result_imported": "Imported {count} records.",
     "result_skipped": "Skipped {unsupported} unsupported or incomplete items and {duplicates} duplicates.",
     "open_extension": "Import directly from Bitwarden Cloud",
-    "extension_unavailable": "Could not open the Nook extension. Check that it is available in this browser.",
-    "requires_extension": "Direct import uses the Nook browser extension to connect to Bitwarden and decrypt your vault locally. Install the extension to continue.",
-    "installer_unavailable": "Could not open the extension installer. Try again."
+    "requires_extension": "Direct import uses the Nook browser extension to connect to Bitwarden and decrypt your vault locally. Install the extension to continue."
   },
   "keepassxc_import": {
     "source": "KeePassXC",
@@ -169,7 +169,9 @@
     "importing": "Importing…",
     "failed": "Proton Pass import failed: {error}",
     "result_imported": "Imported {count} records.",
-    "result_skipped": "Skipped {unsupported} unsupported or incomplete items and {duplicates} duplicates."
+    "result_skipped": "Skipped {unsupported} unsupported or incomplete items and {duplicates} duplicates.",
+    "open_extension": "Import directly from Proton Pass",
+    "requires_extension": "Install the Nook browser extension to connect to Proton Pass with an access token and decrypt your logins locally."
   },
   "keeper_import": {
     "source": "Keeper",

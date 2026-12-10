@@ -14,13 +14,18 @@ export enum OpenCompanionLauncherIntent {
   Pair = "pair",
   PilotAuth = "pilot-auth",
   BitwardenImport = "bitwarden-import",
+  ProtonPassImport = "proton-pass-import",
 }
+
+export type DirectImportIntent =
+  | OpenCompanionLauncherIntent.BitwardenImport
+  | OpenCompanionLauncherIntent.ProtonPassImport;
 
 type NormalizedCompanionLauncherPayload = {
   readonly intent:
     | OpenCompanionLauncherIntent.Pair
     | OpenCompanionLauncherIntent.PilotAuth
-    | OpenCompanionLauncherIntent.BitwardenImport;
+    | DirectImportIntent;
 };
 
 /** Structural browser wire value; validation requires no instance methods or runtime state. */
@@ -94,6 +99,8 @@ export class NormalizedOpenCompanionLauncherMessage {
         return OpenCompanionLauncherIntent.Pair;
       case OpenCompanionLauncherIntent.PilotAuth:
         return OpenCompanionLauncherIntent.PilotAuth;
+      case OpenCompanionLauncherIntent.ProtonPassImport:
+        return OpenCompanionLauncherIntent.ProtonPassImport;
       case OpenCompanionLauncherIntent.BitwardenImport:
         return OpenCompanionLauncherIntent.BitwardenImport;
     }
@@ -104,6 +111,7 @@ const normalizedCompanionLauncherIntentSchema = Schema.Literals([
   OpenCompanionLauncherIntent.Pair,
   OpenCompanionLauncherIntent.PilotAuth,
   OpenCompanionLauncherIntent.BitwardenImport,
+  OpenCompanionLauncherIntent.ProtonPassImport,
 ]);
 type NormalizedCompanionLauncherPayloadFields = {
   readonly intent: typeof normalizedCompanionLauncherIntentSchema;
