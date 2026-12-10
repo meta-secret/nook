@@ -25,7 +25,10 @@ import {
 } from '$lib/components/devices-access/identity-directory-view'
 import type { VaultState } from '$lib/vault.svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
-import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import {
+  FirstRunExtensionStage,
+  FirstRunStage,
+} from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'
 
@@ -76,6 +79,10 @@ describe('vault access gate', () => {
       const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
       const view = gate(vault, true)
       expect(
+        view.getByRole('heading', { name: locale.first_run.extension_title }),
+      ).toBeTruthy()
+      await fireEvent.click(view.getByTestId('setup-extension-continue'))
+      expect(
         view.getByText(locale.first_run.guide.discover_benefit),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
@@ -99,6 +106,7 @@ describe('vault access gate', () => {
     vault.translations = JSON.stringify(enLocale)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
     vault.firstRun = FirstRunStage.Storage
+    vault.firstRunExtension = FirstRunExtensionStage.Passed
     vault.isInitializing = false
     const view = gate(vault, true)
     const local = () => fireEvent.click(view.getByTestId('setup-open-vault'))

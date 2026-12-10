@@ -134,16 +134,27 @@ export async function answerPasskeyPrompt(page: Page): Promise<void> {
   }
 }
 
-/** Protect a fresh browser. Storage and vault creation remain undecided. */
+/** Leave the browser extension step that follows protection: skip the
+ * install, or continue past an installed extension. Storage comes next. */
+export async function passExtensionStep(page: Page): Promise<void> {
+  await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await page.getByTestId('setup-extension-continue').click()
+  await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+/** Protect a fresh browser and pass the extension step. Storage and vault
+ * creation remain undecided. */
 export async function createFirstRunKey(page: Page): Promise<void> {
   await startFirstRun(page)
   await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await answerPasskeyPrompt(page)
-  await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
+  await passExtensionStep(page)
 }
 
 /** Name the offline vault on a newly protected device. */
@@ -235,11 +246,18 @@ async function waitForFirstVault(
 ): Promise<void> {
   const firstVault = page.getByTestId('first-run-vault-step')
   const storage = page.getByTestId('first-run-storage-step')
+  const extension = page.getByTestId('first-run-extension-step')
   await expect(
-    firstVault.or(readySurface).or(storage).filter({ visible: true }).first(),
+    firstVault
+      .or(readySurface)
+      .or(storage)
+      .or(extension)
+      .filter({ visible: true })
+      .first(),
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  if (await extension.isVisible()) await passExtensionStep(page)
   if (await storage.isVisible()) await createFirstLocalVault(page, vaultName)
   else if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
   await expect(readySurface).toBeVisible({
@@ -307,6 +325,7 @@ export async function createLocalVaultOnLogin(
       .or(readySurface)
       .or(firstVault)
       .or(page.getByTestId('first-run-storage-step'))
+      .or(page.getByTestId('first-run-extension-step'))
       .or(vaultError)
       .filter({ visible: true })
       .first(),

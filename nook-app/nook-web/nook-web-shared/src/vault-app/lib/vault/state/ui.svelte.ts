@@ -108,6 +108,15 @@ export enum FirstRunStage {
   Connect = "connect",
 }
 
+/** Whether a fresh device's local setup still offers the browser extension
+ * before storage is chosen. */
+export enum FirstRunExtensionStage {
+  /** Offer the extension next. */
+  Offered = "offered",
+  /** Installed, skipped or continued past: choose storage next. */
+  Passed = "passed",
+}
+
 /** Whether joining with an invite waits for an iCloud sign-in. */
 export enum JoinICloudSignIn {
   /** No invite asked for iCloud. */
@@ -148,6 +157,9 @@ export class VaultUiState {
   /** The access check page is open, unlocked or not. */
   accessCheckOpen = $state(false);
   firstRun = $state<FirstRunStage>(FirstRunStage.Off);
+  firstRunExtension = $state<FirstRunExtensionStage>(
+    FirstRunExtensionStage.Offered,
+  );
   /** Sign-in that the recovery picker verified before starting protection. */
   firstRunEmptyDriveToken = $state("");
   /** An invite kept in iCloud asked this browser to sign in to iCloud. */

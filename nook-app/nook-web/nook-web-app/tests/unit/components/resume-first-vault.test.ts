@@ -95,13 +95,15 @@ function renderReturningDevice(
   return { view, vault, onCreateDeviceVault, onUnlockOnCard }
 }
 
-test('a protected key with no committed keyring resumes the storage choice', async () => {
+test('a protected key with no committed keyring resumes at the extension step, then storage', async () => {
   const { vault, view } = renderReturningDevice(
     [],
     WorkspaceSection.Setup,
     NookIdentitySetupState.Provisional,
   )
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+  expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('setup-extension-continue'))
   expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   expect(vault.firstRun).toBe(FirstRunStage.Discover)
@@ -151,11 +153,11 @@ test('setup resumes only the selected pending key beside an established keyring'
     },
   }
   await tick()
-  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   await tick()
   expect(view.getByTestId('setup-unlock-device')).toBeTruthy()
-  expect(view.queryByTestId('first-run-storage-step')).toBeFalsy()
+  expect(view.queryByTestId('first-run-extension-step')).toBeFalsy()
 })
 
 test('switching keyrings dismisses the previous PIN prompt and its destination', async () => {

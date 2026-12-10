@@ -1,14 +1,24 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
-import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import { extensionSetupBrowser } from '$lib/app/extension-setup'
+import { COMPACT_VIEWPORT } from '$lib/extension/installation-environment'
+import {
+  FirstRunExtensionStage,
+  FirstRunStage,
+} from '$lib/vault/state/ui.svelte'
 import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
 import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
 import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en, ru } from '../../fixtures/locales'
 
-function storageChoice(locale = en) {
+afterEach(() => {
+  document.documentElement.removeAttribute('data-nook-extension-runtime-id')
+  vi.restoreAllMocks()
+})
+
+function freshlyProtected(locale = en) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
@@ -16,8 +26,116 @@ function storageChoice(locale = en) {
   return vault
 }
 
+/** Storage is chosen once the extension step is behind. */
+function storageChoice(locale = en) {
+  const vault = freshlyProtected(locale)
+  vault.firstRunExtension = FirstRunExtensionStage.Passed
+  return vault
+}
+
+function progressCaptions(list: HTMLElement) {
+  const progress = within(list)
+  return {
+    current: progress.getByRole('listitem', { current: 'step' }).textContent,
+    all: progress.getAllByRole('listitem').map((item) => item.textContent),
+  }
+}
+
+test.each([en, ru])(
+  'offers the browser extension right after protection, before storage',
+  (locale) => {
+    const vault = freshlyProtected(locale)
+    const view = render(FirstRunStorageStep, { vault })
+    const labels = locale.first_run
+    expect(
+      view.getByRole('heading', { name: labels.extension_title }),
+    ).toBeTruthy()
+    expect(view.queryByTestId('first-run-storage-step')).toBeNull()
+    const install = view.getByTestId('setup-extension-install')
+    expect(install.textContent).toContain(locale.extension_setup.install_cta)
+    expect(install.classList.contains('lead')).toBe(true)
+    const skip = view.getByRole('button', {
+      name: labels.guide.extension_skip,
+      description: labels.guide.extension_later,
+    })
+    expect(skip.classList.contains('alt')).toBe(true)
+    expect(
+      install.compareDocumentPosition(skip) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    const progress = progressCaptions(view.getByTestId('local-setup-progress'))
+    expect(progress.all).toHaveLength(3)
+    expect(progress.all[1]).toContain(labels.guide.extension)
+    expect(progress.all[2]).toContain(labels.guide.choose_storage)
+    expect(progress.current).toContain('02')
+    expect(progress.current).toContain(labels.guide.extension)
+  },
+)
+
+test('skipping the extension goes to storage, and Back returns to the extension step', async () => {
+  const vault = freshlyProtected()
+  const view = render(FirstRunStorageStep, { vault })
+  await fireEvent.click(view.getByTestId('setup-extension-continue'))
+  expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Passed)
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  const progress = progressCaptions(view.getByTestId('local-setup-progress'))
+  expect(progress.current).toContain('03')
+  expect(progress.current).toContain(en.first_run.guide.choose_storage)
+
+  await fireEvent.click(view.getByTestId('setup-local-back'))
+  expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Offered)
+  expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
+  expect(vault.firstRun).toBe(FirstRunStage.Storage)
+})
+
+test('installing opens the extension store and moves on to storage', async () => {
+  const vault = freshlyProtected()
+  const open = vi
+    .spyOn(extensionSetupBrowser, 'openExtensionInstaller')
+    .mockResolvedValue()
+  const view = render(FirstRunStorageStep, { vault })
+  await fireEvent.click(view.getByTestId('setup-extension-install'))
+  await vi.waitFor(() =>
+    expect(view.getByTestId('first-run-storage-step')).toBeTruthy(),
+  )
+  expect(open).toHaveBeenCalledOnce()
+  expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Passed)
+})
+
+test('a detected extension shows as installed and continues to storage', async () => {
+  document.documentElement.setAttribute(
+    'data-nook-extension-runtime-id',
+    'abcdefghijklmnopabcdefghijklmnop',
+  )
+  const vault = freshlyProtected()
+  const open = vi.spyOn(extensionSetupBrowser, 'openExtensionInstaller')
+  const view = render(FirstRunStorageStep, { vault })
+  expect(
+    view.getByRole('heading', { name: en.first_run.extension_installed }),
+  ).toBeTruthy()
+  expect(view.queryByTestId('setup-extension-install')).toBeNull()
+  const next = view.getByRole('button', {
+    name: en.first_run.identity_continue,
+  })
+  await fireEvent.click(next)
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  expect(open).not.toHaveBeenCalled()
+})
+
+test('a browser that cannot install the extension chooses storage right after protection', () => {
+  const viewport = window.matchMedia(COMPACT_VIEWPORT)
+  vi.spyOn(viewport, 'matches', 'get').mockReturnValue(true)
+  vi.spyOn(window, 'matchMedia').mockReturnValue(viewport)
+  const vault = freshlyProtected()
+  const view = render(FirstRunStorageStep, { vault })
+  expect(view.queryByTestId('first-run-extension-step')).toBeNull()
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  const progress = progressCaptions(view.getByTestId('local-setup-progress'))
+  expect(progress.all).toHaveLength(2)
+  expect(progress.current).toContain(en.first_run.guide.choose_storage)
+})
+
 test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.Pin])(
-  'shows completed protection and an active storage decision for %s',
+  'shows completed protection and extension steps and an active storage decision for %s',
   (method) => {
     const vault = storageChoice()
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -27,9 +145,10 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.Pin])(
     expect(
       progress.getByRole('listitem', { current: 'step' }).textContent,
     ).toContain(en.first_run.guide.choose_storage)
-    expect(
-      progress.getByRole('listitem', { current: false }).textContent,
-    ).toContain(en.first_run.guide.complete)
+    const done = progress.getAllByRole('listitem', { current: false })
+    expect(done).toHaveLength(2)
+    for (const item of done)
+      expect(item.textContent).toContain(en.first_run.guide.complete)
   },
 )
 

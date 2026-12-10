@@ -4,6 +4,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createFirstRunKey,
+  passExtensionStep,
   nameFirstVault,
   reconnectSyncVault,
   createFirstCloudVault,
@@ -455,6 +456,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
     await page.goto('about:blank')
     await startFirstRun(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
+    await passExtensionStep(reader)
     await reader
       .getByTestId('setup-start-cloud')
       .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -535,6 +537,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await page.goto('about:blank')
     await startFirstRun(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
+    await passExtensionStep(reader)
     const storage = reader.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible(timeout)
     const writes = watchDriveWrites(reader)
