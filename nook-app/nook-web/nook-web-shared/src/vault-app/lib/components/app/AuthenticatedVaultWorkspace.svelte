@@ -39,7 +39,6 @@ band, the scrolling page and the status line.
   import { ArrowLeft, Plus } from '@lucide/svelte'
   import { VaultSections } from '$lib/vault/secret-sections'
   import { Button } from '$lib/components/ui/button'
-  import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
@@ -229,21 +228,6 @@ band, the scrolling page and the status line.
         keptCloudStoreId === activeStoreId ||
         WorkspaceLocation.current(WorkspaceRoute.Setup).fromKeyring),
   )
-  const offerCloudSetup = $derived.by(() => {
-    if (
-      section !== WorkspaceSection.Vault ||
-      !singleSetupVault ||
-      !vault.providersLoaded
-    )
-      return false
-    const request: ConstructorParameters<typeof DeviceJoinMounts>[0] = {
-      mounts: vault.syncProviders,
-      replication: vault.vaultArchitecture.replication_type,
-    }
-    return !new DeviceJoinMounts(request).compatible.some(
-      (mount) => mount.syncCheckpoint?.state === 'synced',
-    )
-  })
   let cloudDockOpen = $state(false)
   // The guide reads signed device membership even when no identity cards are displayed.
   $effect(() => {
@@ -797,17 +781,6 @@ band, the scrolling page and the status line.
             >
               <Plus class="size-4" aria-hidden="true" />
               {vaultAddLabel}
-            </Button>
-          {/if}
-          {#if offerCloudSetup}
-            <Button
-              type="button"
-              variant="outline"
-              class="min-h-11"
-              data-testid="vault-start-cloud"
-              onclick={() => openRoute(WorkspaceLocation.cloudSetup)}
-            >
-              {vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}
             </Button>
           {/if}
         {/snippet}
