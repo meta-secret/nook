@@ -14,7 +14,7 @@ use protocol::{Folder, Item, Reply, Session};
 pub use protocol::{ProtonRequest, ResponseLimit};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ProtonImportError {
@@ -109,7 +109,7 @@ struct Vault {
     pages: Pages,
 }
 
-#[derive(prost::Message, zeroize::Zeroize)]
+#[derive(prost::Message, Zeroize)]
 #[zeroize(drop)]
 #[prost(skip_debug)]
 struct FolderData {
