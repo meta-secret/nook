@@ -345,9 +345,9 @@ impl NookVaultManager {
         &mut self,
         source: NookAuthorizedProtonPassSnapshot,
         signal: &AbortSignal,
-    ) -> Result<NookImportResult, JsValue> {
+    ) -> Result<NookImportResult, JsError> {
         if signal.aborted() {
-            return Err(NookBitwardenCloudFailure::failure().into());
+            return Err(NookBitwardenCloudFailure::failure());
         }
         self.import_proton_pass_cloud_js(source.snapshot, signal)
             .await
