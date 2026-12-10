@@ -1,40 +1,41 @@
 import {
-  NookBitwardenCloudImport,
   NookBitwardenCloudFailure,
-  NookBitwardenCloudRegion,
   type NookVaultManager,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
   rejectedBitwardenImport,
-  type BitwardenCloudImportInput,
+  type BitwardenSealedImport,
   type BitwardenCloudImportResponse,
-} from '../lib/bitwarden-cloud-import'
+} from '../lib/bitwarden-import-wire'
 
 type SessionImportRequest = {
   manager: NookVaultManager
-  payload: BitwardenCloudImportInput
+  payload: BitwardenSealedImport
+  signal: AbortSignal
 }
 
-/** Provider account access and vault writes are handled by the same local WASM runtime. */
+/** The signal is shared with the destination transaction and is revoked by device lock. */
 export async function importBitwardenCloud({
   manager,
   payload,
+  signal,
 }: SessionImportRequest): Promise<BitwardenCloudImportResponse> {
   try {
-    const destination = await manager.authorize_bitwarden_import_js(
+    signal.throwIfAborted()
+    const authorization = await manager.open_bitwarden_cloud_envelope_js(
       payload.vaultStoreId,
+      payload.sealedInput,
     )
-    const source = await NookBitwardenCloudImport.connect_js(
-      NookBitwardenCloudRegion[payload.region],
-      payload.email,
-      payload.clientId,
-      payload.clientSecret,
-      destination,
-    )
-    const report = await manager.import_bitwarden_cloud_js(
-      source,
-      payload.masterPassword,
-    )
+    if (signal.aborted) {
+      authorization.free()
+      return rejectedBitwardenImport
+    }
+    const source = await authorization.download_js(signal)
+    if (signal.aborted) {
+      source.free()
+      return rejectedBitwardenImport
+    }
+    const report = await manager.commit_bitwarden_envelope_js(source, signal)
     try {
       return {
         kind: 'Imported',
@@ -52,9 +53,6 @@ export async function importBitwardenCloud({
       return { kind: 'UnsupportedEncryption' }
     return rejectedBitwardenImport
   } finally {
-    payload.email = ''
-    payload.clientId = ''
-    payload.clientSecret = ''
-    payload.masterPassword = ''
+    payload.sealedInput = ''
   }
 }

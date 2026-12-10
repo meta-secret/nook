@@ -1,7 +1,7 @@
 import {
   BITWARDEN_POPUP_IMPORT,
   rejectedBitwardenImport,
-} from '../lib/bitwarden-cloud-import'
+} from '../lib/bitwarden-import-wire'
 import { routeBitwardenImport } from './service-worker/bitwarden-cloud-import'
 import { GoogleLoginContinuationMessageCodec } from '../lib/google-login-continuation-messages'
 import {

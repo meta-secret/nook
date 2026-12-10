@@ -1,3 +1,10 @@
+import { BitwardenImportLifetime } from './bitwarden-import-lifetime'
+import { ExtensionSessionMessageType } from '../lib/extension-session-message-type'
+import {
+  ExtensionSessionSenderKind,
+  ExtensionSessionSenderPolicy,
+} from './session-sender-policy'
+import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
@@ -96,6 +103,7 @@ class ExtensionSessionExpiryLifecycle {
   }
 }
 
+const bitwardenImportLifetime = new BitwardenImportLifetime()
 const sessionExpiryLifecycle = new ExtensionSessionExpiryLifecycle()
 
 function ensureWasm(): ReturnType<typeof initNookWasm> {
@@ -123,9 +131,11 @@ async function deviceResult(
 }
 
 async function activateSession(): Promise<DeviceResult> {
+  bitwardenImportLifetime.activate()
   sessionMessageDispatcher.resetOperations()
   const activeManager = await getManager()
   sessionExpiryLifecycle.activate(() => {
+    bitwardenImportLifetime.revoke()
     const expiredManager = managerAvailability
     managerAvailability = { kind: VaultManagerAvailabilityKind.Locked }
     if (expiredManager.kind === VaultManagerAvailabilityKind.Active) {
@@ -154,11 +164,15 @@ async function activateSession(): Promise<DeviceResult> {
 }
 
 const operationContext: SessionOperationContext = {
+  bitwardenImportSignal: () => bitwardenImportLifetime.signal,
   ensureWasm,
   getManager,
   activateSession,
   deviceResult,
-  resetOperations: (error) => sessionMessageDispatcher.replaceOperations(error),
+  resetOperations: (error) => {
+    bitwardenImportLifetime.revoke()
+    sessionMessageDispatcher.replaceOperations(error)
+  },
 }
 
 type SessionOperationResponse = Awaited<ReturnType<typeof handleSessionMessage>>
@@ -194,3 +208,27 @@ const dispatchContext: SessionMessageDispatchContext<ExtensionSessionResponse> =
     },
   }
 const sessionMessageDispatcher = new ListeningExtensionSession(dispatchContext)
+
+// Observe lock immediately, before the worker finishes closing the document or
+// the serial queue finishes a fetch. The existing worker owns the reply.
+chrome.runtime.onMessage.addListener(
+  (message: BrowserRuntimeMessageValue, sender) => {
+    if (
+      sender.id !== chrome.runtime.id ||
+      !message ||
+      typeof message !== 'object' ||
+      !('type' in message)
+    )
+      return false
+    const source = new ExtensionSessionSenderPolicy(sender).kind()
+    if (
+      (message.type === ExtensionSessionMessageType.Lock &&
+        source !== ExtensionSessionSenderKind.Other) ||
+      (message.type === ExtensionSessionMessageType.Reset &&
+        source === ExtensionSessionSenderKind.ServiceWorker)
+    )
+      bitwardenImportLifetime.revoke()
+    return false
+  },
+)
+window.addEventListener('pagehide', () => bitwardenImportLifetime.revoke())

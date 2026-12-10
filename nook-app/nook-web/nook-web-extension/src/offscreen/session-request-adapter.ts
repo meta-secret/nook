@@ -159,10 +159,7 @@ enum ExtensionSessionPayloadField {
 
 enum ExtensionSessionSensitiveField {
   CapturedValues = 'capturedValues',
-  Email = 'email',
-  ClientId = 'clientId',
-  ClientSecret = 'clientSecret',
-  MasterPassword = 'masterPassword',
+  SealedInput = 'sealedInput',
   StoredJson = 'stored_json',
   CredentialId = 'credentialId',
   UserHandle = 'userHandle',
@@ -270,10 +267,7 @@ const sensitiveSessionFields: Readonly<
   [ExtensionSessionMessageType.UpdateVault]: [],
   [ExtensionSessionMessageType.ExportVaultEventLog]: [],
   [ExtensionSessionMessageType.BitwardenImport]: [
-    ExtensionSessionSensitiveField.Email,
-    ExtensionSessionSensitiveField.ClientId,
-    ExtensionSessionSensitiveField.ClientSecret,
-    ExtensionSessionSensitiveField.MasterPassword,
+    ExtensionSessionSensitiveField.SealedInput,
   ],
   [ExtensionSessionMessageType.VaultSummary]: [],
   [ExtensionSessionMessageType.ListPasskeys]: [],
