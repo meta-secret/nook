@@ -151,7 +151,7 @@ export const INTERNAL_API_EXPERT_RUST_BOUNDARY_SCOPE_PATHS = [
 ] as const;
 
 const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
-  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/BitwardenImportPanel.svelte',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/DirectImportLauncher.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/GitHubProviderSetupWizard.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-standing.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-keys-coverage.ts',
@@ -244,6 +244,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/lib/pairing-state.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/passkey-session-response.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/pilot-attempt-messages.ts',
+  'nook-app/nook-web/nook-web-extension/src/lib/proton-pass-import.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/provider-credential-staging.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/side-panel-page-need.ts',
   'nook-app/nook-web/nook-web-extension/src/lib/side-panel-site-listing.ts',
@@ -259,6 +260,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/offscreen/extension-passkey-setup.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/google-login-continuation.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/login-save-offers.ts',
+  'nook-app/nook-web/nook-web-extension/src/offscreen/proton-pass-import.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/session-companion-wasm-operations.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/session-focused-field-recognition.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/session-focused-login-reveal.ts',
