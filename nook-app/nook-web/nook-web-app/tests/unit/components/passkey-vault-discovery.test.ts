@@ -256,6 +256,7 @@ test('requests the Passkey filter and displays the returned passkey page', async
   const fixture = new PasskeyVaultDiscoveryFixture()
   const props = fixture.props()
   const view = render(SecretVault, props)
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   await fireEvent.click(
     view.getByTestId(
       `secret-type-filter-${secret_type_name(SecretType.Passkey)}`,
@@ -271,10 +272,11 @@ test('requests the Passkey filter and displays the returned passkey page', async
   await view.rerender(received)
   expect(view.getAllByTestId('vault-site-group')).toHaveLength(1)
   expect(view.getByTestId('vault-site-group').textContent).toContain('Alice')
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   expect(
     view
       .getByTestId(`secret-type-filter-${secret_type_name(SecretType.Passkey)}`)
-      .getAttribute('aria-pressed'),
+      .getAttribute('aria-selected'),
   ).toBe('true')
 })
 

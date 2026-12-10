@@ -129,6 +129,7 @@
     onGeneratePassword,
     onAddModeChange,
     onImport,
+    listEmpty = $bindable(false),
   }: {
     vault: VaultState
     isSaving: boolean
@@ -146,6 +147,8 @@
     onGeneratePassword: (options: PasswordGenerationOptions) => string
     onAddModeChange?: (args: SecretAddModeChange) => void
     onImport: () => void
+    /** Whether the open section is empty, for the header to hide its Add. */
+    listEmpty?: boolean
   } = $props()
 
   const editsBlocked = $derived(
@@ -248,6 +251,9 @@
   /** Nothing in the open section yet: no search or filters, and the empty
    * state leads with adding the first item. */
   const sectionEmpty = $derived(vault.secretTotal === 0 && !filtersNarrowed)
+  $effect(() => {
+    listEmpty = sectionEmpty
+  })
 
   function isSelected(id: string): boolean {
     return (
@@ -297,7 +303,9 @@
     document.documentElement.scrollTop = 0
   }
 
-  function openAddSecret() {
+  /** Opens the add form; the vault's header bar calls it for its Add. */
+  export function openAddSecret(): void {
+    if (editsBlocked) return
     editLoadSequence += 1
     releaseEditingItem()
     formSelectedType = { kind: SecretTypeSelectionKind.ChoosingType }
@@ -664,13 +672,11 @@
       <VaultListToolbar
         {vault}
         definition={sectionDefinition}
-        {editRestriction}
         {visibleItemCount}
         {sectionEmpty}
         bind:searchPattern
         onSelectSection={selectSection}
         onSelectTypeFilter={selectTypeFilter}
-        onAdd={openAddSecret}
       />
 
       {#if editRestriction.decision !== VaultEditDecision.Allowed}

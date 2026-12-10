@@ -265,6 +265,7 @@ test('keeps reveal disabled when a pending filter supersedes the search page', a
   await vi.advanceTimersByTimeAsync(200)
   expect(fixture.loadPage).toHaveBeenCalledTimes(1)
   const loginType: Parameters<typeof secret_type_name>[0] = SecretType.Login
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   await fireEvent.click(
     view.getByTestId(`secret-type-filter-${secret_type_name(loginType)}`),
   )
