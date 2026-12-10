@@ -252,7 +252,7 @@ mod tests {
     const CURRENT: &[u8] =
         br#"{"kdfSettings":{"kdfType":0,"iterations":100000},"salt":"alice@example.com"}"#;
 
-    impl<'a> BitwardenVaultSync<'a> {
+    impl BitwardenVaultSync<'_> {
         fn fixture() -> Self {
             Self {
                 email: " Alice@Example.com ",
