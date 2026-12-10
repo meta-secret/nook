@@ -83,7 +83,7 @@ impl NookVaultManager {
         }
     }
 
-    pub(super) async fn persisted_device_protection_status(
+    pub(in crate::manager) async fn persisted_device_protection_status(
         &self,
     ) -> Result<nook_core::DeviceProtectionStatus, NookError> {
         let ProtectedIdentityLookup::Configured(identity) =

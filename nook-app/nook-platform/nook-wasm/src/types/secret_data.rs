@@ -88,10 +88,23 @@ pub struct NookImportResult {
     imported: u32,
     skipped_unsupported: u32,
     skipped_passkeys: u32,
+    skipped_organization: u32,
+    skipped_deleted: u32,
     skipped_duplicates: u32,
 }
 
 impl NookImportResult {
+    #[must_use]
+    pub(crate) fn with_cloud_exclusions(
+        mut self,
+        organization: SecretImportUnsupportedRecordCount,
+        deleted: SecretImportUnsupportedRecordCount,
+    ) -> Self {
+        self.skipped_organization = u32::try_from(usize::from(organization)).unwrap_or(u32::MAX);
+        self.skipped_deleted = u32::try_from(usize::from(deleted)).unwrap_or(u32::MAX);
+        self
+    }
+
     #[must_use]
     pub(crate) fn with_skipped_passkeys(
         self,
@@ -135,6 +148,34 @@ impl NookImportResult {
         self.skipped_unsupported
     }
 
+    /// Organization-owned records excluded from a personal vault import.
+    #[wasm_bindgen(getter, js_name = skippedOrganization)]
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects the skipped organization count as a JavaScript Number"
+        )
+    )]
+    pub fn skipped_organization(&self) -> u32 {
+        self.skipped_organization
+    }
+
+    /// Soft-deleted records excluded from a personal vault import.
+    #[wasm_bindgen(getter, js_name = skippedDeleted)]
+    #[must_use]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: projects the skipped deleted count as a JavaScript Number"
+        )
+    )]
+    pub fn skipped_deleted(&self) -> u32 {
+        self.skipped_deleted
+    }
+
     /// Passkeys already included in the unsupported count.
     #[wasm_bindgen(getter, js_name = skippedPasskeys)]
     #[must_use]
@@ -171,6 +212,8 @@ impl NookImportResult {
             imported: u32::try_from(imported).unwrap_or(u32::MAX),
             skipped_unsupported: u32::try_from(skipped_unsupported).unwrap_or(u32::MAX),
             skipped_passkeys: 0,
+            skipped_organization: 0,
+            skipped_deleted: 0,
             skipped_duplicates: u32::try_from(skipped_duplicates).unwrap_or(u32::MAX),
         }
     }
