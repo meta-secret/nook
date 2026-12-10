@@ -45,6 +45,7 @@ class SecretVaultSearchFixture {
   readonly record: NookSecretRecord
   readonly loadPage = vi.spyOn(this.vault, 'loadSecretPage')
   readonly decrypt = vi.spyOn(this.vault, 'decryptSecret')
+  readonly listEmpty = vi.fn()
 
   private deferred<Value>(): DeferredSecretOperation<Value> {
     let resolver: SecretOperationResolver<Value> = {
@@ -125,7 +126,7 @@ class SecretVaultSearchFixture {
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
       onImport: vi.fn(),
-      onListEmptyChange: vi.fn(),
+      onListEmptyChange: this.listEmpty,
       addEntry: new SecretAddEntry(),
     }
     return render(SecretVault, props)
@@ -285,4 +286,35 @@ test('keeps reveal disabled when a pending filter supersedes the search page', a
   expect(reveal.hasAttribute('disabled')).toBe(false)
   await fireEvent.click(reveal)
   expect(fixture.decrypt).toHaveBeenCalledTimes(1)
+})
+
+test('keeps the section listed while clearing a search that matched nothing', async () => {
+  vi.useFakeTimers()
+  const fixture = new SecretVaultSearchFixture()
+  fixture.vault.secrets = []
+  fixture.vault.secretQuery = 'no-such-secret'
+  fixture.vault.secretPageOffset = 0
+  fixture.vault.secretPageRequestOffset = 0
+  fixture.vault.secretTotal = 0
+  const view = fixture.render()
+  await tick()
+  expect(view.getByTestId('vault-empty-search')).toBeTruthy()
+  expect(view.getByTestId('secret-type-filter')).toBeTruthy()
+
+  const inputEvent: Parameters<typeof fireEvent.input>[1] = {
+    target: { value: '' },
+  }
+  await fireEvent.input(view.getByTestId('search-secrets'), inputEvent)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(fixture.loadPage).toHaveBeenCalledTimes(1)
+  expect(fixture.vault.secretQuery).toBe('')
+
+  // The total still counts the old query until the full list arrives.
+  expect(view.getByTestId('secret-type-filter')).toBeTruthy()
+  expect(fixture.listEmpty).not.toHaveBeenCalledWith(true)
+  fixture.finishSearch()
+  await tick()
+  await tick()
+  expect(view.getByTestId('secret-type-filter')).toBeTruthy()
+  expect(fixture.listEmpty).not.toHaveBeenCalledWith(true)
 })
