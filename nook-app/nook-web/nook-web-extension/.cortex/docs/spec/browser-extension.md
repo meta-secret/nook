@@ -15,8 +15,9 @@ a tab whose intent matches the requested action. It leaves an open tab with
 another intent untouched and opens the requested intent in a separate tab in
 that window. When the user connects an identity, the extension sends its
 public keys directly to the configured Simple Vault deployment.
-That deployment remains the only surface for creating, importing, unlocking,
-browsing, editing, recovering, and administering vaults.
+That deployment owns vault creation, import management, unlock, browsing,
+editing, recovery, and administration. From its Bitwarden import panel, a user
+can launch the [extension’s direct import](#direct-bitwarden-cloud-import).
 
 The extension owns browser-only responsibilities:
 
@@ -116,6 +117,23 @@ or create, edit, delete, recover, or administer vault items. A bounded extension
 authenticator picker may show searchable non-secret 2FA metadata for one
 explicit fill choice. It cannot create, reveal, edit, delete, recover, or
 administer vault items.
+
+### Direct Bitwarden Cloud import
+
+Simple Vault opens an extension-owned import tab. The user chooses a paired
+destination vault and the US or EU Bitwarden Cloud region. In the tab, the
+user enters their Bitwarden email, personal API client ID and secret, and
+master password, then confirms the import.
+
+The service worker accepts this operation from the top-level extension import
+tab. The offscreen Rust/WASM runtime checks the destination grant before
+contacting Bitwarden, authenticates with the personal API key, and downloads
+the encrypted vault directly from the chosen region. It checks the live grant
+again before using the master password locally to decrypt eligible personal
+V1 logins and commit them to the destination. Simple Vault receives encrypted
+vault events through the existing pairing bridge. The tab receives imported and skipped
+counts. The master password and decrypted source records stay in the
+extension. The personal API key goes directly to Bitwarden for sign-in.
 
 ## First Run And Approval
 
