@@ -52,7 +52,18 @@ test.each([en, ru])(
     ).toBeTruthy()
     expect(view.queryByTestId('first-run-storage-step')).toBeNull()
     const install = view.getByTestId('setup-extension-install')
-    expect(install.textContent).toContain(locale.extension_setup.install_cta)
+    expect(install.textContent).toContain(labels.guide.extension_install)
+    const benefitList = view.getByTestId('first-run-extension-benefits')
+    const benefits = within(benefitList).getAllByRole('listitem')
+    expect(benefits.map((item) => item.textContent?.trim())).toEqual([
+      labels.guide.extension_sign_in,
+      labels.guide.extension_save,
+      labels.guide.extension_own_key,
+    ])
+    expect(
+      benefitList.compareDocumentPosition(install) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(install.classList.contains('lead')).toBe(true)
     const skip = view.getByRole('button', {
       name: labels.guide.extension_skip,

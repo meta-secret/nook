@@ -6,7 +6,10 @@ install it, then choose where the keyring is kept. -->
     ArrowUpRight,
     ChevronRight,
     Cloud,
+    KeyRound,
+    LogIn,
     Puzzle,
+    Save,
     Smartphone,
   } from '@lucide/svelte'
   import FirstRunVaultStep from './FirstRunVaultStep.svelte'
@@ -51,6 +54,12 @@ install it, then choose where the keyring is kept. -->
       extension.browser.setup.status === ExtensionSetupStatus.Installed,
   )
   let installing = $state(false)
+  /** What the browser extension does, in the order a user meets it. */
+  const extensionBenefits = [
+    { key: I18N_KEYS.FirstRunGuideExtensionSignIn, icon: LogIn },
+    { key: I18N_KEYS.FirstRunGuideExtensionSave, icon: Save },
+    { key: I18N_KEYS.FirstRunGuideExtensionOwnKey, icon: KeyRound },
+  ] as const
 
   function passExtension(): void {
     vault.firstRunExtension = FirstRunExtensionStage.Passed
@@ -88,6 +97,14 @@ install it, then choose where the keyring is kept. -->
       </h2>
       <p>{vault.t(I18N_KEYS.FirstRunGuideExtensionBenefit)}</p>
     </div>
+    <ul class="extension-benefits" data-testid="first-run-extension-benefits">
+      {#each extensionBenefits as benefit (benefit.key)}
+        <li>
+          <span class="benefit-icon"><benefit.icon size={16} aria-hidden="true" /></span>
+          {vault.t(benefit.key)}
+        </li>
+      {/each}
+    </ul>
     <div class="storage-choices">
       {#if installed}
         <button
@@ -111,7 +128,7 @@ install it, then choose where the keyring is kept. -->
         >
           <span class="storage-icon"><Puzzle size={22} aria-hidden="true" /></span>
           <span class="storage-text">
-            <strong>{vault.t(I18N_KEYS.ExtensionSetupInstallCta)}</strong>
+            <strong>{vault.t(I18N_KEYS.FirstRunGuideExtensionInstall)}</strong>
           </span>
           <ArrowUpRight class="storage-chevron" size={18} aria-hidden="true" />
         </button>
@@ -206,6 +223,30 @@ install it, then choose where the keyring is kept. -->
 {/if}
 
 <style>
+  .extension-benefits {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    list-style: none;
+  }
+  .extension-benefits li {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .benefit-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius);
+    background: var(--muted);
+    color: var(--foreground);
+  }
   .storage-choices {
     display: grid;
     width: 100%;
