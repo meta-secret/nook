@@ -24,7 +24,7 @@ import {
   GuidedCloudInventory,
   type GuidedInventoryAction,
 } from '$lib/vault/guided-cloud-inventory'
-import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { FirstRunActions } from '$lib/vault/first-run'
 import { OAuthOperationOutcome, VaultOAuthActions } from '$lib/vault/oauth'
 import { en, ru } from '../../fixtures/locales'
@@ -249,14 +249,15 @@ test('signed members alone do not imply the local vault has synced', () => {
 })
 
 test.each([en, ru])(
-  'step 03 can open the vault without a recipient, invitation or cloud rewrite',
+  'step 03 skips to the keyrings without a recipient, invitation or cloud rewrite',
   async (locale) => {
     const { vault, view, onOpenVault } = show([drive], 1, locale)
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
+    const openSection = vi.spyOn(vault, 'openSection')
     const skip = within(view.getByTestId('setup-navigation')).getByRole(
       'button',
-      { name: locale.add_device.skip_to_vault },
+      { name: locale.add_device.skip_to_keyrings },
     )
     expect(view.getByTestId('setup-back-to-cloud')).toBeTruthy()
     vault.isInviteBusy = true
@@ -265,7 +266,10 @@ test.each([en, ru])(
     vault.isInviteBusy = false
     await tick()
     await fireEvent.click(skip)
-    expect(onOpenVault).toHaveBeenCalledOnce()
+    expect(openSection).toHaveBeenCalledExactlyOnceWith(
+      WorkspaceSection.Identities,
+    )
+    expect(onOpenVault).not.toHaveBeenCalled()
     expect(issue).not.toHaveBeenCalled()
     expect(connect).not.toHaveBeenCalled()
     expect(vault.providers.map((mount) => mount.id)).toEqual([drive.id])

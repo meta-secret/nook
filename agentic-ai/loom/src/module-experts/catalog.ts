@@ -299,6 +299,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/app/app-interaction-types.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/app/browser-lifecycle.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/app/extension-setup.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/app/extension-setup-offer.svelte.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/app/release-archive.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/auth/google/oauth.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/auth/icloud/oauth.ts',

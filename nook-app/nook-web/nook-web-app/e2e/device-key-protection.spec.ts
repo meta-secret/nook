@@ -333,7 +333,7 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('first-run-create-identity-btn'),
     ).toBeFocused()
-    await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
+    await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
   })
 
   test(
@@ -934,7 +934,7 @@ test.describe('passkey device-key protection', () => {
     await page
       .getByRole('button', { name: 'Use existing passkey', exact: true })
       .click()
-    await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
+    await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
   })
 
   test('a cancelled authentication leaves enrollment available on the same screen', async ({
@@ -960,7 +960,7 @@ test.describe('passkey device-key protection', () => {
     )
     await expect(existing).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
-    await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
+    await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
     await expect(
       page.getByTestId('device-protection-pin-setup-btn'),
     ).toBeHidden()
@@ -977,7 +977,7 @@ test.describe('passkey device-key protection', () => {
       ),
     ).toBe(false)
     await page.getByTestId('device-protection-setup-btn').click()
-    await expect(page.getByTestId('first-run-storage-step')).toBeVisible()
+    await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',

@@ -29,6 +29,7 @@
   } from '$lib/vault/provider-connection-progress'
   import { focusAfterRender } from './focus-after-render'
   import LocalSetupStage from './LocalSetupStage.svelte'
+  import { LocalSetupStep } from './local-setup-step'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import DeviceSetupVaultCopy from './DeviceSetupVaultCopy.svelte'
   import { GuidedDriveConsent } from './guided-drive-consent.svelte'
@@ -195,6 +196,11 @@
   function leaveForAccounts(): void {
     vault.clearEnrollmentCode()
     onManageAccounts()
+  }
+
+  function skipToKeyrings(): void {
+    vault.clearEnrollmentCode()
+    vault.openSection(WorkspaceSection.Identities)
   }
 
   function syncCloudIntent(): void {
@@ -561,7 +567,11 @@
       {...joinedDeviceName ? { joinedDeviceName } : {}}
     />
   {:else if !freshDiscovery && !configuring && !cloudIntent && !revisiting && !hasSyncedCloud && (!mounts.length || returnedToReady)}
-    <LocalSetupStage {vault} current={3} focusOnReturn="setup-start-cloud">
+    <LocalSetupStage
+      {vault}
+      step={LocalSetupStep.Ready}
+      focusOnReturn="setup-start-cloud"
+    >
       <div class="setup-dock-row">
         <div class="setup-dock-context">
           <h2>{vaultName}</h2>
@@ -724,14 +734,14 @@
   {:else}
     <AddDeviceFlow
       {vault}
-      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToVault)}
+      skipLabel={vault.t(I18N_KEYS.AddDeviceSkipToKeyrings)}
       {vaultName}
       {identityName}
       {deviceCount}
       {selectedCloud}
       preferredMountId={selected.id}
       onBackToCloud={editCloud}
-      onBack={onOpenVault}
+      onBack={skipToKeyrings}
       onOpenSync={editCloud}
       onManageAccounts={leaveForAccounts}
     />

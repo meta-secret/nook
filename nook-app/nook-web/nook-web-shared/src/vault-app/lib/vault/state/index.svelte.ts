@@ -44,6 +44,7 @@ const uiKeys = [
   "helpOpen",
   "accessCheckOpen",
   "firstRun",
+  "firstRunExtension",
   "firstRunEmptyDriveToken",
   "joinICloudSignIn",
   "inviteKeyRequest",
@@ -198,6 +199,7 @@ class VaultStateSlicesImplementation {
   declare helpOpen: VaultUiState["helpOpen"];
   declare accessCheckOpen: VaultUiState["accessCheckOpen"];
   declare firstRun: VaultUiState["firstRun"];
+  declare firstRunExtension: VaultUiState["firstRunExtension"];
   declare firstRunEmptyDriveToken: VaultUiState["firstRunEmptyDriveToken"];
   declare joinICloudSignIn: VaultUiState["joinICloudSignIn"];
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];

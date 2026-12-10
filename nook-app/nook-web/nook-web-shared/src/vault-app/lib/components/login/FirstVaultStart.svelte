@@ -15,7 +15,11 @@
     WorkspaceRoute,
     WorkspaceRouteLookupKind,
   } from '$lib/app/workspace-route'
-  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import {
+    FirstRunExtensionStage,
+    FirstRunStage,
+    WorkspaceSection,
+  } from '$lib/vault/state/ui.svelte'
 
   let {
     utilities,
@@ -73,6 +77,7 @@
     ) {
       vault.openSection(WorkspaceSection.Setup)
     }
+    vault.firstRunExtension = FirstRunExtensionStage.Offered
     if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
       vault.firstRun = FirstRunStage.Storage
       return

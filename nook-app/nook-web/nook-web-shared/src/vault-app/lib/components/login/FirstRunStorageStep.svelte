@@ -1,12 +1,33 @@
+<!-- After protection: offer the browser extension where this browser can
+install it, then choose where the keyring is kept. -->
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { ChevronRight, Cloud, Smartphone } from '@lucide/svelte'
+  import {
+    ArrowUpRight,
+    ChevronRight,
+    Cloud,
+    LogIn,
+    Puzzle,
+    Save,
+    ShieldCheck,
+    Smartphone,
+  } from '@lucide/svelte'
   import FirstRunVaultStep from './FirstRunVaultStep.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import {
+    FirstRunExtensionStage,
+    FirstRunStage,
+  } from '$lib/vault/state/ui.svelte'
+  import {
+    ExtensionSetupOfferKind,
+    extensionSetupBrowser,
+  } from '$lib/app/extension-setup'
+  import { followBrowserExtension } from '$lib/app/extension-setup-offer.svelte'
+  import { ExtensionSetupStatus } from '$lib/extension/install'
   import OptionDivider from '../provider-vaults/OptionDivider.svelte'
   import LocalSetupStage from './LocalSetupStage.svelte'
+  import { LocalSetupStep } from './local-setup-step'
   import { focusHeadingOnEntry } from './focus-after-render'
 
   let { vault }: { vault: VaultState } = $props()
@@ -17,17 +38,136 @@
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
   )
+  const extension = followBrowserExtension(untrack(() => vault))
+  const step = $derived.by(() => {
+    switch (extension.browser.kind) {
+      case ExtensionSetupOfferKind.Hidden:
+        return LocalSetupStep.Storage
+      case ExtensionSetupOfferKind.Visible:
+        return vault.firstRunExtension === FirstRunExtensionStage.Offered
+          ? LocalSetupStep.Extension
+          : LocalSetupStep.StorageAfterExtension
+    }
+  })
+  const installed = $derived(
+    extension.browser.kind === ExtensionSetupOfferKind.Visible &&
+      extension.browser.setup.status === ExtensionSetupStatus.Installed,
+  )
+  let installing = $state(false)
+  /** What the browser extension does, in the order a user meets it. */
+  const extensionBenefits = [
+    { key: I18N_KEYS.FirstRunGuideExtensionSignIn, icon: LogIn },
+    { key: I18N_KEYS.FirstRunGuideExtensionSave, icon: Save },
+    { key: I18N_KEYS.FirstRunGuideExtensionRightSite, icon: ShieldCheck },
+  ] as const
+
+  function passExtension(): void {
+    vault.firstRunExtension = FirstRunExtensionStage.Passed
+  }
+
+  /** The store opens in a new tab while storage is chosen here. */
+  async function install(): Promise<void> {
+    installing = true
+    try {
+      await extensionSetupBrowser.openExtensionInstaller()
+    } finally {
+      installing = false
+    }
+    passExtension()
+  }
 </script>
+
+{#snippet extensionChoice()}
+  <section
+    class="w-full"
+    aria-labelledby="first-run-extension-heading"
+    data-testid="first-run-extension-step"
+  >
+    <div class="setup-dock-context">
+      <h2
+        id="first-run-extension-heading"
+        tabindex="-1"
+        {@attach focusHeadingOnEntry}
+      >
+        {vault.t(
+          installed
+            ? I18N_KEYS.FirstRunExtensionInstalled
+            : I18N_KEYS.FirstRunExtensionTitle,
+        )}
+      </h2>
+      <p>{vault.t(I18N_KEYS.FirstRunGuideExtensionBenefit)}</p>
+    </div>
+    <ul class="extension-benefits" data-testid="first-run-extension-benefits">
+      {#each extensionBenefits as benefit (benefit.key)}
+        <li>
+          <span class="benefit-icon"><benefit.icon size={16} aria-hidden="true" /></span>
+          {vault.t(benefit.key)}
+        </li>
+      {/each}
+    </ul>
+    <div class="storage-choices">
+      {#if installed}
+        <button
+          type="button"
+          id="setup-extension-continue"
+          data-testid="setup-extension-continue"
+          class="device-setup-primary"
+          disabled={busy}
+          onclick={passExtension}
+        >
+          {vault.t(I18N_KEYS.FirstRunIdentityContinue)}
+        </button>
+      {:else}
+        <button
+          type="button"
+          id="setup-extension-install"
+          data-testid="setup-extension-install"
+          class="storage-card lead"
+          disabled={busy || installing}
+          onclick={() => void install()}
+        >
+          <span class="storage-icon"><Puzzle size={22} aria-hidden="true" /></span>
+          <span class="storage-text">
+            <strong>{vault.t(I18N_KEYS.FirstRunGuideExtensionInstall)}</strong>
+          </span>
+          <ArrowUpRight class="storage-chevron" size={18} aria-hidden="true" />
+        </button>
+        <OptionDivider {vault} />
+        <button
+          type="button"
+          id="setup-extension-continue"
+          data-testid="setup-extension-continue"
+          class="storage-card alt"
+          aria-labelledby="setup-extension-skip-title"
+          aria-describedby="setup-extension-later"
+          disabled={busy || installing}
+          onclick={passExtension}
+        >
+          <span class="storage-text">
+            <strong id="setup-extension-skip-title">{vault.t(I18N_KEYS.FirstRunGuideExtensionSkip)}</strong>
+            <span id="setup-extension-later">{vault.t(I18N_KEYS.FirstRunGuideExtensionLater)}</span>
+          </span>
+          <ChevronRight class="storage-chevron" size={16} aria-hidden="true" />
+        </button>
+      {/if}
+    </div>
+  </section>
+{/snippet}
 
 {#if vault.firstRun === FirstRunStage.LocalVault}
   <FirstRunVaultStep {vault} bind:draftName />
-{:else}
+{:else if step === LocalSetupStep.Extension}
   <LocalSetupStage
     {vault}
-    current={2}
-    choosingStorage
-    focusOnReturn="setup-start-cloud"
+    {step}
+    focusOnReturn={installed
+      ? 'setup-extension-continue'
+      : 'setup-extension-install'}
   >
+    {@render extensionChoice()}
+  </LocalSetupStage>
+{:else}
+  <LocalSetupStage {vault} {step} focusOnReturn="setup-start-cloud">
     <section
       class="w-full"
       aria-labelledby="choose-storage-heading"
@@ -83,6 +223,30 @@
 {/if}
 
 <style>
+  .extension-benefits {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    list-style: none;
+  }
+  .extension-benefits li {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .benefit-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius);
+    background: var(--muted);
+    color: var(--foreground);
+  }
   .storage-choices {
     display: grid;
     width: 100%;

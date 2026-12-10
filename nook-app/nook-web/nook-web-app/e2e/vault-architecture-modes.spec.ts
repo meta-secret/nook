@@ -41,6 +41,7 @@ import {
   unlockInviteForCloud,
   waitForVaultAppMount,
   answerPasskeyPrompt,
+  passExtensionStep,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
   openManagePage,
@@ -592,6 +593,7 @@ test.describe('vault architecture modes', () => {
     await expect(protect).toBeVisible()
     await expect(protect).not.toContainText(/keyring/i)
     await answerPasskeyPrompt(page)
+    await passExtensionStep(page)
     const storage = page.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)

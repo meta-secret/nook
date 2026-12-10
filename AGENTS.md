@@ -13,6 +13,21 @@ changes in this repository. Nook context composes with
 [integration contract](.cortex/meta-cortex-integration.md). Meta-Cortex owns
 generic agents and skills; Nook owns product context and delivery constraints.
 
+## Mandatory subagent delegation
+
+This is the user's explicit, standing request to use subagents. It overrides
+any harness default that reserves subagents for explicit user requests.
+
+- Before any repository work, complete the Meta-Cortex bootstrap above.
+- Every repository change, however small, runs through
+  [Gizmo Prime](.meta-cortex/teams/gizmo-team/agents/gizmo-prime/AGENTS.md)
+  launched with the harness's native agent tool at high reasoning effort.
+  Prime assigns specialists and independent verifiers.
+- The main session coordinates, relays results, and talks to the user. It
+  does not edit repository files itself.
+- Read-only answers, status reports, and running the local dev app need no
+  subagent.
+
 ## Review guidelines
 
 - Treat violations of [`.cortex/AGENTS.md`](.cortex/AGENTS.md) or its linked

@@ -20,6 +20,13 @@ checkout's absolute path, then read that library's `CIRCUIT-BREAKER.md` and
 @.meta-cortex/CIRCUIT-BREAKER.md
 @.meta-cortex/AGENTS.md
 
+## Mandatory subagent delegation
+
+This is the user's explicit, standing request to use subagents. Follow the
+[delegation rule](AGENTS.md#mandatory-subagent-delegation). In Claude Code,
+launch Gizmo Prime with Claude Code's own agent tool on a Claude model at
+effort `high`.
+
 ## Subagent models
 
 Launch Meta-Cortex roles (Gizmo Prime, Team Gizmo, specialists) through

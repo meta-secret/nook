@@ -11,6 +11,7 @@ import {
   openIdentitiesPage,
   openIdentityPanel,
   openVaultAfterIdentityJoin,
+  passExtensionStep,
   startFirstRun,
   showIssuedEnrollmentLink,
 } from '../../nook-web-app/e2e/helpers'
@@ -187,14 +188,14 @@ export async function protectExtensionWithPin(
 }
 
 /** Open the web vault in the first tab and start first run with a PIN key,
- * up to the choice between cloud and local storage. */
+ * past the extension step, up to the choice between cloud and local storage. */
 export async function startVaultWithPin(browser: DevBrowser): Promise<Page> {
   const vault = await firstPage(browser)
   await vault.goto('/app/')
   await startFirstRun(vault)
   await expect(vault.getByTestId('first-run-protect-step')).toBeVisible()
   await protectWithPin(vault)
-  await expect(vault.getByTestId('first-run-storage-step')).toBeVisible()
+  await passExtensionStep(vault)
   return vault
 }
 

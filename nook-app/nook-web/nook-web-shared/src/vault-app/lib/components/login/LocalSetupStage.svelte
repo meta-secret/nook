@@ -6,25 +6,27 @@
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
-  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
+  import {
+    FirstRunExtensionStage,
+    FirstRunStage,
+  } from '$lib/vault/state/ui.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LocalSetupProgress from './LocalSetupProgress.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import { focusAfterRender } from './focus-after-render'
+  import { LocalSetupStep, localSetupPosition } from './local-setup-step'
 
   let {
     vault,
-    current,
+    step,
     focusOnReturn,
-    choosingStorage = false,
     pendingLabel = '',
     children,
   }: {
     vault: VaultState
-    current: 2 | 3
+    step: LocalSetupStep
     focusOnReturn: string
-    choosingStorage?: boolean
     pendingLabel?: string
     children: Snippet
   } = $props()
@@ -48,7 +50,9 @@
       vault.activeVault.kind === ActiveVaultKind.Open &&
       vault.activeVault.storeId === storeId,
   )
-  const visible = $derived(review || current)
+  const position = $derived(localSetupPosition(step))
+  const ready = $derived(step === LocalSetupStep.Ready)
+  const visible = $derived(review || position.current)
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
   )
@@ -67,6 +71,11 @@
         VaultWorkspaceActions['applyWorkspaceRoute']
       >[0] = { route: destination.route }
       new VaultWorkspaceActions(vault).applyWorkspaceRoute(request)
+      return
+    }
+    // Storage chosen after the extension step goes back to that step.
+    if (!review && step === LocalSetupStep.StorageAfterExtension) {
+      vault.firstRunExtension = FirstRunExtensionStage.Offered
       return
     }
     if (visible === 3) nameDraft = saved?.label || ''
@@ -89,7 +98,7 @@
 
   function next(): void {
     if (busy) return
-    review = review === 1 && current === 3 ? 2 : false
+    review = review === 1 && ready ? 2 : false
     void focusAfterRender(review ? 'setup-local-review-title' : focusOnReturn)
   }
 </script>
@@ -107,14 +116,14 @@
   />
 {/snippet}
 
-<DeviceSetupGuide {vault} step={1} localReady={current === 3}>
+<DeviceSetupGuide {vault} step={1} localReady={ready}>
   <LocalSetupProgress
     {vault}
     navigation={backControl}
+    track={position.track}
     current={visible}
-    {choosingStorage}
-    completedThrough={current === 3 ? 3 : 1}
-    pending={!review && current === 2 && vault.isVerifying}
+    completedThrough={ready ? 3 : position.current - 1}
+    pending={!review && !ready && vault.isVerifying}
     {pendingLabel}
   />
   {#if review}

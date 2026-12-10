@@ -52,7 +52,7 @@ pub enum AddDeviceKey {
     ShowLink,
     SingleDevice,
     SkipToDashboard,
-    SkipToVault,
+    SkipToKeyrings,
     Title,
 }
 
@@ -108,7 +108,7 @@ impl AddDeviceKey {
             Self::ShowLink => "add_device.show_link",
             Self::SingleDevice => "add_device.single_device",
             Self::SkipToDashboard => "add_device.skip_to_dashboard",
-            Self::SkipToVault => "add_device.skip_to_vault",
+            Self::SkipToKeyrings => "add_device.skip_to_keyrings",
             Self::Title => "add_device.title",
         }
     }

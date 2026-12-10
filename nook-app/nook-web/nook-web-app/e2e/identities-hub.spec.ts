@@ -9,6 +9,7 @@ import {
   listLocalVaultEntries,
   createIsolatedContext,
   createFirstRunKey,
+  passExtensionStep,
   createFirstCloudVault,
   createFirstLocalVault,
   expectSetupLocked,
@@ -350,7 +351,7 @@ test.describe('an identity without a vault', () => {
     await installPasskeyMock(page)
   })
 
-  test('resumes a protected device at the storage choice after a reload', async ({
+  test('resumes a protected device at the extension step, then storage, after a reload', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -360,9 +361,7 @@ test.describe('an identity without a vault', () => {
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
     await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
     await unlock.click()
-    await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await passExtensionStep(page)
     await createFirstLocalVault(page, 'Reopened vault')
   })
 

@@ -25,6 +25,7 @@
   import { ReceiverStage } from '$lib/components/join/receiver-stage'
   import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
   import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
+  import { LocalSetupStep } from '$lib/components/login/local-setup-step'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
@@ -963,7 +964,7 @@
   {:else if choosingStorage}
     <FirstRunStorageStep {vault} />
   {:else if confirmedFirstVault}
-    <LocalSetupStage {vault} current={2} focusOnReturn="setup-resume-vault">
+    <LocalSetupStage {vault} step={LocalSetupStep.Vault} focusOnReturn="setup-resume-vault">
       <DeviceSetupVaultCopy {vault} />
       <Button disabled={isVerifying || isInitializing} id="setup-resume-vault" data-testid="setup-resume-vault" onclick={resumeLocalSetup}>
         {vault.t(I18N_KEYS.FirstRunVaultCreate)}

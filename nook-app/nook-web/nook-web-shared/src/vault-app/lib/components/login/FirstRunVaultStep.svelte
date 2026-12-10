@@ -6,6 +6,7 @@
   import SetupDockBack from './SetupDockBack.svelte'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LocalSetupStage from './LocalSetupStage.svelte'
+  import { LocalSetupStep } from './local-setup-step'
   import SeparateKeyNotice from './SeparateKeyNotice.svelte'
   import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
   import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
@@ -93,7 +94,7 @@
 {:else}
   <LocalSetupStage
     {vault}
-    current={2}
+    step={LocalSetupStep.Vault}
     focusOnReturn="login-vault-name"
     pendingLabel={vault.t(I18N_KEYS.LoginCreatingVault)}
   >

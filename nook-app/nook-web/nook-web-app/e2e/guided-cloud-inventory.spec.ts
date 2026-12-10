@@ -4,6 +4,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createFirstRunKey,
+  passExtensionStep,
   nameFirstVault,
   reconnectSyncVault,
   createFirstCloudVault,
@@ -147,6 +148,10 @@ test('backs up the first local vault from its checklist and reopens the same vau
   expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
   await guide.getByTestId('add-device-skip').click()
+  // Skipping the device invite leads to the keyrings; the vault opens there.
+  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page).toHaveURL(/\/identities$/)
+  await openVaultPage(page)
   await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
   expect(await openStoreId(page)).toBe(storeId)
 
@@ -433,10 +438,10 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   await createFirstCloudVault(page, 'Citadel')
   const createdWrites = await skipInvite(
     page,
-    enLocale.add_device.skip_to_vault,
+    enLocale.add_device.skip_to_keyrings,
   )
-  await expect(page.getByTestId('vault-panel')).toBeVisible(timeout)
-  await expect(page).toHaveURL(/\/vault$/)
+  await expect(page.getByTestId('identities-workspace')).toBeVisible(timeout)
+  await expect(page).toHaveURL(/\/identities$/)
   const storeId = await openStoreId(page)
   expect(createdWrites).toEqual([])
   await page.reload()
@@ -455,6 +460,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
     await page.goto('about:blank')
     await startFirstRun(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
+    await passExtensionStep(reader)
     await reader
       .getByTestId('setup-start-cloud')
       .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -535,6 +541,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await page.goto('about:blank')
     await startFirstRun(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
+    await passExtensionStep(reader)
     const storage = reader.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible(timeout)
     const writes = watchDriveWrites(reader)
@@ -558,7 +565,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await disableLoginAutoUnlock(reader)
     await reader.reload()
     await (await expectSetupLocked(reader)).click()
-    await expect(storage).toBeVisible(timeout)
+    await passExtensionStep(reader)
     await discover()
     await use.click()
     await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
