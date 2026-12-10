@@ -26,8 +26,7 @@ function fixtureResponse(
   request: PausedRequest['request'],
   encryptedSync: string,
 ) {
-  const { method, url } = request
-  const body = request.postData ?? ''
+  const { method, url, postData: body = '' } = request
   if (JSON.stringify(request).includes(fixtureAccount.masterPassword)) {
     throw new Error('Provider request included the local unlock password')
   }
