@@ -135,9 +135,6 @@ describe('SecretDetailRow login card title', () => {
       'alice@example.com',
       'www.example.com/login',
     ])
-    expect(view.getByTestId('secret-row-type').textContent).toBe(
-      I18N_KEYS.VaultTypesLogin,
-    )
   })
 
   test('localizes the heading when the login has no website', () => {
@@ -180,18 +177,15 @@ describe('SecretDetailRow login card title', () => {
 })
 
 describe('SecretDetailRow list facts', () => {
-  test('marks a login with the first letter of its site', () => {
+  test('leads with the type glyph and names the type only for assistive technology', () => {
     const view = renderCollapsed(
       loginItem('https://github.com/login', 'github.com'),
     )
+    const glyph = view.getByTestId('secret-row-icon')
 
-    expect(view.getByTestId('secret-row-monogram').textContent).toBe('G')
-  })
-
-  test('keeps the type glyph for a login without a site', () => {
-    const view = renderCollapsed(loginItem('', ''))
-
-    expect(view.queryByTestId('secret-row-monogram')).not.toBeTruthy()
+    expect(glyph.querySelector('svg.lucide-globe')).toBeTruthy()
+    expect(glyph.getAttribute('title')).toBe(I18N_KEYS.VaultTypesLogin)
+    expect(glyph.textContent).toBe(I18N_KEYS.VaultTypesLogin)
   })
 
   test('lists the card number, expiry and holder of a named card', () => {

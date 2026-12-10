@@ -53,18 +53,6 @@ export type SecretRowFact = {
   readonly text: string;
 };
 
-/** What the leading tile of a list row shows. */
-export enum SecretRowGlyphKind {
-  /** The first letter of the site, so logins read apart at a glance. */
-  Monogram = "monogram",
-  /** The glyph of the secret type. */
-  Icon = "icon",
-}
-
-export type SecretRowGlyph =
-  | { readonly kind: SecretRowGlyphKind.Monogram; readonly letter: string }
-  | { readonly kind: SecretRowGlyphKind.Icon; readonly icon: Component };
-
 /** The glyph and label that name a secret type wherever it is shown. */
 export class SecretTypePresentation {
   static icon(type: SecretType): Component {
@@ -236,17 +224,6 @@ export class SecretItemView {
       case SecretType.DomesticAccount:
         return item.displayTitle.trim() || this.summary;
     }
-  }
-
-  /** Leading tile: a site monogram for logins, the type glyph otherwise. */
-  get glyph(): SecretRowGlyph {
-    const { item } = this.subject;
-    const letter =
-      item.type === SecretType.Login
-        ? item.websiteHost.trim().charAt(0).toUpperCase()
-        : "";
-    if (letter) return { kind: SecretRowGlyphKind.Monogram, letter };
-    return { kind: SecretRowGlyphKind.Icon, icon: this.icon };
   }
 
   /** Second line in the list: labeled facts that tell this item apart. */

@@ -7,7 +7,6 @@
   import SecretDetail from "./vault/SecretDetail.svelte";
   import {
     SecretItemView,
-    SecretRowGlyphKind,
     type SecretItemViewSubject,
   } from "./vault/secret-item-view";
   import type { SecretFieldCopy } from "./vault/secret-detail-copies";
@@ -73,7 +72,7 @@
     const subject: SecretItemViewSubject = { item, vault };
     return new SecretItemView(subject);
   });
-  const glyph = $derived(view.glyph);
+  const TypeIcon = $derived(view.icon);
 </script>
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
@@ -87,15 +86,15 @@
       data-testid="secret-row-toggle"
       onclick={() => onToggleExpand(item.id)}
     >
-      {#if glyph.kind === SecretRowGlyphKind.Monogram}
-        <span
-          class="nk-tile nk-tile-sm nk-monogram"
-          aria-hidden="true"
-          data-testid="secret-row-monogram">{glyph.letter}</span
-        >
-      {:else}
-        <span class="nk-tile nk-tile-sm"><glyph.icon class="size-4" /></span>
-      {/if}
+      <!-- The type's glyph, framed as in the new-secret picker. -->
+      <span
+        class="nk-row-glyph"
+        title={vault.t(view.typeLabelKey)}
+        data-testid="secret-row-icon"
+        ><TypeIcon class="size-5" aria-hidden="true" /><span class="sr-only"
+          >{vault.t(view.typeLabelKey)}</span
+        ></span
+      >
       <span class="min-w-0">
         <span
           class="block truncate text-[0.9375rem] font-medium text-foreground"
@@ -120,9 +119,6 @@
           </span>
         {/if}
       </span>
-      <span class="nk-tag nk-row-type" data-testid="secret-row-type"
-        >{vault.t(view.typeLabelKey)}</span
-      >
     </button>
     {#if expanded}
       <SecretDetail

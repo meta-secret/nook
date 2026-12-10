@@ -22,14 +22,6 @@
     width: 2.75rem;
     height: 2.75rem;
   }
-  /* A site's first letter in place of the type glyph. */
-  .nk-monogram {
-    font-family: var(--font-mono);
-    font-size: 0.9375rem;
-    font-weight: 600;
-    line-height: 1;
-    color: var(--foreground);
-  }
 
   /* Rows: title + status tag, muted subline, spec line, actions. */
   .nk-row {
@@ -399,7 +391,7 @@
   }
   .nk-vault-item {
     display: grid;
-    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
     align-items: center;
     gap: 0.75rem;
     width: 100%;
@@ -407,6 +399,15 @@
     padding: 0.75rem 0.875rem;
     text-align: left;
     cursor: pointer;
+  }
+  /* Leading frame of a list row: the type glyph, as in the new-secret picker. */
+  .nk-row-glyph {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid var(--border);
+    color: var(--foreground);
   }
   /* Second line of a list row: each fact led by the glyph that names it. */
   .nk-row-facts {
@@ -428,10 +429,6 @@
   .nk-row-fact > svg {
     flex: none;
     opacity: 0.7;
-  }
-  .nk-row-type {
-    align-self: center;
-    opacity: 0.75;
   }
   .nk-vault-item:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--muted) 50%, var(--card));
