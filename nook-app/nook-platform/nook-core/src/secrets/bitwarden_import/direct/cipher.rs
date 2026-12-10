@@ -1,5 +1,8 @@
 //! Provider-owned encrypted wire data. Keep ciphertext opaque until admission.
-use super::super::{encryption::BitwardenEncryptionKey, items::OpenedLoginFields};
+use super::super::{
+    encryption::BitwardenEncryptionKey,
+    items::{BitwardenUriUse, OpenedLoginFields},
+};
 use super::BitwardenDirectImportError as Error;
 use crate::LoginSecret;
 use serde::{
@@ -7,6 +10,7 @@ use serde::{
     de::{self, IgnoredAny, SeqAccess, Visitor},
 };
 use std::{fmt, mem};
+use url::Url;
 use zeroize::Zeroizing;
 
 const MAX_RECORDS: usize = 100_000;
@@ -47,6 +51,7 @@ pub(super) struct Cipher {
     archived_date: Option<String>,
     partial_data: Option<IgnoredAny>,
     view_password: Option<bool>,
+    reprompt: Option<u32>,
     attachments: Option<Vec<IgnoredAny>>,
     key: Option<String>,
     name: Option<String>,
@@ -68,6 +73,8 @@ struct Login {
 #[derive(Deserialize)]
 struct Uri {
     uri: Option<String>,
+    #[serde(rename = "match")]
+    match_rule: Option<u32>,
 }
 #[derive(Deserialize)]
 struct CustomField {
@@ -93,6 +100,7 @@ impl Cipher {
         if self.archived_date.is_some()
             || self.kind != 1
             || self.view_password == Some(false)
+            || self.reprompt.is_some_and(|rule| rule != 0)
             || self.partial_data.is_some()
             || self.attachments.is_some_and(|files| !files.is_empty())
         {
@@ -128,8 +136,21 @@ impl Cipher {
             .uris
             .into_iter()
             .flatten()
-            .map(|uri| open(uri.uri))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|entry| {
+                let uri = open(entry.uri)?;
+                // An inherited rule lives on the source client. Only an explicit
+                // base-domain web URI can safely become a Nook autofill target.
+                let usage = if entry.match_rule == Some(0)
+                    && Url::parse(uri.trim())
+                        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+                {
+                    BitwardenUriUse::Website
+                } else {
+                    BitwardenUriUse::Note
+                };
+                Ok((usage, uri))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let fields = self
             .fields
             .into_iter()
@@ -145,7 +166,7 @@ impl Cipher {
                 totp: mem::take(&mut *totp),
                 uris: uris
                     .into_iter()
-                    .map(|mut uri| mem::take(&mut *uri))
+                    .map(|(usage, mut uri)| (usage, mem::take(&mut *uri)))
                     .collect(),
                 custom: fields
                     .into_iter()
