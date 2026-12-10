@@ -38,7 +38,7 @@ export async function routeCloudImport(
     request.message.type === PROTON_PASS_POPUP_IMPORT &&
     isProtonPassImportPopup(origin)
   if (!bitwarden && !proton) return rejectedBitwardenImport
-  if (request.message.payload === undefined) return rejectedBitwardenImport
+  if (typeof request.message.payload !== 'object') return rejectedBitwardenImport
   const payload = readBitwardenSealedInput(request.message.payload)
   const sealedPayload = {
     ...payload,
