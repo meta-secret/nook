@@ -23,6 +23,7 @@ use zeroize::Zeroizing;
 mod bitwarden_cloud;
 mod preparation;
 mod proton_crypto;
+use bitwarden_cloud::CloudWriteAdmission;
 use preparation::{
     CoalescedSecretImport, ImportPlaintexts, ImportPreparation, ImportSearchCatalog,
     PreparedSecretImport,
@@ -127,6 +128,22 @@ impl NookVaultManager {
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
     ) -> Result<NookImportResult, JsError> {
+        self.prepare_secret_import(items, source)
+            .await?
+            .commit(
+                self,
+                source,
+                skipped_unsupported,
+                ImportWriteAdmission::OpenVault,
+            )
+            .await
+    }
+
+    async fn prepare_secret_import(
+        &mut self,
+        items: Vec<nook_core::SecretValue>,
+        source: SecretImportSource,
+    ) -> Result<PreparedSecretImport, JsError> {
         let items = ImportPlaintexts::from(items);
         drop(self.status.tx.send(source.status().to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
@@ -159,8 +176,13 @@ impl NookVaultManager {
                 catalog,
             })
             .await?;
-        prepared.commit(self, source, skipped_unsupported).await
+        Ok(prepared)
     }
+}
+
+enum ImportWriteAdmission {
+    OpenVault,
+    Cloud(CloudWriteAdmission),
 }
 
 impl PreparedSecretImport {
@@ -169,6 +191,7 @@ impl PreparedSecretImport {
         manager: &mut NookVaultManager,
         source: SecretImportSource,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
+        admission: ImportWriteAdmission,
     ) -> Result<NookImportResult, JsError> {
         let Self {
             operations,
@@ -185,7 +208,12 @@ impl PreparedSecretImport {
             })
             .count();
         if !operations.is_empty() {
-            let committed_event = manager.append_vault_operations(operations).await?;
+            let committed_event = match admission {
+                ImportWriteAdmission::OpenVault => {
+                    manager.append_vault_operations(operations).await?
+                }
+                ImportWriteAdmission::Cloud(access) => access.append(manager, operations).await?,
+            };
             match catalog {
                 ImportSearchCatalog::Collecting { rows, .. } => {
                     manager
@@ -906,6 +934,7 @@ mod secret_import_browser_tests {
                 &mut manager,
                 SecretImportSource::Bitwarden,
                 SecretImportUnsupportedRecordCount::default(),
+                ImportWriteAdmission::OpenVault,
             )
             .await)?;
         assert_eq!(result.imported(), 33);

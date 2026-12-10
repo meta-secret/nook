@@ -10,6 +10,7 @@ use rexie::{ObjectStore, Rexie, TransactionMode};
 use std::collections::HashMap;
 use std::ops::Deref;
 
+use super::browser_lock::BrowserStorageLock;
 use crate::NookError;
 
 pub(crate) struct ExtensionPairingDatabase {
@@ -122,6 +123,16 @@ impl ExtensionPairingDatabase {
         } = request;
         let entries = state.to_entries();
         ExtensionPairingDatabase::validate_entries(&entries)?;
+        let removed_keys = removed_keys.to_vec();
+        BrowserStorageLock::ExtensionPairing
+            .run(async move { Self::reconcile_locked(entries, removed_keys).await })
+            .await
+    }
+
+    async fn reconcile_locked(
+        entries: HashMap<String, ExtensionPairingRecord>,
+        removed_keys: Vec<String>,
+    ) -> Result<(), NookError> {
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
@@ -134,7 +145,7 @@ impl ExtensionPairingDatabase {
         let store = transaction.store(STORE).map_err(|error| {
             NookError::IndexedDb(format!("{}: {:?}", "nook_extension store error", error))
         })?;
-        for key in removed_keys {
+        for key in &removed_keys {
             let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
             })?;
@@ -164,32 +175,11 @@ impl ExtensionPairingDatabase {
 
 impl ExtensionPairingDatabase {
     pub(crate) async fn remove(keys: &[String]) -> Result<(), NookError> {
-        let rexie = ExtensionPairingDatabase::open_db().await?;
-        let transaction = rexie
-            .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction error", error
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_extension store error", error))
-        })?;
-        for key in keys {
-            let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
-            })?;
-            store.delete(key).await.map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
-            })?;
-        }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
+        Self::reconcile(ExtensionPairingReconciliation {
+            state: &ExtensionPairingState::default(),
+            removed_keys: keys,
         })
+        .await
     }
 }
 
