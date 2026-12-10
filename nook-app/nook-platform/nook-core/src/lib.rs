@@ -130,8 +130,8 @@ pub use bip39::{
     Bip39WordSuggestionLimit, Bip39WordSuggestions,
 };
 pub use bitwarden_import::{
-    BitwardenDirectImportError, BitwardenDirectImportPlan, BitwardenExport, BitwardenExportAccess,
-    BitwardenImportError, BitwardenImportPlan, BitwardenVaultSync,
+    BitwardenEncryptionKey, BitwardenExport, BitwardenExportAccess, BitwardenImportError,
+    BitwardenImportPlan, BitwardenKdf, BitwardenLoginFields, BitwardenUriUse,
 };
 pub use chrome_passwords_import::{
     ChromePasswordsCsvInput, ChromePasswordsImportError, ChromePasswordsImportPlan,

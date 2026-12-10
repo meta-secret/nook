@@ -8,9 +8,13 @@ use crate::storage::identity_record::ProtectedIdentityLookup;
 use crate::{ExtensionPairingDatabase, NookDatabase, NookError};
 use js_sys::{Array, Uint8Array};
 use nook_companion_core::BitwardenImportGrant;
-use nook_core::{BitwardenDirectImportError, BitwardenVaultSync, DeviceProtectionStatus, StoreId};
+use nook_core::{DeviceProtectionStatus, StoreId};
 use nook_core::{EventId, VaultOperation};
 use nook_i18n::keys;
+use nook_integrations::bitwarden::{
+    BitwardenDirectImportError, BitwardenVaultSync,
+    protocol::{Endpoint, PasswordPrelogin, PersonalKeyRequest, PersonalToken, Region},
+};
 use serde::{Deserialize, Serialize};
 use std::mem;
 use wasm_bindgen::{JsCast, JsError, JsValue, prelude::wasm_bindgen};
@@ -20,7 +24,7 @@ use web_sys::{
     RequestCache, RequestCredentials, RequestInit, RequestRedirect, Response, UrlSearchParams,
     Window,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 mod envelope;
 
@@ -44,7 +48,9 @@ impl NookBitwardenCloudFailure {
             BitwardenDirectImportError::UnsupportedUnlock => Self::UnsupportedUnlock.into(),
             BitwardenDirectImportError::InvalidResponse
             | BitwardenDirectImportError::AccountMismatch
-            | BitwardenDirectImportError::DecryptionFailed => Endpoint::failure().into(),
+            | BitwardenDirectImportError::DecryptionFailed => {
+                NookBitwardenCloudFailure::failure().into()
+            }
         }
     }
 }
@@ -134,60 +140,30 @@ struct EncryptedBitwardenSnapshot {
     sync: Zeroizing<Vec<u8>>,
 }
 
-#[derive(Serialize)]
-struct PasswordPrelogin<'a> {
-    email: &'a str,
-}
-
-#[derive(Deserialize, Zeroize)]
-#[zeroize(drop)]
-struct PersonalToken {
-    access_token: String,
-    token_type: String,
-}
-
-enum Endpoint {
-    Prelogin,
-    Token,
-    Sync,
-}
-
-impl Endpoint {
-    fn url(&self, region: NookBitwardenCloudRegion) -> &'static str {
-        use NookBitwardenCloudRegion::{Eu, Us};
-        match (self, region) {
-            (Self::Prelogin, Us) => "https://identity.bitwarden.com/accounts/prelogin/password",
-            (Self::Prelogin, Eu) => "https://identity.bitwarden.eu/accounts/prelogin/password",
-            (Self::Token, Us) => "https://identity.bitwarden.com/connect/token",
-            (Self::Token, Eu) => "https://identity.bitwarden.eu/connect/token",
-            (Self::Sync, Us) => "https://api.bitwarden.com/sync?excludeDomains=true",
-            (Self::Sync, Eu) => "https://api.bitwarden.eu/sync?excludeDomains=true",
-        }
-    }
-
-    fn byte_limit(&self) -> usize {
-        match self {
-            Self::Prelogin => 16 * 1024,
-            Self::Token => 64 * 1024,
-            Self::Sync => 32 * 1024 * 1024,
-        }
-    }
-
+impl NookBitwardenCloudFailure {
     fn failure() -> JsError {
         // Never propagate provider bodies, errors containing a request, or account identifiers.
         JsError::new(keys::BitwardenImportKey::Failed.as_str())
     }
+}
 
+impl From<NookBitwardenCloudRegion> for Region {
+    fn from(region: NookBitwardenCloudRegion) -> Self {
+        match region {
+            NookBitwardenCloudRegion::Us => Self::Us,
+            NookBitwardenCloudRegion::Eu => Self::Eu,
+        }
+    }
+}
+
+impl NookBitwardenCloudRegion {
     fn request(
-        &self,
-        region: NookBitwardenCloudRegion,
+        self,
+        endpoint: Endpoint,
         init: &RequestInit,
         signal: &AbortSignal,
     ) -> Result<Request, JsError> {
-        init.set_method(match self {
-            Self::Prelogin | Self::Token => "POST",
-            Self::Sync => "GET",
-        });
+        init.set_method(endpoint.method());
         // The user chooses between fixed provider origins. Neither a 307 redirect nor a
         // session cookie may transfer the user's personal API secret or access token.
         init.set_redirect(RequestRedirect::Error);
@@ -195,38 +171,42 @@ impl Endpoint {
         init.set_cache(RequestCache::NoStore);
         init.set_referrer("");
         if signal.aborted() {
-            return Err(Self::failure());
+            return Err(NookBitwardenCloudFailure::failure());
         }
         let deadline = AbortSignal::timeout_with_u32(120_000);
         let combined = AbortSignal::any(&Array::of2(signal, &deadline));
         init.set_signal(Some(&combined));
-        Request::new_with_str_and_init(self.url(region), init).map_err(|_| Self::failure())
+        Request::new_with_str_and_init(endpoint.url(self.into()), init)
+            .map_err(|_| NookBitwardenCloudFailure::failure())
     }
 
     async fn fetch(
-        &self,
+        self,
         window: &Window,
-        region: NookBitwardenCloudRegion,
+        endpoint: Endpoint,
         init: &RequestInit,
         signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
-        let request = self.request(region, init, signal)?;
+        let request = self.request(endpoint, init, signal)?;
         let response: Response = JsFuture::from(window.fetch_with_request(&request))
             .await
-            .map_err(|_| Self::failure())?
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
             .dyn_into()
-            .map_err(|_| Self::failure())?;
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         // Authentication and human-verification challenges stop the operation.
         if !response.ok() || response.redirected() {
-            return Err(Self::failure());
+            return Err(NookBitwardenCloudFailure::failure());
         }
-        let body = response.body().ok_or_else(Self::failure)?;
-        let reader = ReadableStreamDefaultReader::new(&body).map_err(|_| Self::failure())?;
+        let body = response
+            .body()
+            .ok_or_else(NookBitwardenCloudFailure::failure)?;
+        let reader = ReadableStreamDefaultReader::new(&body)
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         let mut bytes = Zeroizing::new(Vec::new());
         loop {
             let read: ReadableStreamReadResult = JsFuture::from(reader.read())
                 .await
-                .map_err(|_| Self::failure())?
+                .map_err(|_| NookBitwardenCloudFailure::failure())?
                 .unchecked_into();
             if read.get_done() == Some(true) {
                 return Ok(bytes);
@@ -234,16 +214,22 @@ impl Endpoint {
             let chunk = read
                 .get_value()
                 .dyn_into::<Uint8Array>()
-                .map_err(|_| Self::failure())?;
+                .map_err(|_| NookBitwardenCloudFailure::failure())?;
             let offset = bytes.len();
-            let new_len = offset
-                .saturating_add(usize::try_from(chunk.length()).map_err(|_| Self::failure())?);
-            if new_len > self.byte_limit() {
+            let new_len = offset.saturating_add(
+                usize::try_from(chunk.length())
+                    .map_err(|_| NookBitwardenCloudFailure::failure())?,
+            );
+            if new_len > usize::from(endpoint.byte_limit()) {
                 let _cancelled = JsFuture::from(reader.cancel()).await;
-                return Err(Self::failure());
+                return Err(NookBitwardenCloudFailure::failure());
             }
             bytes.resize(new_len, 0);
-            chunk.copy_to(bytes.get_mut(offset..).ok_or_else(Self::failure)?);
+            chunk.copy_to(
+                bytes
+                    .get_mut(offset..)
+                    .ok_or_else(NookBitwardenCloudFailure::failure)?,
+            );
         }
     }
 }
@@ -261,9 +247,9 @@ struct ExtensionVersion {
 
 impl NookBitwardenCloudImport {
     fn installed_version() -> Result<String, JsError> {
-        let manifest = installed_manifest().map_err(|_| Endpoint::failure())?;
-        let ExtensionVersion { version } =
-            serde_wasm_bindgen::from_value(manifest).map_err(|_| Endpoint::failure())?;
+        let manifest = installed_manifest().map_err(|_| NookBitwardenCloudFailure::failure())?;
+        let ExtensionVersion { version } = serde_wasm_bindgen::from_value(manifest)
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         Ok(version)
     }
     /// Fetch encrypted personal vault data from the selected cloud region.
@@ -279,19 +265,19 @@ impl NookBitwardenCloudImport {
         let email = Zeroizing::new(email);
         let client_id = Zeroizing::new(client_id);
         let client_secret = Zeroizing::new(client_secret);
-        let window = web_sys::window().ok_or_else(Endpoint::failure)?;
+        let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
         if window
             .location()
             .protocol()
-            .map_err(|_| Endpoint::failure())?
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
             != "chrome-extension:"
         {
-            return Err(Endpoint::failure());
+            return Err(NookBitwardenCloudFailure::failure());
         }
         let grant = destination.grant;
         grant
             .revalidate(&ExtensionPairingDatabase::read_all().await?)
-            .map_err(|_| Endpoint::failure())?;
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         let snapshot = EncryptedBitwardenSnapshot::download(
             &Self::installed_version()?,
             &window,
@@ -316,17 +302,8 @@ impl EncryptedBitwardenSnapshot {
         client_secret: Zeroizing<String>,
         signal: &AbortSignal,
     ) -> Result<Self, JsError> {
-        let personal_id = client_id
-            .strip_prefix("user.")
-            .ok_or_else(Endpoint::failure)?;
-        if personal_id.is_empty()
-            || client_id.len() > 256
-            || client_secret.is_empty()
-            || client_secret.len() > 4096
-            || email.trim().is_empty()
-            || email.len() > 256
-        {
-            return Err(Endpoint::failure());
+        if email.trim().is_empty() || email.len() > 256 {
+            return Err(NookBitwardenCloudFailure::failure());
         }
         let token =
             Self::token(window, region, &client_id, &client_secret, version, signal).await?;
@@ -342,16 +319,12 @@ impl EncryptedBitwardenSnapshot {
     }
 
     fn token_headers(version: &str) -> Result<Headers, JsError> {
-        let headers = Headers::new().map_err(|_| Endpoint::failure())?;
-        headers
-            .set("Bitwarden-Client-Version", version)
-            .map_err(|_| Endpoint::failure())?;
-        headers
-            .set("Bitwarden-Client-Name", "Nook")
-            .map_err(|_| Endpoint::failure())?;
-        headers
-            .set("Device-Type", "2")
-            .map_err(|_| Endpoint::failure())?;
+        let headers = Headers::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
+        for (name, value) in PersonalKeyRequest::headers(version) {
+            headers
+                .set(name, value)
+                .map_err(|_| NookBitwardenCloudFailure::failure())?;
+        }
         Ok(headers)
     }
 
@@ -363,29 +336,27 @@ impl EncryptedBitwardenSnapshot {
         version: &str,
         signal: &AbortSignal,
     ) -> Result<PersonalToken, JsError> {
-        let form = UrlSearchParams::new().map_err(|_| Endpoint::failure())?;
-        form.append("grant_type", "client_credentials");
-        form.append("scope", "api");
-        form.append("client_id", client_id);
-        form.append("client_secret", client_secret);
-        // Bitwarden's device type 2 is a Chromium extension. Report our own app name.
-        form.append("deviceType", "2");
-        form.append("deviceName", "Nook browser extension");
+        let form = UrlSearchParams::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
         let device = window
             .crypto()
-            .map_err(|_| Endpoint::failure())?
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
             .random_uuid();
-        form.append("deviceIdentifier", &device);
+        let request = PersonalKeyRequest {
+            client_id,
+            client_secret,
+            device_id: &device,
+        };
+        for (key, value) in request
+            .form_fields()
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
+        {
+            form.append(key, value);
+        }
         let init = RequestInit::new();
         init.set_headers_headers(&Self::token_headers(version)?);
         init.set_body_opt_url_search_params(Some(&form));
-        let bytes = Endpoint::Token.fetch(window, region, &init, signal).await?;
-        let token: PersonalToken =
-            serde_json::from_slice(&bytes).map_err(|_| Endpoint::failure())?;
-        if token.access_token.is_empty() || !token.token_type.eq_ignore_ascii_case("bearer") {
-            return Err(Endpoint::failure());
-        }
-        Ok(token)
+        let bytes = region.fetch(window, Endpoint::Token, &init, signal).await?;
+        serde_json::from_slice(&bytes).map_err(|_| NookBitwardenCloudFailure::failure())
     }
 
     async fn prelogin(
@@ -395,17 +366,18 @@ impl EncryptedBitwardenSnapshot {
         signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let init = RequestInit::new();
-        let headers = Headers::new().map_err(|_| Endpoint::failure())?;
+        let headers = Headers::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
         headers
             .set("content-type", "application/json")
-            .map_err(|_| Endpoint::failure())?;
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         init.set_headers_headers(&headers);
         let body = Zeroizing::new(
-            serde_json::to_string(&PasswordPrelogin { email }).map_err(|_| Endpoint::failure())?,
+            serde_json::to_string(&PasswordPrelogin { email })
+                .map_err(|_| NookBitwardenCloudFailure::failure())?,
         );
         init.set_body_opt_str(Some(&body));
-        Endpoint::Prelogin
-            .fetch(window, region, &init, signal)
+        region
+            .fetch(window, Endpoint::Prelogin, &init, signal)
             .await
     }
 
@@ -416,13 +388,12 @@ impl EncryptedBitwardenSnapshot {
         signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let init = RequestInit::new();
-        let headers = Headers::new().map_err(|_| Endpoint::failure())?;
-        let bearer = Zeroizing::new(format!("Bearer {}", token.access_token));
+        let headers = Headers::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
         headers
-            .set("authorization", &bearer)
-            .map_err(|_| Endpoint::failure())?;
+            .set("authorization", token.authorization())
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         init.set_headers_headers(&headers);
-        Endpoint::Sync.fetch(window, region, &init, signal).await
+        region.fetch(window, Endpoint::Sync, &init, signal).await
     }
 }
 
@@ -435,7 +406,7 @@ impl NookVaultManager {
             self.persisted_device_protection_status().await?,
             DeviceProtectionStatus::Passkey | DeviceProtectionStatus::Pin
         ) {
-            return Err(Endpoint::failure());
+            return Err(NookBitwardenCloudFailure::failure());
         }
         self.open_extension_passkey_vault_js(
             grant.vault_store_id.as_str(),
@@ -457,7 +428,7 @@ impl NookVaultManager {
         let store_id = StoreId::parse(expected_store_id)?;
         let grant =
             BitwardenImportGrant::resolve(&ExtensionPairingDatabase::read_all().await?, &store_id)
-                .map_err(|_| Endpoint::failure())?;
+                .map_err(|_| NookBitwardenCloudFailure::failure())?;
         self.admit_bitwarden_destination(&grant).await?;
         Ok(NookBitwardenImportDestination { grant })
     }
@@ -471,7 +442,7 @@ impl NookVaultManager {
     ) -> Result<NookImportResult, JsValue> {
         let password = Zeroizing::new(master_password);
         if signal.aborted() {
-            return Err(Endpoint::failure().into());
+            return Err(NookBitwardenCloudFailure::failure().into());
         }
         let NookBitwardenCloudImport { grant, snapshot } = source;
         grant
@@ -480,7 +451,7 @@ impl NookVaultManager {
                     .await
                     .map_err(JsError::from)?,
             )
-            .map_err(|_| Endpoint::failure())?;
+            .map_err(|_| NookBitwardenCloudFailure::failure())?;
         self.admit_bitwarden_destination(&grant).await?;
         let mut plan = BitwardenVaultSync {
             email: &snapshot.email,
@@ -520,7 +491,7 @@ impl NookVaultManager {
 mod tests {
     use super::{
         CloudWriteAdmission, EncryptedBitwardenSnapshot, Endpoint, ImportWriteAdmission,
-        NookBitwardenCloudRegion, NookVaultManager, SecretImportSource,
+        NookBitwardenCloudFailure, NookBitwardenCloudRegion, NookVaultManager, SecretImportSource,
     };
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::{ExtensionPairingDatabase, NookDatabase};
@@ -539,7 +510,7 @@ mod tests {
 
     impl CloudFixture {
         async fn download() -> Result<EncryptedBitwardenSnapshot, JsError> {
-            let window = web_sys::window().ok_or_else(Endpoint::failure)?;
+            let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
             EncryptedBitwardenSnapshot::download(
                 "3.5.0",
                 &window,
@@ -548,7 +519,7 @@ mod tests {
                 Zeroizing::new("user.00000000-0000-0000-0000-000000000001".to_owned()),
                 Zeroizing::new("fixture-key".to_owned()),
                 &AbortController::new()
-                    .map_err(|_| Endpoint::failure())?
+                    .map_err(|_| NookBitwardenCloudFailure::failure())?
                     .signal(),
             )
             .await
@@ -561,14 +532,14 @@ mod tests {
         assert_eq!(
             headers
                 .get("Bitwarden-Client-Version")
-                .map_err(|_| Endpoint::failure())?
+                .map_err(|_| NookBitwardenCloudFailure::failure())?
                 .as_deref(),
             Some("3.5.27")
         );
         assert_eq!(
             headers
                 .get("Bitwarden-Client-Name")
-                .map_err(|_| Endpoint::failure())?
+                .map_err(|_| NookBitwardenCloudFailure::failure())?
                 .as_deref(),
             Some("Nook")
         );
@@ -578,9 +549,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn every_request_omits_cookies_and_rejects_redirects() -> Result<(), JsError> {
         for endpoint in [Endpoint::Token, Endpoint::Prelogin, Endpoint::Sync] {
-            let controller = AbortController::new().map_err(|_| Endpoint::failure())?;
-            let request = endpoint.request(
-                NookBitwardenCloudRegion::Us,
+            let controller =
+                AbortController::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
+            let request = NookBitwardenCloudRegion::Us.request(
+                endpoint,
                 &RequestInit::new(),
                 &controller.signal(),
             )?;
@@ -588,12 +560,8 @@ mod tests {
             controller.abort();
             assert!(request.signal().aborted());
             assert!(
-                endpoint
-                    .request(
-                        NookBitwardenCloudRegion::Us,
-                        &RequestInit::new(),
-                        &controller.signal()
-                    )
+                NookBitwardenCloudRegion::Us
+                    .request(endpoint, &RequestInit::new(), &controller.signal())
                     .is_err()
             );
             assert_eq!(request.redirect(), RequestRedirect::Error);
@@ -620,7 +588,7 @@ mod tests {
         let stub = FetchStub::install(vec![FetchRoute::ok(
             "POST",
             "/connect/token",
-            &"x".repeat(Endpoint::Token.byte_limit() + 1),
+            &"x".repeat(usize::from(Endpoint::Token.byte_limit()) + 1),
         )])?;
         assert!(CloudFixture::download().await.is_err());
         assert_eq!(stub.calls().len(), 1);

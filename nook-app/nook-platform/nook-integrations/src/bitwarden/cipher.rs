@@ -1,10 +1,7 @@
 //! Provider-owned encrypted wire data. Keep ciphertext opaque until admission.
-use super::super::{
-    encryption::BitwardenEncryptionKey,
-    items::{BitwardenUriUse, OpenedLoginFields},
-};
 use super::{BitwardenDirectImportError as Error, ProviderId};
-use crate::LoginSecret;
+use nook_core::LoginSecret;
+use nook_core::{BitwardenEncryptionKey, BitwardenLoginFields, BitwardenUriUse};
 use serde::{
     Deserialize, Deserializer,
     de::{self, IgnoredAny, SeqAccess, Visitor},
@@ -162,7 +159,7 @@ impl Cipher {
             .map(|field| Ok((open(field.name)?, open(field.value)?)))
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(CipherDisposition::Login(
-            OpenedLoginFields {
+            BitwardenLoginFields {
                 non_fillable_label: id.non_fillable_label(),
                 name: mem::take(&mut *name),
                 notes: mem::take(&mut *notes),

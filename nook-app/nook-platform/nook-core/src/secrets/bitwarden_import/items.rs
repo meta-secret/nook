@@ -150,7 +150,7 @@ struct BitwardenUri {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum BitwardenUriUse {
+pub enum BitwardenUriUse {
     #[default]
     Website,
     Note,
@@ -368,19 +368,20 @@ impl BitwardenNotes<'_> {
 }
 
 /// Authenticated sync fields retain the provider URI ordering and eligibility.
-pub(super) struct OpenedLoginFields {
-    pub(super) non_fillable_label: String,
-    pub(super) name: String,
-    pub(super) notes: String,
-    pub(super) username: String,
-    pub(super) password: String,
-    pub(super) totp: String,
-    pub(super) uris: Vec<(BitwardenUriUse, String)>,
-    pub(super) custom: Vec<(String, String)>,
+pub struct OpenedLoginFields {
+    pub non_fillable_label: String,
+    pub name: String,
+    pub notes: String,
+    pub username: String,
+    pub password: String,
+    pub totp: String,
+    pub uris: Vec<(BitwardenUriUse, String)>,
+    pub custom: Vec<(String, String)>,
 }
 
 impl OpenedLoginFields {
-    pub(super) fn into_login(self) -> LoginSecret {
+    #[must_use]
+    pub fn into_login(self) -> LoginSecret {
         BitwardenItem::login_fields(
             &self.name,
             &self.non_fillable_label,
