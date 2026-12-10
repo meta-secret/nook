@@ -445,10 +445,10 @@ mod tests {
     }
 
     impl Fixture {
-        fn verify_rejection(response: Result<(), Error>, expected: Error) -> anyhow::Result<()> {
+        fn verify_rejection(response: Result<(), Error>, expected: &Error) -> anyhow::Result<()> {
             match response {
                 Err(error) => {
-                    assert_eq!(error, expected);
+                    assert_eq!(&error, expected);
                     Ok(())
                 }
                 Ok(()) => anyhow::bail!("invalid source page accepted"),
@@ -516,7 +516,7 @@ mod tests {
             }
             import.accept(&serde_json::to_vec(page)?)?;
         }
-        Fixture::verify_rejection(import.accept(b"{"), Error::InvalidResponse)?;
+        Fixture::verify_rejection(import.accept(b"{"), &Error::InvalidResponse)?;
         let logout = import.sign_out("1.0")?.context("cleanup")?;
         assert_eq!(logout.method(), "DELETE");
         logout.validate_sign_out(br#"{"Code":1000}"#)?;
@@ -571,7 +571,7 @@ mod tests {
                 "/Items/RevisionsData/0/ContentFormatVersion" => Error::Unsupported,
                 _ => Error::DecryptionFailed,
             };
-            Fixture::verify_rejection(import.accept(&page), expected)?;
+            Fixture::verify_rejection(import.accept(&page), &expected)?;
             assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         }
         let mut fixture = Fixture::read()?;
@@ -584,7 +584,7 @@ mod tests {
         outer.insert("ParentFolderID".into(), json!("inner"));
         Fixture::verify_rejection(
             import.accept(&serde_json::to_vec(&fixture.folders)?),
-            Error::InvalidResponse,
+            &Error::InvalidResponse,
         )?;
         assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         Ok(())
