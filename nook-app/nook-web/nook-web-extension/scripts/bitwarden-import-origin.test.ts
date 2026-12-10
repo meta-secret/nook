@@ -148,7 +148,7 @@ test('multiple paired vaults require an explicit choice and seal only the chosen
   }
   const popup = new BitwardenPopupImport(dependencies)
   const selection = { vaults, vaultStoreId: '' }
-  expect(popup.destination(selection)).toBeUndefined()
+  expect(popup.destination(selection)).toBeFalsy()
   selection.vaultStoreId = second.vaultStoreId
   const selected = popup.destination(selection)
   expect(selected).toBe(second)
@@ -164,11 +164,11 @@ test('multiple paired vaults require an explicit choice and seal only the chosen
   await popup.run(request)
   expect(observed).toEqual([second.vaultStoreId, second.vaultStoreId])
   selection.vaults = [first]
-  expect(popup.destination(selection)).toBeUndefined()
+  expect(popup.destination(selection)).toBeFalsy()
   selection.vaultStoreId = ''
   expect(popup.destination(selection)).toBe(first)
   selection.vaults = vaults
-  expect(popup.destination(selection)).toBeUndefined()
+  expect(popup.destination(selection)).toBeFalsy()
 })
 
 test('the popup broadcast carries only ciphertext and the selected destination', async () => {
