@@ -646,6 +646,12 @@ impl SecretValue {
     }
 }
 
+impl Zeroize for SecretValue {
+    fn zeroize(&mut self) {
+        self.zeroize_plaintext();
+    }
+}
+
 /// Typed plaintext secret (in memory only).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretRecord {
