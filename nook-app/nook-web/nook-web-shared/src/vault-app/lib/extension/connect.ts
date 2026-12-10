@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import {
-  OpenCompanionLauncherIntent,
+  type DirectImportIntent,
   OpenCompanionLauncherMessageType,
   type OpenCompanionLauncherMessage,
 } from "$web-shared/extension/companion-launcher-message";
@@ -220,12 +220,12 @@ class ExtensionConnectionBrowser {
   }
 
   /** Opens the trusted extension tab. Credentials are entered only there. */
-  async openBitwardenImport(): Promise<boolean> {
+  async openDirectImport(intent: DirectImportIntent): Promise<boolean> {
     const installed = this.readInstalledExtensionRuntimeId();
     if (installed.kind !== InstalledExtensionRuntimeKind.Installed) return false;
     const message: OpenCompanionLauncherMessage = {
       type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
-      payload: { intent: OpenCompanionLauncherIntent.BitwardenImport },
+      payload: { intent },
     };
     const signal: AcknowledgedDelivery = {
       extensionRuntimeId: installed.extensionRuntimeId,

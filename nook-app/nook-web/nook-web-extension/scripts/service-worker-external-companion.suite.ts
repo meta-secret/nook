@@ -326,7 +326,10 @@ describe('external companion routing', () => {
     expect(sendResponse).toHaveBeenCalledWith({ ok: true })
   })
 
-  test('opens only the credential-free import screen from the trusted Simple Vault', async () => {
+  test.each([
+    OpenCompanionLauncherIntent.BitwardenImport,
+    OpenCompanionLauncherIntent.ProtonPassImport,
+  ])('opens only the credential-free %s screen from the trusted Simple Vault', async (intent) => {
     openCompanionLauncher.mockClear()
     const { ExternalCompanionRouter } =
       await import('../src/background/service-worker/external-companion-routing')
@@ -337,7 +340,7 @@ describe('external companion routing', () => {
       dependencies: externalDependencies,
       message: {
         type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
-        payload: { intent: OpenCompanionLauncherIntent.BitwardenImport },
+        payload: { intent },
       },
       sender: { id: 'simple-vault', url: 'https://simple.example.test/' },
       sendResponse,
@@ -345,7 +348,7 @@ describe('external companion routing', () => {
     expect(await new ExternalCompanionRouter(request).route()).toBe(true)
     await flushResponses()
     expect(openCompanionLauncher).toHaveBeenCalledWith({
-      intent: OpenCompanionLauncherIntent.BitwardenImport,
+      intent,
       source: ExtensionSessionLifecycle.directEntrySource(),
     })
     expect(sendResponse).toHaveBeenCalledWith({ ok: true })

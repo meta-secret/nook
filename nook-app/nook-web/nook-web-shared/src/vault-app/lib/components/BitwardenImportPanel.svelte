@@ -1,11 +1,10 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
-  import { extensionConnectionBrowser, InstalledExtensionRuntimeKind } from '$lib/extension/connect'
-  import { extensionSetupBrowser } from '$lib/app/extension-setup'
-  import { configured_vault_application_supports_extension } from '$app-wasm'
+  import DirectImportLauncher from './DirectImportLauncher.svelte'
+  import { OpenCompanionLauncherIntent } from '$web-shared/extension/companion-launcher-message'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
   import {
     SecretFailurePresentation,
     type SecretOperationResult,
@@ -55,49 +54,6 @@
   onDestroy(() => {
     mounted = false
   })
-  let isOpeningExtension = $state(false)
-  const supportsExtension = configured_vault_application_supports_extension()
-  let extensionAvailable = $state(false)
-  let requestedDirectImport = $state(false)
-
-  onMount(() => {
-    if (!supportsExtension) return
-    function refreshExtensionPresence(): void {
-      extensionAvailable = extensionConnectionBrowser.readInstalledExtensionRuntimeId().kind ===
-        InstalledExtensionRuntimeKind.Installed
-    }
-    refreshExtensionPresence()
-    return extensionSetupBrowser.observeExtensionSetupChanges(refreshExtensionPresence)
-  })
-
-  async function openExtensionImport() {
-    if (busy || isOpeningExtension) return
-    error = ''
-    requestedDirectImport = true
-    if (!extensionAvailable) return
-    isOpeningExtension = true
-    try {
-      if (!(await extensionConnectionBrowser.openBitwardenImport()) && mounted)
-        error = vault.t(I18N_KEYS.BitwardenImportExtensionUnavailable)
-    } catch {
-      if (mounted) error = vault.t(I18N_KEYS.BitwardenImportExtensionUnavailable)
-    } finally {
-      isOpeningExtension = false
-    }
-  }
-
-  async function installExtension(): Promise<void> {
-    if (isOpeningExtension) return
-    isOpeningExtension = true
-    try {
-      await extensionSetupBrowser.openExtensionInstaller()
-    } catch {
-      if (mounted) error = vault.t(I18N_KEYS.BitwardenImportInstallerUnavailable)
-    } finally {
-      isOpeningExtension = false
-    }
-  }
-
   let isImporting = $state(false)
   const busy = $derived(isImporting || isSaving)
 
@@ -176,19 +132,7 @@
     </div>
   {/if}
 
-  {#if supportsExtension}
-    <Button variant="outline" disabled={busy || isOpeningExtension} data-testid="bitwarden-cloud-open" onclick={() => void openExtensionImport()}>
-      {vault.t(I18N_KEYS.BitwardenImportOpenExtension)}
-    </Button>
-    {#if requestedDirectImport && !extensionAvailable}
-      <div class="space-y-2" data-testid="bitwarden-cloud-extension-required">
-        <p role="status" class="text-sm text-muted-foreground">{vault.t(I18N_KEYS.BitwardenImportRequiresExtension)}</p>
-        <Button variant="outline" disabled={isOpeningExtension} data-testid="bitwarden-cloud-install" onclick={() => void installExtension()}>
-          {vault.t(I18N_KEYS.ExtensionSetupInstallCta)}
-        </Button>
-      </div>
-    {/if}
-  {/if}
+  <DirectImportLauncher {vault} {busy} intent={OpenCompanionLauncherIntent.BitwardenImport} />
 
   <div class="space-y-3">
       <ImportFilePicker
