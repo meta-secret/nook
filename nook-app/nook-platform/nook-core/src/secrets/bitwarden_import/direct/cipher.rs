@@ -44,6 +44,7 @@ pub(super) struct Cipher {
     kind: u32,
     organization_id: Option<String>,
     deleted_date: Option<String>,
+    archived_date: Option<String>,
     partial_data: Option<IgnoredAny>,
     view_password: Option<bool>,
     attachments: Option<Vec<IgnoredAny>>,
@@ -89,7 +90,8 @@ impl Cipher {
         if self.organization_id.is_some() {
             return Ok(CipherDisposition::Organization);
         }
-        if self.kind != 1
+        if self.archived_date.is_some()
+            || self.kind != 1
             || self.view_password == Some(false)
             || self.partial_data.is_some()
             || self.attachments.is_some_and(|files| !files.is_empty())

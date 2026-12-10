@@ -381,6 +381,28 @@ mod tests {
     }
 
     #[test]
+    fn archived_personal_logins_never_become_active_destination_records() -> anyhow::Result<()> {
+        let mut sync: Value = serde_json::from_str(SYNC)?;
+        let login = sync
+            .pointer_mut("/ciphers/0")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| anyhow::anyhow!("missing fixture login"))?;
+        login.insert("archivedDate".into(), "2026-12-01T00:00:00Z".into());
+        let data = serde_json::to_vec(&sync)?;
+        let plan = BitwardenVaultSync {
+            sync_json: &data,
+            ..BitwardenVaultSync::fixture()
+        }
+        .plan()?;
+        assert!(plan.items.is_empty());
+        assert_eq!(usize::from(plan.source_count), 4);
+        assert_eq!(usize::from(plan.skipped_unsupported), 2);
+        assert_eq!(usize::from(plan.skipped_deleted), 1);
+        assert_eq!(usize::from(plan.skipped_organization), 1);
+        Ok(())
+    }
+
+    #[test]
     fn correctly_reports_unrepresentable_encrypted_login_shapes() -> anyhow::Result<()> {
         let mut sync: Value = serde_json::from_str(SYNC)?;
         *sync
