@@ -108,6 +108,7 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.ListLogins:
     case ExtensionSessionMessageType.ListSiteSecrets:
     case ExtensionSessionMessageType.ExportVaultEventLog:
+    case ExtensionSessionMessageType.ProtonPassImport:
     case ExtensionSessionMessageType.BitwardenImport:
     case ExtensionSessionMessageType.ListAuthenticators:
     case ExtensionSessionMessageType.RegisterPasskey:
@@ -314,7 +315,11 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
             new SessionOperationFailure(SessionOperationFailureKind.Expired),
           )
         }
-        if (request.type === ExtensionSessionMessageType.BitwardenImport && generation !== this.operationGeneration) {
+        if (
+          (request.type === ExtensionSessionMessageType.BitwardenImport ||
+            request.type === ExtensionSessionMessageType.ProtonPassImport) &&
+          generation !== this.operationGeneration
+        ) {
           clearPending()
           return err(new SessionOperationFailure(SessionOperationFailureKind.Expired))
         }

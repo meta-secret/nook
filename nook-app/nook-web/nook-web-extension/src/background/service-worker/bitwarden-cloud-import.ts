@@ -1,4 +1,6 @@
 import {
+  BITWARDEN_POPUP_IMPORT,
+  PROTON_PASS_POPUP_IMPORT,
   readBitwardenSealedInput,
   readBitwardenImportResponse,
   rejectedBitwardenImport,
@@ -10,7 +12,10 @@ import {
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
   type ExtensionSessionTransportRequest,
 } from '../../offscreen/session-request-adapter'
-import { isBitwardenImportPopup } from './bitwarden-import-sender'
+import {
+  isBitwardenImportPopup,
+  isProtonPassImportPopup,
+} from './bitwarden-import-sender'
 import { extensionPairingIdentity } from './pairing-identity'
 
 type PopupImportRequest = {
@@ -18,7 +23,7 @@ type PopupImportRequest = {
   message: BrowserRuntimeMessage
 }
 
-export async function routeBitwardenImport(
+export async function routeCloudImport(
   request: PopupImportRequest,
 ): Promise<BitwardenCloudImportResponse> {
   const origin: Parameters<typeof isBitwardenImportPopup>[0] = {
@@ -26,10 +31,18 @@ export async function routeBitwardenImport(
     runtimeId: chrome.runtime.id,
     popupUrl: chrome.runtime.getURL('popup/index.html'),
   }
-  if (!isBitwardenImportPopup(origin)) return rejectedBitwardenImport
+  const bitwarden =
+    request.message.type === BITWARDEN_POPUP_IMPORT &&
+    isBitwardenImportPopup(origin)
+  const proton =
+    request.message.type === PROTON_PASS_POPUP_IMPORT &&
+    isProtonPassImportPopup(origin)
+  if (!bitwarden && !proton) return rejectedBitwardenImport
   const payload = readBitwardenSealedInput(request.message.payload)
   const sessionMessage: ExtensionSessionTransportRequest = {
-    type: ExtensionSessionMessageType.BitwardenImport,
+    type: proton
+      ? ExtensionSessionMessageType.ProtonPassImport
+      : ExtensionSessionMessageType.BitwardenImport,
     payload: { ...payload, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
   }
   try {

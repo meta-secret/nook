@@ -9,9 +9,9 @@ use tsify::Tsify;
 #[derive(Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(try_from = "String")]
 #[tsify(type = "string")]
-struct BitwardenSealedInput(AgeArmoredCiphertext);
+struct SealedImportInput(AgeArmoredCiphertext);
 
-impl TryFrom<String> for BitwardenSealedInput {
+impl TryFrom<String> for SealedImportInput {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -25,7 +25,7 @@ impl TryFrom<String> for BitwardenSealedInput {
     }
 }
 
-impl fmt::Debug for BitwardenSealedInput {
+impl fmt::Debug for SealedImportInput {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[SEALED]")
     }
@@ -33,9 +33,9 @@ impl fmt::Debug for BitwardenSealedInput {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BitwardenCloudImportPayload {
+pub struct SealedCloudImportPayload {
     vault_store_id: StoreId,
-    sealed_input: BitwardenSealedInput,
+    sealed_input: SealedImportInput,
     queue: QueueDisposition,
 }
 
@@ -59,6 +59,27 @@ mod tests {
             }
         });
         let decoded: ExtensionSessionRequest = serde_json::from_value(request.clone())?;
+        assert_eq!(serde_json::to_value(&decoded)?, request);
+        let mut proton = request.clone();
+        let envelope = proton
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing request fixture"))?;
+        envelope.insert(
+            "type".into(),
+            json!("nook:extension-session-proton-pass-import"),
+        );
+        let proton_decoded: ExtensionSessionRequest = serde_json::from_value(proton.clone())?;
+        assert!(matches!(
+            proton_decoded,
+            ExtensionSessionRequest::ProtonPassImport(_)
+        ));
+        assert_eq!(serde_json::to_value(proton_decoded)?, proton);
+        let payload = proton
+            .get_mut("payload")
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or_else(|| anyhow::anyhow!("missing import fixture payload"))?;
+        payload.insert("token".into(), json!("synthetic-token"));
+        assert!(serde_json::from_value::<ExtensionSessionRequest>(proton).is_err());
         assert!(!format!("{decoded:?}").contains(sealed.as_str()));
         assert!(!serde_json::to_string(&decoded)?.contains("synthetic-private-input"));
         for (field, value) in [

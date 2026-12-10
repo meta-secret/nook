@@ -1,3 +1,4 @@
+import { importProtonPass } from './proton-pass-import'
 import type { BitwardenImportLifetime } from './bitwarden-import-lifetime'
 import { importBitwardenCloud } from './bitwarden-cloud-import'
 import { LoginSaveSessionOperations } from './session-login-save-operations'
@@ -210,6 +211,14 @@ export async function handleSessionMessage({
           payload: message.payload,
         }
         return ok(classifySessionGrantAuthority(args))
+      }
+      case ExtensionSessionMessageType.ProtonPassImport: {
+        const request: Parameters<typeof importProtonPass>[0] = {
+          signal: context.bitwardenImportLifetime.signal,
+          manager: await getManager(),
+          payload: message.payload,
+        }
+        return ok(await importProtonPass(request))
       }
       case ExtensionSessionMessageType.BitwardenImport: {
         const request: Parameters<typeof importBitwardenCloud>[0] = {
