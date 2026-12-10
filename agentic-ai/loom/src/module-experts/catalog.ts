@@ -150,8 +150,8 @@ export const INTERNAL_API_EXPERT_RUST_BOUNDARY_SCOPE_PATHS = [
   REPLICATION_ROOT,
 ] as const;
 
-  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/BitwardenImportPanel.svelte',
 const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/BitwardenImportPanel.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/GitHubProviderSetupWizard.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-standing.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/identity-control/identity-keys-coverage.ts',
@@ -254,8 +254,8 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-extension/src/manifest.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-enrollment-candidates.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-enrollment-session.ts',
-  'nook-app/nook-web/nook-web-extension/src/offscreen/bitwarden-cloud-import.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/authenticator-reviewed-labels.ts',
+  'nook-app/nook-web/nook-web-extension/src/offscreen/bitwarden-cloud-import.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/extension-passkey-setup.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/google-login-continuation.ts',
   'nook-app/nook-web/nook-web-extension/src/offscreen/login-save-offers.ts',
