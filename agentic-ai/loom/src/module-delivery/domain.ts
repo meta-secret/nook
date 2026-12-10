@@ -197,6 +197,7 @@ export const ORDINARY_TASK_WRITE_ROOTS = {
     'nook-app/nook-platform/nook-core',
     'nook-app/nook-platform/nook-event-log',
     'nook-app/nook-platform/nook-i18n',
+    'nook-app/nook-platform/nook-integrations',
     'nook-app/nook-platform/nook-replication',
     'nook-app/nook-platform/nook-wasm',
   ],

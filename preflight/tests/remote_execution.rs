@@ -85,6 +85,7 @@ fn focused_build_images_seal_source_and_dependency_artifacts() {
         assert!(stage.contains("COPY nook-app/nook-platform/nook-i18n nook-i18n"));
         assert!(stage.contains("COPY nook-app/nook-platform/nook-auth2 nook-auth2"));
         assert!(stage.contains("COPY nook-app/nook-platform/nook-core nook-core"));
+        assert!(stage.contains("COPY nook-app/nook-platform/nook-integrations nook-integrations"));
         let compile = stage
             .find(marker)
             .unwrap_or_else(|| panic!("missing {marker}"));

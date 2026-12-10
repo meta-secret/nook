@@ -147,7 +147,7 @@ describe('module expert audit', () => {
 
     expect(report.findings).toEqual([]);
     expect(report.profileCount).toBe(9);
-    expect(report.productionModuleCount).toBe(16);
+    expect(report.productionModuleCount).toBe(17);
     expect(report.auditOk).toBe(true);
   }, 60_000);
 
@@ -222,6 +222,7 @@ describe('module expert audit', () => {
       'nook-app/nook-platform/nook-core',
       'nook-app/nook-platform/nook-event-log',
       'nook-app/nook-platform/nook-i18n',
+      'nook-app/nook-platform/nook-integrations',
       'nook-app/nook-platform/nook-replication',
     ]);
     const acceptedArgs: AuditModuleExpertSnapshotScopesArgs = {
@@ -377,7 +378,7 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(75);
+    ).toHaveLength(76);
     expect(discoveredConsumerPaths).toContain(
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',
     );
@@ -516,7 +517,7 @@ describe('module expert audit', () => {
       expect(reportWithVendorProfile).toEqual({
         findings: [],
         profileCount: 9,
-        productionModuleCount: 16,
+        productionModuleCount: 17,
         auditOk: true,
       });
     } finally {

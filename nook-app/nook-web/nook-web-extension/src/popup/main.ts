@@ -24,6 +24,9 @@ async function main() {
   const [launcherIntentValue = ''] = searchParams.getAll('intent')
   let launcherIntent: OpenCompanionLauncherIntent
   switch (launcherIntentValue) {
+    case OpenCompanionLauncherIntent.BitwardenImport:
+      launcherIntent = OpenCompanionLauncherIntent.BitwardenImport
+      break
     case OpenCompanionLauncherIntent.Pair:
       launcherIntent = OpenCompanionLauncherIntent.Pair
       break

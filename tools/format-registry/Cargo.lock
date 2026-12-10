@@ -2160,6 +2160,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nook-integrations"
+version = "1.0.0"
+dependencies = [
+ "nook-auth2",
+ "nook-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "nook-replication"
 version = "1.0.0"
 
@@ -2185,6 +2198,7 @@ dependencies = [
  "nook-companion-core",
  "nook-core",
  "nook-i18n",
+ "nook-integrations",
  "passkey-types",
  "reqwest",
  "rexie",

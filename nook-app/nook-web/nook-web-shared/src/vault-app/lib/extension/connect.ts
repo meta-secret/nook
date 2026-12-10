@@ -1,4 +1,9 @@
 import { Effect } from "effect";
+import {
+  OpenCompanionLauncherIntent,
+  OpenCompanionLauncherMessageType,
+  type OpenCompanionLauncherMessage,
+} from "$web-shared/extension/companion-launcher-message";
 import { ExtensionVaultEventLogChannel } from "./vault-event-log";
 type ExtensionPairingApprovalDelivery = {
   readonly request: ExtensionConnectRequest;
@@ -212,6 +217,22 @@ class ExtensionConnectionBrowser {
     return delivery.kind === ExtensionMessageDeliveryKind.Received
       ? this.pairingDeliveryFromResponse(delivery.response)
       : { kind: ExtensionPairingDeliveryKind.MessagingUnavailable };
+  }
+
+  /** Opens the trusted extension tab. Credentials are entered only there. */
+  async openBitwardenImport(): Promise<boolean> {
+    const installed = this.readInstalledExtensionRuntimeId();
+    if (installed.kind !== InstalledExtensionRuntimeKind.Installed)
+      return false;
+    const message: OpenCompanionLauncherMessage = {
+      type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
+      payload: { intent: OpenCompanionLauncherIntent.BitwardenImport },
+    };
+    const signal: AcknowledgedDelivery = {
+      extensionRuntimeId: installed.extensionRuntimeId,
+      message,
+    };
+    return this.sendAcknowledged(signal);
   }
 
   /** Ask the installed extension to show its side panel in this window.

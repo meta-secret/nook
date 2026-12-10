@@ -108,6 +108,7 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.ListLogins:
     case ExtensionSessionMessageType.ListSiteSecrets:
     case ExtensionSessionMessageType.ExportVaultEventLog:
+    case ExtensionSessionMessageType.BitwardenImport:
     case ExtensionSessionMessageType.ListAuthenticators:
     case ExtensionSessionMessageType.RegisterPasskey:
     case ExtensionSessionMessageType.AssertPasskey:
@@ -295,6 +296,7 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
   }: ExtensionSessionMessageDispatcherenqueueSensitiveMessageArgs): Promise<
     Result<SessionResponse, SessionOperationFailure>
   > {
+    const generation = this.operationGeneration
     let payloadResidency: SensitivePayloadResidency = {
       kind: SensitivePayloadResidencyKind.Resident,
       request,
@@ -308,6 +310,15 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
     const nookNamedArgs1_0: EnqueueSessionOperationRequest<SessionResponse> = {
       operation: async () => {
         if (payloadResidency.kind === SensitivePayloadResidencyKind.Cleared) {
+          return err(
+            new SessionOperationFailure(SessionOperationFailureKind.Expired),
+          )
+        }
+        if (
+          request.type === ExtensionSessionMessageType.BitwardenImport &&
+          generation !== this.operationGeneration
+        ) {
+          clearPending()
           return err(
             new SessionOperationFailure(SessionOperationFailureKind.Expired),
           )

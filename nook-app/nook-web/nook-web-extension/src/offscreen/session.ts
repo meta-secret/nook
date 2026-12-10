@@ -1,3 +1,14 @@
+import { BitwardenImportLifetime } from './bitwarden-import-lifetime'
+import { ExtensionSessionMessageType } from '../lib/extension-session-message-type'
+import {
+  ExtensionSessionSenderKind,
+  ExtensionSessionSenderPolicy,
+} from './session-sender-policy'
+import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
+import {
+  VaultRevisionSignal,
+  VAULT_REVISION_CHANNEL,
+} from '../lib/vault-revision-signal'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
@@ -28,6 +39,10 @@ import {
 import { GoogleLoginSessionContinuations } from './google-login-continuation'
 import { vaultWasmStartup } from './vault-wasm-startup'
 import type { CompanionWasmSessionResponse } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
+
+const vaultRevision = new VaultRevisionSignal(
+  new BroadcastChannel(VAULT_REVISION_CHANNEL),
+)
 
 const SESSION_DURATION_MS = 15 * 60 * 1000
 
@@ -96,6 +111,7 @@ class ExtensionSessionExpiryLifecycle {
   }
 }
 
+const bitwardenImportLifetime = new BitwardenImportLifetime()
 const sessionExpiryLifecycle = new ExtensionSessionExpiryLifecycle()
 
 function ensureWasm(): ReturnType<typeof initNookWasm> {
@@ -123,9 +139,12 @@ async function deviceResult(
 }
 
 async function activateSession(): Promise<DeviceResult> {
+  bitwardenImportLifetime.activate()
   sessionMessageDispatcher.resetOperations()
   const activeManager = await getManager()
   sessionExpiryLifecycle.activate(() => {
+    bitwardenImportLifetime.revoke()
+    vaultRevision.sessionChanged()
     const expiredManager = managerAvailability
     managerAvailability = { kind: VaultManagerAvailabilityKind.Locked }
     if (expiredManager.kind === VaultManagerAvailabilityKind.Active) {
@@ -154,11 +173,16 @@ async function activateSession(): Promise<DeviceResult> {
 }
 
 const operationContext: SessionOperationContext = {
+  bitwardenImportLifetime,
   ensureWasm,
   getManager,
   activateSession,
   deviceResult,
-  resetOperations: (error) => sessionMessageDispatcher.replaceOperations(error),
+  resetOperations: (error) => {
+    if (error.kind === SessionOperationFailureKind.Locked)
+      bitwardenImportLifetime.revoke()
+    sessionMessageDispatcher.replaceOperations(error)
+  },
 }
 
 type SessionOperationResponse = Awaited<ReturnType<typeof handleSessionMessage>>
@@ -166,6 +190,7 @@ type SessionOperationResponse = Awaited<ReturnType<typeof handleSessionMessage>>
 async function handleMessage(
   message: ExtensionSessionRequest,
 ): Promise<SessionOperationResponse> {
+  vaultRevision.beforeSessionRequest(message.type)
   const args: HandleSessionMessageArgs = { message, context: operationContext }
   return handleSessionMessage(args)
 }
@@ -194,3 +219,30 @@ const dispatchContext: SessionMessageDispatchContext<ExtensionSessionResponse> =
     },
   }
 const sessionMessageDispatcher = new ListeningExtensionSession(dispatchContext)
+
+// Observe lock immediately, before the worker finishes closing the document or
+// the serial queue finishes a fetch. The existing worker owns the reply.
+chrome.runtime.onMessage.addListener(
+  (message: BrowserRuntimeMessageValue, sender) => {
+    if (
+      sender.id !== chrome.runtime.id ||
+      !message ||
+      typeof message !== 'object' ||
+      !('type' in message)
+    )
+      return false
+    const source = new ExtensionSessionSenderPolicy(sender).kind()
+    if (
+      message.type === ExtensionSessionMessageType.Lock &&
+      source !== ExtensionSessionSenderKind.Other
+    )
+      bitwardenImportLifetime.revoke()
+    if (
+      message.type === ExtensionSessionMessageType.Reset &&
+      source === ExtensionSessionSenderKind.ServiceWorker
+    )
+      bitwardenImportLifetime.beginVaultReset()
+    return false
+  },
+)
+window.addEventListener('pagehide', () => bitwardenImportLifetime.revoke())

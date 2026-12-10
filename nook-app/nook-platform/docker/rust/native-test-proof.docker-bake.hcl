@@ -9,6 +9,7 @@ target "_native-test-cold" {
     "builder-native-event-log-test",
     "builder-native-companion-test",
     "builder-native-core-test",
+    "builder-native-integrations-test",
   ]
 }
 

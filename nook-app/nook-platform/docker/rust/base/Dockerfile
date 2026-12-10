@@ -143,6 +143,7 @@ COPY nook-app/nook-platform/nook-replication/Cargo.toml nook-replication/Cargo.t
 COPY nook-app/nook-platform/nook-event-log/Cargo.toml nook-event-log/Cargo.toml
 COPY nook-app/nook-platform/nook-companion-core/Cargo.toml nook-companion-core/Cargo.toml
 COPY nook-app/nook-platform/nook-core/Cargo.toml nook-core/Cargo.toml
+COPY nook-app/nook-platform/nook-integrations/Cargo.toml nook-integrations/Cargo.toml
 COPY nook-app/nook-platform/nook-companion-wasm/Cargo.toml nook-companion-wasm/Cargo.toml
 COPY nook-app/nook-platform/nook-wasm/Cargo.toml nook-wasm/Cargo.toml
 COPY nook-app/nook-platform/nook-wasm-composition-tests/Cargo.toml nook-wasm-composition-tests/Cargo.toml
@@ -155,6 +156,7 @@ RUN mkdir -p \
       nook-event-log/src \
       nook-companion-core/src \
       nook-core/src \
+      nook-integrations/src \
       nook-companion-wasm/src \
       nook-wasm/src \
       nook-wasm-composition-tests/src \
@@ -167,6 +169,7 @@ RUN mkdir -p \
       nook-event-log/src/lib.rs \
       nook-companion-core/src/lib.rs \
       nook-core/src/lib.rs \
+      nook-integrations/src/lib.rs \
       nook-companion-wasm/src/lib.rs \
       nook-wasm/src/lib.rs \
       nook-wasm-composition-tests/src/lib.rs
@@ -220,6 +223,10 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     && nook-sccache-report native-core-nextest-dependencies
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo nextest run --no-run -p nook-integrations --profile ci \
+    && nook-sccache-report native-integrations-nextest-dependencies
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo nextest run --no-run -p nook-wasm-composition-tests --profile ci \
     && nook-sccache-report native-composition-nextest-dependencies
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
@@ -248,7 +255,11 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     && nook-sccache-report native-core-clippy-dependencies
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
-    cargo llvm-cov nextest --no-report --profile ci -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core --no-tests=pass \
+    cargo clippy -p nook-integrations --all-targets -- -D warnings \
+    && nook-sccache-report native-integrations-clippy-dependencies
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo llvm-cov nextest --no-report --profile ci -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core -p nook-core -p nook-integrations --no-tests=pass \
     && nook-sccache-report native-coverage-dependencies
 
 FROM builder-wasm-deps AS wasm-coverage-toolchain
@@ -381,6 +392,10 @@ FROM builder-native-companion-source AS builder-native-core-source
 COPY --exclude=.cortex --exclude=docs --exclude=README* --exclude=docker-bake.hcl --exclude=Dockerfile* --exclude=coverage-floor.json nook-app/nook-platform/nook-core/ nook-core/
 RUN find nook-core -type f -name '*.rs' -exec touch {} +
 
+FROM builder-native-core-source AS builder-native-integrations-source
+COPY --exclude=.cortex --exclude=docs --exclude=README* --exclude=docker-bake.hcl --exclude=Dockerfile* --exclude=coverage-floor.json nook-app/nook-platform/nook-integrations/ nook-integrations/
+RUN find nook-integrations -type f -name '*.rs' -exec touch {} +
+
 # Test results retain unique raw profiles, JUnit and executable coverage maps.
 FROM builder-native-common-source AS builder-native-common-test
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
@@ -498,9 +513,23 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     && test -n "$(find /opt/nook/native-test-artifacts/nook-core/objects -type f -perm /111 -name 'nook_core-*' -print -quit)" \
     && find /opt/nook/native-test-artifacts/nook-core/profiles /opt/nook/native-test-artifacts/nook-core/objects -type f -printf '%p\t%s\n' > /opt/nook/native-test-artifacts/nook-core/artifact-files.tsv
 
+FROM builder-native-integrations-source AS builder-native-integrations-test
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo clippy --quiet --offline --locked --all-targets -p nook-integrations -- -D warnings \
+    && cargo build --quiet --offline --locked -p nook-integrations \
+    && LLVM_PROFILE_FILE_NAME='nook-integrations-%p-%m.profraw' cargo llvm-cov nextest --locked --no-report --profile ci -p nook-integrations \
+    && nook-sccache-report native-integrations-coverage \
+    && mkdir -p /opt/nook/native-test-artifacts/nook-integrations/profiles /opt/nook/native-test-artifacts/nook-integrations/objects \
+    && cp target/llvm-cov-target/nook-integrations-*.profraw /opt/nook/native-test-artifacts/nook-integrations/profiles/ \
+    && cp target/nextest/ci/junit.xml /opt/nook/native-test-artifacts/nook-integrations/junit.xml \
+    && find target/llvm-cov-target/debug -type f -perm /111 -exec cp --parents -t /opt/nook/native-test-artifacts/nook-integrations/objects/ {} + \
+    && test -n "$(find /opt/nook/native-test-artifacts/nook-integrations/objects -type f -perm /111 -name 'nook_integrations-*' -print -quit)" \
+    && find /opt/nook/native-test-artifacts/nook-integrations/profiles /opt/nook/native-test-artifacts/nook-integrations/objects -type f -printf '%p\t%s\n' > /opt/nook/native-test-artifacts/nook-integrations/artifact-files.tsv
+
 # LLVM merges every leaf's real profiles and namespaced executable maps using
 # the same absolute sources/toolchain/flags, including downstream contributions.
-FROM builder-native-core-source AS builder-debug
+FROM builder-native-integrations-source AS builder-debug
 COPY --parents nook-app/nook-platform/./nook-auth2/Cargo.toml nook-app/nook-platform/./nook-auth2/test[s] ./
 COPY --from=builder-native-common-test /opt/nook/native-test-artifacts/nook-app-common/profiles/*.profraw target/llvm-cov-target/
 COPY --from=builder-native-common-test /opt/nook/native-test-artifacts/nook-app-common/objects/ target/llvm-cov-target/debug/native-tests/nook-app-common/
@@ -518,18 +547,20 @@ COPY --from=builder-native-companion-test /opt/nook/native-test-artifacts/nook-c
 COPY --from=builder-native-companion-test /opt/nook/native-test-artifacts/nook-companion-core/objects/ target/llvm-cov-target/debug/native-tests/nook-companion-core/
 COPY --from=builder-native-core-test /opt/nook/native-test-artifacts/nook-core/profiles/*.profraw target/llvm-cov-target/
 COPY --from=builder-native-core-test /opt/nook/native-test-artifacts/nook-core/objects/ target/llvm-cov-target/debug/native-tests/nook-core/
+COPY --from=builder-native-integrations-test /opt/nook/native-test-artifacts/nook-integrations/profiles/*.profraw target/llvm-cov-target/
+COPY --from=builder-native-integrations-test /opt/nook/native-test-artifacts/nook-integrations/objects/ target/llvm-cov-target/debug/native-tests/nook-integrations/
 # Threshold-only edits reach this gate without invalidating any test result.
 COPY nook-app/nook-platform/nook-core/coverage-floor.json nook-core/coverage-floor.json
 RUN mkdir -p /opt/nook/coverage/nook-core \
     && coverage_status=0 \
-    && for package in nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core; do \
+    && for package in nook-app-common nook-i18n nook-authenticator-domain nook-auth2 nook-replication nook-event-log nook-companion-core nook-core nook-integrations; do \
          floor="$(jq -er --arg package "$package" '.package_lines_percent[$package] | numbers' nook-core/coverage-floor.json)" \
            && cargo llvm-cov report --failure-mode any -p "$package" --summary-only --fail-under-lines "$floor" || coverage_status=1; \
        done \
     && test "$coverage_status" -eq 0 \
-    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --summary-only > /opt/nook/coverage/nook-core/summary.txt \
-    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --json --summary-only > /opt/nook/coverage/nook-core/summary.json \
-    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --lcov --output-path /opt/nook/coverage/nook-core/lcov.info \
+    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-integrations -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --summary-only > /opt/nook/coverage/nook-core/summary.txt \
+    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-integrations -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --json --summary-only > /opt/nook/coverage/nook-core/summary.json \
+    && cargo llvm-cov report --failure-mode any -p nook-core -p nook-integrations -p nook-app-common -p nook-i18n -p nook-authenticator-domain -p nook-auth2 -p nook-replication -p nook-event-log -p nook-companion-core --lcov --output-path /opt/nook/coverage/nook-core/lcov.info \
     && cp nook-core/coverage-floor.json /opt/nook/coverage/nook-core/coverage-floor.json \
     && rm -rf target/llvm-cov-target
 
@@ -556,6 +587,7 @@ COPY --from=builder-native-auth2-test --parents /opt/nook/native-test-artifacts/
 COPY --from=builder-native-event-log-test --parents /opt/nook/native-test-artifacts/./nook-event-log/junit.xml /opt/nook/native-test-artifacts/./nook-event-log/artifact-files.tsv /native-tests/
 COPY --from=builder-native-companion-test --parents /opt/nook/native-test-artifacts/./nook-companion-core/junit.xml /opt/nook/native-test-artifacts/./nook-companion-core/artifact-files.tsv /native-tests/
 COPY --from=builder-native-core-test --parents /opt/nook/native-test-artifacts/./nook-core/junit.xml /opt/nook/native-test-artifacts/./nook-core/artifact-files.tsv /native-tests/
+COPY --from=builder-native-integrations-test --parents /opt/nook/native-test-artifacts/./nook-integrations/junit.xml /opt/nook/native-test-artifacts/./nook-integrations/artifact-files.tsv /native-tests/
 
 # -----------------------------------------------------------------------------
 
@@ -609,6 +641,12 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo nextest run -p nook-core --profile ci --no-run \
     && nook-sccache-report focused-native-test-core
+
+COPY nook-app/nook-platform/nook-integrations nook-integrations
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo nextest run -p nook-integrations --profile ci --no-run \
+    && nook-sccache-report focused-native-test-integrations
 
 COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 COPY nook-app/nook-platform/nook-wasm nook-wasm
@@ -681,6 +719,12 @@ RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo clippy -p nook-core --all-targets -- -D warnings \
     && nook-sccache-report focused-rust-lint-core
+
+COPY nook-app/nook-platform/nook-integrations nook-integrations
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo clippy -p nook-integrations --all-targets -- -D warnings \
+    && nook-sccache-report focused-rust-lint-integrations
 
 COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
@@ -758,6 +802,12 @@ COPY nook-app/nook-platform/nook-core nook-core
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo llvm-cov nextest --no-clean --profile ci -p nook-core --summary-only \
+    && nook-sccache-report focused-rust-coverage-core
+
+COPY nook-app/nook-platform/nook-integrations nook-integrations
+RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
+    --mount=type=secret,id=sccache_s3_secret_key,required=false \
+    cargo llvm-cov nextest --no-clean --profile ci -p nook-integrations --summary-only \
     && nook-sccache-report focused-rust-coverage-compile
 
 # The full checkout is runtime input only and cannot invalidate the compile layers above.
@@ -803,14 +853,16 @@ COPY nook-app/nook-platform/nook-replication nook-replication
 COPY nook-app/nook-platform/nook-event-log nook-event-log
 COPY nook-app/nook-platform/nook-companion-core nook-companion-core
 
-# Only the vault package and the joint Clippy/test stages depend on nook-core.
+# Only the vault package and the joint Clippy/test stages depend on nook-core and nook-integrations.
 FROM builder-wasm-source-base AS builder-wasm-source
 COPY nook-app/nook-platform/nook-core nook-core
+COPY nook-app/nook-platform/nook-integrations nook-integrations
 COPY nook-app/nook-platform/nook-companion-wasm nook-companion-wasm
 COPY nook-app/nook-platform/nook-wasm nook-wasm
 
 FROM builder-wasm-source-base AS builder-nook-wasm-source
 COPY nook-app/nook-platform/nook-core nook-core
+COPY nook-app/nook-platform/nook-integrations nook-integrations
 COPY nook-app/nook-platform/nook-wasm nook-wasm
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
@@ -862,6 +914,7 @@ RUN case "$WASM_BUILD_MODE" in \
            ../nook-web/nook-web-shared/src/vault-app/lib/*/locales \
            ../nook-web/nook-web-shared/src/vault-app/lib/components/*/locales \
            nook-core/Cargo.toml nook-core/src nook-core/format-history \
+           nook-integrations/Cargo.toml nook-integrations/src \
            nook-authenticator-domain/Cargo.toml nook-authenticator-domain/src \
            nook-auth2/Cargo.toml nook-auth2/src nook-auth2/format-history \
            nook-replication/Cargo.toml nook-replication/src \

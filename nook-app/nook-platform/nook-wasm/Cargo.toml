@@ -16,6 +16,7 @@ derive_more = { version = "2.1.1", default-features = false, features = ["from"]
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-companion-core = { path = "../nook-companion-core" }
 nook-core = { path = "../nook-core" }
+nook-integrations = { path = "../nook-integrations" }
 nook-auth2 = { path = "../nook-auth2" }
 coset = "0.4.2"
 passkey-types = "0.6.0"
@@ -28,6 +29,20 @@ serde-wasm-bindgen = "0.6.5"
 wasm-bindgen-futures = "0.4.80"
 js-sys = "0.3.107"
 web-sys = { version = "0.3.107", features = [
+    "AbortSignal",
+    "Crypto",
+    "Headers",
+    "Location",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "ReadableStreamReadResult",
+    "Request",
+    "RequestCache",
+    "RequestCredentials",
+    "RequestInit",
+    "RequestRedirect",
+    "Response",
+    "UrlSearchParams",
     "AuthenticationExtensionsClientOutputs",
     "AuthenticatorAssertionResponse",
     "AuthenticatorAttestationResponse",
@@ -61,7 +76,7 @@ zeroize = "1.9.2"
 [dev-dependencies]
 anyhow = "1.0.105"
 wasm-bindgen-test = "0.3.80"
-web-sys = { version = "0.3.107", features = ["Request", "Response", "ResponseInit"] }
+web-sys = { version = "0.3.107", features = ["AbortController", "Request", "Response", "ResponseInit"] }
 
 [features]
 # Future-format build fixture. Production opens the v3.0.1 layout directly.
