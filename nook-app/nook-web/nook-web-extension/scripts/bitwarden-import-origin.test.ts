@@ -115,7 +115,10 @@ test('the popup broadcast carries only ciphertext and the selected destination',
       return { kind: 'Rejected' }
     },
   }
-  await new BitwardenPopupImport(dependencies).run(input)
+  await new BitwardenPopupImport(dependencies).run(
+    input,
+    new AbortController().signal,
+  )
   expect(observed).toEqual([
     {
       type: BITWARDEN_POPUP_IMPORT,
@@ -144,7 +147,10 @@ test('failed sealing clears the form credentials and never starts transmission',
       return { kind: 'Rejected' }
     },
   }
-  const outcome = await new BitwardenPopupImport(dependencies).run(input)
+  const outcome = await new BitwardenPopupImport(dependencies).run(
+    input,
+    new AbortController().signal,
+  )
   expect(outcome).toEqual({ kind: 'Rejected' })
   expect(deliveries).toBe(0)
   expect(input.email).toBe('')
@@ -180,4 +186,44 @@ test('the worker rejects old credential-bearing popup payloads', () => {
       email: 'test@example.com',
     }),
   ).toThrow()
+})
+
+test('a lock before or during local sealing prevents any dispatch', async () => {
+  const pending = Promise.withResolvers<string>()
+  let attempts = 0
+  let deliveries = 0
+  const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
+    seal() {
+      attempts++
+      return pending.promise
+    },
+    async send() {
+      deliveries++
+      return { kind: 'Rejected' }
+    },
+  }
+  const importer = new BitwardenPopupImport(dependencies)
+  const input = (): BitwardenPopupInput => ({
+    region: 'Eu',
+    vaultStoreId: 'store_abcdefghijk',
+    email: 'synthetic@example.com',
+    clientId: 'user.synthetic',
+    clientSecret: 'example-key',
+    masterPassword: 'example-password',
+  })
+  const cancelled = input()
+  expect(await importer.run(cancelled, AbortSignal.abort())).toEqual({
+    kind: 'Rejected',
+  })
+  expect(cancelled.masterPassword).toBe('')
+  expect(attempts).toBe(0)
+  const controller = new AbortController()
+  const unlocking = input()
+  const result = importer.run(unlocking, controller.signal)
+  expect(attempts).toBe(1)
+  controller.abort()
+  pending.resolve('synthetic ciphertext')
+  expect(await result).toEqual({ kind: 'Rejected' })
+  expect(unlocking.clientSecret).toBe('')
+  expect(deliveries).toBe(0)
 })
