@@ -183,6 +183,16 @@
     min-width: 0;
     padding-bottom: 0.375rem;
   }
+  /* Beside the list, the row takes the list's two columns: the section
+   * tabs over the secrets list, search and the type menu over the detail
+   * panel. */
+  @media (width >= 56rem) {
+    .nk-section-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+      column-gap: 1rem;
+    }
+  }
   .nk-filter-bar .nk-search {
     flex: 1 1 12rem;
     max-width: none;
