@@ -179,7 +179,7 @@ mod browser {
 
     #[wasm_bindgen_test]
     fn session_request_keeps_local_key_private_and_follows_lock() -> Result<(), JsError> {
-        let mut import = Fixture::import()?;
+        let import = Fixture::import()?;
         let request = import
             .request(VERSION)
             .map_err(|_| NookProtonPassCloudImport::failure())?
@@ -244,6 +244,51 @@ mod browser {
                 format!("DELETE {LOGOUT}")
             ]
         );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn completed_download_requires_acknowledged_sign_out() -> Result<(), JsError> {
+        let window = web_sys::window().ok_or_else(NookProtonPassCloudImport::failure)?;
+        for (status, body, acknowledged) in [
+            (204, "", true),
+            (200, r#"{"Code":1000}"#, true),
+            (200, r#"{"Code":9001}"#, false),
+            (200, "", false),
+            (403, "{}", false),
+        ] {
+            let stub = FetchStub::install(vec![
+                FetchRoute::ok(
+                    "POST",
+                    SESSION,
+                    r#"{"Code":1000,"Session":{"SessionUID":"test-uid","AccessToken":"test-access"}}"#,
+                ),
+                FetchRoute::ok("GET", SHARES, r#"{"Code":1000,"Shares":[]}"#),
+                FetchRoute {
+                    method: "DELETE",
+                    url_contains: LOGOUT.into(),
+                    status,
+                    body: body.into(),
+                },
+            ])?;
+            let mut import = Fixture::import()?;
+            let result = NookProtonPassCloudImport::download(
+                &window,
+                &mut import,
+                VERSION,
+                &Fixture::controller()?.signal(),
+            )
+            .await;
+            assert_eq!(result.is_ok(), acknowledged);
+            assert_eq!(
+                stub.calls(),
+                [
+                    format!("POST {SESSION}"),
+                    format!("GET {SHARES}"),
+                    format!("DELETE {LOGOUT}")
+                ]
+            );
+        }
         Ok(())
     }
 
