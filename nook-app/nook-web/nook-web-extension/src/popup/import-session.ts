@@ -12,28 +12,31 @@ type ImportSessionRequest = {
 /** Once an import form loses its unlocked identity, it must be opened anew.
  * Only the extension's credential-free revision channel is observed here. */
 export class ImportSession {
+  private readonly lifetime = new AbortController()
+  readonly signal = this.lifetime.signal
+
   constructor(private readonly request: ImportSessionRequest) {}
+
+  readonly end = (): void => {
+    if (this.signal.aborted) return
+    this.lifetime.abort()
+    this.request.ended()
+  }
 
   follow(): () => void {
     const channel = new BroadcastChannel(VAULT_REVISION_CHANNEL)
-    let following = true
-    const end = (): void => {
-      if (!following) return
-      following = false
-      this.request.ended()
-    }
     const verify = async (): Promise<void> => {
-      if (!following) return
+      if (this.signal.aborted) return
       try {
         const current = await this.request.hasCurrentDevice()
-        if (!following) return
+        if (this.signal.aborted) return
         if (!current) {
-          end()
+          this.end()
           return
         }
         this.request.confirmed()
       } catch {
-        end()
+        this.end()
       }
     }
     const announced = (
@@ -41,7 +44,7 @@ export class ImportSession {
     ): void => {
       switch (event.data) {
         case VaultRevisionAnnouncement.SessionChanged:
-          end()
+          this.end()
           break
         case VaultRevisionAnnouncement.Changed:
           void verify()
@@ -53,13 +56,13 @@ export class ImportSession {
     }
     channel.addEventListener('message', announced)
     window.addEventListener('focus', verify)
-    window.addEventListener('pagehide', end)
+    window.addEventListener('pagehide', this.end)
     document.addEventListener('visibilitychange', checkVisible)
     void verify()
     return () => {
-      following = false
+      this.lifetime.abort()
       window.removeEventListener('focus', verify)
-      window.removeEventListener('pagehide', end)
+      window.removeEventListener('pagehide', this.end)
       document.removeEventListener('visibilitychange', checkVisible)
       channel.removeEventListener('message', announced)
       channel.close()

@@ -40,33 +40,36 @@
   const masterPassword = new ImportInput()
   let session = $state<'checking' | 'ready' | 'ended'>('checking')
   let submitting = $state(false)
-  onMount(() => {
-    const request: ConstructorParameters<typeof ImportSession>[0] = {
-      hasCurrentDevice: async () => {
-        const active = await extensionWasmRuntime.extensionSessionDevice()
-        return (
-          active.kind === ExtensionSessionDeviceStateKind.Active &&
-          active.device.deviceId === device.deviceId &&
-          active.device.devicePublicKey === device.devicePublicKey &&
-          active.device.deviceSigningPublicKey === device.deviceSigningPublicKey
-        )
-      },
-      confirmed: () => {
-        session = 'ready'
-      },
-      ended: () => {
-        clearFields()
-        vaultStoreId = ''
-        outcome = false
-        session = 'ended'
-      },
-    }
-    return new ImportSession(request).follow()
-  })
+  const sessionRequest: ConstructorParameters<typeof ImportSession>[0] = {
+    hasCurrentDevice: async () => {
+      const active = await extensionWasmRuntime.extensionSessionDevice()
+      return (
+        active.kind === ExtensionSessionDeviceStateKind.Active &&
+        active.device.deviceId === device.deviceId &&
+        active.device.devicePublicKey === device.devicePublicKey &&
+        active.device.deviceSigningPublicKey === device.deviceSigningPublicKey
+      )
+    },
+    confirmed: () => {
+      session = 'ready'
+    },
+    ended: () => {
+      clearFields()
+      vaultStoreId = ''
+      outcome = false
+      session = 'ended'
+    },
+  }
+  const lifetime = new ImportSession(sessionRequest)
+  onMount(() => lifetime.follow())
   let outcome = $state<ImportResponse | false>(false)
   const destination = $derived(
     vaults.find((vault) => vault.vaultStoreId === vaultStoreId),
   )
+
+  $effect(() => {
+    if (vaultStoreId && !destination) lifetime.end()
+  })
 
   function t(key: I18nKey): string {
     return i18n.t(extensionLocaleCatalog.plainExtensionTranslation(key))
@@ -80,7 +83,7 @@
   }
 
   function cancel(): void {
-    clearFields()
+    lifetime.end()
     window.close()
   }
 
@@ -98,9 +101,10 @@
         clientSecret: clientSecret.take(),
         masterPassword: masterPassword.take(),
       }
-      outcome = await bitwardenCloudImport.run(request)
+      const result = await bitwardenCloudImport.run(request, lifetime.signal)
+      if (!lifetime.signal.aborted) outcome = result
     } catch {
-      outcome = { kind: 'Rejected' }
+      if (!lifetime.signal.aborted) outcome = { kind: 'Rejected' }
     } finally {
       submitting = false
     }
