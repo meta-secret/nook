@@ -7,6 +7,10 @@ description = "Direct password manager imports for Nook."
 repository.workspace = true
 
 [dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+base64 = "0.23.1"
+prost = "0.14.6"
+sha2 = "0.11.3"
 nook-auth2 = { path = "../nook-auth2" }
 nook-core = { path = "../nook-core" }
 serde = { version = "1.0.229", features = ["derive"] }
