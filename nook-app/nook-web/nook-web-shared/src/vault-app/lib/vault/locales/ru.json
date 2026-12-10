@@ -76,6 +76,8 @@
       "key": "Ключ",
       "expires_at": "Истекает",
       "expires_at_label": "Истекает",
+      "row_expires": "Истекает {date}",
+      "row_recovery_codes": "Коды восстановления: {count}",
       "note": "Заметка",
       "notes": "Заметки",
       "words": "Слова",

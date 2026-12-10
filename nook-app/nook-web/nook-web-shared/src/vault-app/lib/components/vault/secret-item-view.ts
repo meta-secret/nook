@@ -18,6 +18,7 @@ import { I18N_KEYS } from "../../../../generated/i18n-keys";
 import type { NookSecretListItem } from "$lib/nook";
 import { SecretType } from "$lib/nook";
 import type { VaultState } from "$lib/vault.svelte";
+import { formatFileSize } from "./file-size";
 
 export type SecretItemViewSubject = {
   readonly item: NookSecretListItem;
@@ -25,6 +26,19 @@ export type SecretItemViewSubject = {
 };
 
 const MASK = "••••";
+const FACT_SEPARATOR = " · ";
+
+/** What the leading tile of a list row shows. */
+export enum SecretRowGlyphKind {
+  /** The first letter of the site, so logins read apart at a glance. */
+  Monogram = "monogram",
+  /** The glyph of the secret type. */
+  Icon = "icon",
+}
+
+export type SecretRowGlyph =
+  | { readonly kind: SecretRowGlyphKind.Monogram; readonly letter: string }
+  | { readonly kind: SecretRowGlyphKind.Icon; readonly icon: Component };
 
 /** The glyph and label that name a secret type wherever it is shown. */
 export class SecretTypePresentation {
@@ -199,32 +213,83 @@ export class SecretItemView {
     }
   }
 
-  /** Second line in the list: the account, or what distinguishes the item. */
-  get subtitle(): string {
+  /** Leading tile: a site monogram for logins, the type glyph otherwise. */
+  get glyph(): SecretRowGlyph {
     const { item } = this.subject;
+    const letter =
+      item.type === SecretType.Login
+        ? item.websiteHost.trim().charAt(0).toUpperCase()
+        : "";
+    if (letter) return { kind: SecretRowGlyphKind.Monogram, letter };
+    return { kind: SecretRowGlyphKind.Icon, icon: this.icon };
+  }
+
+  /** Second line in the list: the facts that tell this item apart. */
+  get subtitle(): string {
+    return this.facts()
+      .filter((fact) => fact)
+      .join(FACT_SEPARATOR);
+  }
+
+  private facts(): readonly string[] {
+    const { item, vault } = this.subject;
     switch (item.type) {
       case SecretType.Login:
-        return item.username.trim();
+        return [item.username.trim()];
       case SecretType.CreditCard:
-        return item.title.trim() && item.last4.trim()
-          ? `${MASK} ${item.last4.trim()}`
-          : "";
-      case SecretType.Authenticator:
-        return item.issuer.trim() ? item.account.trim() : "";
+        return [
+          item.title.trim() && item.last4.trim()
+            ? `${MASK} ${item.last4.trim()}`
+            : "",
+          this.cardExpiration(),
+          item.cardholderName.trim(),
+        ];
+      case SecretType.Authenticator: {
+        const codesArgs: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.VaultFieldsRowRecoveryCodes,
+          replacements: { count: String(item.backupCodeCount) },
+        };
+        return [
+          item.issuer.trim() ? item.account.trim() : "",
+          item.backupCodeCount > 0 ? vault.t(codesArgs) : "",
+        ];
+      }
       case SecretType.Passkey:
-        return item.rpId.trim() ? this.summary : "";
-      case SecretType.ApiKey:
+        return [item.rpId.trim() ? this.summary : ""];
+      case SecretType.ApiKey: {
+        const expiresAt = item.expiresAt.trim();
+        const expiresArgs: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.VaultFieldsRowExpires,
+          replacements: { date: expiresAt },
+        };
+        return [expiresAt ? vault.t(expiresArgs) : ""];
+      }
+      case SecretType.FileAttachment:
+        return [
+          item.title.trim() && item.fileName.trim() !== item.title.trim()
+            ? item.fileName.trim()
+            : "",
+          item.sizeBytes > 0 ? formatFileSize(item.sizeBytes) : "",
+        ];
       case SecretType.SeedPhrase:
       case SecretType.SecureNote:
-      case SecretType.FileAttachment:
-        return "";
+        return [];
       case SecretType.Person:
       case SecretType.Address:
       case SecretType.IdentityDocument:
       case SecretType.InternationalAccount:
       case SecretType.DomesticAccount:
-        return this.distinctSummary();
+        return [this.distinctSummary()];
     }
+  }
+
+  /** Card expiry as MM/YY, or whichever half is known. */
+  private cardExpiration(): string {
+    const { item } = this.subject;
+    const month = item.expirationMonth.trim();
+    const year = item.expirationYear.trim();
+    if (month && year) return `${month.padStart(2, "0")}/${year.slice(-2)}`;
+    return month || year;
   }
 
   /** The Rust summary when it adds something the title does not already say. */

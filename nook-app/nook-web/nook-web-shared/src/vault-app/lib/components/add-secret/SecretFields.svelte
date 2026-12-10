@@ -1,5 +1,6 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import { formatFileSize } from '../vault/file-size'
   import { ChevronDown, Eye, EyeOff, KeyRound, RefreshCw } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { SecretType, type PasswordGenerationOptions } from '$lib/nook'
@@ -30,12 +31,6 @@
       binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk))
     }
     return btoa(binary)
-  }
-
-  function formatFileSize(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }
 
   async function handleFileSelected(event: Event) {

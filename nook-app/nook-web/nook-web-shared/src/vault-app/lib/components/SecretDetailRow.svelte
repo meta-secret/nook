@@ -7,6 +7,7 @@
   import SecretDetail from "./vault/SecretDetail.svelte";
   import {
     SecretItemView,
+    SecretRowGlyphKind,
     type SecretItemViewSubject,
   } from "./vault/secret-item-view";
   import type { SecretFieldCopy } from "./vault/secret-detail-copies";
@@ -72,7 +73,7 @@
     const subject: SecretItemViewSubject = { item, vault };
     return new SecretItemView(subject);
   });
-  const Icon = $derived(view.icon);
+  const glyph = $derived(view.glyph);
 </script>
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
@@ -86,7 +87,15 @@
       data-testid="secret-row-toggle"
       onclick={() => onToggleExpand(item.id)}
     >
-      <span class="nk-tile nk-tile-sm"><Icon class="size-4" /></span>
+      {#if glyph.kind === SecretRowGlyphKind.Monogram}
+        <span
+          class="nk-tile nk-tile-sm nk-monogram"
+          aria-hidden="true"
+          data-testid="secret-row-monogram">{glyph.letter}</span
+        >
+      {:else}
+        <span class="nk-tile nk-tile-sm"><glyph.icon class="size-4" /></span>
+      {/if}
       <span class="min-w-0">
         <span
           class="block truncate text-[0.9375rem] font-medium text-foreground"

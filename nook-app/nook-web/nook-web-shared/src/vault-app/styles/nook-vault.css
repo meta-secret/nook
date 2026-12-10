@@ -22,6 +22,14 @@
     width: 2.75rem;
     height: 2.75rem;
   }
+  /* A site's first letter in place of the type glyph. */
+  .nk-monogram {
+    font-family: var(--font-mono);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--foreground);
+  }
 
   /* Rows: title + status tag, muted subline, spec line, actions. */
   .nk-row {

@@ -2673,6 +2673,8 @@ export const I18N_KEYS = {
   VaultFieldsRegion: 'vault.fields.region',
   VaultFieldsRelyingParty: 'vault.fields.relying_party',
   VaultFieldsRoutingNumber: 'vault.fields.routing_number',
+  VaultFieldsRowExpires: 'vault.fields.row_expires',
+  VaultFieldsRowRecoveryCodes: 'vault.fields.row_recovery_codes',
   VaultFieldsSeedPhraseSummary: 'vault.fields.seed_phrase_summary',
   VaultFieldsSwiftBic: 'vault.fields.swift_bic',
   VaultFieldsTitle: 'vault.fields.title',
