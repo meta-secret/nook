@@ -357,7 +357,16 @@
 </script>
 
 {#if showToolbarMenu && (launcherIntent === OpenCompanionLauncherIntent.BitwardenImport || launcherIntent === OpenCompanionLauncherIntent.ProtonPassImport) && pairingCandidate.kind === PairingCandidateKind.Selected}
-  <DirectCloudImport intent={launcherIntent} {i18n} device={pairingCandidate.device} vaults={vaults.kind === PairedVaultsLoadKind.Ready ? vaults.connections.vaults.filter((vault) => vault.deviceId === activeDeviceId) : []} />
+  <DirectCloudImport
+    intent={launcherIntent}
+    {i18n}
+    device={pairingCandidate.device}
+    vaults={vaults.kind === PairedVaultsLoadKind.Ready
+      ? vaults.connections.vaults.filter(
+          (vault) => vault.deviceId === activeDeviceId,
+        )
+      : []}
+  />
 {:else if showToolbarMenu}
   <main class="toolbar-menu" data-testid="extension-toolbar-menu">
     <header class="companion-header">
