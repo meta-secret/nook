@@ -16,8 +16,9 @@ another intent untouched and opens the requested intent in a separate tab in
 that window. When the user connects an identity, the extension sends its
 public keys directly to the configured Simple Vault deployment.
 That deployment owns vault creation, import management, unlock, browsing,
-editing, recovery, and administration. From its Bitwarden import panel, a user
-can launch the [extension’s direct import](#direct-bitwarden-cloud-import).
+editing, recovery, and administration. Its import panels launch the
+extension’s direct imports for [Bitwarden Cloud](#direct-bitwarden-cloud-import)
+and [Proton Pass](#direct-proton-pass-import).
 
 The extension owns browser-only responsibilities:
 
@@ -142,6 +143,25 @@ runs in Rust/WASM. Simple Vault receives encrypted events through the pairing
 bridge. The tab reports counts for imported and skipped records. Unsupported
 encryption or unlock settings stop the import and direct the user to the
 Bitwarden JSON file option in Simple Vault.
+
+### Direct Proton Pass import
+
+In Proton Pass, the user [creates a regular access token](https://proton.me/support/pass-access-tokens)
+with Viewer access to the source vaults they want to import. The import
+covers all vaults granted directly to the token. Group and individual item
+shares are unsupported. In Simple Vault, the user opens the Proton Pass
+import tab in the extension, chooses a paired destination under the unlocked
+identity, enters the `pst_…::…` token, and confirms.
+
+The tab seals the token and destination grant to the approved device before
+extension messaging. The offscreen Rust/WASM runtime checks the grant and
+uses only the authentication portion of the token to open a session with
+Proton. It keeps the key material local, authenticates and decrypts the
+records in memory, and checks the grant again before committing. A lock,
+identity change, or revoked grant stops a pending import. Nook never stores
+the token or an intermediate export. The tab receives only result counts or
+a failure status. Simple Vault receives encrypted events through the pairing
+bridge.
 
 ## First Run And Approval
 
