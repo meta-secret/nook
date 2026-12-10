@@ -40,12 +40,16 @@ export async function routeCloudImport(
   if (!bitwarden && !proton) return rejectedBitwardenImport
   if (request.message.payload === undefined) return rejectedBitwardenImport
   const payload = readBitwardenSealedInput(request.message.payload)
-  const sessionMessage = {
+  const sealedPayload = {
+    ...payload,
+    queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
+  }
+  const sessionMessage: ExtensionSessionTransportRequest = {
     type: proton
       ? ExtensionSessionMessageType.ProtonPassImport
       : ExtensionSessionMessageType.BitwardenImport,
-    payload: { ...payload, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
-  } satisfies ExtensionSessionTransportRequest
+    payload: sealedPayload,
+  }
   try {
     const result =
       await extensionPairingIdentity.sendSessionMessage(sessionMessage)
@@ -54,6 +58,6 @@ export async function routeCloudImport(
       () => rejectedBitwardenImport,
     )
   } finally {
-    sessionMessage.payload.sealedInput = ''
+    sealedPayload.sealedInput = ''
   }
 }
