@@ -164,6 +164,60 @@
   .nk-chips-track .nk-chip:focus-visible {
     outline-offset: -2px;
   }
+  .nk-vault-toolbar {
+    container-type: inline-size;
+  }
+  /* Search and type filters in one frame: the field fills what the filters
+   * leave, and on a narrow screen the filters drop under it, still framed. */
+  .nk-filter-bar {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    border: 1px solid var(--input);
+    background: var(--card);
+  }
+  .nk-filter-bar:focus-within {
+    border-color: color-mix(in srgb, var(--foreground) 40%, transparent);
+  }
+  .nk-filter-bar .nk-search {
+    flex: 1 1 12rem;
+    min-width: 10rem;
+    max-width: none;
+  }
+  .nk-filter-bar .nk-chips-track {
+    flex: 0 1 auto;
+    min-width: 0;
+    align-self: stretch;
+    border: 0;
+    border-left: 1px solid var(--border);
+  }
+  .nk-filter-bar .nk-chips-track .nk-chip {
+    height: 100%;
+  }
+  @container (width < 44rem) {
+    .nk-filter-bar {
+      flex-wrap: wrap;
+    }
+    .nk-filter-bar .nk-search {
+      flex-basis: 100%;
+    }
+    .nk-filter-bar .nk-chips-track {
+      flex-basis: 100%;
+      height: 2rem;
+      border-left: 0;
+      border-top: 1px solid var(--border);
+    }
+  }
+  /* The section tabs and the section's count and add button share one
+   * hairline. */
+  .nk-section-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    column-gap: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
   /* Vault sections: two engraved tabs on a hairline; the open one carries the
    * titanium edge underneath. */
   .nk-section-tabs {

@@ -1,6 +1,7 @@
 <!--
-Top of the vault list: the Secrets / Personal data section switch, the search
-field, the item count and add button, and the section's type filters.
+Top of the vault list in two rows. First the Secrets / Personal data section
+switch, with the item count and add button at its end. Then one bar: the search
+field and the section's type filters in a single frame.
 -->
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -84,43 +85,30 @@ field, the item count and add button, and the section's type filters.
   })
 </script>
 
-<div class="flex flex-col gap-3" data-testid="secret-search-and-filter">
-  <div
-    class="nk-section-tabs"
-    role="tablist"
-    aria-label={vault.t(I18N_KEYS.VaultSectionsLabel)}
-    data-testid="vault-section-switch"
-  >
-    {#each sections as section (section.section)}
-      {@const Icon = sectionIcon(section.section)}
-      <button
-        type="button"
-        role="tab"
-        class="nk-section-tab"
-        aria-selected={section.section === definition.section}
-        data-testid={`vault-section-${section.testId}`}
-        onclick={() => onSelectSection(section.section)}
-      >
-        <Icon class="size-3.5" />
-        {vault.t(section.copy.tabKey)}
-      </button>
-    {/each}
-  </div>
-  <div class="flex flex-wrap items-center gap-2.5">
-    <label class="nk-search">
-      <Search
-        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <input
-        type="search"
-        bind:value={searchPattern}
-        data-testid="search-secrets"
-        placeholder={vault.t(definition.copy.searchKey)}
-        aria-label={vault.t(definition.copy.searchKey)}
-        class="flex h-10 w-full rounded-none border border-input bg-card py-2 pl-9 pr-3 text-sm focus:border-foreground/40 focus:outline-hidden focus:ring-2 focus:ring-ring"
-      />
-    </label>
-    <div class="ml-auto flex items-center gap-3">
+<div class="nk-vault-toolbar flex flex-col gap-3" data-testid="secret-search-and-filter">
+  <div class="nk-section-bar">
+    <div
+      class="nk-section-tabs border-b-0"
+      role="tablist"
+      aria-label={vault.t(I18N_KEYS.VaultSectionsLabel)}
+      data-testid="vault-section-switch"
+    >
+      {#each sections as section (section.section)}
+        {@const Icon = sectionIcon(section.section)}
+        <button
+          type="button"
+          role="tab"
+          class="nk-section-tab"
+          aria-selected={section.section === definition.section}
+          data-testid={`vault-section-${section.testId}`}
+          onclick={() => onSelectSection(section.section)}
+        >
+          <Icon class="size-3.5" />
+          {vault.t(section.copy.tabKey)}
+        </button>
+      {/each}
+    </div>
+    <div class="flex items-center gap-3 pb-1.5">
       <span class="nk-label" data-testid="vault-secret-count">
         {countLabel}
       </span>
@@ -136,31 +124,46 @@ field, the item count and add button, and the section's type filters.
       </Button>
     </div>
   </div>
-  <div
-    class="nk-chips nk-chips-track"
-    role="group"
-    aria-label={vault.t(definition.copy.filterGroupKey)}
-    data-testid="secret-type-filter"
-  >
-    <button
-      type="button"
-      class="nk-chip"
-      aria-pressed={vault.secretTypeFilter === definition.allFilter}
-      data-testid="secret-type-filter-all"
-      onclick={() => onSelectTypeFilter(definition.allFilter)}
+  <div class="nk-filter-bar">
+    <label class="nk-search">
+      <Search
+        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <input
+        type="search"
+        bind:value={searchPattern}
+        data-testid="search-secrets"
+        placeholder={vault.t(definition.copy.searchKey)}
+        aria-label={vault.t(definition.copy.searchKey)}
+        class="flex h-10 w-full rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
+      />
+    </label>
+    <div
+      class="nk-chips nk-chips-track"
+      role="group"
+      aria-label={vault.t(definition.copy.filterGroupKey)}
+      data-testid="secret-type-filter"
     >
-      {vault.t(I18N_KEYS.VaultFilterAllTypes)}
-    </button>
-    {#each definition.types as entry (entry.filter)}
       <button
         type="button"
         class="nk-chip"
-        aria-pressed={vault.secretTypeFilter === entry.filter}
-        data-testid={`secret-type-filter-${entry.testId}`}
-        onclick={() => onSelectTypeFilter(entry.filter)}
+        aria-pressed={vault.secretTypeFilter === definition.allFilter}
+        data-testid="secret-type-filter-all"
+        onclick={() => onSelectTypeFilter(definition.allFilter)}
       >
-        {vault.t(entry.labelKey)}
+        {vault.t(I18N_KEYS.VaultFilterAllTypes)}
       </button>
-    {/each}
+      {#each definition.types as entry (entry.filter)}
+        <button
+          type="button"
+          class="nk-chip"
+          aria-pressed={vault.secretTypeFilter === entry.filter}
+          data-testid={`secret-type-filter-${entry.testId}`}
+          onclick={() => onSelectTypeFilter(entry.filter)}
+        >
+          {vault.t(entry.labelKey)}
+        </button>
+      {/each}
+    </div>
   </div>
 </div>

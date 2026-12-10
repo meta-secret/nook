@@ -141,6 +141,20 @@ describe('vault section switch', () => {
     ).toBe('true')
   })
 
+  test('keeps search and type filters in one bar, add beside the sections', () => {
+    const fixture = new VaultSectionsFixture()
+    const view = render(SecretVault, fixture.props())
+
+    const barOf = (testId: string, bar: string) =>
+      view.getByTestId(testId).closest(bar)
+    const filterBar = barOf('secret-type-filter', '.nk-filter-bar')
+    expect(filterBar).toBeInstanceOf(HTMLElement)
+    expect(barOf('search-secrets', '.nk-filter-bar')).toBe(filterBar)
+    const sectionBar = barOf('vault-section-switch', '.nk-section-bar')
+    expect(sectionBar).toBeInstanceOf(HTMLElement)
+    expect(barOf('add-secret-btn', '.nk-section-bar')).toBe(sectionBar)
+  })
+
   test('switches to Personal data, its filters and its Rust section filter', async () => {
     const fixture = new VaultSectionsFixture()
     const view = render(SecretVault, fixture.props())
