@@ -114,29 +114,4 @@ export class BinaryVaultFileImport {
 }
 
 /** Keep the export password in its input only until the user submits it. */
-export class ImportPasswordField {
-  private input: HTMLInputElement | false = false;
-
-  readonly attach = (input: HTMLInputElement) => {
-    this.input = input;
-    return () => {
-      input.value = "";
-      this.input = false;
-    };
-  };
-
-  take(): string {
-    if (!this.input) return "";
-    const password = this.input.value;
-    this.clear();
-    return password;
-  }
-
-  clear(): void {
-    if (this.input) this.input.value = "";
-  }
-
-  focus(): void {
-    if (this.input) this.input.focus();
-  }
-}
+export { ImportInput as ImportPasswordField } from "../../../components/import-input";

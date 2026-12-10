@@ -1,5 +1,6 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
+  import { extensionConnectionBrowser, InstalledExtensionRuntimeKind } from '$lib/extension/connect'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
   import { onDestroy, tick } from 'svelte'
@@ -52,6 +53,23 @@
   onDestroy(() => {
     mounted = false
   })
+  let isOpeningExtension = $state(false)
+  const extensionAvailable = $derived(typeof document !== 'undefined' && extensionConnectionBrowser.readInstalledExtensionRuntimeId().kind === InstalledExtensionRuntimeKind.Installed)
+
+  async function openExtensionImport() {
+    if (busy || isOpeningExtension) return
+    error = ''
+    isOpeningExtension = true
+    try {
+      if (!(await extensionConnectionBrowser.openBitwardenImport()) && mounted)
+        error = vault.t(I18N_KEYS.BitwardenImportExtensionUnavailable)
+    } catch {
+      if (mounted) error = vault.t(I18N_KEYS.BitwardenImportExtensionUnavailable)
+    } finally {
+      isOpeningExtension = false
+    }
+  }
+
   let isImporting = $state(false)
   const busy = $derived(isImporting || isSaving)
 
@@ -128,6 +146,12 @@
         {vault.t(I18N_KEYS.BitwardenImportDescription)}
       </p>
     </div>
+  {/if}
+
+  {#if extensionAvailable}
+    <Button variant="outline" disabled={busy || isOpeningExtension} data-testid="bitwarden-cloud-open" onclick={() => void openExtensionImport()}>
+      {vault.t(I18N_KEYS.BitwardenImportOpenExtension)}
+    </Button>
   {/if}
 
   <div class="space-y-3">
