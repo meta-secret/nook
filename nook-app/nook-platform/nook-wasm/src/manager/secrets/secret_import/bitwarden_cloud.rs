@@ -1,10 +1,15 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 //! An encrypted, single-use Bitwarden cloud snapshot. Only a paired extension
 //! vault may decrypt it, following explicit confirmation in the extension.
-use super::{NookImportResult, NookVaultManager, SecretImportSource};
-use crate::ExtensionPairingDatabase;
-use js_sys::Uint8Array;
+use super::{ImportWriteAdmission, NookImportResult, NookVaultManager, SecretImportSource};
+use crate::storage::browser_lock::BrowserStorageLock;
+use crate::storage::event_db::{EventAppend, VaultEventPersistence};
+use crate::storage::identity_record::ProtectedIdentityLookup;
+use crate::{ExtensionPairingDatabase, NookDatabase, NookError};
+use js_sys::{Array, Uint8Array};
 use nook_companion_core::BitwardenImportGrant;
 use nook_core::{BitwardenDirectImportError, BitwardenVaultSync, DeviceProtectionStatus, StoreId};
+use nook_core::{EventId, VaultOperation};
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use std::mem;
@@ -32,7 +37,7 @@ pub enum NookBitwardenCloudFailure {
 }
 
 impl NookBitwardenCloudFailure {
-    fn from_plan_error(error: BitwardenDirectImportError) -> JsValue {
+    fn from_plan_error(error: &BitwardenDirectImportError) -> JsValue {
         match error {
             BitwardenDirectImportError::UnsupportedUnlock => Self::UnsupportedUnlock.into(),
             BitwardenDirectImportError::InvalidResponse
@@ -42,15 +47,80 @@ impl NookBitwardenCloudFailure {
     }
 }
 
+pub(super) struct CloudWriteAdmission {
+    grant: BitwardenImportGrant,
+    signal: AbortSignal,
+}
+
+impl CloudWriteAdmission {
+    fn check_lock(&self) -> Result<(), NookError> {
+        if self.signal.aborted() {
+            return Err(NookError::Database(
+                "The protected import session expired.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn validate(&self) -> Result<(), NookError> {
+        self.check_lock()?;
+        self.grant
+            .revalidate(&ExtensionPairingDatabase::read_all().await?)
+            .map_err(|_| NookError::Database("The selected extension grant changed.".into()))?;
+        let ProtectedIdentityLookup::Configured(identity) =
+            NookDatabase::load_wrapped_device_identity_for_app_id(self.grant.device_id.as_str())
+                .await?
+        else {
+            return Err(NookError::Database(
+                "The protected device is unavailable.".into(),
+            ));
+        };
+        if !matches!(
+            DeviceProtectionStatus::from_persisted(identity.wrapped_identity.protection_mode()),
+            Ok(DeviceProtectionStatus::Pin | DeviceProtectionStatus::Passkey)
+        ) {
+            return Err(NookError::Database(
+                "The device is no longer protected.".into(),
+            ));
+        }
+        self.check_lock()
+    }
+
+    pub(super) async fn append(
+        self,
+        manager: &mut NookVaultManager,
+        operations: Vec<VaultOperation>,
+    ) -> Result<EventId, NookError> {
+        self.check_lock()?;
+        let built = manager.prepare_vault_operations_event(operations).await?;
+        // Pairing metadata and signed events live in distinct databases. Serialize the final
+        // check and durable append with all extension grant writes, including replacement.
+        let (event, heads) = BrowserStorageLock::ExtensionPairing
+            .run(async move {
+                self.validate().await?;
+                let heads = VaultEventPersistence::new(self.grant.vault_store_id.as_str())
+                    .append_while_unlocked(
+                        EventAppend {
+                            event: &built.event,
+                            bytes: &built.bytes,
+                        },
+                        &self.signal,
+                    )
+                    .await?;
+                Ok((built, heads))
+            })
+            .await?;
+        manager.apply_persisted_vault_event(event, heads).await
+    }
+}
+
 /// A destination admitted by the unlocked extension manager before contacting Bitwarden.
-#[wasm_bindgen]
-pub struct NookBitwardenImportDestination {
+pub(super) struct NookBitwardenImportDestination {
     grant: BitwardenImportGrant,
 }
 
 /// An access token is never retained in a snapshot.
-#[wasm_bindgen]
-pub struct NookBitwardenCloudImport {
+pub(super) struct NookBitwardenCloudImport {
     grant: BitwardenImportGrant,
     snapshot: EncryptedBitwardenSnapshot,
 }
@@ -110,6 +180,7 @@ impl Endpoint {
         &self,
         region: NookBitwardenCloudRegion,
         init: &RequestInit,
+        signal: &AbortSignal,
     ) -> Result<Request, JsError> {
         init.set_method(match self {
             Self::Prelogin | Self::Token => "POST",
@@ -121,7 +192,12 @@ impl Endpoint {
         init.set_credentials(RequestCredentials::Omit);
         init.set_cache(RequestCache::NoStore);
         init.set_referrer("");
-        init.set_signal(Some(&AbortSignal::timeout_with_u32(120_000)));
+        if signal.aborted() {
+            return Err(Self::failure());
+        }
+        let deadline = AbortSignal::timeout_with_u32(120_000);
+        let combined = AbortSignal::any(&Array::of2(signal, &deadline));
+        init.set_signal(Some(&combined));
         Request::new_with_str_and_init(self.url(region), init).map_err(|_| Self::failure())
     }
 
@@ -130,8 +206,9 @@ impl Endpoint {
         window: &Window,
         region: NookBitwardenCloudRegion,
         init: &RequestInit,
+        signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
-        let request = self.request(region, init)?;
+        let request = self.request(region, init, signal)?;
         let response: Response = JsFuture::from(window.fetch_with_request(&request))
             .await
             .map_err(|_| Self::failure())?
@@ -170,16 +247,32 @@ impl Endpoint {
 }
 
 #[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = ["chrome", "runtime"], js_name = getManifest)]
+    fn installed_manifest() -> Result<JsValue, JsValue>;
+}
+
+#[derive(Deserialize)]
+struct ExtensionVersion {
+    version: String,
+}
+
 impl NookBitwardenCloudImport {
+    fn installed_version() -> Result<String, JsError> {
+        let manifest = installed_manifest().map_err(|_| Endpoint::failure())?;
+        let ExtensionVersion { version } =
+            serde_wasm_bindgen::from_value(manifest).map_err(|_| Endpoint::failure())?;
+        Ok(version)
+    }
     /// Fetch encrypted personal vault data from the selected cloud region.
     /// This call has no access to the Bitwarden master password or destination keys.
-    #[wasm_bindgen]
-    pub async fn connect_js(
+    pub(super) async fn connect_js(
         region: NookBitwardenCloudRegion,
         email: String,
         client_id: String,
         client_secret: String,
         destination: NookBitwardenImportDestination,
+        signal: &AbortSignal,
     ) -> Result<Self, JsError> {
         let email = Zeroizing::new(email);
         let client_id = Zeroizing::new(client_id);
@@ -197,20 +290,29 @@ impl NookBitwardenCloudImport {
         grant
             .revalidate(&ExtensionPairingDatabase::read_all().await?)
             .map_err(|_| Endpoint::failure())?;
-        let snapshot =
-            EncryptedBitwardenSnapshot::download(&window, region, email, client_id, client_secret)
-                .await?;
+        let snapshot = EncryptedBitwardenSnapshot::download(
+            &Self::installed_version()?,
+            &window,
+            region,
+            email,
+            client_id,
+            client_secret,
+            signal,
+        )
+        .await?;
         Ok(Self { grant, snapshot })
     }
 }
 
 impl EncryptedBitwardenSnapshot {
     async fn download(
+        version: &str,
         window: &Window,
         region: NookBitwardenCloudRegion,
         email: Zeroizing<String>,
         client_id: Zeroizing<String>,
         client_secret: Zeroizing<String>,
+        signal: &AbortSignal,
     ) -> Result<Self, JsError> {
         let personal_id = client_id
             .strip_prefix("user.")
@@ -224,10 +326,11 @@ impl EncryptedBitwardenSnapshot {
         {
             return Err(Endpoint::failure());
         }
-        let token = Self::token(window, region, &client_id, &client_secret).await?;
+        let token =
+            Self::token(window, region, &client_id, &client_secret, version, signal).await?;
         drop(client_secret);
-        let prelogin = Self::prelogin(window, region, &email).await?;
-        let sync = Self::sync(window, region, &token).await?;
+        let prelogin = Self::prelogin(window, region, &email, signal).await?;
+        let sync = Self::sync(window, region, &token, signal).await?;
         Ok(Self {
             email,
             client_id,
@@ -236,11 +339,27 @@ impl EncryptedBitwardenSnapshot {
         })
     }
 
+    fn token_headers(version: &str) -> Result<Headers, JsError> {
+        let headers = Headers::new().map_err(|_| Endpoint::failure())?;
+        headers
+            .set("Bitwarden-Client-Version", version)
+            .map_err(|_| Endpoint::failure())?;
+        headers
+            .set("Bitwarden-Client-Name", "Nook")
+            .map_err(|_| Endpoint::failure())?;
+        headers
+            .set("Device-Type", "2")
+            .map_err(|_| Endpoint::failure())?;
+        Ok(headers)
+    }
+
     async fn token(
         window: &Window,
         region: NookBitwardenCloudRegion,
         client_id: &str,
         client_secret: &str,
+        version: &str,
+        signal: &AbortSignal,
     ) -> Result<PersonalToken, JsError> {
         let form = UrlSearchParams::new().map_err(|_| Endpoint::failure())?;
         form.append("grant_type", "client_credentials");
@@ -256,8 +375,9 @@ impl EncryptedBitwardenSnapshot {
             .random_uuid();
         form.append("deviceIdentifier", &device);
         let init = RequestInit::new();
+        init.set_headers_headers(&Self::token_headers(version)?);
         init.set_body_opt_url_search_params(Some(&form));
-        let bytes = Endpoint::Token.fetch(window, region, &init).await?;
+        let bytes = Endpoint::Token.fetch(window, region, &init, signal).await?;
         let token: PersonalToken =
             serde_json::from_slice(&bytes).map_err(|_| Endpoint::failure())?;
         if token.access_token.is_empty() || !token.token_type.eq_ignore_ascii_case("bearer") {
@@ -270,6 +390,7 @@ impl EncryptedBitwardenSnapshot {
         window: &Window,
         region: NookBitwardenCloudRegion,
         email: &str,
+        signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let init = RequestInit::new();
         let headers = Headers::new().map_err(|_| Endpoint::failure())?;
@@ -281,13 +402,16 @@ impl EncryptedBitwardenSnapshot {
             serde_json::to_string(&PasswordPrelogin { email }).map_err(|_| Endpoint::failure())?,
         );
         init.set_body_opt_str(Some(&body));
-        Endpoint::Prelogin.fetch(window, region, &init).await
+        Endpoint::Prelogin
+            .fetch(window, region, &init, signal)
+            .await
     }
 
     async fn sync(
         window: &Window,
         region: NookBitwardenCloudRegion,
         token: &PersonalToken,
+        signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let init = RequestInit::new();
         let headers = Headers::new().map_err(|_| Endpoint::failure())?;
@@ -296,7 +420,7 @@ impl EncryptedBitwardenSnapshot {
             .set("authorization", &bearer)
             .map_err(|_| Endpoint::failure())?;
         init.set_headers_headers(&headers);
-        Endpoint::Sync.fetch(window, region, &init).await
+        Endpoint::Sync.fetch(window, region, &init, signal).await
     }
 }
 
@@ -322,11 +446,9 @@ impl NookVaultManager {
     }
 }
 
-#[wasm_bindgen]
 impl NookVaultManager {
     /// Bind the user's destination to this protected extension device and its current approval.
-    #[wasm_bindgen]
-    pub async fn authorize_bitwarden_import_js(
+    pub(super) async fn authorize_bitwarden_import_js(
         &mut self,
         expected_store_id: &str,
     ) -> Result<NookBitwardenImportDestination, JsError> {
@@ -339,13 +461,16 @@ impl NookVaultManager {
     }
 
     /// Consume a source snapshot into the explicitly selected, currently authorized destination.
-    #[wasm_bindgen]
-    pub async fn import_bitwarden_cloud_js(
+    pub(super) async fn import_bitwarden_cloud_js(
         &mut self,
         source: NookBitwardenCloudImport,
         master_password: String,
+        signal: &AbortSignal,
     ) -> Result<NookImportResult, JsValue> {
         let password = Zeroizing::new(master_password);
+        if signal.aborted() {
+            return Err(Endpoint::failure().into());
+        }
         let NookBitwardenCloudImport { grant, snapshot } = source;
         grant
             .revalidate(
@@ -363,34 +488,48 @@ impl NookVaultManager {
             sync_json: &snapshot.sync,
         }
         .plan()
-        .map_err(NookBitwardenCloudFailure::from_plan_error)?;
+        .map_err(|error| NookBitwardenCloudFailure::from_plan_error(&error))?;
         drop(password);
         drop(snapshot);
-        grant
-            .revalidate(
-                &ExtensionPairingDatabase::read_all()
-                    .await
-                    .map_err(JsError::from)?,
-            )
-            .map_err(|_| Endpoint::failure())?;
+        let access = CloudWriteAdmission {
+            grant,
+            signal: signal.clone(),
+        };
+        access.check_lock().map_err(JsError::from)?;
         let items = mem::take(&mut plan.items);
-        self.commit_secret_import(
-            items,
-            plan.skipped_unsupported,
-            SecretImportSource::Bitwarden,
-        )
-        .await
-        .map(|result| result.with_cloud_exclusions(plan.skipped_organization, plan.skipped_deleted))
-        .map_err(Into::into)
+        let source = SecretImportSource::Bitwarden;
+        self.prepare_secret_import(items, source)
+            .await?
+            .commit(
+                self,
+                source,
+                plan.skipped_unsupported,
+                ImportWriteAdmission::Cloud(access),
+            )
+            .await
+            .map(|result| {
+                result.with_cloud_exclusions(plan.skipped_organization, plan.skipped_deleted)
+            })
+            .map_err(Into::into)
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-    use super::{EncryptedBitwardenSnapshot, Endpoint, NookBitwardenCloudRegion};
+    use super::{
+        CloudWriteAdmission, EncryptedBitwardenSnapshot, Endpoint, ImportWriteAdmission,
+        NookBitwardenCloudRegion, NookVaultManager, SecretImportSource,
+    };
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::{ExtensionPairingDatabase, NookDatabase};
+    use nook_companion_core::{
+        ExtensionConnectScope, ExtensionPairingEntry, ExtensionPairingRecord,
+        ExtensionPairingState, ExtensionPairingVaultType, StoredExtensionPairingGrant,
+    };
+    use nook_core::{SecretValue, SecureNoteSecret, StoreId, VaultApplication};
     use wasm_bindgen::JsError;
     use wasm_bindgen_test::wasm_bindgen_test;
+    use web_sys::AbortController;
     use web_sys::{RequestCache, RequestCredentials, RequestInit, RequestRedirect};
     use zeroize::Zeroizing;
 
@@ -400,20 +539,61 @@ mod tests {
         async fn download() -> Result<EncryptedBitwardenSnapshot, JsError> {
             let window = web_sys::window().ok_or_else(Endpoint::failure)?;
             EncryptedBitwardenSnapshot::download(
+                "3.5.0",
                 &window,
                 NookBitwardenCloudRegion::Eu,
                 Zeroizing::new("fixture@example.invalid".to_owned()),
                 Zeroizing::new("user.00000000-0000-0000-0000-000000000001".to_owned()),
                 Zeroizing::new("fixture-key".to_owned()),
+                &AbortController::new()
+                    .map_err(|_| Endpoint::failure())?
+                    .signal(),
             )
             .await
         }
     }
 
     #[wasm_bindgen_test]
+    fn token_identifies_the_installed_extension_version() -> Result<(), JsError> {
+        let headers = EncryptedBitwardenSnapshot::token_headers("3.5.27")?;
+        assert_eq!(
+            headers
+                .get("Bitwarden-Client-Version")
+                .map_err(|_| Endpoint::failure())?
+                .as_deref(),
+            Some("3.5.27")
+        );
+        assert_eq!(
+            headers
+                .get("Bitwarden-Client-Name")
+                .map_err(|_| Endpoint::failure())?
+                .as_deref(),
+            Some("Nook")
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     fn every_request_omits_cookies_and_rejects_redirects() -> Result<(), JsError> {
         for endpoint in [Endpoint::Token, Endpoint::Prelogin, Endpoint::Sync] {
-            let request = endpoint.request(NookBitwardenCloudRegion::Us, &RequestInit::new())?;
+            let controller = AbortController::new().map_err(|_| Endpoint::failure())?;
+            let request = endpoint.request(
+                NookBitwardenCloudRegion::Us,
+                &RequestInit::new(),
+                &controller.signal(),
+            )?;
+            assert!(!request.signal().aborted());
+            controller.abort();
+            assert!(request.signal().aborted());
+            assert!(
+                endpoint
+                    .request(
+                        NookBitwardenCloudRegion::Us,
+                        &RequestInit::new(),
+                        &controller.signal()
+                    )
+                    .is_err()
+            );
             assert_eq!(request.redirect(), RequestRedirect::Error);
             assert_eq!(request.credentials(), RequestCredentials::Omit);
             assert_eq!(request.cache(), RequestCache::NoStore);
@@ -466,6 +646,116 @@ mod tests {
                 "GET https://api.bitwarden.eu/sync?excludeDomains=true",
             ]
         );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn prepared_batch_fails_closed_after_lock_or_grant_removal() -> anyhow::Result<()> {
+        let mut manager = NookVaultManager::new();
+        manager.application = VaultApplication::Extension;
+        manager
+            .delete_local_browser_data()
+            .await
+            .map_err(|_| anyhow::anyhow!("reset test device"))?;
+        manager
+            .finish_pin_device_protection("synthetic import protection".to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("protect test device"))?;
+        let device = manager.device_identity()?;
+        manager.initialize_genesis_vault(&device)?;
+        let store_id = StoreId::generate()?;
+        manager.vault.store_id = store_id.to_string();
+        manager.bootstrap_event_log_genesis().await?;
+        let key = StoredExtensionPairingGrant::storage_key_for(&store_id);
+        let record = StoredExtensionPairingGrant {
+            vault_type: ExtensionPairingVaultType::Simple,
+            device_id: device.app_id().to_string(),
+            device_public_key: device.public_key().to_string(),
+            device_signing_public_key: manager
+                .ensure_signing_identity()
+                .await?
+                .public_key()
+                .to_string(),
+            device_label: "Synthetic extension".to_owned(),
+            vault_store_id: store_id.clone(),
+            vault_name: "Import fixture".to_owned(),
+            identity_label: "Test".to_owned(),
+            approved_at: serde_json::from_str("1784937600000")?,
+            scopes: vec![ExtensionConnectScope::VaultAccess],
+            sync_provider_count: 0.into(),
+            event_count: 1.into(),
+            event_log_heads: manager.event_log.heads.clone(),
+            last_local_sync_at: "2026-07-25T00:00:01.000Z".to_owned(),
+        };
+        let state = ExtensionPairingState {
+            entries: vec![ExtensionPairingEntry {
+                key: key.clone(),
+                record: ExtensionPairingRecord::Grant(record),
+            }],
+        };
+        let before = NookDatabase::load_local_event_store(store_id.as_str())
+            .await?
+            .event_ids();
+        enum Activity {
+            Locked,
+            Revoked,
+            Authorized,
+        }
+        for activity in [Activity::Locked, Activity::Revoked, Activity::Authorized] {
+            ExtensionPairingDatabase::write_all(&state).await?;
+            let destination = manager
+                .authorize_bitwarden_import_js(store_id.as_str())
+                .await
+                .map_err(|err| anyhow::anyhow!("authorize fixture: {err:?}"))?;
+            let controller = AbortController::new()
+                .map_err(|_| anyhow::anyhow!("create cancellation signal"))?;
+            let admission = CloudWriteAdmission {
+                grant: destination.grant,
+                signal: controller.signal(),
+            };
+            let items = vec![SecretValue::SecureNote(SecureNoteSecret {
+                title: "Synthetic".into(),
+                note: "fixture".into(),
+            })];
+            let prepared = manager
+                .prepare_secret_import(items, SecretImportSource::Bitwarden)
+                .await
+                .map_err(|_| anyhow::anyhow!("prepare synthetic import"))?;
+            match activity {
+                Activity::Locked => controller.abort(),
+                Activity::Revoked => {
+                    ExtensionPairingDatabase::remove(std::slice::from_ref(&key)).await?
+                }
+                Activity::Authorized => (),
+            }
+            let result = prepared
+                .commit(
+                    &mut manager,
+                    SecretImportSource::Bitwarden,
+                    0.into(),
+                    ImportWriteAdmission::Cloud(admission),
+                )
+                .await;
+            let after = NookDatabase::load_local_event_store(store_id.as_str())
+                .await?
+                .event_ids();
+            match activity {
+                Activity::Locked | Activity::Revoked => {
+                    assert!(result.is_err());
+                    assert_eq!(after, before);
+                }
+                Activity::Authorized => {
+                    assert_eq!(
+                        result
+                            .map_err(|e| anyhow::anyhow!("active grant rejected: {e:?}"))?
+                            .imported(),
+                        1
+                    );
+                    assert_eq!(after.len(), before.len() + 1);
+                }
+            }
+        }
+        ExtensionPairingDatabase::remove(&[key]).await?;
         Ok(())
     }
 }

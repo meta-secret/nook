@@ -264,6 +264,14 @@ impl NookVaultManager {
         &mut self,
         operations: Vec<VaultOperation>,
     ) -> Result<EventId, NookError> {
+        let built = self.prepare_vault_operations_event(operations).await?;
+        self.persist_built_vault_event(built).await
+    }
+
+    pub(in crate::manager) async fn prepare_vault_operations_event(
+        &mut self,
+        operations: Vec<VaultOperation>,
+    ) -> Result<BuiltVaultEvent, NookError> {
         if self.vault.store_id.is_empty() {
             self.vault.store_id = nook_core::StoreId::generate()?.to_string();
         }
@@ -285,7 +293,9 @@ impl NookVaultManager {
         } else {
             self.edit_parents(&targets).await?
         };
-        self.append_observed_operations(operations, parents).await
+        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
+        self.build_vault_operations_event(operations, parents, key_epoch)
+            .await
     }
 
     /// A reload of the durable heads must not turn a stale edit into a successor
@@ -367,19 +377,28 @@ impl NookVaultManager {
         &mut self,
         built: BuiltVaultEvent,
     ) -> Result<EventId, NookError> {
-        let BuiltVaultEvent { event, bytes } = built;
-        let event_id = event.id()?;
-        let operations = event.body.operations.clone();
-        let created_at = event.body.created_at.clone();
         // Keep validation, the event write, the index update, and derived heads
         // in the same transaction as security-epoch commits. Otherwise another
         // tab can commit a new epoch between validation and this write.
-        self.event_log.heads = VaultEventPersistence::new(&self.vault.store_id)
+        let heads = VaultEventPersistence::new(&self.vault.store_id)
             .append(EventAppend {
-                event: &event,
-                bytes: &bytes,
+                event: &built.event,
+                bytes: &built.bytes,
             })
             .await?;
+        self.apply_persisted_vault_event(built, heads).await
+    }
+
+    pub(in crate::manager) async fn apply_persisted_vault_event(
+        &mut self,
+        built: BuiltVaultEvent,
+        heads: Vec<String>,
+    ) -> Result<EventId, NookError> {
+        let BuiltVaultEvent { event, bytes } = built;
+        let event_id = event.id()?;
+        let operations = event.body.operations;
+        let created_at = event.body.created_at;
+        self.event_log.heads = heads;
         if self.vault.crypto.is_unlocked() || self.ensure_vault_crypto_from_cache().await.is_ok() {
             self.apply_event_projection_to_session().await?;
         } else {

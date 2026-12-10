@@ -11,10 +11,9 @@ use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
 pub(crate) mod inventory;
-mod lock;
 mod retirement;
 mod route;
-use lock::GenerationLock;
+use super::browser_lock::BrowserStorageLock;
 use route::GenerationRoute;
 
 pub(super) const CONTROL: &str = "generation";
@@ -210,7 +209,9 @@ impl SimpleGeneration {
         if !Self::uses_isolated_layout() {
             return Ok(SimpleVaultMigrationStatus::Ready);
         }
-        GenerationLock::run(Self::open_or_migrate(MigrationChoice::Inspect)).await
+        BrowserStorageLock::VaultGeneration
+            .run(Self::open_or_migrate(MigrationChoice::Inspect))
+            .await
     }
 
     pub(crate) async fn migrate() -> Result<(), NookError> {
@@ -218,7 +219,10 @@ impl SimpleGeneration {
         if !Self::uses_isolated_layout() {
             return Ok(());
         }
-        match GenerationLock::run(Self::open_or_migrate(MigrationChoice::Upgrade)).await? {
+        match BrowserStorageLock::VaultGeneration
+            .run(Self::open_or_migrate(MigrationChoice::Upgrade))
+            .await?
+        {
             SimpleVaultMigrationStatus::Ready => Ok(()),
             _ => Err(Self::failure()),
         }
@@ -503,7 +507,9 @@ impl SimpleGeneration {
         if !Self::uses_isolated_layout() {
             return Ok(());
         }
-        GenerationLock::run(Self::clean_under_lock()).await
+        BrowserStorageLock::VaultGeneration
+            .run(Self::clean_under_lock())
+            .await
     }
 
     async fn clean_under_lock() -> Result<(), NookError> {
@@ -518,7 +524,9 @@ impl SimpleGeneration {
         if !ConfiguredVaultApplication::simple_configured() || !Self::uses_isolated_layout() {
             return NookDatabase::clear_vault_db().await;
         }
-        GenerationLock::run(Self::wipe_under_lock()).await
+        BrowserStorageLock::VaultGeneration
+            .run(Self::wipe_under_lock())
+            .await
     }
 
     async fn wipe_under_lock() -> Result<(), NookError> {
@@ -749,7 +757,10 @@ pub(super) mod browser_tests {
             second.borrow_mut().push("second lock");
             Ok(())
         };
-        let (a, b) = futures_util::join!(GenerationLock::run(wait), GenerationLock::run(next));
+        let (a, b) = futures_util::join!(
+            BrowserStorageLock::VaultGeneration.run(wait),
+            BrowserStorageLock::VaultGeneration.run(next)
+        );
         a?;
         b?;
         assert_eq!(*trace.borrow(), ["first lock", "first done", "second lock"]);

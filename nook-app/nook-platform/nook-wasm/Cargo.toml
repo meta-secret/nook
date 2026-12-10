@@ -75,7 +75,7 @@ zeroize = "1.9.2"
 [dev-dependencies]
 anyhow = "1.0.105"
 wasm-bindgen-test = "0.3.80"
-web-sys = { version = "0.3.107", features = ["Request", "Response", "ResponseInit"] }
+web-sys = { version = "0.3.107", features = ["AbortController", "Request", "Response", "ResponseInit"] }
 
 [features]
 # Future-format build fixture. Production opens the v3.0.1 layout directly.

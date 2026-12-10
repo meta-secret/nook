@@ -77,6 +77,18 @@ impl<'a> VaultEventPersistence<'a> {
     pub(crate) async fn append(&self, request: EventAppend<'_>) -> Result<Vec<String>, NookError> {
         self.prepare_append(request).await?.commit().await
     }
+    /// The signal represents loss of the protected extension session. Keep the
+    /// check in the transaction that writes the event, its index, and its heads.
+    pub(crate) async fn append_while_unlocked(
+        &self,
+        request: EventAppend<'_>,
+        signal: &web_sys::AbortSignal,
+    ) -> Result<Vec<String>, NookError> {
+        self.prepare_append(request)
+            .await?
+            .commit_with_signal(Some(signal))
+            .await
+    }
     pub(crate) async fn append_epoch_pair(
         &self,
         request: EpochPairAppend<'_>,
@@ -217,6 +229,13 @@ impl<'a> VaultEventPersistence<'a> {
 }
 impl PreparedEventAppend<'_, '_> {
     async fn commit(self) -> Result<Vec<String>, NookError> {
+        self.commit_with_signal(None).await
+    }
+
+    async fn commit_with_signal(
+        self,
+        signal: Option<&web_sys::AbortSignal>,
+    ) -> Result<Vec<String>, NookError> {
         let Self {
             vault,
             transaction,
@@ -225,6 +244,9 @@ impl PreparedEventAppend<'_, '_> {
             entries,
         } = self;
         let store_id = vault.store_id;
+        if signal.is_some_and(web_sys::AbortSignal::aborted) {
+            return Err(transaction.abort_locked_import().await);
+        }
         let events = &transaction.events;
         let projections = &transaction.projections;
 
@@ -268,6 +290,11 @@ impl PreparedEventAppend<'_, '_> {
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
         )
         .await?;
+        // This is the last JS turn before IndexedDB can commit these writes. An abort
+        // rolls back every store together, including any already queued puts.
+        if signal.is_some_and(web_sys::AbortSignal::aborted) {
+            return Err(transaction.abort_locked_import().await);
+        }
         transaction.complete().await?;
         Ok(heads)
     }
