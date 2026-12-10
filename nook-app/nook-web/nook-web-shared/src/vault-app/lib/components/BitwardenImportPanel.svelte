@@ -1,9 +1,10 @@
 <script lang="ts">
   import { TriangleAlert, Upload } from '@lucide/svelte'
   import { extensionConnectionBrowser, InstalledExtensionRuntimeKind } from '$lib/extension/connect'
+  import { extensionSetupBrowser } from '$lib/app/extension-setup'
   import ImportFilePicker from './ImportFilePicker.svelte'
   import { ImportPasswordField } from './import-panel'
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import {
     SecretFailurePresentation,
     type SecretOperationResult,
@@ -54,7 +55,16 @@
     mounted = false
   })
   let isOpeningExtension = $state(false)
-  const extensionAvailable = $derived(typeof document !== 'undefined' && extensionConnectionBrowser.readInstalledExtensionRuntimeId().kind === InstalledExtensionRuntimeKind.Installed)
+  let extensionAvailable = $state(false)
+
+  onMount(() => {
+    function refreshExtensionPresence(): void {
+      extensionAvailable = extensionConnectionBrowser.readInstalledExtensionRuntimeId().kind ===
+        InstalledExtensionRuntimeKind.Installed
+    }
+    refreshExtensionPresence()
+    return extensionSetupBrowser.observeExtensionSetupChanges(refreshExtensionPresence)
+  })
 
   async function openExtensionImport() {
     if (busy || isOpeningExtension) return
