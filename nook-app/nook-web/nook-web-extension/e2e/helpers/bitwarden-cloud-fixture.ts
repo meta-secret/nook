@@ -35,6 +35,12 @@ function fixtureResponse(
     }
   }
   if (url === identity + '/accounts/prelogin/password' && method === 'POST') {
+    if (
+      new Headers(request.headers).has('authorization') ||
+      JSON.stringify(request.headers).includes(fixtureAccount.clientSecret)
+    ) {
+      throw new Error('Prelogin included credentials')
+    }
     if (body === JSON.stringify({ email: fixtureAccount.email })) {
       return JSON.stringify({
         kdfSettings: { kdfType: 0, iterations: 100000 },
