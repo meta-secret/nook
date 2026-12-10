@@ -7,6 +7,8 @@ import {
 import { BitwardenImportLifetime } from '../src/offscreen/bitwarden-import-lifetime'
 import {
   BITWARDEN_POPUP_IMPORT,
+  BitwardenCloudOutcome,
+  BitwardenCloudRegion,
   type BitwardenCloudImportMessage,
   readBitwardenSealedInput,
   readBitwardenImportResponse,
@@ -70,7 +72,7 @@ describe('user-initiated extension vault migration', () => {
   })
   test('only import counts cross back to the popup', () => {
     const counts = {
-      kind: 'Imported',
+      kind: BitwardenCloudOutcome.Imported,
       imported: 1,
       skippedDuplicates: 0,
       skippedUnsupported: 0,
@@ -84,17 +86,17 @@ describe('user-initiated extension vault migration', () => {
       }),
     ).toEqual(counts)
     expect(readBitwardenImportResponse({ ...counts, imported: -1 })).toEqual({
-      kind: 'Rejected',
+      kind: BitwardenCloudOutcome.Rejected,
     })
     expect(
       readBitwardenImportResponse({ ok: false, error: 'private data' }),
-    ).toEqual({ kind: 'Rejected' })
+    ).toEqual({ kind: BitwardenCloudOutcome.Rejected })
   })
 })
 
 test('the popup broadcast carries only ciphertext and the selected destination', async () => {
   const input: BitwardenPopupInput = {
-    region: 'Eu',
+    region: BitwardenCloudRegion.Eu,
     vaultStoreId: 'store_abcdefghijk',
     email: 'synthetic@example.com',
     clientId: 'user.synthetic',
@@ -112,7 +114,7 @@ test('the popup broadcast carries only ciphertext and the selected destination',
     async send(message) {
       observed.push(message)
       expect(input.clientSecret).toBe('')
-      return { kind: 'Rejected' }
+      return { kind: BitwardenCloudOutcome.Rejected }
     },
   }
   await new BitwardenPopupImport(dependencies).run(
@@ -130,7 +132,7 @@ test('the popup broadcast carries only ciphertext and the selected destination',
 
 test('failed sealing clears the form credentials and never starts transmission', async () => {
   const input: BitwardenPopupInput = {
-    region: 'Us',
+    region: BitwardenCloudRegion.Us,
     vaultStoreId: 'store_abcdefghijk',
     email: 'synthetic@example.com',
     clientId: 'user.synthetic',
@@ -144,14 +146,14 @@ test('failed sealing clears the form credentials and never starts transmission',
     },
     async send() {
       deliveries++
-      return { kind: 'Rejected' }
+      return { kind: BitwardenCloudOutcome.Rejected }
     },
   }
   const outcome = await new BitwardenPopupImport(dependencies).run(
     input,
     new AbortController().signal,
   )
-  expect(outcome).toEqual({ kind: 'Rejected' })
+  expect(outcome).toEqual({ kind: BitwardenCloudOutcome.Rejected })
   expect(deliveries).toBe(0)
   expect(input.email).toBe('')
   expect(input.clientId).toBe('')
@@ -199,12 +201,12 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
     },
     async send() {
       deliveries++
-      return { kind: 'Rejected' }
+      return { kind: BitwardenCloudOutcome.Rejected }
     },
   }
   const importer = new BitwardenPopupImport(dependencies)
   const input = (): BitwardenPopupInput => ({
-    region: 'Eu',
+    region: BitwardenCloudRegion.Eu,
     vaultStoreId: 'store_abcdefghijk',
     email: 'synthetic@example.com',
     clientId: 'user.synthetic',
@@ -213,7 +215,7 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
   })
   const cancelled = input()
   expect(await importer.run(cancelled, AbortSignal.abort())).toEqual({
-    kind: 'Rejected',
+    kind: BitwardenCloudOutcome.Rejected,
   })
   expect(cancelled.masterPassword).toBe('')
   expect(attempts).toBe(0)
@@ -223,7 +225,7 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
   expect(attempts).toBe(1)
   controller.abort()
   pending.resolve('synthetic ciphertext')
-  expect(await result).toEqual({ kind: 'Rejected' })
+  expect(await result).toEqual({ kind: BitwardenCloudOutcome.Rejected })
   expect(unlocking.clientSecret).toBe('')
   expect(deliveries).toBe(0)
 })

@@ -2,11 +2,24 @@ import { Schema } from 'effect'
 import type { ParseOptions } from 'effect/SchemaAST'
 import type { ExtensionSessionRequest } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm'
 
+import type { ExtensionSessionMessageType } from './extension-session-message-type'
+
+export enum BitwardenCloudRegion {
+  Us = 'Us',
+  Eu = 'Eu',
+}
+
+export enum BitwardenCloudOutcome {
+  Imported = 'Imported',
+  Rejected = 'Rejected',
+  UnsupportedEncryption = 'UnsupportedEncryption',
+}
+
 export const BITWARDEN_POPUP_IMPORT = 'nook:popup-bitwarden-import' as const
 
 type SessionImport = Extract<
   ExtensionSessionRequest,
-  { type: 'nook:extension-session-bitwarden-import' }
+  { type: typeof ExtensionSessionMessageType.BitwardenImport }
 >
 export type BitwardenSealedImport = Omit<SessionImport['payload'], 'queue'>
 export type BitwardenCloudImportMessage = {
@@ -22,19 +35,21 @@ const popupPayload = Schema.Struct({
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const result = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal('Imported'),
+    kind: Schema.Literal(BitwardenCloudOutcome.Imported),
     imported: count,
     skippedDuplicates: count,
     skippedUnsupported: count,
     skippedOrganization: count,
     skippedDeleted: count,
   }),
-  Schema.Struct({ kind: Schema.Literal('Rejected') }),
-  Schema.Struct({ kind: Schema.Literal('UnsupportedEncryption') }),
+  Schema.Struct({ kind: Schema.Literal(BitwardenCloudOutcome.Rejected) }),
+  Schema.Struct({
+    kind: Schema.Literal(BitwardenCloudOutcome.UnsupportedEncryption),
+  }),
 ])
 export type BitwardenCloudImportResponse = typeof result.Type
 export const rejectedBitwardenImport: BitwardenCloudImportResponse = {
-  kind: 'Rejected',
+  kind: BitwardenCloudOutcome.Rejected,
 }
 
 const strictFields: ParseOptions = { onExcessProperty: 'error' }

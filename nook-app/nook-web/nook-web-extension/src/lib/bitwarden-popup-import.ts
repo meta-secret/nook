@@ -3,13 +3,13 @@ import {
   readBitwardenImportResponse,
   rejectedBitwardenImport,
   type BitwardenCloudImportMessage,
+  type BitwardenCloudRegion,
   type BitwardenCloudImportResponse,
 } from './bitwarden-import-wire'
-import type { NookBitwardenCloudRegion } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 
 export type BitwardenPopupInput = {
   vaultStoreId: string
-  region: keyof typeof NookBitwardenCloudRegion
+  region: BitwardenCloudRegion
   email: string
   clientId: string
   clientSecret: string
