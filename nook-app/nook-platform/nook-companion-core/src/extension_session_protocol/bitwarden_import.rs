@@ -72,7 +72,11 @@ mod tests {
             ("deviceId", "injected"),
         ] {
             let mut invalid = request.clone();
-            invalid["payload"][field] = json!(value);
+            let payload = invalid
+                .get_mut("payload")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or_else(|| anyhow::anyhow!("missing import fixture payload"))?;
+            payload.insert(field.to_owned(), json!(value));
             assert_eq!(
                 ExtensionSessionRequestValidation::validate_extension_session_request_json(
                     &invalid.to_string()
