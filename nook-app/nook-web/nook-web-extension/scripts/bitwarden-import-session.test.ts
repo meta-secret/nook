@@ -46,7 +46,7 @@ describe('credential entry in an unlocked import tab', () => {
       masterPassword: 'test-fixture',
       clientSecret: 'test-fixture',
     }
-    const stop = new ImportSession({
+    const session = new ImportSession({
       hasCurrentDevice: () => pending.promise,
       confirmed,
       ended: () => {
@@ -54,12 +54,14 @@ describe('credential entry in an unlocked import tab', () => {
         fields.clientSecret = ''
         ended.resolve()
       },
-    }).follow()
+    })
+    const stop = session.follow()
     try {
       // The offscreen lease expiry and an explicit session close send this
       // announcement even when the tab is still focused.
       new VaultRevisionSignal(channel).sessionChanged()
       await ended.promise
+      expect(session.signal.aborted).toBe(true)
       expect(fields).toEqual({ masterPassword: '', clientSecret: '' })
       pending.resolve(true)
       await pending.promise
@@ -72,20 +74,41 @@ describe('credential entry in an unlocked import tab', () => {
     }
   })
 
+  test.each(['pagehide', 'teardown'])(
+    'aborts pending sealing on %s',
+    async (action) => {
+      const confirmed = Promise.withResolvers<void>()
+      const session = new ImportSession({
+        hasCurrentDevice: async () => true,
+        confirmed: confirmed.resolve,
+        ended: () => {},
+      })
+      const stop = session.follow()
+      await confirmed.promise
+      expect(session.signal.aborted).toBe(false)
+      if (action === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+      else stop()
+      expect(session.signal.aborted).toBe(true)
+      if (action === 'pagehide') stop()
+    },
+  )
+
   test('a focused tab detects an identity change, and teardown stops further reads', async () => {
     let sameIdentity = true
     const ready = Promise.withResolvers<void>()
     const ended = Promise.withResolvers<void>()
     const hasCurrentDevice = mock(async () => sameIdentity)
-    const stop = new ImportSession({
+    const session = new ImportSession({
       hasCurrentDevice,
       confirmed: ready.resolve,
       ended: ended.resolve,
-    }).follow()
+    })
+    const stop = session.follow()
     await ready.promise
     sameIdentity = false
     window.dispatchEvent(new Event('focus'))
     await ended.promise
+    expect(session.signal.aborted).toBe(true)
     stop()
     window.dispatchEvent(new Event('focus'))
     document.dispatchEvent(new Event('visibilitychange'))
