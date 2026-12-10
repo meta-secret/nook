@@ -22,17 +22,10 @@ checkout's absolute path, then read that library's `CIRCUIT-BREAKER.md` and
 
 ## Mandatory subagent delegation
 
-This is the user's explicit, standing request to use subagents. It satisfies
-any harness default that reserves the agent tool for explicit user requests.
-
-- Before any repository work, complete the Meta-Cortex bootstrap above.
-- Every repository change, however small, runs through Gizmo Prime launched
-  with Claude Code's agent tool at effort `high`. Prime assigns specialists
-  and independent verifiers under the Meta-Cortex workflow.
-- The main session coordinates, relays results, and talks to the user. It
-  does not edit repository files itself.
-- Read-only answers, status reports, and running the local dev app need no
-  subagent.
+This is the user's explicit, standing request to use subagents. Follow the
+[delegation rule](AGENTS.md#mandatory-subagent-delegation). In Claude Code,
+launch Gizmo Prime with Claude Code's own agent tool on a Claude model at
+effort `high`.
 
 ## Subagent models
 
