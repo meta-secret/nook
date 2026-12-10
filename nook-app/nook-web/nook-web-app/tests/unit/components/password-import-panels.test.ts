@@ -101,9 +101,16 @@ test('follows the extension appearing and leaving while the Bitwarden panel stay
     isSaving: false,
     onImport: async () => importResult(),
   })
-  const installer = vi.spyOn(extensionSetupBrowser, 'openExtensionInstaller').mockResolvedValue()
-  const launcher = vi.spyOn(extensionConnectionBrowser, 'openBitwardenImport').mockResolvedValue(true)
-  onTestFinished(() => { installer.mockRestore(); launcher.mockRestore() })
+  const installer = vi
+    .spyOn(extensionSetupBrowser, 'openExtensionInstaller')
+    .mockResolvedValue()
+  const launcher = vi
+    .spyOn(extensionConnectionBrowser, 'openBitwardenImport')
+    .mockResolvedValue(true)
+  onTestFinished(() => {
+    installer.mockRestore()
+    launcher.mockRestore()
+  })
   const direct = view.getByTestId('bitwarden-cloud-open')
   await fireEvent.click(direct)
   expect(view.getByTestId('bitwarden-cloud-extension-required')).toBeTruthy()
@@ -111,8 +118,13 @@ test('follows the extension appearing and leaving while the Bitwarden panel stay
   expect(installer).toHaveBeenCalledOnce()
   expect(launcher).not.toHaveBeenCalled()
 
-  document.documentElement.setAttribute(presence, 'abcdefghijklmnopabcdefghijklmnop')
-  await waitFor(() => expect(view.queryByTestId('bitwarden-cloud-install')).toBeFalsy())
+  document.documentElement.setAttribute(
+    presence,
+    'abcdefghijklmnopabcdefghijklmnop',
+  )
+  await waitFor(() =>
+    expect(view.queryByTestId('bitwarden-cloud-install')).toBeFalsy(),
+  )
   await fireEvent.click(direct)
   expect(launcher).toHaveBeenCalledOnce()
 

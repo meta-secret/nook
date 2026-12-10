@@ -314,9 +314,14 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
             new SessionOperationFailure(SessionOperationFailureKind.Expired),
           )
         }
-        if (request.type === ExtensionSessionMessageType.BitwardenImport && generation !== this.operationGeneration) {
+        if (
+          request.type === ExtensionSessionMessageType.BitwardenImport &&
+          generation !== this.operationGeneration
+        ) {
           clearPending()
-          return err(new SessionOperationFailure(SessionOperationFailureKind.Expired))
+          return err(
+            new SessionOperationFailure(SessionOperationFailureKind.Expired),
+          )
         }
         const operationRequest = payloadResidency.request
         payloadResidency = { kind: SensitivePayloadResidencyKind.Cleared }

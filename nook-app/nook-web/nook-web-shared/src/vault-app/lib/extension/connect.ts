@@ -222,7 +222,8 @@ class ExtensionConnectionBrowser {
   /** Opens the trusted extension tab. Credentials are entered only there. */
   async openBitwardenImport(): Promise<boolean> {
     const installed = this.readInstalledExtensionRuntimeId();
-    if (installed.kind !== InstalledExtensionRuntimeKind.Installed) return false;
+    if (installed.kind !== InstalledExtensionRuntimeKind.Installed)
+      return false;
     const message: OpenCompanionLauncherMessage = {
       type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
       payload: { intent: OpenCompanionLauncherIntent.BitwardenImport },

@@ -5,7 +5,10 @@ import {
   ExtensionSessionSenderPolicy,
 } from './session-sender-policy'
 import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
-import { VaultRevisionSignal, VAULT_REVISION_CHANNEL } from '../lib/vault-revision-signal'
+import {
+  VaultRevisionSignal,
+  VAULT_REVISION_CHANNEL,
+} from '../lib/vault-revision-signal'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
@@ -37,7 +40,9 @@ import { GoogleLoginSessionContinuations } from './google-login-continuation'
 import { vaultWasmStartup } from './vault-wasm-startup'
 import type { CompanionWasmSessionResponse } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 
-const vaultRevision = new VaultRevisionSignal(new BroadcastChannel(VAULT_REVISION_CHANNEL))
+const vaultRevision = new VaultRevisionSignal(
+  new BroadcastChannel(VAULT_REVISION_CHANNEL),
+)
 
 const SESSION_DURATION_MS = 15 * 60 * 1000
 
