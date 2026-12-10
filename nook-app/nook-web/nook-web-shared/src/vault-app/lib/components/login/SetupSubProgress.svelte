@@ -192,11 +192,16 @@
   /* A label may shrink below its longest word only when nothing else fits. */
   .caption-text {
     min-width: 0;
+    hyphens: auto;
   }
-  /* Too narrow for every label: the other steps keep their numbers and
-     marks, and only the current step names itself. */
+  /* Finished steps keep naming what was done, a size below the current one. */
+  .complete .caption-text {
+    font-size: 0.75rem;
+  }
+  /* Too narrow for every label: steps still ahead keep only their numbers;
+     finished steps and the current one keep their names and wrap. */
   @container sub-progress (width < 30rem) {
-    li:not([aria-current='step']) .caption-text {
+    li:not([aria-current='step']):not(.complete) .caption-text {
       position: absolute;
       width: 1px;
       height: 1px;

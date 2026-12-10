@@ -158,8 +158,14 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.Pin])(
     ).toContain(en.first_run.guide.choose_storage)
     const done = progress.getAllByRole('listitem', { current: false })
     expect(done).toHaveLength(2)
-    for (const item of done)
+    // Finished steps keep saying what was done, not only their number.
+    expect(
+      done.map((item) => item.querySelector('.caption-text')?.textContent),
+    ).toEqual([en.first_run.guide.protect_device, en.first_run.guide.extension])
+    for (const item of done) {
+      expect(item.classList.contains('complete')).toBe(true)
       expect(item.textContent).toContain(en.first_run.guide.complete)
+    }
   },
 )
 
