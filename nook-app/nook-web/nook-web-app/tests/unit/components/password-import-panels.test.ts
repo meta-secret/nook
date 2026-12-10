@@ -80,6 +80,8 @@ function importResult(
   const result = {
     imported: 2,
     skippedUnsupported: 2,
+    skippedOrganization: 0,
+    skippedDeleted: 0,
     skippedPasskeys,
     skippedDuplicates: 3,
     free: vi.fn(),
@@ -87,6 +89,24 @@ function importResult(
   } satisfies NookImportResult
   return ok(result)
 }
+
+test('follows the extension appearing and leaving while the Bitwarden panel stays open', async () => {
+  const presence = 'data-nook-extension-runtime-id'
+  document.documentElement.removeAttribute(presence)
+  onTestFinished(() => document.documentElement.removeAttribute(presence))
+  const view = render(BitwardenImportPanel, {
+    vault,
+    isSaving: false,
+    onImport: async () => importResult(),
+  })
+  expect(view.queryByTestId('bitwarden-cloud-open')).toBeFalsy()
+
+  document.documentElement.setAttribute(presence, 'abcdefghijklmnopabcdefghijklmnop')
+  await view.findByTestId('bitwarden-cloud-open')
+
+  document.documentElement.removeAttribute(presence)
+  await waitFor(() => expect(view.queryByTestId('bitwarden-cloud-open')).toBeFalsy())
+})
 
 describe('passkey import feedback', () => {
   test.each([en, ru])(
