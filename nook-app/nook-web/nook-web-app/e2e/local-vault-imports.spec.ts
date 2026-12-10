@@ -214,7 +214,6 @@ test.describe('local vault', () => {
 
   test('offers the extension installer for direct Bitwarden import without losing file import', async ({
     page,
-    context,
   }) => {
     const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
     const storeUrl = 'https://chromewebstore.google.com/detail/' + extensionId
@@ -230,13 +229,16 @@ test.describe('local vault', () => {
         },
       }),
     )
-    // The first request of a new, noopener tab is routed on the context.
-    await context.route(storeUrl, (route) =>
-      route.fulfill({
-        contentType: 'text/html',
-        body: '<title>Store fixture</title>',
-      }),
-    )
+    // Observe the actual handoff without asking headless Chromium to navigate
+    // to the Chrome Web Store or installing an extension in the test profile.
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'open', {
+        configurable: true,
+        value: (...args: Parameters<typeof window.open>) => {
+          document.documentElement.dataset.installer = JSON.stringify(args)
+        },
+      })
+    })
     await openPasswordManagerImport(page, 'bitwarden')
     const direct = page.getByTestId('bitwarden-cloud-open')
     const explanation = page.getByTestId('bitwarden-cloud-extension-required')
@@ -246,12 +248,11 @@ test.describe('local vault', () => {
     await expect(explanation.getByRole('status')).toHaveText(
       enLocale.bitwarden_import.requires_extension,
     )
-    const [store] = await Promise.all([
-      context.waitForEvent('page'),
-      page.getByTestId('bitwarden-cloud-install').click(),
-    ])
-    await expect(store).toHaveURL(storeUrl)
-    await store.close()
+    await page.getByTestId('bitwarden-cloud-install').click()
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-installer',
+      JSON.stringify([storeUrl, '_blank', 'noopener,noreferrer']),
+    )
     await expect(direct).toBeEnabled()
     await page.getByTestId('bitwarden-json-file').setInputFiles({
       name: 'bitwarden.json',
