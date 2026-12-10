@@ -369,6 +369,7 @@ impl BitwardenNotes<'_> {
 
 /// Authenticated sync fields retain the provider URI ordering and eligibility.
 pub(super) struct OpenedLoginFields {
+    pub(super) non_fillable_label: String,
     pub(super) name: String,
     pub(super) notes: String,
     pub(super) username: String,
@@ -382,7 +383,7 @@ impl OpenedLoginFields {
     pub(super) fn into_login(self) -> LoginSecret {
         BitwardenItem::login_fields(
             &self.name,
-            "",
+            &self.non_fillable_label,
             BitwardenText(self.notes),
             self.custom
                 .into_iter()
