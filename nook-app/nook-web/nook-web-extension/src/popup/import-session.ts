@@ -49,6 +49,8 @@ export class ImportSession {
       event: MessageEvent<VaultRevisionAnnouncement>,
     ): void => {
       switch (event.data) {
+        case VaultRevisionAnnouncement.PageChanged:
+          break
         case VaultRevisionAnnouncement.SessionChanged:
           this.end()
           break
@@ -57,17 +59,20 @@ export class ImportSession {
           break
       }
     }
+    const checkFocused = (): void => {
+      void verify()
+    }
     const checkVisible = (): void => {
       if (document.visibilityState === 'visible') void verify()
     }
     channel.addEventListener('message', announced)
-    window.addEventListener('focus', verify)
+    window.addEventListener('focus', checkFocused)
     window.addEventListener('pagehide', this.end)
     document.addEventListener('visibilitychange', checkVisible)
     void verify()
     return () => {
       this.lifetime.abort()
-      window.removeEventListener('focus', verify)
+      window.removeEventListener('focus', checkFocused)
       window.removeEventListener('pagehide', this.end)
       document.removeEventListener('visibilitychange', checkVisible)
       channel.removeEventListener('message', announced)

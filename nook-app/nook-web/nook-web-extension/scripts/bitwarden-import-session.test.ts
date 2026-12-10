@@ -29,7 +29,7 @@ describe('credential entry in an unlocked import tab', () => {
     ExtensionSessionMessageType.BeginPasskeySetup,
     ExtensionSessionMessageType.CreatePin,
   ])('invalidates credential entry before %s', (type) => {
-    const postMessage = mock((_message: VaultRevisionAnnouncement) => {})
+    const postMessage = mock((message: VaultRevisionAnnouncement) => message)
     const signal = new VaultRevisionSignal({ postMessage })
     signal.beforeSessionRequest(type)
     expect(postMessage).toHaveBeenCalledWith(

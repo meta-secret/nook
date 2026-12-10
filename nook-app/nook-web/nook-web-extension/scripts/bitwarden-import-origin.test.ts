@@ -112,7 +112,7 @@ test('the popup broadcast carries only ciphertext and the selected destination',
   const sealedInput = 'synthetic ciphertext supplied by the local sealer'
   const observed: BitwardenCloudImportMessage[] = []
   const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
-    async seal(fields) {
+    async seal({ input: fields }) {
       expect(fields.clientSecret).toBe('example-key')
       expect(fields.masterPassword).toBe('example-password')
       return sealedInput
@@ -123,10 +123,10 @@ test('the popup broadcast carries only ciphertext and the selected destination',
       return { kind: BitwardenCloudOutcome.Rejected }
     },
   }
-  await new BitwardenPopupImport(dependencies).run(
+  await new BitwardenPopupImport(dependencies).run({
     input,
-    new AbortController().signal,
-  )
+    signal: new AbortController().signal,
+  })
   expect(observed).toEqual([
     {
       type: BITWARDEN_POPUP_IMPORT,
@@ -155,10 +155,10 @@ test('failed sealing clears the form credentials and never starts transmission',
       return { kind: BitwardenCloudOutcome.Rejected }
     },
   }
-  const outcome = await new BitwardenPopupImport(dependencies).run(
+  const outcome = await new BitwardenPopupImport(dependencies).run({
     input,
-    new AbortController().signal,
-  )
+    signal: new AbortController().signal,
+  })
   expect(outcome).toEqual({ kind: BitwardenCloudOutcome.Rejected })
   expect(deliveries).toBe(0)
   expect(input.email).toBe('')
@@ -220,14 +220,16 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
     masterPassword: 'example-password',
   })
   const cancelled = input()
-  expect(await importer.run(cancelled, AbortSignal.abort())).toEqual({
+  expect(
+    await importer.run({ input: cancelled, signal: AbortSignal.abort() }),
+  ).toEqual({
     kind: BitwardenCloudOutcome.Rejected,
   })
   expect(cancelled.masterPassword).toBe('')
   expect(attempts).toBe(0)
   const controller = new AbortController()
   const unlocking = input()
-  const result = importer.run(unlocking, controller.signal)
+  const result = importer.run({ input: unlocking, signal: controller.signal })
   expect(attempts).toBe(1)
   controller.abort()
   pending.resolve('synthetic ciphertext')

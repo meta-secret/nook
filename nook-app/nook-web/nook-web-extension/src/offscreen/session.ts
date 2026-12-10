@@ -220,29 +220,33 @@ const dispatchContext: SessionMessageDispatchContext<ExtensionSessionResponse> =
   }
 const sessionMessageDispatcher = new ListeningExtensionSession(dispatchContext)
 
+type ImportLifecycleArguments = [
+  message: BrowserRuntimeMessageValue,
+  sender: chrome.runtime.MessageSender,
+]
+
 // Observe lock immediately, before the worker finishes closing the document or
 // the serial queue finishes a fetch. The existing worker owns the reply.
-chrome.runtime.onMessage.addListener(
-  (message: BrowserRuntimeMessageValue, sender) => {
-    if (
-      sender.id !== chrome.runtime.id ||
-      !message ||
-      typeof message !== 'object' ||
-      !('type' in message)
-    )
-      return false
-    const source = new ExtensionSessionSenderPolicy(sender).kind()
-    if (
-      message.type === ExtensionSessionMessageType.Lock &&
-      source !== ExtensionSessionSenderKind.Other
-    )
-      bitwardenImportLifetime.revoke()
-    if (
-      message.type === ExtensionSessionMessageType.Reset &&
-      source === ExtensionSessionSenderKind.ServiceWorker
-    )
-      bitwardenImportLifetime.beginVaultReset()
+chrome.runtime.onMessage.addListener((...args: ImportLifecycleArguments) => {
+  const [message, sender] = args
+  if (
+    sender.id !== chrome.runtime.id ||
+    !message ||
+    typeof message !== 'object' ||
+    !('type' in message)
+  )
     return false
-  },
-)
+  const source = new ExtensionSessionSenderPolicy(sender).kind()
+  if (
+    message.type === ExtensionSessionMessageType.Lock &&
+    source !== ExtensionSessionSenderKind.Other
+  )
+    bitwardenImportLifetime.revoke()
+  if (
+    message.type === ExtensionSessionMessageType.Reset &&
+    source === ExtensionSessionSenderKind.ServiceWorker
+  )
+    bitwardenImportLifetime.beginVaultReset()
+  return false
+})
 window.addEventListener('pagehide', () => bitwardenImportLifetime.revoke())

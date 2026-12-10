@@ -1,3 +1,4 @@
+import type { BrowserRuntimeMessageValue } from './browser-runtime-message'
 import {
   NookBitwardenCloudRegion,
   NookBitwardenImportEnvelope,
@@ -11,7 +12,7 @@ export {
 } from './bitwarden-import-wire'
 
 const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
-  async seal(input, signal) {
+  async seal({ input, signal }) {
     await extensionWasmRuntime.ensureNookWasm()
     signal.throwIfAborted()
     return NookBitwardenImportEnvelope.seal_js(
@@ -24,6 +25,9 @@ const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
     )
   },
   send: (message) =>
-    chrome.runtime.sendMessage<BitwardenCloudImportMessage, unknown>(message),
+    chrome.runtime.sendMessage<
+      BitwardenCloudImportMessage,
+      BrowserRuntimeMessageValue
+    >(message),
 }
 export const bitwardenCloudImport = new BitwardenPopupImport(dependencies)
