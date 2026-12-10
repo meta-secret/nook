@@ -1,0 +1,426 @@
+//! One-shot, read-only Proton Pass migration. Only a completed authenticated
+//! snapshot can be converted into Nook secrets. The transport owns cancellation.
+mod content;
+mod crypto;
+mod protocol;
+#[cfg(test)]
+mod tests;
+
+use ProtonImportError as Error;
+use content::LoginContent;
+use crypto::Key;
+use nook_core::{SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount, SecretValue};
+use protocol::{Folder, Item, Reply, Session};
+pub use protocol::{ProtonRequest, ResponseLimit};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem;
+use zeroize::Zeroizing;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ProtonImportError {
+    #[error("Invalid Proton Pass access token")]
+    InvalidToken,
+    #[error("Malformed or incomplete Proton Pass response")]
+    InvalidResponse,
+    #[error("Proton Pass authorization failed")]
+    Unauthorized,
+    #[error("Unsupported Proton Pass grant or format")]
+    Unsupported,
+    #[error("Proton Pass authentication tag or key invalid")]
+    DecryptionFailed,
+    #[error("Proton Pass import limit exceeded")]
+    LimitExceeded,
+}
+
+pub struct ProtonImportPlan {
+    pub items: Vec<SecretValue>,
+    pub source_count: SecretImportSourceRecordCount,
+    pub skipped_unsupported: SecretImportUnsupportedRecordCount,
+    pub skipped_deleted: SecretImportUnsupportedRecordCount,
+}
+impl Drop for ProtonImportPlan {
+    fn drop(&mut self) {
+        for item in &mut self.items {
+            item.zeroize_plaintext();
+        }
+    }
+}
+
+enum Stage {
+    Session(Zeroizing<String>),
+    Shares,
+    Keys(usize),
+    Items(Option<String>),
+    Folders(Option<String>),
+    Done,
+    Invalid,
+    Logout,
+}
+impl Stage {
+    const fn limit(&self) -> usize {
+        match self {
+            Self::Session(_) | Self::Logout => 64 * 1024,
+            Self::Shares | Self::Keys(_) => 1024 * 1024,
+            _ => 8 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Pages {
+    seen: BTreeSet<String>,
+    total: Option<usize>,
+}
+impl Pages {
+    fn more(
+        &mut self,
+        count: usize,
+        current: usize,
+        total: Option<usize>,
+        next: Option<&str>,
+    ) -> Result<bool, Error> {
+        if current > 100 {
+            return Err(Error::LimitExceeded);
+        }
+        if let Some(n) = total {
+            if self.total.replace(n).is_some_and(|previous| previous != n) {
+                return Err(Error::InvalidResponse);
+            }
+        }
+        let more = next.is_some_and(|s| !s.is_empty());
+        if self.total.is_some_and(|n| count > n || more != (count < n)) {
+            return Err(Error::InvalidResponse);
+        }
+        if let Some(cursor) = next.filter(|s| !s.is_empty()) {
+            if current == 0 || cursor.len() > 1024 || !self.seen.insert(cursor.to_owned()) {
+                return Err(Error::InvalidResponse);
+            }
+        }
+        Ok(more)
+    }
+}
+
+#[derive(Default)]
+struct Vault {
+    id: String,
+    keys: BTreeMap<u32, Key>,
+    items: BTreeMap<String, Item>,
+    folders: BTreeMap<String, Folder>,
+    pages: Pages,
+}
+
+#[derive(prost::Message, zeroize::Zeroize)]
+#[zeroize(drop)]
+#[prost(skip_debug)]
+struct FolderData {
+    #[prost(string, tag = "1")]
+    name: String,
+}
+
+impl Vault {
+    fn admit_id(id: &str) -> Result<(), Error> {
+        if id.is_empty()
+            || id.len() > 512
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'=' | b'+'))
+        {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(())
+    }
+    fn folder_keys(&mut self) -> Result<BTreeMap<String, (u32, Key)>, Error> {
+        use prost::Message as _;
+        let mut opened: BTreeMap<String, (u32, Key)> = BTreeMap::new();
+        while let Some((_, folder)) = self.folders.first_key_value() {
+            let mut id = folder.id.clone();
+            let mut path = BTreeSet::new();
+            while let Some(parent) = self.folders.get(&id).and_then(|f| f.parent.as_ref()) {
+                if opened.contains_key(parent) {
+                    break;
+                }
+                if !path.insert(id.clone()) {
+                    return Err(Error::InvalidResponse);
+                }
+                id.clone_from(parent);
+            }
+            let row = self.folders.remove(&id).ok_or(Error::InvalidResponse)?;
+            if row.content_format_version != 1 {
+                return Err(Error::Unsupported);
+            }
+            if row.content.len() > 64 * 1024 {
+                return Err(Error::LimitExceeded);
+            }
+            let wrapping = match row.parent {
+                Some(parent) => opened.get(&parent).map(|(_, key)| key),
+                None => self.keys.get(&row.key_rotation),
+            }
+            .ok_or(Error::InvalidResponse)?;
+            let key = wrapping.unwrap_key(&row.folder_key, b"key.folder.pass.proton")?;
+            let data = key.open(&row.content, b"content.folder.pass.proton")?;
+            FolderData::decode(data.as_slice()).map_err(|_| Error::InvalidResponse)?;
+            opened.insert(id, (row.key_rotation, key));
+        }
+        Ok(opened)
+    }
+
+    fn append(
+        &mut self,
+        plan: &mut ProtonImportPlan,
+        deleted: &mut usize,
+        unsupported: &mut usize,
+    ) -> Result<(), Error> {
+        let folders = self.folder_keys()?;
+        for item in self.items.values() {
+            match item.state {
+                1 => {}
+                2 => {
+                    *deleted += 1;
+                    continue;
+                }
+                _ => return Err(Error::Unsupported),
+            }
+            if !(1..=8).contains(&item.content_format_version) {
+                return Err(Error::Unsupported);
+            }
+            let parent = match &item.folder {
+                Some(id) => folders
+                    .get(id)
+                    .filter(|(rotation, _)| *rotation == item.key_rotation)
+                    .map(|(_, key)| key),
+                None => self.keys.get(&item.key_rotation),
+            }
+            .ok_or(Error::InvalidResponse)?;
+            let key = parent.unwrap_key(
+                item.item_key.as_deref().ok_or(Error::Unsupported)?,
+                b"itemkey",
+            )?;
+            let plaintext = key.open(&item.content, b"itemcontent")?;
+            let stable_id = format!("{}:{}", self.id, item.id);
+            match LoginContent::decode(&plaintext, &stable_id)? {
+                Some(login) => plan.items.push(SecretValue::Login(login)),
+                None => *unsupported += 1,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The local half of the PAT is never included in a transport request.
+pub struct ProtonImport {
+    key: Key,
+    session: Option<Session>,
+    stage: Stage,
+    shares: VecDeque<String>,
+    vault: Vault,
+    plan: ProtonImportPlan,
+    deleted: usize,
+    unsupported: usize,
+    source: usize,
+    bytes: usize,
+    requests: usize,
+}
+impl ProtonImport {
+    /// # Errors
+    /// Rejects malformed PAT credentials before creating a network request.
+    pub fn start(pat: &str) -> Result<Self, Error> {
+        let (token, key) = Key::parse(pat)?;
+        Ok(Self {
+            key,
+            session: None,
+            stage: Stage::Session(token),
+            shares: VecDeque::new(),
+            vault: Vault::default(),
+            plan: ProtonImportPlan {
+                items: Vec::new(),
+                source_count: 0.into(),
+                skipped_deleted: 0.into(),
+                skipped_unsupported: 0.into(),
+            },
+            deleted: 0,
+            unsupported: 0,
+            source: 0,
+            bytes: 0,
+            requests: 0,
+        })
+    }
+    /// # Errors
+    /// Rejects invalid application versions and aborted imports.
+    pub fn request(&self, version: &str) -> Result<Option<ProtonRequest>, Error> {
+        if matches!(self.stage, Stage::Done) {
+            return Ok(None);
+        }
+        ProtonRequest::new(version, &self.stage, self.session.as_ref(), &self.vault.id).map(Some)
+    }
+    /// # Errors
+    /// Rejects an invalid application version. Available even after a failed page.
+    pub fn sign_out(&self, version: &str) -> Result<Option<ProtonRequest>, Error> {
+        self.session
+            .as_ref()
+            .map(|session| ProtonRequest::new(version, &Stage::Logout, Some(session), ""))
+            .transpose()
+    }
+    fn advance(&mut self) -> Stage {
+        self.vault = Vault::default();
+        if let Some(id) = self.shares.pop_front() {
+            self.vault.id = id;
+            Stage::Keys(0)
+        } else {
+            Stage::Done
+        }
+    }
+    /// # Errors
+    /// Rejects invalid, oversized, unauthenticated or inconsistent pages. A failure
+    /// invalidates the entire snapshot, including any earlier successfully opened vault.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: borrows the Proton response bytes"
+        )
+    )]
+    pub fn accept(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let stage = mem::replace(&mut self.stage, Stage::Invalid);
+        if bytes.len() > stage.limit() {
+            return Err(Error::LimitExceeded);
+        }
+        self.bytes += bytes.len();
+        self.requests += 1;
+        if self.bytes > 32 * 1024 * 1024 || self.requests > 512 {
+            return Err(Error::LimitExceeded);
+        }
+        let reply: Reply = serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
+        if reply.code != 1000 {
+            return Err(Error::Unauthorized);
+        }
+        self.stage = match stage {
+            Stage::Session(_) => {
+                let session = reply.session.ok_or(Error::InvalidResponse)?;
+                if [&session.uid, &session.access_token].iter().any(|s| {
+                    s.is_empty() || s.len() > 8192 || !s.bytes().all(|b| b.is_ascii_graphic())
+                }) {
+                    return Err(Error::InvalidResponse);
+                }
+                self.session = Some(session);
+                Stage::Shares
+            }
+            Stage::Shares => {
+                let shares = reply.shares.ok_or(Error::InvalidResponse)?;
+                if shares.len() > 32 {
+                    return Err(Error::LimitExceeded);
+                }
+                for share in shares {
+                    if share.target != 1 || share.group.is_some() {
+                        return Err(Error::Unsupported);
+                    }
+                    Vault::admit_id(&share.id)?;
+                    if self.shares.contains(&share.id) {
+                        return Err(Error::InvalidResponse);
+                    }
+                    self.shares.push_back(share.id);
+                }
+                self.advance()
+            }
+            Stage::Keys(page) => {
+                let rows = reply.share_keys.ok_or(Error::InvalidResponse)?;
+                let count = rows.keys.len();
+                if count > 100 || self.vault.keys.len() + count > 128 {
+                    return Err(Error::LimitExceeded);
+                }
+                for row in rows.keys {
+                    let key = self.key.unwrap_key(&row.key, b"sharekey")?;
+                    if self.vault.keys.insert(row.key_rotation, key).is_some() {
+                        return Err(Error::InvalidResponse);
+                    }
+                }
+                let loaded = self.vault.keys.len();
+                if loaded == 0 {
+                    return Err(Error::InvalidResponse);
+                }
+                let next = (count == 100 && rows.total != Some(loaded)).then_some("more");
+                if self.vault.pages.more(loaded, count, rows.total, next)? {
+                    Stage::Keys(page + 1)
+                } else {
+                    self.vault.pages = Pages::default();
+                    Stage::Items(None)
+                }
+            }
+            Stage::Items(_) => self.items(reply.items.ok_or(Error::InvalidResponse)?)?,
+            Stage::Folders(_) => self.folders(reply.folders.ok_or(Error::InvalidResponse)?)?,
+            Stage::Done | Stage::Invalid | Stage::Logout => return Err(Error::InvalidResponse),
+        };
+        Ok(())
+    }
+
+    fn items(&mut self, rows: protocol::Items) -> Result<Stage, Error> {
+        let count = rows.revisions_data.len();
+        self.source += count;
+        if self.source > 10_000 {
+            return Err(Error::LimitExceeded);
+        }
+        for row in rows.revisions_data {
+            Vault::admit_id(&row.id)?;
+            if self.vault.items.insert(row.id.clone(), row).is_some() {
+                return Err(Error::InvalidResponse);
+            }
+        }
+        if self.vault.pages.more(
+            self.vault.items.len(),
+            count,
+            rows.total,
+            rows.last_token.as_deref(),
+        )? {
+            return Ok(Stage::Items(rows.last_token));
+        }
+        if self
+            .vault
+            .items
+            .values()
+            .any(|item| item.state == 1 && item.folder.is_some())
+        {
+            self.vault.pages = Pages::default();
+            return Ok(Stage::Folders(None));
+        }
+        self.complete_vault()
+    }
+
+    fn folders(&mut self, rows: protocol::Folders) -> Result<Stage, Error> {
+        let count = rows.folders.len();
+        if self.vault.folders.len() + count > 1024 {
+            return Err(Error::LimitExceeded);
+        }
+        for row in rows.folders {
+            Vault::admit_id(&row.id)?;
+            if self.vault.folders.insert(row.id.clone(), row).is_some() {
+                return Err(Error::InvalidResponse);
+            }
+        }
+        if self.vault.pages.more(
+            self.vault.folders.len(),
+            count,
+            rows.total,
+            rows.last_token.as_deref(),
+        )? {
+            return Ok(Stage::Folders(rows.last_token));
+        }
+        self.complete_vault()
+    }
+
+    fn complete_vault(&mut self) -> Result<Stage, Error> {
+        self.vault
+            .append(&mut self.plan, &mut self.deleted, &mut self.unsupported)?;
+        Ok(self.advance())
+    }
+
+    /// # Errors
+    /// An incomplete or invalid snapshot can never yield a partial plan.
+    pub fn finish(mut self) -> Result<ProtonImportPlan, Error> {
+        if !matches!(self.stage, Stage::Done) {
+            return Err(Error::InvalidResponse);
+        }
+        self.plan.source_count = self.source.into();
+        self.plan.skipped_deleted = self.deleted.into();
+        self.plan.skipped_unsupported = self.unsupported.into();
+        Ok(self.plan)
+    }
+}

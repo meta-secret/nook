@@ -1,0 +1,78 @@
+{
+  "pat": "pst_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA::AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+  "session": {
+    "Code": 1000,
+    "Session": {
+      "SessionUID": "test-uid",
+      "AccessToken": "test-access"
+    }
+  },
+  "shares": {
+    "Code": 1000,
+    "Shares": [
+      {
+        "TargetType": 1,
+        "GroupID": null,
+        "ShareID": "vault-test"
+      }
+    ]
+  },
+  "keys": {
+    "Code": 1000,
+    "ShareKeys": {
+      "Total": 2,
+      "Keys": [
+        {
+          "KeyRotation": 1,
+          "Key": "AwMDAwMDAwMDAwMD/GUQnvuAM22p+OJjyB0grLw3pUmDy8a2qBS5Qq5OgndROi6+fB3VZYfm5uJPfOGq"
+        },
+        {
+          "KeyRotation": 2,
+          "Key": "BAQEBAQEBAQEBAQE7aNZQpu6uUulTpy+kleugHca66UuLuc2yYH/v8E6uRd9tIHN3/s5gYvPjQ6nOgbn"
+        }
+      ]
+    }
+  },
+  "items": {
+    "Code": 1000,
+    "Items": {
+      "RevisionsData": [
+        {
+          "ItemID": "login-test",
+          "State": 1,
+          "ContentFormatVersion": 8,
+          "KeyRotation": 2,
+          "FolderID": null,
+          "ItemKey": "AQEBAQEBAQEBAQEBpdN8SgQ374glLA7gKtJOVXiWpyjhfEy+LInBgabvc43q59GpPtPwVlBzu4kC46nE",
+          "Content": "AgICAgICAgICAgICSE5txjyFl0jPeW7q68jsfcwdVOvUbACQhCXENrou46ovEpbx+bmGUz3kqWubt5TrBkv5yMa8joP4i/gFzdRajHSyGX894VHxTMucYpdEN1h8i6nrVMB+qKtugj4Afkft"
+        }
+      ],
+      "LastToken": null,
+      "Total": 1
+    }
+  },
+  "folderItemKey": "BQUFBQUFBQUFBQUFAqZZTzO7xz7JTe23tcJDB+5AlWc0lehHx9VkyE1IGio3zIiNVAVJB2IO763AvB08",
+  "folders": {
+    "Code": 1000,
+    "Folders": {
+      "Folders": [
+        {
+          "FolderID": "inner",
+          "ParentFolderID": "outer",
+          "KeyRotation": 2,
+          "ContentFormatVersion": 1,
+          "FolderKey": "BgYGBgYGBgYGBgYGnL18d1+P5Aula/WzGCqmso6WwcTg7oirxdZKEUNe7XFSeLKKWF7VEyryBZe+LdA4",
+          "Content": "BwcHBwcHBwcHBwcHqPq7WuiCoeIYEgNi8fPuURxgNDSdKBA="
+        },
+        {
+          "FolderID": "outer",
+          "KeyRotation": 2,
+          "ContentFormatVersion": 1,
+          "FolderKey": "CAgICAgICAgICAgIEcAY64NiIVIY16cVDXeX5Kqp0hS8ecL1dqbnxl4YoDznvbRLBik4uR/fY2TvR8LY",
+          "Content": "CQkJCQkJCQkJCQkJ2YxqxQuCD2MqiyB/TptzG0pAQXyEp1g="
+        }
+      ],
+      "LastToken": null
+    }
+  }
+}

@@ -11,3 +11,4 @@
 //! Portable provider clients and import mapping. The caller owns transport and storage.
 
 pub mod bitwarden;
+pub mod proton_pass;
