@@ -9,11 +9,15 @@ enum ImportIntent {
   ProtonPass = 'proton-pass-import',
 }
 
+type ImportPopupCheck = ImportPopupSender & { intent: ImportIntent }
+
 /** Chrome supplies the installation, top frame and document URL for this check. */
-function isImportPopup(
-  { sender, runtimeId, popupUrl }: ImportPopupSender,
-  intent: ImportIntent,
-): boolean {
+function isImportPopup({
+  sender,
+  runtimeId,
+  popupUrl,
+  intent,
+}: ImportPopupCheck): boolean {
   if (
     sender.id !== runtimeId ||
     sender.frameId !== 0 ||
@@ -34,9 +38,11 @@ function isImportPopup(
 }
 
 export function isBitwardenImportPopup(origin: ImportPopupSender): boolean {
-  return isImportPopup(origin, ImportIntent.Bitwarden)
+  const check: ImportPopupCheck = { ...origin, intent: ImportIntent.Bitwarden }
+  return isImportPopup(check)
 }
 
 export function isProtonPassImportPopup(origin: ImportPopupSender): boolean {
-  return isImportPopup(origin, ImportIntent.ProtonPass)
+  const check: ImportPopupCheck = { ...origin, intent: ImportIntent.ProtonPass }
+  return isImportPopup(check)
 }
