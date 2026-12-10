@@ -19,11 +19,11 @@ const encryptedSyncFixture = new URL(
   import.meta.url,
 )
 
-async function fillSourceCredentials(page: Page): Promise<void> {
-  await page.getByTestId('bitwarden-cloud-email').fill(fixtureAccount.email)
-  await page
-    .getByTestId('bitwarden-cloud-client-id')
-    .fill(fixtureAccount.clientId)
+async function fillSourceCredentials(
+  page: Page,
+  clientId = fixtureAccount.clientId,
+): Promise<void> {
+  await page.getByTestId('bitwarden-cloud-client-id').fill(clientId)
   await page
     .getByTestId('bitwarden-cloud-client-secret')
     .fill(fixtureAccount.clientSecret)
@@ -113,10 +113,42 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
                   '/popup/index.html?intent=bitwarden-import',
               )
               const submit = popup.getByTestId('bitwarden-cloud-submit')
-              await fillSourceCredentials(popup)
-              await expect(submit).toBeDisabled()
-              await popup.getByRole('radio', { name: vaultName }).check()
+              const destination = popup.getByTestId(
+                'bitwarden-cloud-destination',
+              )
+              await expect(destination).toContainText(vaultName)
+              await expect(
+                popup.getByRole('radio', { name: vaultName }),
+              ).toHaveCount(0)
+              await expect(
+                popup.getByTestId('bitwarden-cloud-email'),
+              ).toHaveCount(0)
+              const keys = popup.getByTestId('bitwarden-cloud-open-keys')
+              await popup.getByTestId('bitwarden-cloud-region-eu').check()
+              await expect(keys).toHaveAttribute(
+                'href',
+                'https://vault.bitwarden.eu/#/settings/security/security-keys',
+              )
+              await popup.getByTestId('bitwarden-cloud-region-us').check()
+              await expect(keys).toHaveAttribute(
+                'href',
+                'https://vault.bitwarden.com/#/settings/security/security-keys',
+              )
+
+              // Token succeeds, but sync returns the other account's profile.
+              await fillSourceCredentials(popup, fixtureAccount.otherClientId)
               expect(provider.requests).toEqual([])
+              await submit.click()
+              await expect(
+                popup.getByTestId('bitwarden-cloud-error'),
+              ).toBeVisible({ timeout: 20_000 })
+              const mismatch = ['/connect/token', '/sync']
+              expect(provider.requests).toEqual(mismatch)
+              expect(provider.rejectedRequests).toBe(0)
+              await expect(
+                popup.getByTestId('bitwarden-cloud-master-password'),
+              ).toHaveValue('')
+              await fillSourceCredentials(popup)
               await submit.click()
               const result = await expectImport(popup, provider, '1')
               await expect(
@@ -135,10 +167,14 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
               )
               const download = [
                 '/connect/token',
-                '/accounts/prelogin/password',
                 '/sync',
+                '/accounts/prelogin/password',
               ]
-              expect(provider.requests).toEqual([...download, ...download])
+              expect(provider.requests).toEqual([
+                ...mismatch,
+                ...download,
+                ...download,
+              ])
               expect(provider.rejectedRequests).toBe(0)
               await popup.close()
             }),

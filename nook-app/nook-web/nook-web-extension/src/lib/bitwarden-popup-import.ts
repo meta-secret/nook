@@ -4,14 +4,13 @@ import {
   readBitwardenImportResponse,
   rejectedBitwardenImport,
   type BitwardenCloudImportMessage,
-  type BitwardenCloudRegion,
+  BitwardenCloudRegion,
   type BitwardenCloudImportResponse,
 } from './bitwarden-import-wire'
 
 export type BitwardenPopupInput = {
   vaultStoreId: string
   region: BitwardenCloudRegion
-  email: string
   clientId: string
   clientSecret: string
   masterPassword: string
@@ -29,6 +28,15 @@ type PopupImportDependencies = {
 /** Source credentials enter the local WASM sealer. Runtime IPC accepts its ciphertext only. */
 export class BitwardenPopupImport {
   constructor(private readonly dependencies: PopupImportDependencies) {}
+
+  keysUrl(region: BitwardenCloudRegion): string {
+    switch (region) {
+      case BitwardenCloudRegion.Us:
+        return 'https://vault.bitwarden.com/#/settings/security/security-keys'
+      case BitwardenCloudRegion.Eu:
+        return 'https://vault.bitwarden.eu/#/settings/security/security-keys'
+    }
+  }
 
   async run(
     request: PopupImportRequest,
@@ -56,7 +64,6 @@ export class BitwardenPopupImport {
       signal.throwIfAborted()
       return await this.dependencies.seal(request)
     } finally {
-      input.email = ''
       input.clientId = ''
       input.clientSecret = ''
       input.masterPassword = ''

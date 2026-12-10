@@ -165,7 +165,6 @@ pub(super) struct NookBitwardenCloudImport {
 }
 
 struct EncryptedBitwardenSnapshot {
-    email: Zeroizing<String>,
     client_id: Zeroizing<String>,
     prelogin: Zeroizing<Vec<u8>>,
     sync: Zeroizing<Vec<u8>>,
@@ -317,13 +316,11 @@ impl NookBitwardenCloudImport {
     /// This call has no access to the Bitwarden master password or destination keys.
     pub(super) async fn connect_js(
         region: NookBitwardenCloudRegion,
-        email: String,
         client_id: String,
         client_secret: String,
         destination: NookCloudImportDestination,
         signal: &AbortSignal,
-    ) -> Result<Self, JsError> {
-        let email = Zeroizing::new(email);
+    ) -> Result<Self, NookBitwardenCloudFailure> {
         let client_id = Zeroizing::new(client_id);
         let client_secret = Zeroizing::new(client_secret);
         let window = destination.extension_window().await?;
@@ -332,7 +329,6 @@ impl NookBitwardenCloudImport {
             &ExtensionVersion::installed_version(&window, signal).await?,
             &window,
             region,
-            email,
             client_id,
             client_secret,
             signal,
@@ -347,21 +343,19 @@ impl EncryptedBitwardenSnapshot {
         version: &str,
         window: &Window,
         region: NookBitwardenCloudRegion,
-        email: Zeroizing<String>,
         client_id: Zeroizing<String>,
         client_secret: Zeroizing<String>,
         signal: &AbortSignal,
-    ) -> Result<Self, JsError> {
-        if email.trim().is_empty() || email.len() > 256 {
-            return Err(NookBitwardenCloudFailure::failure());
-        }
+    ) -> Result<Self, NookBitwardenCloudFailure> {
         let token =
             Self::token(window, region, &client_id, &client_secret, version, signal).await?;
         drop(client_secret);
-        let prelogin = Self::prelogin(window, region, &email, signal).await?;
         let sync = Self::sync(window, region, &token, signal).await?;
+        drop(token);
+        // Prelogin is permitted only for the account identified by the authenticated sync.
+        let account = PasswordPrelogin::from_sync(&client_id, &sync)?;
+        let prelogin = Self::prelogin(window, region, &account, signal).await?;
         Ok(Self {
-            email,
             client_id,
             prelogin,
             sync,
@@ -414,7 +408,7 @@ impl EncryptedBitwardenSnapshot {
     async fn prelogin(
         window: &Window,
         region: NookBitwardenCloudRegion,
-        email: &str,
+        account: &PasswordPrelogin,
         signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
         let init = RequestInit::new();
@@ -424,8 +418,7 @@ impl EncryptedBitwardenSnapshot {
             .map_err(|_| NookBitwardenCloudFailure::failure())?;
         init.set_headers_headers(&headers);
         let body = Zeroizing::new(
-            serde_json::to_string(&PasswordPrelogin { email })
-                .map_err(|_| NookBitwardenCloudFailure::failure())?,
+            serde_json::to_string(account).map_err(|_| NookBitwardenCloudFailure::failure())?,
         );
         init.set_body_opt_str(Some(&body));
         ImportResource::Cloud(region, Endpoint::Prelogin)
@@ -504,7 +497,6 @@ impl NookVaultManager {
             .map_err(|_| NookBitwardenCloudFailure::Rejected)?;
         self.admit_cloud_destination(&grant).await?;
         let mut plan = BitwardenVaultSync {
-            email: &snapshot.email,
             client_id: &snapshot.client_id,
             master_password: &password,
             prelogin_json: &snapshot.prelogin,
@@ -581,13 +573,12 @@ mod tests {
     struct CloudFixture;
 
     impl CloudFixture {
-        async fn download() -> Result<EncryptedBitwardenSnapshot, JsError> {
+        async fn download() -> Result<EncryptedBitwardenSnapshot, NookBitwardenCloudFailure> {
             let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
             EncryptedBitwardenSnapshot::download(
                 "3.5.0",
                 &window,
                 NookBitwardenCloudRegion::Eu,
-                Zeroizing::new("fixture@example.invalid".to_owned()),
                 Zeroizing::new("user.00000000-0000-0000-0000-000000000001".to_owned()),
                 Zeroizing::new("fixture-key".to_owned()),
                 &AbortController::new()
@@ -686,24 +677,55 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn authorized_eu_request_returns_only_the_encrypted_snapshot() -> Result<(), JsError> {
+    async fn mismatched_sync_profile_stops_before_prelogin() -> Result<(), JsError> {
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "POST",
                 "/connect/token",
                 r#"{"access_token":"fixture","token_type":"Bearer"}"#,
             ),
-            FetchRoute::ok("POST", "/accounts/prelogin/password", r#"{"kdf":0}"#),
-            FetchRoute::ok("GET", "/sync?", r#"{"profile":{},"ciphers":[]}"#),
+            FetchRoute::ok(
+                "GET",
+                "/sync?",
+                r#"{"profile":{"id":"00000000-0000-0000-0000-000000000002","email":"other@example.invalid","key":"2.fixture"},"ciphers":[]}"#,
+            ),
         ])?;
-        let source = CloudFixture::download().await?;
-        assert_eq!(source.sync.as_slice(), br#"{"profile":{},"ciphers":[]}"#);
+        assert!(matches!(
+            CloudFixture::download().await,
+            Err(NookBitwardenCloudFailure::Rejected)
+        ));
         assert_eq!(
             stub.calls(),
             [
                 "POST https://identity.bitwarden.eu/connect/token",
-                "POST https://identity.bitwarden.eu/accounts/prelogin/password",
                 "GET https://api.bitwarden.eu/sync?excludeDomains=true",
+            ]
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn authorized_eu_request_returns_only_the_encrypted_snapshot() -> Result<(), JsError> {
+        let sync = r#"{"profile":{"id":"00000000-0000-0000-0000-000000000001","email":"fixture@example.invalid","key":"2.fixture"},"ciphers":[]}"#;
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "POST",
+                "/connect/token",
+                r#"{"access_token":"fixture","token_type":"Bearer"}"#,
+            ),
+            FetchRoute::ok("GET", "/sync?", sync),
+            FetchRoute::ok("POST", "/accounts/prelogin/password", r#"{"kdf":0}"#),
+        ])?;
+        let source = CloudFixture::download()
+            .await
+            .map_err(|_| JsError::new("fixture download failed"))?;
+        assert_eq!(source.sync.as_slice(), sync.as_bytes());
+        assert_eq!(
+            stub.calls(),
+            [
+                "POST https://identity.bitwarden.eu/connect/token",
+                "GET https://api.bitwarden.eu/sync?excludeDomains=true",
+                "POST https://identity.bitwarden.eu/accounts/prelogin/password",
             ]
         );
         Ok(())

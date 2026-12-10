@@ -69,9 +69,9 @@ pub enum ExtensionKey {
     BitwardenCloudClientSecret,
     BitwardenCloudComplete,
     BitwardenCloudDescription,
-    BitwardenCloudEmail,
     BitwardenCloudFailed,
     BitwardenCloudKeyHelp,
+    BitwardenCloudKeyInstructions,
     BitwardenCloudMasterPassword,
     BitwardenCloudMasterPasswordHint,
     BitwardenCloudNoneImported,
@@ -537,9 +537,9 @@ impl ExtensionKey {
             Self::BitwardenCloudClientSecret => "extension.bitwarden_cloud.client_secret",
             Self::BitwardenCloudComplete => "extension.bitwarden_cloud.complete",
             Self::BitwardenCloudDescription => "extension.bitwarden_cloud.description",
-            Self::BitwardenCloudEmail => "extension.bitwarden_cloud.email",
             Self::BitwardenCloudFailed => "extension.bitwarden_cloud.failed",
             Self::BitwardenCloudKeyHelp => "extension.bitwarden_cloud.key_help",
+            Self::BitwardenCloudKeyInstructions => "extension.bitwarden_cloud.key_instructions",
             Self::BitwardenCloudMasterPassword => "extension.bitwarden_cloud.master_password",
             Self::BitwardenCloudMasterPasswordHint => {
                 "extension.bitwarden_cloud.master_password_hint"

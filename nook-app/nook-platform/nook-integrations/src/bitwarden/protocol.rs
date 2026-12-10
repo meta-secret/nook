@@ -1,5 +1,5 @@
 //! Requests accepted by the hosted Bitwarden V1 personal vault importer.
-use super::{BitwardenDirectImportError, MAX_PRELOGIN_BYTES, MAX_SYNC_BYTES};
+use super::{BitwardenDirectImportError, MAX_PRELOGIN_BYTES, MAX_SYNC_BYTES, Profile, ProviderId};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -56,9 +56,45 @@ impl Endpoint {
     }
 }
 
-#[derive(Serialize)]
-pub struct PasswordPrelogin<'a> {
-    pub email: &'a str,
+/// Only the verified sync profile can supply an address for KDF discovery.
+#[derive(Serialize, Zeroize)]
+#[zeroize(drop)]
+pub struct PasswordPrelogin {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct SyncIdentity {
+    profile: Profile,
+}
+
+impl PasswordPrelogin {
+    /// # Errors
+    /// Rejects invalid, unsupported or mismatched profiles before contacting prelogin.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: borrows the encrypted provider sync response bytes"
+        )
+    )]
+    pub fn from_sync(
+        client_id: &str,
+        sync_json: &[u8],
+    ) -> Result<Self, BitwardenDirectImportError> {
+        if sync_json.len() > MAX_SYNC_BYTES {
+            return Err(BitwardenDirectImportError::InvalidResponse);
+        }
+        // Ignore ciphers during discovery. The full parser repeats the account check
+        // immediately before deriving a key from the same encrypted snapshot.
+        let identity: SyncIdentity = serde_json::from_slice(sync_json)
+            .map_err(|_| BitwardenDirectImportError::InvalidResponse)?;
+        let account = identity.profile.match_account(client_id)?;
+        identity.profile.wrapped_key()?;
+        Ok(Self {
+            email: account.email,
+        })
+    }
 }
 
 /// The local master password is intentionally absent from the wire contract.
@@ -77,8 +113,8 @@ impl<'a> PersonalKeyRequest<'a> {
         if self
             .client_id
             .strip_prefix("user.")
-            .is_none_or(str::is_empty)
-            || self.client_id.len() > 256
+            .and_then(ProviderId::parse)
+            .is_none()
             || self.client_secret.is_empty()
             || self.client_secret.len() > 4096
         {
@@ -121,7 +157,15 @@ pub struct PersonalToken(Zeroizing<String>);
 impl TryFrom<TokenResponse> for PersonalToken {
     type Error = BitwardenDirectImportError;
     fn try_from(response: TokenResponse) -> Result<Self, Self::Error> {
-        if response.access_token.is_empty() || !response.token_type.eq_ignore_ascii_case("bearer") {
+        // RFC 6750 b64token allows JWT separators and trailing padding only.
+        let token = response.access_token.trim_end_matches('=');
+        if token.is_empty()
+            || !token.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/')
+            })
+            || !response.token_type.eq_ignore_ascii_case("bearer")
+        {
             return Err(BitwardenDirectImportError::InvalidResponse);
         }
         Ok(Self(Zeroizing::new(format!(
@@ -140,7 +184,52 @@ impl PersonalToken {
 
 #[cfg(test)]
 mod tests {
-    use super::{Endpoint, PersonalKeyRequest, PersonalToken, Region};
+    use super::{Endpoint, PasswordPrelogin, PersonalKeyRequest, PersonalToken, Region};
+    use serde_json::json;
+
+    const ID: &str = "7bdd08a2-280d-4dd0-8c5f-1987b22c3010";
+    const CLIENT_ID: &str = "user.7bdd08a2-280d-4dd0-8c5f-1987b22c3010";
+
+    #[test]
+    fn prelogin_serializes_only_the_bound_normalized_address() -> anyhow::Result<()> {
+        let sync = json!({"profile":{"id":ID,"email":" Alice@Example.COM ","key":"2.synthetic"},"ciphers":[]});
+        let bytes = serde_json::to_vec(&sync)?;
+        let request = PasswordPrelogin::from_sync(CLIENT_ID, &bytes)?;
+        assert_eq!(
+            serde_json::to_value(request)?,
+            json!({"email":"alice@example.com"})
+        );
+        assert!(
+            PasswordPrelogin::from_sync("user.7bdd08a2-280d-4dd0-8c5f-1987b22c3011", &bytes)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unusable_profiles_cannot_produce_a_prelogin_request() -> anyhow::Result<()> {
+        for email in [
+            "",
+            "no-domain",
+            "a@b@c.d",
+            "a@b..c",
+            "a@example.com\r\n",
+            &"x".repeat(257),
+        ] {
+            let sync = json!({"profile":{"id":ID,"email":email,"key":"2.synthetic"}});
+            assert!(PasswordPrelogin::from_sync(CLIENT_ID, &serde_json::to_vec(&sync)?).is_err());
+        }
+        for profile in [
+            json!({"id":ID,"key":"2.synthetic"}),
+            json!({"id":ID,"email":"alice@example.com","key":"2.synthetic","usesKeyConnector":true}),
+            json!({"id":ID,"email":"alice@example.com","key":"2.synthetic","accountKeys":{"securityState":{}}}),
+            json!({"id":ID,"email":"alice@example.com"}),
+        ] {
+            let bytes = serde_json::to_vec(&json!({"profile":profile}))?;
+            assert!(PasswordPrelogin::from_sync(CLIENT_ID, &bytes).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn endpoints_bind_each_region_to_the_provider_origins() {
@@ -174,7 +263,13 @@ mod tests {
 
     #[test]
     fn rejects_non_personal_keys_and_invalid_token_types() -> anyhow::Result<()> {
-        for client_id in ["organization.example", "user.", ""] {
+        for client_id in [
+            "organization.example",
+            "user.",
+            "",
+            "user.fixture",
+            "user.00000000-0000-0000-0000-000000000000",
+        ] {
             assert!(
                 PersonalKeyRequest {
                     client_id,
@@ -186,25 +281,32 @@ mod tests {
             );
         }
         let fields = PersonalKeyRequest {
-            client_id: "user.fixture",
+            client_id: CLIENT_ID,
             client_secret: "dummy",
             device_id: "test",
         }
         .form_fields()?
         .collect::<Vec<_>>();
-        assert!(fields.contains(&("client_id", "user.fixture")));
+        assert!(fields.contains(&("client_id", CLIENT_ID)));
         assert!(fields.contains(&("scope", "api")));
         assert!(
             PersonalKeyRequest::headers("3.5.1")
                 .any(|pair| pair == ("Bitwarden-Client-Version", "3.5.1"))
         );
-        for (token_type, access_token) in [("Basic", "test"), ("Bearer", "")] {
+        for (token_type, access_token) in [
+            ("Basic", "test"),
+            ("Bearer", ""),
+            ("Bearer", "a b"),
+            ("Bearer", "abc\r\n"),
+            ("Bearer", "a=b"),
+            ("Bearer", "==="),
+        ] {
             let response = serde_json::json!({"token_type":token_type,"access_token":access_token});
             assert!(serde_json::from_value::<PersonalToken>(response).is_err());
         }
         let token: PersonalToken =
-            serde_json::from_str(r#"{"access_token":"test","token_type":"bearer"}"#)?;
-        assert_eq!(token.authorization(), "Bearer test");
+            serde_json::from_str(r#"{"access_token":"abc.def-G_h.i~+/==","token_type":"bEaReR"}"#)?;
+        assert_eq!(token.authorization(), "Bearer abc.def-G_h.i~+/==");
         Ok(())
     }
 }

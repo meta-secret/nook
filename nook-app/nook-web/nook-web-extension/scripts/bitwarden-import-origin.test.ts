@@ -100,11 +100,28 @@ describe('user-initiated extension vault migration', () => {
   })
 })
 
+test('the key shortcut opens only the selected Bitwarden web vault settings', () => {
+  const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
+    async seal() {
+      throw new Error('unexpected seal')
+    },
+    async send() {
+      throw new Error('unexpected send')
+    },
+  }
+  const popup = new BitwardenPopupImport(dependencies)
+  expect(popup.keysUrl(BitwardenCloudRegion.Us)).toBe(
+    'https://vault.bitwarden.com/#/settings/security/security-keys',
+  )
+  expect(popup.keysUrl(BitwardenCloudRegion.Eu)).toBe(
+    'https://vault.bitwarden.eu/#/settings/security/security-keys',
+  )
+})
+
 test('the popup broadcast carries only ciphertext and the selected destination', async () => {
   const input: BitwardenPopupInput = {
     region: BitwardenCloudRegion.Eu,
     vaultStoreId: 'store_abcdefghijk',
-    email: 'synthetic@example.com',
     clientId: 'user.synthetic',
     clientSecret: 'example-key',
     masterPassword: 'example-password',
@@ -113,6 +130,7 @@ test('the popup broadcast carries only ciphertext and the selected destination',
   const observed: BitwardenCloudImportMessage[] = []
   const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
     async seal({ input: fields }) {
+      expect(fields).not.toHaveProperty('email')
       expect(fields.clientSecret).toBe('example-key')
       expect(fields.masterPassword).toBe('example-password')
       return sealedInput
@@ -140,7 +158,6 @@ test('failed sealing clears the form credentials and never starts transmission',
   const input: BitwardenPopupInput = {
     region: BitwardenCloudRegion.Us,
     vaultStoreId: 'store_abcdefghijk',
-    email: 'synthetic@example.com',
     clientId: 'user.synthetic',
     clientSecret: 'example-key',
     masterPassword: 'example-password',
@@ -161,7 +178,6 @@ test('failed sealing clears the form credentials and never starts transmission',
   })
   expect(outcome).toEqual({ kind: BitwardenCloudOutcome.Rejected })
   expect(deliveries).toBe(0)
-  expect(input.email).toBe('')
   expect(input.clientId).toBe('')
   expect(input.clientSecret).toBe('')
   expect(input.masterPassword).toBe('')
@@ -214,7 +230,6 @@ test('a lock before or during local sealing prevents any dispatch', async () => 
   const input = (): BitwardenPopupInput => ({
     region: BitwardenCloudRegion.Eu,
     vaultStoreId: 'store_abcdefghijk',
-    email: 'synthetic@example.com',
     clientId: 'user.synthetic',
     clientSecret: 'example-key',
     masterPassword: 'example-password',

@@ -35,7 +35,6 @@ impl CredentialText {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderCredentials {
-    email: CredentialText,
     client_id: CredentialText,
     client_secret: CredentialText,
     master_password: CredentialText,
@@ -43,8 +42,7 @@ struct ProviderCredentials {
 
 impl ProviderCredentials {
     fn admitted(&self) -> bool {
-        self.email.admitted()
-            && self.client_id.admitted()
+        self.client_id.admitted()
             && self.client_secret.admitted()
             && self.master_password.admitted()
     }
@@ -169,13 +167,11 @@ impl NookBitwardenImportEnvelope {
     pub async fn seal_js(
         store_id: &str,
         region: NookBitwardenCloudRegion,
-        email: String,
         client_id: String,
         client_secret: String,
         master_password: String,
     ) -> Result<String, NookBitwardenCloudFailure> {
         let credentials = ProviderCredentials {
-            email: CredentialText(email),
             client_id: CredentialText(client_id),
             client_secret: CredentialText(client_secret),
             master_password: CredentialText(master_password),
@@ -221,7 +217,6 @@ impl NookBitwardenImportAuthorization {
         }
         let snapshot = NookBitwardenCloudImport::connect_js(
             self.region,
-            self.credentials.email.take(),
             self.credentials.client_id.take(),
             self.credentials.client_secret.take(),
             self.destination,
@@ -393,7 +388,6 @@ mod tests {
                 purpose: ImportPurpose::BitwardenCloudImport {
                     region: NookBitwardenCloudRegion::Eu,
                     credentials: ProviderCredentials {
-                        email: CredentialText("synthetic@example.invalid".into()),
                         client_id: CredentialText("user.synthetic".into()),
                         client_secret: CredentialText("synthetic-api-token".into()),
                         master_password: CredentialText("fixture-password".into()),
@@ -410,11 +404,7 @@ mod tests {
             .consent()?
             .seal()
             .map_err(|_| anyhow::anyhow!("seal failed"))?;
-        for secret in [
-            "synthetic@example.invalid",
-            "synthetic-api-token",
-            "fixture-password",
-        ] {
+        for secret in ["user.synthetic", "synthetic-api-token", "fixture-password"] {
             assert!(!sealed.contains(secret));
         }
         let grant = fixture.grant()?;
