@@ -1,3 +1,4 @@
+import type { PairedVaultSummary } from './paired-vaults'
 import type { BrowserRuntimeMessageValue } from './browser-runtime-message'
 import {
   BITWARDEN_POPUP_IMPORT,
@@ -16,6 +17,11 @@ export type BitwardenPopupInput = {
   masterPassword: string
 }
 
+type DestinationSelection = {
+  readonly vaults: readonly PairedVaultSummary[]
+  readonly vaultStoreId: string
+}
+
 type PopupImportRequest = { input: BitwardenPopupInput; signal: AbortSignal }
 
 type PopupImportDependencies = {
@@ -28,6 +34,12 @@ type PopupImportDependencies = {
 /** Source credentials enter the local WASM sealer. Runtime IPC accepts its ciphertext only. */
 export class BitwardenPopupImport {
   constructor(private readonly dependencies: PopupImportDependencies) {}
+
+  destination(selection: DestinationSelection) {
+    const { vaults, vaultStoreId } = selection
+    if (!vaultStoreId && vaults.length === 1) return vaults[0]
+    return vaults.find((vault) => vault.vaultStoreId === vaultStoreId)
+  }
 
   keysUrl(region: BitwardenCloudRegion): string {
     switch (region) {

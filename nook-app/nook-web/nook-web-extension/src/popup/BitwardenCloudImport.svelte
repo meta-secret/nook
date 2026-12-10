@@ -70,20 +70,16 @@
   const lifetime = new ImportSession(sessionRequest)
   onMount(() => lifetime.follow())
   let outcome = $state<ImportResponse | false>(false)
-  const destination = $derived(
-    vaults.find((vault) => vault.vaultStoreId === vaultStoreId),
-  )
+  const destination = $derived.by(() => {
+    const selection: Parameters<typeof bitwardenCloudImport.destination>[0] = {
+      vaults,
+      vaultStoreId,
+    }
+    return bitwardenCloudImport.destination(selection)
+  })
 
   $effect(() => {
     if (vaultStoreId && !destination) lifetime.end()
-    if (
-      session === ImportSessionStage.Ready &&
-      !vaultStoreId &&
-      vaults.length === 1 &&
-      vaults[0]
-    ) {
-      vaultStoreId = vaults[0].vaultStoreId
-    }
   })
 
   function t(key: I18nKey): string {
