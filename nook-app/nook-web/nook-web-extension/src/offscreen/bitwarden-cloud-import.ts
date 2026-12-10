@@ -3,6 +3,7 @@ import {
   type NookVaultManager,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
+  BitwardenCloudOutcome,
   rejectedBitwardenImport,
   type BitwardenSealedImport,
   type BitwardenCloudImportResponse,
@@ -38,7 +39,7 @@ export async function importBitwardenCloud({
     const report = await manager.commit_bitwarden_envelope_js(source, signal)
     try {
       return {
-        kind: 'Imported',
+        kind: BitwardenCloudOutcome.Imported,
         imported: report.imported,
         skippedDuplicates: report.skippedDuplicates,
         skippedUnsupported: report.skippedUnsupported,
@@ -50,7 +51,7 @@ export async function importBitwardenCloud({
     }
   } catch (failure) {
     if (failure === NookBitwardenCloudFailure.UnsupportedUnlock)
-      return { kind: 'UnsupportedEncryption' }
+      return { kind: BitwardenCloudOutcome.UnsupportedEncryption }
     return rejectedBitwardenImport
   } finally {
     payload.sealedInput = ''

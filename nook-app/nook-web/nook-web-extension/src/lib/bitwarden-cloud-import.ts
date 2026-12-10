@@ -5,6 +5,10 @@ import {
 import { extensionWasmRuntime } from './nook-wasm'
 import { BitwardenPopupImport } from './bitwarden-popup-import'
 import type { BitwardenCloudImportMessage } from './bitwarden-import-wire'
+export {
+  BitwardenCloudOutcome,
+  BitwardenCloudRegion,
+} from './bitwarden-import-wire'
 
 const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
   async seal(input, signal) {
