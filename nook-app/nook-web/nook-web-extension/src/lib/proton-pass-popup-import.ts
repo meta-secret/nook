@@ -1,3 +1,4 @@
+import type { BrowserRuntimeMessageValue } from './browser-runtime-message'
 import {
   PROTON_PASS_POPUP_IMPORT,
   readBitwardenImportResponse,
@@ -11,9 +12,13 @@ export type ProtonPassPopupInput = {
   token: string
 }
 
+type PopupImportRequest = { input: ProtonPassPopupInput; signal: AbortSignal }
+
 type PopupImportDependencies = {
-  seal: (input: ProtonPassPopupInput, signal: AbortSignal) => Promise<string>
-  send: (message: ProtonPassImportMessage) => Promise<unknown>
+  seal: (request: PopupImportRequest) => Promise<string>
+  send: (
+    message: ProtonPassImportMessage,
+  ) => Promise<BrowserRuntimeMessageValue>
 }
 
 /** Source credentials enter the local WASM sealer. Runtime IPC accepts its ciphertext only. */
@@ -21,12 +26,14 @@ export class ProtonPassPopupImport {
   constructor(private readonly dependencies: PopupImportDependencies) {}
 
   async run(
-    input: ProtonPassPopupInput,
-    signal: AbortSignal,
+    request: PopupImportRequest,
   ): Promise<BitwardenCloudImportResponse> {
     try {
-      const { vaultStoreId } = input
-      const sealedInput = await this.seal(input, signal)
+      const {
+        input: { vaultStoreId },
+        signal,
+      } = request
+      const sealedInput = await this.seal(request)
       signal.throwIfAborted()
       const message: ProtonPassImportMessage = {
         type: PROTON_PASS_POPUP_IMPORT,
@@ -38,13 +45,11 @@ export class ProtonPassPopupImport {
     }
   }
 
-  private async seal(
-    input: ProtonPassPopupInput,
-    signal: AbortSignal,
-  ): Promise<string> {
+  private async seal(request: PopupImportRequest): Promise<string> {
+    const { input, signal } = request
     try {
       signal.throwIfAborted()
-      return await this.dependencies.seal(input, signal)
+      return await this.dependencies.seal(request)
     } finally {
       input.token = ''
     }

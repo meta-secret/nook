@@ -294,7 +294,7 @@ test('Proton Pass sends only a sealed request and clears tokens even on cancella
   const pending = Promise.withResolvers<string>()
   let attempts = 0
   const dependencies: ConstructorParameters<typeof ProtonPassPopupImport>[0] = {
-    seal(fields) {
+    seal({ input: fields }) {
       expect(fields.token).toBe('synthetic-token')
       attempts++
       return pending.promise
@@ -306,12 +306,15 @@ test('Proton Pass sends only a sealed request and clears tokens even on cancella
   }
   const importer = new ProtonPassPopupImport(dependencies)
   const cancelled = input()
-  await importer.run(cancelled, AbortSignal.abort())
+  await importer.run({ input: cancelled, signal: AbortSignal.abort() })
   expect(cancelled.token).toBe('')
   expect(attempts).toBe(0)
   const controller = new AbortController()
   const interrupted = input()
-  const operation = importer.run(interrupted, controller.signal)
+  const operation = importer.run({
+    input: interrupted,
+    signal: controller.signal,
+  })
   controller.abort()
   pending.resolve('synthetic ciphertext')
   await operation
@@ -319,7 +322,7 @@ test('Proton Pass sends only a sealed request and clears tokens even on cancella
   expect(observed).toHaveLength(0)
 
   const confirmed = input()
-  await importer.run(confirmed, new AbortController().signal)
+  await importer.run({ input: confirmed, signal: new AbortController().signal })
   expect(confirmed.token).toBe('')
   expect(observed).toEqual([
     {

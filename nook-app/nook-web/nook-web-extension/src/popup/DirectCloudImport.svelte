@@ -46,7 +46,7 @@
   )
   const testId = $derived(proton ? 'proton-pass' : 'bitwarden-cloud')
   const token = new ImportInput()
-  type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]
+  type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]['input']
   type ImportResponse = Awaited<ReturnType<typeof bitwardenCloudImport.run>>
   let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
   let vaultStoreId = $state('')
@@ -112,11 +112,14 @@
     outcome = false
     try {
       if (proton) {
-        const request: Parameters<typeof protonPassImport.run>[0] = {
+        const request: Parameters<typeof protonPassImport.run>[0]['input'] = {
           vaultStoreId: destination.vaultStoreId,
           token: token.take(),
         }
-        const result = await protonPassImport.run(request, lifetime.signal)
+        const result = await protonPassImport.run({
+          input: request,
+          signal: lifetime.signal,
+        })
         if (!lifetime.signal.aborted) outcome = result
         return
       }
@@ -128,7 +131,10 @@
         clientSecret: clientSecret.take(),
         masterPassword: masterPassword.take(),
       }
-      const result = await bitwardenCloudImport.run(request, lifetime.signal)
+      const result = await bitwardenCloudImport.run({
+        input: request,
+        signal: lifetime.signal,
+      })
       if (!lifetime.signal.aborted) outcome = result
     } catch {
       if (!lifetime.signal.aborted)
