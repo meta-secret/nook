@@ -3,6 +3,12 @@ import {
   VaultRevisionAnnouncement,
 } from '../lib/vault-revision-signal'
 
+export enum ImportSessionStage {
+  Checking = 'checking',
+  Ready = 'ready',
+  Ended = 'ended',
+}
+
 type ImportSessionRequest = {
   readonly hasCurrentDevice: () => Promise<boolean>
   readonly confirmed: () => void

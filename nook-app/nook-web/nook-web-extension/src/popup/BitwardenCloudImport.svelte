@@ -5,13 +5,17 @@
     ExtensionSessionDeviceStateKind,
     type ExtensionSessionDeviceWire,
   } from '../lib/nook-wasm'
-  import { ImportSession } from './import-session'
+  import { ImportSession, ImportSessionStage } from './import-session'
   import {
     I18N_KEYS,
     type I18nKey,
   } from '../../../nook-web-shared/src/generated/i18n-keys'
   import { ImportInput } from '../../../nook-web-shared/src/components/import-input'
-  import { bitwardenCloudImport } from '../lib/bitwarden-cloud-import'
+  import {
+    bitwardenCloudImport,
+    BitwardenCloudOutcome,
+    BitwardenCloudRegion,
+  } from '../lib/bitwarden-cloud-import'
   import {
     extensionLocaleCatalog,
     ExtensionTranslationRequestKind,
@@ -32,13 +36,13 @@
 
   type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]
   type ImportResponse = Awaited<ReturnType<typeof bitwardenCloudImport.run>>
-  let region = $state<ImportRequest['region']>('Us')
+  let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
   let vaultStoreId = $state('')
   const email = new ImportInput()
   const clientId = new ImportInput()
   const clientSecret = new ImportInput()
   const masterPassword = new ImportInput()
-  let session = $state<'checking' | 'ready' | 'ended'>('checking')
+  let session = $state<ImportSessionStage>(ImportSessionStage.Checking)
   let submitting = $state(false)
   const sessionRequest: ConstructorParameters<typeof ImportSession>[0] = {
     hasCurrentDevice: async () => {
@@ -51,13 +55,13 @@
       )
     },
     confirmed: () => {
-      session = 'ready'
+      session = ImportSessionStage.Ready
     },
     ended: () => {
       clearFields()
       vaultStoreId = ''
       outcome = false
-      session = 'ended'
+      session = ImportSessionStage.Ended
     },
   }
   const lifetime = new ImportSession(sessionRequest)
@@ -89,7 +93,8 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (session !== 'ready' || !destination || submitting) return
+    if (session !== ImportSessionStage.Ready || !destination || submitting)
+      return
     submitting = true
     outcome = false
     try {
@@ -104,7 +109,8 @@
       const result = await bitwardenCloudImport.run(request, lifetime.signal)
       if (!lifetime.signal.aborted) outcome = result
     } catch {
-      if (!lifetime.signal.aborted) outcome = { kind: 'Rejected' }
+      if (!lifetime.signal.aborted)
+        outcome = { kind: BitwardenCloudOutcome.Rejected }
     } finally {
       submitting = false
     }
@@ -120,7 +126,7 @@
   }
 
   function skippedMessage(
-    result: Extract<ImportResponse, { kind: 'Imported' }>,
+    result: Extract<ImportResponse, { kind: BitwardenCloudOutcome.Imported }>,
   ): string {
     const request: ExtensionTranslationRequest = {
       kind: ExtensionTranslationRequestKind.WithReplacements,
@@ -141,16 +147,16 @@
   <p class="companion-description">
     {t(I18N_KEYS.ExtensionBitwardenCloudDescription)}
   </p>
-  {#if session === 'ended'}
+  {#if session === ImportSessionStage.Ended}
     <p role="status" data-testid="bitwarden-cloud-session-ended">
       {t(I18N_KEYS.ExtensionBitwardenCloudSessionEnded)}
     </p>
     <button type="button" onclick={() => window.location.reload()}
       >{t(I18N_KEYS.ExtensionBitwardenCloudRestart)}</button
     >
-  {:else if session === 'ready' && vaults.length === 0}
+  {:else if session === ImportSessionStage.Ready && vaults.length === 0}
     <p role="status">{t(I18N_KEYS.ExtensionBitwardenCloudNoVault)}</p>
-  {:else if session === 'ready'}
+  {:else if session === ImportSessionStage.Ready}
     <form
       autocomplete="off"
       onsubmit={submit}
@@ -178,7 +184,7 @@
           <input
             type="radio"
             name="region"
-            value="Us"
+            value={BitwardenCloudRegion.Us}
             bind:group={region}
             data-testid="bitwarden-cloud-region-us"
           />
@@ -188,7 +194,7 @@
           <input
             type="radio"
             name="region"
-            value="Eu"
+            value={BitwardenCloudRegion.Eu}
             bind:group={region}
             data-testid="bitwarden-cloud-region-eu"
           />
@@ -271,7 +277,7 @@
       </button>
     </form>
   {/if}
-  {#if session === 'ready' && outcome && outcome.kind === 'Imported'}
+  {#if session === ImportSessionStage.Ready && outcome && outcome.kind === BitwardenCloudOutcome.Imported}
     <div
       role="status"
       data-testid="bitwarden-cloud-result"
@@ -285,11 +291,11 @@
       </p>
       <p>{skippedMessage(outcome)}</p>
     </div>
-  {:else if session === 'ready' && outcome && outcome.kind === 'UnsupportedEncryption'}
+  {:else if session === ImportSessionStage.Ready && outcome && outcome.kind === BitwardenCloudOutcome.UnsupportedEncryption}
     <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
       {t(I18N_KEYS.ExtensionBitwardenCloudUnsupportedEncryption)}
     </p>
-  {:else if session === 'ready' && outcome}
+  {:else if session === ImportSessionStage.Ready && outcome}
     <p role="alert" class="error-message" data-testid="bitwarden-cloud-error">
       {t(I18N_KEYS.ExtensionBitwardenCloudFailed)}
     </p>
