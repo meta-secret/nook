@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { openPasswordManagerImport } from '../../nook-web-app/e2e/helpers/password-import'
 import {
-  authorizeDeviceProtection,
   revealSecretInRow,
+  unlockVaultOnLogin,
 } from '../../nook-web-app/e2e/helpers/settings-auth'
 import { openVaultPage } from '../../nook-web-app/e2e/helpers/workspace-navigation'
 import {
@@ -109,6 +109,7 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
               ]
               expect(provider.requests).toEqual([...download, ...download])
               expect(provider.errors).toEqual([])
+              await popup.close()
             }),
           (provider) => Effect.sync(provider.close),
         )
@@ -119,7 +120,7 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
           await expect(
             vaultPage.getByTestId('identity-vault-row').first(),
           ).toBeVisible()
-          await authorizeDeviceProtection(vaultPage)
+          await unlockVaultOnLogin(vaultPage)
           await openVaultPage(vaultPage)
           const row = vaultPage
             .getByTestId('vault-group-login')
