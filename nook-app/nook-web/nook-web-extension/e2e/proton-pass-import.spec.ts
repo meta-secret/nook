@@ -20,7 +20,7 @@ const sessionPath = '/account/v4/personal-access-token/session'
 const sharePath = '/pass/v1/share'
 const keyPath = '/pass/v1/share/vault-test/key?Page=0&PageSize=100'
 const itemPath = '/pass/v1/share/vault-test/item?PageSize=100'
-const logoutPath = '/core/v4/auth'
+const logoutPath = '/auth/v4'
 
 function protonResponse(request: PausedRequest['request']) {
   const [token, localKey] = fixture.pat.split('::')
