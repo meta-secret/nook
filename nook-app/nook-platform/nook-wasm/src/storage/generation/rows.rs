@@ -1,6 +1,8 @@
 //! Decode structured clone values without losing persisted UTF-16 data.
-use super::*;
-use js_sys::Object;
+use super::{NookError, SimpleGeneration, VaultGenerationValue};
+use js_sys::{Array, JsString, Object, Uint8Array};
+use wasm_bindgen::JsCast;
+
 impl SimpleGeneration {
     pub(super) fn decode_rows(
         keys: &Array,
@@ -46,7 +48,7 @@ impl SimpleGeneration {
 }
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser {
-    use super::*;
+    use super::{Array, JsString, SimpleGeneration};
     use wasm_bindgen_test::wasm_bindgen_test;
     #[wasm_bindgen_test]
     fn rejects_nonroundtripping_dom_strings_in_keys_values_and_lists() {
