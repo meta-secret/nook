@@ -156,14 +156,18 @@ impl From<NookBitwardenCloudRegion> for Region {
     }
 }
 
-impl NookBitwardenCloudRegion {
-    fn request(
-        self,
-        endpoint: Endpoint,
-        init: &RequestInit,
-        signal: &AbortSignal,
-    ) -> Result<Request, JsError> {
-        init.set_method(endpoint.method());
+enum ImportResource {
+    Manifest,
+    Cloud(NookBitwardenCloudRegion, Endpoint),
+}
+
+impl ImportResource {
+    fn request(&self, init: &RequestInit, signal: &AbortSignal) -> Result<Request, JsError> {
+        let (method, url) = match *self {
+            Self::Manifest => ("GET", "/manifest.json"),
+            Self::Cloud(region, endpoint) => (endpoint.method(), endpoint.url(region.into())),
+        };
+        init.set_method(method);
         // The user chooses between fixed provider origins. Neither a 307 redirect nor a
         // session cookie may transfer the user's personal API secret or access token.
         init.set_redirect(RequestRedirect::Error);
@@ -176,18 +180,20 @@ impl NookBitwardenCloudRegion {
         let deadline = AbortSignal::timeout_with_u32(120_000);
         let combined = AbortSignal::any(&Array::of2(signal, &deadline));
         init.set_signal(Some(&combined));
-        Request::new_with_str_and_init(endpoint.url(self.into()), init)
-            .map_err(|_| NookBitwardenCloudFailure::failure())
+        Request::new_with_str_and_init(url, init).map_err(|_| NookBitwardenCloudFailure::failure())
     }
 
     async fn fetch(
         self,
         window: &Window,
-        endpoint: Endpoint,
         init: &RequestInit,
         signal: &AbortSignal,
     ) -> Result<Zeroizing<Vec<u8>>, JsError> {
-        let request = self.request(endpoint, init, signal)?;
+        let request = self.request(init, signal)?;
+        let byte_limit = match self {
+            Self::Manifest => 64 * 1024,
+            Self::Cloud(_, endpoint) => usize::from(endpoint.byte_limit()),
+        };
         let response: Response = JsFuture::from(window.fetch_with_request(&request))
             .await
             .map_err(|_| NookBitwardenCloudFailure::failure())?
@@ -220,7 +226,7 @@ impl NookBitwardenCloudRegion {
                 usize::try_from(chunk.length())
                     .map_err(|_| NookBitwardenCloudFailure::failure())?,
             );
-            if new_len > usize::from(endpoint.byte_limit()) {
+            if new_len > byte_limit {
                 let _cancelled = JsFuture::from(reader.cancel()).await;
                 return Err(NookBitwardenCloudFailure::failure());
             }
@@ -234,22 +240,28 @@ impl NookBitwardenCloudRegion {
     }
 }
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(catch, js_namespace = ["chrome", "runtime"], js_name = getManifest)]
-    fn installed_manifest() -> Result<JsValue, JsValue>;
-}
-
 #[derive(Deserialize)]
 struct ExtensionVersion {
     version: String,
 }
 
 impl NookBitwardenCloudImport {
-    fn installed_version() -> Result<String, JsError> {
-        let manifest = installed_manifest().map_err(|_| NookBitwardenCloudFailure::failure())?;
-        let ExtensionVersion { version } = serde_wasm_bindgen::from_value(manifest)
-            .map_err(|_| NookBitwardenCloudFailure::failure())?;
+    // Offscreen documents cannot call chrome.runtime.getManifest().
+    async fn installed_version(window: &Window, signal: &AbortSignal) -> Result<String, JsError> {
+        let manifest = ImportResource::Manifest
+            .fetch(window, &RequestInit::new(), signal)
+            .await?;
+        let ExtensionVersion { version } =
+            serde_json::from_slice(&manifest).map_err(|_| NookBitwardenCloudFailure::failure())?;
+        let parts = version.split('.').collect::<Vec<_>>();
+        if !(2..=4).contains(&parts.len())
+            || !parts
+                .iter()
+                .all(|part| part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u16>().is_ok())
+            || !version.bytes().any(|b| matches!(b, b'1'..=b'9'))
+        {
+            return Err(NookBitwardenCloudFailure::failure());
+        }
         Ok(version)
     }
     /// Fetch encrypted personal vault data from the selected cloud region.
@@ -279,7 +291,7 @@ impl NookBitwardenCloudImport {
             .revalidate(&ExtensionPairingDatabase::read_all().await?)
             .map_err(|_| NookBitwardenCloudFailure::failure())?;
         let snapshot = EncryptedBitwardenSnapshot::download(
-            &Self::installed_version()?,
+            &Self::installed_version(&window, signal).await?,
             &window,
             region,
             email,
@@ -355,7 +367,9 @@ impl EncryptedBitwardenSnapshot {
         let init = RequestInit::new();
         init.set_headers_headers(&Self::token_headers(version)?);
         init.set_body_opt_url_search_params(Some(&form));
-        let bytes = region.fetch(window, Endpoint::Token, &init, signal).await?;
+        let bytes = ImportResource::Cloud(region, Endpoint::Token)
+            .fetch(window, &init, signal)
+            .await?;
         serde_json::from_slice(&bytes).map_err(|_| NookBitwardenCloudFailure::failure())
     }
 
@@ -376,8 +390,8 @@ impl EncryptedBitwardenSnapshot {
                 .map_err(|_| NookBitwardenCloudFailure::failure())?,
         );
         init.set_body_opt_str(Some(&body));
-        region
-            .fetch(window, Endpoint::Prelogin, &init, signal)
+        ImportResource::Cloud(region, Endpoint::Prelogin)
+            .fetch(window, &init, signal)
             .await
     }
 
@@ -393,7 +407,9 @@ impl EncryptedBitwardenSnapshot {
             .set("authorization", token.authorization())
             .map_err(|_| NookBitwardenCloudFailure::failure())?;
         init.set_headers_headers(&headers);
-        region.fetch(window, Endpoint::Sync, &init, signal).await
+        ImportResource::Cloud(region, Endpoint::Sync)
+            .fetch(window, &init, signal)
+            .await
     }
 }
 
@@ -527,6 +543,27 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    async fn offscreen_version_uses_only_the_packaged_manifest() -> Result<(), JsError> {
+        let window = web_sys::window().ok_or_else(NookBitwardenCloudFailure::failure)?;
+        let signal = AbortController::new()
+            .map_err(|_| NookBitwardenCloudFailure::failure())?
+            .signal();
+        for version in ["3.5.27", "latest", "0.0.0"] {
+            let _stub = FetchStub::install(vec![FetchRoute::ok(
+                "GET",
+                "/manifest.json",
+                &format!(r#"{{"version":"{version}"}}"#),
+            )])?;
+            let actual = super::NookBitwardenCloudImport::installed_version(&window, &signal).await;
+            assert_eq!(
+                actual.ok().as_deref(),
+                (version == "3.5.27").then_some(version)
+            );
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     fn token_identifies_the_installed_extension_version() -> Result<(), JsError> {
         let headers = EncryptedBitwardenSnapshot::token_headers("3.5.27")?;
         assert_eq!(
@@ -551,17 +588,14 @@ mod tests {
         for endpoint in [Endpoint::Token, Endpoint::Prelogin, Endpoint::Sync] {
             let controller =
                 AbortController::new().map_err(|_| NookBitwardenCloudFailure::failure())?;
-            let request = NookBitwardenCloudRegion::Us.request(
-                endpoint,
-                &RequestInit::new(),
-                &controller.signal(),
-            )?;
+            let request = super::ImportResource::Cloud(NookBitwardenCloudRegion::Us, endpoint)
+                .request(&RequestInit::new(), &controller.signal())?;
             assert!(!request.signal().aborted());
             controller.abort();
             assert!(request.signal().aborted());
             assert!(
-                NookBitwardenCloudRegion::Us
-                    .request(endpoint, &RequestInit::new(), &controller.signal())
+                super::ImportResource::Cloud(NookBitwardenCloudRegion::Us, endpoint)
+                    .request(&RequestInit::new(), &controller.signal())
                     .is_err()
             );
             assert_eq!(request.redirect(), RequestRedirect::Error);
