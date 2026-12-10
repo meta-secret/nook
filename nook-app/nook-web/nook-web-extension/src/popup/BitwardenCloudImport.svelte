@@ -36,6 +36,10 @@
 
   type ImportRequest = Parameters<typeof bitwardenCloudImport.run>[0]['input']
   type ImportResponse = Awaited<ReturnType<typeof bitwardenCloudImport.run>>
+  type ImportedLogins = Extract<
+    ImportResponse,
+    { kind: BitwardenCloudOutcome.Imported }
+  >
   let region = $state<ImportRequest['region']>(BitwardenCloudRegion.Us)
   let vaultStoreId = $state('')
   const email = new ImportInput()
@@ -106,10 +110,11 @@
         clientSecret: clientSecret.take(),
         masterPassword: masterPassword.take(),
       }
-      const result = await bitwardenCloudImport.run({
+      const submission: Parameters<typeof bitwardenCloudImport.run>[0] = {
         input: request,
         signal: lifetime.signal,
-      })
+      }
+      const result = await bitwardenCloudImport.run(submission)
       if (!lifetime.signal.aborted) outcome = result
     } catch {
       if (!lifetime.signal.aborted)
@@ -128,9 +133,7 @@
     return i18n.t(request)
   }
 
-  function skippedMessage(
-    result: Extract<ImportResponse, { kind: BitwardenCloudOutcome.Imported }>,
-  ): string {
+  function skippedMessage(result: ImportedLogins): string {
     const request: ExtensionTranslationRequest = {
       kind: ExtensionTranslationRequestKind.WithReplacements,
       key: I18N_KEYS.ExtensionBitwardenCloudSkipped,
