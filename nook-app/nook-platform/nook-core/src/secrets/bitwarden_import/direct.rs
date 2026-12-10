@@ -93,7 +93,51 @@ struct AccountKeys {
     security_state: Option<IgnoredAny>,
 }
 
+/// A verified correspondence between the selected personal API identity and
+/// the profile in this sync response. Only the normalized salt is needed later.
+struct MatchedAccount {
+    email: String,
+}
+
+/// The browser transport never receives this borrowed local unlocking secret.
+struct LocalMasterPassword<'a>(&'a str);
+impl<'a> LocalMasterPassword<'a> {
+    fn admit(value: &'a str) -> Result<Self, BitwardenDirectImportError> {
+        if value.is_empty() {
+            return Err(BitwardenDirectImportError::UnsupportedUnlock);
+        }
+        Ok(Self(value))
+    }
+}
+
 impl Profile {
+    fn match_account(
+        &self,
+        email: &str,
+        client_id: &str,
+    ) -> Result<MatchedAccount, BitwardenDirectImportError> {
+        let email = email.trim().to_lowercase();
+        // Personal keys contain the provider's canonical hyphenated UUID.
+        let valid_id = self.id.len() == 36
+            && self.id.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            });
+        if !valid_id
+            || self.email.trim().to_lowercase() != email
+            || (nook_auth2::EnrollmentEmail { value: &email })
+                .check_plausibility()
+                .is_err()
+            || client_id.strip_prefix("user.") != Some(self.id.as_str())
+        {
+            return Err(BitwardenDirectImportError::AccountMismatch);
+        }
+        Ok(MatchedAccount { email })
+    }
+
     fn wrapped_key(&self) -> Result<&str, BitwardenDirectImportError> {
         if self.uses_key_connector
             || self.force_password_reset
@@ -134,29 +178,20 @@ impl BitwardenVaultSync<'_> {
         }
         let sync: Sync =
             serde_json::from_slice(self.sync_json).map_err(|_| Error::InvalidResponse)?;
-        let email = self.email.trim().to_lowercase();
-        if email.is_empty()
-            || sync.profile.email.trim().to_lowercase() != email
-            || sync.profile.id.is_empty()
-            || self.client_id.strip_prefix("user.") != Some(sync.profile.id.as_str())
-        {
-            return Err(Error::AccountMismatch);
-        }
+        let account = sync.profile.match_account(self.email, self.client_id)?;
         let wrapped = sync.profile.wrapped_key()?;
-        if self.master_password.is_empty() {
-            return Err(Error::UnsupportedUnlock);
-        }
+        let password = LocalMasterPassword::admit(self.master_password)?;
         let prelogin: Prelogin =
             serde_json::from_slice(self.prelogin_json).map_err(|_| Error::UnsupportedUnlock)?;
         let (settings, salt) = match prelogin {
-            Prelogin::Current { settings, salt } => (settings, salt.unwrap_or(email)),
-            Prelogin::Legacy(settings) => (settings, email),
+            Prelogin::Current { settings, salt } => (settings, salt.unwrap_or(account.email)),
+            Prelogin::Legacy(settings) => (settings, account.email),
         };
         if salt.is_empty() || salt.len() > 1024 {
             return Err(Error::UnsupportedUnlock);
         }
         let account_key = settings
-            .direct_key(&salt, self.master_password)
+            .direct_key(&salt, password.0)
             .map_err(|_| Error::UnsupportedUnlock)?
             .unwrap_key(wrapped)
             .map_err(|_| Error::DecryptionFailed)?;
@@ -251,7 +286,8 @@ mod tests {
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
-        assert_eq!(login.website_url, "direct-key-login");
+        assert!(login.website_url.is_empty());
+        assert_eq!(login.notes, "## Bitwarden\n- name: direct-key-login");
         Ok(())
     }
 
@@ -377,6 +413,99 @@ mod tests {
             .plan(),
             Err(Error::UnsupportedUnlock)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_and_restrictive_uri_rules_preserve_credentials_without_expanding_autofill()
+    -> anyhow::Result<()> {
+        let mut sync: Value = serde_json::from_str(SYNC)?;
+        let original = sync
+            .pointer("/ciphers/0")
+            .ok_or_else(|| anyhow::anyhow!("missing fixture login"))?
+            .clone();
+        let records = sync
+            .get_mut("ciphers")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| anyhow::anyhow!("missing ciphers"))?;
+        records.clear();
+        for rule in [
+            serde_json::json!(1),
+            serde_json::json!(2),
+            serde_json::json!(3),
+            serde_json::json!(4),
+            serde_json::json!(5),
+            serde_json::json!(245),
+            Value::Null,
+        ] {
+            let mut record = original.clone();
+            *record
+                .pointer_mut("/login/uris/0/match")
+                .ok_or_else(|| anyhow::anyhow!("missing rule"))? = rule.clone();
+            *record
+                .pointer_mut("/login/uris/1/match")
+                .ok_or_else(|| anyhow::anyhow!("missing rule"))? = rule;
+            records.push(record);
+        }
+        let mut mixed = original.clone();
+        *mixed
+            .pointer_mut("/login/uris/0/match")
+            .ok_or_else(|| anyhow::anyhow!("missing rule"))? = 5.into();
+        records.push(mixed);
+        let mut reprompted = original;
+        reprompted
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("missing fixture login"))?
+            .insert("reprompt".into(), 1.into());
+        records.push(reprompted);
+        let data = serde_json::to_vec(&sync)?;
+        let plan = BitwardenVaultSync {
+            sync_json: &data,
+            ..BitwardenVaultSync::fixture()
+        }
+        .plan()?;
+        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        let (last, implicit) = plan
+            .items
+            .split_last()
+            .ok_or_else(|| anyhow::anyhow!("missing imported logins"))?;
+        assert_eq!(implicit.len(), 7);
+        for item in implicit {
+            let SecretValue::Login(login) = item else {
+                anyhow::bail!("expected a retained login")
+            };
+            assert!(login.website_url.is_empty());
+            assert_eq!(login.password, "demo-password");
+            assert!(login.notes.contains("uri[1]: https://example.com"));
+            assert!(login.notes.contains("uri[2]: https://example.org"));
+        }
+        let SecretValue::Login(mixed) = last else {
+            anyhow::bail!("expected mixed URI rules")
+        };
+        assert_eq!(mixed.website_url, "https://example.org");
+        assert!(mixed.notes.contains("uri[1]: https://example.com"));
+        Ok(())
+    }
+
+    #[test]
+    fn archived_personal_logins_never_become_active_destination_records() -> anyhow::Result<()> {
+        let mut sync: Value = serde_json::from_str(SYNC)?;
+        let login = sync
+            .pointer_mut("/ciphers/0")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| anyhow::anyhow!("missing fixture login"))?;
+        login.insert("archivedDate".into(), "2026-12-01T00:00:00Z".into());
+        let data = serde_json::to_vec(&sync)?;
+        let plan = BitwardenVaultSync {
+            sync_json: &data,
+            ..BitwardenVaultSync::fixture()
+        }
+        .plan()?;
+        assert!(plan.items.is_empty());
+        assert_eq!(usize::from(plan.source_count), 4);
+        assert_eq!(usize::from(plan.skipped_unsupported), 2);
+        assert_eq!(usize::from(plan.skipped_deleted), 1);
+        assert_eq!(usize::from(plan.skipped_organization), 1);
         Ok(())
     }
 
