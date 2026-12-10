@@ -83,7 +83,6 @@
   import { Button } from '$lib/components/ui/button'
   import type { VaultEditRestriction, VaultState } from '$lib/vault.svelte'
   import AddSecretForm from './AddSecretForm.svelte'
-  import BackButton from './workspace/BackButton.svelte'
   import SecretDetailRow from './SecretDetailRow.svelte'
   import VaultListPagination from './vault/VaultListPagination.svelte'
   import VaultListToolbar from './vault/VaultListToolbar.svelte'
@@ -643,17 +642,9 @@
         ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
         : ''}"
       data-testid="add-secret-panel"
+      {@attach showPickerStart}
     >
-      {#if formSelectedType.kind === SecretTypeSelectionKind.ChoosingType}
-        <div class="mb-3" {@attach showPickerStart}>
-          <BackButton
-            label={vault.t(I18N_KEYS.WorkspaceBackToVault)}
-            showLabel
-            testId="add-secret-back-btn"
-            onBack={closeAddSecret}
-          />
-        </div>
-      {/if}
+      <!-- The vault's header back leaves the add form; it has none of its own. -->
 
       <AddSecretForm
         {vault}

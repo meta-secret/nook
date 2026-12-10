@@ -325,8 +325,13 @@ band, the scrolling page and the status line.
       : WorkspaceSection.Identities
   })
 
+  /** Adding a secret is a step inside the vault: Back returns to its list. */
+  const addingSecret = $derived(
+    section === WorkspaceSection.Vault && secretsAddOpen,
+  )
+
   const backLabel = $derived(
-    vault.t(backDestination === WorkspaceSection.Vault
+    vault.t(addingSecret || backDestination === WorkspaceSection.Vault
       ? I18N_KEYS.WorkspaceBackToVault
       : backDestination === WorkspaceSection.Identities
         ? I18N_KEYS.WorkspaceBackToIdentities
@@ -335,6 +340,7 @@ band, the scrolling page and the status line.
 
   /** Back leaves management for the page it was entered from. */
   function goBack(): void {
+    if (addingSecret) return leaveSecretsEditor()
     vault.providerAddReturn = ProviderAddReturns.STAY
     if (addingProvider) {
       vault.cancelProviderSetup()

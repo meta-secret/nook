@@ -530,11 +530,12 @@ test.describe('persistent workspace routing', () => {
   }) => {
     await connectLocalVault(page)
     await page.getByTestId('add-secret-btn').click()
-    const back = page.getByTestId('add-secret-back-btn')
-    await expect(back).toHaveText('Back to vault')
+    // The add form has no back of its own: the vault header's Back leaves it.
+    await expect(page.getByTestId('add-secret-back-btn')).toHaveCount(0)
+    const back = page.getByTestId('page-bar-back')
     await expect(back).toHaveAccessibleName('Back to vault')
-    await expect(back).not.toHaveAttribute('title')
     await back.click()
+    await expect(page.getByTestId('add-secret-panel')).toHaveCount(0)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     await page.getByTestId('add-secret-btn').click()
     await page.getByTestId('item-type-login').click()

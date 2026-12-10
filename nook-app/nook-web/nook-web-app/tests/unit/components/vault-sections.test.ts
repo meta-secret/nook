@@ -252,9 +252,7 @@ describe('vault section switch', () => {
 
     await fireEvent.click(view.getByTestId('add-secret-btn'))
 
-    expect(view.getByTestId('add-secret-back-btn')).toBeInstanceOf(
-      HTMLButtonElement,
-    )
+    expect(view.getByTestId('add-secret-panel')).toBeInstanceOf(HTMLElement)
     expect(document.documentElement.scrollTop).toBe(0)
   })
 
