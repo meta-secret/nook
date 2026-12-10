@@ -15,6 +15,7 @@ use nook_integrations::bitwarden::{
     BitwardenDirectImportError, BitwardenVaultSync,
     protocol::{Endpoint, PasswordPrelogin, PersonalKeyRequest, PersonalToken, Region},
 };
+use nook_integrations::proton_pass::ProtonRequest;
 use serde::{Deserialize, Serialize};
 use std::mem;
 use wasm_bindgen::{JsCast, JsError, JsValue, prelude::wasm_bindgen};
@@ -176,7 +177,7 @@ impl From<NookBitwardenCloudRegion> for Region {
 }
 
 enum ImportResource<'a> {
-    ProtonPass(&'a nook_integrations::proton_pass::ProtonRequest),
+    ProtonPass(&'a ProtonRequest),
     Manifest,
     Cloud(NookBitwardenCloudRegion, Endpoint),
 }
@@ -225,6 +226,15 @@ impl ImportResource<'_> {
         if !response.ok() || response.redirected() {
             return Err(NookBitwardenCloudFailure::failure());
         }
+        let signing_out =
+            matches!(self, Self::ProtonPass(endpoint) if endpoint.method() == "DELETE");
+        if signing_out {
+            match response.status() {
+                204 => return Ok(Zeroizing::new(Vec::new())),
+                200 => {}
+                _ => return Err(NookBitwardenCloudFailure::failure()),
+            }
+        }
         let body = response
             .body()
             .ok_or_else(NookBitwardenCloudFailure::failure)?;
@@ -237,6 +247,9 @@ impl ImportResource<'_> {
                 .map_err(|_| NookBitwardenCloudFailure::failure())?
                 .unchecked_into();
             if read.get_done() == Some(true) {
+                if signing_out && bytes.is_empty() {
+                    return Err(NookBitwardenCloudFailure::failure());
+                }
                 return Ok(bytes);
             }
             let chunk = read
