@@ -1,8 +1,9 @@
 //! The popup seals source credentials directly to the paired vault's device.
 //! The offscreen manager consumes them without exporting plaintext to JavaScript.
+use super::proton_pass::NookProtonPassCloudImport;
 use super::{
     NookBitwardenCloudFailure, NookBitwardenCloudImport, NookBitwardenCloudRegion,
-    NookBitwardenImportDestination, NookImportResult, NookVaultManager,
+    NookCloudImportDestination, NookImportResult, NookVaultManager,
 };
 use crate::ExtensionPairingDatabase;
 use nook_companion_core::BitwardenImportGrant;
@@ -51,26 +52,42 @@ impl ProviderCredentials {
 
 /// A domain tag prevents ciphertext for another operation acquiring import semantics.
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "purpose", deny_unknown_fields)]
-enum ImportConsent {
+#[serde(deny_unknown_fields)]
+struct ImportConsent {
+    destination: BitwardenImportGrant,
+    issued_at_ms: f64,
+    purpose: ImportPurpose,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum ImportPurpose {
     BitwardenCloudImport {
-        destination: BitwardenImportGrant,
         region: NookBitwardenCloudRegion,
-        issued_at_ms: f64,
         credentials: ProviderCredentials,
     },
+    ProtonPassReadOnlyImport {
+        token: CredentialText,
+    },
+}
+
+impl ImportPurpose {
+    fn admitted(&self) -> bool {
+        match self {
+            Self::BitwardenCloudImport { credentials, .. } => credentials.admitted(),
+            Self::ProtonPassReadOnlyImport { token } => {
+                token.admitted() && !token.0.trim().is_empty()
+            }
+        }
+    }
 }
 
 impl ImportConsent {
     fn seal(self) -> Result<String, JsError> {
-        let Self::BitwardenCloudImport {
-            destination,
-            credentials,
-            ..
-        } = &self;
-        if !credentials.admitted() {
+        if !self.purpose.admitted() {
             return Err(NookBitwardenCloudFailure::failure());
         }
+        let destination = &self.destination;
         let plaintext = Zeroizing::new(
             serde_json::to_vec(&self).map_err(|_| NookBitwardenCloudFailure::failure())?,
         );
@@ -81,12 +98,12 @@ impl ImportConsent {
             .map_err(|_| NookBitwardenCloudFailure::failure())
     }
 
-    fn open(
+    fn open_purpose(
         sealed: &str,
         recipient: &DeviceIdentity,
         destination: &BitwardenImportGrant,
         now_ms: f64,
-    ) -> Result<(NookBitwardenCloudRegion, ProviderCredentials), JsError> {
+    ) -> Result<ImportPurpose, JsError> {
         if sealed.len() > MAX_ARMORED_BYTES
             || destination.device_public_key != recipient.public_key()
         {
@@ -99,19 +116,45 @@ impl ImportConsent {
                 .open_utf8(&ciphertext)
                 .map_err(|_| NookBitwardenCloudFailure::failure())?,
         );
-        let Self::BitwardenCloudImport {
+        let Self {
             destination: confirmed,
             issued_at_ms,
-            region,
-            credentials,
+            purpose,
         } = serde_json::from_str(&plaintext).map_err(|_| NookBitwardenCloudFailure::failure())?;
         if confirmed != *destination
             || !(0.0..=DELIVERY_WINDOW_MS).contains(&(now_ms - issued_at_ms))
-            || !credentials.admitted()
+            || !purpose.admitted()
         {
             return Err(NookBitwardenCloudFailure::failure());
         }
-        Ok((region, credentials))
+        Ok(purpose)
+    }
+
+    fn open(
+        sealed: &str,
+        recipient: &DeviceIdentity,
+        destination: &BitwardenImportGrant,
+        now_ms: f64,
+    ) -> Result<(NookBitwardenCloudRegion, ProviderCredentials), JsError> {
+        match Self::open_purpose(sealed, recipient, destination, now_ms)? {
+            ImportPurpose::BitwardenCloudImport {
+                region,
+                credentials,
+            } => Ok((region, credentials)),
+            _ => Err(NookBitwardenCloudFailure::failure()),
+        }
+    }
+
+    fn open_proton(
+        sealed: &str,
+        recipient: &DeviceIdentity,
+        destination: &BitwardenImportGrant,
+        now_ms: f64,
+    ) -> Result<CredentialText, JsError> {
+        match Self::open_purpose(sealed, recipient, destination, now_ms)? {
+            ImportPurpose::ProtonPassReadOnlyImport { token } => Ok(token),
+            _ => Err(NookBitwardenCloudFailure::failure()),
+        }
     }
 }
 
@@ -139,11 +182,13 @@ impl NookBitwardenImportEnvelope {
         let destination =
             BitwardenImportGrant::resolve(&ExtensionPairingDatabase::read_all().await?, &store)
                 .map_err(|_| NookBitwardenCloudFailure::failure())?;
-        ImportConsent::BitwardenCloudImport {
+        ImportConsent {
             destination,
-            region,
             issued_at_ms: js_sys::Date::now(),
-            credentials,
+            purpose: ImportPurpose::BitwardenCloudImport {
+                region,
+                credentials,
+            },
         }
         .seal()
     }
@@ -151,7 +196,7 @@ impl NookBitwardenImportEnvelope {
 
 #[wasm_bindgen]
 pub struct NookBitwardenImportAuthorization {
-    destination: NookBitwardenImportDestination,
+    destination: NookCloudImportDestination,
     region: NookBitwardenCloudRegion,
     credentials: ProviderCredentials,
 }
@@ -198,7 +243,7 @@ impl NookVaultManager {
         store_id: &str,
         sealed: &str,
     ) -> Result<NookBitwardenImportAuthorization, JsError> {
-        let destination = self.authorize_bitwarden_import_js(store_id).await?;
+        let destination = self.authorize_cloud_import(store_id).await?;
         let (region, credentials) = ImportConsent::open(
             sealed,
             &self
@@ -223,6 +268,88 @@ impl NookVaultManager {
             return Err(NookBitwardenCloudFailure::failure().into());
         }
         self.import_bitwarden_cloud_js(source.snapshot, source.password.take(), signal)
+            .await
+    }
+}
+
+#[wasm_bindgen]
+pub struct NookProtonPassImportEnvelope;
+
+#[wasm_bindgen]
+impl NookProtonPassImportEnvelope {
+    pub async fn seal_js(store_id: &str, token: String) -> Result<String, JsError> {
+        let token = CredentialText(token);
+        let store = StoreId::parse(store_id).map_err(|_| NookBitwardenCloudFailure::failure())?;
+        let destination =
+            BitwardenImportGrant::resolve(&ExtensionPairingDatabase::read_all().await?, &store)
+                .map_err(|_| NookBitwardenCloudFailure::failure())?;
+        ImportConsent {
+            destination,
+            issued_at_ms: js_sys::Date::now(),
+            purpose: ImportPurpose::ProtonPassReadOnlyImport { token },
+        }
+        .seal()
+    }
+}
+
+#[wasm_bindgen]
+pub struct NookProtonPassImportAuthorization {
+    destination: NookCloudImportDestination,
+    token: CredentialText,
+}
+
+#[wasm_bindgen]
+pub struct NookAuthorizedProtonPassSnapshot {
+    snapshot: NookProtonPassCloudImport,
+}
+
+#[wasm_bindgen]
+impl NookProtonPassImportAuthorization {
+    pub async fn download_js(
+        mut self,
+        signal: &AbortSignal,
+    ) -> Result<NookAuthorizedProtonPassSnapshot, JsError> {
+        if signal.aborted() {
+            return Err(NookBitwardenCloudFailure::failure());
+        }
+        let snapshot =
+            NookProtonPassCloudImport::connect_js(self.token.take(), self.destination, signal)
+                .await?;
+        if signal.aborted() {
+            return Err(NookBitwardenCloudFailure::failure());
+        }
+        Ok(NookAuthorizedProtonPassSnapshot { snapshot })
+    }
+}
+
+#[wasm_bindgen]
+impl NookVaultManager {
+    pub async fn open_proton_pass_envelope_js(
+        &mut self,
+        store_id: &str,
+        sealed: &str,
+    ) -> Result<NookProtonPassImportAuthorization, JsError> {
+        let destination = self.authorize_cloud_import(store_id).await?;
+        let token = ImportConsent::open_proton(
+            sealed,
+            &self
+                .device_identity()
+                .map_err(|_| NookBitwardenCloudFailure::failure())?,
+            &destination.grant,
+            js_sys::Date::now(),
+        )?;
+        Ok(NookProtonPassImportAuthorization { destination, token })
+    }
+
+    pub async fn commit_proton_pass_envelope_js(
+        &mut self,
+        source: NookAuthorizedProtonPassSnapshot,
+        signal: &AbortSignal,
+    ) -> Result<NookImportResult, JsValue> {
+        if signal.aborted() {
+            return Err(NookBitwardenCloudFailure::failure().into());
+        }
+        self.import_proton_pass_cloud_js(source.snapshot, signal)
             .await
     }
 }
@@ -257,15 +384,17 @@ mod tests {
         }
 
         fn consent(&self) -> anyhow::Result<ImportConsent> {
-            Ok(ImportConsent::BitwardenCloudImport {
+            Ok(ImportConsent {
                 destination: self.grant()?,
-                region: NookBitwardenCloudRegion::Eu,
                 issued_at_ms: 100.0,
-                credentials: ProviderCredentials {
-                    email: CredentialText("synthetic@example.invalid".into()),
-                    client_id: CredentialText("user.synthetic".into()),
-                    client_secret: CredentialText("synthetic-api-token".into()),
-                    master_password: CredentialText("fixture-password".into()),
+                purpose: ImportPurpose::BitwardenCloudImport {
+                    region: NookBitwardenCloudRegion::Eu,
+                    credentials: ProviderCredentials {
+                        email: CredentialText("synthetic@example.invalid".into()),
+                        client_id: CredentialText("user.synthetic".into()),
+                        client_secret: CredentialText("synthetic-api-token".into()),
+                        master_password: CredentialText("fixture-password".into()),
+                    },
                 },
             })
         }
@@ -315,6 +444,39 @@ mod tests {
         for raw in ["not age armor", unrelated.as_str()] {
             assert!(ImportConsent::open(raw, &fixture.device, &grant, 101.0).is_err());
         }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn proton_pass_consent_is_private_provider_bound_and_revocable() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let mut grant = fixture.grant()?;
+        let seal = |value: &str| -> anyhow::Result<Result<String, JsError>> {
+            Ok(ImportConsent {
+                destination: fixture.grant()?,
+                issued_at_ms: 100.0,
+                purpose: ImportPurpose::ProtonPassReadOnlyImport {
+                    token: CredentialText(value.into()),
+                },
+            }
+            .seal())
+        };
+        assert!(seal("  ")?.is_err());
+        let sealed = seal("synthetic-proton-pat")?.map_err(|_| anyhow::anyhow!("seal failed"))?;
+        assert!(!sealed.contains("synthetic-proton-pat"));
+        let open = |body: &str, grant: &BitwardenImportGrant, now| {
+            ImportConsent::open_proton(body, &fixture.device, grant, now)
+        };
+        assert!(open(&sealed, &grant, 101.0).is_ok_and(|token| token.0 == "synthetic-proton-pat"));
+        assert!(ImportConsent::open(&sealed, &fixture.device, &grant, 101.0).is_err());
+        let other = fixture
+            .consent()?
+            .seal()
+            .map_err(|_| anyhow::anyhow!("seal failed"))?;
+        assert!(open(&other, &grant, 101.0).is_err());
+        assert!(open(&sealed, &grant, 101.0 + DELIVERY_WINDOW_MS).is_err());
+        grant.approved_at = serde_json::from_str("200")?;
+        assert!(open(&sealed, &grant, 201.0).is_err());
         Ok(())
     }
 }
