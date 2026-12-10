@@ -445,6 +445,16 @@ mod tests {
     }
 
     impl Fixture {
+        fn verify_rejection(response: Result<(), Error>, expected: Error) -> anyhow::Result<()> {
+            match response {
+                Err(error) => {
+                    assert_eq!(error, expected);
+                    Ok(())
+                }
+                Ok(()) => anyhow::bail!("invalid source page accepted"),
+            }
+        }
+
         fn read() -> anyhow::Result<Self> {
             Ok(serde_json::from_str(include_str!(
                 "proton_pass/fixtures/authorized.json"
@@ -506,8 +516,7 @@ mod tests {
             }
             import.accept(&serde_json::to_vec(page)?)?;
         }
-        let rejected = import.accept(b"{");
-        assert_eq!(rejected, Err(Error::InvalidResponse));
+        Fixture::verify_rejection(import.accept(b"{"), Error::InvalidResponse)?;
         let logout = import.sign_out("1.0")?.context("cleanup")?;
         assert_eq!(logout.method(), "DELETE");
         logout.validate_sign_out(br#"{"Code":1000}"#)?;
@@ -556,13 +565,13 @@ mod tests {
             let mut import = fixture.unlocked()?;
             *fixture.items.pointer_mut(path).context("field")? = bad;
             let page = serde_json::to_vec(&fixture.items)?;
-            let rejected = import.accept(&page);
+
             let expected = match path {
                 "/Items/Total" => Error::InvalidResponse,
                 "/Items/RevisionsData/0/ContentFormatVersion" => Error::Unsupported,
                 _ => Error::DecryptionFailed,
             };
-            assert_eq!(rejected, Err(expected));
+            Fixture::verify_rejection(import.accept(&page), expected)?;
             assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         }
         let mut fixture = Fixture::read()?;
@@ -573,10 +582,10 @@ mod tests {
             .and_then(Value::as_object_mut)
             .context("parent")?;
         outer.insert("ParentFolderID".into(), json!("inner"));
-        assert_eq!(
+        Fixture::verify_rejection(
             import.accept(&serde_json::to_vec(&fixture.folders)?),
-            Err(Error::InvalidResponse)
-        );
+            Error::InvalidResponse,
+        )?;
         assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         Ok(())
     }
