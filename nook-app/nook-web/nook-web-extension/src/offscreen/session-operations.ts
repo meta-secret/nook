@@ -1,3 +1,4 @@
+import { importBitwardenCloud } from './bitwarden-cloud-import'
 import { LoginSaveSessionOperations } from './session-login-save-operations'
 import { FocusedLoginRevealOperation } from './session-focused-login-reveal'
 import {
@@ -207,6 +208,13 @@ export async function handleSessionMessage({
           payload: message.payload,
         }
         return ok(classifySessionGrantAuthority(args))
+      }
+      case ExtensionSessionMessageType.BitwardenImport: {
+        const request: Parameters<typeof importBitwardenCloud>[0] = {
+          manager: await getManager(),
+          payload: message.payload,
+        }
+        return ok(await importBitwardenCloud(request))
       }
       case ExtensionSessionMessageType.ExportVaultEventLog: {
         const request: ConstructorParameters<
