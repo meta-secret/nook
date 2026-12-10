@@ -171,6 +171,8 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
         case install.companion.ValidateReviewedAuthenticatorLabels:
         case install.session.ClassifyGrantAuthority:
         case install.session.ExportVaultEventLog:
+        case install.session.BitwardenImport:
+        case install.session.ProtonPassImport:
         case install.session.Reset:
         case install.session.MigrateAuthProviders:
         case install.session.BeginPasskeySetup:
