@@ -1,8 +1,9 @@
 <!--
 Top of the vault list in two rows. First the Secrets / Personal data section
 switch, the open section carrying its item count, and the add button at its
-end. Then one bar: the search field and the section's type filters in a single
-frame, shown once the section holds something. An empty section shows only the
+end. Then one row lined up with the list below it: the search field as wide as
+the secrets list, the section's type filters as wide as the detail panel, shown
+once the section holds something. An empty section shows only the
 tabs: its own empty state leads with adding the first item.
 -->
 <script lang="ts">
@@ -90,7 +91,7 @@ tabs: its own empty state leads with adding the first item.
 </script>
 
 <div
-  class="nk-vault-toolbar flex flex-col gap-3"
+  class="flex flex-col gap-3"
   data-testid="secret-search-and-filter"
 >
   <div class="nk-section-bar">

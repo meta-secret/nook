@@ -170,7 +170,7 @@ describe('vault section switch', () => {
     expect(view.getByTestId('vault-section-secrets').contains(count)).toBe(true)
   })
 
-  test('keeps search and type filters in one bar, add beside the sections', () => {
+  test('keeps search and type filters on one row, add beside the sections', () => {
     const fixture = new VaultSectionsFixture()
     const view = render(SecretVault, fixture.props())
 
