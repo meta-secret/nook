@@ -212,6 +212,62 @@ test.describe('local vault', () => {
     await expect(loginGroup).toContainText('chrome-alice')
   })
 
+  test('offers the extension installer for direct Bitwarden import without losing file import', async ({
+    page,
+    context,
+  }) => {
+    const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
+    const storeUrl = 'https://chromewebstore.google.com/detail/' + extensionId
+    await page.route('**/downloads/extension.json', (route) =>
+      route.fulfill({
+        json: {
+          schema_version: 2,
+          channel: 'production',
+          version: '1.2.3',
+          extension_id: extensionId,
+          install_method: 'chrome_web_store',
+          install_url: storeUrl,
+        },
+      }),
+    )
+    // The first request of a new, noopener tab is routed on the context.
+    await context.route(storeUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<title>Store fixture</title>',
+      }),
+    )
+    await openPasswordManagerImport(page, 'bitwarden')
+    const direct = page.getByTestId('bitwarden-cloud-open')
+    const explanation = page.getByTestId('bitwarden-cloud-extension-required')
+    await expect(direct).toHaveText(enLocale.bitwarden_import.open_extension)
+    await expect(explanation).toBeHidden()
+    await direct.click()
+    await expect(explanation.getByRole('status')).toHaveText(
+      enLocale.bitwarden_import.requires_extension,
+    )
+    const [store] = await Promise.all([
+      context.waitForEvent('page'),
+      page.getByTestId('bitwarden-cloud-install').click(),
+    ])
+    await expect(store).toHaveURL(storeUrl)
+    await store.close()
+    await expect(direct).toBeEnabled()
+    await page.getByTestId('bitwarden-json-file').setInputFiles({
+      name: 'bitwarden.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          items: [
+            { type: 2, name: 'Local note', notes: 'Synthetic note body' },
+          ],
+        }),
+      ),
+    })
+    const result = await submitPasswordManagerImport(page, 'bitwarden')
+    await expect(result).toContainText('Imported 1 record')
+  })
+
   test('imports Bitwarden logins, passkeys and secure notes from JSON', async ({
     page,
   }) => {
