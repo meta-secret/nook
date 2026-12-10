@@ -1,6 +1,7 @@
 <script lang="ts">
   import BrowserDataCleanup from './settings/BrowserDataCleanup.svelte'
-  import { Ellipsis, Tag } from '@lucide/svelte'
+  import { Ellipsis, ScrollText, Tag } from '@lucide/svelte'
+  import { LOGS_PATH } from '$lib/content/legal'
   import { buttonVariants } from '$lib/components/ui/button'
   import { simpleReleaseArchive } from '$lib/app/release-archive'
   import type { VaultState } from '$lib/vault.svelte'
@@ -72,10 +73,28 @@
   {/if}
 {/snippet}
 
+{#snippet logs()}
+  <!-- A diagnostic aid: a footnote under versions and data clearing, which
+       lead. A new tab keeps this vault open. -->
+  <a
+    class="logs-link"
+    href={LOGS_PATH}
+    target="_blank"
+    rel="noopener"
+    data-testid="keyring-app-logs"
+  >
+    <ScrollText class="size-3.5 shrink-0" aria-hidden="true" />
+    {vault.t(I18N_KEYS.SettingsAppLogs)}
+  </a>
+{/snippet}
+
 {#if layout === KeyringUtilitiesLayout.Inline}
-  <div class="utility-cells" data-testid="keyring-utilities">
-    {@render versions()}
-    <div class="min-w-0"><BrowserDataCleanup {vault} picker /></div>
+  <div class="min-w-0">
+    <div class="utility-cells" data-testid="keyring-utilities">
+      {@render versions()}
+      <div class="min-w-0"><BrowserDataCleanup {vault} picker /></div>
+    </div>
+    {@render logs()}
   </div>
 {:else}
 <details bind:this={root} bind:open={expanded} class="relative min-w-0 open:z-40">
@@ -96,6 +115,7 @@
     {#if expanded}
       <div class="min-w-0 py-0.5"><BrowserDataCleanup {vault} picker /></div>
     {/if}
+    <div class="py-0.5">{@render logs()}</div>
   </div>
 </details>
 {/if}
@@ -135,6 +155,24 @@
       border-inline-start: 0;
       border-top: 1px solid var(--border);
     }
+  }
+  .logs-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.875rem;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+  .logs-link:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .logs-link:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
   /* The card silhouette clips overlays. Expand its switcher so the confirmation
      and both actions stay inside the frame. */

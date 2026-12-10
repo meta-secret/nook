@@ -2447,6 +2447,7 @@ export const I18N_KEYS = {
   SettingsActiveProvider: 'settings.active_provider',
   SettingsAddProvider: 'settings.add_provider',
   SettingsAddSyncProvider: 'settings.add_sync_provider',
+  SettingsAppLogs: 'settings.app_logs',
   SettingsDangerZone: 'settings.danger_zone',
   SettingsDeleteLocalButton: 'settings.delete_local_button',
   SettingsDeleteLocalConfirm: 'settings.delete_local_confirm',
