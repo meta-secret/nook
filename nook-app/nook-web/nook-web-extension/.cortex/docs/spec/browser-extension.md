@@ -123,17 +123,23 @@ administer vault items.
 Simple Vault always shows the direct import action in its Bitwarden panel.
 If the extension is missing, selecting the action offers installation.
 With the extension installed, the action opens an extension-owned import tab.
-The tab requires an unlocked identity with a paired destination. The user
-chooses the destination and US or EU Bitwarden Cloud region, enters their
-email, personal API client ID and secret, and master password, then confirms.
-A session change clears the form and requires a fresh import.
+The user chooses a Simple Vault paired with the unlocked identity and the
+US or EU Bitwarden Cloud region. The API key link opens Bitwarden’s web
+vault for that region. Under **Settings → Security → Keys**, the user selects
+**View API key** and reauthenticates with Bitwarden. Back in the extension,
+the user enters the personal API client ID, client secret, and master
+password, then explicitly confirms the import. A session change clears the
+form and requires a fresh import.
 
 Before sending an extension message, the tab uses Rust/WASM to seal the
 credentials, region, and destination grant to the approved device's public
 key. The service worker accepts the sealed request only from the top-level
 import tab. The offscreen runtime checks the active recipient and grant,
-opens the request, and authenticates directly with Bitwarden using the
-personal API key. The master password stays local.
+opens the request, and exchanges the personal API key for an access token.
+It uses the token to fetch the encrypted vault, matches the returned profile
+ID to the personal client ID, and validates the profile email. It sends that
+email to the same region’s prelogin endpoint for key derivation settings.
+Rust/WASM uses the master password locally to unlock the source vault.
 
 The offscreen runtime rechecks the grant before decrypting supported V1
 personal logins and committing them to the destination. The
