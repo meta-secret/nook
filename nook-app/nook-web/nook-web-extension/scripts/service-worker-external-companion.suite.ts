@@ -329,30 +329,33 @@ describe('external companion routing', () => {
   test.each([
     OpenCompanionLauncherIntent.BitwardenImport,
     OpenCompanionLauncherIntent.ProtonPassImport,
-  ])('opens only the credential-free %s screen from the trusted Simple Vault', async (intent) => {
-    openCompanionLauncher.mockClear()
-    const { ExternalCompanionRouter } =
-      await import('../src/background/service-worker/external-companion-routing')
-    const { ExtensionSessionLifecycle } =
-      await import('../src/background/service-worker/session-lifecycle')
-    const sendResponse = mock(() => {})
-    const request = {
-      dependencies: externalDependencies,
-      message: {
-        type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
-        payload: { intent },
-      },
-      sender: { id: 'simple-vault', url: 'https://simple.example.test/' },
-      sendResponse,
-    }
-    expect(await new ExternalCompanionRouter(request).route()).toBe(true)
-    await flushResponses()
-    expect(openCompanionLauncher).toHaveBeenCalledWith({
-      intent,
-      source: ExtensionSessionLifecycle.directEntrySource(),
-    })
-    expect(sendResponse).toHaveBeenCalledWith({ ok: true })
-  })
+  ])(
+    'opens only the credential-free %s screen from the trusted Simple Vault',
+    async (intent) => {
+      openCompanionLauncher.mockClear()
+      const { ExternalCompanionRouter } =
+        await import('../src/background/service-worker/external-companion-routing')
+      const { ExtensionSessionLifecycle } =
+        await import('../src/background/service-worker/session-lifecycle')
+      const sendResponse = mock(() => {})
+      const request = {
+        dependencies: externalDependencies,
+        message: {
+          type: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
+          payload: { intent },
+        },
+        sender: { id: 'simple-vault', url: 'https://simple.example.test/' },
+        sendResponse,
+      }
+      expect(await new ExternalCompanionRouter(request).route()).toBe(true)
+      await flushResponses()
+      expect(openCompanionLauncher).toHaveBeenCalledWith({
+        intent,
+        source: ExtensionSessionLifecycle.directEntrySource(),
+      })
+      expect(sendResponse).toHaveBeenCalledWith({ ok: true })
+    },
+  )
 
   test('refreshes cached surfaces after an external pairing import', async () => {
     const importPairingAfterCompanionReady = mock(() =>

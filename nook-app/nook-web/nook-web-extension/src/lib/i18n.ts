@@ -67,7 +67,12 @@ export type ExtensionTranslationRequest =
   | {
       kind: ExtensionTranslationRequestKind.WithReplacements
       key: typeof I18N_KEYS.ExtensionBitwardenCloudSkipped
-      replacements: { duplicates: string; organization: string; deleted: string; unsupported: string }
+      replacements: {
+        duplicates: string
+        organization: string
+        deleted: string
+        unsupported: string
+      }
     }
   | {
       kind: ExtensionTranslationRequestKind.Selected

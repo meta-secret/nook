@@ -321,7 +321,9 @@ export class ExtensionSessionMessageDispatcher<SessionResponse> {
           generation !== this.operationGeneration
         ) {
           clearPending()
-          return err(new SessionOperationFailure(SessionOperationFailureKind.Expired))
+          return err(
+            new SessionOperationFailure(SessionOperationFailureKind.Expired),
+          )
         }
         const operationRequest = payloadResidency.request
         payloadResidency = { kind: SensitivePayloadResidencyKind.Cleared }
