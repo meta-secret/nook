@@ -90,12 +90,26 @@ export async function mockOffscreenBitwarden(options: {
   const socket = new WebSocket(offscreen.webSocketDebuggerUrl)
   const requests: string[] = []
   let rejectedRequests = 0
-  let nextId = 2
+  const stages = {
+    receivedPopup: false,
+    receivedSession: false,
+    manifestAvailable: false,
+    fetchStarted: false,
+  }
+  let nextId = 4
   await new Promise<void>((resolve, reject) => {
     socket.addEventListener('open', () => {
+      socket.send(JSON.stringify({ id: 0, method: 'Runtime.enable' }))
       socket.send(
         JSON.stringify({
           id: 1,
+          method: 'Runtime.addBinding',
+          params: { name: 'observeImportStage' },
+        }),
+      )
+      socket.send(
+        JSON.stringify({
+          id: 2,
           method: 'Fetch.enable',
           params: { patterns: [{ urlPattern: 'https://*' }] },
         }),
@@ -106,9 +120,56 @@ export async function mockOffscreenBitwarden(options: {
     )
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(String(event.data))
-      if (message.id === 1) {
+      if (
+        message.method === 'Runtime.bindingCalled' &&
+        message.params.name === 'observeImportStage'
+      ) {
+        switch (message.params.payload) {
+          case 'receivedPopup':
+            stages.receivedPopup = true
+            break
+          case 'receivedSession':
+            stages.receivedSession = true
+            break
+          case 'manifestAvailable':
+            stages.manifestAvailable = true
+            break
+          case 'fetchStarted':
+            stages.fetchStarted = true
+            break
+        }
+        return
+      }
+      if (message.id === 1 || message.id === 2) {
         if (message.error)
           reject(new Error('Could not enable provider interception'))
+        else if (message.id === 2)
+          socket.send(
+            JSON.stringify({
+              id: 3,
+              method: 'Runtime.evaluate',
+              params: {
+                expression: `(() => {
+            chrome.runtime.onMessage.addListener((message) => {
+              if (message?.type === 'nook:popup-bitwarden-import') observeImportStage('receivedPopup')
+              if (message?.type === 'nook:extension-session-bitwarden-import') observeImportStage('receivedSession')
+              return false
+            })
+            if (typeof chrome.runtime.getManifest === 'function' && chrome.runtime.getManifest().version) observeImportStage('manifestAvailable')
+            const fetch = window.fetch.bind(window)
+            window.fetch = (...args) => {
+              observeImportStage('fetchStarted')
+              return fetch(...args)
+            }
+          })()`,
+              },
+            }),
+          )
+        return
+      }
+      if (message.id === 3) {
+        if (message.error || message.result?.exceptionDetails)
+          reject(new Error('Could not install import stage observer'))
         else resolve()
         return
       }
@@ -140,6 +201,7 @@ export async function mockOffscreenBitwarden(options: {
     })
   })
   return {
+    stages,
     requests,
     get rejectedRequests() {
       return rejectedRequests

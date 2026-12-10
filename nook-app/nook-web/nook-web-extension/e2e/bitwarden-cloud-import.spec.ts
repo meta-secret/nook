@@ -43,17 +43,23 @@ async function expectImport(page: Page, provider: Fixture, expected: string) {
   await expect
     .poll(
       async () => {
+        const popup = await page.evaluate(() => ({
+          sent: document.documentElement.dataset.importSent === 'yes',
+          replied: document.documentElement.dataset.importReplied === 'yes',
+          sendFailed:
+            document.documentElement.dataset.importSendFailed === 'yes',
+        }))
         if (await locked.isVisible())
-          return { outcome: 'session-ended', ...stages() }
+          return { outcome: 'session-ended', ...popup, ...stages() }
         if (await rejected.isVisible())
-          return { outcome: 'rejected', ...stages() }
+          return { outcome: 'rejected', ...popup, ...stages() }
         if (
           await result
             .and(page.locator('[data-imported="' + expected + '"]'))
             .isVisible()
         )
           return { outcome: 'imported' }
-        return { outcome: 'pending', ...stages() }
+        return { outcome: 'pending', ...popup, ...stages() }
       },
       { timeout: 20_000 },
     )
@@ -62,6 +68,7 @@ async function expectImport(page: Page, provider: Fixture, expected: string) {
 
   function stages() {
     return {
+      ...provider.stages,
       completed: provider.requests,
       rejectedRequests: provider.rejectedRequests,
     }
@@ -112,6 +119,27 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
                   extensionId +
                   '/popup/index.html?intent=bitwarden-import',
               )
+              await popup.evaluate(() => {
+                const stages = document.documentElement.dataset
+                const send = chrome.runtime.sendMessage
+                chrome.runtime.sendMessage = new Proxy(send, {
+                  apply(target, receiver, args) {
+                    if (args[0]?.type !== 'nook:popup-bitwarden-import')
+                      return Reflect.apply(target, receiver, args)
+                    stages.importSent = 'yes'
+                    const reply = Reflect.apply(target, receiver, args)
+                    void Promise.resolve(reply).then(
+                      () => {
+                        stages.importReplied = 'yes'
+                      },
+                      () => {
+                        stages.importSendFailed = 'yes'
+                      },
+                    )
+                    return reply
+                  },
+                })
+              })
               const submit = popup.getByTestId('bitwarden-cloud-submit')
               await fillSourceCredentials(popup)
               await expect(submit).toBeDisabled()
