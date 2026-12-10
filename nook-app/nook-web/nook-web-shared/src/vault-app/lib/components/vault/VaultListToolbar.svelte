@@ -1,7 +1,9 @@
 <!--
 Top of the vault list in two rows. First the Secrets / Personal data section
-switch, with the item count and add button at its end. Then one bar: the search
-field and the section's type filters in a single frame.
+switch, the open section carrying its item count, and the add button at its
+end. Then one bar: the search field and the section's type filters in a single
+frame, shown once the section holds something. An empty section shows only the
+tabs: its own empty state leads with adding the first item.
 -->
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -24,6 +26,7 @@ field and the section's type filters in a single frame.
     definition,
     editRestriction,
     visibleItemCount,
+    sectionEmpty,
     searchPattern = $bindable(''),
     onSelectSection,
     onSelectTypeFilter,
@@ -33,6 +36,7 @@ field and the section's type filters in a single frame.
     definition: VaultSectionDefinition
     editRestriction: VaultEditRestriction
     visibleItemCount: number
+    sectionEmpty: boolean
     searchPattern?: string
     onSelectSection: (section: SecretCategory) => void
     onSelectTypeFilter: (filter: NookSecretTypeFilter) => void
@@ -85,7 +89,10 @@ field and the section's type filters in a single frame.
   })
 </script>
 
-<div class="nk-vault-toolbar flex flex-col gap-3" data-testid="secret-search-and-filter">
+<div
+  class="nk-vault-toolbar flex flex-col gap-3"
+  data-testid="secret-search-and-filter"
+>
   <div class="nk-section-bar">
     <div
       class="nk-section-tabs border-b-0"
@@ -105,13 +112,20 @@ field and the section's type filters in a single frame.
         >
           <Icon class="size-3.5" />
           {vault.t(section.copy.tabKey)}
+          {#if section.section === definition.section && vault.secretTotal > 0}
+            <!-- The open section's count; its label says it in full. -->
+            <span
+              class="nk-tab-count"
+              title={countLabel}
+              aria-label={countLabel}
+              data-testid="vault-secret-count">{vault.secretTotal}</span
+            >
+          {/if}
         </button>
       {/each}
     </div>
-    <div class="flex items-center gap-3 pb-1.5">
-      <span class="nk-label" data-testid="vault-secret-count">
-        {countLabel}
-      </span>
+    {#if !sectionEmpty}
+      <div class="flex items-center pb-1.5">
       <Button
         size="sm"
         data-testid="add-secret-btn"
@@ -122,48 +136,51 @@ field and the section's type filters in a single frame.
         <Plus class="size-3.5" />
         {vault.t(definition.copy.addKey)}
       </Button>
-    </div>
+      </div>
+    {/if}
   </div>
-  <div class="nk-filter-bar">
-    <label class="nk-search">
-      <Search
-        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <input
-        type="search"
-        bind:value={searchPattern}
-        data-testid="search-secrets"
-        placeholder={vault.t(definition.copy.searchKey)}
-        aria-label={vault.t(definition.copy.searchKey)}
-        class="flex h-10 w-full rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
-      />
-    </label>
-    <div
-      class="nk-chips nk-chips-track"
-      role="group"
-      aria-label={vault.t(definition.copy.filterGroupKey)}
-      data-testid="secret-type-filter"
-    >
-      <button
-        type="button"
-        class="nk-chip"
-        aria-pressed={vault.secretTypeFilter === definition.allFilter}
-        data-testid="secret-type-filter-all"
-        onclick={() => onSelectTypeFilter(definition.allFilter)}
+  {#if !sectionEmpty}
+    <div class="nk-filter-bar">
+      <label class="nk-search">
+        <Search
+          class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          bind:value={searchPattern}
+          data-testid="search-secrets"
+          placeholder={vault.t(definition.copy.searchKey)}
+          aria-label={vault.t(definition.copy.searchKey)}
+          class="flex h-10 w-full rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
+        />
+      </label>
+      <div
+        class="nk-chips nk-chips-track"
+        role="group"
+        aria-label={vault.t(definition.copy.filterGroupKey)}
+        data-testid="secret-type-filter"
       >
-        {vault.t(I18N_KEYS.VaultFilterAllTypes)}
-      </button>
-      {#each definition.types as entry (entry.filter)}
         <button
           type="button"
           class="nk-chip"
-          aria-pressed={vault.secretTypeFilter === entry.filter}
-          data-testid={`secret-type-filter-${entry.testId}`}
-          onclick={() => onSelectTypeFilter(entry.filter)}
+          aria-pressed={vault.secretTypeFilter === definition.allFilter}
+          data-testid="secret-type-filter-all"
+          onclick={() => onSelectTypeFilter(definition.allFilter)}
         >
-          {vault.t(entry.labelKey)}
+          {vault.t(I18N_KEYS.VaultFilterAllTypes)}
         </button>
-      {/each}
+        {#each definition.types as entry (entry.filter)}
+          <button
+            type="button"
+            class="nk-chip"
+            aria-pressed={vault.secretTypeFilter === entry.filter}
+            data-testid={`secret-type-filter-${entry.testId}`}
+            onclick={() => onSelectTypeFilter(entry.filter)}
+          >
+            {vault.t(entry.labelKey)}
+          </button>
+        {/each}
+      </div>
     </div>
-  </div>
+  {/if}
 </div>

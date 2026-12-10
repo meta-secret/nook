@@ -73,11 +73,14 @@
   } from '$app-wasm'
 
   import {
+    Import,
     SearchX,
     TriangleAlert,
     Vault,
     MousePointerClick,
+    Plus,
   } from '@lucide/svelte'
+  import { Button } from '$lib/components/ui/button'
   import type { VaultEditRestriction, VaultState } from '$lib/vault.svelte'
   import AddSecretForm from './AddSecretForm.svelte'
   import BackButton from './workspace/BackButton.svelte'
@@ -125,6 +128,7 @@
     onDeleteSecret,
     onGeneratePassword,
     onAddModeChange,
+    onImport,
   }: {
     vault: VaultState
     isSaving: boolean
@@ -141,6 +145,7 @@
     ) => Promise<SecretOperationResult<SecretMutationOutcome.Deleted>>
     onGeneratePassword: (options: PasswordGenerationOptions) => string
     onAddModeChange?: (args: SecretAddModeChange) => void
+    onImport: () => void
   } = $props()
 
   const editsBlocked = $derived(
@@ -240,6 +245,9 @@
     vault.secretQuery.trim() !== '' ||
       vault.secretTypeFilter !== sectionDefinition.allFilter,
   )
+  /** Nothing in the open section yet: no search or filters, and the empty
+   * state leads with adding the first item. */
+  const sectionEmpty = $derived(vault.secretTotal === 0 && !filtersNarrowed)
 
   function isSelected(id: string): boolean {
     return (
@@ -658,6 +666,7 @@
         definition={sectionDefinition}
         {editRestriction}
         {visibleItemCount}
+        {sectionEmpty}
         bind:searchPattern
         onSelectSection={selectSection}
         onSelectTypeFilter={selectTypeFilter}
@@ -696,6 +705,33 @@
               ? vault.t(I18N_KEYS.VaultDetailNoMatchBody)
               : vault.t(sectionDefinition.copy.emptyBodyKey)}
           </span>
+          {#if sectionEmpty}
+            <!-- The page's one lead: the first item. Importing is the
+                 smaller alternative, for secrets kept elsewhere. -->
+            <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                data-testid="add-secret-btn"
+                disabled={editsBlocked}
+                onclick={openAddSecret}
+              >
+                <Plus class="size-4" aria-hidden="true" />
+                {vault.t(sectionDefinition.copy.addKey)}
+              </Button>
+              {#if sectionDefinition.section === SecretCategory.Secrets}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="vault-empty-import"
+                  onclick={onImport}
+                >
+                  <Import class="size-3.5" aria-hidden="true" />
+                  {vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}
+                </Button>
+              {/if}
+            </div>
+          {/if}
         </div>
       {:else}
         <div

@@ -57,6 +57,7 @@ class ApiKeyCreation {
       onReplaceSecret: vi.fn(),
       onDeleteSecret: vi.fn(),
       onGeneratePassword: vi.fn(),
+      onImport: vi.fn(),
     })
     await fireEvent.click(view.getByTestId('add-secret-btn'))
     await fireEvent.click(view.getByTestId('item-type-api-key'))

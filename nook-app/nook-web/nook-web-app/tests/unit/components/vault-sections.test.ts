@@ -77,6 +77,7 @@ class VaultSectionsFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
     }
   }
 }
@@ -139,6 +140,34 @@ describe('vault section switch', () => {
     expect(
       view.getByTestId('secret-type-filter-all').getAttribute('aria-pressed'),
     ).toBe('true')
+  })
+
+  test('an empty vault leads with its first secret, not with search and filters', async () => {
+    const fixture = new VaultSectionsFixture()
+    fixture.vault.secrets = []
+    fixture.vault.secretTotal = 0
+    const props = fixture.props()
+    const view = render(SecretVault, props)
+
+    expect(view.queryAllByTestId('search-secrets')).toHaveLength(0)
+    expect(view.queryAllByTestId('secret-type-filter')).toHaveLength(0)
+    expect(view.queryAllByTestId('vault-secret-count')).toHaveLength(0)
+    // One add action, inside the empty state, with import beside it.
+    const add = view.getAllByTestId('add-secret-btn')
+    expect(add).toHaveLength(1)
+    const empty = view.getByTestId('vault-empty-search')
+    expect(add.every((button) => empty.contains(button))).toBe(true)
+    await fireEvent.click(view.getByTestId('vault-empty-import'))
+    expect(props.onImport).toHaveBeenCalledOnce()
+  })
+
+  test('the open section tab carries its item count', () => {
+    const fixture = new VaultSectionsFixture()
+    const view = render(SecretVault, fixture.props())
+
+    const count = view.getByTestId('vault-secret-count')
+    expect(count.textContent).toBe('1')
+    expect(view.getByTestId('vault-section-secrets').contains(count)).toBe(true)
   })
 
   test('keeps search and type filters in one bar, add beside the sections', () => {

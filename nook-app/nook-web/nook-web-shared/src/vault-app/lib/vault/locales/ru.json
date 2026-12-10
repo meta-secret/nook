@@ -1,6 +1,6 @@
 {
   "vault": {
-    "search_placeholder": "Поиск секретов...",
+    "search_placeholder": "Поиск секретов…",
     "filter_by_type": "Фильтр секретов по типу",
     "filter_all_types": "Все типы",
     "no_secrets": "Секреты не найдены",

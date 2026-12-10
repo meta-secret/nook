@@ -193,6 +193,15 @@
   }
   .nk-filter-bar .nk-chips-track .nk-chip {
     height: 100%;
+    border-right: 0;
+  }
+  /* Inside the bar the chosen filter is marked, not filled: the titanium
+   * edge underneath, as on the section tab, so the add button stays the
+   * only filled control on the page. */
+  .nk-filter-bar .nk-chip[aria-pressed="true"] {
+    background: transparent;
+    color: var(--foreground);
+    box-shadow: inset 0 -2px 0 var(--primary);
   }
   @container (width < 44rem) {
     .nk-filter-bar {
@@ -247,6 +256,11 @@
   .nk-section-tab[aria-selected="true"] {
     border-bottom-color: var(--primary);
     color: var(--foreground);
+  }
+  /* The open section's item count, a quiet number beside its name. */
+  .nk-tab-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
   }
   .nk-section-tab:focus-visible {
     outline: 2px solid var(--ring);

@@ -134,6 +134,7 @@ class PasskeyVaultDiscoveryFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
     }
   }
 

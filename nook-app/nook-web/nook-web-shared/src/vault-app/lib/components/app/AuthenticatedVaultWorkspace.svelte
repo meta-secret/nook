@@ -789,7 +789,7 @@ band, the scrolling page and the status line.
           : 'flex min-h-0 flex-1 flex-col'}
       >
         {#if section === WorkspaceSection.Vault}
-          <div class="flex min-h-0 flex-1 flex-col p-4 md:p-5">
+          <div class="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 md:px-5 md:pt-3 md:pb-5">
             {#key secretsEditorResetKey}
               <SecretVault
                 {vault}
@@ -809,6 +809,7 @@ band, the scrolling page and the status line.
                   id: Parameters<SecretVaultProps['onDeleteSecret']>[0],
                 ) => vault.handleDeleteSecret(id)}
                 onGeneratePassword={generate_password}
+                onImport={() => openSection(WorkspaceSection.Import)}
               />
             {/key}
           </div>

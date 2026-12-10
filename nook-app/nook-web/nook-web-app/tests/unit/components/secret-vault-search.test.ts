@@ -123,6 +123,7 @@ class SecretVaultSearchFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
     }
     return render(SecretVault, props)
   }
