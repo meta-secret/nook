@@ -506,12 +506,13 @@ mod tests {
             }
             import.accept(&serde_json::to_vec(page)?)?;
         }
-        assert!(import.accept(b"{").is_err());
+        let rejected = import.accept(b"{");
+        assert_eq!(rejected, Err(Error::InvalidResponse));
         let logout = import.sign_out("1.0")?.context("cleanup")?;
         assert_eq!(logout.method(), "DELETE");
         logout.validate_sign_out(br#"{"Code":1000}"#)?;
         assert!(logout.validate_sign_out(br#"{"Code":1001}"#).is_err());
-        assert!(import.finish().is_err());
+        assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         Ok(())
     }
 
@@ -554,8 +555,15 @@ mod tests {
             let mut fixture = Fixture::read()?;
             let mut import = fixture.unlocked()?;
             *fixture.items.pointer_mut(path).context("field")? = bad;
-            assert!(import.accept(&serde_json::to_vec(&fixture.items)?).is_err());
-            assert!(import.finish().is_err());
+            let page = serde_json::to_vec(&fixture.items)?;
+            let rejected = import.accept(&page);
+            let expected = match path {
+                "/Items/Total" => Error::InvalidResponse,
+                "/Items/RevisionsData/0/ContentFormatVersion" => Error::Unsupported,
+                _ => Error::DecryptionFailed,
+            };
+            assert_eq!(rejected, Err(expected));
+            assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         }
         let mut fixture = Fixture::read()?;
         let mut import = fixture.folder_import()?;
@@ -569,6 +577,7 @@ mod tests {
             import.accept(&serde_json::to_vec(&fixture.folders)?),
             Err(Error::InvalidResponse)
         );
+        assert!(matches!(import.finish(), Err(Error::InvalidResponse)));
         Ok(())
     }
 }
