@@ -1,3 +1,5 @@
+import { ExtensionSessionMessageType } from './extension-session-message-type'
+
 /**
  * The service worker announces on one dedicated broadcast channel whenever
  * what the extension holds changes: a vault update or pairing imported from
@@ -13,6 +15,8 @@ export const VAULT_REVISION_CHANNEL = 'nook:vault-revision'
 
 export enum VaultRevisionAnnouncement {
   Changed = 'changed',
+  /** The importing identity, protection or unlock lease is changing. */
+  SessionChanged = 'session-changed',
   /** A site page started or stopped showing an authenticator setup. */
   PageChanged = 'page-changed',
 }
@@ -28,6 +32,29 @@ export class VaultRevisionSignal {
 
   raise(): void {
     this.channel.postMessage(VaultRevisionAnnouncement.Changed)
+  }
+
+  sessionChanged(): void {
+    this.channel.postMessage(VaultRevisionAnnouncement.SessionChanged)
+  }
+
+  /** Close transient credential entry before an admitted session change begins. */
+  beforeSessionRequest(type: ExtensionSessionMessageType): void {
+    switch (type) {
+      case ExtensionSessionMessageType.Reset:
+      case ExtensionSessionMessageType.Lock:
+      case ExtensionSessionMessageType.BeginIdentityConnection:
+      case ExtensionSessionMessageType.CancelIdentityConnection:
+      case ExtensionSessionMessageType.ActivateIdentity:
+      case ExtensionSessionMessageType.JoinIdentity:
+      case ExtensionSessionMessageType.BeginPasskeySetup:
+      case ExtensionSessionMessageType.FinishPasskeySetup:
+      case ExtensionSessionMessageType.RecoverPasskey:
+      case ExtensionSessionMessageType.CreatePin:
+      case ExtensionSessionMessageType.UnlockPasskey:
+      case ExtensionSessionMessageType.UnlockPin:
+        this.sessionChanged()
+    }
   }
 
   raisePageChanged(): void {

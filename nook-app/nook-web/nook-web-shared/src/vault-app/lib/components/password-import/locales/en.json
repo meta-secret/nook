@@ -46,8 +46,10 @@
     "failed": "Bitwarden import failed: {error}",
     "result_imported": "Imported {count} records.",
     "result_skipped": "Skipped {unsupported} unsupported or incomplete items and {duplicates} duplicates.",
-    "open_extension": "Import directly with the Nook extension",
-    "extension_unavailable": "Could not open the Nook extension. Check that it is available in this browser."
+    "open_extension": "Import directly from Bitwarden Cloud",
+    "extension_unavailable": "Could not open the Nook extension. Check that it is available in this browser.",
+    "requires_extension": "Direct import uses the Nook browser extension to connect to Bitwarden and decrypt your vault locally. Install the extension to continue.",
+    "installer_unavailable": "Could not open the extension installer. Try again."
   },
   "keepassxc_import": {
     "source": "KeePassXC",

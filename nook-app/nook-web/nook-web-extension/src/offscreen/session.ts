@@ -5,6 +5,7 @@ import {
   ExtensionSessionSenderPolicy,
 } from './session-sender-policy'
 import type { BrowserRuntimeMessageValue } from '../lib/browser-runtime-message'
+import { VaultRevisionSignal, VAULT_REVISION_CHANNEL } from '../lib/vault-revision-signal'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
@@ -35,6 +36,8 @@ import {
 import { GoogleLoginSessionContinuations } from './google-login-continuation'
 import { vaultWasmStartup } from './vault-wasm-startup'
 import type { CompanionWasmSessionResponse } from '../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
+
+const vaultRevision = new VaultRevisionSignal(new BroadcastChannel(VAULT_REVISION_CHANNEL))
 
 const SESSION_DURATION_MS = 15 * 60 * 1000
 
@@ -136,6 +139,7 @@ async function activateSession(): Promise<DeviceResult> {
   const activeManager = await getManager()
   sessionExpiryLifecycle.activate(() => {
     bitwardenImportLifetime.revoke()
+    vaultRevision.sessionChanged()
     const expiredManager = managerAvailability
     managerAvailability = { kind: VaultManagerAvailabilityKind.Locked }
     if (expiredManager.kind === VaultManagerAvailabilityKind.Active) {
@@ -180,6 +184,7 @@ type SessionOperationResponse = Awaited<ReturnType<typeof handleSessionMessage>>
 async function handleMessage(
   message: ExtensionSessionRequest,
 ): Promise<SessionOperationResponse> {
+  vaultRevision.beforeSessionRequest(message.type)
   const args: HandleSessionMessageArgs = { message, context: operationContext }
   return handleSessionMessage(args)
 }
