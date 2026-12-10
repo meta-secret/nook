@@ -47,6 +47,11 @@
         "version": "1.0.0"
       },
       {
+        "name": "nook-integrations",
+        "manifest": "nook-app/nook-platform/nook-integrations/Cargo.toml",
+        "version": "1.0.0"
+      },
+      {
         "name": "nook-replication",
         "manifest": "nook-app/nook-platform/nook-replication/Cargo.toml",
         "version": "1.0.0"
