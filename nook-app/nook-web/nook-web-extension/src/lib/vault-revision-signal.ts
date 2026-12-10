@@ -54,6 +54,39 @@ export class VaultRevisionSignal {
       case ExtensionSessionMessageType.UnlockPasskey:
       case ExtensionSessionMessageType.UnlockPin:
         this.sessionChanged()
+        return
+      case ExtensionSessionMessageType.ClassifyGrantAuthority:
+      case ExtensionSessionMessageType.MigrateAuthProviders:
+      case ExtensionSessionMessageType.Status:
+      case ExtensionSessionMessageType.UnlockOptions:
+      case ExtensionSessionMessageType.ImportVault:
+      case ExtensionSessionMessageType.ConnectIdentityVault:
+      case ExtensionSessionMessageType.RefreshIdentityVaults:
+      case ExtensionSessionMessageType.UpdateVault:
+      case ExtensionSessionMessageType.ExportVaultEventLog:
+      case ExtensionSessionMessageType.BitwardenImport:
+      case ExtensionSessionMessageType.VaultSummary:
+      case ExtensionSessionMessageType.ListPasskeys:
+      case ExtensionSessionMessageType.ListLogins:
+      case ExtensionSessionMessageType.ListSiteSecrets:
+      case ExtensionSessionMessageType.RevealLogin:
+      case ExtensionSessionMessageType.RevealFocusedLogin:
+      case ExtensionSessionMessageType.ListPersonalRecords:
+      case ExtensionSessionMessageType.RevealPersonalFill:
+      case ExtensionSessionMessageType.ListAuthenticators:
+      case ExtensionSessionMessageType.AuthenticatorCode:
+      case ExtensionSessionMessageType.AuthenticatorEnrollPreview:
+      case ExtensionSessionMessageType.AuthenticatorEnrollCode:
+      case ExtensionSessionMessageType.AuthenticatorEnrollConfirm:
+      case ExtensionSessionMessageType.AuthenticatorBackupAttach:
+      case ExtensionSessionMessageType.PlanLoginSave:
+      case ExtensionSessionMessageType.PendingLoginSave:
+      case ExtensionSessionMessageType.CommitLoginSave:
+      case ExtensionSessionMessageType.DismissLoginSave:
+      case ExtensionSessionMessageType.CancelPasskey:
+      case ExtensionSessionMessageType.RegisterPasskey:
+      case ExtensionSessionMessageType.AssertPasskey:
+        return
     }
   }
 
