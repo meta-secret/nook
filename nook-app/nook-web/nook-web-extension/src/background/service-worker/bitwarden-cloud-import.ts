@@ -27,6 +27,7 @@ export async function routeBitwardenImport(
     popupUrl: chrome.runtime.getURL('popup/index.html'),
   }
   if (!isBitwardenImportPopup(origin)) return rejectedBitwardenImport
+  if (request.message.payload === undefined) return rejectedBitwardenImport
   const payload = readBitwardenSealedInput(request.message.payload)
   const sessionMessage: ExtensionSessionTransportRequest = {
     type: ExtensionSessionMessageType.BitwardenImport,
