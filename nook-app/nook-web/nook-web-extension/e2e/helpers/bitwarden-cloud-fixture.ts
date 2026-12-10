@@ -33,7 +33,7 @@ function fixtureResponse(
     }
   }
   if (url === identity + '/accounts/prelogin/password' && method === 'POST') {
-    if (JSON.parse(body).email === fixtureAccount.email) {
+    if (body === JSON.stringify({ email: fixtureAccount.email })) {
       return JSON.stringify({
         kdfSettings: { kdfType: 0, iterations: 100000 },
         salt: fixtureAccount.email,
