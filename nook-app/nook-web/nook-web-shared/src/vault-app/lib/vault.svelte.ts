@@ -34,6 +34,8 @@ import type {
 import * as providersActions from "$lib/vault/providers.svelte";
 import * as localLoginActions from "$lib/vault/local-login";
 import * as syncActions from "$lib/vault/sync.svelte";
+import { VaultOAuthActions } from "$lib/vault/oauth";
+import { I18N_KEYS } from "../../generated/i18n-keys";
 import * as architectureActions from "$lib/vault/architecture";
 import * as sessionActions from "$lib/vault/session";
 import * as uiActions from "$lib/vault/ui";
@@ -478,6 +480,27 @@ export class VaultState extends VaultRuntimeState {
 
   async manualSync() {
     return new syncActions.VaultSyncActions(this).manualSync();
+  }
+
+  /** Drive rejected the saved Google sign-in, so the error bar offers a new one. */
+  get driveSignInExpired(): boolean {
+    return (
+      this.errorMsg !== "" &&
+      this.errorMsg === this.t(I18N_KEYS.AuthStorageGoogleDriveSignInExpired)
+    );
+  }
+
+  /** Sign the saved Drive folders in to Google again, then sync them. */
+  async renewDriveSignIn(): Promise<void> {
+    const renewed = await new VaultOAuthActions(this).renewDriveSignIns();
+    if (renewed.isErr()) {
+      this.errorMsg = this.t(renewed.error.translationKey);
+      return;
+    }
+    this.dismissError();
+    const synchronized = await this.manualSync();
+    if (synchronized.isErr())
+      this.errorMsg = this.t(synchronized.error.translationKey);
   }
 
   /** Sync local event log with one provider. */

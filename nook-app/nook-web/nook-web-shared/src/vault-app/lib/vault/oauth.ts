@@ -33,6 +33,7 @@ import {
   type ProviderDraft,
 } from "$app-wasm";
 import {
+  GoogleAccountHint,
   GoogleAccountIdentities,
   GoogleDriveOAuthScope,
   GoogleOAuthPrompt,
@@ -568,6 +569,49 @@ export class VaultOAuthActions {
     const saved = await this.putSignInOnSavedRows(granted);
     if (saved.isErr()) return err(saved.error);
     state.applyActiveProviderCredentials();
+    return ok(OAuthOperationOutcome.GoogleTokensApplied);
+  }
+
+  /** Saved Google Drive rows, one per vault folder. */
+  private savedDriveProviders(): GoogleDriveProvider[] {
+    const drives: GoogleDriveProvider[] = [];
+    for (const { provider } of this.state.syncProviders) {
+      if (provider.type !== "oauth-file" || provider.preset !== "google-drive")
+        continue;
+      if (drives.some((drive) => drive.folderId === provider.folderId))
+        continue;
+      drives.push(provider);
+    }
+    return drives;
+  }
+
+  /**
+   * Sign every saved Drive folder in to Google again after Drive rejected its
+   * token. Google's window opens only from a click, so the person asks for it;
+   * the rows keep the new tokens and earlier grants.
+   */
+  async renewDriveSignIns(): Promise<
+    Result<OAuthOperationOutcome, OAuthFailure | VaultStorageFailure>
+  > {
+    for (const drive of this.savedDriveProviders()) {
+      const tokenRequest: Parameters<
+        typeof googleOAuthSession.requestGoogleAccessToken
+      >[0] = {
+        prompt: GoogleOAuthPrompt.Default,
+        scope: GoogleDriveOAuthScope.VaultFolder,
+        accountHint: GoogleAccountHint.of(drive.account),
+        includeGrantedScopes: true,
+      };
+      const tokens =
+        await googleOAuthSession.requestGoogleAccessToken(tokenRequest);
+      if (tokens.isErr()) return err(tokens.error);
+      const adoption: GoogleProviderTokenAdoption = {
+        drive,
+        tokens: tokens.value,
+      };
+      const kept = await this.adoptGoogleProviderTokens(adoption);
+      if (kept.isErr()) return err(kept.error);
+    }
     return ok(OAuthOperationOutcome.GoogleTokensApplied);
   }
 

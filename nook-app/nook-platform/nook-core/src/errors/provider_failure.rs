@@ -66,6 +66,8 @@ pub enum ProviderFailureCode {
     InviteAlreadyUsed,
     /// The selected repository was not visible to this token.
     GitHubRepositoryNotFound,
+    /// Google Drive rejected the stored sign-in: it expired or was revoked.
+    GoogleDriveSignInExpired,
 }
 
 impl ProviderFailureCode {
@@ -83,6 +85,8 @@ impl ProviderFailureCode {
             Self::InviteAlreadyUsed
         } else if message.contains(keys::AuthStorageKey::GithubTokenRejected.as_str()) {
             Self::GitHubTokenRejected
+        } else if message.contains(keys::AuthStorageKey::GoogleDriveSignInExpired.as_str()) {
+            Self::GoogleDriveSignInExpired
         } else if message.contains(keys::ErrorsKey::S3KeyAccessDenied.as_str()) {
             Self::S3KeyAccessDenied
         } else if message.contains(keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str()) {
@@ -98,6 +102,9 @@ impl ProviderFailureCode {
     pub const fn translation_key(self, operation_failed: &str) -> &str {
         match self {
             Self::GitHubTokenRejected => keys::AuthStorageKey::GithubTokenRejected.as_str(),
+            Self::GoogleDriveSignInExpired => {
+                keys::AuthStorageKey::GoogleDriveSignInExpired.as_str()
+            }
             Self::S3KeyAccessDenied => keys::ErrorsKey::S3KeyAccessDenied.as_str(),
             Self::VaultFolderHoldsAnotherVault => {
                 keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str()
@@ -183,7 +190,8 @@ impl ProviderFailureCause {
     #[must_use]
     pub fn classify(message: &str) -> Self {
         match ProviderFailureCode::classify(message) {
-            ProviderFailureCode::GitHubTokenRejected => Self::Unauthorized,
+            ProviderFailureCode::GitHubTokenRejected
+            | ProviderFailureCode::GoogleDriveSignInExpired => Self::Unauthorized,
             ProviderFailureCode::GitHubRepositoryNotFound => Self::NotFound,
             ProviderFailureCode::S3KeyAccessDenied => Self::Forbidden,
             ProviderFailureCode::VaultFolderHoldsAnotherVault
@@ -364,6 +372,11 @@ mod tests {
                 ProviderFailureCause::Unauthorized,
             ),
             (
+                keys::AuthStorageKey::GoogleDriveSignInExpired.as_str(),
+                ProviderFailureCode::GoogleDriveSignInExpired,
+                ProviderFailureCause::Unauthorized,
+            ),
+            (
                 keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str(),
                 ProviderFailureCode::VaultFolderHoldsAnotherVault,
                 ProviderFailureCause::Other,
@@ -464,6 +477,10 @@ mod tests {
             (
                 keys::AuthStorageKey::GithubTokenRejected.as_str(),
                 keys::AuthStorageKey::GithubTokenRejected.as_str(),
+            ),
+            (
+                keys::AuthStorageKey::GoogleDriveSignInExpired.as_str(),
+                keys::AuthStorageKey::GoogleDriveSignInExpired.as_str(),
             ),
             (
                 keys::AuthStorageKey::VaultFolderHoldsAnotherVault.as_str(),

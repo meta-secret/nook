@@ -56,6 +56,9 @@ impl DriveStorageClient<'_> {
 
     fn drive_error(request: DriveStorageClientDriveError<'_>) -> NookError {
         let DriveStorageClientDriveError { status, body } = request;
+        if status == StatusCode::UNAUTHORIZED {
+            return NookError::GoogleDriveSignInExpired;
+        }
         NookError::Drive(format!(
             "Google Drive API responded with status {status}{}",
             if body.is_empty() {
@@ -75,11 +78,6 @@ impl DriveStorageClient<'_> {
             .header(USER_AGENT, "nook-wasm")
             .send()
             .await?;
-        if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(NookError::Drive(
-                "Google Drive rejected the access token (401). Sign in again.".to_owned(),
-            ));
-        }
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
@@ -161,6 +159,13 @@ mod tests {
             DriveStorageClient::drive_error(DriveStorageClientDriveError { status: StatusCode::SERVICE_UNAVAILABLE, body: "" }),
             NookError::Drive(message)
                 if message == "Google Drive API responded with status 503 Service Unavailable"
+        ));
+        assert!(matches!(
+            DriveStorageClient::drive_error(DriveStorageClientDriveError {
+                status: StatusCode::UNAUTHORIZED,
+                body: "expired"
+            }),
+            NookError::GoogleDriveSignInExpired
         ));
     }
 }

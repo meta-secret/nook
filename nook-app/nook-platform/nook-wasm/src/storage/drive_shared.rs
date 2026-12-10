@@ -53,6 +53,9 @@ pub(crate) struct DriveStorageClientShareFolderWithEmail<'a> {
 impl DriveStorageClient<'_> {
     fn shared_drive_error(request: DriveStorageClientSharedDriveError<'_>) -> NookError {
         let DriveStorageClientSharedDriveError { status, body } = request;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return NookError::GoogleDriveSignInExpired;
+        }
         NookError::Drive(format!(
             "Google Drive API responded with status {status}{}",
             if body.is_empty() {

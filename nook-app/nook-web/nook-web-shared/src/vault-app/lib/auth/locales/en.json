@@ -32,6 +32,7 @@
     "sync_failed": "Sync failed for this provider.",
     "vault_folder_holds_another_vault": "This vault's folder on the sync provider holds another vault's events, so it was not synced.",
     "github_token_rejected": "GitHub rejected this token (401). Check that it is active and has access to the selected repository.",
+    "google_drive_sign_in_expired": "Your Google Drive sign-in has expired. Sign in with Google to keep syncing.",
     "duplicate_sync_provider": "This sync provider is already connected with the same storage target.",
     "keyring_not_found": "No keyring was found on this provider. Choose another provider.",
     "vault_not_in_this_keyring": "This keyring can't open this vault on this browser. Open it from the keyring that holds it.",
