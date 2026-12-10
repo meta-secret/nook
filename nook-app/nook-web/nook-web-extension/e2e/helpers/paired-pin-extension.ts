@@ -117,7 +117,11 @@ export async function exerciseConcurrentSessionStatus({
 
 export async function launchPairedPinExtension(
   testInfo: TestInfo,
-  options?: { vaultName?: string; pin?: string },
+  options?: {
+    vaultName?: string
+    pin?: string
+    chromiumArgs?: readonly string[]
+  },
 ): Promise<PairedPinExtension> {
   const [vaultName = 'Mock auth vault'] = [options?.vaultName]
   const [pin = MOCK_AUTH_DEFAULT_PIN] = [options?.pin]
@@ -141,6 +145,7 @@ export async function launchPairedPinExtension(
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
       REAL_SIDE_PANEL_BROWSER_ARG,
+      ...(options?.chromiumArgs ?? []),
     ],
   })
   try {
