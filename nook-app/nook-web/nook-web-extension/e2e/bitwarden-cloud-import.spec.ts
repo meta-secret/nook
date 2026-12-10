@@ -32,6 +32,42 @@ async function fillSourceCredentials(page: Page): Promise<void> {
     .fill(fixtureAccount.masterPassword)
 }
 
+type Fixture = Awaited<ReturnType<typeof mockOffscreenBitwarden>>
+
+/** Report only the terminal surface and provider stages. No messages, form
+ * values, response bodies or page text enter the assertion diagnostic. */
+async function expectImport(page: Page, provider: Fixture, expected: string) {
+  const result = page.getByTestId('bitwarden-cloud-result')
+  const rejected = page.getByTestId('bitwarden-cloud-error')
+  const locked = page.getByTestId('bitwarden-cloud-session-ended')
+  await expect
+    .poll(
+      async () => {
+        if (await locked.isVisible())
+          return { outcome: 'session-ended', ...stages() }
+        if (await rejected.isVisible())
+          return { outcome: 'rejected', ...stages() }
+        if (
+          await result
+            .and(page.locator('[data-imported="' + expected + '"]'))
+            .isVisible()
+        )
+          return { outcome: 'imported' }
+        return { outcome: 'pending', ...stages() }
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual({ outcome: 'imported' })
+  return result
+
+  function stages() {
+    return {
+      completed: provider.requests,
+      rejectedRequests: provider.errors.length,
+    }
+  }
+}
+
 test('imports a personal Bitwarden login into a paired vault and skips it on retry', async ({
   browserName,
 }, testInfo) => {
@@ -82,10 +118,7 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
               await popup.getByRole('radio', { name: vaultName }).check()
               expect(provider.requests).toEqual([])
               await submit.click()
-              const result = popup.getByTestId('bitwarden-cloud-result')
-              await expect(result).toHaveAttribute('data-imported', '1', {
-                timeout: 20_000,
-              })
+              const result = await expectImport(popup, provider, '1')
               await expect(
                 popup.getByTestId('bitwarden-cloud-master-password'),
               ).toHaveValue('')
@@ -95,9 +128,7 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
 
               await fillSourceCredentials(popup)
               await submit.click()
-              await expect(result).toHaveAttribute('data-imported', '0', {
-                timeout: 20_000,
-              })
+              await expectImport(popup, provider, '0')
               await expect(result).toHaveAttribute(
                 'data-skipped-duplicates',
                 '1',
