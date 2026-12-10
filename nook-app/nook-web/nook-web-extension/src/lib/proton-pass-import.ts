@@ -3,7 +3,6 @@ import { NookProtonPassImportEnvelope } from '../../../nook-web-shared/src/vault
 import { extensionWasmRuntime } from './nook-wasm'
 import { ProtonPassPopupImport } from './proton-pass-popup-import'
 import type { ProtonPassImportMessage } from './bitwarden-import-wire'
-export { BitwardenCloudOutcome as ProtonPassOutcome } from './bitwarden-import-wire'
 
 const dependencies: ConstructorParameters<typeof ProtonPassPopupImport>[0] = {
   async seal({ input, signal }) {
