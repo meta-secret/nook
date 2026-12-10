@@ -5,10 +5,6 @@
 )]
 //! Transaction-bound persistence for admitted event graphs.
 use crate::NookError;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use crate::storage::indexed_db::StoredStringRecord;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use nook_core::GenesisImportRequest;
 use nook_core::LocalEventBytes;
 use nook_core::{EventGraph, EventId, LocalEventStore};
 use std::collections::BTreeSet;

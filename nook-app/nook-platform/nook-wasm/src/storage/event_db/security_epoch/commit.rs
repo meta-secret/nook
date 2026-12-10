@@ -1,5 +1,10 @@
 //! Commit admitted local appends and remote unions in the preparing transaction.
-use super::*;
+use super::{
+    EventBytes, EventId, EventString, LocalEventBytes, LocalEventStore, NookError,
+    PersistedEventIds, PreparedEventAppend, PreparedRemoteUnion, TransactionEvents,
+    VaultEventPersistence,
+};
+
 impl PreparedEventAppend<'_, '_> {
     pub(super) async fn commit(self) -> Result<Vec<String>, NookError> {
         self.commit_with_signal(None).await
@@ -152,12 +157,18 @@ impl PreparedRemoteUnion<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser {
-    use super::*;
+    use super::super::{
+        AppendKind, EpochPairAppend, EventAppend, EventTransaction, InventoryCoverage,
+        RemoteEventUnion,
+    };
+    use super::{EventId, EventString, LocalEventBytes, NookError, VaultEventPersistence};
+    use crate::storage::indexed_db::StoredStringRecord;
     use nook_core::{
-        DeviceId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, Sha256Hex,
-        SigningIdentity, StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
+        DeviceId, EpochMetadataState, GenesisImportPayload, GenesisImportRequest, IsoTimestamp,
+        Sha256Hex, SigningIdentity, StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
         VaultOperation,
     };
+    use std::collections::BTreeSet;
     use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
 

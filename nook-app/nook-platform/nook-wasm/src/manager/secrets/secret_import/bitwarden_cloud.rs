@@ -18,7 +18,7 @@ use nook_integrations::bitwarden::{
 use nook_integrations::proton_pass::ProtonRequest;
 use serde::{Deserialize, Serialize};
 use std::mem;
-use wasm_bindgen::{JsCast, JsError, JsValue, prelude::wasm_bindgen};
+use wasm_bindgen::{JsCast, JsError, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortSignal, Headers, ReadableStreamDefaultReader, ReadableStreamReadResult, Request,
@@ -37,23 +37,34 @@ pub enum NookBitwardenCloudRegion {
     Eu,
 }
 
-/// A recognized, locally classified incompatibility. Provider error bodies never reach the UI.
+/// Only these two failure categories cross the extension boundary.
 #[wasm_bindgen]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NookBitwardenCloudFailure {
     UnsupportedUnlock,
+    Rejected,
 }
 
-impl NookBitwardenCloudFailure {
-    fn from_plan_error(error: &BitwardenDirectImportError) -> JsValue {
+impl From<BitwardenDirectImportError> for NookBitwardenCloudFailure {
+    fn from(error: BitwardenDirectImportError) -> Self {
         match error {
-            BitwardenDirectImportError::UnsupportedUnlock => Self::UnsupportedUnlock.into(),
+            BitwardenDirectImportError::UnsupportedUnlock => Self::UnsupportedUnlock,
             BitwardenDirectImportError::InvalidResponse
             | BitwardenDirectImportError::AccountMismatch
-            | BitwardenDirectImportError::DecryptionFailed => {
-                NookBitwardenCloudFailure::failure().into()
-            }
+            | BitwardenDirectImportError::DecryptionFailed => Self::Rejected,
         }
+    }
+}
+
+impl From<JsError> for NookBitwardenCloudFailure {
+    fn from(_: JsError) -> Self {
+        Self::Rejected
+    }
+}
+
+impl From<NookError> for NookBitwardenCloudFailure {
+    fn from(_: NookError) -> Self {
+        Self::Rejected
     }
 }
 
@@ -482,19 +493,15 @@ impl NookVaultManager {
         source: NookBitwardenCloudImport,
         master_password: String,
         signal: &AbortSignal,
-    ) -> Result<NookImportResult, JsValue> {
+    ) -> Result<NookImportResult, NookBitwardenCloudFailure> {
         let password = Zeroizing::new(master_password);
         if signal.aborted() {
-            return Err(NookBitwardenCloudFailure::failure().into());
+            return Err(NookBitwardenCloudFailure::Rejected);
         }
         let NookBitwardenCloudImport { grant, snapshot } = source;
         grant
-            .revalidate(
-                &ExtensionPairingDatabase::read_all()
-                    .await
-                    .map_err(JsError::from)?,
-            )
-            .map_err(|_| NookBitwardenCloudFailure::failure())?;
+            .revalidate(&ExtensionPairingDatabase::read_all().await?)
+            .map_err(|_| NookBitwardenCloudFailure::Rejected)?;
         self.admit_cloud_destination(&grant).await?;
         let mut plan = BitwardenVaultSync {
             email: &snapshot.email,
@@ -503,15 +510,14 @@ impl NookVaultManager {
             prelogin_json: &snapshot.prelogin,
             sync_json: &snapshot.sync,
         }
-        .plan()
-        .map_err(|error| NookBitwardenCloudFailure::from_plan_error(&error))?;
+        .plan()?;
         drop(password);
         drop(snapshot);
         let access = CloudWriteAdmission {
             grant,
             signal: signal.clone(),
         };
-        access.check_lock().map_err(JsError::from)?;
+        access.check_lock()?;
         let items = mem::take(&mut plan.items);
         let source = SecretImportSource::Bitwarden;
         self.prepare_secret_import(items, source)
@@ -548,6 +554,29 @@ mod tests {
     use web_sys::AbortController;
     use web_sys::{RequestCache, RequestCredentials, RequestInit, RequestRedirect};
     use zeroize::Zeroizing;
+
+    #[wasm_bindgen_test]
+    fn only_unsupported_unlock_gets_a_distinct_public_failure() {
+        use nook_integrations::bitwarden::BitwardenDirectImportError;
+        assert_eq!(
+            NookBitwardenCloudFailure::from(BitwardenDirectImportError::UnsupportedUnlock),
+            NookBitwardenCloudFailure::UnsupportedUnlock
+        );
+        for error in [
+            BitwardenDirectImportError::AccountMismatch,
+            BitwardenDirectImportError::InvalidResponse,
+            BitwardenDirectImportError::DecryptionFailed,
+        ] {
+            assert_eq!(
+                NookBitwardenCloudFailure::from(error),
+                NookBitwardenCloudFailure::Rejected
+            );
+        }
+        assert_eq!(
+            NookBitwardenCloudFailure::from(JsError::new("synthetic provider detail")),
+            NookBitwardenCloudFailure::Rejected
+        );
+    }
 
     struct CloudFixture;
 
