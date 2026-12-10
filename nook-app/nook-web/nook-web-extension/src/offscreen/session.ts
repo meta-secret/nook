@@ -164,13 +164,14 @@ async function activateSession(): Promise<DeviceResult> {
 }
 
 const operationContext: SessionOperationContext = {
-  bitwardenImportSignal: () => bitwardenImportLifetime.signal,
+  bitwardenImportLifetime,
   ensureWasm,
   getManager,
   activateSession,
   deviceResult,
   resetOperations: (error) => {
-    bitwardenImportLifetime.revoke()
+    if (error.kind === SessionOperationFailureKind.Locked)
+      bitwardenImportLifetime.revoke()
     sessionMessageDispatcher.replaceOperations(error)
   },
 }
@@ -222,12 +223,15 @@ chrome.runtime.onMessage.addListener(
       return false
     const source = new ExtensionSessionSenderPolicy(sender).kind()
     if (
-      (message.type === ExtensionSessionMessageType.Lock &&
-        source !== ExtensionSessionSenderKind.Other) ||
-      (message.type === ExtensionSessionMessageType.Reset &&
-        source === ExtensionSessionSenderKind.ServiceWorker)
+      message.type === ExtensionSessionMessageType.Lock &&
+      source !== ExtensionSessionSenderKind.Other
     )
       bitwardenImportLifetime.revoke()
+    if (
+      message.type === ExtensionSessionMessageType.Reset &&
+      source === ExtensionSessionSenderKind.ServiceWorker
+    )
+      bitwardenImportLifetime.beginVaultReset()
     return false
   },
 )
