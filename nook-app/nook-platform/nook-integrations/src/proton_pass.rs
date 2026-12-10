@@ -80,19 +80,19 @@ impl Pages {
         if current > 100 {
             return Err(Error::LimitExceeded);
         }
-        if let Some(n) = total {
-            if self.total.replace(n).is_some_and(|previous| previous != n) {
-                return Err(Error::InvalidResponse);
-            }
+        if let Some(n) = total
+            && self.total.replace(n).is_some_and(|previous| previous != n)
+        {
+            return Err(Error::InvalidResponse);
         }
         let more = next.is_some_and(|s| !s.is_empty());
         if self.total.is_some_and(|n| count > n || more != (count < n)) {
             return Err(Error::InvalidResponse);
         }
-        if let Some(cursor) = next.filter(|s| !s.is_empty()) {
-            if current == 0 || cursor.len() > 1024 || !self.seen.insert(cursor.to_owned()) {
-                return Err(Error::InvalidResponse);
-            }
+        if let Some(cursor) = next.filter(|s| !s.is_empty())
+            && (current == 0 || cursor.len() > 1024 || !self.seen.insert(cursor.to_owned()))
+        {
+            return Err(Error::InvalidResponse);
         }
         Ok(more)
     }
@@ -154,7 +154,7 @@ impl Vault {
                 None => self.keys.get(&row.key_rotation),
             }
             .ok_or(Error::InvalidResponse)?;
-            let key = wrapping.unwrap_key(&row.folder_key, b"key.folder.pass.proton")?;
+            let key = wrapping.unwrap_key(&row.wrapped_key, b"key.folder.pass.proton")?;
             let data = key.open(&row.content, b"content.folder.pass.proton")?;
             FolderData::decode(data.as_slice()).map_err(|_| Error::InvalidResponse)?;
             opened.insert(id, (row.key_rotation, key));
@@ -190,7 +190,7 @@ impl Vault {
             }
             .ok_or(Error::InvalidResponse)?;
             let key = parent.unwrap_key(
-                item.item_key.as_deref().ok_or(Error::Unsupported)?,
+                item.wrapped_key.as_deref().ok_or(Error::Unsupported)?,
                 b"itemkey",
             )?;
             let plaintext = key.open(&item.content, b"itemcontent")?;
@@ -383,11 +383,11 @@ impl ProtonImport {
     }
 
     fn folders(&mut self, rows: protocol::Folders) -> Result<Stage, Error> {
-        let count = rows.folders.len();
+        let count = rows.entries.len();
         if self.vault.folders.len() + count > 1024 {
             return Err(Error::LimitExceeded);
         }
-        for row in rows.folders {
+        for row in rows.entries {
             Vault::admit_id(&row.id)?;
             if self.vault.folders.insert(row.id.clone(), row).is_some() {
                 return Err(Error::InvalidResponse);
