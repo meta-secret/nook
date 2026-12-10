@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import {
   cleanup,
   fireEvent,
@@ -58,6 +59,8 @@ class ApiKeyCreation {
       onDeleteSecret: vi.fn(),
       onGeneratePassword: vi.fn(),
       onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     })
     await fireEvent.click(view.getByTestId('add-secret-btn'))
     await fireEvent.click(view.getByTestId('item-type-api-key'))

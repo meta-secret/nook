@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -78,6 +79,8 @@ class VaultSectionsFixture {
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
       onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
   }
 }
@@ -254,6 +257,19 @@ describe('vault section switch', () => {
 
     expect(view.getByTestId('add-secret-panel')).toBeInstanceOf(HTMLElement)
     expect(document.documentElement.scrollTop).toBe(0)
+  })
+
+  test('opens the type picker once for each Add from the page header', async () => {
+    const fixture = new VaultSectionsFixture()
+    const addEntry = new SecretAddEntry()
+    const view = render(SecretVault, { ...fixture.props(), addEntry })
+    expect(view.queryByTestId('add-secret-panel')).not.toBeTruthy()
+
+    addEntry.request()
+    await tick()
+
+    expect(view.getByTestId('add-secret-panel')).toBeInstanceOf(HTMLElement)
+    expect(addEntry.take()).toBe(false)
   })
 
   test('offers only the open section types in the add picker', async () => {

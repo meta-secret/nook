@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { cleanup, fireEvent, render } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -124,6 +125,8 @@ class SecretVaultSearchFixture {
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
       onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
     return render(SecretVault, props)
   }

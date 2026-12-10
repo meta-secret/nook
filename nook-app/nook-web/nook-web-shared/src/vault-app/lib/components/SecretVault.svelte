@@ -98,6 +98,7 @@
     SecretExposure,
   } from '$lib/vault/secret-exposure'
   import { onDestroy, untrack } from 'svelte'
+  import type { SecretAddEntry } from './vault/secret-add-entry.svelte'
   import {
     SecretTypeSelectionKind,
     type SecretTypeSelection,
@@ -128,7 +129,8 @@
     onGeneratePassword,
     onAddModeChange,
     onImport,
-    listEmpty = $bindable(false),
+    onListEmptyChange,
+    addEntry,
   }: {
     vault: VaultState
     isSaving: boolean
@@ -147,7 +149,9 @@
     onAddModeChange?: (args: SecretAddModeChange) => void
     onImport: () => void
     /** Whether the open section is empty, for the header to hide its Add. */
-    listEmpty?: boolean
+    onListEmptyChange: (empty: boolean) => void
+    /** The header's Add, which opens this list's type picker. */
+    addEntry: SecretAddEntry
   } = $props()
 
   const editsBlocked = $derived(
@@ -251,7 +255,10 @@
    * state leads with adding the first item. */
   const sectionEmpty = $derived(vault.secretTotal === 0 && !filtersNarrowed)
   $effect(() => {
-    listEmpty = sectionEmpty
+    onListEmptyChange(sectionEmpty)
+  })
+  $effect(() => {
+    if (addEntry.take()) untrack(openAddSecret)
   })
 
   function isSelected(id: string): boolean {
@@ -303,7 +310,7 @@
   }
 
   /** Opens the add form; the vault's header bar calls it for its Add. */
-  export function openAddSecret(): void {
+  function openAddSecret(): void {
     if (editsBlocked) return
     editLoadSequence += 1
     releaseEditingItem()

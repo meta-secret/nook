@@ -1,4 +1,5 @@
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
@@ -135,6 +136,8 @@ class PasskeyVaultDiscoveryFixture {
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
       onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
   }
 

@@ -43,6 +43,7 @@ band, the scrolling page and the status line.
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
+  import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
   import VaultAdmin from '$lib/components/VaultAdmin.svelte'
   import IdentityKeysPage from '$lib/components/identity-control/IdentityKeysPage.svelte'
   import VaultExtensionControl from './VaultExtensionControl.svelte'
@@ -130,7 +131,8 @@ band, the scrolling page and the status line.
 
   const appVersion = '0.1.0'
   let secretsAddOpen = $state(false)
-  let secretVault = $state<ReturnType<typeof SecretVault>>()
+  // The header's Add opens the secret list's type picker.
+  const secretAddEntry = new SecretAddEntry()
   /** Until the list says otherwise the header offers no Add: an empty
    * section leads with its own. */
   let vaultListEmpty = $state(true)
@@ -791,7 +793,7 @@ band, the scrolling page and the status line.
               data-testid="add-secret-btn"
               disabled={vaultAddBlocked}
               {...vaultAddTitle}
-              onclick={() => secretVault?.openAddSecret()}
+              onclick={() => secretAddEntry.request()}
             >
               <Plus class="size-4" aria-hidden="true" />
               {vaultAddLabel}
@@ -834,8 +836,8 @@ band, the scrolling page and the status line.
           <div class="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 md:px-5 md:pt-3 md:pb-5">
             {#key secretsEditorResetKey}
               <SecretVault
-                bind:this={secretVault}
-                bind:listEmpty={vaultListEmpty}
+                addEntry={secretAddEntry}
+                onListEmptyChange={(empty: boolean) => (vaultListEmpty = empty)}
                 {vault}
                 isSaving={vault.isSaving}
                 editRestriction={vault.editRestriction}
