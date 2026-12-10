@@ -18,7 +18,6 @@ const dependencies: ConstructorParameters<typeof BitwardenPopupImport>[0] = {
     return NookBitwardenImportEnvelope.seal_js(
       input.vaultStoreId,
       NookBitwardenCloudRegion[input.region],
-      input.email,
       input.clientId,
       input.clientSecret,
       input.masterPassword,

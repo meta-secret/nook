@@ -342,15 +342,14 @@
     },
     "bitwarden_cloud": {
       "title": "Import from Bitwarden Cloud",
-      "description": "Import personal logins from Bitwarden accounts that use V1 encryption. Nook decrypts them in this extension. V2 encryption, organization, archived and deleted items, attachments, and passkeys are unsupported.",
+      "description": "Personal logins with V1 encryption only. Nook decrypts locally and skips organization, archived and deleted items, attachments and passkeys.",
       "destination": "Destination Nook vault",
       "region": "Bitwarden account region",
-      "region_us": "United States (.com)",
-      "region_eu": "European Union (.eu)",
-      "email": "Bitwarden account email",
-      "client_id": "Personal API client ID",
-      "client_secret": "Personal API client secret",
-      "key_help": "Find your personal API key in Bitwarden",
+      "region_us": "US (.com)",
+      "region_eu": "EU (.eu)",
+      "client_id": "Client ID (client_id)",
+      "client_secret": "Client secret (client_secret)",
+      "key_help": "Open Bitwarden keys",
       "master_password": "Bitwarden master password",
       "master_password_hint": "Used only in this extension to unlock the encrypted Bitwarden vault.",
       "submit": "Import personal logins",
@@ -362,7 +361,8 @@
       "none_imported": "No personal logins were imported. Only items with supported V1 encryption can be copied.",
       "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault.",
       "session_ended": "Your Nook session changed. Start a new import to check the unlocked identity again.",
-      "restart": "Start a new import"
+      "restart": "Start a new import",
+      "key_instructions": "Choose “View API key” and verify your identity in Bitwarden. Copy client_id and client_secret below."
     }
   }
 }
