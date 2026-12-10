@@ -256,6 +256,22 @@ export async function openIdentityPanel(page: Page): Promise<void> {
   })
 }
 
+/** Open cloud setup from the keyring's protection checklist: the vault page
+ * offers no sync setup of its own. */
+export async function openCloudSetupFromKeyring(page: Page): Promise<void> {
+  await openIdentitiesPage(page)
+  const toggle = page.getByTestId('identity-protection-toggle')
+  await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    await toggle.click()
+  }
+  await page
+    .getByTestId('identity-protection')
+    .getByTestId('identity-protection-action')
+    .click()
+  await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
+}
+
 /** Add any provider, including a local folder, through explicit management. */
 export async function beginAddSyncProvider(page: Page): Promise<void> {
   const picker = page.getByTestId('provider-picker-list')

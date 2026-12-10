@@ -251,9 +251,24 @@
     vault.secretQuery.trim() !== '' ||
       vault.secretTypeFilter !== sectionDefinition.allFilter,
   )
+  /** A page request publishes its query before its total arrives, so while
+   * one loads the total still counts the previous query's matches. */
+  const totalMatchesQuery = $derived.by(() => {
+    switch (pageInteraction) {
+      case SecretPageInteractionKind.Loading:
+        return false
+      case SecretPageInteractionKind.Ready:
+      case SecretPageInteractionKind.Debouncing:
+      case SecretPageInteractionKind.Failed:
+        return true
+    }
+  })
   /** Nothing in the open section yet: no search or filters, and the empty
-   * state leads with adding the first item. */
-  const sectionEmpty = $derived(vault.secretTotal === 0 && !filtersNarrowed)
+   * state leads with adding the first item. Clearing a search that matched
+   * nothing does not empty the section while the full list loads. */
+  const sectionEmpty = $derived(
+    totalMatchesQuery && vault.secretTotal === 0 && !filtersNarrowed,
+  )
   $effect(() => {
     onListEmptyChange(sectionEmpty)
   })

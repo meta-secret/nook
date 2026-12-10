@@ -21,6 +21,7 @@ import {
   localizeAppLinkForE2e,
   createFirstLocalVault,
   createFirstCloudVault,
+  openCloudSetupFromKeyring,
   openIdentitiesPage,
   openManagePage,
   openOpenVaultPanel,
@@ -176,7 +177,7 @@ test('hands the same invitation to a second device and counts it only after join
     value: 'e2e-offline-secret',
   }
   await saveApiKeyInVault(sender, secret.label, secret.value)
-  await sender.getByTestId('vault-start-cloud').click()
+  await openCloudSetupFromKeyring(sender)
   await expect(steps.nth(0)).toContainText('My device is ready')
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   await expect(guide.getByTestId('setup-local-status')).toHaveText(

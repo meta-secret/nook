@@ -21,7 +21,9 @@ import {
   disableVaultIdleLock,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   listLocalVaultEntries,
+  openCloudSetupFromKeyring,
   openIdentitiesPage,
+  openVaultPage,
   switchToVaultFromIdentities,
   openStoreId,
   revealSecretValue,
@@ -196,7 +198,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
 
     const writes = watchDriveWrites(reader)
 
-    await reader.getByTestId('vault-start-cloud').click()
+    await openCloudSetupFromKeyring(reader)
     const guide = reader.getByTestId('setup-guide')
     await guide.getByTestId('provider-option-oauth-file').click()
     const inventory = guide.getByTestId('guided-cloud-inventory')
@@ -248,7 +250,7 @@ test('inspects two cloud identities and their vaults before syncing the local va
       await createLocalVaultOnLogin(joining, 'Joining notebook')
       await disableVaultIdleLock(joining)
       const joiningLocal = await openStoreId(joining)
-      await joining.getByTestId('vault-start-cloud').click()
+      await openCloudSetupFromKeyring(joining)
       await joining.getByTestId('provider-option-oauth-file').click()
       const chosenId = await separate.getAttribute('data-identity-id')
       expect(chosenId).toBeTruthy()
@@ -273,12 +275,12 @@ test('inspects two cloud identities and their vaults before syncing the local va
     // affecting the offline vault.
     await guide.getByTestId('identity-page-back').click()
     await guide.getByTestId('setup-back-to-ready').click()
-    await guide.getByTestId('setup-open-vault').click()
+    await openVaultPage(reader)
     expect(await openStoreId(reader)).toBe(localId)
     expect(await revealSecretValue(reader, note.label)).toBe(note.value)
     expect(writes).toEqual([])
 
-    await reader.getByTestId('vault-start-cloud').click()
+    await openCloudSetupFromKeyring(reader)
     await guide.getByTestId('provider-option-oauth-file').click()
     await expect(groups).toHaveCount(2, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -320,7 +322,7 @@ test('keeps a failed account check separate from an empty cloud location and can
       }),
     }),
   )
-  await page.getByTestId('vault-start-cloud').click()
+  await openCloudSetupFromKeyring(page)
   const guide = page.getByTestId('setup-guide')
   await guide.getByTestId('provider-option-oauth-file').click()
   await expect(guide.getByTestId('guided-inventory-error')).toBeVisible()

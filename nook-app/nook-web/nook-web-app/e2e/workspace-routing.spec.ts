@@ -98,15 +98,16 @@ test.describe('persistent workspace routing', () => {
     ).toBeVisible()
     await waitForStorageChainIdle(page)
 
-    await page.getByTestId('vault-start-cloud').click()
+    // The vault offers no sync setup; the setup guide's ready step does.
+    await expect(page.getByTestId('vault-start-cloud')).toHaveCount(0)
+    await page.goto('/setup')
+    await unlockSetupWorkspace(page)
+    await expect(page).toHaveURL(/\/setup$/)
+    await startCloud.press('Enter')
     await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
-    await expect(guide.getByTestId('provider-option-oauth-file')).toBeEnabled()
+    await expect(guide.getByTestId('provider-option-oauth-file')).toBeFocused()
     await guide.getByTestId('setup-back-to-ready').press('Enter')
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
-    await expect(startCloud).toBeFocused()
-    await startCloud.press('Enter')
-    await expect(guide.getByTestId('provider-option-oauth-file')).toBeFocused()
-    await guide.getByTestId('setup-back-to-ready').click()
     await expect(startCloud).toBeFocused()
     const origin = new URL(page.url()).origin
     await page.route('**/*', (route) =>
