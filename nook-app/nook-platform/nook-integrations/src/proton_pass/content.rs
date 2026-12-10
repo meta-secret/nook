@@ -7,7 +7,7 @@ use prost::encoding::{WireType, decode_key};
 use prost::{Message, decode_length_delimiter};
 use sha2::{Digest, Sha256};
 use std::{fmt::Write, mem};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const MAX_BYTES: usize = 1024 * 1024;
 const MAX_URLS: usize = 1024;
@@ -127,15 +127,8 @@ impl Login {
         // Even the default rule can constrain protocol/port on the user's
         // device. Keep these values for display only. Notes do not contribute
         // to Nook fingerprints, so distinguish reused credentials by item.
-        let title = Zeroizing::new(
-            metadata
-                .name
-                .chars()
-                .take(64)
-                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-                .collect::<String>(),
-        );
-        let mut website_url = format!("Proton Pass · {} · ", title.trim());
+        // Titles can change without changing the identity of the source login.
+        let mut website_url = String::from("Proton Pass · ");
         for byte in Sha256::digest(stable_id.as_bytes()) {
             let _ = write!(website_url, "{byte:02x}");
         }
@@ -257,6 +250,35 @@ mod tests {
             LoginContent::decode(&vec![0; MAX_BYTES + 1], "v:i"),
             Err(Error::LimitExceeded)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn renaming_a_source_login_keeps_its_import_identity() -> anyhow::Result<()> {
+        let key = SymmetricKey::parse(&"a".repeat(64))?;
+        let renamed = b"\x0a\x03\x0a\x01B\x12\x08\x1a\x06\x0a\x01e\x12\x01p";
+        let read = |bytes: &[u8]| -> anyhow::Result<_> {
+            Ok(SecretValue::Login(
+                LoginContent::decode(bytes, "vault:one")?
+                    .ok_or_else(|| anyhow::anyhow!("missing login"))?,
+            ))
+        };
+        let first = read(LEGACY)?;
+        let second = read(renamed)?;
+        assert_eq!(
+            first.import_fingerprint(&key)?,
+            second.import_fingerprint(&key)?
+        );
+        assert_eq!(
+            first.identity_fingerprint(&key)?,
+            second.identity_fingerprint(&key)?
+        );
+        let merged = first.reconcile_import(&second)?;
+        assert_eq!(
+            merged.import_fingerprint(&key)?,
+            first.import_fingerprint(&key)?
+        );
+        assert!(matches!(second, SecretValue::Login(login) if login.notes.contains("- name: B")));
         Ok(())
     }
 }
