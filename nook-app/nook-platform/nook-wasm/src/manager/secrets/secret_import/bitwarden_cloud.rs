@@ -17,8 +17,10 @@ use web_sys::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+mod envelope;
+
 #[wasm_bindgen]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum NookBitwardenCloudRegion {
     Us,
     Eu,

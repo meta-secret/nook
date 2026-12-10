@@ -7,7 +7,7 @@ use super::{
 use nook_auth2::{AppId, DevicePublicKey, DeviceSigningPublicKey, StoreId};
 
 /// The approval and device keys that must remain current throughout an import.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct BitwardenImportGrant {
     pub vault_store_id: StoreId,
     pub device_id: AppId,
