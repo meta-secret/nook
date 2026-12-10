@@ -15,7 +15,7 @@ import { isHostedSmoke } from './helpers/extension-smoke-runtime'
 import { launchPairedPinExtension } from './helpers/paired-pin-extension'
 
 const encryptedSyncFixture = new URL(
-  '../../../nook-platform/nook-core/src/secrets/fixtures/bitwarden_direct_sync.json',
+  '../../../nook-platform/nook-integrations/src/bitwarden/fixtures/bitwarden_direct_sync.json',
   import.meta.url,
 )
 

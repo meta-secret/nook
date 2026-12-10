@@ -1,10 +1,11 @@
 //! Local unlock of personal, field-encrypted Bitwarden login items.
-use super::encryption::BitwardenKdf;
-use crate::{SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount, SecretValue};
+use nook_core::{BitwardenImportError, BitwardenKdf};
+use nook_core::{SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount, SecretValue};
 use serde::{Deserialize, de::IgnoredAny};
 use thiserror::Error;
 
 mod cipher;
+pub mod protocol;
 use cipher::{CipherBatch, CipherDisposition};
 
 const MAX_SYNC_BYTES: usize = 32 * 1024 * 1024;
@@ -207,10 +208,11 @@ impl BitwardenVaultSync<'_> {
             return Err(Error::UnsupportedUnlock);
         }
         let account_key = settings
-            .direct_key(&salt, password.0)
-            .map_err(|_| Error::UnsupportedUnlock)?
-            .unwrap_key(wrapped)
-            .map_err(|_| Error::DecryptionFailed)?;
+            .unlock_account_key(&salt, password.0, wrapped)
+            .map_err(|error| match error {
+                BitwardenImportError::InvalidPassword => Error::DecryptionFailed,
+                _ => Error::UnsupportedUnlock,
+            })?;
         let mut plan = BitwardenDirectImportPlan {
             items: Vec::new(),
             source_count: sync.ciphers.0.len().into(),
@@ -237,13 +239,15 @@ impl BitwardenVaultSync<'_> {
 #[cfg(test)]
 mod tests {
     use super::{BitwardenDirectImportError as Error, BitwardenVaultSync, MAX_PRELOGIN_BYTES};
-    use crate::{LoginHostMatch, LoginHostMatchRequest, SecretValue, SymmetricKey, WebsiteHost};
+    use nook_core::{
+        LoginHostMatch, LoginHostMatchRequest, SecretValue, SymmetricKey, WebsiteHost,
+    };
     use serde_json::Value;
     use url::Url;
 
     // Independently generated with Node's PBKDF2, HMAC and AES-CBC. All values
     // originate in this synthetic fixture, including its account and item keys.
-    const SYNC: &str = include_str!("../fixtures/bitwarden_direct_sync.json");
+    const SYNC: &str = include_str!("bitwarden/fixtures/bitwarden_direct_sync.json");
     const LEGACY: &[u8] = br#"{"kdf":0,"kdfIterations":100000}"#;
     const CURRENT: &[u8] =
         br#"{"kdfSettings":{"kdfType":0,"iterations":100000},"salt":"alice@example.com"}"#;

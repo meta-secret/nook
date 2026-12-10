@@ -16,6 +16,7 @@ derive_more = { version = "2.1.1", default-features = false, features = ["from"]
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 nook-companion-core = { path = "../nook-companion-core" }
 nook-core = { path = "../nook-core" }
+nook-integrations = { path = "../nook-integrations" }
 nook-auth2 = { path = "../nook-auth2" }
 coset = "0.4.2"
 passkey-types = "0.6.0"

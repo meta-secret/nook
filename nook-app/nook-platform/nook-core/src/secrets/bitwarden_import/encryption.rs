@@ -59,7 +59,7 @@ pub(super) struct EncryptedBitwardenExport {
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct BitwardenKdf {
+pub struct BitwardenKdf {
     #[serde(rename = "kdfType", alias = "kdf")]
     algorithm: u32,
     #[serde(rename = "kdfIterations", alias = "iterations")]
@@ -75,7 +75,7 @@ enum CheckedBitwardenKdf {
     Argon2(Params),
 }
 
-pub(super) struct BitwardenEncryptionKey {
+pub struct BitwardenEncryptionKey {
     encryption: Zeroizing<[u8; 32]>,
     authentication: Zeroizing<[u8; 32]>,
 }
@@ -113,10 +113,11 @@ impl EncryptedBitwardenExport {
 impl BitwardenKdf {
     /// Direct imports run in the extension process. Bound peak memory and
     /// reject the pre-PBKDF2-hardening configurations for these live accounts.
-    pub(super) fn direct_key(
+    pub fn unlock_account_key(
         &self,
         salt: &str,
         password: &str,
+        wrapped_key: &str,
     ) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
         if matches!((self.algorithm, &self.memory), (1, BitwardenArgonParameter::Declared(memory)) if *memory > 128)
             || (self.algorithm == 0 && self.iterations < 100_000)
@@ -125,7 +126,9 @@ impl BitwardenKdf {
                 "Unsupported direct-import KDF parameters.",
             ));
         }
-        self.derive_key(salt, password)
+        self.derive_key(salt, password)?
+            .unwrap_key(wrapped_key)
+            .map_err(|_| BitwardenImportError::InvalidPassword)
     }
     fn checked_kdf(&self) -> Result<CheckedBitwardenKdf, BitwardenImportError> {
         match self.algorithm {
@@ -171,7 +174,7 @@ impl BitwardenKdf {
             ))),
         }
     }
-    pub(super) fn derive_key(
+    fn derive_key(
         &self,
         salt: &str,
         password: &str,
@@ -282,7 +285,8 @@ impl EncStringParts {
     }
 }
 impl BitwardenEncryptionKey {
-    pub(super) fn unwrap_key(&self, encoded: &str) -> Result<Self, BitwardenImportError> {
+    /// Authenticate a wrapped 64-byte key before admitting it for field decryption.
+    pub fn unwrap_key(&self, encoded: &str) -> Result<Self, BitwardenImportError> {
         let bytes = self.decrypt_bytes(encoded)?;
         let (encryption, authentication) = bytes
             .split_at_checked(32)
@@ -299,7 +303,8 @@ impl BitwardenEncryptionKey {
         Ok(key)
     }
 
-    pub(super) fn decrypt(&self, encoded: &str) -> Result<Zeroizing<String>, BitwardenImportError> {
+    /// Authenticate a type-2 field before releasing its UTF-8 contents.
+    pub fn decrypt(&self, encoded: &str) -> Result<Zeroizing<String>, BitwardenImportError> {
         let bytes = self.decrypt_bytes(encoded)?;
         let text = str::from_utf8(&bytes).map_err(|_| BitwardenImportError::InvalidPassword)?;
         Ok(Zeroizing::new(text.to_owned()))
