@@ -41,7 +41,7 @@ export type ExtensionTranslationRequest =
   | {
       kind: ExtensionTranslationRequestKind.WithReplacements
       key:
-        | typeof I18N_KEYS.ExtensionProtonPassComplete
+        | typeof I18N_KEYS.DirectImportProtonPassComplete
         | typeof I18N_KEYS.ExtensionBitwardenCloudComplete
         | typeof I18N_KEYS.ExtensionCompanionItemCount
         | typeof I18N_KEYS.ExtensionCompanionIdentitySyncAwaiting
@@ -61,7 +61,7 @@ export type ExtensionTranslationRequest =
     }
   | {
       kind: ExtensionTranslationRequestKind.WithReplacements
-      key: typeof I18N_KEYS.ExtensionProtonPassSkipped
+      key: typeof I18N_KEYS.DirectImportProtonPassSkipped
       replacements: { duplicates: string; deleted: string; unsupported: string }
     }
   | {

@@ -142,7 +142,7 @@
     const request: ExtensionTranslationRequest = {
       kind: ExtensionTranslationRequestKind.WithReplacements,
       key: proton
-        ? I18N_KEYS.ExtensionProtonPassComplete
+        ? I18N_KEYS.DirectImportProtonPassComplete
         : I18N_KEYS.ExtensionBitwardenCloudComplete,
       replacements: { count: String(count) },
     }
@@ -155,7 +155,7 @@
     if (proton) {
       const request: ExtensionTranslationRequest = {
         kind: ExtensionTranslationRequestKind.WithReplacements,
-        key: I18N_KEYS.ExtensionProtonPassSkipped,
+        key: I18N_KEYS.DirectImportProtonPassSkipped,
         replacements: {
           duplicates: String(result.skippedDuplicates),
           deleted: String(result.skippedDeleted),
@@ -182,30 +182,30 @@
   <h1>
     {t(
       proton
-        ? I18N_KEYS.ExtensionProtonPassTitle
+        ? I18N_KEYS.DirectImportProtonPassTitle
         : I18N_KEYS.ExtensionBitwardenCloudTitle,
     )}
   </h1>
   <p class="companion-description">
     {t(
       proton
-        ? I18N_KEYS.ExtensionProtonPassDescription
+        ? I18N_KEYS.DirectImportProtonPassDescription
         : I18N_KEYS.ExtensionBitwardenCloudDescription,
     )}
   </p>
   {#if session === ImportSessionStage.Ended}
     <p role="status" data-testid={`${testId}-session-ended`}>
-      {t(I18N_KEYS.ExtensionDirectImportSessionEnded)}
+      {t(I18N_KEYS.DirectImportSessionEnded)}
     </p>
     <button type="button" onclick={() => window.location.reload()}
-      >{t(I18N_KEYS.ExtensionDirectImportRestart)}</button
+      >{t(I18N_KEYS.DirectImportRestart)}</button
     >
   {:else if session === ImportSessionStage.Ready && vaults.length === 0}
-    <p role="status">{t(I18N_KEYS.ExtensionDirectImportNoVault)}</p>
+    <p role="status">{t(I18N_KEYS.DirectImportNoVault)}</p>
   {:else if session === ImportSessionStage.Ready}
     <form autocomplete="off" onsubmit={submit} data-testid={`${testId}-form`}>
       <fieldset disabled={submitting}>
-        <legend>{t(I18N_KEYS.ExtensionDirectImportDestination)}</legend>
+        <legend>{t(I18N_KEYS.DirectImportDestination)}</legend>
         {#each vaults as vault (vault.vaultStoreId)}
           <label class="choice">
             <input
@@ -222,7 +222,7 @@
       </fieldset>
       {#if proton}
         <label>
-          {t(I18N_KEYS.ExtensionProtonPassToken)}
+          {t(I18N_KEYS.DirectImportProtonPassToken)}
           <input
             type="password"
             required
@@ -235,14 +235,14 @@
           />
         </label>
         <p class="companion-description" id="proton-pass-token-hint">
-          {t(I18N_KEYS.ExtensionProtonPassTokenHint)}
+          {t(I18N_KEYS.DirectImportProtonPassTokenHint)}
         </p>
         <a
           href="https://proton.me/support/pass-access-tokens"
           target="_blank"
           rel="noreferrer"
         >
-          {t(I18N_KEYS.ExtensionProtonPassHelp)}
+          {t(I18N_KEYS.DirectImportProtonPassHelp)}
         </a>
       {:else}
         <fieldset disabled={submitting}>
@@ -334,12 +334,12 @@
         {submitting
           ? t(
               proton
-                ? I18N_KEYS.ExtensionProtonPassProgress
+                ? I18N_KEYS.DirectImportProtonPassProgress
                 : I18N_KEYS.ExtensionBitwardenCloudProgress,
             )
           : t(
               proton
-                ? I18N_KEYS.ExtensionProtonPassSubmit
+                ? I18N_KEYS.DirectImportProtonPassSubmit
                 : I18N_KEYS.ExtensionBitwardenCloudSubmit,
             )}
       </button>
@@ -364,7 +364,7 @@
         {outcome.imported === 0
           ? t(
               proton
-                ? I18N_KEYS.ExtensionProtonPassNoneImported
+                ? I18N_KEYS.DirectImportProtonPassNoneImported
                 : I18N_KEYS.ExtensionBitwardenCloudNoneImported,
             )
           : importedMessage(outcome.imported)}
@@ -379,7 +379,7 @@
     <p role="alert" class="error-message" data-testid={`${testId}-error`}>
       {t(
         proton
-          ? I18N_KEYS.ExtensionProtonPassFailed
+          ? I18N_KEYS.DirectImportProtonPassFailed
           : I18N_KEYS.ExtensionBitwardenCloudFailed,
       )}
     </p>

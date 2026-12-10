@@ -33,6 +33,8 @@ mod category_device_protection;
 mod category_devices_access;
 #[path = "keys/devices_card.rs"]
 mod category_devices_card;
+#[path = "keys/direct_import.rs"]
+mod category_direct_import;
 #[path = "keys/errors.rs"]
 mod category_errors;
 #[path = "keys/existing_backup.rs"]
@@ -135,6 +137,7 @@ pub use category_dashlane_import::DashlaneImportKey;
 pub use category_device_protection::DeviceProtectionKey;
 pub use category_devices_access::DevicesAccessKey;
 pub use category_devices_card::DevicesCardKey;
+pub use category_direct_import::DirectImportKey;
 pub use category_errors::ErrorsKey;
 pub use category_existing_backup::ExistingBackupKey;
 pub use category_extension::ExtensionKey;
@@ -200,6 +203,7 @@ pub(crate) const CATEGORY_PATHS: &[fn() -> Vec<&'static str>] = &[
     DeviceProtectionKey::catalog_paths,
     DevicesAccessKey::catalog_paths,
     DevicesCardKey::catalog_paths,
+    DirectImportKey::catalog_paths,
     ErrorsKey::catalog_paths,
     ExistingBackupKey::catalog_paths,
     ExtensionKey::catalog_paths,

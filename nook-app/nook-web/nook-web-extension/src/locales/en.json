@@ -359,13 +359,13 @@
       "skipped": "Skipped {duplicates} duplicates, {organization} organization items, {deleted} deleted items and {unsupported} unsupported items.",
       "none_imported": "No personal logins were imported. Only items with supported V1 encryption can be copied.",
       "unsupported_encryption": "This account uses encryption or unlock settings that direct import cannot read. You can import a Bitwarden JSON export from Simple Vault."
-    },
-    "direct_import": {
-      "destination": "Destination Nook vault",
-      "session_ended": "Your Nook session changed. Start a new import to check the unlocked identity again.",
-      "restart": "Start a new import",
-      "no_vault": "Pair a Nook vault with the unlocked extension identity to import logins."
-    },
+    }
+  },
+  "direct_import": {
+    "destination": "Destination Nook vault",
+    "session_ended": "Your Nook session changed. Start a new import to check the unlocked identity again.",
+    "restart": "Start a new import",
+    "no_vault": "Pair a Nook vault with the unlocked extension identity to import logins.",
     "proton_pass": {
       "title": "Import from Proton Pass",
       "description": "Nook decrypts logins locally from every vault the token can read. URLs and TOTP secrets go into encrypted notes and do not enable autofill. Nook skips deleted items, other item types, empty logins and logins with passkeys, custom fields or Android app rules. Attachments are excluded.",
