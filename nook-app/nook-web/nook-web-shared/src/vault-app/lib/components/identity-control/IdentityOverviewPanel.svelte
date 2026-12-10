@@ -4,7 +4,7 @@ first, details after. The same panel serves an identity with a vault open
 and one unlocked without any.
 -->
 <script lang="ts">
-  import { X } from '@lucide/svelte'
+  import { Pencil, X } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { NookIdentityHealth } from '$app-wasm'
   import type { VaultState } from '$lib/vault.svelte'
@@ -61,23 +61,32 @@ and one unlocked without any.
 </script>
 
 <div class="grid gap-4">
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <h2 class="text-lg font-semibold tracking-tight text-foreground">
-      {vault.t(I18N_KEYS.IdentityOverviewEyebrow)}
-    </h2>
-    <div class="flex flex-wrap items-center justify-end gap-2">
+  <header class="flex items-center justify-between gap-3">
+    <!-- The keyring's own name leads; renaming it is a small edit beside it. -->
+    <div class="flex min-w-0 items-center gap-1.5">
+      <h2
+        class="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground"
+        data-testid="identity-overview-title"
+      >
+        {snapshot !== false && snapshot.identityLabel.trim()
+          ? snapshot.identityLabel.trim()
+          : vault.t(I18N_KEYS.IdentityOverviewEyebrow)}
+      </h2>
       {#if canRename && !editing}
-        <Button
+        <button
           type="button"
-          size="sm"
-          variant="ghost"
+          class="nk-icon-btn flex-none"
           disabled={control.busy}
+          aria-label={vault.t(I18N_KEYS.IdentityControlRenameKeyring)}
+          title={vault.t(I18N_KEYS.IdentityControlRenameKeyring)}
           data-testid="identity-overview-rename"
           onclick={beginRename}
         >
-          {vault.t(I18N_KEYS.IdentityControlRenameKeyring)}
-        </Button>
+          <Pencil class="size-3.5" aria-hidden="true" />
+        </button>
       {/if}
+    </div>
+    <div class="flex flex-none items-center gap-2">
       <button
         type="button"
         class="nk-icon-btn"

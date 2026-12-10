@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -77,6 +78,9 @@ class VaultSectionsFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
   }
 }
@@ -85,6 +89,14 @@ function filterTestIds(container: HTMLElement) {
   return within(container)
     .getAllByRole('button')
     .map((button) => button.dataset.testid)
+}
+
+/** Opens the type menu and lists its options' test ids. */
+async function typeMenuTestIds(page: HTMLElement) {
+  await fireEvent.click(within(page).getByTestId('secret-type-filter'))
+  return within(within(page).getByTestId('secret-type-filter-options'))
+    .getAllByRole('option')
+    .map((option) => option.dataset.testid)
 }
 
 afterEach(() => {
@@ -121,7 +133,7 @@ describe('vault section definitions', () => {
 })
 
 describe('vault section switch', () => {
-  test('opens on Secrets with only the secret type filters', () => {
+  test('opens on Secrets with only the secret type filters', async () => {
     const fixture = new VaultSectionsFixture()
     const view = render(SecretVault, fixture.props())
 
@@ -130,15 +142,61 @@ describe('vault section switch', () => {
     expect(
       view.getByTestId('vault-section-secrets').getAttribute('aria-selected'),
     ).toBe('true')
-    expect(filterTestIds(view.getByTestId('secret-type-filter'))).toEqual([
+    expect(await typeMenuTestIds(view.baseElement)).toEqual([
       'secret-type-filter-all',
       ...SECRETS_TYPES.map(
         (type) => `secret-type-filter-${secret_type_name(type)}`,
       ),
     ])
     expect(
-      view.getByTestId('secret-type-filter-all').getAttribute('aria-pressed'),
+      view.getByTestId('secret-type-filter-all').getAttribute('aria-selected'),
     ).toBe('true')
+  })
+
+  test('an empty vault leads with its first secret, not with search and filters', async () => {
+    const fixture = new VaultSectionsFixture()
+    fixture.vault.secrets = []
+    fixture.vault.secretTotal = 0
+    const props = fixture.props()
+    const view = render(SecretVault, props)
+
+    expect(view.queryAllByTestId('search-secrets')).toHaveLength(0)
+    expect(view.queryAllByTestId('secret-type-filter')).toHaveLength(0)
+    expect(view.queryAllByTestId('vault-secret-count')).toHaveLength(0)
+    // One add action, inside the empty state, with import beside it.
+    const add = view.getAllByTestId('add-secret-btn')
+    expect(add).toHaveLength(1)
+    const empty = view.getByTestId('vault-empty-search')
+    expect(add.every((button) => empty.contains(button))).toBe(true)
+    await fireEvent.click(view.getByTestId('vault-empty-import'))
+    expect(props.onImport).toHaveBeenCalledOnce()
+  })
+
+  test('the open section tab carries its item count', () => {
+    const fixture = new VaultSectionsFixture()
+    const view = render(SecretVault, fixture.props())
+
+    const count = view.getByTestId('vault-secret-count')
+    expect(count.textContent).toBe('1')
+    expect(view.getByTestId('vault-section-secrets').contains(count)).toBe(true)
+  })
+
+  test('keeps the section tabs, search and type menu on one row', () => {
+    const fixture = new VaultSectionsFixture()
+    const view = render(SecretVault, fixture.props())
+
+    const bar = view
+      .getByTestId('vault-section-switch')
+      .closest('.nk-section-bar')
+    expect(bar).toBeInstanceOf(HTMLElement)
+    expect(view.getByTestId('search-secrets').closest('.nk-section-bar')).toBe(
+      bar,
+    )
+    expect(
+      view.getByTestId('secret-type-filter').closest('.nk-section-bar'),
+    ).toBe(bar)
+    // Adding lives in the vault's header bar, not in the list.
+    expect(view.queryAllByTestId('add-secret-btn')).toHaveLength(0)
   })
 
   test('switches to Personal data, its filters and its Rust section filter', async () => {
@@ -161,7 +219,7 @@ describe('vault section switch', () => {
         .getByTestId('vault-section-personal-data')
         .getAttribute('aria-selected'),
     ).toBe('true')
-    expect(filterTestIds(view.getByTestId('secret-type-filter'))).toEqual([
+    expect(await typeMenuTestIds(view.baseElement)).toEqual([
       'secret-type-filter-all',
       ...PERSONAL_TYPES.map(
         (type) => `secret-type-filter-${secret_type_name(type)}`,
@@ -177,6 +235,7 @@ describe('vault section switch', () => {
       NookSecretTypeFilter.DomesticAccount,
     )
 
+    await fireEvent.click(view.getByTestId('secret-type-filter'))
     await fireEvent.click(view.getByTestId('secret-type-filter-all'))
     expect(fixture.vault.secretTypeFilter).toBe(
       NookSecretTypeFilter.PersonalData,
@@ -189,19 +248,34 @@ describe('vault section switch', () => {
 
   test('opens the type picker above the previous vault scroll position', async () => {
     const fixture = new VaultSectionsFixture()
+    fixture.vault.secrets = []
+    fixture.vault.secretTotal = 0
     const view = render(SecretVault, fixture.props())
     document.documentElement.scrollTop = 80
 
     await fireEvent.click(view.getByTestId('add-secret-btn'))
 
-    expect(view.getByTestId('add-secret-back-btn')).toBeInstanceOf(
-      HTMLButtonElement,
-    )
+    expect(view.getByTestId('add-secret-panel')).toBeInstanceOf(HTMLElement)
     expect(document.documentElement.scrollTop).toBe(0)
+  })
+
+  test('opens the type picker once for each Add from the page header', async () => {
+    const fixture = new VaultSectionsFixture()
+    const addEntry = new SecretAddEntry()
+    const view = render(SecretVault, { ...fixture.props(), addEntry })
+    expect(view.queryByTestId('add-secret-panel')).not.toBeTruthy()
+
+    addEntry.request()
+    await tick()
+
+    expect(view.getByTestId('add-secret-panel')).toBeInstanceOf(HTMLElement)
+    expect(addEntry.take()).toBe(false)
   })
 
   test('offers only the open section types in the add picker', async () => {
     const fixture = new VaultSectionsFixture()
+    fixture.vault.secrets = []
+    fixture.vault.secretTotal = 0
     const view = render(SecretVault, fixture.props())
 
     await fireEvent.click(view.getByTestId('vault-section-personal-data'))

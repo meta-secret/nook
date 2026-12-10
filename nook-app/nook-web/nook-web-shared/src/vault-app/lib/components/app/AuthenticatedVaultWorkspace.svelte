@@ -34,13 +34,16 @@ band, the scrolling page and the status line.
     type NookIdentityHealth,
     ProviderSyncFailureHandling,
     ProviderSyncVisibility,
+    VaultEditDecision,
   } from '$app-wasm'
-  import { ArrowLeft } from '@lucide/svelte'
+  import { ArrowLeft, Plus } from '@lucide/svelte'
+  import { VaultSections } from '$lib/vault/secret-sections'
   import { Button } from '$lib/components/ui/button'
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import DeviceSetupHub from '$lib/components/login/DeviceSetupHub.svelte'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import SecretVault from '$lib/components/SecretVault.svelte'
+  import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
   import VaultAdmin from '$lib/components/VaultAdmin.svelte'
   import IdentityKeysPage from '$lib/components/identity-control/IdentityKeysPage.svelte'
   import VaultExtensionControl from './VaultExtensionControl.svelte'
@@ -128,6 +131,27 @@ band, the scrolling page and the status line.
 
   const appVersion = '0.1.0'
   let secretsAddOpen = $state(false)
+  // The header's Add opens the secret list's type picker.
+  const secretAddEntry = new SecretAddEntry()
+  /** Until the list says otherwise the header offers no Add: an empty
+   * section leads with its own. */
+  let vaultListEmpty = $state(true)
+  const vaultAddLabel = $derived(
+    vault.t(VaultSections.definition(vault.secretSection).copy.addKey),
+  )
+  const vaultAddBlocked = $derived(
+    vault.editRestriction.decision !== VaultEditDecision.Allowed,
+  )
+  const vaultAddTitle = $derived.by(() => {
+    const restriction = vault.editRestriction
+    switch (restriction.decision) {
+      case VaultEditDecision.Allowed:
+        return {}
+      case VaultEditDecision.BlockedSecurityConflict:
+      case VaultEditDecision.BlockedByArchitecture:
+        return { title: restriction.reason }
+    }
+  })
   let secretsAddFormType = $state<SecretEditorMode>({
     kind: SecretEditorModeKind.Closed,
   })
@@ -303,8 +327,13 @@ band, the scrolling page and the status line.
       : WorkspaceSection.Identities
   })
 
+  /** Adding a secret is a step inside the vault: Back returns to its list. */
+  const addingSecret = $derived(
+    section === WorkspaceSection.Vault && secretsAddOpen,
+  )
+
   const backLabel = $derived(
-    vault.t(backDestination === WorkspaceSection.Vault
+    vault.t(addingSecret || backDestination === WorkspaceSection.Vault
       ? I18N_KEYS.WorkspaceBackToVault
       : backDestination === WorkspaceSection.Identities
         ? I18N_KEYS.WorkspaceBackToIdentities
@@ -313,6 +342,7 @@ band, the scrolling page and the status line.
 
   /** Back leaves management for the page it was entered from. */
   function goBack(): void {
+    if (addingSecret) return leaveSecretsEditor()
     vault.providerAddReturn = ProviderAddReturns.STAY
     if (addingProvider) {
       vault.cancelProviderSetup()
@@ -755,6 +785,20 @@ band, the scrolling page and the status line.
         onBack={goBack}
       >
         {#snippet actions()}
+          {#if section === WorkspaceSection.Vault && !secretsAddOpen && !vaultListEmpty}
+            <!-- The vault's lead: adding to the open section. -->
+            <Button
+              type="button"
+              class="min-h-11"
+              data-testid="add-secret-btn"
+              disabled={vaultAddBlocked}
+              {...vaultAddTitle}
+              onclick={() => secretAddEntry.request()}
+            >
+              <Plus class="size-4" aria-hidden="true" />
+              {vaultAddLabel}
+            </Button>
+          {/if}
           {#if offerCloudSetup}
             <Button
               type="button"
@@ -789,9 +833,11 @@ band, the scrolling page and the status line.
           : 'flex min-h-0 flex-1 flex-col'}
       >
         {#if section === WorkspaceSection.Vault}
-          <div class="flex min-h-0 flex-1 flex-col p-4 md:p-5">
+          <div class="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 md:px-5 md:pt-3 md:pb-5">
             {#key secretsEditorResetKey}
               <SecretVault
+                addEntry={secretAddEntry}
+                onListEmptyChange={(empty: boolean) => (vaultListEmpty = empty)}
                 {vault}
                 isSaving={vault.isSaving}
                 editRestriction={vault.editRestriction}
@@ -809,6 +855,7 @@ band, the scrolling page and the status line.
                   id: Parameters<SecretVaultProps['onDeleteSecret']>[0],
                 ) => vault.handleDeleteSecret(id)}
                 onGeneratePassword={generate_password}
+                onImport={() => openSection(WorkspaceSection.Import)}
               />
             {/key}
           </div>

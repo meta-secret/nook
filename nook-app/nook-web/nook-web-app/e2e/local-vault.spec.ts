@@ -66,14 +66,18 @@ test.describe('local vault', () => {
     await expect(page.getByTestId('vault-empty-search')).toBeVisible()
 
     await page.getByTestId('search-secrets').fill('')
+    // The type filter is a menu: open it to choose a type.
+    await page.getByTestId('secret-type-filter').click()
     await expect(page.getByTestId('secret-type-filter-passkey')).toBeVisible()
     await page.getByTestId('secret-type-filter-secure-note').click()
     await expect(page.getByTestId('vault-empty-search')).toBeVisible()
 
+    await page.getByTestId('secret-type-filter').click()
     await page.getByTestId('secret-type-filter-api-key').click()
     await expect(row).toBeVisible()
     await expect(row.getByText('••••••••••••••••')).toBeVisible()
 
+    await page.getByTestId('secret-type-filter').click()
     await page.getByTestId('secret-type-filter-all').click()
     await expect(row).toBeVisible()
 
@@ -493,9 +497,11 @@ test.describe('local vault', () => {
     await expect(loginGroup.getByTestId('secret-row-heading')).toHaveText(
       'login.example.com',
     )
-    await expect(loginGroup.getByTestId('secret-row-account')).toHaveText(
-      'alice',
-    )
+    await expect(
+      loginGroup
+        .getByTestId('secret-row-fact-username')
+        .getByTestId('secret-row-fact-text'),
+    ).toHaveText('alice')
     await expandSecretRow(page, 'alice')
     await expect(page.getByTestId('vault-group-login')).toContainText(
       'login.example.com',

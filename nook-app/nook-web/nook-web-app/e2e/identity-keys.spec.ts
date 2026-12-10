@@ -27,7 +27,8 @@ test.describe('identity keys', () => {
     })
     const key = page.getByTestId('identity-key')
     await expect(key).toHaveCount(1)
-    await expect(key).toContainText('Nook in this browser')
+    // Opening the vault names this browser after its browser and OS.
+    await expect(key).toContainText(/Chrome on \w+/)
 
     await key.getByTestId('identity-key-rename').click()
     await page.getByTestId('identity-key-name-input').fill('Family passkey')

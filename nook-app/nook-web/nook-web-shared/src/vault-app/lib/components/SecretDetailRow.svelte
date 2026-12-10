@@ -72,7 +72,7 @@
     const subject: SecretItemViewSubject = { item, vault };
     return new SecretItemView(subject);
   });
-  const Icon = $derived(view.icon);
+  const TypeIcon = $derived(view.icon);
 </script>
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
@@ -86,21 +86,37 @@
       data-testid="secret-row-toggle"
       onclick={() => onToggleExpand(item.id)}
     >
-      <span class="nk-tile nk-tile-sm"><Icon class="size-4" /></span>
+      <!-- The type's glyph, framed as in the new-secret picker. -->
+      <span
+        class="nk-row-glyph"
+        title={vault.t(view.typeLabelKey)}
+        data-testid="secret-row-icon"
+        ><TypeIcon class="size-5" aria-hidden="true" /><span class="sr-only"
+          >{vault.t(view.typeLabelKey)}</span
+        ></span
+      >
       <span class="min-w-0">
         <span
           class="block truncate text-[0.9375rem] font-medium text-foreground"
           data-testid="secret-row-heading">{view.title}</span
         >
-        {#if view.subtitle}
-          <span
-            class="block truncate text-[0.8125rem] text-muted-foreground"
-            data-testid="secret-row-account">{view.subtitle}</span
-          >
-        {:else}
-          <span class="block truncate text-[0.8125rem] text-muted-foreground"
-            >{vault.t(view.typeLabelKey)}</span
-          >
+        {#if view.facts.length > 0}
+          <span class="nk-row-facts" data-testid="secret-row-facts">
+            {#each view.facts as fact (fact.field)}
+              {@const FactIcon = SecretItemView.factIcon(fact.field)}
+              {@const factLabel = vault.t(view.factLabelKey(fact.field))}
+              <span
+                class="nk-row-fact"
+                title={factLabel}
+                data-testid="secret-row-fact-{fact.field}"
+                ><FactIcon class="size-3" aria-hidden="true" /><span
+                  class="sr-only">{factLabel}:</span
+                ><span class="truncate" data-testid="secret-row-fact-text"
+                  >{fact.text}</span
+                ></span
+              >
+            {/each}
+          </span>
         {/if}
       </span>
     </button>

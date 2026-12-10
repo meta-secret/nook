@@ -1,41 +1,38 @@
 <!--
-Top of the vault list: the Secrets / Personal data section switch, the search
-field, the item count and add button, and the section's type filters.
+Top of the vault list in one row on a shared hairline: the Secrets / Personal
+data section switch, the open section carrying its item count, then the search
+field and the section's type menu. An empty section shows only the tabs: its
+own empty state leads with adding the first item. Adding lives in the vault's
+header bar.
 -->
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { IdCard, Plus, Search, Vault } from '@lucide/svelte'
+  import { IdCard, Search, Vault } from '@lucide/svelte'
   import type { Component } from 'svelte'
-  import {
-    NookSecretTypeFilter,
-    SecretCategory,
-    VaultEditDecision,
-  } from '$app-wasm'
-  import { Button } from '$lib/components/ui/button'
-  import type { VaultEditRestriction, VaultState } from '$lib/vault.svelte'
+  import { NookSecretTypeFilter, SecretCategory } from '$app-wasm'
+  import type { VaultState } from '$lib/vault.svelte'
   import {
     VaultSections,
     type VaultSectionDefinition,
   } from '$lib/vault/secret-sections'
+  import VaultTypeFilterMenu from './VaultTypeFilterMenu.svelte'
 
   let {
     vault,
     definition,
-    editRestriction,
     visibleItemCount,
+    sectionEmpty,
     searchPattern = $bindable(''),
     onSelectSection,
     onSelectTypeFilter,
-    onAdd,
   }: {
     vault: VaultState
     definition: VaultSectionDefinition
-    editRestriction: VaultEditRestriction
     visibleItemCount: number
+    sectionEmpty: boolean
     searchPattern?: string
     onSelectSection: (section: SecretCategory) => void
     onSelectTypeFilter: (filter: NookSecretTypeFilter) => void
-    onAdd: () => void
   } = $props()
 
   const sections = $derived(
@@ -72,21 +69,11 @@ field, the item count and add button, and the section's type filters.
       }
     }
   })
-
-  const addRestrictionTitle = $derived.by(() => {
-    switch (editRestriction.decision) {
-      case VaultEditDecision.Allowed:
-        return {}
-      case VaultEditDecision.BlockedSecurityConflict:
-      case VaultEditDecision.BlockedByArchitecture:
-        return { title: editRestriction.reason }
-    }
-  })
 </script>
 
-<div class="flex flex-col gap-3" data-testid="secret-search-and-filter">
+<div class="nk-section-bar" data-testid="secret-search-and-filter">
   <div
-    class="nk-section-tabs"
+    class="nk-section-tabs border-b-0"
     role="tablist"
     aria-label={vault.t(I18N_KEYS.VaultSectionsLabel)}
     data-testid="vault-section-switch"
@@ -103,64 +90,34 @@ field, the item count and add button, and the section's type filters.
       >
         <Icon class="size-3.5" />
         {vault.t(section.copy.tabKey)}
+        {#if section.section === definition.section && vault.secretTotal > 0}
+          <!-- The open section's count; its label says it in full. -->
+          <span
+            class="nk-tab-count"
+            title={countLabel}
+            aria-label={countLabel}
+            data-testid="vault-secret-count">{vault.secretTotal}</span
+          >
+        {/if}
       </button>
     {/each}
   </div>
-  <div class="flex flex-wrap items-center gap-2.5">
-    <label class="nk-search">
-      <Search
-        class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <input
-        type="search"
-        bind:value={searchPattern}
-        data-testid="search-secrets"
-        placeholder={vault.t(definition.copy.searchKey)}
-        aria-label={vault.t(definition.copy.searchKey)}
-        class="flex h-10 w-full rounded-none border border-input bg-card py-2 pl-9 pr-3 text-sm focus:border-foreground/40 focus:outline-hidden focus:ring-2 focus:ring-ring"
-      />
-    </label>
-    <div class="ml-auto flex items-center gap-3">
-      <span class="nk-label" data-testid="vault-secret-count">
-        {countLabel}
-      </span>
-      <Button
-        size="sm"
-        data-testid="add-secret-btn"
-        disabled={editRestriction.decision !== VaultEditDecision.Allowed}
-        {...addRestrictionTitle}
-        onclick={onAdd}
-      >
-        <Plus class="size-3.5" />
-        {vault.t(definition.copy.addKey)}
-      </Button>
+  {#if !sectionEmpty}
+    <div class="nk-filter-bar">
+      <label class="nk-search">
+        <Search
+          class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          bind:value={searchPattern}
+          data-testid="search-secrets"
+          placeholder={vault.t(definition.copy.searchKey)}
+          aria-label={vault.t(definition.copy.searchKey)}
+          class="flex h-9 w-full rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
+        />
+      </label>
+      <VaultTypeFilterMenu {vault} {definition} onSelect={onSelectTypeFilter} />
     </div>
-  </div>
-  <div
-    class="nk-chips nk-chips-track"
-    role="group"
-    aria-label={vault.t(definition.copy.filterGroupKey)}
-    data-testid="secret-type-filter"
-  >
-    <button
-      type="button"
-      class="nk-chip"
-      aria-pressed={vault.secretTypeFilter === definition.allFilter}
-      data-testid="secret-type-filter-all"
-      onclick={() => onSelectTypeFilter(definition.allFilter)}
-    >
-      {vault.t(I18N_KEYS.VaultFilterAllTypes)}
-    </button>
-    {#each definition.types as entry (entry.filter)}
-      <button
-        type="button"
-        class="nk-chip"
-        aria-pressed={vault.secretTypeFilter === entry.filter}
-        data-testid={`secret-type-filter-${entry.testId}`}
-        onclick={() => onSelectTypeFilter(entry.filter)}
-      >
-        {vault.t(entry.labelKey)}
-      </button>
-    {/each}
-  </div>
+  {/if}
 </div>

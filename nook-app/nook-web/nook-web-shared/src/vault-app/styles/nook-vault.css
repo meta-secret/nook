@@ -164,6 +164,110 @@
   .nk-chips-track .nk-chip:focus-visible {
     outline-offset: -2px;
   }
+  /* The vault list's one toolbar row on a shared hairline: the section tabs
+   * on the left, the search field and the type menu filling the rest. On a
+   * narrow screen the search and menu drop to their own line. */
+  .nk-section-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: 1.25rem;
+    row-gap: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .nk-filter-bar {
+    display: flex;
+    flex: 1 1 22rem;
+    align-items: stretch;
+    gap: 0.5rem;
+    min-width: 0;
+    padding-bottom: 0.375rem;
+  }
+  /* Beside the list, the row takes the list's two columns: the section
+   * tabs over the secrets list, search and the type menu over the detail
+   * panel. */
+  @media (width >= 56rem) {
+    .nk-section-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+      column-gap: 1rem;
+    }
+  }
+  .nk-filter-bar .nk-search {
+    flex: 1 1 12rem;
+    max-width: none;
+    border: 1px solid var(--input);
+    background: var(--card);
+  }
+  .nk-filter-bar .nk-search:focus-within {
+    border-color: color-mix(in srgb, var(--foreground) 40%, transparent);
+  }
+  /* The type filter: a framed button naming the chosen type, its list a
+   * plate dropped beneath it. */
+  .nk-type-menu {
+    position: relative;
+    flex: none;
+  }
+  .nk-type-menu-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    height: 100%;
+    min-width: 10.5rem;
+    max-width: 14rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--input);
+    background: var(--card);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    color: var(--foreground);
+    cursor: pointer;
+  }
+  .nk-type-menu-trigger:hover,
+  .nk-type-menu-trigger[aria-expanded="true"] {
+    background: var(--accent);
+  }
+  .nk-type-menu-trigger:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .nk-type-menu-list {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    z-index: 50;
+    min-width: 100%;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    background: var(--popover);
+    box-shadow: 0 0.75rem 1.5rem color-mix(in srgb, black 35%, transparent);
+  }
+  .nk-type-menu-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.5rem 0.625rem;
+    border: 0;
+    background: transparent;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    color: var(--muted-foreground);
+    text-align: left;
+    cursor: pointer;
+  }
+  .nk-type-menu-option:is(:hover, :focus-visible) {
+    background: var(--accent);
+    color: var(--foreground);
+    outline: none;
+  }
+  .nk-type-menu-option[aria-selected="true"] {
+    color: var(--foreground);
+  }
   /* Vault sections: two engraved tabs on a hairline; the open one carries the
    * titanium edge underneath. */
   .nk-section-tabs {
@@ -193,6 +297,11 @@
   .nk-section-tab[aria-selected="true"] {
     border-bottom-color: var(--primary);
     color: var(--foreground);
+  }
+  /* The open section's item count, a quiet number beside its name. */
+  .nk-tab-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
   }
   .nk-section-tab:focus-visible {
     outline: 2px solid var(--ring);
@@ -282,7 +391,7 @@
   }
   .nk-vault-item {
     display: grid;
-    grid-template-columns: 2.25rem minmax(0, 1fr);
+    grid-template-columns: 2.5rem minmax(0, 1fr);
     align-items: center;
     gap: 0.75rem;
     width: 100%;
@@ -290,6 +399,36 @@
     padding: 0.75rem 0.875rem;
     text-align: left;
     cursor: pointer;
+  }
+  /* Leading frame of a list row: the type glyph, as in the new-secret picker. */
+  .nk-row-glyph {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid var(--border);
+    color: var(--foreground);
+  }
+  /* Second line of a list row: each fact led by the glyph that names it. */
+  .nk-row-facts {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem 0.875rem;
+    min-width: 0;
+    margin-top: 0.125rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  .nk-row-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    min-width: 0;
+  }
+  .nk-row-fact > svg {
+    flex: none;
+    opacity: 0.7;
   }
   .nk-vault-item:where(:enabled):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--muted) 50%, var(--card));

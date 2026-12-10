@@ -1,6 +1,6 @@
 {
   "vault": {
-    "search_placeholder": "Поиск секретов...",
+    "search_placeholder": "Поиск секретов…",
     "filter_by_type": "Фильтр секретов по типу",
     "filter_all_types": "Все типы",
     "no_secrets": "Секреты не найдены",
@@ -76,6 +76,8 @@
       "key": "Ключ",
       "expires_at": "Истекает",
       "expires_at_label": "Истекает",
+      "row_expires": "Истекает {date}",
+      "row_recovery_codes": "Коды восстановления: {count}",
       "note": "Заметка",
       "notes": "Заметки",
       "words": "Слова",

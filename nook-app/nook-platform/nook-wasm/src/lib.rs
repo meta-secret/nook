@@ -299,6 +299,11 @@ pub enum NookError {
     #[error("{}", keys::AuthStorageKey::GithubTokenRejected)]
     GitHubTokenRejected,
 
+    /// Google Drive rejected the stored sign-in (401): it expired or was
+    /// revoked. Its message is its translation key, like the GitHub refusal.
+    #[error("{}", keys::AuthStorageKey::GoogleDriveSignInExpired)]
+    GoogleDriveSignInExpired,
+
     #[error("{}", nook_core::ProviderFailureCode::GITHUB_REPOSITORY_NOT_FOUND)]
     GitHubRepositoryNotFound,
 

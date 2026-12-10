@@ -1,6 +1,6 @@
 {
   "vault": {
-    "search_placeholder": "Search secrets...",
+    "search_placeholder": "Search secrets…",
     "filter_by_type": "Filter secrets by type",
     "filter_all_types": "All types",
     "no_secrets": "No secrets found",
@@ -76,6 +76,8 @@
       "key": "Key",
       "expires_at": "Expires",
       "expires_at_label": "Expires At",
+      "row_expires": "Expires {date}",
+      "row_recovery_codes": "Recovery codes: {count}",
       "note": "Note",
       "notes": "Notes",
       "words": "Words",

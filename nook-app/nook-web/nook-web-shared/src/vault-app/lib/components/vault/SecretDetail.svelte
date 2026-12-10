@@ -5,6 +5,7 @@
   } from "$lib/vault/secret-operation-failure";
   import type { SecretMutationOutcome } from "$lib/vault/secrets";
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
+  import { formatFileSize } from "./file-size";
   import {
     Check,
     Copy,
@@ -167,12 +168,6 @@
     };
     return vault.t(expiryArgs);
   });
-
-  function formatFileSize(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
 
   function downloadFileAttachment() {
     if (

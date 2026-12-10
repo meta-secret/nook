@@ -183,6 +183,13 @@ describe('identity panel', () => {
       onClose: vi.fn(),
     })
 
+    // The keyring's name is the title; renaming is the edit icon beside it.
+    expect(view.getByTestId('identity-overview-title').textContent).toContain(
+      'Travel',
+    )
+    expect(
+      view.getByTestId('identity-overview-rename').getAttribute('aria-label'),
+    ).toBe(vault.t(I18N_KEYS.IdentityControlRenameKeyring))
     await fireEvent.click(view.getByTestId('identity-overview-rename'))
     const input = view.getByLabelText(vault.t(I18N_KEYS.NewIdentityNameLabel))
     expect(input).toHaveProperty('value', 'Travel')
@@ -263,13 +270,25 @@ describe('identity panel', () => {
 
     await fireEvent.click(view.getByTestId('identity-action-add-device'))
     await fireEvent.click(view.getByTestId('overview-open-sync'))
+    await fireEvent.click(view.getByTestId('overview-open-devices'))
     await fireEvent.click(view.getByTestId('overview-keys'))
 
     expect(onOpen.mock.calls).toEqual([
       [WorkspaceSection.AddDevice],
       [WorkspaceSection.Sync],
+      [WorkspaceSection.Devices],
       [WorkspaceSection.Keys],
     ])
+  })
+
+  test('a provider no vault has synced through yet reads as connected', () => {
+    const { view } = renderPanel([cloudProvider()])
+
+    const row = view.getByTestId('identity-panel-provider-github')
+    expect(row.textContent).toContain('Connected')
+    expect(row.textContent).not.toContain('Not synced yet')
+    // The rows open their pages: no separate Manage button beside them.
+    expect(view.queryAllByRole('button', { name: 'Manage' })).toHaveLength(0)
   })
 })
 

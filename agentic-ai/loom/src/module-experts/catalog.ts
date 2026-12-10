@@ -484,6 +484,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/add-secret/personal-data-fields.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/add-secret/personal-data-form-state.svelte.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/VaultListToolbar.svelte',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/VaultTypeFilterMenu.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/personal-data-slots.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/content/help.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/vault/secret-sections.ts',

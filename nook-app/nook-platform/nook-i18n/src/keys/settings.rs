@@ -7,6 +7,7 @@ pub enum SettingsKey {
     ActiveProvider,
     AddProvider,
     AddSyncProvider,
+    AppLogs,
     DangerZone,
     DeleteLocalButton,
     DeleteLocalConfirm,
@@ -35,6 +36,7 @@ pub enum SettingsKey {
     SaveName,
     SelectLanguage,
     ShowQr,
+    ThisBrowser,
     Title,
 }
 
@@ -45,6 +47,7 @@ impl SettingsKey {
             Self::ActiveProvider => "settings.active_provider",
             Self::AddProvider => "settings.add_provider",
             Self::AddSyncProvider => "settings.add_sync_provider",
+            Self::AppLogs => "settings.app_logs",
             Self::DangerZone => "settings.danger_zone",
             Self::DeleteLocalButton => "settings.delete_local_button",
             Self::DeleteLocalConfirm => "settings.delete_local_confirm",
@@ -73,6 +76,7 @@ impl SettingsKey {
             Self::SaveName => "settings.save_name",
             Self::SelectLanguage => "settings.select_language",
             Self::ShowQr => "settings.show_qr",
+            Self::ThisBrowser => "settings.this_browser",
             Self::Title => "settings.title",
         }
     }

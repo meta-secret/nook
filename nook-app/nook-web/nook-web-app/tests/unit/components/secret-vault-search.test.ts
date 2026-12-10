@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { cleanup, fireEvent, render } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -123,6 +124,9 @@ class SecretVaultSearchFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
     return render(SecretVault, props)
   }
@@ -264,6 +268,7 @@ test('keeps reveal disabled when a pending filter supersedes the search page', a
   await vi.advanceTimersByTimeAsync(200)
   expect(fixture.loadPage).toHaveBeenCalledTimes(1)
   const loginType: Parameters<typeof secret_type_name>[0] = SecretType.Login
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   await fireEvent.click(
     view.getByTestId(`secret-type-filter-${secret_type_name(loginType)}`),
   )

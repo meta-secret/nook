@@ -109,6 +109,7 @@
     "row_hint": "Keys management",
     "details_heading": "Details",
     "providers_heading": "Sync providers",
+    "provider_connected": "Connected",
     "view_all": "View all",
     "risk_local": "No cloud copy yet",
     "risk_one_device": "One device key",

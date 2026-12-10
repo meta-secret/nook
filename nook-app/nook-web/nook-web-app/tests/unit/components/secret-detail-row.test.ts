@@ -77,7 +77,7 @@ function loginItem(
   })
 }
 
-function renderLogin(item: NookSecretListItem) {
+function renderCollapsed(item: NookSecretListItem) {
   return render(SecretDetailRow, {
     item,
     row: 1,
@@ -93,6 +93,12 @@ function renderLogin(item: NookSecretListItem) {
     onCopySecret: vi.fn(async () => {}),
     vault,
   })
+}
+
+function factTexts(view: ReturnType<typeof renderCollapsed>): string[] {
+  return view
+    .queryAllByTestId('secret-row-fact-text')
+    .map((fact) => fact.textContent)
 }
 
 describe('SecretDetailRow authenticator recovery codes', () => {
@@ -117,21 +123,22 @@ describe('SecretDetailRow authenticator recovery codes', () => {
 })
 
 describe('SecretDetailRow login card title', () => {
-  test('uses the domain as the heading and the account as secondary text', () => {
-    const view = renderLogin(
+  test('uses the domain as the heading, then the account and the website', () => {
+    const view = renderCollapsed(
       loginItem('https://www.example.com/login', 'example.com'),
     )
 
     expect(view.getByTestId('secret-row-heading').textContent).toBe(
       'example.com',
     )
-    expect(view.getByTestId('secret-row-account').textContent).toBe(
+    expect(factTexts(view)).toEqual([
       'alice@example.com',
-    )
+      'www.example.com/login',
+    ])
   })
 
   test('localizes the heading when the login has no website', () => {
-    const view = renderLogin(loginItem('', ''))
+    const view = renderCollapsed(loginItem('', ''))
 
     expect(view.getByTestId('secret-row-heading').textContent).toBe(
       'Localized no website',
@@ -139,18 +146,97 @@ describe('SecretDetailRow login card title', () => {
   })
 
   test('localizes the heading when a non-empty website has no host', () => {
-    const view = renderLogin(loginItem('https://', ''))
+    const view = renderCollapsed(loginItem('https://', ''))
 
     expect(view.getByTestId('secret-row-heading').textContent).toBe(
       'Localized no website',
     )
   })
 
-  test('omits the account subtitle when the username is empty', () => {
-    const view = renderLogin(
-      loginItem('https://example.com', 'example.com', ''),
+  test('does not repeat a website that is only the heading again', () => {
+    for (const url of [
+      'https://google.com',
+      'https://www.google.com/',
+      'Google.com',
+    ]) {
+      const view = renderCollapsed(loginItem(url, 'google.com', 'ffffff'))
+
+      expect(factTexts(view)).toEqual(['ffffff'])
+      view.unmount()
+    }
+  })
+
+  test('shows a path or another subdomain the heading leaves out', () => {
+    const view = renderCollapsed(
+      loginItem('https://accounts.google.com/signin', 'google.com', ''),
     )
 
-    expect(view.queryByTestId('secret-row-account')).not.toBeTruthy()
+    expect(view.queryByTestId('secret-row-fact-username')).not.toBeTruthy()
+    expect(factTexts(view)).toEqual(['accounts.google.com/signin'])
+  })
+})
+
+describe('SecretDetailRow list facts', () => {
+  test('leads with the type glyph and names the type only for assistive technology', () => {
+    const view = renderCollapsed(
+      loginItem('https://github.com/login', 'github.com'),
+    )
+    const glyph = view.getByTestId('secret-row-icon')
+
+    expect(glyph.querySelector('svg.lucide-globe')).toBeTruthy()
+    expect(glyph.getAttribute('title')).toBe(I18N_KEYS.VaultTypesLogin)
+    expect(glyph.textContent).toBe(I18N_KEYS.VaultTypesLogin)
+  })
+
+  test('lists the card number, expiry and holder of a named card', () => {
+    const view = renderCollapsed(
+      SecretComponentTestFixture.listItem({
+        id: 'secret_card',
+        type: SecretType.CreditCard,
+        title: 'Travel card',
+        last4: '4242',
+        expirationMonth: '3',
+        expirationYear: '2028',
+        cardholderName: 'Alice Doe',
+      }),
+    )
+
+    expect(factTexts(view)).toEqual(['•••• 4242', '03/28', 'Alice Doe'])
+  })
+
+  test('adds the size of an attached file', () => {
+    const view = renderCollapsed(
+      SecretComponentTestFixture.listItem({
+        id: 'secret_file',
+        type: SecretType.FileAttachment,
+        title: 'Passport scan',
+        fileName: 'passport.pdf',
+        sizeBytes: 2048,
+      }),
+    )
+
+    expect(factTexts(view)).toEqual(['passport.pdf', '2.0 KB'])
+  })
+
+  test('says when an API key expires', () => {
+    const view = renderCollapsed(
+      SecretComponentTestFixture.listItem({
+        id: 'secret_api_key',
+        type: SecretType.ApiKey,
+        websiteUrl: 'https://api.example.com',
+        expiresAt: '2027-03-01',
+      }),
+    )
+
+    expect(factTexts(view)).toEqual([I18N_KEYS.VaultFieldsRowExpires])
+  })
+
+  test('counts the recovery codes of an authenticator', () => {
+    const view = renderCollapsed(authenticatorItem)
+
+    expect(factTexts(view)).toEqual([
+      'alice@example.com',
+      I18N_KEYS.VaultFieldsRowRecoveryCodes,
+    ])
   })
 })

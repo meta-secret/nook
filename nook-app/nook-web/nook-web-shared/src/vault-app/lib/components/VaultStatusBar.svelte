@@ -51,6 +51,18 @@
     if (successMsg) reserveSuccessRow = true
   })
 
+  // Google's sign-in window opens only from this click.
+  let renewingSignIn = $state(false)
+  async function renewDriveSignIn(): Promise<void> {
+    if (!vault) return
+    renewingSignIn = true
+    try {
+      await vault.renewDriveSignIn()
+    } finally {
+      renewingSignIn = false
+    }
+  }
+
   let now = $state(Date.now())
 
   $effect(() => {
@@ -316,6 +328,19 @@
       >
         <TriangleAlert class="size-3.5 shrink-0" />
         <span class="min-w-0 flex-1 truncate">{errorMsg}</span>
+        {#if vault?.driveSignInExpired}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            class="h-7 shrink-0 px-2 text-xs"
+            disabled={renewingSignIn}
+            data-testid="vault-error-google-sign-in"
+            onclick={renewDriveSignIn}
+          >
+            {vault.t(I18N_KEYS.ProviderSetupSignInWithGoogle)}
+          </Button>
+        {/if}
         {#if onDismissError}
           <button
             type="button"

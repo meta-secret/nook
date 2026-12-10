@@ -1,4 +1,5 @@
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
+import { SecretAddEntry } from '$lib/components/vault/secret-add-entry.svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
@@ -134,6 +135,9 @@ class PasskeyVaultDiscoveryFixture {
         .fn()
         .mockResolvedValue(ok(SecretMutationOutcome.Deleted)),
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
+      onImport: vi.fn(),
+      onListEmptyChange: vi.fn(),
+      addEntry: new SecretAddEntry(),
     }
   }
 
@@ -255,6 +259,7 @@ test('requests the Passkey filter and displays the returned passkey page', async
   const fixture = new PasskeyVaultDiscoveryFixture()
   const props = fixture.props()
   const view = render(SecretVault, props)
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   await fireEvent.click(
     view.getByTestId(
       `secret-type-filter-${secret_type_name(SecretType.Passkey)}`,
@@ -270,10 +275,11 @@ test('requests the Passkey filter and displays the returned passkey page', async
   await view.rerender(received)
   expect(view.getAllByTestId('vault-site-group')).toHaveLength(1)
   expect(view.getByTestId('vault-site-group').textContent).toContain('Alice')
+  await fireEvent.click(view.getByTestId('secret-type-filter'))
   expect(
     view
       .getByTestId(`secret-type-filter-${secret_type_name(SecretType.Passkey)}`)
-      .getAttribute('aria-pressed'),
+      .getAttribute('aria-selected'),
   ).toBe('true')
 })
 
