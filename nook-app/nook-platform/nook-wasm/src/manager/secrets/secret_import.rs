@@ -24,7 +24,8 @@ mod bitwarden_cloud;
 mod preparation;
 mod proton_crypto;
 use preparation::{
-    CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, PreparedSecretImport,
+    CoalescedSecretImport, ImportPlaintexts, ImportPreparation, ImportSearchCatalog,
+    PreparedSecretImport,
 };
 use proton_crypto::ProtonPassCrypto;
 
@@ -126,6 +127,7 @@ impl NookVaultManager {
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
     ) -> Result<NookImportResult, JsError> {
+        let items = ImportPlaintexts::from(items);
         drop(self.status.tx.send(source.status().to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
