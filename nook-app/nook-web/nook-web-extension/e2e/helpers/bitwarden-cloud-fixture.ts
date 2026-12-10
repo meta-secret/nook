@@ -89,7 +89,7 @@ export async function mockOffscreenBitwarden(options: {
     throw new Error('The paired extension has no offscreen document')
   const socket = new WebSocket(offscreen.webSocketDebuggerUrl)
   const requests: string[] = []
-  const errors: string[] = []
+  let rejectedRequests = 0
   let nextId = 2
   await new Promise<void>((resolve, reject) => {
     socket.addEventListener('open', () => {
@@ -120,10 +120,8 @@ export async function mockOffscreenBitwarden(options: {
         body = fixtureResponse(request, options.encryptedSync)
         responseCode = 200
         requests.push(new URL(request.url).pathname)
-      } catch (error) {
-        errors.push(
-          error instanceof Error ? error.message : 'Invalid provider request',
-        )
+      } catch {
+        rejectedRequests++
       }
       socket.send(
         JSON.stringify({
@@ -141,5 +139,11 @@ export async function mockOffscreenBitwarden(options: {
       )
     })
   })
-  return { requests, errors, close: () => socket.close() }
+  return {
+    requests,
+    get rejectedRequests() {
+      return rejectedRequests
+    },
+    close: () => socket.close(),
+  }
 }

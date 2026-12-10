@@ -63,7 +63,7 @@ async function expectImport(page: Page, provider: Fixture, expected: string) {
   function stages() {
     return {
       completed: provider.requests,
-      rejectedRequests: provider.errors.length,
+      rejectedRequests: provider.rejectedRequests,
     }
   }
 }
@@ -139,7 +139,7 @@ test('imports a personal Bitwarden login into a paired vault and skips it on ret
                 '/sync',
               ]
               expect(provider.requests).toEqual([...download, ...download])
-              expect(provider.errors).toEqual([])
+              expect(provider.rejectedRequests).toBe(0)
               await popup.close()
             }),
           (provider) => Effect.sync(provider.close),
