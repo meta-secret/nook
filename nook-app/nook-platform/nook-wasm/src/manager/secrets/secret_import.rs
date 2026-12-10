@@ -20,6 +20,7 @@ use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
+mod bitwarden_cloud;
 mod preparation;
 mod proton_crypto;
 use preparation::{
