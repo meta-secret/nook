@@ -9,7 +9,7 @@ use nook_companion_core::BitwardenImportGrant;
 use nook_core::{AgeArmoredCiphertext, DeviceIdentity, StoreId};
 use serde::{Deserialize, Serialize};
 use std::mem;
-use wasm_bindgen::{JsError, JsValue, prelude::wasm_bindgen};
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 use web_sys::AbortSignal;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -128,17 +128,17 @@ impl NookBitwardenImportEnvelope {
         client_id: String,
         client_secret: String,
         master_password: String,
-    ) -> Result<String, JsError> {
+    ) -> Result<String, NookBitwardenCloudFailure> {
         let credentials = ProviderCredentials {
             email: CredentialText(email),
             client_id: CredentialText(client_id),
             client_secret: CredentialText(client_secret),
             master_password: CredentialText(master_password),
         };
-        let store = StoreId::parse(store_id).map_err(|_| NookBitwardenCloudFailure::failure())?;
+        let store = StoreId::parse(store_id).map_err(|_| NookBitwardenCloudFailure::Rejected)?;
         let destination =
             BitwardenImportGrant::resolve(&ExtensionPairingDatabase::read_all().await?, &store)
-                .map_err(|_| NookBitwardenCloudFailure::failure())?;
+                .map_err(|_| NookBitwardenCloudFailure::Rejected)?;
         ImportConsent::BitwardenCloudImport {
             destination,
             region,
@@ -146,6 +146,7 @@ impl NookBitwardenImportEnvelope {
             credentials,
         }
         .seal()
+        .map_err(Into::into)
     }
 }
 
@@ -167,9 +168,9 @@ impl NookBitwardenImportAuthorization {
     pub async fn download_js(
         mut self,
         signal: &AbortSignal,
-    ) -> Result<NookAuthorizedBitwardenSnapshot, JsError> {
+    ) -> Result<NookAuthorizedBitwardenSnapshot, NookBitwardenCloudFailure> {
         if signal.aborted() {
-            return Err(NookBitwardenCloudFailure::failure());
+            return Err(NookBitwardenCloudFailure::Rejected);
         }
         let snapshot = NookBitwardenCloudImport::connect_js(
             self.region,
@@ -181,7 +182,7 @@ impl NookBitwardenImportAuthorization {
         )
         .await?;
         if signal.aborted() {
-            return Err(NookBitwardenCloudFailure::failure());
+            return Err(NookBitwardenCloudFailure::Rejected);
         }
         Ok(NookAuthorizedBitwardenSnapshot {
             snapshot,
@@ -197,13 +198,13 @@ impl NookVaultManager {
         &mut self,
         store_id: &str,
         sealed: &str,
-    ) -> Result<NookBitwardenImportAuthorization, JsError> {
+    ) -> Result<NookBitwardenImportAuthorization, NookBitwardenCloudFailure> {
         let destination = self.authorize_bitwarden_import_js(store_id).await?;
         let (region, credentials) = ImportConsent::open(
             sealed,
             &self
                 .device_identity()
-                .map_err(|_| NookBitwardenCloudFailure::failure())?,
+                .map_err(|_| NookBitwardenCloudFailure::Rejected)?,
             &destination.grant,
             js_sys::Date::now(),
         )?;
@@ -218,9 +219,9 @@ impl NookVaultManager {
         &mut self,
         mut source: NookAuthorizedBitwardenSnapshot,
         signal: &AbortSignal,
-    ) -> Result<NookImportResult, JsValue> {
+    ) -> Result<NookImportResult, NookBitwardenCloudFailure> {
         if signal.aborted() {
-            return Err(NookBitwardenCloudFailure::failure().into());
+            return Err(NookBitwardenCloudFailure::Rejected);
         }
         self.import_bitwarden_cloud_js(source.snapshot, source.password.take(), signal)
             .await
