@@ -182,6 +182,7 @@ class FocusedInteractionFixture {
       case CompanionWasmSessionMessageType.AuthenticationEnrollmentWorkflowMatch:
       case CompanionWasmSessionMessageType.HasLoginContext:
       case CompanionWasmSessionMessageType.ClassifyPageInputField:
+      case CompanionWasmSessionMessageType.ProbeIdleAuthenticationText:
       case CompanionWasmSessionMessageType.ClassifyPageInputs:
       case CompanionWasmSessionMessageType.LooksLikeLoginAdvanceControlLabel:
       case CompanionWasmSessionMessageType.LooksLikeManualCheckpointLabel:

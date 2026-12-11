@@ -1,3 +1,4 @@
+import type { AuthenticationOutcomeObservationView } from '../../lib/outcome-evidence-messages'
 import { LoginChecklistMountKind, type LoginChecklistMountState } from './state'
 import { Effect } from 'effect'
 import type {
@@ -59,6 +60,7 @@ enum ChecklistActionLifecycle {
 enum ChecklistEvaluation {
   Idle = 'idle',
   Running = 'running',
+  Recheck = 'recheck',
 }
 enum ChecklistWatchKind {
   Stopped = 'stopped',
@@ -102,6 +104,7 @@ class ChecklistProjectionFailure extends Error {
 class LoginChecklistAction {
   lifecycle = ChecklistActionLifecycle.Active
   evaluation = ChecklistEvaluation.Idle
+  waitingEvidence?: string
   private resources: ChecklistWatch = { kind: ChecklistWatchKind.Stopped }
   constructor(readonly context: AuthenticationOutcomeObservationContext) {}
 
@@ -173,8 +176,11 @@ class LoginChecklistAction {
     this.lifecycle = ChecklistActionLifecycle.Cancelled
     this.stop()
   }
-  finishEvaluation(): void {
+  finishEvaluation(evaluate: () => void): void {
+    const recheck = this.evaluation === ChecklistEvaluation.Recheck
     this.evaluation = ChecklistEvaluation.Idle
+    if (recheck && this.resources.kind === ChecklistWatchKind.Watching)
+      evaluate()
   }
 }
 
@@ -187,6 +193,15 @@ type ChecklistPresentationRequest = {
   action: LoginChecklistAction
   observation: AuthenticationLoginChecklistObservation
   mode: ChecklistPresentationMode
+}
+type ChecklistPageFacts = Omit<
+  AuthenticationOutcomeObservationView,
+  'elapsedMs'
+> & { pathname: string }
+type ChecklistOutcomeSample = {
+  action: LoginChecklistAction
+  observation: AuthenticationOutcomeObservationView
+  evidence: string
 }
 type ChecklistExecution = { readonly self: LoginChecklistProgress }
 
@@ -490,14 +505,12 @@ export class LoginChecklistProgress {
     }
     switch (action.evaluation) {
       case ChecklistEvaluation.Running:
+      case ChecklistEvaluation.Recheck:
+        action.evaluation = ChecklistEvaluation.Recheck
         return
       case ChecklistEvaluation.Idle:
-        action.evaluation = ChecklistEvaluation.Running
+        break
     }
-    Effect.runFork(this.evaluateEffect(action))
-  }
-
-  private evaluateEffect(action: LoginChecklistAction) {
     const request: Parameters<
       typeof authenticationOutcomeObservation.collectWorkflowOutcomeObservation
     >[0] = {
@@ -508,6 +521,29 @@ export class LoginChecklistProgress {
       authenticationOutcomeObservation.collectWorkflowOutcomeObservation(
         request,
       )
+    // Compare raw DOM facts before Rust normalizes the navigation field.
+    // A prior Waiting presentation can stand only until the evidence deadline.
+    const { elapsedMs, ...observed } = observation
+    const facts: ChecklistPageFacts = {
+      ...observed,
+      pathname: location.pathname,
+    }
+    const evidence = JSON.stringify(facts)
+    if (
+      elapsedMs < OUTCOME_EVIDENCE_TIMEOUT_MS &&
+      action.waitingEvidence === evidence
+    )
+      return
+    action.evaluation = ChecklistEvaluation.Running
+    const sample: ChecklistOutcomeSample = { action, observation, evidence }
+    Effect.runFork(this.evaluateEffect(sample))
+  }
+
+  private evaluateEffect({
+    action,
+    observation,
+    evidence,
+  }: ChecklistOutcomeSample) {
     const execution: ChecklistExecution = { self: this }
     return Effect.gen(execution, function* () {
       const classified = yield* Effect.tryPromise(
@@ -556,11 +592,20 @@ export class LoginChecklistProgress {
           action.stop()
           break
         case 'Wait':
+          if (
+            presentation.state.kind === 'Outcome' &&
+            presentation.state.result === 'Waiting'
+          )
+            action.waitingEvidence = evidence
           break
       }
     }).pipe(
       Effect.catch(() => Effect.sync(this.invalidated.bind(this, action))),
-      Effect.ensuring(Effect.sync(action.finishEvaluation.bind(action))),
+      Effect.ensuring(
+        Effect.sync(() =>
+          action.finishEvaluation(this.evaluate.bind(this, action)),
+        ),
+      ),
     )
   }
 }

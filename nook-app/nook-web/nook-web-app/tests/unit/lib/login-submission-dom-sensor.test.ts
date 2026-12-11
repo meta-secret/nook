@@ -85,6 +85,31 @@ afterEach(() => {
 })
 
 describe('submitted login DOM snapshot', () => {
+  test('player and single-field search controls do not collect login snapshots', () => {
+    document.body.innerHTML = `<main><section><input type="range"><input type="range">
+      <div><div><div><div><button id="play">Play</button></div></div></div></div>
+      </section><form><input type="search"><button id="search" type="button">Search</button></form></main>`
+    const fixture = new LoginSubmissionDomFixture()
+    const pageQueries = vi.spyOn(document, 'querySelectorAll')
+    const subtreeQueries = vi.spyOn(Element.prototype, 'querySelectorAll')
+    let captures = 0
+    for (let i = 0; i < 24; i++) {
+      for (const selector of ['#play', '#search']) {
+        const result = fixture.click(selector)
+        if (result.kind === LoginSubmissionDomObservationKind.Observed) {
+          captures++
+          result.snapshot.dispose()
+        }
+      }
+    }
+    const inputQueries = subtreeQueries.mock.calls.filter(
+      ([selector]) => selector === 'input',
+    ).length
+    expect(captures).toBe(0)
+    expect(pageQueries).not.toHaveBeenCalled()
+    expect(inputQueries).toBe(0)
+  })
+
   test('does not discover document password fields again for unrelated updates', () => {
     const updates = document.createElement('div')
     document.body.append(updates)
@@ -227,6 +252,15 @@ describe('submitted login DOM snapshot', () => {
       expectedCredentials,
     )
     observation.snapshot.dispose()
+  })
+
+  test('a nearer pair of player sliders cannot select credentials from an outer scope', () => {
+    document.body.innerHTML =
+      '<section><input autocomplete="username" value="user"><input type="password" value="pw"><div><input type="range"><input type="range"><button id="play">Play</button></div></section>'
+    const fixture = new LoginSubmissionDomFixture()
+    expect(fixture.click('#play').kind).toBe(
+      LoginSubmissionDomObservationKind.Ignored,
+    )
   })
 
   test('typing focus and widget clicks do not create submission snapshots', () => {

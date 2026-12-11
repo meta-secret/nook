@@ -47,17 +47,17 @@ export class LoginSubmissionCapture {
   }
   pendingCapture(
     event: Event,
-  ): Effect.Effect<void, LoginSubmissionCaptureFailure> | undefined {
+  ): Effect.Effect<void, LoginSubmissionCaptureFailure> | false {
     switch (this.lifecycle) {
       case LoginSubmissionCaptureLifecycle.Disabled:
-        return
+        return false
       case LoginSubmissionCaptureLifecycle.Enabled:
         break
     }
     const observed = this.sensor.observe(event)
     switch (observed.kind) {
       case LoginSubmissionDomObservationKind.Ignored:
-        return
+        return false
       case LoginSubmissionDomObservationKind.Observed:
         break
     }
@@ -65,7 +65,7 @@ export class LoginSubmissionCapture {
     switch (this.eventTurnRoots.has(snapshot.root)) {
       case true:
         snapshot.dispose()
-        return
+        return false
       case false:
         break
     }

@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import {
   editableField,
+  idleDiscoveryChanges,
   IdleAuthenticationFields,
 } from './autofill/idle-authentication-fields'
 import { IdleAuthenticationEvidence } from './autofill/idle-authentication-evidence'
@@ -694,10 +695,12 @@ export class AuthenticationScanRenderLifecycle {
     this.checkpoint.revision++
     if (this.checkpoint.present && this.checkpoint.changed()) return
     if (!this.requiresWorkflowObservation()) {
-      if (this.fields.changed(records)) {
+      const changes = idleDiscoveryChanges(records)
+      if (!changes.length) return
+      if (this.fields.changed(changes)) {
         this.invalidateAndSchedule()
       } else {
-        this.idleEvidence.observe(records)
+        this.idleEvidence.observe(changes)
       }
       return
     }

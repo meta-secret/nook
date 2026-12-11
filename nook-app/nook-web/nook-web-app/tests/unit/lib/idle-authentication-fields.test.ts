@@ -1,5 +1,9 @@
+import assert from 'node:assert/strict'
 import { afterEach, expect, test } from 'vitest'
-import { IdleAuthenticationFields } from '../../../../nook-web-extension/src/content/autofill/idle-authentication-fields'
+import {
+  idleDiscoveryChanges,
+  IdleAuthenticationFields,
+} from '../../../../nook-web-extension/src/content/autofill/idle-authentication-fields'
 
 const observer = new MutationObserver(() => {})
 const discovery = new IdleAuthenticationFields(document)
@@ -60,4 +64,39 @@ test('removing an ambiguous internal or external submit wakes its form', () => {
   expect(discovery.changed(observer.takeRecords())).toBe(true)
   document.querySelector('button[form]')?.remove()
   expect(discovery.changed(observer.takeRecords())).toBe(true)
+})
+
+test('idle discovery ignores only equivalent one-for-one text replacements', () => {
+  start('<button>Play</button>')
+  const button = document.querySelector('button')
+  assert(button)
+  button.textContent = 'Play'
+  // Happy DOM reports removal and addition separately. Chromium supplies both
+  // lists in a single childList record for the same textContent assignment.
+  const records = observer.takeRecords()
+  const insertion = records.find((record) => record.addedNodes.length)
+  assert(insertion)
+  const removal = records.find((record) => record.removedNodes.length)
+  assert(removal)
+  const replacement: MutationRecord = {
+    ...insertion,
+    removedNodes: removal.removedNodes,
+  }
+  expect(idleDiscoveryChanges([replacement])).toHaveLength(0)
+
+  const added = document.createDocumentFragment()
+  added.append('Use a passkey')
+  const changed: MutationRecord = {
+    ...replacement,
+    addedNodes: added.childNodes,
+  }
+  expect(idleDiscoveryChanges([changed])).toEqual([changed])
+
+  added.replaceChildren('P', 'lay')
+  expect(idleDiscoveryChanges([changed])).toEqual([changed])
+
+  const span = document.createElement('span')
+  span.textContent = 'Play'
+  added.replaceChildren(span)
+  expect(idleDiscoveryChanges([changed])).toEqual([changed])
 })

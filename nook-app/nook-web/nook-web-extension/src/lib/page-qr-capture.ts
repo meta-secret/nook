@@ -848,9 +848,9 @@ class PageQrCapture {
   }
 
   /** Only read pre-consent instructions for media that can be a QR candidate. */
-  idleMediaInstructionCopy(element: Element): string | undefined {
+  idleMediaInstructionCopy(element: Element): string | false {
     if (!this.isVisibleElement(element) || !this.looksLikeQrMedia(element))
-      return undefined
+      return false
     return this.instructionCopy(this.nearbyInstructionCandidates(element))
   }
 

@@ -8,10 +8,34 @@ const formControl = 'button,input,label,a[href],[role="button"]'
 
 export function editableField(
   target: Event['target'],
-): HTMLInputElement | undefined {
+): HTMLInputElement | false {
   if (target instanceof HTMLInputElement && target.matches(editControl))
     return target
-  return undefined
+  return false
+}
+
+/** Discovery observes rendered text, not the identity of a replaced Text node. */
+export function idleDiscoveryChanges(
+  records: AuthenticationMutationBatch,
+): AuthenticationMutationBatch {
+  // Mutation records contain live nodes. When text was edited in the same
+  // delivery, the removed node may no longer hold its original data.
+  if (records.some((record) => record.type === 'characterData')) return records
+  return records.filter((record) => {
+    if (
+      record.type !== 'childList' ||
+      record.addedNodes.length !== 1 ||
+      record.removedNodes.length !== 1
+    )
+      return true
+    const added = record.addedNodes[0]
+    const removed = record.removedNodes[0]
+    return !(
+      added instanceof Text &&
+      removed instanceof Text &&
+      added.isEqualNode(removed)
+    )
+  })
 }
 
 function containsField(node: Node): boolean {
@@ -27,7 +51,7 @@ type RemovedControl = {
   readonly previousParent: Element
 }
 
-function associatedRoot(node: Element): Element | undefined {
+function associatedRoot(node: Element): Element | false {
   const control = node.closest(formControl)
   if (
     control instanceof HTMLLabelElement &&
@@ -40,7 +64,7 @@ function associatedRoot(node: Element): Element | undefined {
   ) {
     if (control.form) return control.form
   }
-  return node.closest('form,[role="form"]') || undefined
+  return node.closest('form,[role="form"]') || false
 }
 
 /** Tests changed subtrees and field ownership without discovering the whole page again. */
@@ -51,12 +75,12 @@ export class IdleAuthenticationFields {
         readonly forms: WeakSet<Element>
         readonly unownedParents: WeakSet<Element>
       }
-    | undefined
+    | false = false
 
   constructor(private readonly document: Document) {}
 
   refresh(): void {
-    this.scopes = undefined
+    this.scopes = false
   }
 
   private fieldScopes() {
@@ -74,9 +98,9 @@ export class IdleAuthenticationFields {
       )
         unownedParents.add(field.parentElement)
       for (
-        let node: Element | undefined = field;
+        let node: Element | false = field;
         node && !ancestors.has(node);
-        node = node.parentElement || undefined
+        node = node.parentElement || false
       )
         ancestors.add(node)
     }

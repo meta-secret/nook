@@ -258,6 +258,53 @@ describe('extension session document ownership', () => {
     expect((await handleCompanionWasmMessage(oversized)).isErr()).toBe(true)
   })
 
+  test('transports positive and negative idle text projections from the real WASM handler', async () => {
+    const fixture = new SessionDocumentFixture()
+    fixture.inheritDocument()
+    const opened = await fixture.owner.open()
+    if (opened.isErr()) throw new Error('Expected an open offscreen session')
+    const document = opened.value
+    const cases = [
+      {
+        passkeyLabels: ['Sign in with a passkey'],
+        recoveryInstructions: [],
+        requiresScan: true,
+      },
+      {
+        passkeyLabels: [],
+        recoveryInstructions: ['Save your recovery codes'],
+        requiresScan: true,
+      },
+      {
+        passkeyLabels: ['Play'],
+        recoveryInstructions: ['Save your recovery codes'],
+        requiresScan: true,
+      },
+      {
+        passkeyLabels: ['Sign in with a passkey'],
+        recoveryInstructions: ['Save your recovery codes'],
+        requiresScan: true,
+      },
+      {
+        passkeyLabels: ['Play'],
+        recoveryInstructions: ['Latest videos'],
+        requiresScan: false,
+      },
+    ]
+    for (const { passkeyLabels, recoveryInstructions, requiresScan } of cases) {
+      const message: CompanionWasmSessionMessage = {
+        type: CompanionWasmSessionMessageType.ProbeIdleAuthenticationText,
+        payload: { passkeyLabels, recoveryInstructions },
+      }
+      const request: ExtensionSessionTransportDelivery = { message }
+      const delivery = document.sendMessage(request)
+      const result = await handleCompanionWasmMessage(message)
+      if (result.isErr()) throw new Error('Expected a projected idle probe')
+      expect(fixture.respond(result.value)).toEqual(ok())
+      expect(await delivery).toEqual(ok({ requiresScan }))
+    }
+  })
+
   test('admits the actual setup adapter object through the owned session transport', async () => {
     const fixture = new SessionDocumentFixture()
     fixture.inheritDocument()

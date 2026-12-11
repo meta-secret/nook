@@ -7,7 +7,6 @@ import {
 } from '../../../../nook-web-shared/src/extension/password-form-fields'
 import {
   CompanionWasmSessionMessageType,
-  CompanionWasmLabelKind,
   type CompanionWasmRuntimeMessage,
 } from '../../../../nook-web-shared/src/extension/companion-wasm-runtime-messages'
 import {
@@ -63,14 +62,14 @@ export class IdleAuthenticationEvidence {
   private readonly headings = new Set<HTMLElement>()
   private readonly visibility = new Set<Element>()
   private readonly dialogs = new Set<HTMLElement>()
-  private timer: number | undefined
+  private timer: number | false = false
   private due = 0
 
   constructor(private readonly wake: () => void) {}
 
   reset(): void {
-    if (this.timer !== undefined) window.clearTimeout(this.timer)
-    this.timer = undefined
+    if (this.timer !== false) window.clearTimeout(this.timer)
+    this.timer = false
     this.visibility.clear()
     this.dialogs.clear()
     this.headings.clear()
@@ -177,7 +176,7 @@ export class IdleAuthenticationEvidence {
     // Ambiguous copy may change at animation speed. Coalesce trailing changes
     // while guaranteeing a probe within one second even on a streaming feed.
     const now = performance.now()
-    if (this.timer === undefined) this.due = now + 1000
+    if (this.timer === false) this.due = now + 1000
     else window.clearTimeout(this.timer)
 
     this.timer = window.setTimeout(
@@ -204,7 +203,7 @@ export class IdleAuthenticationEvidence {
   }
 
   private probe(): void {
-    this.timer = undefined
+    this.timer = false
     for (const root of this.visibility) {
       if (!root.isConnected) continue
       for (const hidden of recoveryCopyObservation.hiddenIn(root))
@@ -246,20 +245,11 @@ export class IdleAuthenticationEvidence {
     }
     this.dialogs.clear()
     this.probeSetup(manual)
-    if (this.headings.size) {
-      void recoveryCopyObservation
-        .idleInstructionsHaveHint(this.headings)
-        .then(this.wakeIfPresent)
-      this.headings.clear()
-    }
-    if (this.controls.size) this.probePasskeys(this.controls)
+    if (this.headings.size || this.controls.size) this.probeText()
+    this.headings.clear()
     if (this.media.size) this.probeMedia(this.media)
     this.controls.clear()
     this.media.clear()
-  }
-
-  private readonly wakeIfPresent = (present: boolean): void => {
-    if (present) this.wake()
   }
 
   private instructionMayChange({
@@ -288,9 +278,9 @@ export class IdleAuthenticationEvidence {
     return false
   }
 
-  private probePasskeys(controls: ControlSet): void {
+  private probeText(): void {
     const values = new Set<string>()
-    for (const control of controls) {
+    for (const control of this.controls) {
       if (!control.isConnected || !control.matches(passkeyControlSelector))
         continue
       if (control.hasAttribute('data-nook-passkey-control')) {
@@ -308,27 +298,24 @@ export class IdleAuthenticationEvidence {
       const label = passwordFieldDiscovery.localActivationControlLabel(control)
       if (label) values.add(label)
     }
-    if (!values.size) return
+    const recoveryInstructions = this.headings.size
+      ? recoveryCopyObservation.idleInstructionTexts(this.headings)
+      : []
+    if (!values.size && !recoveryInstructions.length) return
     const message: CompanionWasmRuntimeMessage = {
-      type: CompanionWasmSessionMessageType.ClassifyPageInputs,
+      type: CompanionWasmSessionMessageType.ProbeIdleAuthenticationText,
       origin: location.origin,
-      payload: {
-        fields: [],
-        labels: [...values].map((value) => ({
-          kind: CompanionWasmLabelKind.PasskeyControl,
-          value,
-        })),
-      },
+      payload: { passkeyLabels: [...values], recoveryInstructions },
     }
     void sendCompanionWasmRuntimeMessage(globalThis, message).then(
       (delivery) => {
         if (delivery.kind !== CompanionWasmRuntimeDeliveryKind.Delivered) return
-        const result = delivery.response
+        const response = delivery.response
         if (
-          result &&
-          typeof result === 'object' &&
-          'labels' in result &&
-          result.labels.some((label) => label.matches)
+          response &&
+          typeof response === 'object' &&
+          'requiresScan' in response &&
+          response.requiresScan === true
         )
           this.wake()
       },
@@ -340,7 +327,7 @@ export class IdleAuthenticationEvidence {
     for (const element of media) {
       if (!element.isConnected) continue
       const copy = pageQrCapture.idleMediaInstructionCopy(element)
-      if (copy === undefined) continue
+      if (copy === false) continue
       if (this.addedMedia.size < AuthenticatorEnrollmentSourceBound.MaxPictures)
         this.addedMedia.add(element)
       if (copy.trim()) copies.add(copy)

@@ -4,10 +4,10 @@ const labelledControl = ':is(' + passkeyControlSelector + ')[aria-labelledby]'
 
 /** Native ID references let labels change outside their control's subtree. */
 export class IdlePasskeyLabels {
-  private byId: Map<string, Set<Element>> | undefined
+  private byId: Map<string, Set<Element>> | false = false
 
   invalidate(): void {
-    this.byId = undefined
+    this.byId = false
   }
 
   structureChanged(node: Element): void {

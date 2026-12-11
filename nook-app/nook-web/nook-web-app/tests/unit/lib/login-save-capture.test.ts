@@ -279,7 +279,7 @@ describe('submitted login capture through the typed classifier', () => {
   test('ordinary typing starts no submission effect', () => {
     const fixture = new LoginSaveCaptureFixture()
     const event = new KeyboardEvent('keydown', { key: 'a' })
-    expect(fixture.capture.pendingCapture(event)).toBeUndefined()
+    expect(fixture.capture.pendingCapture(event)).toBe(false)
     expect(fixture.ingress).toHaveLength(0)
   })
 

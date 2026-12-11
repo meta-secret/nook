@@ -141,9 +141,7 @@ class RecoveryCopyObservation {
   }
 
   /** A wake only. The scan publishes independently collected page evidence. */
-  async idleInstructionsHaveHint(
-    elements: Iterable<HTMLElement>,
-  ): Promise<boolean> {
+  idleInstructionTexts(elements: Iterable<HTMLElement>): RecoveryCopyTexts {
     const collection: RecoveryCopyCollectionRequest = {
       elements,
       scope: RecoveryCopyCollectionScope.Instructions,
@@ -163,22 +161,7 @@ class RecoveryCopyObservation {
       .filter((element) => element.isConnected)
       .slice(0, MAX_RECOVERY_COPY_ELEMENTS)
       .map((element) => new WeakRef(element))
-    if (!texts.length) return false
-
-    const message: CompanionWasmRuntimeMessage = {
-      type: CompanionWasmSessionMessageType.AuthenticationRecoveryCopyEvidence,
-      payload: { texts },
-      origin: this.browser.location.origin,
-    }
-    const delivery = await sendCompanionWasmRuntimeMessage(
-      this.browser,
-      message,
-    )
-    return (
-      delivery.kind === CompanionWasmRuntimeDeliveryKind.Delivered &&
-      isRecoveryEvidence(delivery.response) &&
-      delivery.response.hint === 'present'
-    )
+    return texts
   }
 
   async prepareAuthenticationRecoveryEvidence(
