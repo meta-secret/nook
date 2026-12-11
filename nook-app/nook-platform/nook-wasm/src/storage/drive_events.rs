@@ -8,7 +8,9 @@
 
 mod changes;
 mod publication;
+use crate::storage::provider_request::ProviderRequestExt;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
+use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 pub(crate) use publication::DrivePublication;
 use publication::{DriveEventLookup, VerifiedDriveWrite};
 
@@ -262,9 +264,9 @@ impl DriveEventStore<'_> {
                 if existing.event == event {
                     continue;
                 }
-                return Err(NookError::Drive(
-                    "Drive duplicate event files contain different events.".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged)
+                );
             }
             accepted = DriveCandidateSelection::accepted(AcceptedDriveEvent { event, bytes });
         }
@@ -327,43 +329,31 @@ impl DriveEventStore<'_> {
                 request_url.push_str("&pageToken=");
                 request_url.push_str(&urlencoding::encode(page));
             }
-            let response = DriveStorageClient::fresh(client.get(&request_url))
-                .bearer_auth(token)
-                .send()
-                .await?;
-            if !response.status().is_success() {
-                return Err(NookError::Drive(format!(
-                    "Drive list events failed: {}",
-                    response.status()
-                )));
-            }
+
             let DriveEventListResponse {
                 files,
                 incomplete_search,
                 next_page_token,
-            } = response
-                .json()
-                .await
-                .map_err(|e| NookError::Serialization(e.to_string()))?;
+            } = DriveRequest::EventList
+                .json(DriveStorageClient::fresh(client.get(&request_url)).bearer_auth(token))
+                .await?;
             if incomplete_search {
-                return Err(NookError::Drive(
-                    "Drive event listing was incomplete".to_owned(),
-                ));
+                return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
             }
             let rows = files.into_rows();
             if rows
                 .iter()
                 .any(|row| matches!(row, DriveEventListRow::Malformed(_)))
             {
-                return Err(NookError::Drive("Incomplete Drive inventory".to_owned()));
+                return Err(DriveRequest::EventList.malformed(AnswerDefect::UnexpectedShape));
             }
             event_ids.extend(Self::listed_events_from_rows(rows)?);
             if let PageCompletion::Continue(token) = &next_page_token
                 && (token.trim().is_empty() || !seen.insert(token.clone()))
             {
-                return Err(NookError::Drive(
-                    "Invalid Drive listing continuation".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::EventList.protocol(ProtocolViolation::InvalidContinuation)
+                );
             }
             page_token = match DrivePageRequest::after(next_page_token) {
                 PageAfter::Next(next) => next,
@@ -425,9 +415,7 @@ impl DriveEventStore<'_> {
                 || event.file_id.trim().is_empty()
                 || files.insert(event.file_id, event.checksum).is_some()
             {
-                return Err(NookError::Drive(
-                    "Invalid Drive duplicate identity".to_owned(),
-                ));
+                return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }
         }
         let read = self
@@ -450,20 +438,13 @@ impl DriveEventStore<'_> {
             "https://www.googleapis.com/drive/v3/files/{}?alt=media",
             urlencoding::encode(file_id)
         );
-        let download = DriveStorageClient::fresh(client.get(&download_url))
-            .bearer_auth(token)
-            .send()
+        let download = DriveRequest::EventRead
+            .successful(DriveStorageClient::fresh(client.get(&download_url)).bearer_auth(token))
             .await?;
-        if !download.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive download event failed: {}",
-                download.status()
-            )));
-        }
         let bytes = download
             .bytes()
             .await
-            .map_err(|e| NookError::Drive(format!("Drive read event body: {e}")))?;
+            .map_err(|_| DriveRequest::EventRead.malformed(AnswerDefect::Unreadable))?;
         Ok(bytes.to_vec())
     }
 
@@ -474,9 +455,7 @@ impl DriveEventStore<'_> {
         checked: &CheckedEventWrite<'_>,
     ) -> Result<VerifiedDriveWrite, NookError> {
         if checked.location() != self.location {
-            return Err(NookError::Drive(
-                "Drive write targets another log".to_owned(),
-            ));
+            return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::InvalidTarget));
         }
         let token = self.token.expose();
         let parent = &self.parent;
@@ -491,9 +470,9 @@ impl DriveEventStore<'_> {
                 });
             }
             RemoteEventRead::Retrieved(_) => {
-                return Err(NookError::Drive(
-                    "Drive event path already exists with different bytes.".to_owned(),
-                ));
+                return Err(
+                    DriveRequest::EventCreate.protocol(ProtocolViolation::EventContentDiverged)
+                );
             }
             RemoteEventRead::Unavailable => {}
         }
@@ -504,44 +483,33 @@ impl DriveEventStore<'_> {
             .map_err(|error| NookError::Serialization(error.to_string()))?;
 
         let client = Client::new();
-        let response = client
-            .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
-            .query(&[(
-                "fields",
-                "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
-            )])
-            .bearer_auth(token)
-            .header(
-                "Content-Type",
-                format!("multipart/related; boundary={boundary}"),
+        let created: publication::CreatedDriveEvent = DriveRequest::EventCreate
+            .json(
+                client
+                    .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+                    .query(&[(
+                        "fields",
+                        "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
+                    )])
+                    .bearer_auth(token)
+                    .header(
+                        "Content-Type",
+                        format!("multipart/related; boundary={boundary}"),
+                    )
+                    .body(body),
             )
-            .body(body)
-            .send()
             .await?;
-
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Drive event create failed: {}",
-                response.status()
-            )));
-        }
-        let created: publication::CreatedDriveEvent = response
-            .json()
-            .await
-            .map_err(|_| NookError::Drive("Invalid Drive event create response".to_owned()))?;
         let digest = nook_core::Sha256Hex::from_bytes(bytes);
         let file_id = created.confirm(&self.parent, event_id, &digest)?;
         if Self::download_drive_event_file(&client, token, &file_id).await? != bytes {
-            return Err(NookError::Drive(
-                "Drive event read-back does not match the upload".to_owned(),
-            ));
+            return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }
         let mut files = lookup.files;
         if files
             .insert(file_id, DriveChecksum::Known(digest.clone()))
             .is_some()
         {
-            return Err(NookError::Drive("Drive reused a listed file ID".to_owned()));
+            return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::DuplicateId));
         }
         Ok(VerifiedDriveWrite { files, digest })
     }
@@ -594,21 +562,17 @@ impl EventStore for DriveEventStore<'_> {
 
     /// Delete the namespace folder, which is this store's parent.
     async fn delete_events(&self) -> Result<(), NookError> {
-        let response = Client::new()
-            .delete(format!(
-                "https://www.googleapis.com/drive/v3/files/{}",
-                urlencoding::encode(self.parent.folder_id.as_str())
-            ))
-            .bearer_auth(self.token.expose())
-            .query(&[("supportsAllDrives", "true")])
-            .send()
+        DriveRequest::NamespaceDelete
+            .successful(
+                Client::new()
+                    .delete(format!(
+                        "https://www.googleapis.com/drive/v3/files/{}",
+                        urlencoding::encode(self.parent.folder_id.as_str())
+                    ))
+                    .bearer_auth(self.token.expose())
+                    .query(&[("supportsAllDrives", "true")]),
+            )
             .await?;
-        if !response.status().is_success() {
-            return Err(NookError::Drive(format!(
-                "Google Drive namespace deletion failed with status {}",
-                response.status()
-            )));
-        }
         Ok(())
     }
 
@@ -624,7 +588,7 @@ impl EventStore for DriveEventStore<'_> {
                     bytes,
                 }),
                 RemoteEventRead::Unavailable => {
-                    Err(NookError::Drive("Missing attested Drive event".to_owned()))
+                    Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent))
                 }
             })
             .collect::<Result<Vec<_>, NookError>>()
@@ -747,7 +711,15 @@ mod tests {
         .err()
         .ok_or_else(|| anyhow::anyhow!("expected divergent duplicate corruption"))?;
         assert!(
-            matches!(err, NookError::Drive(ref message) if message.contains("different events")),
+            matches!(
+                err,
+                NookError::Provider(nook_core::ProviderFailure {
+                    cause: nook_core::ProviderFailureCause::Protocol(
+                        ProtocolViolation::EventContentDiverged
+                    ),
+                    ..
+                })
+            ),
             "unexpected error: {err}"
         );
         Ok(())

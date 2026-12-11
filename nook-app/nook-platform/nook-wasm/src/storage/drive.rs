@@ -1,9 +1,11 @@
 //! Google Drive account verification for event-log sync.
 pub(crate) mod wire;
 
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{DriveRequest, ProtocolViolation};
 use nook_core::{ProviderSecretText, Sha256Hex};
 use reqwest::header::USER_AGENT;
-use reqwest::{Client, RequestBuilder, StatusCode};
+use reqwest::{Client, RequestBuilder};
 
 use crate::NookError;
 pub(crate) struct DriveStorageClient<'a> {
@@ -53,61 +55,31 @@ impl DriveStorageClient<'_> {
         let request = request.fetch_cache_no_store();
         request
     }
-
-    fn drive_error(request: DriveStorageClientDriveError<'_>) -> NookError {
-        let DriveStorageClientDriveError { status, body } = request;
-        if status == StatusCode::UNAUTHORIZED {
-            return NookError::GoogleDriveSignInExpired;
-        }
-        NookError::Drive(format!(
-            "Google Drive API responded with status {status}{}",
-            if body.is_empty() {
-                String::new()
-            } else {
-                format!(" — {body}")
-            }
-        ))
-    }
 }
 
 impl DriveStorageClient<'_> {
     pub(crate) async fn verify_drive_access(&self) -> Result<Sha256Hex, NookError> {
-        let response = Self::fresh(self.client.get("https://www.googleapis.com/drive/v3/about"))
-            .query(&[("fields", "user(permissionId)")])
-            .bearer_auth(self.as_str())
-            .header(USER_AGENT, "nook-wasm")
-            .send()
+        let about: DriveAbout = DriveRequest::About
+            .json(
+                Self::fresh(self.client.get("https://www.googleapis.com/drive/v3/about"))
+                    .query(&[("fields", "user(permissionId)")])
+                    .bearer_auth(self.as_str())
+                    .header(USER_AGENT, "nook-wasm"),
+            )
             .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(DriveStorageClient::drive_error(
-                DriveStorageClientDriveError {
-                    status,
-                    body: &body,
-                },
-            ));
-        }
-        let about: DriveAbout = response
-            .json()
-            .await
-            .map_err(|e| NookError::Serialization(format!("Failed to parse Drive about: {e}")))?;
         let id = about.user.permission_id;
         if id.is_empty() || id.trim() != id {
-            return Err(NookError::Drive(
-                "Invalid Drive account identifier".to_owned(),
-            ));
+            return Err(DriveRequest::About.protocol(ProtocolViolation::InvalidAccount));
         }
         Ok(Sha256Hex::from_bytes(id.as_bytes()))
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[wasm_bindgen_test]
     async fn account_scope_survives_token_rotation_but_rejects_missing_or_blank_identity()
     -> anyhow::Result<()> {
@@ -149,29 +121,32 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn errors_preserve_status_and_optional_body_without_leaking_empty_delimiters() {
-        assert!(matches!(
-            DriveStorageClient::drive_error(DriveStorageClientDriveError { status: StatusCode::BAD_REQUEST, body: "bad query" }),
-            NookError::Drive(message)
-                if message == "Google Drive API responded with status 400 Bad Request — bad query"
-        ));
-        assert!(matches!(
-            DriveStorageClient::drive_error(DriveStorageClientDriveError { status: StatusCode::SERVICE_UNAVAILABLE, body: "" }),
-            NookError::Drive(message)
-                if message == "Google Drive API responded with status 503 Service Unavailable"
-        ));
-        assert!(matches!(
-            DriveStorageClient::drive_error(DriveStorageClientDriveError {
-                status: StatusCode::UNAUTHORIZED,
-                body: "expired"
-            }),
-            NookError::GoogleDriveSignInExpired
-        ));
+    async fn about_rejection_preserves_request_and_status_but_drops_the_body() -> anyhow::Result<()>
+    {
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::test_fixtures::WasmFixture;
+        use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
+        use reqwest::StatusCode;
+
+        let status = StatusCode::UNAUTHORIZED;
+        let route = FetchRoute {
+            body: "private provider response".to_owned(),
+            ..FetchRoute::failing("GET", "/about?fields=user", status.as_u16())
+        };
+        let _stub = FetchStub::install(vec![route])?;
+        let token = WasmFixture::secret("test-only-token")?;
+        let Err(error) = DriveStorageClient::new(&token).verify_drive_access().await else {
+            anyhow::bail!("Drive rejected access");
+        };
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::About),
+                cause: ProviderFailureCause::Answered(status.into()),
+            })
+        );
+        assert!(!error.to_string().contains("private provider response"));
+        assert!(!error.to_string().contains("test-only-token"));
+        Ok(())
     }
-}
-/// Named values required by `DriveStorageClient::drive_error`.
-#[derive(Clone, Copy)]
-pub(crate) struct DriveStorageClientDriveError<'a> {
-    pub(crate) status: reqwest::StatusCode,
-    pub(crate) body: &'a str,
 }

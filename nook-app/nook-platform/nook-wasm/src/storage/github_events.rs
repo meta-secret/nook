@@ -8,6 +8,8 @@
 
 use crate::GitHubStorageClient;
 use crate::GitHubStorageClientFetchGithubVault;
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 
 use crate::storage::github::GitHubRequest;
 use nook_core::EventId;
@@ -32,7 +34,6 @@ use crate::NookError;
 struct RepositoryResponse<'a> {
     status: StatusCode,
     text: &'a str,
-    repo: &'a str,
 }
 enum RepositoryDiscovery {
     Missing,
@@ -72,27 +73,19 @@ impl GitHubEventStore<'_> {
     fn github_repo_response(
         request: RepositoryResponse<'_>,
     ) -> Result<RepositoryDiscovery, NookError> {
-        let RepositoryResponse { status, text, repo } = request;
-        if status == StatusCode::NOT_FOUND {
-            return Ok(RepositoryDiscovery::Missing);
-        }
-        if !status.is_success() {
-            return Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("Failed to read GitHub repository {repo}: {status}"),
-            ));
+        let RepositoryResponse { status, text } = request;
+        match status {
+            StatusCode::NOT_FOUND => return Ok(RepositoryDiscovery::Missing),
+            success if success.is_success() => {}
+            other => return Err(Operation::RepositoryCheck.answered(other)),
         }
 
         serde_json::from_str(text)
             .map(RepositoryDiscovery::Loaded)
-            .map_err(|e| NookError::Serialization(e.to_string()))
+            .map_err(|_| Operation::RepositoryCheck.malformed(AnswerDefect::UnexpectedShape))
     }
 
-    fn github_tree_response(
-        status: StatusCode,
-        text: &str,
-        root: &str,
-    ) -> Result<TreeDiscovery, NookError> {
+    fn github_tree_response(status: StatusCode, text: &str) -> Result<TreeDiscovery, NookError> {
         if status == StatusCode::NOT_FOUND {
             return Ok(TreeDiscovery::Missing);
         }
@@ -102,15 +95,13 @@ impl GitHubEventStore<'_> {
         {
             return Ok(TreeDiscovery::EmptyRepository);
         }
-        if !status.is_success() {
-            return Err(GitHubStorageClient::github_api_failure(
-                status,
-                format!("Failed to list GitHub tree for {root}: {status}"),
-            ));
+        match status {
+            success if success.is_success() => {}
+            other => return Err(Operation::TreeRead.answered(other)),
         }
 
-        let tree: GitTreeResponse =
-            serde_json::from_str(text).map_err(|e| NookError::Serialization(e.to_string()))?;
+        let tree: GitTreeResponse = serde_json::from_str(text)
+            .map_err(|_| Operation::TreeRead.malformed(AnswerDefect::UnexpectedShape))?;
         Ok(TreeDiscovery::Loaded(tree.complete()?))
     }
 
@@ -154,9 +145,7 @@ struct GitTreeResponse {
 impl GitTreeResponse {
     fn complete(self) -> Result<Self, NookError> {
         if self.truncated {
-            return Err(NookError::GitHub(
-                "GitHub event tree listing was truncated; sync would be incomplete.".to_owned(),
-            ));
+            return Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing));
         }
         Ok(self)
     }
@@ -213,9 +202,9 @@ impl GitHubEventStore<'_> {
     }
 
     /// Every namespace of one kind in a repository.
-    async fn tree_entries(&self, root: &str) -> Result<Vec<GitTreeEntry>, NookError> {
+    async fn tree_entries(&self) -> Result<Vec<GitTreeEntry>, NookError> {
         GitHubRepository::prepared(self.token, self.repo)
-            .tree_entries(root)
+            .tree_entries()
             .await
     }
 }
@@ -235,9 +224,7 @@ impl GitHubRepositoryScope<'_> {
     fn missing_tree(&self) -> Result<Vec<GitTreeEntry>, NookError> {
         match self {
             Self::Prepared(_) => Ok(Vec::new()),
-            Self::Existing(_) => Err(NookError::GitHub(
-                "The selected repository tree is not readable.".to_owned(),
-            )),
+            Self::Existing(_) => Err(Operation::TreeRead.answered(StatusCode::NOT_FOUND)),
         }
     }
 }
@@ -279,12 +266,12 @@ impl GitHubRepository<'_> {
         kind: nook_core::EventLogNamespaceKind,
     ) -> Result<Vec<nook_core::PlacedNamespace>, NookError> {
         Ok(GitHubEventStore::namespaces_from_tree(
-            &self.tree_entries(nook_core::PROVIDER_ROOT_DIR).await?,
+            &self.tree_entries().await?,
             kind,
         ))
     }
 
-    async fn tree_entries(&self, root: &str) -> Result<Vec<GitTreeEntry>, NookError> {
+    async fn tree_entries(&self) -> Result<Vec<GitTreeEntry>, NookError> {
         let repo = self.path();
         let client = GitHubStorageClient::new(self.token)?;
         let repo_url = format!("https://api.github.com/repos/{repo}");
@@ -294,22 +281,23 @@ impl GitHubRepository<'_> {
                 url: &repo_url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::RepositoryCheck.transport(error))?;
 
         let repo_status = repo_response.status();
-        let repo_text = repo_response
-            .text()
-            .await
-            .map_err(|e| NookError::Serialization(e.to_string()))?;
+        let repo_text = Operation::RepositoryCheck
+            .response_text(repo_response)
+            .await?;
         let RepositoryDiscovery::Loaded(repo_info) =
             GitHubEventStore::github_repo_response(RepositoryResponse {
                 status: repo_status,
                 text: &repo_text,
-                repo,
             })?
         else {
             return match &self.scope {
-                GitHubRepositoryScope::Existing(_) => Err(NookError::GitHubRepositoryNotFound),
+                GitHubRepositoryScope::Existing(_) => {
+                    Err(Operation::RepositoryCheck.answered(repo_status))
+                }
                 GitHubRepositoryScope::Prepared(_) => Ok(Vec::new()),
             };
         };
@@ -322,14 +310,12 @@ impl GitHubRepository<'_> {
                 url: &tree_url,
             })
             .send()
-            .await?;
+            .await
+            .map_err(|error| Operation::TreeRead.transport(error))?;
 
         let tree_status = tree_response.status();
-        let tree_text = tree_response
-            .text()
-            .await
-            .map_err(|e| NookError::Serialization(e.to_string()))?;
-        match GitHubEventStore::github_tree_response(tree_status, &tree_text, root)? {
+        let tree_text = Operation::TreeRead.response_text(tree_response).await?;
+        match GitHubEventStore::github_tree_response(tree_status, &tree_text)? {
             TreeDiscovery::Missing => self.scope.missing_tree(),
             TreeDiscovery::EmptyRepository => Ok(Vec::new()),
             TreeDiscovery::Loaded(tree) => Ok(tree.tree),
@@ -359,7 +345,7 @@ impl EventStore for GitHubEventStore<'_> {
     /// The events in the namespace's folder of the default branch's tree.
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let root = self.placed.root();
-        Self::parsed_event_ids(&self.tree_entries(&root).await?, &root)
+        Self::parsed_event_ids(&self.tree_entries().await?, &root)
     }
 
     /// A contents answer of 404 is an event the namespace does not hold.
@@ -375,6 +361,7 @@ impl EventStore for GitHubEventStore<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -496,7 +483,6 @@ mod tests {
             GitHubEventStore::github_repo_response(RepositoryResponse {
                 status: StatusCode::NOT_FOUND,
                 text: "",
-                repo: "owner/repo"
             })?,
             RepositoryDiscovery::Missing
         ));
@@ -504,26 +490,34 @@ mod tests {
         let unavailable = GitHubEventStore::github_repo_response(RepositoryResponse {
             status: StatusCode::FORBIDDEN,
             text: "",
-            repo: "owner/repo",
         });
-        assert!(matches!(
-            unavailable,
-            Err(NookError::GitHub(message))
-                if message.contains("owner/repo") && message.contains("403")
-        ));
+        let Err(rejection) = unavailable else {
+            anyhow::bail!("expected a rejected request")
+        };
+        assert_eq!(
+            NookFailure::from(&rejection),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::RepositoryCheck),
+                cause: ProviderFailureCause::Answered(StatusCode::FORBIDDEN.into()),
+            })
+        );
 
         let malformed = GitHubEventStore::github_repo_response(RepositoryResponse {
             status: StatusCode::OK,
             text: "not-json",
-            repo: "owner/repo",
         });
-        assert!(matches!(malformed, Err(NookError::Serialization(_))));
+        assert!(matches!(
+            malformed,
+            Err(NookError::Provider(ProviderFailure {
+                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+                ..
+            }))
+        ));
 
         let RepositoryDiscovery::Loaded(repo) =
             GitHubEventStore::github_repo_response(RepositoryResponse {
                 status: StatusCode::OK,
                 text: r#"{"default_branch":"release"}"#,
-                repo: "owner/repo",
             })?
         else {
             panic!("successful repository response must decode")
@@ -545,40 +539,50 @@ mod tests {
             GitHubEventStore::github_tree_response(
                 StatusCode::CONFLICT,
                 r#"{"message":"Git Repository is empty."}"#,
-                EVENT_LOG_ROOT
             )?,
             TreeDiscovery::EmptyRepository
         ));
         assert!(matches!(
-            GitHubEventStore::github_tree_response(StatusCode::NOT_FOUND, "", EVENT_LOG_ROOT)?,
+            GitHubEventStore::github_tree_response(StatusCode::NOT_FOUND, "")?,
             TreeDiscovery::Missing
         ));
 
-        let unavailable =
-            GitHubEventStore::github_tree_response(StatusCode::BAD_GATEWAY, "", EVENT_LOG_ROOT);
-        assert!(matches!(
-            unavailable,
-            Err(NookError::GitHub(message)) if message.contains(EVENT_LOG_ROOT) && message.contains("502")
-        ));
+        let unavailable = GitHubEventStore::github_tree_response(StatusCode::BAD_GATEWAY, "");
+        let Err(rejection) = unavailable else {
+            anyhow::bail!("expected a rejected request")
+        };
+        assert_eq!(
+            NookFailure::from(&rejection),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::TreeRead),
+                cause: ProviderFailureCause::Answered(StatusCode::BAD_GATEWAY.into()),
+            })
+        );
 
-        let malformed =
-            GitHubEventStore::github_tree_response(StatusCode::OK, "not-json", EVENT_LOG_ROOT);
-        assert!(matches!(malformed, Err(NookError::Serialization(_))));
+        let malformed = GitHubEventStore::github_tree_response(StatusCode::OK, "not-json");
+        assert!(matches!(
+            malformed,
+            Err(NookError::Provider(ProviderFailure {
+                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+                ..
+            }))
+        ));
 
         let truncated = GitHubEventStore::github_tree_response(
             StatusCode::OK,
             r#"{"truncated":true,"tree":[]}"#,
-            EVENT_LOG_ROOT,
         );
         assert!(matches!(
             truncated,
-            Err(NookError::GitHub(message)) if message.contains("truncated")
+            Err(NookError::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::TreeRead),
+                cause: ProviderFailureCause::Protocol(ProtocolViolation::IncompleteListing)
+            }))
         ));
 
         let TreeDiscovery::Loaded(tree) = GitHubEventStore::github_tree_response(
             StatusCode::OK,
             r#"{"truncated":false,"tree":[{"path":"event.yaml","type":"blob"}]}"#,
-            EVENT_LOG_ROOT,
         )?
         else {
             panic!("complete tree response must decode")

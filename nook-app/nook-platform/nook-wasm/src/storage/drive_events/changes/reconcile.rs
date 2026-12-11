@@ -4,7 +4,9 @@
 use super::{ChangeToken, DriveEventStore, DriveIndex, FeedResult, IndexedEvent};
 use crate::NookError;
 use crate::storage::drive_namespace::DriveNamespace;
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveEventParent, EventId, PlacedNamespace, Sha256Hex};
+use nook_core::{DriveRequest, ProtocolViolation};
 use reqwest::Client;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,22 +38,20 @@ impl DriveEventStore<'_> {
             .iter()
             .filter(|candidate| candidate.placed.location() == self.location);
         let Some(folder) = matches.next() else {
-            return Err(NookError::Drive(
-                "Drive namespace is no longer visible".to_owned(),
-            ));
+            return Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::MissingNamespace));
         };
         if matches.next().is_some() || &folder.placed != placed || folder.folder != self.parent {
-            return Err(NookError::Drive(
-                "Drive namespace changed or is ambiguous".to_owned(),
-            ));
+            return Err(
+                DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
+            );
         }
         match self
             .bootstrap(client, dirty, index.verified, cursor)
             .await?
         {
-            FeedResult::InspectFolder(_) => Err(NookError::Drive(
-                "Drive namespace changed again during verification".to_owned(),
-            )),
+            FeedResult::InspectFolder(_) => {
+                Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::ManifestConflict))
+            }
             result => Ok(result),
         }
     }
@@ -79,9 +79,7 @@ impl DriveEventStore<'_> {
                     )
                     .is_some()
             {
-                return Err(NookError::Drive(
-                    "Invalid or duplicate Drive file ID".to_owned(),
-                ));
+                return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }
         }
         let index = DriveIndex {
@@ -241,7 +239,7 @@ mod tests {
                     },
                 )
                 .await;
-            assert!(matches!(result, Err(NookError::Drive(_))));
+            assert!(matches!(result, Err(NookError::Provider(_))));
             assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
             let calls = stub.calls();
             assert_eq!(calls.len(), 4);
@@ -281,7 +279,7 @@ mod tests {
                     },
                 )
                 .await;
-            assert!(matches!(result, Err(NookError::Drive(_))));
+            assert!(matches!(result, Err(NookError::Provider(_))));
             assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
             assert_eq!(stub.calls().len(), 6);
         }
