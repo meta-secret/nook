@@ -28,6 +28,10 @@ changes in this repository. Nook context composes with
 [integration contract](.cortex/meta-cortex-integration.md). Meta-Cortex owns
 generic agents and skills; Nook owns product context and delivery constraints.
 
+## Reactive design
+
+Nook is reactive by default. Every recurring operation must have an explicit owner, activation condition, bounded scope and termination condition. Ordinary browsing must incur no recurring authentication work without relevant evidence or user intent.
+
 ## Mandatory subagent delegation
 
 This is the user's explicit, standing request to use subagents. It overrides
