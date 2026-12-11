@@ -16,7 +16,14 @@ controls, messages and Rust/WASM calls live here once.
     type I18nKey,
   } from '../../../nook-web-shared/src/generated/i18n-keys'
   import { DeviceProtectionSetupWorkflow } from '../../../nook-web-shared/src/vault-app/lib/components/device-protection-gate-state'
-  import { type ExtensionI18n, extensionLocaleCatalog } from '../lib/i18n'
+  import {
+    type ExtensionI18n,
+    ExtensionTranslationRequestKind,
+    type ExtensionTranslationRequest,
+    extensionLocaleCatalog,
+  } from '../lib/i18n'
+  import { PasskeyCeremonyFailure } from '../lib/passkey-ceremony-error'
+  import type { MessageKey } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
   import {
     DeviceMode,
     DeviceProtectionStatus,
@@ -62,7 +69,7 @@ controls, messages and Rust/WASM calls live here once.
 
   type CeremonyStep = {
     readonly action: () => Promise<ExtensionSessionDeviceWire>
-    readonly fallbackKey: I18nKey
+    readonly operation: DeviceProtectionFailureRequest['operation']
     readonly followUp: DeviceActionFollowUp
     readonly notAllowed: PasskeyNotAllowedReaction
   }
@@ -148,7 +155,15 @@ controls, messages and Rust/WASM calls live here once.
     }
   }
 
-  function show(key: I18nKey): void {
+  function translateNotice(key: MessageKey): string {
+    const request: ExtensionTranslationRequest = {
+      kind: ExtensionTranslationRequestKind.Selected,
+      key,
+    }
+    return i18n.t(request)
+  }
+
+  function show(key: MessageKey): void {
     notice = { kind: DeviceProtectionNoticeKind.Shown, key }
   }
 
@@ -214,8 +229,8 @@ controls, messages and Rust/WASM calls live here once.
       try: () => step.action(),
       catch: (caught) => {
         const request: DeviceProtectionFailureRequest = {
-          reported: String(caught),
-          fallbackKey: step.fallbackKey,
+          reported: PasskeyCeremonyFailure.reported(caught),
+          operation: step.operation,
         }
         return DeviceProtectionFailureMap.from(request)
       },
@@ -248,7 +263,7 @@ controls, messages and Rust/WASM calls live here once.
   function useExistingPasskey(): void {
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.recoverExtensionPasskey(),
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyUseNotAllowed,
+      operation: 'recover',
       followUp: DeviceActionFollowUp.Menu,
       notAllowed: PasskeyNotAllowedReaction.OfferChoice,
     }
@@ -261,7 +276,7 @@ controls, messages and Rust/WASM calls live here once.
     >[0] = { passkeyLabel, deviceMode }
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.createExtensionPasskey(createArgs),
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyCreateNotAllowed,
+      operation: 'create',
       followUp: DeviceActionFollowUp.Menu,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -271,7 +286,7 @@ controls, messages and Rust/WASM calls live here once.
   function unlockPasskey(): void {
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPasskey(),
-      fallbackKey: I18N_KEYS.ExtensionDeviceSetupPasskeyUnlockNotAllowed,
+      operation: 'unlock',
       followUp: DeviceActionFollowUp.RefreshIdentity,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -291,7 +306,7 @@ controls, messages and Rust/WASM calls live here once.
     const value = pin
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.createExtensionPin(value),
-      fallbackKey: I18N_KEYS.DeviceProtectionPinSetupFailed,
+      operation: 'pinSetup',
       followUp: DeviceActionFollowUp.Menu,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -309,7 +324,7 @@ controls, messages and Rust/WASM calls live here once.
     const value = pin
     const step: CeremonyStep = {
       action: () => extensionWasmRuntime.unlockExtensionPin(value),
-      fallbackKey: I18N_KEYS.DeviceProtectionPinUnlockFailed,
+      operation: 'pinUnlock',
       followUp: DeviceActionFollowUp.RefreshIdentity,
       notAllowed: PasskeyNotAllowedReaction.Notice,
     }
@@ -363,7 +378,7 @@ controls, messages and Rust/WASM calls live here once.
         role="alert"
         data-testid="device-protection-error"
       >
-        {translatePlain(notice.key)}
+        {translateNotice(notice.key)}
       </p>
     {/if}
   </div>
