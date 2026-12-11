@@ -7,13 +7,16 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::diagnostics::CloudKitRequest;
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::{ICloudRequest, ProtocolViolation};
 use reqwest::Client;
 use std::str;
 
 use super::wire::{
     EventIdentity, FieldText, ICloudCreate, ICloudCreateOperation, ICloudCreateRecord,
-    ICloudEventFields, ICloudRecord, ICloudRecordReference, ICloudRecordsResponse, ICloudRequest,
-    ICloudTextField, RecordLookup,
+    ICloudEventFields, ICloudRecord, ICloudRecordReference, ICloudRecordsResponse, ICloudTextField,
+    RecordLookup, ZoneRequest,
 };
 use super::{CloudKitRecordQuery, ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore};
 use crate::NookError;
@@ -25,16 +28,14 @@ impl ICloudEventStore<'_> {
         &self,
         record: &ICloudRecord,
         checked: &CheckedEventWrite<'_>,
-    ) -> Result<(), NookError> {
+    ) -> Result<(), ProtocolViolation> {
         if record.location() == FieldText::Text(self.namespace())
             && record.event_id() == EventIdentity::Declared(checked.event_id().to_string())
             && matches!(record.content(), FieldText::Text(content) if checked.matches(content.as_bytes()))
         {
             return Ok(());
         }
-        Err(NookError::ICloud(
-            "CloudKit event differs from the submitted record".into(),
-        ))
+        Err(ProtocolViolation::EventContentDiverged)
     }
 
     async fn existing_event(
@@ -54,7 +55,9 @@ impl ICloudEventStore<'_> {
         checked: &CheckedEventWrite<'_>,
     ) -> Result<(), NookError> {
         match self.existing_event(checked).await? {
-            RecordLookup::Loaded(record) => self.verify_record(&record, checked),
+            RecordLookup::Loaded(record) => self
+                .verify_record(&record, checked)
+                .map_err(|violation| ICloudRequest::RecordLookup.protocol(violation)),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }
@@ -65,7 +68,7 @@ impl ICloudEventStore<'_> {
         event_id: &EventId,
         record_name: &str,
         content: &str,
-    ) -> ICloudRequest<ICloudCreate> {
+    ) -> ZoneRequest<ICloudCreate> {
         let parent = ICloudRecordReference {
             record_name: target.root_record_name.clone(),
         };
@@ -112,29 +115,30 @@ impl ICloudEventStore<'_> {
             &name,
             content,
         );
-        let response = Client::new()
+        let operation = ICloudRequest::RecordSave;
+        let request = Client::new()
             .post(Self::icloud_database_url(self.target, "records/modify"))
             .query(&Self::icloud_auth_query(self.web_auth_token.expose()))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| NookError::ICloud("CloudKit create request failed".into()))?;
+            .json(&body);
+        let response = operation.send(request).await?;
         let status = response.status();
         if status == reqwest::StatusCode::CONFLICT {
             return self.confirm_event(checked).await;
         }
         if !status.is_success() {
-            return Err(Self::icloud_error(status, ""));
+            return Err(operation.answered(status));
         }
-        let reply: ICloudRecordsResponse = response
-            .json()
-            .await
-            .map_err(|_| NookError::ICloud("Invalid CloudKit create response".into()))?;
+        let reply: ICloudRecordsResponse = operation.decode(response).await?;
         if reply.create_conflict(&name) {
             return self.confirm_event(checked).await;
         }
-        match reply.lookup(self.target, &name)? {
-            RecordLookup::Loaded(record) => self.verify_record(&record, checked),
+        match reply
+            .lookup(self.target, &name)
+            .map_err(|cause| operation.failure(cause))?
+        {
+            RecordLookup::Loaded(record) => self
+                .verify_record(&record, checked)
+                .map_err(|violation| operation.protocol(violation)),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }

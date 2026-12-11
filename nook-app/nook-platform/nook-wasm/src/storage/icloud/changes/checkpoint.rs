@@ -2,6 +2,7 @@
 //! record names from the independently admitted set and recheck the caller
 //! before attaching this position to a live zone request.
 
+use super::super::diagnostics::{CloudKitRequest, ServerError};
 use super::{
     DiscoveryState, ICloudDiscovery, ICloudEventStore, ICloudLocation, RecordName, ZoneHistory,
     ZoneIndex,
@@ -9,6 +10,8 @@ use super::{
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT};
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::ICloudRequest;
 use nook_core::{
     EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
     ProviderSecretText, Sha256Hex, VaultPlacement,
@@ -32,12 +35,20 @@ pub(crate) struct ICloudCheckpoint {
 enum CallerResponse {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        _code: String,
+        code: ServerError,
     },
     Identified {
         users: [User; 1],
     },
+    Unidentified {
+        #[serde(rename = "users")]
+        _users: [MissingCaller; 1],
+    },
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MissingCaller {}
 
 #[derive(Deserialize)]
 struct User {
@@ -55,28 +66,27 @@ impl ICloudLocation<'_> {
         let request = client.get(endpoint);
         #[cfg(target_arch = "wasm32")]
         let request = request.fetch_cache_no_store();
-        let response = request
-            .query(&ICloudEventStore::icloud_auth_query(self.token.expose()))
-            .send()
-            .await
-            .map_err(|_| NookError::ICloud("CloudKit caller request failed".into()))?;
+        let operation = ICloudRequest::AuthenticationCheck;
+        let response = operation
+            .send(request.query(&ICloudEventStore::icloud_auth_query(self.token.expose())))
+            .await?;
         match response.status() {
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => {
                 return Ok(ResumeEvidence::Cold);
             }
             status if !status.is_success() => {
-                return Err(ICloudEventStore::icloud_error(status, ""));
+                return Err(operation.answered(status));
             }
             _ => {}
         }
-        let user = match response.json::<CallerResponse>().await {
-            Ok(CallerResponse::Identified { users: [user] }) => user,
-            Ok(CallerResponse::Refused { .. }) => {
-                return Err(NookError::ICloud("CloudKit caller request refused".into()));
+        let user = match operation.decode::<CallerResponse>(response).await? {
+            CallerResponse::Identified { users: [user] } => user,
+            CallerResponse::Refused { code } => {
+                return Err(operation.violation(code.into()));
             }
             // Without a stable identity the session may still use the fresh
             // zone API, but no retained cursor is eligible for this caller.
-            Err(_) => return Ok(ResumeEvidence::Cold),
+            CallerResponse::Unidentified { .. } => return Ok(ResumeEvidence::Cold),
         };
         if self.share.role == ICloudShareRole::Owner
             && user.name.expose() != self.share.owner_record_name
@@ -421,6 +431,27 @@ mod tests {
         assert!(f.refresh(&mut unidentified).await?.ids.is_empty());
         assert!(matches!(unidentified.checkpoint()?, ResumeEvidence::Cold));
         assert_eq!(stub.calls().len(), 2);
+        drop(stub);
+        let stub = FetchStub::install(vec![FetchRoute::ok(
+            "GET",
+            "/public/users/caller",
+            "invalid",
+        )])?;
+        let mut malformed = f.restored()?;
+        let Err(NookError::Provider(failure)) = f.refresh(&mut malformed).await else {
+            anyhow::bail!("malformed caller response did not stop discovery");
+        };
+        assert_eq!(
+            failure.request,
+            nook_core::ProviderRequest::ICloud(ICloudRequest::AuthenticationCheck)
+        );
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::MalformedAnswer(
+                nook_core::AnswerDefect::UnexpectedShape
+            )
+        );
+        assert_eq!(stub.calls().len(), 1);
         Ok(())
     }
 }

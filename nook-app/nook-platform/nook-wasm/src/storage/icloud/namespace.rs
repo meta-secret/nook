@@ -1,7 +1,10 @@
 //! Whole-namespace `CloudKit` operations: which identities and vaults a target holds,
 //! and deleting every record of one log (a vault deleted everywhere).
 
+use super::diagnostics::{CloudKitRequest, ServerError};
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudLocation};
+use crate::storage::provider_request::ProviderRequestExt;
+use nook_core::ICloudRequest;
 use nook_core::{ProviderSecretText, VaultPlacement};
 use reqwest::Client;
 use serde::Deserialize;
@@ -44,7 +47,6 @@ impl ICloudEventStore<'_> {
             comparator,
             location,
         } = request;
-        const OPERATION: &str = "query";
         const PATH: &str = "records/query";
         let client = Client::new();
         let mut records = Vec::new();
@@ -67,27 +69,17 @@ impl ICloudEventStore<'_> {
                 },
                 target,
             );
-            Self::log_icloud_request_start(OPERATION, PATH, web_auth_token);
             let mut request = client
                 .post(Self::icloud_database_url(target, PATH))
                 .header("Content-Type", "application/json");
             for (name, value) in Self::icloud_auth_query(web_auth_token) {
                 request = request.query(&[(name, value)]);
             }
-            let response = request.json(&body).send().await?;
-            let status = response.status();
-            Self::log_icloud_response(OPERATION, PATH, status);
-            if !status.is_success() {
-                let body = response.text().await.unwrap_or_default();
-                Self::log_icloud_error_body(OPERATION, PATH, status, &body, web_auth_token);
-                return Err(Self::icloud_error(status, &body));
-            }
-            let result: ICloudQueryResult = response.json().await.map_err(|e| {
-                NookError::Serialization(format!("Failed to parse CloudKit query: {e}"))
-            })?;
+            let operation = ICloudRequest::RecordQuery;
+            let result: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let parsed = match result {
                 ICloudQueryResult::Page(page) => page,
-                ICloudQueryResult::Refused { code } => return Err(NookError::ICloud(code)),
+                ICloudQueryResult::Refused { code } => return Err(operation.violation(code.into())),
             };
             records.extend(parsed.records.into_rows());
             pages = match parsed.continuation_marker {
@@ -195,20 +187,11 @@ impl ICloudEventStore<'_> {
                 },
                 self.target,
             );
-            let response = client
+            let request = client
                 .post(Self::icloud_database_url(self.target, "records/modify"))
                 .query(&Self::icloud_auth_query(self.web_auth_token.expose()))
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| NookError::ICloud("CloudKit deletion request failed".into()))?;
-            if !response.status().is_success() {
-                return Err(Self::icloud_error(response.status(), ""));
-            }
-            let reply: Deletion = response
-                .json()
-                .await
-                .map_err(|_| NookError::ICloud("Invalid CloudKit deletion response".into()))?;
+                .json(&body);
+            let reply: Deletion = ICloudRequest::RecordDelete.json(request).await?;
             reply.confirm(batch)?;
         }
         if !names.is_empty() {
@@ -231,7 +214,7 @@ impl ICloudEventStore<'_> {
 enum Deletion {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        _code: String,
+        code: ServerError,
     },
     Results {
         records: Vec<DeletionResult>,
@@ -243,7 +226,7 @@ enum Deletion {
 enum DeletionResult {
     Refused {
         #[serde(rename = "serverErrorCode")]
-        _code: String,
+        code: ServerError,
     },
     Deleted {
         #[serde(rename = "recordName")]
@@ -254,17 +237,25 @@ enum DeletionResult {
 
 impl Deletion {
     fn confirm(self, batch: &[String]) -> Result<(), NookError> {
-        let Self::Results { records } = self else {
-            return Err(NookError::CloudInventoryConflict);
+        let records = match self {
+            Self::Results { records } => records,
+            Self::Refused { code } => {
+                return Err(ICloudRequest::RecordDelete.violation(code.into()));
+            }
         };
         let mut outstanding = batch.iter().collect::<BTreeSet<_>>();
         for record in records {
-            let DeletionResult::Deleted {
-                name,
-                deleted: true,
-            } = record
-            else {
-                return Err(NookError::CloudInventoryConflict);
+            let name = match record {
+                DeletionResult::Deleted {
+                    name,
+                    deleted: true,
+                } => name,
+                DeletionResult::Deleted { deleted: false, .. } => {
+                    return Err(NookError::CloudInventoryConflict);
+                }
+                DeletionResult::Refused { code } => {
+                    return Err(ICloudRequest::RecordDelete.violation(code.into()));
+                }
             };
             if !outstanding.remove(&name) {
                 return Err(NookError::CloudInventoryConflict);
