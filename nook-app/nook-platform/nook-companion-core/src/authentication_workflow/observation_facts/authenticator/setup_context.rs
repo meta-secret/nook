@@ -70,6 +70,17 @@ enum EnrollmentInstruction {
 }
 
 impl AuthenticationAuthenticatorSetupCopy {
+    const AUTHENTICATOR_REFERENCES: &'static [&'static str] =
+        &["authenticator", "authentication app", "totp app"];
+
+    pub(crate) fn authenticator_references()
+    -> impl Iterator<Item = crate::AuthenticationControlText<'static>> {
+        Self::AUTHENTICATOR_REFERENCES
+            .iter()
+            .copied()
+            .map(crate::AuthenticationControlText::new)
+    }
+
     fn classify_setup_instructions(
         &self,
         qr_media: AuthenticationQrMediaObservation,
@@ -144,7 +155,7 @@ impl AuthenticationAuthenticatorSetupCopy {
     fn recognize_authenticator_reference(
         text: &crate::AuthenticationControlText<'_>,
     ) -> AuthenticatorReference {
-        match text.contains_any_word(&["authenticator", "authentication app", "totp app"]) {
+        match text.contains_any_word(Self::AUTHENTICATOR_REFERENCES) {
             true => AuthenticatorReference::Mentioned,
             false => AuthenticatorReference::NotMentioned,
         }
