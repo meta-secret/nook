@@ -12,6 +12,7 @@ import {
   openPasswordManagerImport,
   submitPasswordManagerImport,
   readPersistedAppLogs,
+  waitForPersistedAppLog,
   revealSecretInRow,
   storedZip,
   openVaultPage,
@@ -661,6 +662,19 @@ test.describe('local vault', () => {
     const result = await submitPasswordManagerImport(page, 'proton-pass')
     await expect(result).toContainText('Imported 4 records')
     await expectSkippedPasskey(result)
+    await expect(result.getByTestId('import-passkey-skip-reasons')).toHaveText(
+      enLocale.import_feedback.passkey_malformed_entry.replace('{count}', '1'),
+    )
+    const logFilter: Parameters<typeof waitForPersistedAppLog>[1] = {
+      scope: 'import',
+      level: 'info',
+      messageIncludes: 'skipped passkeys',
+    }
+    const skipped = await waitForPersistedAppLog(page, logFilter)
+    expect(skipped.data).toContain('"reason":"MalformedEntry"')
+    expect(skipped.data).toContain('"count":"1"')
+    expect(skipped.data).not.toContain('incomplete.example.com')
+    expect(skipped.data).not.toContain(protonPasskey.credentialId)
 
     await openVaultPage(page)
     await expect(page.getByTestId('vault-group-login')).toContainText(

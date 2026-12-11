@@ -1,3 +1,4 @@
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
 import {
   afterEach,
@@ -37,7 +38,6 @@ import {
 import {
   NativeVaultStorageFailure,
   VaultStorageFailure,
-  VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
 import { TranslationMessage } from '$lib/vault/translation'
 import { VaultManagerStartup } from '$lib/runtime/wasm-bootstrap'
@@ -372,8 +372,8 @@ describe('vault initialization lifecycle', () => {
   test('defers device synchronization until pending enrollment is admitted', async () => {
     const fixture = new VaultLifecycleFixture()
     try {
-      const synchronizationFailure = new VaultStorageFailure(
-        VaultStorageFailureKind.OperationFailed,
+      const synchronizationFailure = new NativeVaultStorageFailure(
+        new Error('provider unavailable'),
       )
       fixture.state.deviceAuthorizationInProgress = true
       fixture.state.pendingEnrollmentFromUrl = 'pending-enrollment'
@@ -455,7 +455,7 @@ describe('vault initialization lifecycle', () => {
 
   test.each([
     ok(ProviderSyncOutcome.Synced),
-    err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+    err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
   ])(
     'keeps vault selection gated until the startup device refresh settles (%#)',
     async (result) => {
@@ -518,8 +518,8 @@ describe('vault initialization lifecycle', () => {
   test('relocks automatic authorization when typed initialization continuation fails', async () => {
     const fixture = new VaultLifecycleFixture()
     try {
-      const continuationFailure = new VaultStorageFailure(
-        VaultStorageFailureKind.OperationFailed,
+      const continuationFailure = new NativeVaultStorageFailure(
+        new Error('provider unavailable'),
       )
       fixture.preparePasskeyUnlock()
       vi.spyOn(
@@ -546,7 +546,7 @@ describe('vault initialization lifecycle', () => {
     }
   })
 
-  test('preserves the original relock and error surface when completion throws', async () => {
+  test('relocks and shows translated engine guidance without exposing the thrown message', async () => {
     const fixture = new VaultLifecycleFixture()
     try {
       const completionFailure = new Error('completion policy failed')
@@ -579,7 +579,10 @@ describe('vault initialization lifecycle', () => {
       expect(fixture.state.deviceProtectionStatus).not.toBe(
         DeviceProtectionStatus.Unlocked,
       )
-      expect(fixture.state.errorMsg).toBe(completionFailure.message)
+      expect(fixture.state.errorMsg).toBe(
+        fixture.state.t(I18N_KEYS.ErrorsEngineUnavailable),
+      )
+      expect(fixture.state.errorMsg).not.toContain(completionFailure.message)
       expect(fixture.state.isAuthenticated).toBe(false)
       expect(fixture.state.deviceAuthorizationInProgress).toBe(false)
     } finally {

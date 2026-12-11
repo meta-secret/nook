@@ -200,7 +200,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -252,7 +252,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -290,7 +290,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -326,7 +326,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -358,7 +358,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -393,7 +393,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -431,7 +431,7 @@ export class SentinelGenesisActions {
     if (state.isVerifying)
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.VerificationInProgress,
         ),
       );
     state.isVerifying = true;
@@ -475,7 +475,7 @@ export class SentinelGenesisActions {
     )
       return storageErr(
         new StorageOperationFailure(
-          StorageOperationFailureKind.OperationFailed,
+          StorageOperationFailureKind.SentinelActionUnavailable,
         ),
       );
     const storeId = state.sentinelGenesisTarget.storeId;

@@ -701,7 +701,7 @@
         role="alert"
         data-testid="device-protection-error"
       >
-        {vault.resolveErrorMessage(vault.errorMsg)}
+        {vault.errorMsg}
       </p>
     {/if}
   </CardContent>

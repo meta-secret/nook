@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import type { NookFailure } from '$app-wasm'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import initNookWasm, {
@@ -416,10 +418,12 @@ describe('finishing a join a device approved', () => {
   })
   test('a refusal from Rust says what failed and why', async () => {
     const session = new JoinSession('current-key').unlocked()
-    const reason =
-      'This key already belongs to identity idn_local; join another identity with its own key.'
+    const refusal: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'invite', detail: 'keyInUse' },
+    }
     vi.spyOn(session.manager, 'complete_identity_join').mockRejectedValue(
-      new Error(reason),
+      new NookFailureFixture(refusal),
     )
 
     const ran = await new IdentityPlanActions(session.scope).run(
@@ -434,6 +438,9 @@ describe('finishing a join a device approved', () => {
     expect(message).toContain(
       session.vault.t(I18N_KEYS.ProviderIdentitiesFinishJoinFailed),
     )
-    expect(message).toContain(reason)
+    expect(message).toContain(
+      session.vault.t(I18N_KEYS.ErrorsIdentityJoinPasskeyInUse),
+    )
+    expect(message).not.toContain('unit-test-secret')
   })
 })

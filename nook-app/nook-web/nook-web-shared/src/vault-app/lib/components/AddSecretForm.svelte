@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OperationFailure } from "$lib/runtime/storage-failure";
   import {
     CommittedSecretCreationFailure,
     SecretFailurePresentation,
@@ -196,9 +197,7 @@
       };
       dataYaml = buildSecretYaml(state.toFormFields(toFormFieldsArgs));
     } catch (error) {
-      state.submitError = vault.resolveErrorMessage(
-        error instanceof Error ? error.message : String(error),
-      );
+      state.submitError = vault.t(OperationFailure.caught(error).report(I18N_KEYS.ErrorsVaultGeneric).messageKey);
       return;
     }
 

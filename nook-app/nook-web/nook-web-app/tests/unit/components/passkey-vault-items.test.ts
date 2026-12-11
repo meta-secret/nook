@@ -28,7 +28,6 @@ const vault = VaultStateTestFixture.create()
 vi.spyOn(vault, 't').mockImplementation((request) =>
   typeof request === 'string' ? request : request.key,
 )
-vi.spyOn(vault, 'resolveErrorMessage').mockImplementation((message) => message)
 
 const details: PasskeyDetailsView = {
   credentialId: 'Y3JlZGVudGlhbC1pZC1maXh0dXJl',

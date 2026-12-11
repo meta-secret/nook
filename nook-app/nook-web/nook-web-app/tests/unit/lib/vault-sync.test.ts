@@ -14,6 +14,7 @@ import {
 import type { SyncScheduleRequest } from '$lib/vault/action-contexts'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
 import {
+  NativeVaultStorageFailure,
   VaultStorageFailure,
   VaultStorageFailureKind,
 } from '$lib/runtime/storage-failure'
@@ -359,7 +360,7 @@ describe('automatic vault sync', () => {
     state.isAuthenticated = false
     state.joinEnrollmentPrompt = JoinEnrollmentState.Pending
     state.syncFromStorage = vi.fn(async () =>
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     state.scheduleSync = vi.fn((request: SyncScheduleRequest) =>
       request.callback(),
@@ -381,7 +382,7 @@ describe('automatic vault sync', () => {
       state.isAuthenticated = true
       state.joinEnrollmentPrompt = JoinEnrollmentState.None
       return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        new NativeVaultStorageFailure(new Error('provider unavailable')),
       )
     })
     state.scheduleSync = vi.fn((request: SyncScheduleRequest) =>
@@ -400,7 +401,7 @@ describe('automatic vault sync', () => {
     state.isAuthenticated = true
     state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
     state.syncFromStorage = vi.fn(async () =>
-      err(new VaultStorageFailure(VaultStorageFailureKind.OperationFailed)),
+      err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
     state.scheduleSync = vi.fn()
 
@@ -419,7 +420,7 @@ describe('automatic vault sync', () => {
     state.syncFromStorage = vi.fn(async () => {
       state.sessionEpoch += 1
       return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        new NativeVaultStorageFailure(new Error('provider unavailable')),
       )
     })
     state.scheduleSync = vi.fn()

@@ -59,6 +59,20 @@ test('keeps every Rust passkey option export assigned to its browser ceremony', 
   })
 })
 
+test('models missing credentials as an absent browser API', () => {
+  vi.stubGlobal('navigator', Object.create(navigator))
+  vi.stubGlobal('PublicKeyCredential', class {})
+  installMockPasskeyRuntime()
+  const available = navigator.credentials
+  localStorage.setItem('nook_e2e_passkey_mode', 'unavailable')
+  try {
+    expect(navigator.credentials).toBeFalsy()
+  } finally {
+    localStorage.removeItem('nook_e2e_passkey_mode')
+  }
+  expect(navigator.credentials).toBe(available)
+})
+
 test('allows credential prototype interception without corrupting form descriptors', async () => {
   vi.stubGlobal('navigator', Object.create(navigator))
   vi.stubGlobal('PublicKeyCredential', class {})

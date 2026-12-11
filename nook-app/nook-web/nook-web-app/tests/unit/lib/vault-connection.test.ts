@@ -29,10 +29,7 @@ import {
   ProviderFixtureCredentials,
   ProviderRowFixture,
 } from '../provider-fixtures'
-import {
-  VaultStorageFailure,
-  VaultStorageFailureKind,
-} from '$lib/runtime/storage-failure'
+import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 
 type ConnectionScenario = {
   readonly manager: NookVaultManager
@@ -132,7 +129,6 @@ function connectionScenario(
   state.startVaultSync = vi.fn()
   state.dismissSuccess = vi.fn()
   state.showSuccess = vi.fn()
-  state.resolveErrorMessage = (message: string) => message
   manager.connect = vi.fn(async () => {})
 
   const scenario = {
@@ -160,7 +156,7 @@ describe('vault connection', () => {
     scenario.state.syncFromStorage = vi.fn(async () => {
       scenario.state.sessionEpoch += 1
       return err(
-        new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+        new NativeVaultStorageFailure(new Error('provider unavailable')),
       )
     })
 

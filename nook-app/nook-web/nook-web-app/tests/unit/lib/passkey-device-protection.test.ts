@@ -1,87 +1,76 @@
 import { describe, expect, it, vi } from 'vitest'
+import { DeviceMode, NookVaultManager, type NookFailure } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
-  PasskeyCeremonyOutcome,
-  PasskeyCeremonyAction,
   PasskeyCeremonyFailure,
-  type PasskeyCeremonyFailureInput,
-  PasskeyFallback,
-  passkeyCeremonyOutcome,
-  sanitizedPasskeyCeremonyData,
+  PasskeyDeviceProtection,
+  type DeviceProtectionSetup,
+  type PasskeyCeremonyDiagnostic,
 } from '$lib/auth/passkey-device-protection'
-
-describe('passkeyCeremonyOutcome', () => {
-  it('classifies typed PASSKEY_* failures', () => {
-    expect(
-      passkeyCeremonyOutcome(new Error('PASSKEY_UNAVAILABLE: no provider')),
-    ).toBe(PasskeyCeremonyOutcome.PasskeyUnavailable)
-    expect(
-      passkeyCeremonyOutcome(new Error('PASSKEY_PRF_UNAVAILABLE: missing')),
-    ).toBe(PasskeyCeremonyOutcome.PrfUnavailable)
-    expect(
-      passkeyCeremonyOutcome(
-        new Error('PASSKEY_CEREMONY_NOT_ALLOWED: cancelled'),
-      ),
-    ).toBe(PasskeyCeremonyOutcome.CeremonyNotAllowed)
-  })
-
-  it('defaults unknown failures to passkey_ceremony_failed', () => {
-    expect(passkeyCeremonyOutcome(new Error('boom'))).toBe(
-      PasskeyCeremonyOutcome.CeremonyFailed,
-    )
-  })
-})
-
-describe('sanitizedPasskeyCeremonyData', () => {
-  it('keeps only outcome and safe DOMException names', () => {
-    const named = new Error(
-      'Passkey create ceremony failed (SecurityError: This is an invalid domain.).',
-    )
-    named.name = 'Error'
-    expect(sanitizedPasskeyCeremonyData(named)).toEqual({
-      outcome: PasskeyCeremonyOutcome.CeremonyFailed,
-      errorName: 'SecurityError',
-    })
-
-    const unavailable = new Error('PASSKEY_UNAVAILABLE: missing API')
-    expect(sanitizedPasskeyCeremonyData(unavailable)).toEqual({
-      outcome: PasskeyCeremonyOutcome.PasskeyUnavailable,
-    })
-  })
-
-  it('does not forward raw error messages', () => {
-    const data = sanitizedPasskeyCeremonyData(
-      new Error('secret token=abc PASSKEY_UNAVAILABLE'),
-    )
-    expect(JSON.stringify(data)).not.toContain('secret')
-    expect(JSON.stringify(data)).not.toContain('token=abc')
-    expect(data.outcome).toBe(PasskeyCeremonyOutcome.PasskeyUnavailable)
-  })
-})
+import { NookFailureFixture } from '../nook-failure-fixture'
 
 describe('passkey failure presentation', () => {
-  it.each([
-    [
-      PasskeyCeremonyAction.Create,
-      I18N_KEYS.DeviceProtectionPasskeyCreateFailed,
-    ],
-    [PasskeyCeremonyAction.Recover, I18N_KEYS.DeviceProtectionPasskeyUseFailed],
-    [
-      PasskeyCeremonyAction.Unlock,
-      I18N_KEYS.DeviceProtectionPasskeyUnlockFailed,
-    ],
-  ] as const)(
-    'identifies an unclassified %s failure without guessing its cause',
-    (action, key) => {
-      const input: PasskeyCeremonyFailureInput = {
-        action,
-        diagnostic: sanitizedPasskeyCeremonyData(
-          new Error('Storage SecurityError'),
-        ),
+  it('keeps the typed cause and action without exposing the exception or account', async () => {
+    const manager = new NookVaultManager()
+    try {
+      const failure: NookFailure = {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'ceremonyNotAllowed' },
       }
-      const failure = new PasskeyCeremonyFailure(input)
-      expect(failure.translationKey).toBe(key)
-      expect(failure.fallback).toBe(PasskeyFallback.Unchanged)
+      vi.spyOn(
+        manager,
+        'setup_device_protection_with_passkey_mode',
+      ).mockRejectedValue(new NookFailureFixture(failure))
+      const setup: DeviceProtectionSetup = {
+        passkeyLabel: 'secret-label',
+        deviceMode: DeviceMode.Standard,
+      }
+      const result = await new PasskeyDeviceProtection(manager).setup(setup)
+      const rejection = result._unsafeUnwrapErr()
+      expect(rejection.diagnostic).toEqual({ action: 'create', failure })
+      expect(rejection.disposition).toBe('notAllowed')
+      expect(rejection.translationKey).toBe(
+        I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed,
+      )
+      expect(JSON.stringify(rejection)).not.toContain('secret')
+    } finally {
+      manager.free()
+    }
+  })
+
+  it.each([
+    ['unlock', I18N_KEYS.DeviceProtectionPasskeyUnlockFailed],
+    ['recover', I18N_KEYS.DeviceProtectionPasskeyUseFailed],
+    ['protectInvited', I18N_KEYS.DeviceProtectionPasskeyUseFailed],
+  ] as const)(
+    'ignores marker text in a foreign %s failure',
+    async (operation, key) => {
+      const manager = new NookVaultManager()
+      try {
+        const spoof = new Error(
+          'PASSKEY_UNAVAILABLE PASSKEY_CEREMONY_NOT_ALLOWED secret',
+        )
+        vi.spyOn(
+          manager,
+          'unlock_device_protection_with_passkey',
+        ).mockRejectedValue(spoof)
+        vi.spyOn(
+          manager,
+          'recover_device_protection_with_passkey',
+        ).mockRejectedValue(spoof)
+        vi.spyOn(
+          manager,
+          'setup_invited_device_with_passkey',
+        ).mockRejectedValue(spoof)
+        const result = await new PasskeyDeviceProtection(manager)[operation]()
+        const rejection = result._unsafeUnwrapErr()
+        expect(rejection.translationKey).toBe(key)
+        expect(rejection.disposition).toBe('unchanged')
+        expect(rejection.diagnostic.failure.kind).toBe('foreign')
+        expect(JSON.stringify(rejection)).not.toContain('secret')
+      } finally {
+        manager.free()
+      }
     },
   )
 
@@ -96,16 +85,18 @@ describe('passkey failure presentation', () => {
     (hostname, key) => {
       vi.stubGlobal('location', new URL('http://' + hostname))
       try {
-        for (const action of Object.values(PasskeyCeremonyAction)) {
-          const input: PasskeyCeremonyFailureInput = {
+        for (const action of ['create', 'recover', 'unlock'] as const) {
+          const input: PasskeyCeremonyDiagnostic = {
             action,
-            diagnostic: sanitizedPasskeyCeremonyData(
-              new Error('PASSKEY_CEREMONY_BLOCKED'),
-            ),
+            failure: {
+              kind: 'refusal',
+              detail: { kind: 'passkey', detail: 'ceremonyBlocked' },
+            },
           }
           const failure = new PasskeyCeremonyFailure(input)
           expect(failure.translationKey).toBe(key)
-          expect(failure.fallback).toBe(PasskeyFallback.Unchanged)
+          expect(failure.disposition).toBe('unchanged')
+          expect(JSON.stringify(failure)).not.toContain(hostname)
         }
       } finally {
         vi.unstubAllGlobals()
@@ -113,45 +104,23 @@ describe('passkey failure presentation', () => {
     },
   )
 
-  it('offers a PIN only for setup or recovery capability failures', () => {
-    for (const action of [
-      PasskeyCeremonyAction.Create,
-      PasskeyCeremonyAction.Recover,
-    ]) {
-      const input: PasskeyCeremonyFailureInput = {
-        action,
-        diagnostic: sanitizedPasskeyCeremonyData(
-          new Error('PASSKEY_PRF_UNAVAILABLE'),
-        ),
+  it.each(['prfUnavailable', 'unavailable'] as const)(
+    'offers a PIN for %s only during setup or recovery',
+    (detail) => {
+      const failure: NookFailure = {
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail },
       }
-      const failure = new PasskeyCeremonyFailure(input)
-      expect(failure.fallback).toBe(PasskeyFallback.OfferPin)
-    }
-    const unlockInput: PasskeyCeremonyFailureInput = {
-      action: PasskeyCeremonyAction.Unlock,
-      diagnostic: sanitizedPasskeyCeremonyData(
-        new Error('PASSKEY_PRF_UNAVAILABLE'),
-      ),
-    }
-    const unlock = new PasskeyCeremonyFailure(unlockInput)
-    expect(unlock.fallback).toBe(PasskeyFallback.Unchanged)
-    expect(unlock.translationKey).toBe(
-      I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
-    )
-  })
-
-  it('keeps cancellation distinct and does not retain a native secret-bearing error', () => {
-    const input: PasskeyCeremonyFailureInput = {
-      action: PasskeyCeremonyAction.Create,
-      diagnostic: sanitizedPasskeyCeremonyData(
-        new Error('PASSKEY_CEREMONY_NOT_ALLOWED secret=private'),
-      ),
-    }
-    const failure = new PasskeyCeremonyFailure(input)
-    expect(failure.fallback).toBe(PasskeyFallback.Unchanged)
-    expect(failure.diagnostic.outcome).toBe(
-      PasskeyCeremonyOutcome.CeremonyNotAllowed,
-    )
-    expect(JSON.stringify(failure)).not.toContain('private')
-  })
+      for (const action of ['create', 'recover'] as const) {
+        const input: PasskeyCeremonyDiagnostic = { action, failure }
+        expect(new PasskeyCeremonyFailure(input).disposition).toBe('offerPin')
+      }
+      const input: PasskeyCeremonyDiagnostic = { action: 'unlock', failure }
+      const unlock = new PasskeyCeremonyFailure(input)
+      expect(unlock.disposition).toBe('unchanged')
+      expect(unlock.translationKey).toBe(
+        I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+      )
+    },
+  )
 })

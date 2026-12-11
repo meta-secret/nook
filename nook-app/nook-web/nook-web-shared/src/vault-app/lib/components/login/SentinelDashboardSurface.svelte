@@ -36,7 +36,7 @@
 
   function operationFailure() {
     return err(
-      new VaultStorageFailure(VaultStorageFailureKind.OperationFailed),
+      new VaultStorageFailure(VaultStorageFailureKind.SentinelActionUnavailable),
     );
   }
 

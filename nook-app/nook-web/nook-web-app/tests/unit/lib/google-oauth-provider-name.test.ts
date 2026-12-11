@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import type { NookFailure } from '$app-wasm'
 // @vitest-environment-options { "url": "http://localhost:5173/" }
 
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -180,19 +182,28 @@ describe('Google Drive sign-in and its vault folder', () => {
 
   test('refuses to pick between duplicated Nook roots', async () => {
     mockGoogleTokenApplication()
+    const failure: NookFailure = {
+      kind: 'validation',
+      detail: 'googleDriveVaultFolderAmbiguous',
+    }
     wasm.connectGoogleDriveVaultFolder.mockRejectedValue(
-      new Error(I18N_KEYS.ErrorsValidationGoogleDriveVaultFolderAmbiguous),
+      new NookFailureFixture(failure),
     )
     const state = signedInDriveSetup()
     const oauthActions = new VaultOAuthActions(state)
     await oauthActions.signInWithGoogle()
 
     await expect(oauthActions.connectGoogleVaultFolder()).resolves.toEqual(
-      err(new OAuthFailure(OAuthFailureKind.GoogleVaultFolderAmbiguous)),
+      err(
+        new OAuthFailure(OAuthFailureKind.GoogleSharedCreation).because(
+          new NookFailureFixture(failure),
+        ),
+      ),
     )
     expect(
-      new OAuthFailure(OAuthFailureKind.GoogleVaultFolderAmbiguous)
-        .translationKey,
+      new OAuthFailure(OAuthFailureKind.GoogleSharedCreation).because(
+        new NookFailureFixture(failure),
+      ).translationKey,
     ).toBe(I18N_KEYS.ErrorsValidationGoogleDriveVaultFolderAmbiguous)
     expect(state.providerDraft).toMatchObject({
       folder: { state: 'notConnected' },
@@ -225,15 +236,27 @@ describe('Google Drive sign-in and its vault folder', () => {
       state.deviceId,
     )
 
+    const failure: NookFailure = {
+      kind: 'validation',
+      detail: 'googleDriveVaultFolderAmbiguous',
+    }
     wasm.listGoogleDriveVaults.mockRejectedValue(
-      new Error(I18N_KEYS.ErrorsValidationGoogleDriveVaultFolderAmbiguous),
+      new NookFailureFixture(failure),
     )
     await expect(oauthActions.listGoogleDriveVaults()).resolves.toEqual(
-      err(new OAuthFailure(OAuthFailureKind.GoogleVaultFolderAmbiguous)),
+      err(
+        new OAuthFailure(OAuthFailureKind.GoogleVaultListing).because(
+          new NookFailureFixture(failure),
+        ),
+      ),
     )
     wasm.listGoogleDriveVaults.mockRejectedValue(new Error('status 500'))
     await expect(oauthActions.listGoogleDriveVaults()).resolves.toEqual(
-      err(new OAuthFailure(OAuthFailureKind.GoogleVaultListing)),
+      err(
+        new OAuthFailure(OAuthFailureKind.GoogleVaultListing).because(
+          new Error('status 500'),
+        ),
+      ),
     )
   })
 

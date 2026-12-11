@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte'
@@ -30,7 +31,6 @@ function translateKeys(): void {
   vi.spyOn(vault, 't').mockImplementation((request) =>
     typeof request === 'string' ? request : request.key,
   )
-  vi.spyOn(vault, 'resolveErrorMessage').mockImplementation((error) => error)
 }
 
 function inputValue(element: HTMLElement): string {
@@ -181,10 +181,18 @@ describe('personal-data form state', () => {
 
     expect(() =>
       buildSecretYaml(state.toFormFields(SecretType.InternationalAccount)),
-    ).toThrow('international_account_iban_invalid')
+    ).toThrow(
+      expect.objectContaining(
+        NookFailureFixture.validation('internationalAccountIbanInvalid'),
+      ),
+    )
     expect(() =>
       buildSecretYaml(state.toFormFields(SecretType.DomesticAccount)),
-    ).toThrow('routing_number_invalid')
+    ).toThrow(
+      expect.objectContaining(
+        NookFailureFixture.validation('routingNumberInvalid'),
+      ),
+    )
   })
 
   test('reports the Rust validation key for an invalid record', () => {
@@ -195,7 +203,11 @@ describe('personal-data form state', () => {
 
     expect(() =>
       buildSecretYaml(state.toFormFields(SecretType.IdentityDocument)),
-    ).toThrow('identity_document_expiry_before_issue')
+    ).toThrow(
+      expect.objectContaining(
+        NookFailureFixture.validation('identityDocumentExpiryBeforeIssue'),
+      ),
+    )
   })
 
   test('pre-fills each form from the Rust personal-data view', () => {

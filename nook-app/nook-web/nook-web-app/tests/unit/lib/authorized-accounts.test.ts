@@ -1,3 +1,5 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
+import type { NookFailure } from '$app-wasm'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
@@ -176,8 +178,12 @@ describe('authorized accounts client', () => {
       googleOAuthSession,
       'requestGoogleDriveSharedAccess',
     ).mockResolvedValue(ok(SHARED_TOKENS))
+    const failure: NookFailure = {
+      kind: 'validation',
+      detail: 'authorizedAccountExists',
+    }
     wasm.addGoogleDriveAuthorizedAccount.mockRejectedValue(
-      new Error(I18N_KEYS.ErrorsValidationAuthorizedAccountExists),
+      new NookFailureFixture(failure),
     )
     const added = await authorizedAccountsClient.add({
       access: DRIVE_ACCESS,

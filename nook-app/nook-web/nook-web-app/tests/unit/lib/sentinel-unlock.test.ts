@@ -1,3 +1,4 @@
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { ProviderSyncOutcome } from '$lib/vault/provider-sync.svelte'
 import { err, ok, type Result } from 'neverthrow'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
@@ -259,7 +260,6 @@ class SentinelFinalizationFixture {
         replicationType: this.state.vaultArchitecture.replication_type,
       }),
     )
-    this.state.resolveErrorMessage = (message: string) => message
     this.state.t = (request: Parameters<VaultState['t']>[0]) =>
       typeof request === 'string' ? request : request.key
     vi.spyOn(this.previous, 'active', 'get').mockReturnValue(true)
@@ -639,7 +639,7 @@ describe('Sentinel quorum completion presentation', () => {
       SentinelVaultUnlockState.CeremonyRequired,
     )
     fixture.finalizeSentinelUnlock.mockRejectedValue(
-      new Error('SentinelCeremonyRequired'),
+      NookFailureFixture.sentinelRequired(),
     )
 
     await fixture.finalize()
@@ -706,7 +706,7 @@ describe('Sentinel quorum completion presentation', () => {
         SentinelVaultUnlockState.Unlocked,
       )
       const failure = err(
-        new NativeVaultStorageFailure(new Error('SentinelCeremonyRequired')),
+        new NativeVaultStorageFailure(NookFailureFixture.sentinelRequired()),
       )
       switch (operation) {
         case 'loadSecretPage':
@@ -792,7 +792,7 @@ describe('Sentinel ceremony hydration', () => {
   test('allows a locked Sentinel ceremony to start after ceremony-required sync failure', async () => {
     const fixture = new SentinelFinalizationFixture()
     const syncFailure = new NativeVaultStorageFailure(
-      new Error('SentinelCeremonyRequired'),
+      NookFailureFixture.sentinelRequired(),
     )
     fixture.syncFromStorage.mockResolvedValue(err(syncFailure))
     fixture.startSentinelUnlock.mockResolvedValue(fixture.current)

@@ -1,3 +1,4 @@
+import { throws } from 'node:assert/strict'
 import { err, ok } from 'neverthrow'
 import { beforeAll, describe, expect, test } from 'bun:test'
 import {
@@ -10,6 +11,7 @@ import initNookWasm, {
   seal_auth_providers_for_device_public_key,
   type AuthProvidersSnapshot,
   type StorageProvider,
+  type NookFailure,
 } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { ExtensionSessionMessageType } from '../src/lib/extension-session-message-type'
 import {
@@ -130,9 +132,17 @@ describe('provider rows through the generated package', () => {
       expect(decode_extension_pairing_storage_provider(row)).toEqual(row)
     }
     for (const row of CredentialRows.every(ProviderRowFixture.PLAINTEXT)) {
-      expect(() => decode_extension_pairing_storage_provider(row)).toThrow(
-        'not storage-safe',
-      )
+      const cause: NookFailure = {
+        kind: 'engine',
+        detail: {
+          kind: 'precondition',
+          detail: 'providerCredentialUnencrypted',
+        },
+      }
+      throws(() => decode_extension_pairing_storage_provider(row), {
+        name: 'NookFailure',
+        cause,
+      })
     }
   })
 })
