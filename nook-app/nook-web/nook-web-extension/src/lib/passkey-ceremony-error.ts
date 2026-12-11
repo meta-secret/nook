@@ -61,6 +61,14 @@ export class PasskeyCeremonyFailure extends Error {
     super()
   }
 
+  static blocked(): PasskeyCeremonyFailure {
+    const failure: NookFailure = {
+      kind: 'refusal',
+      detail: { kind: 'passkey', detail: 'ceremonyBlocked' },
+    }
+    return new PasskeyCeremonyFailure(failure)
+  }
+
   static unavailable(): PasskeyCeremonyFailure {
     const failure: NookFailure = {
       kind: 'refusal',

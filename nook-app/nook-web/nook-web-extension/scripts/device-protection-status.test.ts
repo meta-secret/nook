@@ -1,6 +1,7 @@
 import initNookWasm from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import {
+  DeviceMode,
   DeviceProtectionStatus,
   ExtensionSessionRuntimeClosed,
   extensionWasmRuntime,
@@ -282,4 +283,49 @@ test('a locked session survives transport without parsing exception text', async
     kind: DeviceProtectionFailureKind.Message,
     message: I18N_KEYS.ExtensionSetupSessionBusyRetry,
   })
+})
+
+test('an insecure page blocks both passkey operations before missing APIs can offer a PIN', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const insecure: PropertyDescriptor = {
+    configurable: true,
+    value: { isSecureContext: false },
+  }
+  Object.defineProperty(globalThis, 'window', insecure)
+  try {
+    const bytes = Array.from({ length: 32 }, () => 7)
+    installSessionResponses([
+      { ok: true },
+      { ok: true, setup: { userHandle: bytes, prfInput: bytes } },
+    ])
+    const setup: Parameters<
+      typeof extensionWasmRuntime.createExtensionPasskey
+    >[0] = {
+      passkeyLabel: 'test',
+      deviceMode: DeviceMode.Standard,
+    }
+    const operations = {
+      create: () => extensionWasmRuntime.createExtensionPasskey(setup),
+      recover: () => extensionWasmRuntime.recoverExtensionPasskey(),
+    }
+    for (const operation of ['create', 'recover'] as const) {
+      const reported = await operations[operation]().catch((cause: unknown) =>
+        PasskeyCeremonyFailure.reported(cause),
+      )
+      expect(reported).toEqual({
+        kind: 'refusal',
+        detail: { kind: 'passkey', detail: 'ceremonyBlocked' },
+      })
+      if ('deviceId' in reported)
+        throw new Error('An insecure ceremony must fail')
+      const request: DeviceProtectionFailureRequest = { operation, reported }
+      expect(DeviceProtectionFailureMap.from(request)).toEqual({
+        kind: DeviceProtectionFailureKind.Message,
+        message: I18N_KEYS.DeviceProtectionPasskeyBlocked,
+      })
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
 })

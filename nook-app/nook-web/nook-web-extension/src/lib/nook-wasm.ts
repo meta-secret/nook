@@ -384,18 +384,29 @@ class ExtensionWasmRuntime {
     return this.bytes(prf.results.first)
   }
 
+  private credentials(): CredentialsContainer {
+    // Insecure origins commonly conceal the API. Check the context first
+    // so a browser refusal cannot send the person into PIN setup.
+    switch (window.isSecureContext === true) {
+      case false:
+        throw PasskeyCeremonyFailure.blocked()
+      case true:
+        break
+    }
+    switch (!window.PublicKeyCredential || !navigator.credentials) {
+      case true:
+        throw PasskeyCeremonyFailure.unavailable()
+      case false:
+        return navigator.credentials
+    }
+  }
+
   private async getPasskey(
     options: CredentialRequestOptions,
   ): Promise<PublicKeyCredentialWithPrf> {
-    if (
-      !window.isSecureContext ||
-      !window.PublicKeyCredential ||
-      !navigator.credentials
-    ) {
-      throw PasskeyCeremonyFailure.unavailable()
-    }
+    const credentials = this.credentials()
     try {
-      const credential = await navigator.credentials.get(options)
+      const credential = await credentials.get(options)
       if (!(credential instanceof PublicKeyCredential)) {
         throw PasskeyCeremonyFailure.aborted()
       }
@@ -408,15 +419,9 @@ class ExtensionWasmRuntime {
   private async createPasskey(
     options: CredentialCreationOptions,
   ): Promise<PublicKeyCredentialWithPrf> {
-    if (
-      !window.isSecureContext ||
-      !window.PublicKeyCredential ||
-      !navigator.credentials
-    ) {
-      throw PasskeyCeremonyFailure.unavailable()
-    }
+    const credentials = this.credentials()
     try {
-      const credential = await navigator.credentials.create(options)
+      const credential = await credentials.create(options)
       if (!(credential instanceof PublicKeyCredential)) {
         throw PasskeyCeremonyFailure.aborted()
       }
